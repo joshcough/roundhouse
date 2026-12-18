@@ -1,0 +1,2 @@
+- `--read <n>` on a message the user typed in a chat app is refused: answer with `--done <n> "text"` (even a short ack), or `--read <n> --no-reply` when truly no words back are meant. Rows not from a person keep the plain `--read`.
+- `--read <n> --no-reply` ends the chat's typing dots at once (board and app), instead of leaving them for an hour.

@@ -370,6 +370,7 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
   const msgs = ((terminalBox && terminalBox.msgs) || []).filter(m => m && appOf(m.app) === app && m.acked && !m.fwd).map(m => ({
     kind: "msg", id: m.id, t: m.t, text: shownText(m.text, m.device), ...(m.replyTo ? {replyTo: servedQuote(m.replyTo)} : {}), ...(m.device ? {device: m.device} : {}),
     receivedAt: m.receivedAt || null, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}),
+    ...(m.noReply ? {noReply: true} : {}), // #1554: read with no words back (--read --no-reply): the typing dots end
     ...(stars.has("msg:" + m.id) ? {starred: true} : {}), // story #212
     ...(m.origin && m.origin.label ? {origin: String(m.origin.label)} : {}), // to-do #340: where he sent it from; an older row has none
   }));

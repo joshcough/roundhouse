@@ -1690,7 +1690,7 @@ test("ear: owed rows (an app's own message, past 60 s and never handed over, or 
   const r3 = await b.post("/v1/terminal", {text: "thanks", app: "chat"});
   await sleep(300);
   assert.equal((await b.get("/v1/ai-session")).owed, 1);
-  const cli = await new Promise(res => { const c = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(b.port), "--read", String(r3.id)], {stdio: ["ignore", "pipe", "pipe"]}); let x = ""; c.stdout.on("data", d => { x += d; }); c.stderr.on("data", d => { x += d; }); c.on("exit", code => res({code, x})); });
+  const cli = await new Promise(res => { const c = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--port", String(b.port), "--read", String(r3.id), "--no-reply"], {stdio: ["ignore", "pipe", "pipe"]}); let x = ""; c.stdout.on("data", d => { x += d; }); c.stderr.on("data", d => { x += d; }); c.on("exit", code => res({code, x})); });
   assert.equal(cli.code, 0, cli.x); assert.match(cli.x, new RegExp("#" + r3.id + " read"));
   assert.equal((await b.get("/v1/ai-session")).owed, 0, "--read: no longer owed, and no note was sent");
   assert.ok(!(await b.get("/v1/inbox?app=chat")).notes.some(n => !n.auto), "--read sends no note");

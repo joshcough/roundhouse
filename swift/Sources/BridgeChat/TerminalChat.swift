@@ -89,6 +89,7 @@ public final class TerminalChat {
             if let rt = t.t, abs(rt - messages[i].at.timeIntervalSince1970 * 1000) >= 120_000 { continue }   // a reused row id after a bridge reset
             if messages[i].tick.map({ s > $0 }) ?? true { messages[i].tick = s; changed = true }
             if messages[i].reaction != t.reaction { messages[i].reaction = t.reaction; changed = true }   // the AI's tapback (#1817)
+            if t.noReply == true && messages[i].noReply != true { messages[i].noReply = true; changed = true }   // read, no words back (#1554)
         }
         if changed { persist() }
     }
@@ -105,7 +106,7 @@ public final class TerminalChat {
         var words = raw.trimmingCharacters(in: .whitespacesAndNewlines)   // served already stripped of an app's <context> and [App] tag (bridge/served.mjs shownText; to-do #195)
         guard !words.isEmpty else { return nil }
         if t.textCut == true { words += " \u{2026}" }   // the bridge sent the first 4,000 characters
-        return ChatMessage(role: .user, text: words, at: at, rowId: t.id, tick: t.state, replyTo: t.replyTo, reaction: t.reaction)
+        return ChatMessage(role: .user, text: words, at: at, rowId: t.id, tick: t.state, replyTo: t.replyTo, reaction: t.reaction, noReply: t.noReply)
     }
 
     /// His tapback on a note (#1814): `emoji` on the note with chat id `id`; the same emoji again takes it off. Shown at once

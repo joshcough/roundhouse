@@ -104,10 +104,11 @@ typingMaxAge = 3600000.0
 
 -- | Roundhouse's TypingRule (#1439, #1501, #1830): the ••• bubble shows while the last row (routine acks aside, as they are
 -- | ticks, not bubbles) is his own message that the AI has READ (blue ticks), with no tapback from the AI and no reply
--- | note after it, for at most an hour from when he sent it. Sent or delivered alone is not enough.
+-- | note after it, for at most an hour from when he sent it. Sent or delivered alone is not enough. Read with no reply meant
+-- | (`--read n --no-reply`, #1554) ends it at once.
 typing :: Number -> Array ThreadRow -> Boolean
 typing now rows = case last (filter (not <<< routineRow) rows) of
-  Just (Msg m) -> isJust m.readAt && m.reaction == Nothing && now - m.t < typingMaxAge
+  Just (Msg m) -> isJust m.readAt && m.reaction == Nothing && not m.noReply && now - m.t < typingMaxAge
   _ -> false
   where
   routineRow = case _ of

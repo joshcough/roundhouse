@@ -67,6 +67,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--done", ["--done", "12", "answered", "--from", "x"], [["POST", "/v1/terminal/done", {id: 12, text: "answered", from: "x"}], REMIND]],
     ["--react", ["--react", "12", "👍"], [["POST", "/v1/terminal/react", {id: 12, emoji: "👍"}]]],
     ["--read", ["--read", "12"], [["POST", "/v1/terminal/read", {id: 12}]]],
+    ["--read", ["--read", "12", "--no-reply"], [["POST", "/v1/terminal/read", {id: 12, noReply: true}]]], // #1554
     ["--forward", ["--forward", "hi there", "--app", "tuner", "--from-app", "chat"], [["POST", "/v1/terminal", {text: "hi there", app: "tuner", fwd: "chat"}]]],
     ["--ask", ["--ask", "--option", "a", "Which?", "--option", "b", "--recommend", "b", "--expires", "2h", "--context", "why", "--image", png, "--app", "chat"], [["POST", "/v1/images", "8 bytes"], ["POST", "/v1/questions", {text: "Which?", options: ["a", "b"], recommended: "b", expires: "2h", context: "why", from: "terminal", app: "chat", images: ["img_abc123"]}]]],
     ["--peer-send", ["--peer-send", "--to", "work", "hello peer", "--re", "3"], [["POST", "/v1/peer/send", {text: "hello peer", to: "work", re: 3}]]],

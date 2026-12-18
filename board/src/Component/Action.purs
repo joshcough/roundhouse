@@ -22,8 +22,9 @@ data Action
   | Visibility
   | ReloadNow -- #2019: the new-version notice's Reload
   | HideAppBar -- the app's "board differs" notice's Hide: hidden until the bridge serves yet another build
+  | InstallAsk -- the app-behind notice's tap: ask Claude, in the chat, to install the latest app (not twice in five minutes)
   | ToggleNotices -- to-do #309: the header's notice line opens or closes the list of every notice
-  | NoticeAct String -- a notice's button, by its action kind (settings, reload, hide)
+  | NoticeAct String -- a notice's button, by its action kind (settings, reload, hide, install)
   | HashChanged
   | KeyDown KeyboardEvent
   | SelectPane Pane

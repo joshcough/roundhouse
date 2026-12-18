@@ -1,0 +1,1 @@
+- Tapping the "board is a different version" notice in the app asks Claude in the chat to install the latest app on this device (once per five minutes); Hide still works.

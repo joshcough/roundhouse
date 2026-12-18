@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import path from "node:path";
 import {readFileSync, existsSync} from "node:fs";
 import {createDeltas, LISTS, CUR_RE} from "../bridge/delta.mjs";
@@ -175,7 +176,7 @@ test("which bridge a page shows: the page's own, a browser's paired profile, the
 // ---- a real bridge
 function raw(port, p, headers) {
   return new Promise((resolve, reject) => {
-    const r = http.request({host: "127.0.0.1", port, method: "GET", path: p, agent: false, headers: {host: "127.0.0.1:" + port, ...headers}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method: "GET", path: p, agent: false, headers: {host: "127.0.0.1:" + port, ...headers}}, res => {
       const bufs = []; res.on("data", d => bufs.push(d)); res.on("end", () => { const buf = Buffer.concat(bufs); resolve({status: res.statusCode, bytes: buf.length, text: buf.toString()}); });
     });
     r.on("error", reject); r.end();

@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {spawn} from "node:child_process";
 import path from "node:path";
 import {startBridgeProc, RUN_BRIDGE_PROFILE} from "./helpers/bridge-proc.mjs";
@@ -16,7 +17,7 @@ const TOK = "tok-lan-587", LAN = "192.168.1.50";
 function raw(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })()}));
     });
     r.on("error", reject); if (data != null) r.write(data); r.end();

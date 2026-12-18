@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {spawn} from "node:child_process";
 import {mkdirSync, readFileSync} from "node:fs";
 import path from "node:path";
@@ -47,7 +48,7 @@ const drop = h => { const o = {...h}; for (const k of Object.keys(o)) if (o[k] =
 function raw(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {...(headers || {}), ...(data ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {...(headers || {}), ...(data ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let t = ""; res.on("data", d => { t += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(t); } catch {} resolve({status: res.statusCode, text: t, json}); });
     });
     r.on("error", reject); if (data) r.write(data); r.end();

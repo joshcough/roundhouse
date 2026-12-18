@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {spawn, spawnSync} from "node:child_process";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {writeFileSync, readFileSync, existsSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -321,7 +322,7 @@ test("each pass by hand prints its result line (the bridge's contract), and fail
 function raw(port, method, p, headers = {}, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const req = http.request({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json"} : {}), ...headers}}, res => {
+    const req = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json"} : {}), ...headers}}, res => {
       let text = ""; res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ } resolve({status: res.statusCode, json, text}); });
     });
     req.on("error", reject); if (data) req.write(data); req.end();

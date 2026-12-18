@@ -309,7 +309,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function raw(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(data != null ? {"content-type": "application/json", "content-length": Buffer.byteLength(data)} : {}), ...(headers || {})}}, res => {
+    // agent: false: a fresh connection each time. The to-do 906 test blocks in spawnSync (the stories CLI) for seconds
+    // under load; past the bridge's keep-alive timeout a pooled socket is already closed (socket hang up, PR #340).
+    const r = http.request({host: "127.0.0.1", port, method, path: p, agent: false, headers: {host: "127.0.0.1:" + port, ...(data != null ? {"content-type": "application/json", "content-length": Buffer.byteLength(data)} : {}), ...(headers || {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })()}));
     });
     r.on("error", reject); if (data != null) r.write(data); r.end();

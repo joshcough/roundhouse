@@ -1135,7 +1135,7 @@ svg.graph { zoom: var(--ts, 1); }
 /* the one sheet that adds or edits a profile: over the Settings page, scrolling by itself when it is taller than the
    window (a phone with the keyboard up, the larger text sizes) */
 .profile-sheet-back { position: fixed; inset: 0; z-index: 70; background: rgba(13, 17, 32, .8); overflow-y: auto; display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; }
-.profile-sheet { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.profile-sheet { max-height: 100%; overflow-y: auto; /* the sheet scrolls inside itself (corners stay round); its sticky row sits on its bottom edge, no strip under it */ width: min(560px, 100%); background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 16px 16px 0; display: flex; flex-direction: column; gap: 12px; }
 .settings-section .profile-sheet h3 { margin: 0; font-size: 17px; color: var(--text); letter-spacing: 0; text-transform: none; }
 .profile-sheet > p { margin: 0; }
 .profile-group { border-top: 1px solid var(--grid); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -1145,7 +1145,7 @@ svg.graph { zoom: var(--ts, 1); }
 .profile-sheet .profile-problem { margin: 0; }
 .profile-sheet input[type=checkbox] { accent-color: var(--accent); }
 .settings-profile .profile-note { margin: 12px 0 0; }
-.profile-sheet-actions { border-top: 1px solid var(--grid); padding-top: 12px; position: sticky; bottom: 0; background: var(--panel); padding-bottom: 8px; } /* Close and its Stop pairing? answer stay in view however tall the sheet is */
+.profile-sheet-actions { border-top: 1px solid var(--grid); padding: 12px 16px 16px; margin: 0 -16px; border-radius: 0 0 11px 11px; position: sticky; bottom: 0; background: var(--panel); box-shadow: 0 -6px 8px -6px rgba(0, 0, 0, .5); } /* Close and its Stop pairing? answer stay in view however tall the sheet is */
 .profile-sheet-actions .chip, .profile-sheet-actions .send, .profile-sheet-actions .destructive { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 15px; } /* the style guide: at least 36 tall (44 under a finger, below) */
 @media (pointer: coarse) { .profile-sheet-actions .chip, .profile-sheet-actions .send, .profile-sheet-actions .destructive { min-height: 44px; } }
 /* which one to use, folded away: three buttons, the chosen one in accent (a control, not the brand) */

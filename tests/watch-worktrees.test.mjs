@@ -194,6 +194,73 @@ test("stuck: a merged worktree kept more than stuckDays files one row listing it
   assert.deepEqual(JSON.parse(readFileSync(path.join(w.state, STATE_FILE), "utf8")).stuck, {});
 });
 
+test("worker scratch (warm-wait's <log>.state.json, logs, .branch-*.diff) does not keep a merged worktree; it goes first, by path; any other file still keeps it (to-do #1593)", t => {
+  const w = world(t);
+  const s = w.wt("scratch-only", {push: true}); w.mergeToMain("scratch-only");
+  const k = w.wt("scratch-and-real", {push: true}); w.mergeToMain("scratch-and-real");
+  const scratch = ["build.log", "build.log.state.json", ".app-build.log.state.json", ".branch-app.diff", "sub/t1.log"];
+  for (const p of [s, k]) { mkdirSync(path.join(p, "sub")); for (const f of scratch) writeFileSync(path.join(p, f), "x\n"); }
+  writeFileSync(path.join(k, "sub", "notes.md"), "real work\n");
+  let r = w.pass({dryRun: true});
+  assert.match(w.row(r, "scratch-only"), /would-remove .*in origin\/main; 5 scratch files/);
+  assert.equal(existsSync(path.join(s, "build.log")), true, "a dry run deletes nothing");
+  r = w.pass();
+  assert.match(w.row(r, "scratch-only"), /removed .*in origin\/main; 5 scratch files deleted; branch deleted/);
+  assert.equal(existsSync(s), false);
+  assert.match(w.row(r, "scratch-and-real"), /skipped .*1 uncommitted or untracked file \(sub\/notes\.md\)/);
+  for (const f of [...scratch, "sub/notes.md"]) assert.equal(existsSync(path.join(k, f)), true, "nothing deleted from a kept worktree: " + f);
+  // a changed tracked file named like scratch is real work
+  const m = w.wt("tracked-log", {push: true});
+  writeFileSync(path.join(m, "x.log"), "1\n"); w.g(m, "add", "."); w.g(m, "commit", "-qm", "log"); w.g(m, "push", "-q"); w.mergeToMain("tracked-log");
+  writeFileSync(path.join(m, "x.log"), "2\n");
+  r = w.pass();
+  assert.match(w.row(r, "tracked-log"), /skipped .*1 uncommitted or untracked file \(x\.log\)/);
+});
+
+test("ignored build folders do not keep a merged worktree and go with it (to-do #1593)", t => {
+  const w = world(t);
+  writeFileSync(path.join(w.repo, ".gitignore"), ".build/\nandroid/build/\n"); w.g(w.repo, "add", "."); w.g(w.repo, "commit", "-qm", "ignore"); w.g(w.repo, "push", "-q", "origin", "main");
+  const p = w.wt("built", {push: true}); w.mergeToMain("built");
+  mkdirSync(path.join(p, ".build", "deep"), {recursive: true}); writeFileSync(path.join(p, ".build", "deep", "big.bin"), "b".repeat(4096));
+  mkdirSync(path.join(p, "android", "build"), {recursive: true}); writeFileSync(path.join(p, "android", "build", "app.apk"), "apk");
+  writeFileSync(path.join(p, "run.log.state.json"), "{}");
+  const r = w.pass();
+  assert.match(w.row(r, "built"), /removed .*in origin\/main/);
+  assert.equal(existsSync(p), false, "the folder, ignored build output and all, is gone");
+});
+
+test("a detached install checkout in <repo>-wt at a commit on the remote goes; one elsewhere, or with a local-only commit, stays (to-do #1593)", t => {
+  const w = world(t);
+  const inst = path.join(w.d, "repo-wt", "install-1218"), local = path.join(w.d, "repo-wt", "install-local"), away = path.join(w.d, "cache", "nightly");
+  for (const p of [inst, local, away]) w.g(w.repo, "worktree", "add", "-q", "--detach", p, "origin/main");
+  writeFileSync(path.join(inst, "install.log"), "x\n");
+  writeFileSync(path.join(local, "l.txt"), "l\n"); w.g(local, "add", "."); w.g(local, "commit", "-qm", "local");
+  const r = w.pass();
+  assert.match(r.text, /removed .*repo-wt\/install-1218: detached at a commit on the remote; 1 scratch file deleted/);
+  assert.match(r.text, /skipped .*repo-wt\/install-local: 1 commit on no remote/);
+  assert.match(r.text, /skipped .*cache\/nightly: detached HEAD \(no branch to judge\)/);
+  assert.equal(existsSync(inst), false); assert.equal(existsSync(local), true); assert.equal(existsSync(away), true);
+});
+
+test("no roots set: every repo with worktrees beside the live repos is watched, not just the registry's (to-do #1593)", t => {
+  const w = world(t);
+  // another repo in the same parent folder, never in the registry or the list
+  w.g(w.d, "clone", "-q", path.join(w.d, "remote.git"), "other");
+  const other = path.join(w.d, "other");
+  const p = path.join(w.d, "other-wt", "fret-done");
+  w.g(other, "worktree", "add", "-q", "-b", "fret-done", p, "origin/main");
+  writeFileSync(path.join(p, "f.txt"), "f\n"); w.g(p, "add", "."); w.g(p, "commit", "-qm", "f"); w.g(p, "push", "-q", "-u", "origin", "fret-done");
+  w.g(other, "fetch", "-q"); w.g(other, "merge", "-q", "--no-edit", "origin/fret-done"); w.g(other, "push", "-q", "origin", "main");
+  writeFileSync(path.join(w.state, "live-repos.json"), JSON.stringify({repos: {[w.repo]: {at: "x"}}}));
+  const git = (args, cwd) => runner(w.env)(["git"], ["-C", cwd, ...args]);
+  assert.deepEqual(reposOf({repos: [], roots: []}, w.state, {home: w.d, env: {}, git}), [w.repo, other]);
+  assert.deepEqual(reposOf({repos: [], roots: [path.join(w.d, "nowhere")]}, w.state, {home: w.d, env: {}, git}), [w.repo], "roots set: only those");
+  const r = w.pass({repos: []});
+  assert.match(r.text, /removed .*other-wt\/fret-done \[fret-done\]: in origin\/main/);
+  assert.equal(existsSync(p), false);
+  assert.equal(existsSync(other), true, "the main checkout stays");
+});
+
 test("settings: on by default every hour, dry run off; dryRun, stuckDays, minIdleHours, repos and roots checked", t => {
   const dir = tmp(t);
   let c = watchersConfigLoad(dir);

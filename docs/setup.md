@@ -305,12 +305,16 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   worktrees and build folders) as hints; it ticks itself when there is room again. It deletes nothing.
 - **Worktree cleanup.** Once an hour, every linked git worktree (never a repo's main checkout) of the repos the live
   merger knows (`<state>/live-repos.json`), plus the `"repos"` listed and every repo with worktrees right under one of
-  the `"roots"` (`{"worktrees": {"roots": ["~/dev"], "repos": ["/abs/repo"]}}` in `<state>/watchers.json`). After a
+  the `"roots"` (`{"worktrees": {"roots": ["~/dev"], "repos": ["/abs/repo"]}}` in `<state>/watchers.json`). With no
+  roots set, the folders those repos live in are the roots, so every repo with worktrees beside them is watched. After a
   `git fetch --all --prune`, a branch counts as merged when its tip is in the remote's default branch or its remote
   branch is gone; else the forge is asked, when one answers: `gh pr list --head <branch>` (GitHub), else `glab mr list
   --source-branch <branch>` (GitLab), and a merged or closed request at this very tip counts (squash merges and closed
   requests), an open one never. No host name is assumed: gh is asked first, glab when gh does not know the remote.
-  A merged worktree is removed only when all of these hold: `git status --porcelain` is empty (untracked files count);
+  A detached worktree (an install checkout) counts only in the repo's own `<repo>-wt` folder, at a commit already on a
+  remote. A merged worktree is removed only when all of these hold: `git status --porcelain` is empty (untracked files
+  count) apart from worker scratch, untracked `*.log`, `*.log.state.json` (warm-wait) and `.branch-*.diff`, which are
+  deleted one by one just before the remove; ignored files (build folders) never count and go with the folder;
   `git log HEAD --not --remotes` is empty, or the forge reports a merged request whose head is exactly this tip (a
   squash merge whose branch was deleted); no process works in it (`lsof`); it is not a running agent's worktree; no
   hook or launch agent runs from it; no commit or checkout in it for 2 hours. Then `git worktree remove` (never

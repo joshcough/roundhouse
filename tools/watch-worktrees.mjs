@@ -3,7 +3,11 @@
 // for each repo it watches, every linked worktree (never the main checkout) whose branch is merged is removed, when it is
 // safe. Plain Node, no AI; git, gh and glab run as argument lists, never a shell.
 //   Repos: the live merger's registry (<state>/live-repos.json), the "repos" listed, and every repo with worktrees found
-//     right under one of the "roots" (Settings: watchers.json "worktrees" {repos: [...], roots: [...]}).
+//     right under one of the "roots" (Settings: watchers.json "worktrees" {repos: [...], roots: [...]}). No roots set:
+//     the folders the registry's and listed repos live in (to-do #1593).
+//   A detached worktree goes only from the repo's own <repo>-wt folder, at a commit already on a remote.
+//   Worker scratch (SCRATCH: *.log, *.log.state.json, .branch-*.diff, untracked) does not keep a worktree: those files
+//     are deleted one by one by path just before the remove. Ignored files (build folders) never keep it and go with it.
 //   Merged, from git first (after `git fetch --all --prune`): the branch tip is an ancestor of the remote's default
 //     branch, or its upstream branch is gone on the remote. Else the forge, when one answers: `gh pr list --head <branch>`
 //     (GitHub), else `glab mr list --source-branch <branch>` (GitLab): a merged or closed request whose head is this tip,
@@ -62,7 +66,10 @@ export function reposOf(cfg, dir, {home = os.homedir(), env = process.env, git} 
   const reg = env.LIVE_REPOS_FILE ? path.resolve(env.LIVE_REPOS_FILE) : path.join(dir, "live-repos.json");
   for (const p of Object.keys(readJson(reg).repos || {})) if (path.isAbsolute(p)) add(p);
   for (const p of cfg.repos || []) add(expand(p, home));
-  for (const root of cfg.roots || []) {
+  // No roots set: the folders the repos found so far live in (~/dev/<you>, say), so every repo with worktrees
+  // beside them is watched too, not only the ones the live merger knows (to-do #1593).
+  const roots = (cfg.roots || []).length ? cfg.roots : [...new Set([...seen.values()].map(m => path.dirname(m)))];
+  for (const root of roots) {
     const r = expand(root, home);
     let names = []; try { names = fs.readdirSync(r); } catch { continue; }
     for (const n of names.sort()) {
@@ -131,6 +138,25 @@ function defaultRef(git, main, remote) {
   return null;
 }
 
+// Worker scratch: files our own tools and briefs write into a worktree, and nothing else (to-do #1593). warm-wait's
+// <log> and <log>.state.json (and its .tmp), any *.log, and the .branch-<x>.diff a brief asks for. Matched on the file
+// name, untracked only: a tracked file with such a name is real work.
+export const SCRATCH = [/\.log$/, /\.log\.state\.json(\.tmp)?$/, /^\.branch-[^/]*\.diff$/];
+export const isScratch = rel => SCRATCH.some(rx => rx.test(path.basename(rel)));
+
+// `git status --porcelain -z -uall` read: {scratch: [rel paths], other: [rel paths]}.
+export function statusSplit(out) {
+  const parts = String(out).split("\0"), scratch = [], other = [];
+  for (let i = 0; i < parts.length; i++) {
+    const e = parts[i];
+    if (e.length < 4) continue;
+    const xy = e.slice(0, 2), rel = e.slice(3);
+    if (/[RC]/.test(xy[0])) i++; // a rename or copy: the next entry is its old name
+    (xy === "??" && isScratch(rel) ? scratch : other).push(rel);
+  }
+  return {scratch, other};
+}
+
 // The last git activity in a worktree (its HEAD and reflog in the repo's admin folder), in ms; 0 when unknown.
 function lastActivity(git, wt) {
   const r = git(["rev-parse", "--absolute-git-dir"], wt);
@@ -155,32 +181,39 @@ export function repoPass(main, ctx) {
     const skip = (why, merged) => rows.push({...base, action: "skipped", why, ...(merged ? {merged} : {})});
     if (!fs.existsSync(w.path)) { missing = true; rows.push({...base, action: dryRun ? "would-remove" : "pruned", why: "its folder is gone (git worktree prune)"}); continue; }
     if (w.locked) { skip("locked" + (typeof w.locked === "string" ? " (" + w.locked + ")" : "")); continue; }
-    if (w.detached || !w.branch) { skip("detached HEAD (no branch to judge)"); continue; }
+    const detached = w.detached || !w.branch;
+    // A detached worktree (an install or build checkout) has no branch to judge: only one in the repo's own <repo>-wt
+    // folder, at a commit already on a remote (the log check below), goes (to-do #1593).
+    if (detached && !inside(real(w.path), real(main) + "-wt")) { skip("detached HEAD (no branch to judge)"); continue; }
     const head = (git(["rev-parse", "HEAD"], w.path).out || "").trim();
-    const remote = (git(["config", "--get", "branch." + w.branch + ".remote"], main).out || "").trim() || "origin";
-    // merged? git first
     let merged = null, forge;
-    const def = defaultRef(git, main, remote);
-    if (def && head && git(["merge-base", "--is-ancestor", head, def], main).ok) merged = "in " + def.replace(/^refs\/remotes\//, "");
-    if (!merged) {
-      const track = (git(["for-each-ref", "--format=%(upstream:track)", "refs/heads/" + w.branch], main).out || "").trim();
-      if (track === "[gone]") merged = "its remote branch is gone";
-    }
     const askForge = () => { if (forge === undefined) forge = forgeAsk({run, gh, glab, wt: w.path, branch: w.branch, head, memo}); return forge; };
-    if (!merged) {
-      const fa = askForge();
-      if (fa && fa.kind === "open") { skip("open " + fa.ref + fetchNote); continue; }
-      if (fa) merged = fa.ref + " " + fa.kind;
+    if (detached) merged = "detached at a commit on the remote";
+    else {
+      const remote = (git(["config", "--get", "branch." + w.branch + ".remote"], main).out || "").trim() || "origin";
+      // merged? git first
+      const def = defaultRef(git, main, remote);
+      if (def && head && git(["merge-base", "--is-ancestor", head, def], main).ok) merged = "in " + def.replace(/^refs\/remotes\//, "");
+      if (!merged) {
+        const track = (git(["for-each-ref", "--format=%(upstream:track)", "refs/heads/" + w.branch], main).out || "").trim();
+        if (track === "[gone]") merged = "its remote branch is gone";
+      }
+      if (!merged) {
+        const fa = askForge();
+        if (fa && fa.kind === "open") { skip("open " + fa.ref + fetchNote); continue; }
+        if (fa) merged = fa.ref + " " + fa.kind;
+      }
+      if (!merged) { skip("not merged" + fetchNote); continue; }
     }
-    if (!merged) { skip("not merged" + fetchNote); continue; }
-    // safe?
-    const st = git(["status", "--porcelain"], w.path);
+    // safe? Ignored files (build folders) never show here and go with the folder; worker scratch is deleted first.
+    const st = git(["status", "--porcelain", "-z", "-uall"], w.path);
     if (!st.ok) { skip("git status failed: " + firstLine(st.err), merged); continue; }
-    if (st.out.trim()) { const n = st.out.trim().split("\n").length; skip(`${n} uncommitted or untracked file${n === 1 ? "" : "s"}`, merged); continue; }
+    const {scratch, other} = statusSplit(st.out);
+    if (other.length) { const n = other.length; skip(`${n} uncommitted or untracked file${n === 1 ? "" : "s"} (${other.slice(0, 3).join(", ")}${n > 3 ? ", ..." : ""})`, merged); continue; }
     const lg = git(["log", "--oneline", "HEAD", "--not", "--remotes"], w.path);
     if (!lg.ok) { skip("git log failed: " + firstLine(lg.err), merged); continue; }
     if (lg.out.trim()) {
-      const fa = askForge();
+      const fa = detached ? null : askForge();
       if (!(fa && fa.kind === "merged")) { const n = lg.out.trim().split("\n").length; skip(`${n} commit${n === 1 ? "" : "s"} on no remote`, merged); continue; }
       merged += " (its head is the merged head)";
     }
@@ -195,11 +228,23 @@ export function repoPass(main, ctx) {
     if (held) { skip("a hook or launch agent runs from " + held, merged); continue; }
     const t = lastActivity(git, w.path);
     if (minIdleMs > 0 && t && now - t < minIdleMs) { skip(`git activity in the last ${Math.round(minIdleMs / HOUR)} h`, merged); continue; }
-    if (dryRun) { rows.push({...base, action: "would-remove", why: merged}); continue; }
+    const sn = scratch.length, scratchWords = sn ? `; ${sn} scratch file${sn === 1 ? "" : "s"}` : "";
+    if (dryRun) { rows.push({...base, action: "would-remove", why: merged + scratchWords}); continue; }
+    // the scratch, one file at a time by its full path (never a folder, never rm -r), then git's own remove
+    let gone = 0, left = null;
+    for (const rel of scratch) {
+      const f = path.join(w.path, rel);
+      if (!inside(path.resolve(f), path.resolve(w.path))) { left = rel; break; }
+      try { if (fs.lstatSync(f).isDirectory()) { left = rel; break; } fs.unlinkSync(f); gone++; } catch (e) { if (e.code !== "ENOENT") { left = rel; break; } }
+    }
+    if (left) { skip("could not delete the scratch file " + left, merged); continue; }
     const rm = git(["worktree", "remove", w.path], main, 120000); // never --force
     if (!rm.ok) { skip("git refused to remove it: " + firstLine(rm.err), merged); continue; }
+    const why = merged + (sn ? `; ${gone} scratch file${gone === 1 ? "" : "s"} deleted` : "");
+    if (detached) { rows.push({...base, action: "removed", why}); continue; }
+    if (w.branch === "main" || w.branch === "master") { rows.push({...base, action: "removed", why: why + "; branch kept (the default branch)"}); continue; }
     const br = git(["branch", "-d", w.branch], main); // never -D
-    rows.push({...base, action: "removed", why: merged + (br.ok ? "; branch deleted" : "; branch kept (git: not fully merged)")});
+    rows.push({...base, action: "removed", why: why + (br.ok ? "; branch deleted" : "; branch kept (git: not fully merged)")});
   }
   if (!dryRun && (missing || rows.some(r => r.action === "removed"))) git(["worktree", "prune"], main);
   return rows;

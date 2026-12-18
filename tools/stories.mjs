@@ -5,12 +5,13 @@
 //
 //   node tools/stories.mjs <command> [arguments] [flags]
 //
-//   new --repo <owner/repo> --title <t> --why <w> --ac <criterion>... [--blocked-by <ref>]...
+//   new --repo <owner/repo> --title <t> --why <w> --ac <criterion>... [--ac-owner <criterion>]... [--blocked-by <ref>]...
 //       [--top | --before <ref> | --after <ref> | --to <n>] [--plan <path>] [--todo <n>] [--note <text>]
 //   show <ref> [--json]                     what a worker reads: why, criteria with ids, ticks and proof, blockers, rank
 //   list [--ready] [--repo <owner/repo>] [--json]      open stories in rank order, unranked last
-//   next [--json]                           the first ready story
-//   update <ref> [--title <t>] [--why <w>] [--ac-add <c>]... [--ac-edit <id> <c>]... [--ac-drop <id>]... [--note <text>]
+//   next [--count <n>] [--json]             every ready story with a criterion Claude can meet and nobody on it, in rank
+//                                           order, up to n (default: the bridge's free worker slots, else 4)
+//   update <ref> [--title <t>] [--why <w>] [--ac-add <c>]... [--ac-add-owner <c>]... [--ac-edit <id> <c>]... [--ac-drop <id>]... [--note <text>]
 //   block <ref> --by <ref>                  GitHub's issue dependency first, the body's "Blocked by" line when refused
 //   unblock <ref> --by <ref>
 //   wait-owner <ref> --why <text>           marks a story only the owner can move (label waits-on-owner): the queue never lists it
@@ -40,7 +41,9 @@
 // folder), else stories-config.json in that folder. --repos <a,b>, --order <owner/repo> and --done-days <n> replace a key.
 // --state-dir <dir> names the folder (it also holds the lock every write takes; --lock-wait <seconds>, default 60, is how
 // long a write waits for another one). --gh "<command>" replaces `gh` (the
-// tests' fake forge): it is run with no shell and gets the same arguments.
+// tests' fake forge): it is run with no shell and gets the same arguments. --bridge <url> names the bridge `next` asks who
+// is on each story and how many worker slots are free (default: tools/bridge-target.mjs); --bridge none asks none.
+// A criterion ending "(owner)" (--ac-owner, --ac-add-owner) is one only the owner can meet: `next` passes over it.
 // Exit: 0 done, 1 refused or failed (the reason on stderr), 2 a command line this tool does not take.
 // Shell safety: nothing runs through a shell. A story's text is data: it is printed and sent to `gh` on stdin, never run.
 import {spawnSync} from "node:child_process";
@@ -51,6 +54,7 @@ import {fileURLToPath} from "node:url";
 import {acquireLock} from "./file-lock.mjs";
 import {resolveBridge} from "./bridge-target.mjs";
 import * as F from "./stories-format.mjs";
+import {ownerNamesLoad} from "./public-words.mjs";
 import {readLimit, noteLimit, limitText, isRateLimited} from "./github-limit.mjs";
 
 const {StoryError, parseRef, refText, refKey, oneLine} = F;
@@ -58,14 +62,14 @@ class UsageError extends Error {}
 export class GhError extends Error {}
 const fail = msg => { throw new StoryError(msg); };
 
-const GLOBAL = {"--gh": "v", "--config": "v", "--watchers": "v", "--state-dir": "v", "--repos": "v", "--order": "v", "--done-days": "v", "--lock-wait": "v", "--json": "b", "--help": "b"};
+const GLOBAL = {"--gh": "v", "--config": "v", "--watchers": "v", "--state-dir": "v", "--repos": "v", "--order": "v", "--done-days": "v", "--lock-wait": "v", "--bridge": "v", "--json": "b", "--help": "b"};
 const PLACE = {"--top": "b", "--before": "v", "--after": "v", "--to": "v"};
 export const COMMANDS = {
-  new: {args: [], flags: {"--repo": "v", "--title": "v", "--why": "v", "--ac": "m", "--blocked-by": "m", ...PLACE, "--plan": "v", "--todo": "v", "--note": "v"}},
+  new: {args: [], flags: {"--repo": "v", "--title": "v", "--why": "v", "--ac": "m", "--ac-owner": "m", "--blocked-by": "m", ...PLACE, "--plan": "v", "--todo": "v", "--note": "v"}},
   show: {args: ["ref"], flags: {"--repo": "v"}},
   list: {args: [], flags: {"--ready": "b", "--repo": "v"}},
-  next: {args: [], flags: {}},
-  update: {args: ["ref"], flags: {"--repo": "v", "--title": "v", "--why": "v", "--ac-add": "m", "--ac-edit": "p", "--ac-drop": "m", "--note": "v"}},
+  next: {args: [], flags: {"--count": "v"}},
+  update: {args: ["ref"], flags: {"--repo": "v", "--title": "v", "--why": "v", "--ac-add": "m", "--ac-add-owner": "m", "--ac-edit": "p", "--ac-drop": "m", "--note": "v"}},
   block: {args: ["ref"], flags: {"--repo": "v", "--by": "v"}},
   unblock: {args: ["ref"], flags: {"--repo": "v", "--by": "v"}},
   "wait-owner": {args: ["ref"], flags: {"--repo": "v", "--why": "v"}},
@@ -553,6 +557,62 @@ function prRef(text) {
   return r;
 }
 
+// ---- next (to-do #1539) ----
+// The top ready story alone hid the rest: one whose only open criterion was a try on the owner's device made the queue
+// look empty while sixteen below it had work. `next` lists every ready story (rank order) that has an open criterion
+// Claude can meet (F.claudeOpen: not the owner's by marker or text), not marked waits-on-owner, with nobody on it (the
+// bridge's `on`: a to-do or a live agent carries it), up to --count: the bridge's free worker slots (at least 1), else
+// NEXT_COUNT. --bridge <url> names the bridge, --bridge none skips it (nothing is then known to be on a story).
+export const NEXT_COUNT = 4;
+const BRIDGE_WAIT_MS = 2000;
+export async function bridgeView(o) {
+  if (o["--bridge"] === "none") return null;
+  let t; try { t = resolveBridge({url: o["--bridge"] || null, need: ["url"]}); } catch { return null; }
+  const get = async p => {
+    const r = await fetch(t.url + p, {headers: {"content-type": "application/json", ...(t.token ? {authorization: "Bearer " + t.token} : {})}, signal: AbortSignal.timeout(BRIDGE_WAIT_MS)});
+    if (!r.ok) throw new Error(p + ": " + r.status);
+    return r.json();
+  };
+  try {
+    const [q, st] = await Promise.all([get("/v1/queue-ready").catch(() => null), get("/v1/stories")]);
+    const on = new Map();
+    for (const s of (st && st.stories) || []) { const r = parseRef(s && s.ref); if (r && Array.isArray(s.on) && s.on.length) on.set(refKey(r), s.on); }
+    return {free: q && Number.isInteger(q.free) ? q.free : null, on};
+  } catch { return null; }
+}
+const onText = on => on.map(x => x.kind === "agent" ? "agent " + oneLine(x.id || x.label || "", 40) : x.kind === "todo" ? "to-do #" + x.id : oneLine(x.kind || "?", 20)).join(", ");
+// rows (ordered) → {pick: [{r, mine, owner}], passed: [{ref, why}]}. Pure: the CLI's world and the bridge's view.
+export function nextPick(rows, {count = NEXT_COUNT, on = new Map(), owners = []} = {}) {
+  const pick = [], passed = [];
+  for (const r of rows) {
+    if (pick.length >= count) break;
+    if (r.state !== "ready" || !r.s.trusted) continue;
+    const live = F.liveCriteria(r.s.parsed), mine = F.claudeOpen(live, owners), owner = live.filter(c => !c.done && F.ownerOnly(c.text, owners));
+    const who = on.get(refKey(r.s));
+    if (r.s.waitsOnOwner) passed.push({ref: r.s.ref, why: "waits on the owner"});
+    else if (!mine.length) { if (owner.length) passed.push({ref: r.s.ref, why: "only the owner's criteria are open"}); }
+    else if (who) passed.push({ref: r.s.ref, why: "on it: " + onText(who)});
+    else pick.push({r, mine, owner});
+  }
+  return {pick, passed};
+}
+async function nextStories(rows, o, cfg, w, io, json, warn) {
+  let count = null;
+  if (o["--count"] != null) { count = +o["--count"]; if (!Number.isInteger(count) || count < 1 || count > 50) throw new UsageError("--count is 1 to 50"); }
+  const b = await bridgeView(o);
+  if (!b && o["--bridge"] !== "none") warn("the bridge did not answer: who is on each story is not checked");
+  if (count == null) count = b && b.free != null ? Math.max(1, b.free) : NEXT_COUNT;
+  const {pick, passed} = nextPick(rows, {count, on: b ? b.on : new Map(), owners: cfg.stateDir ? ownerNamesLoad(cfg.stateDir) : []});
+  const ids = cs => cs.map(c => c.id || "(no id)").join(", ");
+  if (o["--json"]) json({stories: pick.map(p => ({...rowJson(p.r), claude: p.mine.map(c => c.id), owner: p.owner.map(c => c.id)})), passed, count, bridge: !!b, errors: w.errors});
+  else {
+    if (!pick.length) io.out("no ready story with work for Claude");
+    for (const p of pick) io.out(rowText(p.r) + "\n       for Claude: " + ids(p.mine) + (p.owner.length ? "   the owner's: " + ids(p.owner) : ""));
+    if (passed.length) io.out("passed over: " + passed.slice(0, 8).map(x => `${x.ref} (${x.why})`).join("; ") + (passed.length > 8 ? ` (+${passed.length - 8} more)` : ""));
+  }
+  return w.errors.length ? 1 : 0;
+}
+
 // ---- the commands ----
 export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s => process.stderr.write(s + "\n")}) {
   const {cmd, args, o} = parseArgs(argv);
@@ -577,13 +637,7 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
     for (const e of w.errors) warn("could not read " + e);
     let rows = ordered(H, w);
     if (o["--repo"]) rows = rows.filter(r => r.s.repo.toLowerCase() === o["--repo"].toLowerCase());
-    if (cmd === "next") {
-      const r = rows.find(r => r.state === "ready");
-      if (o["--json"]) json(r ? rowJson(r) : null);
-      else if (!r) io.out("no ready story");
-      else io.out(rowText(r) + "\n       who is on it: " + ON_UNKNOWN + "\n       " + r.s.url);
-      return w.errors.length ? 1 : 0;
-    }
+    if (cmd === "next") return nextStories(rows, o, cfg, w, io, json, warn);
     if (o["--ready"]) rows = rows.filter(r => r.state === "ready");
     if (o["--json"]) json({stories: rows.map(rowJson), order: w.order ? w.order.issue.ref : null, errors: w.errors});
     else {
@@ -642,7 +696,7 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
   if (cmd === "new") {
     const repo = need("--repo", "owner/repo"), title = F.checkTitle(need("--title", "the outcome"));
     const notes = [o["--note"], o["--plan"] ? "Plan: " + oneLine(o["--plan"]) : "", o["--todo"] ? "To-do " + String(o["--todo"]).replace(/^#/, "") : ""].filter(Boolean).join("\n");
-    const built = F.buildStory({why: o["--why"], criteria: o["--ac"] || [], notes});
+    const built = F.buildStory({why: o["--why"], criteria: [...(o["--ac"] || []), ...(o["--ac-owner"] || []).map(F.withOwnerMark)], notes});
     const place = placeOf(o);
     if (place && !cfg.order) fail("no order repo is configured (--order <owner/repo>), so the story cannot be placed");
     const priv = H.isPrivate(repo);
@@ -675,8 +729,8 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
   }
 
   if (cmd === "update") {
-    const r = ref(args[0]), changes = [], text = [o["--title"], o["--why"], o["--note"], ...(o["--ac-add"] || []), ...(o["--ac-edit"] || []).map(p => p[1])].filter(x => x != null);
-    if (!text.length && !(o["--ac-drop"] || []).length) throw new UsageError("update needs something to change (--title, --why, --ac-add, --ac-edit, --ac-drop, --note)");
+    const r = ref(args[0]), changes = [], text = [o["--title"], o["--why"], o["--note"], ...(o["--ac-add"] || []), ...(o["--ac-add-owner"] || []), ...(o["--ac-edit"] || []).map(p => p[1])].filter(x => x != null);
+    if (!text.length && !(o["--ac-drop"] || []).length) throw new UsageError("update needs something to change (--title, --why, --ac-add, --ac-add-owner, --ac-edit, --ac-drop, --note)");
     const title = o["--title"] != null ? F.checkTitle(o["--title"]) : null;
     const first = writable(H.one(r));
     noPrivateRefs(H, first.repo, first.private, text.join("\n"), "the new text");
@@ -687,7 +741,7 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
       if (o["--why"] != null) body = F.setWhy(body, o["--why"]);
       for (const [id, t] of o["--ac-edit"] || []) { const res = take(F.editCriterion(body, id, t)); changes.push(`${res.id} changed. It was: ${res.was}`); }
       for (const id of o["--ac-drop"] || []) { const res = take(F.dropCriterion(body, id)); changes.push(`${res.id} dropped: ${res.was}`); }
-      for (const t of o["--ac-add"] || []) { const res = take(F.addCriterion(body, t)); changes.push(`${res.id} added: ${F.checkCriterion(t)}`); }
+      for (const t of [...(o["--ac-add"] || []), ...(o["--ac-add-owner"] || []).map(F.withOwnerMark)]) { const res = take(F.addCriterion(body, t)); changes.push(`${res.id} added: ${F.checkCriterion(t)}`); }
       if (o["--note"] != null) body = F.setNotes(body, o["--note"]);
       return body;
     });
@@ -899,7 +953,7 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let code;
-  try { code = run(process.argv.slice(2)); }
+  try { code = await run(process.argv.slice(2)); }
   catch (err) {
     if (err instanceof UsageError) { console.error("stories: " + err.message + "\n(--help lists the commands)"); code = 2; }
     else if (err instanceof StoryError || err instanceof GhError) { console.error("stories: " + err.message); code = 1; }

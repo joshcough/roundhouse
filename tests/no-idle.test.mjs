@@ -42,6 +42,17 @@ test("stories: a ready story with an open criterion Claude can meet is work; one
   assert.equal(storyWorkable(null), false);
 });
 
+test("stories: the (owner) marker and the TestFlight/App Store words make a criterion the owner's; a top story waiting on him hides none below (#1539)", () => {
+  for (const t of ["Shown in TestFlight build 12", "The App Store listing is live", "Sound is checked on a device", "The notes read well (owner)", "Signed off (you)"])
+    assert.ok(storyWorkable(story("o/r#1", [ac(t)])) === false, t);
+  assert.ok(storyWorkable(story("o/r#1", [ac("Each row stores its owner field")])), "the word owner alone is not the marker");
+  const list = [story("o/r#240", [ac("Built", true), ac("Tried on the iPhone")]), ...[1, 2, 3, 4, 5].map(n => story("o/r#" + n, [ac("Does part " + n)]))];
+  const ready = queueReadyStories(list);
+  assert.deepEqual(ready.map(s => s.ref), ["o/r#1", "o/r#2", "o/r#3", "o/r#4", "o/r#5"]);
+  assert.match(queueText([], {free: 4, limit: 4}, ready), /^SLOTS FREE: 4 of 4; ready stories: o\/r#1 Story o\/r#1; o\/r#2 Story o\/r#2; o\/r#3 Story o\/r#3; o\/r#4 Story o\/r#4 \(\+1 more\); start one per free slot, top first\./, "as many as there are free slots");
+  assert.match(queueText([], {free: 1, limit: 3}, ready), /o\/r#3 Story o\/r#3 \(\+2 more\)/, "never fewer than the top three");
+});
+
 test("to-dos: during an install hold, rows about installs wait; with no hold they are ready", () => {
   const rows = [{id: 1, kind: "for-claude", title: "Measure strum timing on the iPad when installs resume", created: 1, done: false},
     {id: 2, kind: "for-claude", title: "Fix the import", created: 2, done: false}];
@@ -52,9 +63,9 @@ test("to-dos: during an install hold, rows about installs wait; with no hold the
 
 test("the QUEUE READY line names ready stories after the to-dos; a stored line keeps its stories", () => {
   const ready = [{id: 7, title: "Fix it", priority: "high"}], st = [{ref: "o/r#29", title: "Stream PS1"}];
-  assert.equal(queueText(ready, {free: 2, limit: 3}, st), "SLOTS FREE: 2 of 3; next ready: #7 Fix it (high); ready stories: o/r#29 Stream PS1; start the top one now. A hold stops installs only.");
-  assert.equal(queueText([], {free: 1, limit: 3}, st), "SLOTS FREE: 1 of 3; ready stories: o/r#29 Stream PS1; start the top one now. A hold stops installs only.");
-  assert.equal(queueStill({kind: "queueready", queue: [7], stories: st, slots: {free: 1, limit: 3}}, []), "SLOTS FREE: 1 of 3; ready stories: o/r#29 Stream PS1; start the top one now. A hold stops installs only.", "its to-do was started since: the stories stand");
+  assert.equal(queueText(ready, {free: 2, limit: 3}, st), "SLOTS FREE: 2 of 3; next ready: #7 Fix it (high); ready stories: o/r#29 Stream PS1; start one per free slot, top first. A hold stops installs only.");
+  assert.equal(queueText([], {free: 1, limit: 3}, st), "SLOTS FREE: 1 of 3; ready stories: o/r#29 Stream PS1; start one per free slot, top first. A hold stops installs only.");
+  assert.equal(queueStill({kind: "queueready", queue: [7], stories: st, slots: {free: 1, limit: 3}}, []), "SLOTS FREE: 1 of 3; ready stories: o/r#29 Stream PS1; start one per free slot, top first. A hold stops installs only.", "its to-do was started since: the stories stand");
   assert.equal(queueSig(ready, st), "#7,o/r#29");
 });
 
@@ -161,7 +172,7 @@ test("bridge: the coordinator ends its turn with a free slot and a ready story -
   const q = await raw(port, "GET", "/v1/queue-ready");
   assert.equal(q.status, 200, q.text);
   assert.deepEqual([q.json.live, q.json.free, q.json.todos, q.json.stories.map(x => x.ref)], [0, 3, [], ["o/r#29"]], "the hold keeps #1 waiting; #22 needs the owner");
-  assert.match(q.json.text, /ready stories: o\/r#29 Stream PS1 songs; start the top one now/);
+  assert.match(q.json.text, /ready stories: o\/r#29 Stream PS1 songs; start one per free slot, top first/);
   await sleep(800);
   assert.equal(queue().length, 0, "no registered session: no idle wake");
   assert.equal((await raw(port, "POST", "/v1/ai-session", {session: "sess-1", terminal: "t1"})).status, 200);
@@ -171,7 +182,7 @@ test("bridge: the coordinator ends its turn with a free slot and a ready story -
   await raw(port, "POST", "/v1/ai-session/heartbeat", {session: "sess-1", event: "Stop"});
   for (let i = 0; i < 40 && !queue().length; i++) await sleep(100);
   assert.equal(queue().length, 1, out());
-  assert.match(queue()[0].text, /^SLOTS FREE: 3 of 3; ready stories: o\/r#29 Stream PS1 songs; start the top one now/);
+  assert.match(queue()[0].text, /^SLOTS FREE: 3 of 3; ready stories: o\/r#29 Stream PS1 songs; start one per free slot, top first/);
   assert.match(out(), /queue ready \(idle\): o\/r#29/);
   writeFileSync(path.join(st, "term-seen-ai"), String(queue()[0].id) + "\n"); // the watcher printed it
   await raw(port, "POST", "/v1/ai-session/heartbeat", {session: "sess-1", event: "Stop"}); // a new stretch, the same list
@@ -180,7 +191,7 @@ test("bridge: the coordinator ends its turn with a free slot and a ready story -
 });
 
 test("Stop hook: no worker running while work waits -> the turn's end is refused once, naming the work; the same list passes after that; a running worker passes", async t => {
-  const s = {q: {live: 0, limit: 3, free: 3, todos: [], stories: [{ref: "o/r#29", title: "Stream"}], sig: "o/r#29", text: "SLOTS FREE: 3 of 3; ready stories: o/r#29 Stream; start the top one now. A hold stops installs only."}};
+  const s = {q: {live: 0, limit: 3, free: 3, todos: [], stories: [{ref: "o/r#29", title: "Stream"}], sig: "o/r#29", text: "SLOTS FREE: 3 of 3; ready stories: o/r#29 Stream; start one per free slot, top first. A hold stops installs only."}};
   const srv = await startServer(async (req, res, rec) => {
     if (rec.path === "/v1/ai-session") return sendJson(res, 200, {session: "sess-ai-1", earParked: true, earAt: Date.now(), owed: 0});
     if (rec.path === "/v1/queue-ready") return sendJson(res, 200, s.q);

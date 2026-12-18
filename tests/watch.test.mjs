@@ -319,7 +319,7 @@ test("watcher: stopped the instant its lock is written, it still removes that lo
 // ends the classic watch (the Stop hook refuses a turn's end with no watcher, so it is restarted); only the pure FYIs
 // (ANSWERED by the helper, MERGE QUEUE) are held for the next row that wakes.
 test("watcher (classic): a QUEUE READY, TODO READY, WORK CHECK or STALLED line alone ends it at once; the cursor moves", {skip}, async t => {
-  for (const [row, head] of [[{kind: "queueready", text: "SLOTS FREE: 2 of 3; ready stories: o/r#29 Stream songs; start the top one now. A hold stops installs only."}, "QUEUE READY: SLOTS FREE: 2 of 3"],
+  for (const [row, head] of [[{kind: "queueready", text: "SLOTS FREE: 2 of 3; ready stories: o/r#29 Stream songs; start one per free slot, top first. A hold stops installs only."}, "QUEUE READY: SLOTS FREE: 2 of 3"],
     [{kind: "todoready", todo: {id: 5, kind: "for-claude"}, text: "T"}, "TODO READY #5 [for-claude] T"],
     [{kind: "workcheck", text: 'WORK CHECK job b1 "x": still running 30 min, past its own 15 min limit (started by you); action: stop it'}, "WORK CHECK job b1"],
     [{kind: "stalled", text: 'STALLED agent a1 "L": silent since 13:05'}, "STALLED agent a1"]]) {

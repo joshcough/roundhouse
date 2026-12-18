@@ -25,6 +25,7 @@ module Component.Search
   , searchButton
   , sheet
   , searchError
+  , resultsLine
   ) where
 
 import Prelude
@@ -186,6 +187,18 @@ searchError = case _ of
   BadAnswer -> "The bridge's answer could not be read."
   _ -> "Search failed."
 
+-- | "3 results, newest first", or, when a group was cut, "161 results: the newest 20 of each kind".
+resultsLine :: Maybe Answer -> String
+resultsLine = case _ of
+  Nothing -> ""
+  Just a ->
+    let
+      total = foldl (\n g -> n + g.total) 0 a.groups
+      cut = foldl (\b g -> b || g.total > length g.hits) false a.groups
+      n = if total == 1 then "1 result" else show total <> " results"
+    in
+      if cut then n <> ": the newest 20 of each kind" else n <> ", newest first"
+
 -- | The longest path the relay takes is 1024 characters; the board stays under this.
 pathMax :: Int
 pathMax = 1000
@@ -254,7 +267,7 @@ sheet p =
     | Just e <- s.error = e
     | not current = "Searching\x2026"
     | count == 0 = "No matches for \x201c" <> words <> "\x201d"
-    | otherwise = (if count == 1 then "1 result" else show count <> " results") <> ", newest first"
+    | otherwise = resultsLine (if current then s.answer else Nothing)
   row = case _ of
     Heading kind title -> HH.h3 [ cls [ "search-group" ], testId ("board.searchGroup." <> kind) ] [ HH.text title ]
     Item i h ->

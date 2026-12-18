@@ -1153,7 +1153,7 @@ tokenForm s =
         ]
     ]
 
--- | The Install update chip's sheet, in Night Roll's words: Install now sends the install request, Not now hides the chip
+-- | The Install update chip's sheet: Install now sends the install request, Not now hides the chip
 -- | until the bridge serves another build (HideAppBar keeps that per device).
 updateSheet :: forall w. HH.HTML w Action
 updateSheet =

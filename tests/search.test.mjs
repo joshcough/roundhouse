@@ -11,6 +11,9 @@ import {APP_BOARD_ROUTES, BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../
 import {createArchive, CACHE_ALL_FILES} from "../bridge/history.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
+import {RETIRED_APPS} from "../tools/apps.mjs";
+
+const RETIRED = Object.keys(RETIRED_APPS).find(k => RETIRED_APPS[k] === "chat"); // the old id that reads as chat
 
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
 const words = q => parseQuery(q).words;
@@ -124,7 +127,7 @@ test("search: at most 20 hits a kind, the total counts them all", () => {
 test("search: chatRows is one app's thread, archive and live, his acked messages that are not a hand-off, every note; the live copy wins", () => {
   const archive = {months: () => ["2026-11"], rows: (name) => name === "terminal" ? [{id: 1, t: 1, app: "chat", acked: true, text: "old mine"}] : [{id: 1, t: 2, app: "chat", text: "old note"}, {id: 2, t: 3, app: "guitar", text: "guitar note"}, {id: 3, t: 4, app: "chat", text: "stale copy"}]};
   const term = {msgs: [{id: 2, t: 5, app: "chat", acked: true, text: "<context>app</context>new mine"}, {id: 3, t: 6, app: "chat", text: "not acked"}, {id: 4, t: 7, app: "chat", acked: true, fwd: "guitar", text: "handed off"}, {id: 5, t: 8, app: "chat", kind: "reaction", acked: true, text: "?"}]};
-  const inbox = {notes: [{id: 3, t: 4, app: "chat", text: "live copy", from: "terminal"}, {id: 4, t: 9, app: "night-roll", text: "a retired app's id is chat", from: "helper"}, {id: 5, t: 10, app: "chat", text: "status line", routine: true}, {id: 6, t: 11, app: "chat", text: "Got it", auto: true}]};
+  const inbox = {notes: [{id: 3, t: 4, app: "chat", text: "live copy", from: "terminal"}, {id: 4, t: 9, app: RETIRED, text: "a retired app's id is chat", from: "helper"}, {id: 5, t: 10, app: "chat", text: "status line", routine: true}, {id: 6, t: 11, app: "chat", text: "Got it", auto: true}]};
   const rows = chatRows(archive, term, inbox, "chat").map(r => [r.kind, r.id, r.who, r.text]);
   assert.deepEqual(rows.sort(), [["msg", 1, "You", "old mine"], ["msg", 2, "You", "new mine"], ["note", 1, "Claude", "old note"], ["note", 3, "Claude", "live copy"], ["note", 4, "helper", "a retired app's id is chat"], ["note", 6, "Claude", "Got it"]].sort(), "a routine note (no bubble) is left out, an auto note stays (review 2)");
   assert.deepEqual(chatRows(archive, term, inbox, "guitar").map(r => r.text), ["guitar note"]);

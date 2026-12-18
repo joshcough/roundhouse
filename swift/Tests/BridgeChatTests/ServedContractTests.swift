@@ -74,6 +74,26 @@ final class ServedContractTests: XCTestCase {
         XCTAssertEqual(r.stepAt(9), TodoStepState(), "a step not served reads unticked")
     }
 
+    /// Story #324: a recurring row draws its repeats chip on its own line (never under "waits on"), offers Pause or Resume
+    /// from the served taps, and a tick of a due one stays open (the bridge re-arms it); a finished run is a done row.
+    func testTodosDrawTheBridgesRecurringRows() throws {
+        let sec = dict(try load(), "todos")
+        let rows = try XCTUnwrap(try JSONDecoder().decode(TodosPage.self, from: data(sec["served"]!)).todos)
+        let armed = try XCTUnwrap(rows.first { $0.id == 31 }), due = try XCTUnwrap(rows.first { $0.id == 32 })
+        let paused = try XCTUnwrap(rows.first { $0.id == 33 }), run = try XCTUnwrap(rows.first { $0.id == 34 })
+        XCTAssertTrue(armed.repeating); XCTAssertFalse(armed.repeatPaused)
+        XCTAssertTrue(paused.repeatPaused)
+        XCTAssertFalse(run.repeating)
+        XCTAssertEqual(armed.chips.filter(\.repeats).count, 1)
+        XCTAssertTrue(armed.chips.first?.text.hasPrefix("daily 07:00 · next ") == true)
+        XCTAssertEqual(paused.chips.first?.text, "mon 09:00 · paused")
+        XCTAssertTrue(armed.handActions.contains("pause")); XCTAssertFalse(armed.canHandAct, "not due: no tick")
+        XCTAssertTrue(paused.handActions.contains("resume"))
+        XCTAssertTrue(due.canHandAct)
+        XCTAssertTrue(run.done); XCTAssertEqual(run.handActions, ["delete"])
+        XCTAssertEqual(run.closesLine, "Run 2 of #31 · daily 07:00 · Dec 13 07:12")
+    }
+
     func testTodosFromANewerBridgeAreUnknownWithNoTap() throws {
         let u = dict(try load(), "unknown")
         let page = try JSONDecoder().decode(TodosPage.self, from: data(u["todos"]!))

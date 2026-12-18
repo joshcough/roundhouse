@@ -37,6 +37,9 @@ public enum TodosID {
     public static let graph = "ai.todos.graph"
     /// A blocked row's long-press "Move to ready": every wait goes, the row joins the ready ones.
     public static let moveToReady = "ai.todos.moveToReady"
+    public static let pause = "ai.todos.pause"     // story #324
+    public static let resume = "ai.todos.resume"
+    public static func repeatChip(_ row: Int) -> String { "ai.todos.repeat.\(row)" }
     /// A ready row's step number (1, 2, 3 on its tab) when it has a soft order.
     public static func step(_ id: Int) -> String { "ai.todos.step.\(id)" }
     /// The i-th chip of a ready row's "unblocks" line: tap = that row.
@@ -401,7 +404,8 @@ struct TodosPanel: View {
                 tick(t)
                 rowMain(t, open: open)
             }
-            if t.isBlocked { waitsLine(t) }
+            if let r = t.chips.first(where: \.repeats) { repeatLine(t, r) }   // story #324
+            if t.isBlocked && !(t.repeating && !t.chips.contains { !$0.unblocks && !$0.repeats }) { waitsLine(t) }
             else if !t.done && !t.blocks.isEmpty { unblocksLine(t) }
             if wide && open { TodoDetailView(store: store, t: t, wide: true).padding(.leading, Self.indent + 10) }
         }
@@ -441,9 +445,17 @@ struct TodosPanel: View {
             Button { onAsk(t); if !wide { store.isOpen = false } } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
                 .accessibilityIdentifier(TodosID.askAbout)
         }
-        if t.isBlocked {
-            Button { Task { await store.act(.unblock, t.id) } } label: { Label("Move to ready", systemImage: "arrow.up.to.line") }
+        if t.isBlocked && !t.repeatPaused {
+            Button { Task { await store.act(.unblock, t.id) } } label: { Label(t.repeating ? "Run it now" : "Move to ready", systemImage: "arrow.up.to.line") }
                 .accessibilityIdentifier(TodosID.moveToReady)
+        }
+        if t.handActions.contains("pause") {   // story #324
+            Button { Task { await store.act(.pause, t.id) } } label: { Label("Pause", systemImage: "pause.circle") }
+                .accessibilityIdentifier(TodosID.pause)
+        }
+        if t.handActions.contains("resume") {
+            Button { Task { await store.act(.resume, t.id) } } label: { Label("Resume", systemImage: "play.circle") }
+                .accessibilityIdentifier(TodosID.resume)
         }
         if t.isOpenItem && t.handActions.contains("foryou") {
             Button { Task { await store.act(.foryou, t.id) } } label: { Label("Move to For you", systemImage: "arrow.up.circle") }
@@ -489,10 +501,20 @@ struct TodosPanel: View {
     private func waitsLine(_ t: TodoItem) -> some View {
         FlowRow(spacing: 6) {
             Text("waits on").font(.caption).foregroundStyle(dim).frame(minHeight: 34)
-            ForEach(Array(t.chips.filter { !$0.unblocks }.enumerated()), id: \.offset) { i, c in
+            ForEach(Array(t.chips.filter { !$0.unblocks && !$0.repeats }.enumerated()), id: \.offset) { i, c in
                 TodoWaitChip(chip: c, line: line) { follow(c) }
                     .accessibilityIdentifier(TodosID.waitChip(t.id, i))
             }
+        }
+        .padding(.leading, Self.indent + 10)
+    }
+
+    /// A recurring row's line (story #324): "repeats" and its schedule with the next time (or "paused", "due since …").
+    private func repeatLine(_ t: TodoItem, _ c: TodoChip) -> some View {
+        FlowRow(spacing: 6) {
+            Text("repeats").font(.caption).foregroundStyle(dim).frame(minHeight: 34)
+            TodoWaitChip(chip: c, line: line) {}
+                .accessibilityIdentifier(TodosID.repeatChip(t.id))
         }
         .padding(.leading, Self.indent + 10)
     }

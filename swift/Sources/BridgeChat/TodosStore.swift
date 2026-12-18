@@ -61,6 +61,8 @@ public struct TodoChip: Codable, Equatable, Sendable {
     }
     public var warn: Bool { tone == "warn" }
     public var unblocks: Bool { role == "unblocks" }
+    /// A recurring row's chip (story #324): "daily 07:00 · next Dec 19 07:00", drawn on its own "repeats" line.
+    public var repeats: Bool { role == "repeats" }
     /// A kind this app can jump to.
     public var jumps: Bool { ["todo", "agent", "change"].contains(kind) }
 }
@@ -209,6 +211,10 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
     public var options: [String] = []
     /// How a closed question row ended ("answered", "timed out", "withdrawn", "closed", "superseded"); nil on a hand tick.
     public var outcome: String?
+    /// Story #324: the row repeats on a schedule (its chip says when next), and is paused (Resume brings it back). The
+    /// bridge serves {repeat: {text, next?, due?, paused?, runs}}; an older bridge none.
+    public var repeating: Bool = false
+    public var repeatPaused: Bool = false
     /// The row's small line: "closes when … or …" while open, the done note once the bridge ticked it; nil: no line.
     public var closesLine: String? {
         if !done { let w = closesOn.map(\.text).filter { !$0.isEmpty }; return w.isEmpty ? nil : "closes when " + w.joined(separator: " or ") }
@@ -297,6 +303,9 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
         url = s(.url).flatMap { $0.hasPrefix("https://") || $0.hasPrefix("http://") ? $0 : nil }
         line = ((try? c.decodeIfPresent(Int.self, forKey: .line)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         options = (((try? c.decodeIfPresent([String].self, forKey: .options)) ?? nil) ?? []).filter { !$0.isEmpty }
+        let rp = (try? named.decodeIfPresent(TodoRepeatServed.self, forKey: NamedKey("repeat"))) ?? nil   // story #324
+        repeating = rp != nil || (((try? c.decodeIfPresent(Bool.self, forKey: .repeating)) ?? nil) ?? false)
+        repeatPaused = rp?.paused ?? (((try? c.decodeIfPresent(Bool.self, forKey: .repeatPaused)) ?? nil) ?? false)
     }
 
     /// One line of the detail: words, or a command (shown in a monospaced box with a copy button; `text` without the "$ ").
@@ -339,6 +348,9 @@ public struct TodosPage: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey { case last, todos, unchanged, changes, counts }
 }
 
+/// A recurring row's served schedule (story #324): only whether it is paused is read; the chip carries the words.
+struct TodoRepeatServed: Decodable { var paused: Bool? }
+
 /// A JSON key by name, for a served field whose name a Swift property already uses.
 struct NamedKey: CodingKey {
     var stringValue: String
@@ -357,7 +369,7 @@ public struct TodoCounts: Codable, Equatable, Sendable {
 }
 
 /// What a row's tick, un-tick, swipe and long-press ask the bridge for. `unblock` is "Move to ready": every wait goes.
-public enum TodoAction: String, Sendable { case done, undo, delete, foryou, unblock }
+public enum TodoAction: String, Sendable { case done, undo, delete, foryou, unblock, pause, resume }   // pause / resume: a recurring row (story #324)
 
 /// The To-do panel's four tabs (#1857, #1865): For you (what must be done now, the default), For Claude (what the assistant
 /// owes), Open (undecided or future questions) and Done. The raw value `open` is For you's, kept for saved tabs.
@@ -577,7 +589,7 @@ public final class TodosStore {
             todos = Self.ordered(rows.map { t in
                 var t = t
                 if let d = inFlight[t.id] { if t.done == d { inFlight[t.id] = nil } else { t.done = d } }
-                if unblocking.contains(t.id) { if t.waits.isEmpty { unblocking.remove(t.id) } else { t.waits = []; t.chips.removeAll { !$0.unblocks }; t.depth = 0 } }
+                if unblocking.contains(t.id) { if t.waits.isEmpty { unblocking.remove(t.id) } else { t.waits = []; t.chips.removeAll { !$0.unblocks && !$0.repeats }; t.depth = 0 } }
                 return t
             })
             let ids = Set(todos.map(\.id))
@@ -646,10 +658,12 @@ public final class TodosStore {
         case .foryou: todos[i].kind = "for-you"
         case .unblock:
             guard todos[i].isBlocked else { return }
-            todos[i].waits = []; todos[i].chips.removeAll { !$0.unblocks }; todos[i].depth = 0
+            todos[i].waits = []; todos[i].chips.removeAll { !$0.unblocks && !$0.repeats }; todos[i].depth = 0
             todos[i].readyAt = now.timeIntervalSince1970 * 1000
             unblocking.insert(id)
             todos = Self.ordered(todos)
+        case .pause, .resume: break   // story #324: the answer brings its new chip
+        case .done where todos[i].repeating: break   // story #324: it stays open (the bridge re-arms it; the run goes to Done)
         case .done, .undo:
             todos[i].done = action == .done
             todos[i].doneAt = action == .done ? now.timeIntervalSince1970 * 1000 : nil

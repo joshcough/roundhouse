@@ -386,7 +386,8 @@ import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettings
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady} from "./todos.mjs";
+import {parseEvery} from "./recur.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, todoRepeatText, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -633,6 +634,12 @@ export function watcherArgs(argv, cmd) {
 //                                                 --todo-list --ready, the queue or its reminder) and turns ready by itself
 //                                                 on the bridge's settle loop once the time passes
 //   --todo-not-before <id> <ISO time | 48h>|none  set or clear a row's start time (this Mac only)
+//   --every <schedule> (on --todo-add; story #324)  the row repeats: 30m (15m at least), 24h, 2d, 1w, daily 07:00,
+//                                                 mon 09:00, mon,wed,fri 09:00, weekdays 09:00, weekends 10:00 (the
+//                                                 bridge's local time). At each due time it turns ready once (TODO READY);
+//                                                 a tick records the run under Done and re-arms it. Never runs anything
+//   --todo-every <id> <schedule>|none             set, change or clear a row's schedule (this Mac only)
+//   --todo-pause <id> / --todo-resume <id>        stop a recurring row coming back / start it again from now
 //   --story <owner/repo#n> (on --todo-add, and on --agent-start / --agent-queued / --agent-update for a hand-made row)
 //                                                 the story the row works on (docs/stories.md): the shape only is
 //                                                 checked, the bridge never calls the forge. GET /v1/stories names the
@@ -712,6 +719,11 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (has("--priority")) body.priority = priorityArg(flag("--priority", ""), "--priority");
     if (has("--attention")) body.attention = attentionArg(flag("--attention", ""));
     if (has("--not-before")) body.notBefore = notBeforeArg(flag("--not-before", ""), "--not-before");
+    if (has("--every")) { // story #324
+      if (has("--not-before")) throw new Error("--todo-add: --every sets the first time itself; give --every or --not-before, not both");
+      if (has("--closes-on")) throw new Error("--todo-add: a recurring row is finished by its tick or its worker, never by --closes-on");
+      body.every = everyArg(flag("--every", ""), "--every");
+    }
     if (has("--story")) body.story = storyArg(flag("--story", ""), "--story");
     const kind = String(body.kind || "for-you");
     if (!String(detail || "").trim() && !body.why && !body.steps && !body.doneWhen && ["for-you", "for-me", "for-claude", "for-ai"].includes(kind)) {
@@ -770,6 +782,10 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "closes", closesOn: v.toLowerCase() === "none" ? "none" : v.split(",").map(x => x.trim()).filter(Boolean)}};
   }
   if (action === "story") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, story: storyArg(P.list[1], "--todo-story " + id) || "none"}}; // docs/stories.md
+  if (action === "every") { // story #324
+    const v = String(P.list[1] == null ? "" : P.list[1]).trim();
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, every: v.toLowerCase() === "none" ? "none" : everyArg(v, "--todo-every " + id)}};
+  }
   if (action === "not-before") { // to-do #211: the server parses it again with its own clock
     const v = notBeforeArg(P.list[1], "--todo-not-before " + id);
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "notbefore", notBefore: v === "" ? "none" : v}};
@@ -807,6 +823,13 @@ function notBeforeArg(v, what) {
   if (s.toLowerCase() === "none") return "";
   if (!s || s.startsWith("--")) throw new Error(what + " takes an ISO time (2026-12-14T21:00) or a span from now (48h, 30m, 2d), or none");
   try { parseNotBefore(s, Date.now()); } catch (err) { throw new Error(what + ": " + err.message); }
+  return s;
+}
+// --every / --todo-every (story #324): checked here (recur.mjs parseEvery) so a typo never reaches the bridge; sent as typed.
+function everyArg(v, what) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s || s.startsWith("--")) throw new Error(what + " takes a schedule: 24h, daily 07:00, mon 09:00, weekdays 09:00" + (what === "--every" ? "" : ", or none"));
+  try { parseEvery(s); } catch (err) { throw new Error(what + ": " + err.message); }
   return s;
 }
 // high | normal | low (any case) for --priority and --todo-priority; anything else throws naming the flag.
@@ -1160,7 +1183,7 @@ export function main(argv, profile) {
       .then(async res => {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
-        const waitsText = t => t ? waitsLine(t.waits) : "";
+        const waitsText = t => t ? waitsLine(t.repeat ? (t.waits || []).filter(x => x.notBefore == null) : t.waits) + (t.repeat ? " · repeats " + todoRepeatText(t.repeat) : "") : ""; // story #324
         const closesText = t => t && !t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "";
         // to-do #835: the reply that names the row goes only now, with the number the bridge assigned (a repeat of the
         // same add answers the first row, so a retry sends the same number). A reply that fails leaves the row and exits 1.
@@ -1186,8 +1209,9 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.images && j.todo.images.length ? " · " + j.todo.images.length + " picture" + (j.todo.images.length > 1 ? "s" : "") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-priority") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.priority) || "normal") + " priority");
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
-        else if (todoCmd === "--todo-step") { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
+        else if (todoCmd === "--todo-step" && !(j.todo && j.todo.repeat && (j.run || j.notDue))) { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
         else if (todoCmd === "--todo-pass") { const t = j.todo || {}, y = t.yourStep; console.log("to-do #" + r.path.split("/")[3] + ": " + (t.turn === "you" ? "his move" + (y ? " (his step " + y.n + " of " + y.of + ": " + y.text + ")" : "") : "still " + (t.turn || "open"))); }
+        else if (["--todo-every", "--todo-pause", "--todo-resume"].includes(todoCmd) || ((todoCmd === "--todo-done" || todoCmd === "--todo-step") && j.todo && j.todo.repeat && (j.run || j.notDue))) console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.repeat ? (j.run ? "run " + j.run.n + " recorded under Done (#" + j.run.id + ") · " : j.notDue ? "not due, nothing recorded · " : "") + "repeats " + todoRepeatText(j.todo.repeat) : "no longer repeats" + waitsText(j.todo))); // story #324
         else if (todoCmd === "--todo-story") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.story ? "story " + j.todo.story : "no story"));
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
@@ -4866,7 +4890,8 @@ const server = http.createServer(async (req, res) => {
       const served = todosRow(box, actId);
       if (r.turned === "you" && served && !served.blocked && !r.todo.pushedAt && !allows("tap-no-turn", who)) todosTurnPush(box, [r.todo]);
     }
-    return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
+    const run = r.run ? box.todos.find(x => x.id === r.run) : null; // story #324: the run a recurring row's tick recorded
+    return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id), ...(run ? {run: {id: run.id, n: run.run}} : {}), ...(r.notDue ? {notDue: true} : {})});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail? or why?/steps?/doneWhen?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
     if (req.method === "GET") {

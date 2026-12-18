@@ -104,6 +104,21 @@ export function briefTodos(prompt, {goal = false} = {}) {
   return null;
 }
 
+// The story a worker is on (story #282, the Work column's ticket card): one brief line "Story: owner/repo#12" (a closing
+// "(read its criteria ...)" or other words after the reference are ignored) or the coordinator's "Goal: story
+// owner/repo#12", in the first 8 KB. Answers "owner/repo#12", or null. Only the shape is checked (stories-store storyRef).
+const STORY_LINE = /^\s*(?:[-*]\s*)?(?:story:|goal:\s*story\s)\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d{1,9})(?![\w#/])/i;
+export function briefStory(prompt) {
+  if (typeof prompt !== "string" || !/story/i.test(prompt)) return null;
+  for (const line of prompt.slice(0, 8192).split("\n")) {
+    const m = STORY_LINE.exec(line);
+    if (!m) continue;
+    const r = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#0*(\d{1,9})$/.exec(m[1]);
+    if (r && !r[1].includes("..") && +r[2] > 0) return r[1] + "#" + +r[2];
+  }
+  return null;
+}
+
 // A skill's own numbered steps (to-do #535), so a brief that runs it can list them and the Agents row shows "Step k of N":
 // the first numbered list under the skill's "## Steps" heading, each step cut to its first sentence.
 //   node tools/brief-steps.mjs --skill build-loop [--skills-dir <dir>]   prints "1. ...", one step per line

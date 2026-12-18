@@ -379,6 +379,7 @@ export function agentLinks(b) {
 function setLinks(a, l) {
   let changed = false;
   for (const [k, v] of Object.entries(l)) {
+    if (k === "story") delete a.storyAuto; // a story set (or cleared) by hand is the row's own (story #282)
     if (v == null) { if (a[k] != null) { delete a[k]; changed = true; } continue; }
     const next = k === "commits" ? [...(a.commits || []).filter(x => !v.includes(x)), ...v].slice(-AGENT_COMMITS_MAX) : v;
     if (JSON.stringify(a[k]) !== JSON.stringify(next)) { a[k] = next; changed = true; }
@@ -593,7 +594,7 @@ export function agentsApply(box, body, now = Date.now()) {
     const held = a && a.state === "queued" ? a : null; // a row that waited its turn keeps what it was given
     if (a) box.agents.splice(box.agents.indexOf(a), 1);
     a = {id, label: id, model: "", state: "running", startedAt: now, brief: "", messages: []};
-    if (held) { a.label = held.label; a.model = held.model; a.brief = held.brief; if (held.app) a.app = held.app; if (held.handLabel) a.handLabel = true; for (const k of [...AGENT_LINK_KEYS, "changeOff", "placeOff"]) if (held[k] != null) a[k] = held[k]; }
+    if (held) { a.label = held.label; a.model = held.model; a.brief = held.brief; if (held.app) a.app = held.app; if (held.handLabel) a.handLabel = true; for (const k of [...AGENT_LINK_KEYS, "changeOff", "placeOff", "todoIds"]) if (held[k] != null) a[k] = held[k]; }
     box.agents.push(a);
     if (held && body.label === id) body = {...body, label: null};   // the CLI's default label (the id) does not replace a real one
     if (held && body.model === "") body = {...body, model: null};
@@ -677,7 +678,7 @@ function link(box, a, aka) {
       a.messages = [...x.messages, ...a.messages].sort((p, q) => p.at - q.at).slice(-AGENT_MSGS_MAX);
       if (x.placeAuto && !a.worktree && !a.branch && !a.repo) a.placeAuto = true;
       if (x.report && !a.report) a.report = x.report;
-      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg", "steps", "wtAlt", ...AGENT_LINK_KEYS]) if (x[k] != null && a[k] == null) a[k] = x[k];
+      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg", "steps", "wtAlt", "todoIds", ...AGENT_LINK_KEYS]) if (x[k] != null && a[k] == null) a[k] = x[k]; // todoIds: its ticket (story #282)
       if (!live(x) && a.state === "running") {
         a.state = x.state; a.stateBy = "auto"; a.stateAt = x.stateAt; a.endedAt = x.endedAt; a.finishedAt = x.finishedAt || x.endedAt;
         if (x.stopBy) a.stopBy = x.stopBy;
@@ -1267,6 +1268,7 @@ function autoEvent(box, ev, now) {
     if (place.worktree) { const alts = wtAltsOf(ev.worktrees); if (alts.length) place.alts = alts; note.place = place; }
     const todos = (Array.isArray(ev.todos) ? ev.todos : []).map(Number).filter(n => Number.isInteger(n) && n > 0 && n < 1e9).slice(0, AGENT_TODOS_MAX); // the brief's "To-do: #41" line (the hook parses it)
     if (todos.length) note.todos = [...new Set(todos)];
+    { const ref = ev.story == null ? null : storyRef(ev.story); if (ref) note.story = ref; } // the brief's "Story: owner/repo#12" line (story #282, the hook parses it)
     const steps = Array.isArray(ev.steps) ? stepsOf(ev.steps) : []; // the brief's numbered list (to-do #301, the hook parses it)
     if (steps.length >= 2) note.steps = steps.map(x => x.text);
     box.spawns = box.spawns.filter(s => s.toolUseId !== toolUseId && now - s.at < AGENT_SPAWN_MS);
@@ -1339,7 +1341,7 @@ function autoEvent(box, ev, now) {
     else {
       if (moved) for (const x of box.spawns) if (x !== s && x.claimedBy === agentId) delete x.claimedBy;
       if (moved && row.steps && row.steps.every(x => !x.at) && !row.touched) delete row.steps; // the other note's list, never ticked
-      if (moved && !row.touched) delete row.todoIds;
+      if (moved && !row.touched) { delete row.todoIds; if (row.storyAuto) { delete row.story; delete row.storyAuto; } }
       delete row.spawnGuess; s.claimedBy = agentId; row.toolUseId = s.toolUseId;
     }
     const own = (row.auto && !row.touched) || !!moved; // a hand-made (linked) or touched row keeps what it was given
@@ -1352,6 +1354,7 @@ function autoEvent(box, ev, now) {
     if (s.place && s.place.alts) for (const p of s.place.alts) addAlt(row, p); // every path the brief's Worktree line named (to-do #400)
     if (s.place) setPlace(row, s.place); // never over a place set by hand, nor after --worktree none (placeOff)
     if (s.todos && !row.todoIds) row.todoIds = s.todos; // the to-do rows it works on: server.mjs marks them started
+    if (s.story && !row.story) { row.story = s.story; row.storyAuto = true; } // its story (story #282): never over one set by hand
     if (s.steps && !(row.steps && row.steps.length)) row.steps = stepsOf(s.steps); // a list given by hand is kept
   };
 
@@ -2123,7 +2126,8 @@ export const timerEndOf = a => {
 };
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
-  for (const k of ["lapsed", "lapsedAt", "hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "lockWait", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "wt", "ciAt", "tq"]) delete v[k];
+  for (const k of ["lapsed", "lapsedAt", "hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "lockWait", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "storyAuto", "wt", "ciAt", "tq"]) delete v[k];
+  if (!a.task && Array.isArray(a.todoIds) && a.todoIds.length) v.todos = a.todoIds; // the to-dos its brief named: the board's ticket card (story #282)
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at, ...(!x.at && a.state === "done" ? {missed: true} : {})})); // to-do #301: data, never the tick times; missed: the row is done and this step was never ticked (msgs #761-#762: "not reported")
   if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)

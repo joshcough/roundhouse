@@ -139,7 +139,7 @@ final class LiveActivityHost {
         let road = Self.road(on: on, enabledInSettings: enabled, push: push, bridgePush: BridgePush.shared.bridgePushOn)
         return [
             .init(key: Self.onKey, label: "Live Activity on the Lock Screen",
-                  help: "While workers run: how many, and how many cards wait on you. It ends when both are zero.",
+                  help: "While workers run, the Lock Screen and the Dynamic Island show how many, and how many cards wait on you. It ends when both are zero. The widgets show the same numbers.",
                   on: on, status: Self.words(road), warn: { if case .appOnly = road { return true }; return road == .offInSettings }()),
             .init(key: Self.detailsKey, label: "Show names on the Lock Screen",
                   help: "Worker names and what a card asks, on the Live Activity and the widgets. Off: numbers only.",

@@ -535,7 +535,6 @@ notificationsSection v = { id: "notifications", title: "", body }
           else
             [ HH.div [ cls [ "settings-card" ], testId "board.lockScreen" ]
                 ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Lock Screen" ] ]
-                    <> [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "While workers run, the Lock Screen and the Dynamic Island show how many, and how many cards wait on you. The widgets show the same numbers." ] ]
                     <> map prefRow lockPrefs
                 )
             ]

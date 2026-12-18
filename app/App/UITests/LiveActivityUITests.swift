@@ -53,6 +53,9 @@ final class LiveActivityUITests: XCTestCase {
         sleep(1)
 
         lock()
+        // iOS asks once, on the Lock Screen, whether to keep this app's Live Activities: the person's answer, not the app's
+        let allow = springboard.buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { shot("la-3a-lock-screen-first-time"); allow.tap(); sleep(2) }
         shot("la-3-lock-screen")
         let onLock = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "3 workers running")).firstMatch
         XCTAssertTrue(onLock.waitForExistence(timeout: 5), "the Lock Screen reads the numbers (AC1)")

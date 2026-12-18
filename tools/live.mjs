@@ -89,6 +89,9 @@ export function repoRoot(repo) {
 // <bridge state>/live-repos.json ({"repos": {"<abs path>": {"at"}}}), or null when this process names no bridge state.
 export function registryFile(env = process.env) {
   if (env.LIVE_REPOS_FILE) return path.resolve(env.LIVE_REPOS_FILE);
+  // Under `node --test` (NODE_TEST_CONTEXT) the bridge state of the machine is never used: a test that records a pass in a
+  // throwaway repo once filled the real live-repos.json (to-do #1606). A test names its own file with LIVE_REPOS_FILE.
+  if (env.NODE_TEST_CONTEXT) return null;
   try { const t = resolveBridge({env, need: ["state"]}); return t.stateDir ? path.join(t.stateDir, "live-repos.json") : null; } catch { return null; }
 }
 export function registeredRepos(file = registryFile()) {

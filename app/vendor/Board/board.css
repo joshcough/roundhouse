@@ -904,6 +904,7 @@ a.jira-key:hover { text-decoration: underline; }
 .jira-type { color: var(--dim); }
 /* the Work panel: a row's worker tag (Agent, Job, Workflow) and a job's last output lines */
 .row .src-tag.worker-agent .src-kind { color: var(--dim); }
+.row .src-tag.worker-agent.helper .src-kind { color: var(--dim); border-style: dashed; }
 .row .src-tag.worker-job .src-kind { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--grid)); }
 .row .src-tag.worker-service .src-kind { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--grid)); }
 .row .src-tag.worker-workflow .src-kind { color: var(--kind-claude); border-color: color-mix(in srgb, var(--kind-claude) 45%, var(--grid)); }

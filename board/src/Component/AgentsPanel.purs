@@ -31,7 +31,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Entry, Ticket, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, ticketFolded, ticketName, ticketOf, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, ticketFolded, ticketName, ticketOf, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (round)
@@ -220,32 +220,32 @@ render ws p =
       entries = tree nowList g
     in
       if null entries then []
-      else [ HH.h3 [ cls [ "group" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap (card g) (ticketCards tk entries)
+      else [ HH.h3 [ cls [ "group" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> (let cs = ticketCards tk entries in concatMap (card g cs) cs)
   -- story #282 (#1473): the ticket (to-do or story) a row works on, its agents under it and their jobs under them
   nowList = shown p (nowRows (vis p))
   tk = ticketOf p.agents p.todos
-  -- rows with no ticket: as today, under "Other" once any row of Now has one (none: nothing changes)
-  anyTicket = any (isJust <<< tk) nowList
-  card :: String -> Card -> Array (HH.HTML w Action)
-  card g c = case c.ticket of
-    Nothing -> (if anyTicket then [ HH.div [ cls [ "ticket-other" ], testId ("ai.agents.ticket." <> g <> ".other") ] [ HH.text "Other" ] ] else []) <> concatMap entry c.entries
+  card :: String -> Array Card -> Card -> Array (HH.HTML w Action)
+  card g cards c = case c.ticket of
+    Nothing -> (if any (isJust <<< _.ticket) cards then [ HH.div [ cls [ "ticket-other" ], testId ("ai.agents.ticket." <> g <> ".other") ] [ HH.text "No to-do or story" ] ] else []) <> concatMap entry c.entries
     Just t ->
       let
         tid = "ai.agents.ticket." <> g <> "." <> t.key
         shut = ticketFolded p.work t.key
       in
         [ HH.div [ cls [ "ticket", clsIf shut "shut" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (ticketName t) ]
-            ([ ticketHead tid t c shut ] <> concatMap entry (cardEntries p.work c))
+            ([ ticketHead g tid t c shut ] <> concatMap (\e -> if isHelper c e then [ HH.div [ cls [ "ticket-helper" ], testId ("ai.agents.helper." <> e.fold.lead.id) ] (entry e) ] else entry e) (cardEntries p.work c))
         ]
-  ticketHead :: String -> Ticket -> Card -> Boolean -> HH.HTML w Action
-  ticketHead tid t c shut =
+  ticketHead :: String -> String -> Ticket -> Card -> Boolean -> HH.HTML w Action
+  ticketHead g tid t c shut =
     let
       name = ticketName t
       title = ticketTitle p.todos p.storyList t
       meta = catMaybes
         [ (\x -> HH.span [ cls [ "ticket-extra" ], testId (tid <> ".extra") ] [ HH.text x ]) <$> cardExtra c
         , (\x -> HH.span [ cls [ "ticket-count" ], testId (tid <> ".count") ] [ HH.text x ]) <$> cardCount c
-        , (\x -> HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text x.text ]) <$> cardState c
+        , (\x -> HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text x.text ]) <$> (case cardState c of
+            Nothing | shut -> Just { text: groupWord g, tone: if g == "working" then "green" else "grey" } -- folded: still says how it stands
+            st -> st)
         ]
       opener = if t.kind == "story" then PlanOpen (Just t.ref) else Jump ("todo:" <> show t.num)
       openWord = if t.kind == "story" then "Open story" else "Open to-do"
@@ -443,10 +443,18 @@ render ws p =
   -- #58 / !69 in its label and its story tag (story #149): chips, so with the row's buttons (first)
   refsParts a =
     let
-      c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (storyTag a)
+      c = ticketTodoTag a <> refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (storyTag a)
     in
       if null c then [] else [ HH.span [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]
   -- story #282: inside its own story's card the row's Story chip would only repeat the card's header
+  groupWord g = case g of
+    "working" -> "Working"
+    "paused" -> "Paused"
+    _ -> "Queued"
+  -- the UI review: in a story card each agent says which of its to-dos it is on
+  ticketTodoTag a = case tk a of
+    Just k | k.kind == "story", not (null k.todos) -> [ HH.span [ cls [ "ticket-tag" ], testId ("ai.agents.ticketTodo." <> a.id) ] [ HH.text (joinWith ", " (map (\n -> "#" <> show n) k.todos)) ] ]
+    _ -> []
   storyTag a = case M.lookup ("agent:" <> a.id) p.stories of
     Just t | Just k <- tk a, k.kind == "story", toLower k.ref == toLower t.ref -> Nothing
     x -> x

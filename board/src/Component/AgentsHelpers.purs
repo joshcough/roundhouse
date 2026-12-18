@@ -95,6 +95,7 @@ module Component.AgentsHelpers
   , ticketFolded
   , toggleTicketFold
   , cardEntries
+  , isHelper
   , workIds
   ) where
 
@@ -820,8 +821,11 @@ ticketTitle todos stories t
 type Card = { ticket :: Maybe Ticket, entries :: Array Entry, todos :: Array Int }
 
 ticketCards :: (Agent -> Maybe Ticket) -> Array Entry -> Array Card
-ticketCards tk es = map (\c -> c { entries = parentFirst c.entries, todos = sort c.todos }) (foldl add [] es)
+ticketCards tk es = otherLast (map (\c -> c { entries = parentFirst c.entries, todos = sort c.todos }) (foldl add [] es))
   where
+  -- the UI review: the rows with no ticket come after the cards, unless one of them needs him
+  otherLast cs = filter (not <<< plainOther) cs <> filter plainOther cs
+  plainOther c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
   add acc e =
     let
       t = tk e.fold.lead
@@ -844,6 +848,13 @@ parentFirst es = nubByEq (\x y -> x.fold.lead.id == y.fold.lead.id) (looks <> co
   startedBy' x e = x.fold.lead.id /= e.fold.lead.id && maybe false (\p -> elem p (names e)) x.fold.lead.parent
   roots = filter (\x -> not (any (startedBy' x) rest)) rest
   walk n e = [ e ] <> (if n >= 4 then [] else concatMap (walk (n + 1)) (filter (\x -> startedBy' x e) rest))
+
+-- | An entry drawn as a helper of another agent in the same card (the UI review: "I cannot tell which agent started
+-- | which agent"): its lead's parent is the lead of another entry there (by id or aka).
+isHelper :: Card -> Entry -> Boolean
+isHelper c e = case e.fold.lead.parent of
+  Just p -> any (\x -> x.fold.lead.id /= e.fold.lead.id && (x.fold.lead.id == p || x.fold.lead.aka == Just p)) c.entries
+  Nothing -> false
 
 -- | Every row a card draws (its agents, their jobs, folded waits too).
 cardRows :: Card -> Array Agent

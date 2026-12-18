@@ -115,12 +115,12 @@ spec = describe "Work by ticket (story #282)" do
     let
       rows = [ loose, worker, storyWorker, reviewer, reviewJob ]
       cards = ticketCards (ticketOf rows todos) (tree rows "working")
-    map (map _.key <<< _.ticket) cards `shouldEqual` [ Nothing, Just "todo:41", Just "story:joshcough/roundhouse#282" ]
-    map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "o1" ], [ "w1", "r1" ], [ "s1" ] ]
-    map cardCount cards `shouldEqual` [ Nothing, Just "2 agents · 1 job", Nothing ]
+    map (map _.key <<< _.ticket) cards `shouldEqual` [ Just "todo:41", Just "story:joshcough/roundhouse#282", Nothing ]
+    map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "w1", "r1" ], [ "s1" ], [ "o1" ] ]
+    map cardCount cards `shouldEqual` [ Just "2 agents · 1 job", Nothing, Nothing ]
     map cardState cards `shouldEqual` [ Nothing, Nothing, Nothing ]
-    map (\c -> c.ticket <#> ticketName) cards `shouldEqual` [ Nothing, Just "To-do #41", Just "Story #282" ]
-    map (\c -> c.ticket >>= ticketTitle todos stories) cards `shouldEqual` [ Nothing, Just "Fix the tick", Just "Work column groups agents under their ticket" ]
+    map (\c -> c.ticket <#> ticketName) cards `shouldEqual` [ Just "To-do #41", Just "Story #282", Nothing ]
+    map (\c -> c.ticket >>= ticketTitle todos stories) cards `shouldEqual` [ Just "Fix the tick", Just "Work column groups agents under their ticket", Nothing ]
   it "in a card a worker reads above the helpers it started, whatever their start order; a cycle loses no row" do
     let cards = ticketCards (ticketOf [ reviewer, worker ] todos) (tree [ reviewer, worker ] "working")
     map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "w1", "r1" ] ]
@@ -169,17 +169,17 @@ spec = describe "Work by ticket (story #282)" do
     let
       f = htmlFacts (AgentsPanel.render [] (props [ loose, worker, reviewer, storyWorker ]))
       card = "testid=ai.agents.ticket.working.todo:41"
-    for_ [ card, card <> ".toggle", card <> ".open", card <> ".count", "text=To-do #41", "text=Fix the tick", "text=2 agents", "text=Open to-do", "testid=ai.agents.ticket.working.other", "text=Other", "testid=ai.agents.ticket.working.story:joshcough/roundhouse#282", "text=Story #282", "text=Open story", "testid=ai.agents.row.r1" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ card, card <> ".toggle", card <> ".open", card <> ".count", "text=To-do #41", "text=Fix the tick", "text=2 agents", "text=Open to-do", "testid=ai.agents.ticket.working.other", "text=No to-do or story", "testid=ai.agents.ticket.working.story:joshcough/roundhouse#282", "text=Story #282", "text=Open story", "testid=ai.agents.row.r1", "testid=ai.agents.helper.r1" ] \x -> has f x `shouldEqual` { x, has: true }
     has f "testid=ai.agents.ticket.working.story:joshcough/roundhouse#282.count" `shouldEqual` { x: "testid=ai.agents.ticket.working.story:joshcough/roundhouse#282.count", has: false } -- one agent: no count
     let g = htmlFacts (AgentsPanel.render [] (props [ loose ]))
-    for_ [ "testid=ai.agents.ticket.working.other", "text=Other" ] \x -> has g x `shouldEqual` { x, has: false }
+    for_ [ "testid=ai.agents.ticket.working.other", "text=No to-do or story" ] \x -> has g x `shouldEqual` { x, has: false }
     has g "testid=ai.agents.row.o1" `shouldEqual` { x: "testid=ai.agents.row.o1", has: true }
     let s = htmlFacts (AgentsPanel.render [] ((props [ worker, reviewer ]) { work = work { ticketFolds = [ "-todo:41" ] } }))
     for_ [ card, "text=To-do #41" ] \x -> has s x `shouldEqual` { x, has: true }
     for_ [ "testid=ai.agents.row.w1", "testid=ai.agents.row.r1" ] \x -> has s x `shouldEqual` { x, has: false }
     -- the worker's card comes before Other when its first row is first
     let order = htmlFacts (AgentsPanel.render [] (props [ worker, loose ]))
-    (indexOf (Pattern "To-do #41") (joinWith "|" order) < indexOf (Pattern "text=Other") (joinWith "|" order)) `shouldEqual` true
+    (indexOf (Pattern "To-do #41") (joinWith "|" order) < indexOf (Pattern "text=No to-do or story") (joinWith "|" order)) `shouldEqual` true
   it "Just finished: a row says the ticket it was on" do
     let
       done = ag """{"id": "f1", "label": "Finished worker", "worker": "agent", "todos": [41], "state": "done", "startedAt": 1796984000000, "finishedAt": 1796985600000, "show": {"group": "finished", "kind": "done", "tone": "grey", "line": "Done · {when}", "step": false}}"""

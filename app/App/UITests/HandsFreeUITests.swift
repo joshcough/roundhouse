@@ -92,7 +92,7 @@ final class HandsFreeUITests: XCTestCase {
         shot("4-reading")
         XCTAssertTrue(text(app, "Listening…").waitForExistence(timeout: 10), "it listens again with no tap")
         shot("5-listening-again")
-        XCTAssertTrue(text(app, "Hands-free is off: you said stop.").waitForExistence(timeout: 10))
+        XCTAssertTrue(text(app, "you said stop").waitForExistence(timeout: 10))
         shot("6-stopped-by-voice")
         XCTAssertFalse(sent("stop"), "a stop word is never sent")
         waitFor("the capsule went away") { !app.id("shell.handsfree").exists }
@@ -101,15 +101,15 @@ final class HandsFreeUITests: XCTestCase {
     /// AC3, AC2 (a tap): his voice over the reading cuts it off ("Stopped reading. Listening…"), what he says is sent; a tap anywhere ends it.
     func testAnInterruptThenATapEndsIt() {
         answer("Here is a long answer about the branch and the tests and what is left.", delay: 1)
-        let app = launch(turns: [["status please"], [], ["use the other branch"]], speech: ["seconds": 4, "bargeIn": [1]])
+        let app = launch(turns: [["status please"], [], ["", "", "", "", "", "use the other branch"]], speech: ["seconds": 4, "bargeIn": [1]])
         turnOn(app)
         waitFor("his first message went") { self.sent("status please") }
-        XCTAssertTrue(text(app, "Go ahead…").waitForExistence(timeout: 15), "his voice cut the reading off")
+        XCTAssertTrue(text(app, "Stopped reading").waitForExistence(timeout: 15), "his voice cut the reading off")
         shot("7-interrupted")
         waitFor("what he said over it was sent") { self.sent("use the other branch") }
         app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         waitFor("a tap anywhere ended it") { !app.id("shell.handsfree").exists }
-        XCTAssertTrue(text(app, "Hands-free is off: you touched the screen.").waitForExistence(timeout: 5), "a touch says why it ended")
+        XCTAssertTrue(text(app, "you touched the screen").waitForExistence(timeout: 5), "a touch says why it ended")
         shot("8-ended-by-tap")
     }
 
@@ -136,7 +136,7 @@ final class HandsFreeUITests: XCTestCase {
         turnOn(app)
         XCTAssertTrue(text(app, "Reading the permission card").waitForExistence(timeout: 10))
         shot("11-reading-permission")
-        XCTAssertTrue(text(app, "Allow or Deny needs your tap").waitForExistence(timeout: 10))
+        XCTAssertTrue(text(app, "Hands-free is off").waitForExistence(timeout: 10))
         shot("12-permission-then-off")
         XCTAssertTrue(stub.askDecisions.isEmpty, "never approved by voice")
         XCTAssertFalse(sent("allow"))

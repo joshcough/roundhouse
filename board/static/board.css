@@ -1275,10 +1275,11 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 @media (pointer: coarse) { .row-head > .jobs-chev { min-height: 44px; padding: 0 12px; } button.row.jobs-folded { min-height: 44px; align-items: center; } }
 /* story #282 (#1473): the ticket (a to-do or a story) a piece of work is on, its agents under it and their jobs under
    them. One level of indent (12 px) inside a hairline card, so Huge text at 390 px keeps its width for the words. */
-.ticket { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 2px 8px 8px 12px; }
-.ticket.shut { padding-bottom: 2px; }
+.ticket { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 8px 8px 8px 12px; }
+.ticket.shut { padding-bottom: 8px; }
 .ticket.shut:has(> .row) { padding-bottom: 8px; } /* folded, a row that needs him still shows under the header */
-.ticket-head { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 2px 8px; }
+.ticket-head { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 2px 8px; margin-bottom: 20px; } /* room for the Reply circle that floats over the first agent row's top edge (never over the Open button) */
+.ticket.shut:not(:has(> .row)) > .ticket-head { margin-bottom: 0; }
 .ticket-toggle { flex: 1 1 0; min-width: 12em; overflow: hidden; min-height: 36px; display: flex; align-items: baseline; gap: 6px; background: none; border: 0; padding: 6px 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .ticket-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .ticket-toggle .chev { flex: none; width: 1.1em; color: var(--text); font-size: 15px; line-height: 1; }

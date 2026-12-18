@@ -55,11 +55,11 @@ spec = describe "agent links (#2001)" do
     case parse """{"id": "bdry0001", "label": "Dry run: Cases", "worker": "job", "tail": ["1", "2", "3", "4", "5", "6"], "exit": 3}""" >>= decodeAgent of
       Nothing -> fail "the job row does not decode"
       Just a -> do
-        [ a.worker, workerTag a.worker ] `shouldEqual` [ "job", "Job" ]
+        [ a.worker, workerTag a ] `shouldEqual` [ "job", "Job" ]
         a.tail `shouldEqual` [ "1", "2", "3", "4", "5" ]
         a.exit `shouldEqual` Just 3
-    map (\t -> (\a -> workerTag a.worker) <$> (parse t >>= decodeAgent)) [ """{"id": "w", "worker": "workflow"}""", """{"id": "x", "worker": "robot"}""" ]
-      `shouldEqual` [ Just "Workflow", Just "Agent" ]
+    map (\t -> workerTag <$> (parse t >>= decodeAgent)) [ """{"id": "w", "worker": "workflow"}""", """{"id": "x", "worker": "robot"}""", """{"id": "y", "worker": "agent", "parent": "x"}""", """{"id": "z", "worker": "job", "parent": "x"}""" ]
+      `shouldEqual` [ Just "Workflow", Just "Agent", Just "Helper", Just "Job" ]
   it "a Job or Workflow row is one line: a short status (running and its elapsed time, or how it ended with its exit code); a failed one keeps its last output line" do
     let
       row t = parse t >>= decodeAgent
@@ -78,7 +78,7 @@ spec = describe "agent links (#2001)" do
     let
       row t = parse t >>= decodeAgent
       now = 1000.0 + 70.0 * 60000.0
-    ((\a -> [ workerTag a.worker, show (isJob a), jobStatus now a ]) <$> row """{"id": "s1", "label": "Run python3", "worker": "service", "state": "running", "startedAt": 1000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Running"}}""")
+    ((\a -> [ workerTag a, show (isJob a), jobStatus now a ]) <$> row """{"id": "s1", "label": "Run python3", "worker": "service", "state": "running", "startedAt": 1000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Running"}}""")
       `shouldEqual` Just [ "Service", "true", "up 1h 10m" ]
   it "the Work lane hides system jobs unless \"Show system jobs\" is on, and Now's count leaves them out" do
     let

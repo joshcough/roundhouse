@@ -117,7 +117,7 @@ spec = describe "Work by ticket (story #282)" do
       cards = ticketCards (ticketOf rows todos) (tree rows "working")
     map (map _.key <<< _.ticket) cards `shouldEqual` [ Just "todo:41", Just "story:acme/app#282", Nothing ]
     map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "w1", "r1" ], [ "s1" ], [ "o1" ] ]
-    map cardCount cards `shouldEqual` [ Just "2 agents · 1 job", Nothing, Nothing ]
+    map cardCount cards `shouldEqual` [ Just "1 agent · 1 helper · 1 job", Nothing, Nothing ]
     map cardState cards `shouldEqual` [ Nothing, Nothing, Nothing ]
     map (\c -> c.ticket <#> ticketName) cards `shouldEqual` [ Just "To-do #41", Just "Story #282", Nothing ]
     map (\c -> c.ticket >>= ticketTitle todos stories) cards `shouldEqual` [ Just "Fix the tick", Just "Work column groups agents under their ticket", Nothing ]
@@ -136,7 +136,7 @@ spec = describe "Work by ticket (story #282)" do
     map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "k1", "w1", "r1" ] ]
     map cardState cards `shouldEqual` [ Just { text: "Needs you", tone: "orange" } ]
     let vis = visibleRows (work { kindsOff = [ "job" ] }) rows
-    map cardCount (ticketCards (ticketOf rows todos) (tree vis "working")) `shouldEqual` [ Just "2 agents · 1 job" ] -- the needs-you job is never filtered away; the quiet one is
+    map cardCount (ticketCards (ticketOf rows todos) (tree vis "working")) `shouldEqual` [ Just "1 agent · 1 helper · 1 job" ] -- the needs-you job is never filtered away; the quiet one is
   it "a ticket with agents in two groups gets a card in each, one fold key" do
     let
       queuedHelper = ag """{"id": "r3", "label": "Queued helper", "worker": "agent", "parent": "w1", "state": "queued", "startedAt": 1796985000000, "show": {"group": "idle", "kind": "queued", "tone": "grey", "line": "Waiting its turn", "step": false}}"""
@@ -169,7 +169,7 @@ spec = describe "Work by ticket (story #282)" do
     let
       f = htmlFacts (AgentsPanel.render [] (props [ loose, worker, reviewer, storyWorker ]))
       card = "testid=ai.agents.ticket.working.todo:41"
-    for_ [ card, card <> ".toggle", card <> ".open", card <> ".count", "text=To-do #41", "text=Fix the tick", "text=2 agents", "text=Open to-do", "testid=ai.agents.ticket.working.other", "text=No to-do or story", "testid=ai.agents.ticket.working.story:acme/app#282", "text=Story #282", "text=Open story", "testid=ai.agents.row.r1", "testid=ai.agents.helper.r1" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ card, card <> ".toggle", card <> ".open", card <> ".count", "text=To-do #41", "text=Fix the tick", "text=1 agent · 1 helper", "text=Open to-do", "testid=ai.agents.ticket.working.other", "text=No to-do or story", "testid=ai.agents.ticket.working.story:acme/app#282", "text=Story #282", "text=Open story", "testid=ai.agents.row.r1", "testid=ai.agents.helper.r1" ] \x -> has f x `shouldEqual` { x, has: true }
     has f "testid=ai.agents.ticket.working.story:acme/app#282.count" `shouldEqual` { x: "testid=ai.agents.ticket.working.story:acme/app#282.count", has: false } -- one agent: no count
     let g = htmlFacts (AgentsPanel.render [] (props [ loose ]))
     for_ [ "testid=ai.agents.ticket.working.other", "text=No to-do or story" ] \x -> has g x `shouldEqual` { x, has: false }

@@ -134,10 +134,10 @@ export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
+  "GET /v1/board/search", // story #326: search everything (bridge/search.mjs); the chat part only in the caller's own thread
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
   "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
-  "GET /v1/board/search", // story #326: search everything (bridge/search.mjs); the chat part only in the caller's own thread
   "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)
 ]);
 // Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
@@ -189,10 +189,10 @@ export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
+  "GET /v1/board/search", // story #326: search everything (bridge/search.mjs); the chat part only in the caller's own thread
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
   "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
-  "GET /v1/board/search", // story #326: search everything (bridge/search.mjs); the chat part only in the caller's own thread
   "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's

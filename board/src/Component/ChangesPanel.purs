@@ -18,6 +18,7 @@ import Prelude
 import Bridge.Types.Change (Change, Hidden)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.ChangesAutofix as ChangesAutofix
 import Component.ChangesHelpers (FixError, approvalsText, endedHidden, endedHiddenText, fixErrorFor, groupHeader, groups, hiddenText, indentClass, keptText, lookText, safeUrl, sourceLine, split, visible)
 import Component.RowActions (changeBar)
 import Component.DiffHelpers (changeDiffTarget, changeDiffable, chipAria, chipLabel)
@@ -32,7 +33,7 @@ import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 
-type Props = { empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, showEnded :: Boolean, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int, handledBy :: Object Int, diffDrafts :: Object Int }
+type Props = { autofix :: ChangesAutofix.Props, empty :: String, changes :: Array Change, checkedAt :: Maybe Number, now :: Number, filter :: String, showEnded :: Boolean, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, reviewName :: Maybe String, hidden :: Hidden, fixing :: Maybe String, fixSent :: Array { id :: String, msg :: String }, fixSending :: Array String, fixError :: Maybe FixError, reviewsBy :: Object Int, handledBy :: Object Int, diffDrafts :: Object Int }
 
 shown :: Props -> Array Change
 shown p = visible p.filter p.showEnded p.changes
@@ -67,6 +68,7 @@ render p =
           src = sourceLine p.checkedAt p.now p.changes
         in
           HH.div [ cls [ "checked", "source", if src.stale || not src.setUp then "warn" else "dim" ], testId (if src.setUp then "ai.changes.checked" else "ai.changes.notSetUp") ] [ HH.text src.text ]
+    , if p.loaded then ChangesAutofix.filtersLine p.autofix p.changes else HH.text "" -- story #327: under the source line (the graph view draws it too)
     , HH.div [ cls [ "rows" ] ]
         ( if null s.live && null s.ended then [ empty "ai.changes.empty" (if not p.loaded then "Loading…" else fromMaybe p.empty (hiddenText p.hidden)) ] <> (if p.loaded then [ endedLine p ] else [])
           else concatMap group (groups s.live) <> [ endedLine p ] <> (if null s.ended then [] else [ HH.h3 [ cls [ "group" ], testId "ai.changes.ended" ] [ HH.text "Merged and closed" ] ] <> map row s.ended) <> hiddenLine
@@ -106,6 +108,7 @@ render p =
                 <> fact "approvals" (approvalsText <$> c.approvals)
                 <> (if c.conflicts then fact "conflicts" (Just "conflicts") else [])
             )
+        , ChangesAutofix.chip c -- story #327: its own line under the facts; a tap opens its to-do
         , case O.lookup c.id p.reviewsBy of
             -- story #178: new comments by others on this change, each a Reviews to-do; a tap opens them in To do
             Just k | k > 0 ->

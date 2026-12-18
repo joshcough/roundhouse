@@ -3785,6 +3785,202 @@
    "want": "age"
   }
  ],
+ "autofix": {
+  "served": {
+   "last": 5,
+   "changes": [
+    {
+     "id": "o/r!1",
+     "title": "Change o/r!1",
+     "state": "open",
+     "repo": "o/r",
+     "source": "b-o/r!1",
+     "target": "main",
+     "updated": 1799999940000,
+     "pipeline": "failed",
+     "comments": {
+      "open": 3,
+      "total": 7
+     },
+     "ref": "!1",
+     "role": "mine",
+     "depth": 0,
+     "look": [
+      "comments",
+      "pipeline"
+     ],
+     "fix": {
+      "text": "Fix change o/r!1: pipeline failed, 3 new comments"
+     },
+     "autofixRepo": "o/r",
+     "autofix": {
+      "state": "queued",
+      "n": 1,
+      "max": 3,
+      "todo": 1
+     }
+    },
+    {
+     "id": "o/r!5",
+     "title": "Change o/r!5",
+     "state": "open",
+     "repo": "o/r",
+     "source": "b-o/r!5",
+     "target": "main",
+     "updated": 1799999940000,
+     "comments": {
+      "open": 1,
+      "total": 1
+     },
+     "ref": "!5",
+     "role": "mine",
+     "depth": 0,
+     "look": [
+      "comments"
+     ],
+     "fix": {
+      "text": "Fix change o/r!5: 1 new comment"
+     },
+     "autofixRepo": "o/r"
+    },
+    {
+     "id": "o/r!6",
+     "title": "Change o/r!6",
+     "state": "draft",
+     "repo": "o/r",
+     "source": "b-o/r!6",
+     "target": "main",
+     "updated": 1799999940000,
+     "pipeline": "failed",
+     "ref": "!6",
+     "role": "mine",
+     "depth": 0,
+     "look": [
+      "pipeline"
+     ],
+     "fix": {
+      "text": "Fix change o/r!6: pipeline failed"
+     },
+     "autofixRepo": "o/r"
+    },
+    {
+     "id": "o/r!7",
+     "title": "Change o/r!7",
+     "state": "open",
+     "repo": "o/r",
+     "source": "b-o/r!7",
+     "target": "main",
+     "updated": 1799999940000,
+     "pipeline": "passed",
+     "ref": "!7",
+     "role": "mine",
+     "depth": 0,
+     "autofixRepo": "o/r"
+    },
+    {
+     "id": "o/r!2",
+     "title": "Change o/r!2",
+     "state": "open",
+     "repo": "o/r",
+     "source": "b-o/r!2",
+     "target": "main",
+     "updated": 1799999940000,
+     "role": "review",
+     "pipeline": "failed",
+     "ref": "!2",
+     "depth": 0,
+     "look": [
+      "pipeline"
+     ]
+    },
+    {
+     "id": "o/r!3",
+     "title": "Change o/r!3",
+     "state": "open",
+     "repo": "o/r",
+     "source": "b-o/r!3",
+     "target": "main",
+     "updated": 1799999940000,
+     "role": "watch",
+     "ref": "!3",
+     "depth": 0
+    },
+    {
+     "id": "o/r!4",
+     "title": "Change o/r!4",
+     "state": "merged",
+     "repo": "o/r",
+     "source": "b-o/r!4",
+     "target": "main",
+     "updated": 1799999940000,
+     "endedAt": 1799999940000,
+     "pipeline": "failed",
+     "ref": "!4",
+     "role": "mine",
+     "depth": 0
+    }
+   ],
+   "names": {
+    "one": "MR",
+    "many": "MRs"
+   },
+   "filters": {
+    "ignoreRepos": [],
+    "maxAgeDays": 365
+   },
+   "autofix": {
+    "max": 3,
+    "repos": [
+     "o/r"
+    ]
+   }
+  },
+  "expect": {
+   "top": {
+    "max": 3,
+    "repos": [
+     "o/r"
+    ]
+   },
+   "rows": [
+    {
+     "id": "o/r!1",
+     "autofixRepo": "o/r",
+     "chip": "queued"
+    },
+    {
+     "id": "o/r!5",
+     "autofixRepo": "o/r",
+     "chip": null
+    },
+    {
+     "id": "o/r!6",
+     "autofixRepo": "o/r",
+     "chip": null
+    },
+    {
+     "id": "o/r!7",
+     "autofixRepo": "o/r",
+     "chip": null
+    },
+    {
+     "id": "o/r!2",
+     "autofixRepo": null,
+     "chip": null
+    },
+    {
+     "id": "o/r!3",
+     "autofixRepo": null,
+     "chip": null
+    },
+    {
+     "id": "o/r!4",
+     "autofixRepo": null,
+     "chip": null
+    }
+   ]
+  }
+ },
  "watchers": {
   "served": {
    "watchers": [

@@ -106,6 +106,8 @@ export const COMMANDS = {
   // --change-list on --change-filters: the poll asks `--change-filters --json --change-list` so that a bridge from before
   // the filters answers its --change-list (should-fix 3); here it changes nothing
   "--change-filters": {pos: [], flags: {"--json": B, "--change-list": B, "--ignore-add": V({arg: "repo", repeat: true}), "--ignore-remove": V({arg: "repo", repeat: true}), "--max-age-days": V({arg: "n"}), "--reset": B}},
+  // auto-fix (story #327, bridge/autofix.mjs): no args lists the repos that are on; <repo> on|off switches one
+  "--change-autofix": {pos: [{name: "repo"}, {name: "on|off"}], flags: {"--json": B}},
   // the Jira lane (jiraArgs)
   "--jira-sync-file": {pos: [{name: "path", required: true, need: "--jira-sync-file needs a file: --jira-sync-file lists.json"}], flags: {}},
   "--jira-clear": {pos: [], flags: {}},

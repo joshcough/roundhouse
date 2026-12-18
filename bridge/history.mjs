@@ -9,12 +9,13 @@ import path from "node:path";
 import {boardThread} from "./board.mjs";
 
 const FILE_RE = /^(terminal|inbox)-(\d{4}-\d{2})\.jsonl$/;
-export const CACHE_FILES = 12; // the archive files held parsed in memory (a month is well under a few MB)
+export const CACHE_FILES = 12; // the archive files held parsed in memory by default (a month is well under a few MB)
+export const CACHE_ALL_FILES = 240; // story #326: search reads every month in order, so its reader holds them all (20 years of terminal + inbox; a past month never changes)
 
 // One state dir's archive. months(): the months that have a file, newest first. rows(name, month): that file's rows,
 // parsed once and read again only when the file changes (its size or mtime). A file that is missing or damaged reads
 // as fewer rows, never an error; a damaged line is skipped.
-export function createArchive(dir, fsm = fs) {
+export function createArchive(dir, fsm = fs, {cap = CACHE_FILES} = {}) {
   const cache = new Map();
   const months = () => {
     let names = []; try { names = fsm.readdirSync(dir); } catch { return []; }
@@ -34,7 +35,7 @@ export function createArchive(dir, fsm = fs) {
       try { const r = JSON.parse(line); if (r && typeof r === "object" && Number.isFinite(+r.id)) out.push(r); } catch { /* a damaged line */ }
     }
     cache.set(file, {sig, rows: out});
-    while (cache.size > CACHE_FILES) cache.delete(cache.keys().next().value);
+    while (cache.size > cap) cache.delete(cache.keys().next().value);
     return out;
   };
   return {months, rows, has: () => months().length > 0};

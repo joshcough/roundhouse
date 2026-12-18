@@ -23,7 +23,7 @@ import Test.Spec.Assertions (shouldEqual)
 import Test.TodoPicturesSpec (htmlFacts)
 
 draw :: Array Change -> String -> Boolean -> Array String
-draw cs q showEnded = htmlFacts (ChangesPanel.render { empty: "No merge requests tracked.", changes: cs, checkedAt: Nothing, now: 0.0, filter: q, showEnded, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty, diffDrafts: FO.empty })
+draw cs q showEnded = htmlFacts (ChangesPanel.render { autofix: { top: Nothing, open: false, editable: true, sending: [], error: Nothing }, empty: "No merge requests tracked.", changes: cs, checkedAt: Nothing, now: 0.0, filter: q, showEnded, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty, diffDrafts: FO.empty })
 
 spec :: Spec Unit
 spec = describe "hide merged changes (story #246)" do
@@ -31,7 +31,7 @@ spec = describe "hide merged changes (story #246)" do
     t <- liftEffect (readTextFile UTF8 "test/fixtures/changes.json")
     let cs = fromMaybe [] (_.changes.items <$> (hush (jsonParser t) >>= decodeChangesPage))
     (split (visible "" false cs)).ended `shouldEqual` []
-    map _.id (split (visible "" true cs)).ended `shouldEqual` [ "shop-api!39" ]
+    map _.id (split (visible "" true cs)).ended `shouldEqual` [ "shop-api!38", "shop-api!39" ]
     elem "shop-api!39" (map (\n -> fromMaybe "" n.change) (mrGraph (visible "" false cs) []).nodes) `shouldEqual` false
     elem "shop-api!39" (map (\n -> fromMaybe "" n.change) (mrGraph (visible "" true cs) []).nodes) `shouldEqual` true
     let off = draw cs "" false
@@ -44,16 +44,16 @@ spec = describe "hide merged changes (story #246)" do
   it "AC2/AC3: one line says how many are hidden and toggles; it follows the text filter; none hidden, no line" do
     t <- liftEffect (readTextFile UTF8 "test/fixtures/changes.json")
     let cs = fromMaybe [] (_.changes.items <$> (hush (jsonParser t) >>= decodeChangesPage))
-    endedHidden "" false cs `shouldEqual` 1
+    endedHidden "" false cs `shouldEqual` 2
     endedHidden "" true cs `shouldEqual` 0
     endedHidden "nothing matches" false cs `shouldEqual` 0
     endedHiddenText 3 `shouldEqual` Just "3 merged or closed hidden"
     endedHiddenText 0 `shouldEqual` Nothing
     let off = draw cs "" false
-    elem "text=1 merged or closed hidden " off `shouldEqual` true
+    elem "text=2 merged or closed hidden " off `shouldEqual` true
     elem "text=Show merged" off `shouldEqual` true
     let on = draw cs "" true
-    elem "text=Showing 1 merged or closed " on `shouldEqual` true
+    elem "text=Showing 2 merged or closed " on `shouldEqual` true
     elem "text=Hide merged" on `shouldEqual` true
     elem "testid=ai.changes.endedLine" (draw cs "nothing matches" false) `shouldEqual` false
   it "AC1: only merged ones: the empty words, and the line under them" do

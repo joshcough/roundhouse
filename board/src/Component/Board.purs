@@ -66,6 +66,8 @@ import Bridge.MonadBridge (pacePost) -- story #191
 import Data.Argonaut.Core (toArray, toString) as J1007
 import Data.Array (mapMaybe) as A1007
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
+import Bridge.MonadBridge (autofixPost) -- story #327
+import Component.ChangesAutofix as ChangesAutofix -- story #327
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
@@ -96,6 +98,7 @@ import Component.RowActions as RowActions
 import Component.MrGraph (mentionKey, mentions, mrGraph)
 import Component.Refs (RefCtx, refCtx)
 import Component.RowLink as RowLink
+import Component.Search as Search
 import Component.TodoGraph (tabGraph)
 import Component.TodosHelpers as TH
 import Component.Projects as Proj
@@ -210,6 +213,7 @@ type State =
   , changesReview :: Maybe String
   , changesNames :: Maybe { one :: String, many :: String } -- the coordinator's words (--changes-names), as GET /v1/changes serves them
   , changesHidden :: { repo :: Int, age :: Int } -- #1998: the "n not shown" counts
+  , autofix :: { top :: Maybe { max :: Int, repos :: Array String }, open :: Boolean, sending :: Array String, error :: Maybe { repo :: String, text :: String } } -- story #327: the MRs Filters > Auto-fix section
   , changesHint :: Maybe Int
   , changesSeen :: Maybe Int
   , changesAt :: Number
@@ -233,12 +237,14 @@ type State =
   , seenNoteT :: Number
   , atBottom :: Boolean
   , newPill :: Boolean
+  , searchBack :: Boolean -- story #326 (UI review): after a search opened an old note, a pill back to the newest
   , filter :: String
   , filterOpen :: Boolean
   , finishedSearch :: String -- to-do #343
   , cursor :: Maybe String
   , flash :: Maybe String
   , keysOpen :: Boolean
+  , search :: Search.SearchState -- story #326: the search sheet (Component.Search)
   , updateOpen :: Boolean -- the "Update ready" sheet (the Install update chip)
   , now :: Number
   , tz :: Number
@@ -433,6 +439,7 @@ initialState i =
   , changesReview: Nothing
   , changesNames: Nothing
   , changesHidden: { repo: 0, age: 0 }
+  , autofix: { top: Nothing, open: false, sending: [], error: Nothing }
   , changesHint: Nothing
   , changesSeen: Nothing
   , changesAt: 0.0
@@ -456,12 +463,14 @@ initialState i =
   , seenNoteT: 0.0
   , atBottom: true
   , newPill: false
+  , searchBack: false
   , filter: ""
   , filterOpen: false
   , finishedSearch: ""
   , cursor: Nothing
   , flash: Nothing
   , keysOpen: false
+  , search: Search.noSearch
   , updateOpen: false
   , now: 0.0
   , tz: 0.0
@@ -599,6 +608,7 @@ render s =
             Nothing -> [ tokenForm s ]
           Nothing -> [ laneBar s, skippedLine s, panesView s, toast s ]
         <> (if s.settingsOpen then [ Settings.sheet (settingsView s) ] else [])
+        <> (if s.search.open then [ Search.sheet { search: s.search, now: s.now, tz: s.tz, many: (changeWordsOf s).many } ] else []) -- story #326
         <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
         <> (if s.updateOpen then [ updateSheet ] else [])
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
@@ -693,6 +703,7 @@ header s =
     , Settings.profileChip (settingsView s)
     , compactButton s -- directly left of the gear (#1479, #1550)
     , Settings.gearButton (settingsView s)
+    , Search.searchButton -- story #326: the app shows this board, so this is its search button too
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     ]
@@ -954,11 +965,11 @@ panesView s =
     Agents -> AgentsPanel.renderWith s.watcherGroupFolds s.watchers (agentsProps s)
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.render (todosProps s)
-    Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
+    Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen }
     Plan -> PlanPanel.render { scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -1157,7 +1168,7 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
+changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, autofix: { top: s.autofix.top, open: s.autofix.open, editable: not s.native, sending: s.autofix.sending, error: s.autofix.error }, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
     Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
     _ -> m) O.empty s.todos, diffDrafts: O.fromFoldable (draftCounts "change" s) }
 
@@ -1821,7 +1832,7 @@ handleAction = case _ of
       -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
       -- changed (a redraw per frame kept the page busy under his finger).
       when (bottom /= st0.atBottom || (st0.newPill && bottom)) do
-        H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom }
+        H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom, searchBack = st.searchBack && not bottom }
   OlderThread -> do
     -- story #213: the bridge's older page first (it reads on into its archive, so a device that never saw a row gets
     -- it, and it is kept here too); when the bridge has nothing older or cannot be reached, this device's own. The time
@@ -1889,6 +1900,23 @@ handleAction = case _ of
     H.modify_ _ { starredOpen = on, reactOpen = Nothing }
     if on then loadStars else toBottom
   StarJump key -> starJump key
+  SearchOpen -> do -- story #326: the last search stays in the box and is asked again
+    H.modify_ \st -> st { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
+    liftEffect Search.selectBox -- UI review: the old words selected, so typing replaces them
+    -- code review: the kept words are asked again (the old answer would miss what came since); "Searching…" meanwhile
+    s <- H.modify \st -> st { search = st.search { seq = st.search.seq + 1, asked = "", sel = 0 } }
+    when (SCU.length (trim s.search.query) >= Search.minChars) (searchRun s.search.seq)
+  SearchClose -> do
+    H.modify_ \st -> st { search = st.search { open = false } }
+    liftEffect (focusById "search-btn") -- UI review: the focus goes back to the button
+  SearchInput q -> do
+    s <- H.modify \st -> st { search = st.search { query = q, seq = st.search.seq + 1, error = Nothing, sel = 0 } }
+    when (SCU.length (trim q) >= Search.minChars) do
+      liftAff (delay (Milliseconds 250.0)) -- one fetch after the typing pauses
+      handleAction (SearchRun s.search.seq)
+  SearchRun n -> searchRun n
+  SearchKey e -> searchKey e
+  SearchPick k -> searchPick k
   FixAsk id -> H.modify_ \st -> if elem id st.fixSending then st else st { fixing = Just id, fixError = fixErrorCleared id st.fixError }
   FixCancel -> H.modify_ _ { fixing = Nothing }
   FixSend id -> do -- #2006: one normal chat message through the board's keyed send (text only), never by itself
@@ -2334,6 +2362,18 @@ handleAction = case _ of
       Right Nothing -> H.modify_ _ { tokensError = Just "the bridge's token report was not understood", tokensAt = Just now }
       Left Missing -> H.modify_ _ { tokensPage = Nothing, tokensAt = Just now } -- an older bridge: no Tokens tab
       Left e -> H.modify_ _ { tokensError = Just (errorText e), tokensAt = Just now }
+  AutofixOpen o -> H.modify_ \st -> st { autofix = st.autofix { open = o, error = Nothing } }
+  AutofixSet repo on -> do -- story #327: once per repo at a time; the answer is GET /v1/changes's, so the panel follows it
+    s <- H.get
+    unless (elem repo s.autofix.sending) do
+      H.modify_ \st -> st { autofix = st.autofix { sending = st.autofix.sending <> [ repo ], error = Nothing } }
+      r <- autofixPost repo on
+      case r of
+        Right j -> applyChanges j
+        Left e -> do
+          H.modify_ \st -> st { autofix = st.autofix { error = Just { repo, text: errorText e } } }
+          when (e == StaleKey) staleKey
+      H.modify_ \st -> st { autofix = st.autofix { sending = filter (_ /= repo) st.autofix.sending } }
   TokenSwitchSet key v -> do
     r <- tokenSwitchPost key v
     H.modify_ _ { tokensError = either (Just <<< errorText) (const Nothing) r }
@@ -2450,7 +2490,7 @@ handleAction = case _ of
       klass <- liftEffect (maybe (pure "") Element.className (target (KE.toEvent e) >>= Element.fromEventTarget))
       let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
       let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener)
-      for_ (if pressing then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
+      for_ (if pressing || (st0.search.open && KE.key e /= "Escape") then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
         s <- H.get
         unless (s.problem /= Nothing && a /= Help && a /= Escape) do
           liftEffect (preventDefault (KE.toEvent e))
@@ -2497,7 +2537,8 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
-    if s.settingsOpen && isJust s.profileForm then handleAction ProfileCancel -- to-do #837: the profile sheet first
+    if s.search.open then handleAction SearchClose -- story #326: the search sheet first (review 7: only Esc reaches the board behind it)
+    else if s.settingsOpen && isJust s.profileForm then handleAction ProfileCancel -- to-do #837: the profile sheet first
     else if s.settingsOpen && isNothing s.dockDrag && isJust s.watcherOpen then handleAction (WatcherPick Nothing) -- a watcher's page: back to the list first
     else if s.settingsOpen && unpaired s.shell then pure unit -- story #250: nothing behind it yet (ToggleSettings)
     else if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
@@ -2505,6 +2546,7 @@ key = case _ of
       liftEffect (focusById "settings-btn")
       settingsClosed
     else escape s
+  Search -> handleAction SearchOpen -- story #326
   Filter -> do
     H.modify_ _ { filterOpen = true }
     liftEffect (focusById "filter")
@@ -2802,6 +2844,57 @@ starJump key = do
     H.modify_ _ { atBottom = false }
     jumpRow key
   else H.modify_ _ { rowNote = Just { text: "That message is no longer in the chat", at: s.now } }
+
+-- | Story #326: the search the box holds, if it is still the newest asking (a late answer to older words is dropped).
+searchRun :: forall o m. MonadAff m => MonadBridge m => Int -> H.HalogenM State Action () o m Unit
+searchRun n = do
+  s0 <- H.get
+  let words = trim s0.search.query
+  when (s0.search.open && s0.search.seq == n && SCU.length words >= Search.minChars) do
+    H.modify_ \st -> st { search = st.search { loading = true } }
+    r <- getJson (Search.queryPath words)
+    H.modify_ \st ->
+      if st.search.seq /= n then st
+      else case r of
+        Right j | Just a <- Search.decodeSearch j -> st { search = st.search { loading = false, asked = words, answer = Just a, error = Nothing, sel = 0 } }
+        Right _ -> st { search = st.search { loading = false, error = Just (Search.searchError BadAnswer) } }
+        Left e -> st { search = st.search { loading = false, error = Just (Search.searchError e) } }
+
+-- | The box's keys: Up / Down move the highlight, Enter opens it (Esc is the board's, in `key`).
+searchKey :: forall o m. MonadAff m => MonadBridge m => KE.KeyboardEvent -> H.HalogenM State Action () o m Unit
+searchKey e = do
+  s <- H.get
+  let
+    keys = if s.search.asked == trim s.search.query then maybe [] Search.hitKeys s.search.answer else []
+    move d = do
+      liftEffect (preventDefault (KE.toEvent e))
+      let at = Search.moveSel (length keys) d s.search.sel
+      H.modify_ \st -> st { search = st.search { sel = at } }
+      liftEffect (scrollIntoViewById ("search-hit-" <> show at))
+  case KE.key e of
+    "ArrowDown" -> move 1
+    "ArrowUp" -> move (-1)
+    "Enter" -> for_ (index keys s.search.sel) \k -> do
+      liftEffect (preventDefault (KE.toEvent e))
+      searchPick k
+    _ -> pure unit
+
+-- | A hit chosen: the sheet closes; a chat message is paged back to and scrolled to (starJump); a row is found the way a
+-- | #row- link finds it (rowLink: its lane, tab and folds, older finished workers paged in), and a to-do opens.
+searchPick :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
+searchPick k = do
+  H.modify_ \st -> st { search = st.search { open = false } }
+  if isJust (stripPrefix (Pattern "note:") k) || isJust (stripPrefix (Pattern "msg:") k) then do
+    showChat
+    starJump k
+    H.modify_ \st -> st { searchBack = not st.atBottom } -- UI review: one tap back to the newest
+  else do
+    s <- H.get
+    for_ (stripPrefix (Pattern "todo:") k >>= Int.fromString) \id -> when (any (\t -> t.id == id) s.todos && not (elem id s.openTodos)) (handleAction (ToggleTodo id))
+    -- UI review: a worker opens with its brief and report showing (its matched words are there); an archived one opens once paged in
+    for_ (stripPrefix (Pattern "agent:") k) \id -> H.modify_ \st -> st { openAgents = if elem id st.openAgents then st.openAgents else cons id st.openAgents }
+    H.modify_ \st -> st { rowLink = Just { hash: domId k, since: st.now }, rowNote = Nothing }
+    rowLinkStep
 
 -- | An opened tapback bar under the newest note can sit below the log's fold (the cards and the composer cover it): bring it in.
 showBar :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Unit
@@ -3327,7 +3420,7 @@ toBottom = do
     let e = HTMLElement.toElement h
     height <- liftEffect (Element.scrollHeight e)
     liftEffect (Element.setScrollTop height e)
-  H.modify_ _ { atBottom = true, newPill = false }
+  H.modify_ _ { atBottom = true, newPill = false, searchBack = false }
 
 blur :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 blur = liftEffect do
@@ -3659,7 +3752,7 @@ applyTodos j = case decodeTodosPage j of
   _ -> pure false
 
 applyChanges :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Unit
-applyChanges j = for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
+applyChanges j = for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, autofix = st.autofix { top = page.autofix }, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
 
 applyThread :: forall o m. MonadAff m => MonadBridge m => Json -> H.HalogenM State Action () o m Unit
 applyThread j = for_ (decodeThread j) \th -> do

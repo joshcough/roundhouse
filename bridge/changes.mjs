@@ -66,6 +66,15 @@ const count = (v, name) => { const n = typeof v === "number" ? v : /^\s*\d+\s*$/
 
 // The short name on screen: the stored ref, else the id's trailing !<n> or #<n>, else the id.
 export const changeRef = row => row.ref || ((/[!#]\d+$/.exec(row.id) || [])[0]) || row.id;
+// The repo a change belongs to, as auto-fix keys it (story #327, bridge/autofix.mjs): the lowercased path of its link before
+// /pull/<n> or /-/merge_requests/<n> (owner/name, or group/sub/name); no such link: its lowercased repo.
+// "" when neither gives a key of the ignore entries' alphabet.
+export function changeRepoKey(row) {
+  let p = ""; try { p = row && row.url ? new URL(String(row.url)).pathname : ""; } catch (err) { p = ""; }
+  const m = /^\/(.+?)\/(?:-\/merge_requests|pull)\/\d+(?:\/.*)?$/.exec(p);
+  const k = (m ? m[1] : String((row && row.repo) || "")).trim().toLowerCase();
+  return IGNORE_ENTRY.test(k) && !k.includes("..") && !/\/\//.test(k) && !/^\/|\/$/.test(k) ? k : "";
+}
 
 // changes.json → the box; no file → an empty box; a file that does not parse → null ("not loaded": callers leave change
 // waits alone and refuse writes rather than overwrite it).
@@ -562,6 +571,7 @@ export function changesText(rows, {all = false} = {}) {
     if (c.comments) parts.push(`comments ${c.comments.open}/${c.comments.total}`);
     if (c.approvals) parts.push(`approvals ${c.approvals.have}${c.approvals.need != null ? "/" + c.approvals.need : ""}`);
     if (c.agent) parts.push(`agent "${c.agentLabel || c.agent}"`);
+    if (c.autofix && c.autofix.state) parts.push(`auto-fix ${c.autofix.state === "gave-up" ? "gave up" : c.autofix.state}${c.autofix.todo ? " (#" + c.autofix.todo + ")" : ""}`); // story #327 (bridge/autofix.mjs)
     if (c.pin) parts.push(`kept (${c.pin}, ${c.filtered === "age" ? "old" : "ignored repo"})`);
     return parts.join(" · ");
   }).join("\n");

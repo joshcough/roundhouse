@@ -107,6 +107,7 @@ of the Mac cannot be added without a test being edited.
 | `bridge/watchers.mjs` | The watcher table, schedules and their rows |
 | `bridge/workcheck.mjs` | The Work check: names stuck jobs every 10 minutes |
 | `bridge/board.mjs` | The board's routes, its key and the app-board gate |
+| `bridge/search.mjs` | Search everything: one scan over the thread, to-dos, workers and MRs, grouped, newest first |
 | `bridge/phonerelay.mjs`, `bridge/localrelay.mjs` | The relay link and the bridge's own small relay for a browser paired by address |
 | `bridge/apns.mjs` | Apple Push |
 | `bridge/peer.mjs` | The peer mailbox between two bridges on one Mac (files, never HTTP) |
@@ -154,6 +155,7 @@ from a process on this Mac. The board's routes need its key; the app's routes ne
 | `/v1/phone`, `/v1/phone/pair`, `/v1/apns/register` | board, app | Pairing a device, registering for push |
 | `/v1/shot`, `/v1/images`, `/v1/file` | apps | Pictures and files sent with a message |
 | `/v1/addons`, `/v1/transcribe`, `/v1/parts` | board, apps | Add-ons: dictation, writers |
+| `GET /v1/board/search?q=` | board, apps | Search everything: the board's own thread (archive too), to-dos, workers and MRs (`bridge/search.mjs`) |
 | `GET /board/` | browser | The board, with its key written into the page |
 
 ### The hook
@@ -314,6 +316,14 @@ stateDiagram-v2
 - **Changes** (`bridge/changes.mjs`): your open PRs or MRs, stacked by base branch, with CI, approvals, comments and
   conflicts, then the ones you review or watch. The bridge only stores and serves them; the Changes watcher fills them
   with your own `gh` or `glab`.
+- **Auto-fix** (`bridge/autofix.mjs`, story #327, [plan](plans/2026-12-18-autofix.md)): a per-repo switch (off by
+  default; the panel's Filters, or `--change-autofix`). With it on, a pipeline of one of your own changes that turns
+  failed, or a new review comment on it, makes one For Claude row with Fix it's words. A red check another loop already
+  filed (the CI watcher's row, the merge queue's) is adopted instead of a second row; while the CI watcher covers the
+  repo the event waits for its row. At most 3 tries a change, then one For you row says it gave up and the red rows are
+  parked in Later. Review and watch changes are never armed; it files and ticks rows only, and never merges. Known
+  limits: a re-run that fails twice between two Changes rounds is one event; with the CI watcher off and the live
+  merger on, the merger's row and an auto-fix row can both exist for one failure.
 - **Questions** come as cards with options, a recommendation, a default and an expiry (`--ask`); the default is taken
   when the time runs out.
 

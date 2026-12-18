@@ -75,6 +75,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--change-list [--all] [--json]`
 - `--changes-names --one <word> --many <words> [--review <words>]`
 - `--change-filters [--json] [--change-list] [--ignore-add <repo>]... [--ignore-remove <repo>]... [--max-age-days <n>] [--reset]`
+- `--change-autofix [<repo>] [<on|off>] [--json]`
 
 ## The Jira lane
 

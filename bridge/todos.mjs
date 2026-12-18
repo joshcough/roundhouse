@@ -1353,7 +1353,7 @@ export function todosView(box, since, opts = {}) {
   const idles = new Map(); // idle rows (todoIdle): served on the row and counted
   for (const t of box.todos) { const i = todoIdle(box, t, byId, now); if (i) idles.set(t.id, i); }
   const serve = t => {
-    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, later, laterAt, every, paused, runs, lastRun, runOf, run, ...r} = t;
+    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, later, laterAt, every, paused, runs, lastRun, runOf, run, autofix, ...r} = t; // autofix: story #327 (bridge/autofix.mjs), never served
     if (runOf) r.runOf = {todo: runOf, n: +run || 0, text: "Run " + (+run || 0) + " · " + notBeforeText(+t.doneAt || +t.created || 0, now)}; // story #324: a finished run of a recurring row
     { const rec = t.done && t.catchUp ? decisionServed(decision) : null; if (rec) r.recorded = rec; } // story #247: where its decisions-file entry went (bridge/decisions.mjs)
     { // to-do #1052: the follow-up's link to the question it answers, and the answered question's to its follow-up

@@ -75,10 +75,10 @@ spec = describe "fixtures from a real bridge" do
     j <- load "changes"
     case decodeChangesPage j of
       Just p -> do
-        length p.changes.items `shouldEqual` 7
+        length p.changes.items `shouldEqual` 8
         p.changes.skipped `shouldEqual` 0
         -- #1997: every served row has a role; his own first, then the one to review, then the watched one
-        map (\c -> c.id <> ":" <> c.role) p.changes.items `shouldEqual` [ "shop-api!41:mine", "shop-api!42:mine", "shop-api!43:mine", "old-tool!3:mine", "lib-core#7:review", "infra#5:watch", "shop-api!39:mine" ]
+        map (\c -> c.id <> ":" <> c.role) p.changes.items `shouldEqual` [ "shop-api!41:mine", "shop-api!42:mine", "shop-api!43:mine", "old-tool!3:mine", "lib-core#7:review", "infra#5:watch", "shop-api!38:mine", "shop-api!39:mine" ]
         map (\g -> g.role <> ":" <> show (length g.rows)) (groups (split p.changes.items).live) `shouldEqual` [ "mine:4", "review:1", "watch:1" ]
         -- #1998: the seed ignores old-tool: !2 was swept (counted), !3 is kept by the coordinator's pin
         p.hidden `shouldEqual` { repo: 1, age: 0 }
@@ -104,6 +104,7 @@ spec = describe "fixtures from a real bridge" do
           , Tuple "old-tool!3" Nothing
           , Tuple "lib-core#7" Nothing
           , Tuple "infra#5" Nothing
+          , Tuple "shop-api!38" Nothing
           , Tuple "shop-api!39" Nothing
           ]
         -- code review of #2006: Send counts once, for the row whose question is open and that is not already sending

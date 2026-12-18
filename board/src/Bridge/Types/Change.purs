@@ -38,12 +38,21 @@ type Change =
   -- | "Fix it" (#2006; to-do #195): the one chat message the bridge decided for this row (bridge/changes.mjs changeFix).
   -- | None served: no button. The board builds no message of its own.
   , fix :: Maybe String
+  -- | Auto-fix (story #327, bridge/autofix.mjs): on his own live rows, the repo key the switch takes; while a fix row is
+  -- | queued or running, or auto-fix gave up, its state, try number and to-do. None served: no chip.
+  , autofixRepo :: Maybe String
+  , autofix :: Maybe AutofixRow
   }
+
+type AutofixRow = { state :: String, n :: Int, max :: Int, todo :: Int }
+
+-- | The top-level `autofix` of GET /v1/changes: the repos it is on for (served once a row of his or a switch exists).
+type Autofix = { max :: Int, repos :: Array String }
 
 -- | reviewName: the coordinator's words for the "To review" header (names.review), if it set any.
 -- | hidden (#1998): how many the filters keep out, by reason (counts only; zero when the bridge serves none).
 -- | names: the coordinator's words for one and many (--changes-names), when it set them (to-do #195: the board says them).
-type ChangesPage = { last :: Int, unchanged :: Boolean, checkedAt :: Maybe Number, changes :: Many Change, reviewName :: Maybe String, names :: Maybe { one :: String, many :: String }, hidden :: Hidden }
+type ChangesPage = { last :: Int, unchanged :: Boolean, checkedAt :: Maybe Number, changes :: Many Change, reviewName :: Maybe String, names :: Maybe { one :: String, many :: String }, hidden :: Hidden, autofix :: Maybe Autofix }
 
 type Hidden = { repo :: Int, age :: Int }
 
@@ -84,6 +93,12 @@ decodeChange j = do
     , filtered: str o "filtered"
     , kids: strs o "kids"
     , fix: field o "fix" >>= obj >>= \f -> str f "text"
+    , autofixRepo: str o "autofixRepo"
+    , autofix: do
+        a <- field o "autofix" >>= obj
+        state <- str a "state"
+        todo <- int a "todo"
+        pure { state, n: intOr 0 a "n", max: intOr 3 a "max", todo }
     }
 
 decodeChangesPage :: Json -> Maybe ChangesPage
@@ -99,6 +114,7 @@ decodeChangesPage j = do
     , hidden: case field o "hidden" >>= obj of
         Just h -> { repo: max 0 (intOr 0 h "repo"), age: max 0 (intOr 0 h "age") }
         Nothing -> { repo: 0, age: 0 }
+    , autofix: field o "autofix" >>= obj >>= \a -> Just { max: intOr 3 a "max", repos: strs a "repos" }
     }
 
 isLive :: Change -> Boolean

@@ -354,7 +354,7 @@ final class BoardSettingsHost {
                              on: !BridgePush.shared.muted, status: st.words))
         }
         let notices = await AgentNotices.shared.refreshStatus()
-        out.append(.init(key: "agentNotices", label: "Notify me when an agent finishes or Claude asks", help: "This \(DictationPrivacy.deviceWord)'s own notification.",
+        out.append(.init(key: "agentNotices", label: "Notify me when a worker finishes or Claude asks", help: "This \(DictationPrivacy.deviceWord)'s own notification.",
                          on: AgentNotices.shared.on, status: notices == .off ? "" : notices.words))
         out += await LiveActivityHost.shared.prefs()   // story #325: the Lock Screen (iPhone with the widgets only)
         // where his voice goes (to-do #836): the shared rows, the same words as every app's own Settings

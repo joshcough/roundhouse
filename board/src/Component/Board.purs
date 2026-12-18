@@ -131,7 +131,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -1159,6 +1159,7 @@ keysSheet many src =
 handleAction :: forall o m. MonadAff m => MonadBridge m => Action -> H.HalogenM State Action () o m Unit
 handleAction = case _ of
   Init -> do
+    liftEffect sheetOpened -- starts the profile sheet's focus watch
     chat <- liftEffect (Prefs.get "chat")
     saved <- liftEffect (Prefs.get "lanes")
     savedDock <- liftEffect (Prefs.get "dock")
@@ -2129,13 +2130,15 @@ handleAction = case _ of
   ProfileUse id -> do
     liftEffect (Native.post (profileMessage "switch" { id, name: "", url: "", token: Nothing, pairing: "" }))
   ProfileFormOpen mode id -> do
+    liftEffect sheetOpened
     H.modify_ \st -> st
       { removing = Nothing
       , profileForm = Just case mode, find (\q -> q.id == id) st.shell.profiles of
           "edit", Just p -> ConnectionSettings.editForm p
           _, _ -> ConnectionSettings.addForm
       }
-    when (mode /= "edit") (liftEffect (focusById "profileName")) -- an edit is first read: no keyboard over it
+    liftAff (delay (Milliseconds 60.0)) -- drawn first, so the focus finds the sheet
+    liftEffect (focusById (if mode == "edit" then "profileSheetDialog" else "profileName")) -- an edit is first read: no keyboard over it
   ProfileField k t -> H.modify_ \st -> st
     { profileForm = st.profileForm <#> \f -> case k of
         "name" -> f { name = t }
@@ -2178,20 +2181,23 @@ handleAction = case _ of
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
   ToggleImage id -> H.modify_ \st -> st { zoomed = if elem id st.zoomed then delete id st.zoomed else cons id st.zoomed }
   KeyDown e -> do
-    let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
-    let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
-    -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open
-    -- (only in a lane's ⋯ menu or on the ⋯: a button elsewhere keeps the focus a click left, and Enter stays Open)
-    -- Enter on a fold's own row (a <summary>: a watcher card's pass, msg #890) opens or folds it, as the browser does
-    -- to-do #1272: Enter on a focused to-do title (or its "+N") opens and closes that row, not the cursor's
-    klass <- liftEffect (maybe (pure "") Element.className (target (KE.toEvent e) >>= Element.fromEventTarget))
-    let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
-    let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener)
-    for_ (if pressing then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
-      s <- H.get
-      unless (s.problem /= Nothing && a /= Help && a /= Escape) do
-        liftEffect (preventDefault (KE.toEvent e))
-        key a
+    st0 <- H.get
+    trapped <- if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e)) else pure false
+    unless trapped do
+      let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
+      let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
+      -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open
+      -- (only in a lane's ⋯ menu or on the ⋯: a button elsewhere keeps the focus a click left, and Enter stays Open)
+      -- Enter on a fold's own row (a <summary>: a watcher card's pass, msg #890) opens or folds it, as the browser does
+      -- to-do #1272: Enter on a focused to-do title (or its "+N") opens and closes that row, not the cursor's
+      klass <- liftEffect (maybe (pure "") Element.className (target (KE.toEvent e) >>= Element.fromEventTarget))
+      let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
+      let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener)
+      for_ (if pressing then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
+        s <- H.get
+        unless (s.problem /= Nothing && a /= Help && a /= Escape) do
+          liftEffect (preventDefault (KE.toEvent e))
+          key a
 
 -- | The profile sheet's Save (to-do #837): what ConnectionSettings.saveMessages says, in order, when the sheet can be
 -- | saved; the sheet closes.

@@ -238,7 +238,7 @@ connectionBody v =
         Nothing -> "Add a profile"
     in
       [ HH.div [ cls [ "profile-sheet-back" ], testId "board.profileSheet" ]
-          [ HH.div [ cls [ "profile-sheet" ], testId "board.profileForm", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-labelledby") "profile-sheet-title" ]
+          [ HH.div [ cls [ "profile-sheet" ], testId "board.profileForm", HP.id "profileSheetDialog", HP.attr (HH.AttrName "tabindex") "-1", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-labelledby") "profile-sheet-title" ]
               ( [ HH.h3 [ HP.id "profile-sheet-title" ] [ HH.text title ]
                 , HH.p [ cls [ "dim" ] ] [ HH.text (intro <> (if f.mode == "add" && not sh.paste then " The new profile becomes the one in use." else "")) ]
                 ]

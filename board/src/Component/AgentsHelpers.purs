@@ -397,7 +397,7 @@ workerTag a = case a.worker of
   "workflow" -> "Workflow"
   _ -> if isHelperRow a then "Helper" else "Agent"
 
--- | An agent another agent started (it has a parent): Josh #1529, "is it worth distinguishing" - a Helper, not a worker.
+-- | An agent another agent started (it has a parent): drawn as a Helper, not a worker.
 isHelperRow :: Agent -> Boolean
 isHelperRow a = not (isJob a) && isJust a.parent
 

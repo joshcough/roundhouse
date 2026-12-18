@@ -171,16 +171,18 @@ final class BoardDictation {
     @ObservationIgnored var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
     @ObservationIgnored private lazy var pacer = DictationPacer(now: { [weak self] in self?.now() ?? 0 }) { [weak self] e, done in
         guard let self else { return done() }
-        if e.text != nil { self.timing.sending() }
+        let n = e.text != nil ? self.timing.sending() : nil
         let taken: @MainActor () -> Void = { [weak self] in
-            if let self, e.text != nil { self.timing.shown(at: self.now()) }
+            if let self, let n { self.timing.shown(at: self.now(), n: n) }
             done()
+            if let self, self.ending, self.pacer.waiting == nil { self.finishTiming() }   // the last update is in: summarise
         }
         if let deliver = self.deliver { deliver(e, taken) } else { self.send(e); taken() }
     }
     @ObservationIgnored private var timing = DictationTiming()
     @ObservationIgnored private var timed = false        // a dictation being measured (from listening on to off)
     @ObservationIgnored private var lastHeard: DictationHeard?
+    @ObservationIgnored private var ending = false      // listening ended; summarised once the last update is in
     /// Is the app in front (a start is refused otherwise)? Tests swap it.
     @ObservationIgnored var inFront: () -> Bool = { UIApplication.shared.applicationState == .active }
     @ObservationIgnored var maxListen: Duration = .seconds(600)
@@ -329,14 +331,24 @@ final class BoardDictation {
     }
 
     /// Story #281: times this dictation, from listening on to off; logged and kept for Settings' line when it ends.
+    /// Listening off: the summary waits for the last update's answer (`deliver`'s callback), or the pacer's guard and a bit.
     private func measure(on: Bool) {
-        if on, !timed { timed = true; timing = DictationTiming(); lastHeard = engine.heard }
+        if on, !timed { finishTiming(); timed = true; timing = DictationTiming(); lastHeard = engine.heard }
         if on, let h = engine.heard, h != lastHeard { lastHeard = h; timing.heard(h) }
-        if !on, timed {
-            timed = false
-            let s = timing.summary(segmentEnds: engine.segmentEnds)
-            BoardNative.log.info("\(DictationTiming.logLine(s), privacy: .public)")
-            DictationTiming.keep(s)
+        if !on, timed, !ending {
+            ending = true
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64((DictationPacer.guardSeconds + 0.5) * 1_000_000_000))
+                self?.finishTiming()
+            }
         }
+    }
+
+    private func finishTiming() {
+        guard timed, ending else { return }
+        timed = false; ending = false
+        let s = timing.summary(segmentEnds: engine.segmentEnds)
+        BoardNative.log.info("\(DictationTiming.logLine(s), privacy: .public)")
+        DictationTiming.keep(s)
     }
 }

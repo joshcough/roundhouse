@@ -40,31 +40,34 @@ public struct DictationTiming: Sendable {
     private var screens: [Double] = []
     private var restarts: [Double] = []
     private var results = 0
-    /// The newest result not yet in a box update that the page took.
-    private var pending: DictationHeard?
+    /// The OLDEST result not yet in a box update the page took (a merged update is as late as its oldest word, review 1).
+    private var pendingAt: Double?
     private var pendingSpoken: Double?
-    /// What went to the page in the update now on its way.
-    private var sent: (spoken: Double?, at: Double)?
+    /// What went to the page in the update now on its way, and its number (a late answer for an older one counts nothing).
+    private var sent: (spoken: Double?, at: Double, n: Int)?
+    private var sends = 0
 
     public init() {}
 
     public mutating func heard(_ h: DictationHeard) {
         results += 1
-        if let s = h.spokenEnd { recognisers.append(max(0, h.at - s)); pendingSpoken = s }
+        if let s = h.spokenEnd { recognisers.append(max(0, h.at - s)); if pendingSpoken == nil { pendingSpoken = s } }
         if let r = h.restart { restarts.append(r) }
-        pending = h
+        if pendingAt == nil { pendingAt = h.at }
     }
 
-    /// An update with the newest words went to the page.
-    public mutating func sending() {
-        guard let p = pending else { return }
-        sent = (pendingSpoken, p.at)
-        pending = nil; pendingSpoken = nil
+    /// An update with the newest words went to the page: its number, for `shown` (nil: no result waiting).
+    @discardableResult public mutating func sending() -> Int? {
+        guard let at = pendingAt else { return nil }
+        sends += 1
+        sent = (pendingSpoken, at, sends)
+        pendingAt = nil; pendingSpoken = nil
+        return sends
     }
 
-    /// The page took the update sent last.
-    public mutating func shown(at t: Double) {
-        guard let s = sent else { return }
+    /// The page took update `n` (nil: the one sent last).
+    public mutating func shown(at t: Double, n: Int? = nil) {
+        guard let s = sent, n == nil || n == s.n else { return }
         sent = nil
         screens.append(max(0, t - s.at))
         if let v = s.spoken { totals.append(max(0, t - v)) }
@@ -111,7 +114,7 @@ public struct DictationTiming: Sendable {
         guard let s, s.updates > 0, let first = s.firstWords, let typical = s.typical, let worst = s.worst else { return nil }
         var parts = "Last dictation: your first words were on screen \(secs(first)) after you said them; then words took "
             + "\(secs(typical)) to appear, \(secs(worst)) at the slowest"
-        if let r = s.recogniser, let sc = s.screen { parts += " (speech recognition up to \(secs(r)), showing them up to \(secs(sc)))" }
+        if let r = s.recogniser, let sc = s.screen { parts += " (speech recognition up to \(secs(r)), the app up to \(secs(sc)))" }
         return parts + "."
     }
 

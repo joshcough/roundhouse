@@ -101,6 +101,24 @@ final class DictationTimingTests: XCTestCase {
         XCTAssertEqual(s.timed, 3); XCTAssertEqual(s.results, 4)
     }
 
+    func testAMergedUpdateIsAsLateAsItsOldestWordAndALateAnswerCountsNothing() {
+        var t = DictationTiming()
+        t.heard(DictationHeard(at: 1.2, spokenEnd: 1.0)); t.heard(DictationHeard(at: 1.6, spokenEnd: 1.5))
+        let first = t.sending()
+        t.heard(DictationHeard(at: 2.2, spokenEnd: 2.0))
+        let second = t.sending()
+        t.shown(at: 3.0, n: first)   // the answer for the first came after the guard let the second go
+        t.shown(at: 2.5, n: second)
+        let s = t.summary()
+        XCTAssertEqual(s.updates, 1)
+        XCTAssertEqual(s.worst!, 0.5, accuracy: 1e-9)
+        var u = DictationTiming()
+        u.heard(DictationHeard(at: 1.2, spokenEnd: 1.0)); u.heard(DictationHeard(at: 1.6, spokenEnd: 1.5))
+        u.sending(); u.shown(at: 2.0)
+        XCTAssertEqual(u.summary().worst!, 1.0, accuracy: 1e-9, "timed from the oldest word in it")
+        XCTAssertEqual(u.summary().screen!, 0.8, accuracy: 1e-9)
+    }
+
     func testAShownWithNothingSentCountsNothing() {
         var t = DictationTiming()
         t.shown(at: 3)
@@ -119,7 +137,7 @@ final class DictationTimingTests: XCTestCase {
         s.updates = 4; s.firstWords = 0.62; s.typical = 0.31; s.worst = 1.44; s.recogniser = 1.2; s.screen = 0.08
         DictationTiming.keep(s, d)
         XCTAssertEqual(DictationTiming.line(d),
-                       "Last dictation: your first words were on screen 0.6 s after you said them; then words took 0.3 s to appear, 1.4 s at the slowest (speech recognition up to 1.2 s, showing them up to 0.1 s).")
+                       "Last dictation: your first words were on screen 0.6 s after you said them; then words took 0.3 s to appear, 1.4 s at the slowest (speech recognition up to 1.2 s, the app up to 0.1 s).")
         var none = DictationTiming.Summary(); none.updates = 0
         DictationTiming.keep(none, d)
         XCTAssertNotNil(DictationTiming.line(d), "an untimed dictation leaves the last line as it was")

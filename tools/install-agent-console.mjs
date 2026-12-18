@@ -64,8 +64,11 @@ const missingDirs = p => { const out = []; for (let d = path.resolve(p); !exists
 const indent = s => String(s).trimEnd().split("\n").map(l => "    " + l).join("\n");
 
 let rl = null, stdinDone = false;
+// No terminal (a Claude's Bash tool, a pipe): nobody can answer, so stop at the first question and say how to go on.
+const NO_TTY = "No terminal to answer in. Show your user the --dry-run, then run again with --yes after they OK it.";
 function ask(q) {
   if (YES) { say(q + " yes (--yes)"); return Promise.resolve(true); }
+  if (!process.stdin.isTTY) { say(`${q}\n  ${NO_TTY}`); stdinDone = true; return Promise.resolve(false); }
   if (stdinDone) return Promise.resolve(false);
   rl = rl || readline.createInterface({input: process.stdin, output: process.stdout});
   rl.once("close", () => { stdinDone = true; });

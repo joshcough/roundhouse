@@ -47,8 +47,6 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/joshcough/roundhouse/main/
 The first line shows every step and changes nothing. The second does it, showing each change and asking `[y/N]` before
 making it. With no clone yet, it fetches the installer into a temporary folder and asks before it clones the repo into
 `~/src/roundhouse` (`ROUNDHOUSE_DIR=/some/where/roundhouse` puts it elsewhere; the folder must end in `/roundhouse`).
-While the repo is private, `curl` cannot read it: use the manual way, which works with your git login.
-
 ### The manual way
 
 ```sh

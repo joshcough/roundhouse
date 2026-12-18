@@ -423,8 +423,8 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// The attach menu's pictures to the page (BoardNative.attachScript): its tray takes them as if picked there.
-    func attach(_ datas: [Data]) {
-        guard loaded, let js = BoardNative.attachScript(datas) else { return }
+    func attach(_ datas: [Data], files: [BoardNative.PickedFile] = []) {
+        guard loaded, let js = BoardNative.attachScript(datas, files: files) else { return }
         webView.evaluateJavaScript(js, in: nil, in: .page, completionHandler: nil)
     }
 
@@ -665,7 +665,7 @@ struct BoardShellView: View {
             }
             .padding(.horizontal, 8).padding(.vertical, 6)
             .background(RoundhouseTheme.background.ignoresSafeArea(edges: .bottom))
-            .confirmationDialog("Add a picture", isPresented: $attachMenu, titleVisibility: .hidden) {
+            .confirmationDialog("Attach", isPresented: $attachMenu, titleVisibility: .hidden) {
                 if attachShot != nil {
                     Button("Screenshot of this screen") { if let d = attachShot { page?.attach([d]) }; attachShot = nil }
                         .accessibilityIdentifier("shell.attach.screenshot")
@@ -687,14 +687,11 @@ struct BoardShellView: View {
                 page?.attach(datas)
             }
         }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { r in
+        // story #277: any file, not only pictures; a picture still goes as a picture, the rest as files the bridge keeps
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
             guard case .success(let urls) = r else { return }
-            let datas: [Data] = urls.prefix(4).compactMap { u in
-                let scoped = u.startAccessingSecurityScopedResource()
-                defer { if scoped { u.stopAccessingSecurityScopedResource() } }
-                return try? Data(contentsOf: u)
-            }
-            page?.attach(datas)
+            let picks = urls.prefix(4).map(BoardNative.pick)
+            page?.attach(picks.compactMap(\.picture), files: picks.compactMap(\.file))
         }
         .cameraCover(isPresented: $showCamera) { d in if let d { page?.attach([d]) } }
         .sheet(isPresented: $relay, onDismiss: {

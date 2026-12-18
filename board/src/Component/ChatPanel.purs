@@ -35,7 +35,7 @@ import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Bridge.NativeHelpers (maxDraft)
-import Component.ShotHelpers (Shot, canSendWith, outgoing, ready, room)
+import Component.ShotHelpers (FileRef, Shot, canSendWith, fileLines, fileType, outgoingAll, ready, room, sizeText)
 import Web.Event.Event (EventType(..))
 import Utils.DataFold (quoteText, segments, Seg(..))
 import Utils.Links as Links
@@ -147,20 +147,19 @@ render p =
                   , HP.type_ HP.ButtonButton
                   , HE.onClick \_ -> AppAttach
                   , HP.disabled (room p.shots == 0)
-                  , HP.title "Add a picture: a screenshot of this screen, a photo or a file"
-                  , HP.attr (HH.AttrName "aria-label") "Add pictures"
+                  , HP.title "Attach a screenshot of this screen, a photo or a file"
+                  , HP.attr (HH.AttrName "aria-label") "Attach"
                   , testId "ai.chat.attach"
                   ]
                   [ clipIcon ]
-              else HH.label [ cls [ "attach" ], HP.title "Add pictures (or paste a screenshot, or drop one here)", testId "ai.chat.attach" ]
+              else HH.label [ cls [ "attach" ], HP.title "Attach pictures or files (or paste a screenshot, or drop files here)", testId "ai.chat.attach" ]
                 [ clipIcon
                 , HH.input
                     [ HP.type_ HP.InputFile
-                    , HP.attr (HH.AttrName "accept") "image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif"
                     , HP.multiple true
                     , HP.disabled (room p.shots == 0)
                     , HE.handler (EventType "change") PickShots
-                    , HP.attr (HH.AttrName "aria-label") "Add pictures"
+                    , HP.attr (HH.AttrName "aria-label") "Attach pictures or files"
                     , testId "ai.chat.attach.input"
                     ]
                 ]
@@ -199,18 +198,21 @@ render p =
               [ HH.text (if p.dictNote /= "" then p.dictNote else "refining…") ]
           else HH.text ""
         , let
-            n = length (outgoing (trim p.draft) (ready p.shots)) -- what Send measures: the words and the pictures' lines
+            n = length (outgoingAll (trim p.draft) (ready p.shots) (fileLines p.shots)) -- what Send measures: the words and the pictures' and files' lines
           in
             if n > maxChars - 2000 then HH.div [ cls [ "count", clsIf (n > maxChars) "over" ] ] [ HH.text (show n <> " / " <> show maxChars) ] else HH.text ""
         ]
     ]
   where
-  -- a picture in the tray: its preview, ✕, and "uploading…" or why it failed
+  -- a picture in the tray: its preview, ✕, and "uploading…" or why it failed; a file (story #277): its chip instead
   shot sh =
-    HH.div [ cls [ "shot", clsIf (isJust sh.error) "failed" ], testId ("ai.chat.shot." <> show sh.n) ]
-      [ HH.img [ HP.src sh.url, HP.alt "Picture to send" ]
-      , HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title "Take this picture off", HP.attr (HH.AttrName "aria-label") "Take this picture off", testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.text "✕" ]
+    HH.div [ cls [ "shot", clsIf (isJust sh.file) "file", clsIf (isJust sh.error) "failed" ], testId ("ai.chat.shot." <> show sh.n) ]
+      [ case sh.file of
+          Just f -> fileChip f.name (sizeText f.size)
+          Nothing -> HH.img [ HP.src sh.url, HP.alt "Picture to send" ]
+      , let what = if isJust sh.file then "file" else "picture" in HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title ("Take this " <> what <> " off"), HP.attr (HH.AttrName "aria-label") ("Take this " <> what <> " off"), testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.text "✕" ]
       , case sh.error, sh.path of
+          Just e, _ | isJust sh.file -> HH.span [ cls [ "shot-state" ] ] [ HH.text ("Not uploaded: " <> e <> ". Send leaves it out.") ]
           Just e, _ -> HH.span [ cls [ "shot-state" ] ] [ HH.text ("Not uploaded: " <> e) ]
           Nothing, Nothing -> HH.span [ cls [ "shot-state" ] ] [ HH.text "uploading…" ]
           Nothing, Just _ -> HH.text ""
@@ -361,6 +363,7 @@ itemView c = case c.it of
                 Data d -> [ Markdown.dataBlock d ]
             )
         , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture c.images c.zoomed "Your picture") x.shots)
+        , if null x.files then HH.text "" else HH.div [ cls [ "files" ], testId ("ai.chat.msg." <> show x.id <> ".files") ] (map (\(f :: FileRef) -> HH.div [ cls [ "file-sent" ], HP.title f.path ] [ fileChip f.name f.size ]) x.files)
         , HH.div [ cls [ "meta" ] ]
             [ replyBtn ("ai.chat.msg." <> show x.id) "Reply to your message" (Mine x)
             , time ("ai.chat.msg." <> show x.id) x.at x.full
@@ -581,6 +584,18 @@ starIcon on =
         , SA.stroke (SA.Named "currentColor")
         , SA.strokeWidth 1.4
         , HP.attr (HH.AttrName "stroke-linejoin") "round"
+        ]
+    ]
+
+-- | A file (story #277): its type (the extension in capitals, else FILE) in a small document outline, its name and size.
+-- | The style guide: no emoji in UI, so the type is a drawn label, not a picture.
+fileChip :: forall w i. String -> String -> HH.HTML w i
+fileChip name size =
+  HH.span [ cls [ "file-chip" ] ]
+    [ HH.span [ cls [ "file-type" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (fileType name) ]
+    , HH.span [ cls [ "file-text" ] ]
+        [ HH.span [ cls [ "file-name" ] ] [ HH.text name ]
+        , HH.span [ cls [ "file-size", "dim", "small" ] ] [ HH.text size ]
         ]
     ]
 

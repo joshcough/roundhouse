@@ -274,7 +274,10 @@ export const RPC_PART_CHUNK = 2400, RPC_UPLOAD_MAX = 1024 * 1024, RPC_OPEN_MAX =
 // A dictation clip (to-do #305) is POST /v1/transcribe, application/x-nr-dictation (one JSON line, then 16 kHz AAC: about
 // 240 KB a minute), at most RPC_UPLOAD_MAX too (about 4 minutes; a longer one keeps the phone's own words).
 export const RPC_DICTATION_TYPE = "application/x-nr-dictation";
-export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX, "image/png": RPC_UPLOAD_MAX, "image/jpeg": RPC_UPLOAD_MAX, [RPC_DICTATION_TYPE]: RPC_UPLOAD_MAX});
+// A file from the iPhone or iPad (story #277) is POST /v1/file?name=…, application/octet-stream, at most RPC_UPLOAD_MAX: it
+// cannot be shrunk as a picture is, so a bigger one is refused with "at most 1 MB" (on the Mac's network it may be 10 MB).
+export const RPC_FILE_TYPE = "application/octet-stream";
+export const RPC_LONG_TYPES = Object.freeze({"application/json": BOARD_BODY_MAX, "image/png": RPC_UPLOAD_MAX, "image/jpeg": RPC_UPLOAD_MAX, [RPC_DICTATION_TYPE]: RPC_UPLOAD_MAX, [RPC_FILE_TYPE]: RPC_UPLOAD_MAX});
 // A chat turn (POST /v1/chat/completions, to-do #349) carries the whole conversation and the app's tool list: its JSON
 // may be longer than the board's, up to RPC_UPLOAD_MAX like a picture.
 export const RPC_CHAT_PATH = "/v1/chat/completions", RPC_CHAT_MAX = RPC_UPLOAD_MAX;
@@ -286,7 +289,7 @@ export const RPC_WRITE_PART_MAX = 256 * 1024;
 // turn carries them.
 export const RPC_SONG_RE = /^[\w./:@ -]{1,160}$/, RPC_JOB_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/;
 // The routes whose body is not JSON, and the types each takes (only in pieces).
-const RPC_RAW_ROUTES = Object.freeze({"/v1/shot": ["image/png", "image/jpeg"], "/v1/transcribe": [RPC_DICTATION_TYPE]});
+const RPC_RAW_ROUTES = Object.freeze({"/v1/shot": ["image/png", "image/jpeg"], "/v1/transcribe": [RPC_DICTATION_TYPE], "/v1/file": [RPC_FILE_TYPE]});
 export const rpcPartsFor = size => Math.max(1, Math.ceil(Math.ceil(size * 4 / 3) / RPC_PART_CHUNK)); // unpadded base64url
 export const RPC_PARTS_MAX = rpcPartsFor(RPC_UPLOAD_MAX);
 // Why a JSON body may not go (a short call's body, or a long one once joined), or "".
@@ -317,23 +320,26 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   const chat = pathname === RPC_CHAT_PATH && b.method === "POST";
   if (b.song != null && (!chat || typeof b.song !== "string" || !RPC_SONG_RE.test(b.song))) return fail(chat ? "bad song" : "only a chat turn names a song");
   if (b.job != null && (!chat || typeof b.job !== "string" || !RPC_JOB_RE.test(b.job))) return fail(chat ? "bad job" : "only a chat turn names a job");
-  const shot = pathname === "/v1/shot", raw = Object.prototype.hasOwnProperty.call(RPC_RAW_ROUTES, pathname) ? RPC_RAW_ROUTES[pathname] : null, ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || "", pv};
+  const shot = pathname === "/v1/shot", file = pathname === "/v1/file", raw = Object.prototype.hasOwnProperty.call(RPC_RAW_ROUTES, pathname) ? RPC_RAW_ROUTES[pathname] : null, ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || "", pv};
   if (chat) { if (b.song != null) ok.song = b.song; if (b.job != null) ok.job = b.job; }
   if (b.parts != null) { // a long request's head: the body follows in pieces
     if (b.method !== "POST" || b.body != null) return fail("only a send comes in pieces, and its body is in the pieces");
     const partsStart = PARTS_JOB_RE.test(pathname) && b.type === "application/json";
     const max = chat && b.type === "application/json" ? RPC_CHAT_MAX : partsStart ? RPC_WRITE_PART_MAX : Object.prototype.hasOwnProperty.call(RPC_LONG_TYPES, b.type) ? RPC_LONG_TYPES[b.type] : 0;
-    if (!max) return fail("a long request is JSON, a picture as image/png or image/jpeg, or a dictation clip");
+    if (!max) return fail("a long request is JSON, a picture as image/png or image/jpeg, a file as " + RPC_FILE_TYPE + ", or a dictation clip");
     if (raw ? !raw.includes(b.type) : b.type !== "application/json") {
       if (pathname === "/v1/transcribe") return fail("a dictation clip is " + RPC_DICTATION_TYPE);
+      if (file) return fail("a file is " + RPC_FILE_TYPE);
+      if (b.type === RPC_FILE_TYPE) return fail("only POST /v1/file takes a file");
       return fail(shot ? "a picture is image/png or image/jpeg" : b.type === RPC_DICTATION_TYPE ? "only POST /v1/transcribe takes a dictation clip" : "only POST /v1/shot takes a picture");
     }
-    if (!Number.isInteger(b.size) || b.size < 1 || b.size > max) return fail(shot ? "too big to send through the relay (at most 1 MB)" : "too long to send through the relay");
+    if (!Number.isInteger(b.size) || b.size < 1 || b.size > max) return fail(shot || file ? "too big to send through the relay (at most 1 MB)" : "too long to send through the relay");
     if (b.parts !== rpcPartsFor(b.size)) return fail("the pieces do not add up to the size");
     if (typeof b.sha !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(b.sha)) return fail("bad sha");
     return {...ok, long: {n: b.parts, size: b.size, sha: b.sha, type: b.type}};
   }
   if (shot) return fail("a picture comes in pieces through the relay");
+  if (file) return fail("a file comes in pieces through the relay");
   if (raw) return fail("a dictation clip comes in pieces through the relay");
   if (b.method !== "POST") { if (b.body != null) return fail(b.method === "GET" ? "a read carries no body" : "a stop carries no body"); }
   else if (b.body != null) {

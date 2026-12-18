@@ -65,6 +65,38 @@ final class BoardNativeTests: XCTestCase {
         XCTAssertEqual(BoardNative.picture(png)?.mime, "image/png"); XCTAssertEqual(BoardNative.picture(jpg)?.mime, "image/jpeg")
     }
 
+    /// Story #277: a file from Files that is not a picture goes in the same event as {name, base64}; one over 10 MB as
+    /// {name, size, tooBig} with no bytes (the page says it is too big); files alone still make an event.
+    func testTheAttachScriptCarriesFiles() throws {
+        let pdf = Data("%PDF-1.7 x".utf8)
+        let js = try XCTUnwrap(BoardNative.attachScript([], files: [BoardNative.PickedFile(name: "Q3 \"report\".pdf", data: pdf, size: pdf.count),
+                                                                    BoardNative.PickedFile(name: "huge.mov", data: nil, size: 50_000_000)]))
+        XCTAssertTrue(js.contains("\"pictures\":[]"))
+        XCTAssertTrue(js.contains(pdf.base64EncodedString()))
+        XCTAssertTrue(js.contains(#"{"name":"huge.mov","size":50000000,"tooBig":true}"#), js)
+        let over = try XCTUnwrap(BoardNative.attachScript([], files: [BoardNative.PickedFile(name: "x.bin", data: Data(count: BoardNative.fileMax + 1), size: BoardNative.fileMax + 1)]))
+        XCTAssertTrue(over.contains("\"tooBig\":true")); XCTAssertLessThan(over.count, 400, "bytes over the cap are never sent to the page")
+        XCTAssertNil(BoardNative.attachScript([], files: []))
+    }
+
+    /// Story #277: Files' pick: a picture by its type goes as a picture, a text file as a file, a big one with no bytes read.
+    func testPickReadsOnlyWhatFits() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let txt = dir.appendingPathComponent("notes.txt"), png = dir.appendingPathComponent("shot.png"), big = dir.appendingPathComponent("big.zip")
+        try Data("hello".utf8).write(to: txt)
+        try Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3]).write(to: png)
+        try Data(count: BoardNative.fileMax + 1).write(to: big)
+        let t = BoardNative.pick(txt)
+        XCTAssertNil(t.picture); XCTAssertEqual(t.file, BoardNative.PickedFile(name: "notes.txt", data: Data("hello".utf8), size: 5))
+        let p = BoardNative.pick(png)
+        XCTAssertNotNil(p.picture); XCTAssertNil(p.file)
+        let b = BoardNative.pick(big)
+        XCTAssertNil(b.picture); XCTAssertEqual(b.file?.data, nil); XCTAssertEqual(b.file?.size, BoardNative.fileMax + 1)
+        XCTAssertTrue(BoardNative.pick(dir).picture == nil && BoardNative.pick(dir).file == nil, "a folder is nothing")
+    }
+
     // MARK: the event script, in a real page
 
     func testTheEventReachesThePageAsItWasSent() async throws {

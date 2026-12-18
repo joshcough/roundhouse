@@ -55,7 +55,7 @@ import Data.Generic.Rep (class Generic)
 import Data.Show.Generic (genericShow)
 
 import Bridge.Types.Image (Image, shotImage)
-import Component.ShotHelpers (shotName, shotPaths, shotWords)
+import Component.ShotHelpers (FileRef, msgFiles, shotName, shotPaths, shotWords)
 import Bridge.Types.Thread (Quote, Star, ThreadRow(..), rowKey, rowStarred, rowT, starKey)
 import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
@@ -116,7 +116,7 @@ typing now rows = case last (filter (not <<< routineRow) rows) of
 
 data Item
   = Separator String
-  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote, origin :: Maybe String, starred :: Boolean }
+  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, files :: Array FileRef, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote, origin :: Maybe String, starred :: Boolean }
   | Theirs { key :: String, id :: Int, at :: String, full :: String, from :: String, text :: String, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote, starred :: Boolean }
 
 derive instance Eq Item
@@ -143,7 +143,7 @@ items tz now rows = concat (mapWithIndex step shown)
         Just l | t - l < 600000.0 && sameDay tz l t -> []
         _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
       item = case r of
-        Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
+        Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, files: msgFiles m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
         Note n -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo, starred: n.starred }
     in
       sep <> [ item ]
@@ -292,7 +292,7 @@ type ReplyRows = { todos :: Array Todo, agents :: Array Agent, changes :: Array 
 -- | Reply on a bubble: his message quotes its row, Claude's note its inbox id.
 replyOf :: Item -> Maybe Reply
 replyOf = case _ of
-  Mine x -> Just { kind: "msg", id: x.id, ref: "", snippet: if x.text == "" && not (null x.shots) then "📷 picture" else short x.text }
+  Mine x -> Just { kind: "msg", id: x.id, ref: "", snippet: if x.text == "" && not (null x.shots) then "📷 picture" else if x.text == "" && not (null x.files) then "File: " <> S.joinWith ", " (map _.name x.files) else short x.text }
   Theirs x -> Just { kind: "note", id: x.id, ref: "", snippet: short x.text }
   Separator _ -> Nothing
 

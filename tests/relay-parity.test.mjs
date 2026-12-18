@@ -42,7 +42,7 @@ test("every path the board fetches is reachable through the relay, or named Mac-
     const full = p.endsWith("/") ? SAMPLES[p] : p;
     if (!full) { bad.push(`${p} (${file}): a path built from an id: add a sample to SAMPLES`); continue; }
     // a send: a short JSON body, or a picture as a long request's head (its pieces follow)
-    const body = m => m !== "POST" ? {} : full === "/v1/shot" ? {parts: 1, size: 10, sha: "A".repeat(43), type: "image/png"} : {body: "{}"};
+    const body = m => m !== "POST" ? {} : full === "/v1/shot" ? {parts: 1, size: 10, sha: "A".repeat(43), type: "image/png"} : full === "/v1/file" ? {parts: 1, size: 10, sha: "A".repeat(43), type: "application/octet-stream"} : {body: "{}"};
     const reachable = ["GET", "POST"].some(m => appBoardRouteOk(m, full) && !rpcCheck({rid: "A".repeat(22), method: m, path: full, app: "chat", ...body(m)}).error);
     const macOnly = Object.prototype.hasOwnProperty.call(APP_BOARD_MAC_ONLY, full);
     if (reachable && macOnly) bad.push(`${full}: reachable through the relay, yet named Mac-only: drop it from APP_BOARD_MAC_ONLY`);
@@ -125,6 +125,7 @@ function swiftCalls() {
 const RID = "A".repeat(22);
 function relayable(full) {
   const body = m => m !== "POST" ? {} : full === "/v1/shot" ? {parts: 1, size: 10, sha: "A".repeat(43), type: "image/png"}
+    : full === "/v1/file" ? {parts: 1, size: 10, sha: "A".repeat(43), type: "application/octet-stream"}
     : full === "/v1/transcribe" ? {parts: rpcPartsFor(5000), size: 5000, sha: "A".repeat(43), type: RPC_DICTATION_TYPE} : {body: "{}"};
   return ["GET", "POST", "DELETE"].some(m => (appBoardRouteOk(m, full) || appNativeRelayRouteOk(m, full)) && !rpcCheck({rid: RID, method: m, path: full, app: "chat", ...body(m)}).error);
 }

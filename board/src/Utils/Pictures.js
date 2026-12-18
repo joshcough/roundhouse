@@ -6,11 +6,11 @@ const MAX_SIDE = 2752, KEEP_BYTES = 2 * 1024 * 1024;
 const isPicture = f => !!f && /^image\//i.test(f.type || "");
 const filesOf = list => Array.from(list || []);
 
-// a paste: the image files on the clipboard (a screenshot, a copied picture or a file copied in Finder); [] for words
+// a paste: the files on the clipboard (a screenshot, a copied picture or a file copied in Finder); [] for words
 export const pastedFiles = e => () => {
   const items = filesOf(e.clipboardData && e.clipboardData.items);
   if (items.some(i => i.kind === "string" && i.type === "text/plain")) return []; // cells from Numbers or Excel carry words AND a rendered picture: the words win
-  return items.filter(i => i.kind === "file").map(i => i.getAsFile()).filter(isPicture);
+  return items.filter(i => i.kind === "file").map(i => i.getAsFile()).filter(Boolean);
 };
 // a drag over the pane carries files (not words or a link being dragged)
 export const dragHasFiles = e => () => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
@@ -39,6 +39,24 @@ export const nativeFiles = pics => () => pics.flatMap((p, i) => {
   } catch (_) { return []; }
 });
 export const objectUrl = f => () => URL.createObjectURL(f);
+// Story #277: what the board tells the bridge about a dropped or picked file to find it on the Mac.
+export const fileInfo = f => ({name: String(f.name || ""), size: Number(f.size) || 0, modified: Number(f.lastModified) || 0});
+// the app's Files picker (story #277): a file that is not a picture, as a File with no type (so it goes as a file)
+export const nativeDocs = docs => () => docs.flatMap(d => {
+  try {
+    const s = atob(d.base64), b = new Uint8Array(s.length);
+    for (let k = 0; k < s.length; k++) b[k] = s.charCodeAt(k);
+    return [new File([b], d.name)];
+  } catch (_) { return []; }
+});
+// A file's bytes, as they are (never opened, parsed or run here). EffectFnAff.
+export const fileBytesImpl = file => (onError, onSuccess) => {
+  let alive = true;
+  file.arrayBuffer().then(b => { if (alive) onSuccess(b); }, () => { if (alive) onError(new Error("couldn't read that file")); });
+  return (cancelError, onCancelerError, onCancelerSuccess) => { alive = false; onCancelerSuccess(); };
+};
+// Story #277: a path as the terminal types a dropped file: each space and shell character after a backslash.
+export const terminalPath = p => String(p).replace(/([ \t'"\\()&;|<>*?$`!#{}\[\]])/g, "\\$1");
 
 // EffectFnAff: (onError, onSuccess) -> canceler. Answers {bytes: ArrayBuffer, mime}.
 export const prepImageImpl = file => (onError, onSuccess) => {

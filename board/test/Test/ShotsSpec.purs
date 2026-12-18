@@ -10,14 +10,15 @@ import Bridge.MonadBridge (uploadShot)
 import Bridge.Types.Image (imagePath, shotImage)
 import Bridge.Types.Thread (ThreadRow(..))
 import Component.ChatHelpers (Item(..), items, msgShots, noteImages, replyOf)
-import Component.ShotHelpers (Shot, canSendWith, maxShots, outgoing, ready, room, shotName, shotPaths, shotWords, uploading)
+import Component.ShotHelpers (Shot, canSendWith, fileLines, fileType, maxShots, msgFiles, outgoing, outgoingAll, picture, ready, room, shotName, shotPaths, shotWords, sizeText, uploading)
+import Bridge.MonadBridge (fileQuery, uploadFile)
 import Data.Argonaut.Core (fromObject, fromString)
 import Data.Array (mapMaybe, replicate)
 import Data.ArrayBuffer.Types (ArrayBuffer)
 import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Data.String (joinWith)
-import Data.Tuple (Tuple(..), fst)
+import Data.Tuple (Tuple(..), fst, snd)
 import Foreign.Object as O
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -30,7 +31,17 @@ p2 :: String
 p2 = "/home/x/.roundhouse-bridge/shots/2026-12-11T10-20-30-123Z-1.jpg"
 
 up :: Int -> Shot
-up n = { n, url: "blob:x/" <> show n, path: Just (if n == 1 then p1 else p2), error: Nothing }
+up n = (picture n ("blob:x/" <> show n)) { path = Just (if n == 1 then p1 else p2) }
+
+-- | Story #277: an uploaded file in the tray, with the bridge's line.
+fileUp :: Int -> Shot
+fileUp n = (picture n "") { path = Just f1, line = Just l1, file = Just { name: "Q3 report (final).pdf", size: 2202009.0 } }
+
+f1 :: String
+f1 = "/home/x/.roundhouse-bridge/files/2026-12-11T10-20-30-123Z.pdf"
+
+l1 :: String
+l1 = "(file: " <> f1 <> ", Q3 report (final).pdf, 2.1 MB)"
 
 msg :: Int -> String -> ThreadRow
 msg id text = Msg { id, t: 1000.0, text, device: Just "board", receivedAt: Just 1000.0, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false }
@@ -74,11 +85,11 @@ spec = describe "board pictures" do
     c [] "" `shouldEqual` false
     c [] "hi" `shouldEqual` true
     c [ up 1 ] "" `shouldEqual` true
-    c [ up 1, { n: 2, url: "blob:y", path: Nothing, error: Nothing } ] "hi" `shouldEqual` false
-    c [ up 1, { n: 2, url: "blob:y", path: Nothing, error: Just "too big" } ] "hi" `shouldEqual` false
+    c [ up 1, picture 2 "blob:y" ] "hi" `shouldEqual` false
+    c [ up 1, (picture 2 "blob:y") { error = Just "too big" } ] "hi" `shouldEqual` false
     c [ up 1 ] (joinWith "" (replicate 150 "x")) `shouldEqual` false
     canSendWith { draft: "hi", sending: true, shots: [], maxChars: 200 } `shouldEqual` false
-    uploading [ { n: 2, url: "blob:y", path: Nothing, error: Nothing } ] `shouldEqual` true
+    uploading [ picture 2 "blob:y" ] `shouldEqual` true
     ready [ up 1, up 2 ] `shouldEqual` [ p1, p2 ]
     room [ up 1, up 2, up 1 ] `shouldEqual` (maxShots - 3)
     room (replicate 5 (up 1)) `shouldEqual` 0
@@ -89,6 +100,40 @@ spec = describe "board pictures" do
     (snd' ok).calls `shouldEqual` [ "SHOT image/png" ]
     (fst (runMock (world [ Tuple "/v1/shot" (Right (fromObject O.empty)) ]) (uploadShot "image/png" bytes)) == Left BadAnswer) `shouldEqual` true
     (fst (runMock (world [ Tuple "/v1/shot" (Left (Failed 429 "slow down")) ]) (uploadShot "image/jpeg" bytes)) == Left (Failed 429 "slow down")) `shouldEqual` true
+  it "story #277: a file rides as the bridge's own line after the pictures; files alone are \"(file only)\"; Send waits for it" do
+    let c shots draft = canSendWith { draft, sending: false, shots, maxChars: 2000 }
+    outgoingAll "read this" [ p1 ] [ l1 ] `shouldEqual` ("read this\n(screenshot: " <> p1 <> ")\n" <> l1)
+    outgoingAll "" [] [ l1 ] `shouldEqual` ("(file only)\n" <> l1)
+    outgoingAll "" [ p1 ] [ l1 ] `shouldEqual` ("(file only)\n(screenshot: " <> p1 <> ")\n" <> l1)
+    ready [ up 1, fileUp 2 ] `shouldEqual` [ p1 ]
+    fileLines [ up 1, fileUp 2 ] `shouldEqual` [ l1 ]
+    c [ fileUp 2 ] "" `shouldEqual` true
+    c [ (picture 3 "") { file = Just { name: "a.zip", size: 3.0 } } ] "" `shouldEqual` false
+    c [ (picture 3 "") { file = Just { name: "a.zip", size: 3.0 }, error = Just "too big: a file is at most 10 MB" } ] "hi" `shouldEqual` true
+    c [ fileUp 2, (picture 3 "") { file = Just { name: "a.zip", size: 3.0 }, error = Just "too big: a file is at most 10 MB" } ] "" `shouldEqual` true
+    c [ (picture 3 "") { file = Just { name: "a.zip", size: 3.0 }, error = Just "too big: a file is at most 10 MB" } ] "" `shouldEqual` false
+  it "story #277: his bubble lists each file (path, name, size); its words lose the lines; Reply names the files" do
+    let t = outgoingAll "see" [ p1 ] [ l1 ]
+    msgFiles t `shouldEqual` [ { path: f1, name: "Q3 report (final).pdf", size: "2.1 MB" } ]
+    shotWords t `shouldEqual` "see"
+    shotWords (outgoingAll "" [] [ l1 ]) `shouldEqual` ""
+    msgFiles "no file (file: here, x, 1 B) inline" `shouldEqual` []
+    case mapMaybe mine (items 0.0 2000.0 [ msg 9 (outgoingAll "" [] [ l1 ]) ]) of
+      [ m ] -> do
+        m.text `shouldEqual` ""
+        map _.name m.files `shouldEqual` [ "Q3 report (final).pdf" ]
+        (_.snippet <$> replyOf (Mine m)) `shouldEqual` Just "File: Q3 report (final).pdf"
+      other -> map _.text other `shouldEqual` []
+  it "story #277: a file's type label and size, as the chip and the bridge show them" do
+    map fileType [ "a.pdf", "notes.Markdown", "Makefile", ".env", "x.tar.gz", "y.c" ] `shouldEqual` [ "PDF", "FILE", "FILE", "FILE", "GZ", "C" ]
+    map sizeText [ 512.0, 12288.0, 2202009.0, 15728640.0 ] `shouldEqual` [ "512 B", "12 KB", "2.1 MB", "15 MB" ]
+  it "story #277: the upload posts his name in a relay-safe query and answers path and line; no line is BadAnswer" do
+    fileQuery "Q3 report (final)!.pdf" `shouldEqual` "name=Q3%20report%20%28final%29%21.pdf"
+    let bytes = (unsafeCoerce unit :: ArrayBuffer)
+    let ok = runMock (world [ Tuple "/v1/file" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString f1), Tuple "line" (fromString l1) ]))) ]) (uploadFile "a.pdf" bytes)
+    (fst ok == Right { path: f1, line: l1 }) `shouldEqual` true
+    (snd ok).calls `shouldEqual` [ "FILE a.pdf" ]
+    (fst (runMock (world [ Tuple "/v1/file" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString f1) ]))) ]) (uploadFile "a.pdf" bytes)) == Left BadAnswer) `shouldEqual` true
   where
   mine = case _ of
     Mine m -> Just m

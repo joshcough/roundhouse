@@ -98,7 +98,9 @@ export const growComposer = rule => () => {
     if (!el || el.id !== "composer") return;
     if (!el.offsetParent) { el.style.height = ""; return; } // hidden pane: nothing to measure (it is fitted on focus)
     el.style.height = "auto"; // natural one-row height, so scrollHeight is the content's
-    const cap = Math.round(window.innerHeight * 0.4);
+    // story #277 review: with pictures or files in the tray the box gives up more room, so on a phone at Huge text the
+    // paperclip and Send stay on screen
+    const cap = Math.round(window.innerHeight * (document.querySelector(".shot-tray") ? 0.2 : 0.4));
     const edge = el.offsetHeight - el.clientHeight; // the borders (the box is border-box)
     const want = rule(el.scrollHeight + edge)(cap);
     el.style.height = want + "px";
@@ -115,7 +117,18 @@ export const growComposer = rule => () => {
   const proto = HTMLTextAreaElement.prototype, d = Object.getOwnPropertyDescriptor(proto, "value");
   if (d && d.set) Object.defineProperty(proto, "value", { get: d.get, configurable: true, set(v) { d.set.call(this, v); if (this.id === "composer") fit(this); } });
   // Halogen draws the box after the page starts; fit it when it appears (and after a send empties it)
-  new MutationObserver(() => { const el = comp(); if (el && !el.dataset.fitted) { el.dataset.fitted = "1"; fit(el); } }).observe(document.body, {childList: true, subtree: true});
+  // and when the tray of pictures and files comes or goes (story #277 review: its cap changes then, not only on a key)
+  // A new picture or file scrolls the (capped) tray to it, so a too-big file's reason is never below the fold.
+  let hadTray = false, items = 0;
+  new MutationObserver(() => {
+    const el = comp();
+    if (el && !el.dataset.fitted) { el.dataset.fitted = "1"; fit(el); }
+    const t = document.querySelector(".shot-tray"), tray = !!t;
+    if (tray !== hadTray) { hadTray = tray; fit(el); }
+    const n = t ? t.children.length : 0;
+    if (t && n > items) t.scrollTop = t.scrollHeight;
+    items = n;
+  }).observe(document.body, {childList: true, subtree: true});
 };
 
 export const touchKeyboard = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;

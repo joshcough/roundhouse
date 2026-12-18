@@ -9,6 +9,7 @@ module Bridge.NativeHelpers
   , postRequest
   , imageRequest
   , shotRequest
+  , fileRequest
   , replyOf
   , bytesOf
   , outsideBridge
@@ -30,9 +31,10 @@ import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString, stringify, 
 import Data.Array (mapMaybe)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
-import Utils.Json (boolOr, str, strOr)
+import Utils.Json (boolOr, num, str, strOr)
+import Bridge.MonadBridge (fileQuery)
 import Data.Either (Either(..), note)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe, isNothing)
 import Data.String (Pattern(..), stripPrefix, take)
 
 -- | The message (v 1), less its id, which Bridge.Native numbers ("b<n>", for the log). A JSON body is its text; a
@@ -72,6 +74,10 @@ imageRequest p = nativePath p <#> \path -> { v: 1, method: "GET", path, want: "b
 -- | POST /v1/shot: his picture, its bytes base64, declared as what they are.
 shotRequest :: String -> String -> NativeRequest
 shotRequest mime b64 = { v: 1, method: "POST", path: "/v1/shot", want: "json", body: Just b64, bodyType: Just mime, bodyBase64: true }
+
+-- | POST /v1/file?name=… (story #277): his file, its bytes base64, as application/octet-stream.
+fileRequest :: String -> String -> NativeRequest
+fileRequest name b64 = { v: 1, method: "POST", path: "/v1/file?" <> fileQuery name, want: "json", body: Just b64, bodyType: Just "application/octet-stream", bodyBase64: true }
 
 -- | A JSON reply as Bridge.Api's fetch would word it. A negative status is a reply that was not the agreed shape.
 replyOf :: NativeReply -> Either ApiError Json
@@ -142,17 +148,27 @@ decodeRoadEvent j = do
 -- | One picture from the app's attach menu: its bytes base64, as a PNG or a JPEG.
 type NativePicture = { mime :: String, base64 :: String }
 
--- | {kind: "attach", pictures: [{mime, base64}]}: the pictures he picked in the app's attach menu (each a PNG or a
--- | JPEG; anything else is left out); Nothing for any other event.
-decodeAttachEvent :: Json -> Maybe (Array NativePicture)
+-- | One file from the app's Files picker (story #277): its name and bytes base64, or (tooBig) only its name and size.
+type NativeFile = { name :: String, base64 :: String, size :: Number, tooBig :: Boolean }
+
+-- | {kind: "attach", pictures: [{mime, base64}], files: [{name, base64} | {name, size, tooBig: true}]}: what he picked
+-- | in the app's attach menu (a picture is a PNG or a JPEG; anything else is left out); Nothing for any other event.
+decodeAttachEvent :: Json -> Maybe { pictures :: Array NativePicture, files :: Array NativeFile }
 decodeAttachEvent j = do
   o <- toObject j
   k <- str o "kind"
   if k /= "attach" then Nothing
   else do
-    ps <- O.lookup "pictures" o >>= toArray
-    pure (mapMaybe picture ps)
+    let ps = O.lookup "pictures" o >>= toArray
+    let fs = O.lookup "files" o >>= toArray
+    if isNothing ps && isNothing fs then Nothing else pure { pictures: mapMaybe picture (fromMaybe [] ps), files: mapMaybe file (fromMaybe [] fs) }
   where
+  file f = do
+    fo <- toObject f
+    name <- str fo "name"
+    let tooBig = boolOr false fo "tooBig"
+    let b64 = strOr "" fo "base64"
+    if name == "" || (not tooBig && b64 == "") then Nothing else Just { name, base64: if tooBig then "" else b64, size: fromMaybe 0.0 (num fo "size"), tooBig }
   picture p = do
     po <- toObject p
     mime <- str po "mime"

@@ -1,0 +1,3 @@
+- Chat on the Mac: drop a file or folder from Finder on the chat and its absolute path is typed into the message, as the terminal does; nothing is uploaded (Finder's selection, else Spotlight, on the bridge's own Mac only) (story #277).
+- Chat on the web board: attach or drop any file, not only pictures; one the Mac cannot find is uploaded and Claude gets its path. A file shows its type, name and size; at most 10 MB, 1 MB through the relay.
+- Bridge: POST /v1/file keeps any file (at most 10 MB) under <state>/files by a name of its own and answers the "(file: <path>, <name>, <size>)" line; POST /v1/board/paths finds a dropped file on the Mac (keyed board only, never the relay).

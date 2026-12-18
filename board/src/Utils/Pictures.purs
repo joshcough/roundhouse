@@ -11,6 +11,10 @@ module Utils.Pictures
   , guardDrops
   , leftPane
   , nativeFiles
+  , nativeDocs
+  , fileInfo
+  , fileBytes
+  , terminalPath
   ) where
 
 import Prelude (Unit)
@@ -34,6 +38,16 @@ foreign import leftPane :: Event -> Effect Boolean
 -- | The app's attach menu's pictures (Bridge.NativeHelpers.decodeAttachEvent) as files, so they go the picker's way.
 foreign import nativeFiles :: Array { mime :: String, base64 :: String } -> Effect (Array File)
 foreign import prepImageImpl :: File -> EffectFnAff Prepared
+-- | Story #277: the app's Files picker's other files (Bridge.NativeHelpers.decodeAttachEvent), as files with no type.
+foreign import nativeDocs :: Array { name :: String, base64 :: String } -> Effect (Array File)
+-- | A file's name, size (bytes) and lastModified (ms): what the bridge needs to find it on the Mac.
+foreign import fileInfo :: File -> { name :: String, size :: Number, modified :: Number }
+foreign import fileBytesImpl :: File -> EffectFnAff ArrayBuffer
+-- | A path as the terminal types a dropped file (a backslash before each space and shell character).
+foreign import terminalPath :: String -> String
+
+fileBytes :: File -> Aff ArrayBuffer
+fileBytes f = fromEffectFnAff (fileBytesImpl f)
 
 prepImage :: File -> Aff Prepared
 prepImage f = fromEffectFnAff (prepImageImpl f)

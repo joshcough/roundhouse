@@ -19,6 +19,7 @@ final class BoardRelayTests: XCTestCase {
     private func request(_ method: String, _ path: String, id: String = "b1") -> BoardRequest {
         guard method == "POST" else { return BoardRequest(id: id, method: method, path: path) }
         if path == "/v1/shot" { return BoardRequest(id: id, method: method, path: path, body: Self.png.base64EncodedString(), bodyType: "image/png", bodyBase64: true) }
+        if path.split(separator: "?").first == "/v1/file" { return BoardRequest(id: id, method: method, path: path, body: Self.png.base64EncodedString(), bodyType: BoardRelay.fileType, bodyBase64: true) }   // story #277
         let body = path.hasPrefix("/v1/asks/") ? #"{"answers":{"Which?":"A"}}"# : "{}"
         return BoardRequest(id: id, method: method, path: path, body: body, bodyType: "application/json")
     }
@@ -153,6 +154,28 @@ final class BoardRelayTests: XCTestCase {
         XCTAssertEqual(none.status, 403, "an answer with no body is refused too")
         XCTAssertTrue(stub.requests.isEmpty, "nothing reached the bridge")
         XCTAssertTrue(stub.askDecisions.isEmpty)
+    }
+
+    /// Story #277: a file from Files: its bytes base64 as application/octet-stream, at most 10 MB on the address; through
+    /// the relay never shrunk, so at most 1 MB (relayUpload), and over that a clear refusal and nothing sent.
+    func testAFileItsTypeAndItsCaps() {
+        let b64 = Data("%PDF-1.7".utf8).base64EncodedString()
+        XCTAssertNil(BoardRelay.refusal(method: "POST", path: "/v1/file?name=a.pdf", body: b64, bodyType: BoardRelay.fileType, bodyBase64: true))
+        XCTAssertNotNil(BoardRelay.refusal(method: "POST", path: "/v1/file?name=a.pdf", body: b64, bodyType: "image/png", bodyBase64: true))
+        XCTAssertNotNil(BoardRelay.refusal(method: "POST", path: "/v1/file?name=a.pdf", body: b64, bodyType: BoardRelay.fileType))
+        XCTAssertNotNil(BoardRelay.refusal(method: "POST", path: "/v1/file?name=a(b).pdf", body: b64, bodyType: BoardRelay.fileType, bodyBase64: true), "the query is the relay's characters")
+        XCTAssertNil(BoardRelay.refusal(method: "POST", path: "/v1/file", body: Data(count: BoardRelay.fileMax).base64EncodedString(), bodyType: BoardRelay.fileType, bodyBase64: true))
+        XCTAssertEqual(BoardRelay.refusal(method: "POST", path: "/v1/file", body: Data(count: BoardRelay.fileMax + 1).base64EncodedString(), bodyType: BoardRelay.fileType, bodyBase64: true), "too big: a file is at most 10 MB")
+        XCTAssertNotNil(BoardRelay.refusal(method: "POST", path: "/v1/board/paths", body: "{}", bodyType: "application/json"), "the Mac's path lookup is never the app's")
+        let fits = Data(repeating: 7, count: PhoneRelay.rpcUploadMax)
+        let up = BoardRelay.relayUpload(BoardRequest(id: "f", method: "POST", path: "/v1/file?name=a.zip", body: fits.base64EncodedString(), bodyType: BoardRelay.fileType, bodyBase64: true))
+        XCTAssertEqual(up?.data, fits, "as it is, never shrunk"); XCTAssertEqual(up?.type, BoardRelay.fileType)
+        let over = BoardRequest(id: "g", method: "POST", path: "/v1/file?name=a.zip", body: Data(count: PhoneRelay.rpcUploadMax + 1).base64EncodedString(), bodyType: BoardRelay.fileType, bodyBase64: true)
+        XCTAssertNil(BoardRelay.relayUpload(over))
+        XCTAssertEqual(BoardRelay.relayUploadRefusal(over), "too big to send through the relay (at most 1 MB)")
+        XCTAssertNil(NativeRelay.refusal(NativeRelayCall(method: "POST", path: "/v1/file?name=a.pdf", body: fits, contentType: BoardRelay.fileType)))
+        XCTAssertEqual(NativeRelay.refusal(NativeRelayCall(method: "POST", path: "/v1/file?name=a.pdf", body: Data(count: PhoneRelay.rpcUploadMax + 1), contentType: BoardRelay.fileType)), "too big to send through the relay (at most 1 MB)")
+        XCTAssertNotNil(NativeRelay.refusal(NativeRelayCall(method: "POST", path: "/v1/file", body: fits, contentType: "image/png")))
     }
 
     func testTheCaps() {

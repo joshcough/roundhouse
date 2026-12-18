@@ -2,11 +2,22 @@
 -- | BridgeChat ShotText). Each picture is uploaded with POST /v1/shot (a file on the Mac Claude can Read) and rides in the
 -- | text as one "\n(screenshot: <path>)" line; a message of pictures alone is "(screenshot only)" and the lines. The
 -- | watcher prints the text as is, so the AI gets each path. A bubble draws the lines as thumbnails.
+-- | Story #277: any other file rides the same way, as the bridge's own "\n(file: <path>, <name>, <size>)" line (POST
+-- | /v1/file answers it; bridge/files.mjs fileLine); a message of files alone is "(file only)". A bubble draws each as a
+-- | chip: a type label, the name and the size.
 module Component.ShotHelpers
   ( maxShots
+  , fileMax
   , Shot
+  , FileRef
+  , picture
   , shotLine
   , outgoing
+  , outgoingAll
+  , fileLines
+  , msgFiles
+  , fileType
+  , sizeText
   , shotPaths
   , shotWords
   , shotName
@@ -21,32 +32,101 @@ module Component.ShotHelpers
 import Prelude
 
 import Data.Array (filter, length, mapMaybe, null)
+import Data.Int (round) as I
+import Data.Number.Format (fixed, toStringWith) as NF
+import Data.String.Regex.Flags (noFlags)
 import Data.Foldable (foldMap)
 import Data.Array.NonEmpty as NEA
 import Data.Either (hush)
-import Data.Maybe (Maybe(..), isJust, isNothing)
-import Data.String (Pattern(..), drop, lastIndexOf, length, take, trim) as S
+import Data.Maybe (Maybe(..), isJust, isNothing, maybe)
+import Data.String (Pattern(..), drop, lastIndexOf, length, take, toUpper, trim) as S
 import Data.String.CodeUnits as CU
 import Data.String.Regex (Regex, match, regex, replace, test)
 import Data.String.Regex.Flags (global)
+import Data.String.Regex.Unsafe (unsafeRegex)
 import Bridge.Types.Image (validShotName)
 
 -- | At most this many in one message (ShotText.max, AI_SHOT_MAX).
 maxShots :: Int
 maxShots = 4
 
+-- | The most a file is (bridge/files.mjs FILE_MAX): a bigger one is refused in the tray, before a byte is read.
+fileMax :: Number
+fileMax = 10.0 * 1024.0 * 1024.0
+
 -- | A picture in the tray over the box: its preview (a blob: URL of the file he gave), and once uploaded its path on the
 -- | Mac; an upload that failed keeps its reason (Send waits until he takes it off).
-type Shot = { n :: Int, url :: String, path :: Maybe String, error :: Maybe String }
+-- | A file (story #277) has no preview (url ""): file holds its name and size, and line, once uploaded, the bridge's
+-- | "(file: …)" line for the message.
+type Shot = { n :: Int, url :: String, path :: Maybe String, error :: Maybe String, file :: Maybe { name :: String, size :: Number }, line :: Maybe String }
+
+-- | A picture in the tray (as before story #277).
+picture :: Int -> String -> Shot
+picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing }
+
+-- | A file in a message: where the bridge keeps it, his name for it and its size as the line says it.
+type FileRef = { path :: String, name :: String, size :: String }
 
 shotLine :: String -> String
 shotLine p = "(screenshot: " <> p <> ")"
 
 -- | What Send sends: his words, then each picture's line (ShotText.outgoing).
 outgoing :: String -> Array String -> String
-outgoing text paths
-  | null paths = text
-  | otherwise = (if text == "" then "(screenshot only)" else text) <> foldMap (\p -> "\n" <> shotLine p) paths
+outgoing text paths = outgoingAll text paths []
+
+-- | His words, each picture's line, then each file's line (the bridge's own, as it answered the upload); words-less:
+-- | "(screenshot only)" for pictures alone, "(file only)" when a file is in it.
+outgoingAll :: String -> Array String -> Array String -> String
+outgoingAll text paths lines
+  | null paths && null lines = text
+  | otherwise = (if text /= "" then text else if null lines then "(screenshot only)" else "(file only)") <> foldMap (\p -> "\n" <> shotLine p) paths <> foldMap (\l -> "\n" <> l) lines
+
+-- | The uploaded files' lines, in tray order.
+fileLines :: Array Shot -> Array String
+fileLines = mapMaybe _.line
+
+fileLineRe :: Maybe Regex
+fileLineRe = hush (regex "\\n\\(file: (/[^,\\n]*), ([^\\n]*), ([0-9]+(?:\\.[0-9])? (?:B|KB|MB))\\)" global)
+
+fileLineOne :: Maybe Regex
+fileLineOne = hush (regex "^\\n\\(file: (/[^,\\n]*), ([^\\n]*), ([0-9]+(?:\\.[0-9])? (?:B|KB|MB))\\)$" noFlags)
+
+-- | The files a message's lines carry, in order.
+msgFiles :: String -> Array FileRef
+msgFiles s = case fileLineRe >>= \re -> match re s of
+  Just ms -> mapMaybe one (NEA.toArray ms)
+  Nothing -> []
+  where
+  one ml = do
+    l <- ml
+    re <- fileLineOne
+    g <- match re l
+    let at i = join (NEA.index g i)
+    path <- at 1
+    name <- at 2
+    size <- at 3
+    pure { path, name, size }
+
+-- | A file's type as its chip shows it: its extension in capitals (at most 4 letters), else "FILE".
+fileType :: String -> String
+fileType name = case S.lastIndexOf (S.Pattern ".") name of
+  Just i | i > 0 ->
+    let
+      e = S.drop (i + 1) name
+    in
+      if S.length e >= 1 && S.length e <= 4 && test (unsafeRegex "^[A-Za-z0-9]+$" noFlags) e then S.toUpper e else "FILE"
+  _ -> "FILE"
+
+-- | 512 B, 12 KB, 2.1 MB (bridge/files.mjs sizeText).
+sizeText :: Number -> String
+sizeText b
+  | b < 1024.0 = show (I.round b) <> " B"
+  | b < 1024.0 * 1024.0 = show (I.round (b / 1024.0)) <> " KB"
+  | otherwise =
+      let
+        mb = b / (1024.0 * 1024.0)
+      in
+        (if mb < 10.0 then NF.toStringWith (NF.fixed 1) mb else show (I.round mb)) <> " MB"
 
 lineRe :: Maybe Regex
 lineRe = hush (regex "\\n\\(screenshot: [^)\\n]*\\)" global)
@@ -57,15 +137,22 @@ shotPaths s = case lineRe >>= \re -> match re s of
   Just ms -> mapMaybe (map (\l -> S.take (S.length l - 15) (S.drop 14 l))) (NEA.toArray ms)
   Nothing -> []
 
--- | A bubble's words: the lines out (the thumbnails show them); "(screenshot only)" is no words at all.
+-- | A bubble's words: the lines out (the thumbnails and chips show them); "(screenshot only)" and "(file only)" are no
+-- | words at all.
 shotWords :: String -> String
-shotWords s = case lineRe of
-  Just re | test re s ->
-    let
-      head = S.trim (replace re "" s)
-    in
-      if head == "(screenshot only)" then "" else head
-  _ -> s
+shotWords s =
+  let
+    hit = case lineRe, fileLineRe of
+      Just a, Just b -> test a s || test b s
+      _, _ -> false
+  in
+    if not hit then s
+    else
+      let
+        noShots = maybe s (\re -> replace re "" s) lineRe
+        head = S.trim (maybe noShots (\re -> replace re "" noShots) fileLineRe)
+      in
+        if head == "(screenshot only)" || head == "(file only)" then "" else head
 
 -- | The file name of a path, when it is one the bridge made.
 shotName :: String -> Maybe String
@@ -84,16 +171,18 @@ room shots = max 0 (maxShots - length shots)
 uploading :: Array Shot -> Boolean
 uploading = not <<< null <<< filter (\s -> isNothing s.path && isNothing s.error)
 
+-- | The uploaded pictures' paths (a file goes as its line: fileLines).
 ready :: Array Shot -> Array String
-ready = mapMaybe _.path
+ready = mapMaybe (\s -> if isJust s.file then Nothing else s.path)
 
--- | Send may send: nothing on its way, no failed picture still in the tray, and words or a picture.
+-- | Send may send: nothing on its way, no failed picture still in the tray, and words or a picture. A file that failed
+-- | (too big, say) never holds Send up: its chip says Send leaves it out (story #277 review).
 canSendWith :: { draft :: String, sending :: Boolean, shots :: Array Shot, maxChars :: Int } -> Boolean
 canSendWith c =
-  not c.sending && not (uploading c.shots) && null (filter (isJust <<< _.error) c.shots)
-    && (S.trim c.draft /= "" || not (null (ready c.shots)))
-    && CU.length (outgoing (S.trim c.draft) (ready c.shots)) <= c.maxChars -- UTF-16 units, as the bridge counts (to-do #195)
+  not c.sending && not (uploading c.shots) && null (filter (\s -> isJust s.error && isNothing s.file) c.shots)
+    && (S.trim c.draft /= "" || not (null (ready c.shots)) || not (null (fileLines c.shots)))
+    && CU.length (outgoingAll (S.trim c.draft) (ready c.shots) (fileLines c.shots)) <= c.maxChars -- UTF-16 units, as the bridge counts (to-do #195)
 
 -- | The note when he gave more than fit: "only 4 pictures in one message".
 tooMany :: Int -> String
-tooMany kept = if kept <= 0 then "A message takes at most " <> show maxShots <> " pictures." else "Only " <> show kept <> " more fit: a message takes at most " <> show maxShots <> " pictures."
+tooMany kept = if kept <= 0 then "A message takes at most " <> show maxShots <> " pictures or files." else "Only " <> show kept <> " more fit: a message takes at most " <> show maxShots <> " pictures or files."

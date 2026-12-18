@@ -8,6 +8,12 @@ module Bridge.MonadBridge
   , dropImageUrl
   , postShot
   , uploadShot
+  , postFile
+  , uploadFile
+  , fileQuery
+  , DroppedFile
+  , Located
+  , locateFiles
   , sendMessage
   , sendAbout
   , sendReply
@@ -50,7 +56,11 @@ import Bridge.Api (ApiError(..))
 import Data.ArrayBuffer.Types (ArrayBuffer)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Either (Either(..))
-import Utils.Json (obj, str)
+import Utils.Json (arr, obj, str)
+import Data.Argonaut.Core (toString)
+import Data.String.Regex (replace) as Re
+import Data.String.Regex.Flags (global) as Re
+import Data.String.Regex.Unsafe (unsafeRegex) as Re
 import Bridge.Types.Status (QuestionCard)
 import Component.CardsHelpers (answerBody)
 import Control.Monad.Trans.Class (lift)
@@ -68,6 +78,8 @@ class Monad m <= MonadBridge m where
   getImageUrl :: String -> m (Either ApiError String)
   dropImageUrl :: String -> m Unit
   postShot :: String -> ArrayBuffer -> m (Either ApiError Json)
+  -- | POST /v1/file?name=<his name> (story #277): any file's raw bytes as application/octet-stream.
+  postFile :: String -> ArrayBuffer -> m (Either ApiError Json)
 
 instance MonadBridge m => MonadBridge (H.HalogenM st act slots out m) where
   getJson p = lift (getJson p)
@@ -75,6 +87,7 @@ instance MonadBridge m => MonadBridge (H.HalogenM st act slots out m) where
   getImageUrl p = lift (getImageUrl p)
   dropImageUrl u = lift (dropImageUrl u)
   postShot m b = lift (postShot m b)
+  postFile n b = lift (postFile n b)
 
 -- | POST /v1/shot (raw PNG or JPEG bytes, declared as such): his picture becomes a file on the Mac; answers its path, the
 -- | one the message's "(screenshot: <path>)" line names (Component.ShotHelpers).
@@ -82,6 +95,33 @@ uploadShot :: forall m. MonadBridge m => String -> ArrayBuffer -> m (Either ApiE
 uploadShot mime bytes = postShot mime bytes <#> \r -> r >>= \j -> case obj j >>= \o -> str o "path" of
   Just p | p /= "" -> Right p
   _ -> Left BadAnswer
+
+-- | His file's name as the query's value: encodeURIComponent, and ! ' ( ) * too, so the query is in the relay's
+-- | characters (bridge/phonerelay.mjs RPC_QUERY_RE).
+fileQuery :: String -> String
+fileQuery n = "name=" <> Re.replace (Re.unsafeRegex "[!'()*]" Re.global) "_" (fromMaybe "file" (encodeURIComponent n))
+
+-- | Story #277: the file kept on the Mac, as POST /v1/file answers: its path and the "(file: …)" line the message carries.
+uploadFile :: forall m. MonadBridge m => String -> ArrayBuffer -> m (Either ApiError { path :: String, line :: String })
+uploadFile name bytes = postFile name bytes <#> \r -> r >>= \j -> case obj j of
+  Just o | Just p <- str o "path", Just l <- str o "line", p /= "", l /= "" -> Right { path: p, line: l }
+  _ -> Left BadAnswer
+
+-- | A file he dropped or picked, as the browser knows it (name, size in bytes, lastModified in ms).
+type DroppedFile = { name :: String, size :: Number, modified :: Number }
+
+-- | Each file's path on this Mac (Nothing: not found), and whether Finder refused to say what is selected.
+type Located = { paths :: Array (Maybe String), finderRefused :: Boolean }
+
+-- | POST /v1/board/paths (story #277; the board on the bridge's own Mac only): the dropped files' absolute paths, from
+-- | Finder's selection or Spotlight. Anywhere else the bridge (or the relay's route list) refuses it.
+locateFiles :: forall m. MonadBridge m => Array DroppedFile -> m (Either ApiError Located)
+locateFiles fs = postJson "../v1/board/paths" body <#> \r -> r >>= \j -> case obj j of
+  Just o -> Right { paths: map toString (arr o "paths"), finderRefused: str o "finder" == Just "refused" }
+  Nothing -> Left BadAnswer
+  where
+  body = fromObject (O.fromFoldable [ Tuple "files" (fromArray (map one fs)) ])
+  one f = fromObject (O.fromFoldable [ Tuple "name" (fromString f.name), Tuple "size" (fromNumber f.size), Tuple "modified" (fromNumber f.modified) ])
 
 -- | POST /v1/terminal {text}: the bridge sets the app and the device; nothing else is sent.
 sendMessage :: forall m. MonadBridge m => String -> m (Either ApiError Json)

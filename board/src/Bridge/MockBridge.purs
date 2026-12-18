@@ -56,3 +56,7 @@ instance MonadBridge MockM where
     modify_ \w -> w { calls = snoc w.calls ("SHOT " <> m) }
     w <- get
     pure (pick w "/v1/shot")
+  postFile n _ = MockM do
+    modify_ \w -> w { calls = snoc w.calls ("FILE " <> n) }
+    w <- get
+    pure (pick w "/v1/file")

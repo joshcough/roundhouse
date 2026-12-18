@@ -183,6 +183,10 @@ public final class NativeRelay: @unchecked Sendable {
         case "/v1/shot":
             guard type == "image/png" || type == "image/jpeg", c.body != nil else { return "a picture is a PNG or a JPEG" }
             return nil
+        case "/v1/file":   // story #277: a file is never shrunk, so one over the relay's cap is refused here, nothing sent
+            guard type == BoardRelay.fileType, let b = c.body, !b.isEmpty else { return "a file is " + BoardRelay.fileType }
+            guard b.count <= PhoneRelay.rpcUploadMax else { return "too big to send through the relay (at most 1 MB)" }
+            return nil
         default:
             if (c.song != nil || c.job != nil) && pathname != chatPath { return "only a chat turn names a song or a job" }
             guard let b = c.body else { return nil }

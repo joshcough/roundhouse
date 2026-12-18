@@ -132,7 +132,7 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 // board's own thread).
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
@@ -157,6 +157,10 @@ export const BOARD_PHONE_ROUTES = new Set(["GET /v1/phone", "POST /v1/phone/pair
 // Compact (to-do #516, bridge/compact.mjs): the Mac's keyed board only, never the app's board. The server checks it beside boardRouteOk.
 export const BOARD_SESSION_ROUTES = new Set(["POST /v1/session/compact"]);
 export const boardSessionRouteOk = (method, pathname) => BOARD_SESSION_ROUTES.has(String(method) + " " + String(pathname));
+// Story #277: a file dropped from Finder is already on this Mac; the keyed board (a browser on this Mac) asks for its path
+// (bridge/files.mjs dropPaths). Never the app's board, never the relay: they have no Finder to ask.
+export const BOARD_LOCAL_ROUTES = new Set(["POST /v1/board/paths"]);
+export const boardLocalRouteOk = (method, pathname) => BOARD_LOCAL_ROUTES.has(String(method) + " " + String(pathname));
 // Bridge settings and restart (to-do #290, bridge/settings.mjs): saving and restarting are the Mac's keyed board's only
 // (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
 // The code host (story #175, bridge/codehost.mjs): changed from the Mac's keyed board only; both boards read it on GET
@@ -183,7 +187,7 @@ export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 // board later is a choice made here). The id routes are BOARD_ID_ROUTES, all seven.
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
@@ -194,6 +198,7 @@ export const APP_BOARD_ROUTES = new Set([
 // "reachable on the app's board (so through the relay)" or "named here". A path the board starts to fetch is a choice made
 // here or in APP_BOARD_ROUTES, never a picture or button that silently fails on the iPad.
 export const APP_BOARD_MAC_ONLY = Object.freeze({
+  "/v1/board/paths": "a file dropped from Finder is already on the Mac: only the Mac's own board asks for its path (story #277); the app uploads the file instead (POST /v1/file)",
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/addons/echo/install": "an add-on is turned on or off, set up, installed, updated and removed from the Mac's own board (Settings > Add-ons): an install downloads gigabytes and runs a script; the app's board shows the list and live progress read-only",

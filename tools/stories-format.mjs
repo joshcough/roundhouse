@@ -133,7 +133,7 @@ export const liveCriteria = parsed => parsed.criteria.filter(c => !c.dropped);
 // tools/public-words.mjs ownerNamesLoad) turns it into "the owner" first.
 export const OWNER_MARK = "(owner)";
 const OWNER_MARK_RX = /\((?:owner|you)\)\s*$/i;
-export const OWNER_ONLY_AC = /\btried\b|\bon (?:an?|the|one|his)?\s*(?:real\s+)?(?:iphone|ipad|android (?:phone|tablet)|phone|tablet|device|windows pc)\b|\btestflight\b|\bapp store\b|\bthe owner\b|\bneeds? (?:the )?owner\b/i;
+export const OWNER_ONLY_AC = /\btried\b|\bon (?:an?|the|one|his)?\s*(?:real\s+)?(?:i(?:phone|pad)|android (?:phone|tablet)|phone|tablet|device|windows pc)\b|\btestflight\b|\bapp store\b|\bthe owner\b|\bneeds? (?:the )?owner\b/i;
 export const ownerMarked = text => OWNER_MARK_RX.test(String(text == null ? "" : text));
 export const withOwnerMark = text => { const t = String(text == null ? "" : text).trim(); return !t || ownerMarked(t) ? t : t + " " + OWNER_MARK; };
 const ownerText = (t, owners) => (owners || []).reduce((x, re) => x.replace(new RegExp(re.source, "gi"), "the owner"), String(t == null ? "" : t));

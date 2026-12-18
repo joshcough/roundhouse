@@ -116,7 +116,7 @@ command line the tool does not take.
 
 **The owner's criteria** (to-do #1539). A criterion whose text ends `(owner)` (`(you)` reads the same) is one only the
 owner can meet: a try on his device, his sign-off. One written without the marker counts as his when its text says
-"tried", "on the iPhone/iPad/a device", "TestFlight", "App Store" or "the owner" (`tools/stories-format.mjs` `ownerOnly`;
+"tried", "on the phone/tablet/a device", "TestFlight", "App Store" or "the owner" (`tools/stories-format.mjs` `ownerOnly`;
 the bridge's ready list uses the same rule). A story whose open criteria are all the owner's is passed over by `next`
 and the queue, so it never hides the stories below it; mark the whole story with `wait-owner` when it cannot move at all.
 

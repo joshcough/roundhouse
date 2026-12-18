@@ -1,0 +1,1 @@
+- The "this app's board is a different version" notice is now a small "Install update" chip with a x to hide it; the long explanation is its tooltip.

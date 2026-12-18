@@ -58,6 +58,31 @@ allNotices n = sortNotices (n.served <> own)
 line :: forall w. { notices :: Array Notice, open :: Boolean } -> HH.HTML w Action
 line p = case noticeLine p.notices of
   Nothing -> HH.text ""
+  Just { first, more } | first.id == "app-behind" ->
+    -- a small "Install update" chip (its tap asks Claude to install) with a x to hide it; the long explanation is its
+    -- tooltip and label. Further notices stay one tap away behind "+n".
+    HH.span [ cls [ "notice-line", "install-chip", first.level ], testId "board.notices", HP.attr (HH.AttrName "data-ids") (joinWith " " (map _.id (sortNotices p.notices))) ]
+      ( [ HH.button
+            [ cls [ "chip", "install-update" ]
+            , HP.type_ HP.ButtonButton
+            , HE.onClick \_ -> NoticeAct "install"
+            , testId "board.notices.open"
+            , HP.title first.text
+            , HP.attr (HH.AttrName "aria-label") ("Install update. " <> first.text)
+            ]
+            [ HH.text "Install update" ]
+        , HH.button
+            [ cls [ "chip", "install-hide" ]
+            , HP.type_ HP.ButtonButton
+            , HE.onClick \_ -> NoticeAct "hide"
+            , testId "board.notices.action"
+            , HP.title "Hide this"
+            , HP.attr (HH.AttrName "aria-label") "Hide the update notice"
+            ]
+            [ HH.text "×" ]
+        ]
+          <> (if more > 0 then [ HH.button [ cls [ "chip", "install-more" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleNotices, testId "board.notices.more", HP.attr (HH.AttrName "aria-expanded") (if p.open then "true" else "false"), HP.attr (HH.AttrName "aria-controls") "notices-list", HP.title ("All " <> show (more + 1) <> " notices") ] [ HH.text ("+" <> show more) ] ] else [])
+      )
   Just { first, more } ->
     HH.span [ cls [ "notice-line", first.level ], testId "board.notices", HP.attr (HH.AttrName "data-ids") (joinWith " " (map _.id (sortNotices p.notices))) ]
       ( [ HH.button

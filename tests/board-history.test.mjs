@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import path from "node:path";
 import {createArchive, threadPage} from "../bridge/history.mjs";
 import {startBridgeProc, stopProc} from "./helpers/bridge-proc.mjs";
@@ -75,7 +76,7 @@ test("threadPage: no archive is the live page as before", () => {
 function raw(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method, path: p, agent: false, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, agent: false, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* not json */ } resolve({status: res.statusCode, text, json}); });
     });
     r.on("error", reject); if (data != null) r.write(data); r.end();

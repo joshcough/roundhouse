@@ -92,13 +92,17 @@ final class ProfilesTests: XCTestCase {
         XCTAssertNil(link.paired); XCTAssertNil(linkStore.saved, "Home has no pairing: none is live")
         XCTAssertEqual(p.profiles.first { $0.id == work }?.pairing, stored(1), "Work keeps its pairing")
 
+        var left: [String] = []
+        p.onSwitch = { left.append($0.name) }   // story #325: the app tells the bridge just left
         defaults.set("http://home2.tail.ts.net:8788", forKey: "bridgeURL")   // edited in Settings while Home is live
         XCTAssertTrue(p.switchTo(work))
+        XCTAssertEqual(left, ["Home"], "the switch names the profile just left")
         XCTAssertNil(defaults.string(forKey: "bridgeURL")); XCTAssertNil(defaults.string(forKey: "bridgeToken"))
         XCTAssertTrue(defaults.bool(forKey: "boardViaRelay"))
         XCTAssertEqual(link.paired, stored(1)); XCTAssertEqual(linkStore.saved, stored(1))
         XCTAssertEqual(p.profiles.first { $0.id == home.id }?.url, "http://home2.tail.ts.net:8788", "the edit stayed with Home")
         XCTAssertFalse(p.switchTo(work), "already live")
+        XCTAssertEqual(left, ["Home"], "no switch, no call")
         XCTAssertEqual(store.saved?.active, work, "the live profile survives a relaunch")
 
         let relaunched = BridgeProfiles(store: store, defaults: defaults, link: makeLink())

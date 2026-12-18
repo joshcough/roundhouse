@@ -2,6 +2,7 @@ module Utils.Dom
   ( scrollIntoViewById
   , revealTab
   , scrollTopOf
+  , scrollTopSel
   , touchKeyboard
   , flashById
   , focusById
@@ -24,6 +25,7 @@ module Utils.Dom
   , watchUserScroll
   , userScrolling
   , watchLongPress
+  , watchTouches
   , chatAtEnd
   , revealOther
   , keepAtEnd
@@ -46,6 +48,8 @@ foreign import revealTab :: String -> Effect Unit
 
 -- | A lane scrolled back to its top (its slug: plan).
 foreign import scrollTopOf :: String -> Effect Unit
+-- | Story #322: the first element a CSS selector names scrolled back to its top (the Changes sheet, on a new file).
+foreign import scrollTopSel :: String -> Effect Unit
 -- | #159: the element's .flash class for 1.8 s (the highlight of a linked card; rows flash through the board's state).
 foreign import flashById :: String -> Effect Unit
 foreign import focusById :: String -> Effect Unit
@@ -65,6 +69,10 @@ foreign import userScrolling :: Effect Boolean
 -- | To-do #1257: a long press (500 ms, a still finger) on an element with data-press="<note id>" gives the id. Passive
 -- | listeners on the document, installed once (Init): no note carries a touch listener a scroll would wait on.
 foreign import watchLongPress :: (Int -> Effect Unit) -> Effect Unit
+-- | Story #323: every press, wheel turn or key on the page, from passive capture listeners (nothing is swallowed: the
+-- | press still does what it was aimed at). "switch" for a press on the Hands-free switch itself (its click toggles),
+-- | "tap" for anything else.
+foreign import watchTouches :: (String -> Effect Unit) -> Effect Unit
 -- | To-do #1290: after a scroll of the chat log, is it at its end (the board's answer before it given)? A pull up of
 -- | more than 2 px leaves the end; within 40 px counts again only on the way down.
 foreign import chatAtEnd :: Boolean -> Element -> Effect Boolean

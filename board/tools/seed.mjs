@@ -3,7 +3,7 @@
 //   node board/tools/seed.mjs <port>
 // Never point it at the live bridge: it refuses 8787.
 import {spawnSync} from "node:child_process";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -20,12 +20,35 @@ function pngOf(w, h) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
+// Story #322: a made-up repo "shop-api" in `dir` (main, and a worktree on rate-limit with committed and uncommitted work,
+// a long line, a too-big file, a .env and a new file), so Changes on w1 and on !41 has something real to read. Answers
+// {repo, wt}; dev.mjs names the repo in the throwaway bridge's watchers.json (the repos the diff route may read).
+export function seedDiffRepo(dir) {
+  const env = {...process.env, GIT_AUTHOR_NAME: "Dev", GIT_AUTHOR_EMAIL: "dev@example.com", GIT_COMMITTER_NAME: "Dev", GIT_COMMITTER_EMAIL: "dev@example.com", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1"};
+  const git = (cwd, ...a) => { const r = spawnSync("git", a, {cwd, env, encoding: "utf8"}); if (r.status !== 0) throw new Error("git " + a.join(" ") + ": " + r.stderr); };
+  const repo = path.join(dir, "shop-api"), wt = path.join(dir, "shop-api-wt", "rate-limit");
+  mkdirSync(path.join(repo, "src"), {recursive: true});
+  const limit = ["export const LIMIT = 100;", "", "export function allow(count: number): boolean {", "  if (count > LIMIT) return false;", "  return true;", "}", ""].join("\n");
+  writeFileSync(path.join(repo, "src", "limit.ts"), limit);
+  writeFileSync(path.join(repo, "README.md"), "# shop-api\n\nThe shop's API.\n");
+  git(repo, "init", "-q", "-b", "main"); git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "base");
+  git(repo, "worktree", "add", "-q", "-b", "rate-limit", wt);
+  writeFileSync(path.join(wt, "src", "limit.ts"), ["export const LIMIT = 60; // per minute, per key", "", "export function allow(count: number, burst = 0): boolean {", "  if (count > LIMIT + burst) return false;", "  return true;", "}", "", "export const HELP = \"Too many requests: wait a minute and try again. The limit is per key, so a second key gets its own sixty requests, and a burst allowance can be set per route when a client needs it.\";", ""].join("\n"));
+  writeFileSync(path.join(wt, "src", "limit.test.ts"), ["import {allow} from \"./limit\";", "", "test(\"over the limit\", () => {", "  expect(allow(61)).toBe(false);", "});", ""].join("\n"));
+  writeFileSync(path.join(wt, "src", "fixtures.json"), JSON.stringify(Array.from({length: 2100}, (_, i) => ({key: "k" + i, count: i})), null, 1));
+  writeFileSync(path.join(wt, ".env"), "SHOP_API_TOKEN=made-up-not-real\n");
+  git(wt, "add", "-A"); git(wt, "commit", "-q", "-m", "rate limit");
+  writeFileSync(path.join(wt, "README.md"), "# shop-api\n\nThe shop's API, now rate limited (60 a minute per key).\n");
+  writeFileSync(path.join(wt, "NOTES.md"), "Try a sliding window next.\n");
+  return {repo, wt};
+}
+
 const SERVER = fileURLToPath(new URL("../../tests/helpers/run-bridge.mjs", import.meta.url)); // bridge/server.mjs main() with the neutral test profile
-export function seed(port) {
+export function seed(port, diffWt = "") {
   if (+port === 8787) throw new Error("seed.mjs never writes to the live bridge (8787)");
   // run out of any git checkout (cwd: tmpdir), so --todo-add fills in no worktree of its own
   const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };
-  run("--agent-start", "w1", "--label", "Piano store build", "--model", "opus", "--brief", "Build and sign the Piano app for the store.", "--repo", "shop-api", "--branch", "rate-limit", "--worktree", "/Users/me/work/wt/shop-api-rate-limit", "--from-msg", "2001"); // #2001: its links (the change fills by its agent field)
+  run("--agent-start", "w1", "--label", "Piano store build", "--model", "opus", "--brief", "Build and sign the Piano app for the store.", "--repo", "shop-api", "--branch", "rate-limit", "--worktree", diffWt || "/Users/me/work/wt/shop-api-rate-limit", "--from-msg", "2001"); // #2001 (story #322: dev.mjs gives a real worktree, so Changes reads it): its links (the change fills by its agent field)
   run("--agent-status", "w1", "signing the build");
   run("--agent-msg", "w1", "--from", "main", "Sign with the store profile, then upload.");
   run("--agent-msg", "w1", "--from", "agent", "Signed. Uploading build 41 now.");

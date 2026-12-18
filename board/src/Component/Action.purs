@@ -3,6 +3,7 @@ module Component.Action
   ( Action(..)
   ) where
 
+import Bridge.Types.Diff (Anchor, DiffTarget)
 import Component.BoardHelpers (Pane)
 import Data.Argonaut.Core (Json)
 import Component.ChatHelpers (Reply)
@@ -162,6 +163,11 @@ data Action
   | AppCards
   -- | The 📎 in the app: the app's own attach menu (Screenshot of this screen, Photo Library, Take Photo, Choose Files)
   | AppAttach
+  -- | Story #323: the Hands-free switch; a press or a key anywhere while it is on ("tap" ends it, "switch" is the switch
+  -- | itself, whose click toggles); the loop's 250 ms clock
+  | HandsFreeToggle
+  | HandsFreeTouch String
+  | HandsFreeTick
   -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
   | ReactMenu Int
   | React Int String
@@ -190,6 +196,23 @@ data Action
   -- | story #306: Show output / Refresh on an agent row (the bridge reads its transcript now), and Hide
   | OutputShow String
   | OutputHide String
+  -- | story #322: Changes on a Work or MRs row (GET /v1/diff, read on the tap): open the sheet, a file, back to the
+  -- | list, close; a line's or the file's comment box (open, typing, Save, Cancel), Delete one; Send them all as one
+  -- | chat message; Discard (asked first)
+  | DiffOpen DiffTarget
+  | DiffClose
+  | DiffPick String
+  | DiffBack
+  | DiffEdit Anchor
+  | DiffEditInput String
+  | DiffEditSave
+  | DiffEditCancel
+  | DiffDelete String -- asks first (the sheet's deleteAsk)
+  | DiffDeleteAnswer Boolean -- the question's Delete (true) or Keep it
+  | DiffToChat -- after a send: close the sheet, open Chat
+  | DiffSend
+  | DiffDiscardAsk Boolean
+  | DiffDiscard
   -- | #2008 lanes: the window's width, a lane's × / ⋯ row (move, default width) a grip's drag, keys and double
   -- | click, and Reset layout
   | Resized

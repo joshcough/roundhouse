@@ -5,6 +5,7 @@
 //   b.keyed(method, path, body)          the Mac's own board (its key, a same-origin page)
 //   b.app(method, path, body)            the app's board
 import http from "node:http";
+import * as httpx from "./http-request.mjs";
 import path from "node:path";
 import {spawn} from "node:child_process";
 import {testPort} from "./port.mjs";
@@ -31,7 +32,7 @@ export async function addonsBridge(t, {env = {}, args = [], dirs = [FIXTURES], b
   const b = {port, dir, state, child, out: () => out, origin: "http://127.0.0.1:" + port};
   b.req = (method, p, headers, body) => new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })()}));
     });
     r.on("error", reject); if (data != null) r.write(data); r.end();

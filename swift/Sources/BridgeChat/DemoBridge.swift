@@ -50,6 +50,9 @@ public final class DemoBridge: @unchecked Sendable {
         stub.setAppBoard()
         stub.setDecides()
         stub.setAI(live: true, seenAt: now)
+        // story #325: the Lock Screen's numbers, as the bridge counts them for these rows (three workers, the one card, two
+        // For you to-dos)
+        stub.setActivity(["working": 3, "waiting": 1, "cards": 1, "questions": 0, "forYou": 2, "detail": "Claude needs your OK"])
         stub.setChanges(ChangesFixture.rows(now: now, review: true), checkedAt: now - 2 * m)
         stub.setTodos([
             ["id": 51, "title": "Try the new checkout flow on staging", "kind": "for-you", "created": now - 50 * m, "done": false,

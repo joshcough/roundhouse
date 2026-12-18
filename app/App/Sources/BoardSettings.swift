@@ -42,7 +42,7 @@ enum BoardSettings {
     static let timingKey = "dictationTiming"
     /// This device's switches the board may set: notifications, and the dictation choice's options (DictationSetting; the
     /// old switch names left with to-do #836, and a pick from the board was dropped here until to-do #1273).
-    static let prefKeys: Set<String> = ["notifications", "agentNotices", DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey]
+    static let prefKeys: Set<String> = ["notifications", "agentNotices", LiveActivityHost.onKey, LiveActivityHost.detailsKey, DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey]
 
     /// An address the app can use: http or https with a host.
     static func usableURL(_ s: String) -> Bool {
@@ -356,6 +356,7 @@ final class BoardSettingsHost {
         let notices = await AgentNotices.shared.refreshStatus()
         out.append(.init(key: "agentNotices", label: "Notify me when an agent finishes or Claude asks", help: "This \(DictationPrivacy.deviceWord)'s own notification.",
                          on: AgentNotices.shared.on, status: notices == .off ? "" : notices.words))
+        out += await LiveActivityHost.shared.prefs()   // story #325: the Lock Screen (iPhone with the widgets only)
         // where his voice goes (to-do #836): the shared rows, the same words as every app's own Settings
         out += DictationSetting.rows(defaults, speech: dictationOffered()).map {
             .init(key: $0.key, label: $0.label, help: $0.help, on: $0.on, status: "", kind: $0.kind.rawValue, warn: $0.warn)
@@ -371,6 +372,7 @@ final class BoardSettingsHost {
         switch key {
         case "notifications": await BridgePush.shared.setNotifications(on: on)
         case "agentNotices": await AgentNotices.shared.setOn(on)
+        case LiveActivityHost.onKey, LiveActivityHost.detailsKey: await LiveActivityHost.shared.set(key, on)
         default: DictationSetting.set(key, on, defaults)
         }
     }

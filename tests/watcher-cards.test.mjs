@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {spawn} from "node:child_process";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {writeFileSync, mkdirSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -144,7 +145,7 @@ test("scheduler: a pass lost to a bridge restart is kept as interrupted", t => {
 function raw(port, method, p, headers = {}, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const req = http.request({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json"} : {}), ...headers}}, res => {
+    const req = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json"} : {}), ...headers}}, res => {
       let text = ""; res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ } resolve({status: res.statusCode, json, text}); });
     });
     req.on("error", reject); if (data) req.write(data); req.end();
@@ -157,7 +158,7 @@ import fs from "node:fs";
 const u = new URL(process.env.BRIDGE_URL);
 const red = fs.existsSync(process.env.NR_HOOK_STATE + "/green") ? [] : [{ext: "ci:github:me/app:1:main", repo: "me/app", title: "CI failed: me/app CI on main", url: "https://github.com/me/app/actions/runs/1"}];
 const body = JSON.stringify({source: "ci", repos: ["me/app"], rows: red});
-const req = http.request({host: u.hostname, port: u.port, method: "POST", path: "/v1/todos/sync", headers: {"content-type": "application/json", "content-length": Buffer.byteLength(body)}}, res => {
+const req = http.request({host: u.hostname, port: u.port, method: "POST", path: "/v1/todos/sync", agent: false, headers: {"content-type": "application/json", "content-length": Buffer.byteLength(body)}}, res => {
   res.resume(); res.on("end", () => { console.log("WATCHER-SUMMARY " + JSON.stringify({checked: "1 repo watched, 1 read (3 runs)", found: red.length ? "1 workflow red in me/app" : "every workflow green"})); process.exit(0); });
 });
 req.end(body);

@@ -17,6 +17,7 @@ struct RoundhouseChatApp: App {
         RelayBoard.installNative()   // to-do #305: with the phone relay on, the app's own bridge calls go through it too
         AppProfiles.installPush()   // to-do #329: each registration names its profile; a push names the one it came from
         BridgePush.enable()   // asks for notifications the first time the chat shows; registers with the bridge every launch
+        LiveActivityHost.shared.install()   // story #325: the Live Activity and the widgets (the dev app, which has them)
         TextSize.enable()     // Settings › Text size (#1759): five steps on top of the device's own text size
         #if DEBUG
         MacRun.listenForShots()
@@ -42,6 +43,13 @@ final class ChatAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
     }
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         BridgePush.didFail(error)
+    }
+    /// Story #325: the bridge's background push with the counts, for the widgets (and the Live Activity, which the bridge
+    /// also updates by its own push).
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        guard let a = BridgeActivity.from(push: userInfo) else { return .noData }
+        await MainActor.run { LiveActivityHost.shared.apply(a) }
+        return .newData
     }
     /// A note from the live profile's bridge is hidden while the app is in front (the chat shows it); one from another
     /// profile's (to-do #329) shows, since this chat is not that bridge's.
@@ -133,6 +141,8 @@ struct ChatScreen: View {
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await decide(); await AppProfiles.learnAddress() } } }
         // to-do #1318: a new pairing (and launch) asks the bridge where it is on this network
         .onReceive(RelayBoard.link.$paired.map { $0?.code }.removeDuplicates()) { _ in Task { await AppProfiles.learnAddress(force: true) } }
+        // story #325: a tap on the widget or the Live Activity opens its lane
+        .onOpenURL { url in if let a = LiveActivityHost.action(url) { ShellRouter.shared.send(a) } }
         // Every status read keeps this address's answer for the next decision.
         .onChange(of: ai.monitor.caps) { Shell.rememberIfCurrent(ai.monitor.caps, for: ChatAppHost.config().baseURL) }
     }

@@ -30,6 +30,8 @@ public struct Seed {
     public var pushTap: [String: Any]?
     /// A relay address: the app starts with a stand-in relay pairing to it (`NR_SEED_PAIRING`), as a paired phone does.
     public var pairing: String?
+    /// Story #323: the silent hands-free voice's script (`NR_FAKE_SPEECH`): `{"seconds": 2, "bargeIn": [1]}`.
+    public var fakeSpeech: [String: Any]?
 
     public init(defaults: [String: Any] = [:], chat: [String: [[String: Any]]] = [:], bridge: String? = "http://127.0.0.1:9",
                 keepState: Bool = false, numberedChat: Bool = false, fakeInput: String? = nil, extraArguments: [String] = [],
@@ -58,6 +60,7 @@ public enum UITestSupport {
         if let f = seed.fakeInput { env["NR_FAKE_INPUT"] = f }
         if seed.stubCamera { env["NR_STUB_CAMERA"] = "1" }
         if let d = seed.fakeDictation { env["NR_FAKE_DICTATION"] = json(d) }
+        if let s = seed.fakeSpeech { env["NR_FAKE_SPEECH"] = json(s) }
         if let t = seed.pushTap { env["NR_PUSH_TAP"] = json(t) }
         if let r = seed.pairing { env["NR_SEED_PAIRING"] = r }
         app.launchEnvironment = env

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import path from "node:path";
 import {todosAdd, todosAct, todosView, todosText, todoDoorRefusal, todoProseWait, todoIdle, todoIdleAge, todoIdleLine, todosIdleRows, todosIdleSettle,
   TODO_IDLE_MS, TODO_IDLE_SHARP_MS, TODO_IDLE_WEEK_MS, TODO_IDLE_HOLD_MS, TODO_IDLE_SAY_MS, TODO_ACTIONS} from "../bridge/todos.mjs";
@@ -283,12 +284,12 @@ test("bridge: an old Claude row is served idle and said once as a todoidle row; 
   assert.ok(JSON.parse(fs.readFileSync(path.join(state, "todo-idle.json"), "utf8")).saidAt > 0);
   assert.equal((await call(B, "POST", "/v1/todos/" + still.id + "/action", {action: "stale", row: 1, do: "drop"})).status, 403, "never the CLI");
   // the board's own page answers (its key, same origin): the route must carry row and do through
-  const html = await new Promise((resolve, reject) => { http.get({host: "127.0.0.1", port: B.port, path: "/board/"}, res => { let out = ""; res.on("data", d => { out += d; }); res.on("end", () => resolve(out)); }).on("error", reject); });
+  const html = await new Promise((resolve, reject) => { httpx.get({host: "127.0.0.1", port: B.port, path: "/board/"}, res => { let out = ""; res.on("data", d => { out += d; }); res.on("end", () => resolve(out)); }).on("error", reject); });
   const key = (/name="board-key" content="([^"]*)"/.exec(html) || [])[1];
   assert.ok(key, "the page carries its key");
   const page1 = body => new Promise((resolve, reject) => { // a raw request, as the page sends it (fetch would not let a test set sec-fetch-site)
     const text = JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port: B.port, method: "POST", path: "/v1/todos/" + still.id + "/action", headers: {"x-board-key": key, "sec-fetch-site": "same-origin", origin: B.base, "content-type": "application/json", "content-length": Buffer.byteLength(text)}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port: B.port, method: "POST", path: "/v1/todos/" + still.id + "/action", headers: {"x-board-key": key, "sec-fetch-site": "same-origin", origin: B.base, "content-type": "application/json", "content-length": Buffer.byteLength(text)}}, res => {
       let out = ""; res.on("data", d => { out += d; }); res.on("end", () => resolve({status: res.statusCode, body: JSON.parse(out || "null")}));
     });
     r.on("error", reject); r.end(text);

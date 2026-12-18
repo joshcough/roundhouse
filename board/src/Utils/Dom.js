@@ -140,6 +140,7 @@ export const growComposer = rule => () => {
 
 export const touchKeyboard = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
 // A lane's scroll back to its top (story #149: a story's page never opens mid-page). `slug`: the lane's (plan).
+export const scrollTopSel = sel => () => { const el = document.querySelector(sel); if (el) el.scrollTop = 0; };
 export const scrollTopOf = slug => () => {
   const el = document.querySelector(".pane.p-" + slug);
   if (el) el.scrollTop = 0;
@@ -177,6 +178,19 @@ export const userScrolling = () => userScroll.touching > 0 || nowMs() < userScro
 // drag that began on a note while the page was busy (a redraw, a poll's notes) waited on it, or never started. Now one
 // passive listener on the document for each event, no state until the press is long: `fire` gets the note's id
 // (data-press) after 500 ms of a still finger; a move past 10 px, a lift, a second finger or a scroll drops it.
+// Story #323: hands-free ends on a press, a scroll or a key anywhere. Passive capture listeners on the document, once;
+// nothing is swallowed. The Hands-free switch itself says "switch" (its own click toggles it).
+let touches = false;
+export const watchTouches = fire => () => {
+  if (touches || typeof document === "undefined") return;
+  touches = true;
+  const onSwitch = e => { try { return !!(e.target && e.target.closest && e.target.closest("[data-hf-switch]")); } catch (_) { return false; } };
+  const press = e => fire(onSwitch(e) ? "switch" : "tap")();
+  document.addEventListener("pointerdown", press, {capture: true, passive: true});
+  document.addEventListener("wheel", () => fire("tap")(), {capture: true, passive: true});
+  document.addEventListener("keydown", e => fire(onSwitch(e) ? "switch" : "key")(), {capture: true, passive: true});
+};
+
 let longPress = null;
 export const watchLongPress = fire => () => {
   if (longPress || typeof document === "undefined") return;

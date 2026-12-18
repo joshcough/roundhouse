@@ -102,13 +102,56 @@ type Props =
   , stars :: Array Star
   , starsLoaded :: Boolean
   , starring :: Array String
+  -- | Story #323: the Hands-free row, when the app offers it: on or off, its state line, and whether it may come on now
+  -- | (Nothing: no row)
+  , handsFree :: Maybe HandsFreeRow
   }
+
+type HandsFreeRow = { on :: Boolean, line :: Maybe String, canStart :: Boolean, why :: String }
+
+-- | Story #323: the Hands-free row over the box. Off: a switch and what it does. On: the switch, what the loop is doing
+-- | now in words (never colour alone), and how to end it. Just after it ends, why (for a few seconds).
+handsFreeRow :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
+handsFreeRow = case _ of
+  Nothing -> HH.text ""
+  Just r ->
+    HH.div [ cls [ "handsfree", clsIf r.on "on" ], testId "ai.chat.handsfree.row" ]
+      [ HH.button
+          [ cls [ "hf-switch", clsIf r.on "on" ]
+          , HP.type_ HP.ButtonButton
+          , HE.onClick \_ -> HandsFreeToggle
+          , HP.disabled (not r.on && not r.canStart)
+          , HP.attr (HH.AttrName "role") "switch"
+          , HP.attr (HH.AttrName "aria-checked") (if r.on then "true" else "false")
+          , HP.attr (HH.AttrName "data-hf-switch") "1"
+          , HP.title (if r.on then "Turn hands-free off" else if r.canStart then "Talk to Claude and hear the answers, without tapping" else r.why)
+          , testId "ai.chat.handsfree"
+          ]
+          [ HH.span [ cls [ "hf-track" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.span [ cls [ "hf-knob" ] ] [] ]
+          , HH.span [ cls [ "hf-label" ] ] [ HH.text "Hands-free" ]
+          ]
+      , HH.div [ cls [ "hf-text" ] ]
+          ( case r.line of
+              Just l | r.on ->
+                [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ]
+                , HH.div [ cls [ "hf-hint", "small" ] ] [ HH.text "Say “stop” or touch the screen to end. Buttons still work." ]
+                ]
+              Just l -> [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ] ]
+              Nothing ->
+                [ HH.div [ cls [ "hf-hint", "dim", "small" ], testId "ai.chat.handsfree.hint" ]
+                    [ HH.text (if r.canStart then "Talk, and hear Claude's answers, without tapping" else r.why) ]
+                ]
+          )
+      ]
 
 render :: forall m. Props -> H.ComponentHTML Action () m
 render p | p.starredOpen = starredView p
 render p =
+  let
+    hfOn = maybe false _.on p.handsFree
+  in
   HH.div
-    [ cls [ "chat", clsIf p.dropping "dropping" ]
+    [ cls [ "chat", clsIf p.dropping "dropping", clsIf hfOn "hf-on" ]   -- story #323 UI review 2: the cards number their options
     , testId "ai.chat.pane"
     , HE.handler (EventType "dragover") ChatDragOver
     , HE.handler (EventType "dragleave") ChatDragLeave
@@ -130,7 +173,8 @@ render p =
     -- to-do #1290: a row of its own under the log (it used to float 110 px up, over a card or the last note)
     , if p.newPill then HH.div [ cls [ "new-pill-row" ] ] [ button [ "new-pill" ] "ai.chat.new" ToBottom "New messages ↓" ] else HH.text ""
     , HH.div [ cls [ "composer" ] ]
-        [ case p.sendError of
+        [ handsFreeRow p.handsFree
+        , case p.sendError of
             Just e -> HH.div [ cls [ "send-error" ], testId "ai.chat.notSent" ] [ HH.text ("Not sent: " <> e <> " "), button [ "retry" ] "ai.chat.retry" Send "Retry" ]
             Nothing -> HH.text ""
         , case p.about of
@@ -163,12 +207,12 @@ render p =
                     , testId "ai.chat.attach.input"
                     ]
                 ]
-            , if p.speak then
+            , if p.speak && not hfOn then   -- story #323 UI review 7: hands-free has its own switch and Stop
                 HH.button
                   [ cls [ "speak", clsIf p.listening "on" ]
                   , HP.type_ HP.ButtonButton
                   , HE.onClick \_ -> MicToggle
-                  , HP.disabled (p.sending || (not p.listening && length p.draft > maxDraft)) -- P3-R3: past the start's cap nothing would match; C3-2: not while a send waits
+                  , HP.disabled (p.sending || hfOn || (not p.listening && length p.draft > maxDraft)) -- P3-R3: past the start's cap nothing would match; C3-2: not while a send waits
                   , HP.title (if p.listening then "Stop dictation" else "Dictate a message")
                   , HP.attr (HH.AttrName "aria-label") (if p.listening then "Stop" else "Speak") -- the name is the word shown
                   , HP.attr (HH.AttrName "aria-pressed") (if p.listening then "true" else "false")

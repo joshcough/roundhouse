@@ -182,9 +182,13 @@ sections v =
   otherPrefs = filter (\p -> not (elem p.key notificationKeys)) v.shell.prefs
   pushes = filter (isJust <<< _.push) v.shell.profiles
 
--- | This device's switches that are about notifications (the rest are dictation's).
+-- | This device's switches that are about notifications and the Lock Screen (story #325); the rest are dictation's.
 notificationKeys :: Array String
-notificationKeys = [ "notifications", "agentNotices" ]
+notificationKeys = [ "notifications", "agentNotices" ] <> lockScreenKeys
+
+-- | Story #325: the Live Activity and the names switch (the app sends them on an iPhone with the widgets), in their own card.
+lockScreenKeys :: Array String
+lockScreenKeys = [ "liveActivity", "lockScreenDetails" ]
 
 -- | The header's profile chip (to-do #352): the live profile's name when there is more than one; it opens Settings.
 profileChip :: forall w. SettingsView -> HH.HTML w Action
@@ -510,7 +514,8 @@ connectionSection v = { id: "connection", title: "Profiles", body: connectionBod
 notificationsSection :: forall w. SettingsView -> Section w
 notificationsSection v = { id: "notifications", title: "", body }
   where
-  prefs = filter (\p -> elem p.key notificationKeys) v.shell.prefs
+  prefs = filter (\p -> elem p.key notificationKeys && not (elem p.key lockScreenKeys)) v.shell.prefs
+  lockPrefs = filter (\p -> elem p.key lockScreenKeys) v.shell.prefs
   pushes = filter (isJust <<< _.push) v.shell.profiles
   muted = maybe false (not <<< _.on) (find (\p -> p.key == "notifications") prefs)
   body =
@@ -522,6 +527,15 @@ notificationsSection v = { id: "notifications", title: "", body }
                 ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "What to notify" ] ]
                     <> (if length prefs > 1 then [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Two kinds: the first is sent by your Mac, the second is made here by the app itself. Use either or both." ] ] else [])
                     <> map prefRow prefs
+                )
+            ]
+        )
+      <>
+        ( if null lockPrefs then []
+          else
+            [ HH.div [ cls [ "settings-card" ], testId "board.lockScreen" ]
+                ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Lock Screen" ] ]
+                    <> map prefRow lockPrefs
                 )
             ]
         )

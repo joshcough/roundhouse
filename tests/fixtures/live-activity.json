@@ -1,0 +1,48 @@
+{
+ "start": {
+  "timestamp": 1800000000,
+  "event": "start",
+  "content-state": {
+   "working": 1,
+   "waiting": 1,
+   "at": 1800000000
+  },
+  "stale-date": 1800000900,
+  "attributes-type": "WorkActivityAttributes",
+  "attributes": {},
+  "alert": {
+   "title": "Roundhouse",
+   "body": "1 working · 1 needs you"
+  }
+ },
+ "update": {
+  "timestamp": 1800000000,
+  "event": "update",
+  "content-state": {
+   "working": 1,
+   "waiting": 1,
+   "at": 1800000000,
+   "detail": "Claude needs your OK"
+  },
+  "stale-date": 1800000900
+ },
+ "end": {
+  "timestamp": 1800000000,
+  "event": "end",
+  "content-state": {
+   "working": 0,
+   "waiting": 0,
+   "at": 1800000000
+  },
+  "dismissal-date": 1800000000
+ },
+ "widget": {
+  "working": 1,
+  "waiting": 1,
+  "cards": 1,
+  "questions": 0,
+  "forYou": 0,
+  "at": 1800000000,
+  "detail": "Claude needs your OK"
+ }
+}

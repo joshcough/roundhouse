@@ -215,7 +215,7 @@
 // his row: row.reaction, the row done and read, no note; the app reads it from the inbox poll's ticks.
 //
 // Push (#1093): a new card also goes out as an Apple Push alert to the registered devices of its app
-// (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?, profile?, label?, road?, forget?} (x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
+// (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?, profile?, label?, road?, forget?, la?} (la: story #325, the Live Activity and widget; x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
 // POST /v1/app-key {name} (x-nr-app, x-nr-device; JSON): pair an app so its taps count as his (bridge/actor.mjs). Proof:
 // his Allow in the bridge's Mac dialog (--mac-confirm) or the approver's device on the decision listener; → {key, device},
 // which the app sends as x-nr-app-key from then on. GET /v1/app-key → {paired, pairing}: is this device's key good here.
@@ -366,6 +366,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import {promisify} from "node:util";
 import {createApns, askBlurb} from "./apns.mjs";
+import {activityNow, workingRows, ACTIVITY_TICK_MS} from "./activity.mjs";
 import {cardWords, cardHead, cardButtons} from "./cardtext.mjs";
 import {stripReceipt} from "./receipt.mjs";
 import {runFeedback} from "./feedback.mjs";
@@ -425,8 +426,10 @@ import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
 import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 import {agentOutput, OUTPUT_FAIL} from "./agent-output.mjs"; // story #306: Show output on an agent row
+import {diffList, diffFile, diffRepos, whereForAgent, whereForChange, DIFF_PER_MIN} from "./diff.mjs"; // story #322: Changes on a Work or MRs row
+import {CHANGE_ID} from "./changes.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -1529,6 +1532,7 @@ const changesHintSet = b => { changesHint.last = b.last; changesHint.rows = b.ch
 const CHANGES_HIDDEN_HINT_MS = 7 * 24 * 3600 * 1000;
 const changesHintOn = () => changesHint.rows > 0 || (changesHint.hidden > 0 && Date.now() - changesHint.checkedAt < CHANGES_HIDDEN_HINT_MS);
 const changeFiltersOk = rateGate(30); // POST /v1/changes/filters: 30 a minute (review R1)
+const diffOk = rateGate(DIFF_PER_MIN); // GET /v1/diff (story #322): git runs per read
 const changeFiltersDryOk = rateGate(60); // POST /v1/changes/filters/dry-run: 60 a minute (to-do #195)
 const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume/stop requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
 // One pause/resume/stop request may go on (the decision listener's and the board's Stop share the limit): false past AGENT_ACT_MAX a minute.
@@ -3226,6 +3230,30 @@ function pushBadge(now = Date.now()) {
   let n = 0;
   for (const a of asks.values()) if (a.status === "open" && now < a.expiresAt) n++;
   return n + badgeTodos();
+}
+// The Lock Screen's numbers (story #325, bridge/activity.mjs): workers running, cards waiting, ready for-you to-dos and
+// the names line. GET /v1/status carries them as `activity`; every ACTIVITY_TICK_MS they go to the devices that asked for
+// a Live Activity or the widget (apns.notifyActivity: quiet when nothing changed). The worker rows are read again only
+// when agents.json changed (its identity, as badgeTodos).
+let activityRowsCache = null; // {key, rows}
+function activityRows() {
+  let st; try { st = fs.statSync(AGENTS_FILE); } catch (err) { return []; }
+  const key = st.ino + ":" + st.mtimeMs + ":" + st.size;
+  if (activityRowsCache && activityRowsCache.key === key) return activityRowsCache.rows;
+  let rows = []; try { rows = workingRows(agentsLoad(AGENTS_FILE).agents); } catch (err) { rows = []; }
+  activityRowsCache = {key, rows};
+  return rows;
+}
+const activityState = (now = Date.now()) => activityNow({workers: activityRows(), asks: asks.values(), forYou: badgeTodos(), now});
+{
+  let busy = false; // a slow push round is never overlapped by the next tick (it would send the same push twice)
+  const t = setInterval(() => {
+    if (busy || !apns.configured() || !apns.wantsActivity()) return;
+    busy = true;
+    apns.notifyActivity(activityState()).catch(err => console.error("APNs: " + err.message)).finally(() => { busy = false; });
+  },+process.env.BRIDGE_ACTIVITY_TICK_MS || ACTIVITY_TICK_MS); // BRIDGE_ACTIVITY_TICK_MS: tests only
+  t.unref();
+  queueMicrotask(() => server.once("close", () => clearInterval(t)));
 }
 // A badge-only push (should-fix 1) after the count went down without an alert push: a card decided, answered, gone or
 // expired, a for-you to-do ticked or deleted. apns coalesces it (one per device per 30 s) and skips an unchanged number.
@@ -4932,6 +4960,33 @@ const server = http.createServer(async (req, res) => {
     if (!out) return json(res, 404, {error: {message: OUTPUT_FAIL}});
     return json(res, 200, {id: a.id, items: out.items, at: out.at, readAt: Date.now()});
   }
+  if (url.pathname === "/v1/diff" && req.method === "GET") { // story #322: Changes on a Work row or an MRs row (bridge/diff.mjs). Read from git now, only when he taps; never stored, nothing fetched
+    if (!diffOk()) return json(res, 429, {error: {message: `slow down: at most ${DIFF_PER_MIN} reads a minute`}});
+    const q = url.searchParams, aid = q.get("agent") || "", cid = q.get("change") || "", file = q.get("file");
+    if (!aid === !cid || (aid && !/^[\w.:-]{1,64}$/.test(aid)) || (cid && !CHANGE_ID.test(cid)) || (file != null && (file === "" || file.length > 1000))) return json(res, 400, {error: {message: "name one Work row (agent=) or one change (change=)"}});
+    try {
+      const repos = diffRepos(STATE_DIR);
+      let target, where;
+      if (aid) {
+        const box = agentsLoad(AGENTS_FILE);
+        let a = [...box.agents, ...(box.young || [])].find(x => x.id === aid || x.aka === aid);
+        if (!a) { try { a = (agentsArchiveRead(AGENTS_FILE) || []).filter(x => x && (x.id === aid || x.aka === aid)).pop(); } catch { a = null; } }
+        if (!a) return json(res, 422, {error: {message: "This Work row is no longer listed."}}); // 422, not 404: a 404 is an older bridge without the route
+        let chTarget = null; try { const cb = changesLoad(CHANGES_FILE); const c = cb && agentChangeFor(a, cb.changes); chTarget = c ? c.target : null; } catch { /* none */ } // its linked change (never a guess): the base to compare with
+        target = {kind: "agent", id: a.id, label: cleanText(a.label, 120, true) || a.id};
+        where = await whereForAgent(a, repos, {changeTarget: chTarget});
+      } else {
+        let c = null; try { const cb = changesLoad(CHANGES_FILE); c = cb && cb.changes.find(x => x.id === cid); } catch { c = null; }
+        if (!c) return json(res, 422, {error: {message: "This change is no longer listed."}});
+        target = {kind: "change", id: c.id, label: cleanText(c.title, 120, true) || c.id, ref: c.ref || "", repo: c.repo || ""};
+        where = await whereForChange(c, repos);
+      }
+      return json(res, 200, file == null ? await diffList(target, where) : {target, ...(await diffFile(target, where, file))});
+    } catch (err) {
+      const code = [403, 413, 422].includes(err.code) ? err.code : 500;
+      return json(res, code, {error: {message: String(err.message || "could not read the changes").slice(0, 300), ...(err.errCode ? {code: err.errCode} : {})}});
+    }
+  }
   const agentReact = /^\/v1\/agents\/([\w.:-]{1,64})\/react$/.exec(url.pathname);
   if (agentReact && req.method === "POST") { // story #170: ❓ on any Work row (agent or job, Now or Finished), from the board's own page or the app's board. Stored on the row (asked.at: the row shows it was sent) and a kind:"reaction" row wakes the AI (REACTION ... on job <id>, acked with --read, never owed). A second ❓ within WORK_ASK_AGAIN_MS sends nothing
     if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page asks about a Work row"}});
@@ -5592,7 +5647,7 @@ const server = http.createServer(async (req, res) => {
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi
         ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});

@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {spawn} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync, existsSync} from "node:fs";
 import path from "node:path";
@@ -63,7 +64,7 @@ function raw(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     const h = {host: "127.0.0.1:" + port, ...(headers || {})};
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {...h, ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {...h, ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; });
       res.on("end", () => resolve({status: res.statusCode, headers: res.headers, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })()}));
     });

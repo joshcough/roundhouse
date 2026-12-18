@@ -6,7 +6,7 @@ module Test.NativeChatSpec where
 import Prelude
 
 import Bridge.Native as Native
-import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, dictationMessage, maxDraft)
+import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.ChatHelpers (SendPlan(..), dictatedDraft, sendPlan)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
@@ -27,6 +27,8 @@ foreign import removeApp :: Effect Unit
 foreign import postedMessages :: Effect (Array String)
 foreign import nativeEvent :: Json -> Event
 foreign import bareEvent :: Event
+foreign import installStandIn :: Effect Unit
+foreign import removeStandIn :: Effect Unit
 
 j :: String -> Json
 j s = either (const jsonNull) identity (jsonParser s)
@@ -100,5 +102,28 @@ spec = describe "the app's native chat pieces (step 4)" do
     g.dictation `shouldEqual` false
     g.attach `shouldEqual` false
     liftEffect removeApp
+  it "story #323: the hands-free messages and events" do
+    stringify (handsFreeMessage "listen") `shouldEqual` "{\"v\":1,\"op\":\"handsfree\",\"action\":\"listen\"}"
+    stringify (handsFreeSpeak { id: "n7", text: "Done.", bargeIn: true }) `shouldEqual` "{\"v\":1,\"op\":\"handsfree\",\"action\":\"speak\",\"id\":\"n7\",\"text\":\"Done.\",\"bargeIn\":true}"
+    decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"heard\",\"text\":\"deploy it\"}") `shouldEqual` Just (HFHeard "deploy it")
+    decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"spoke\",\"id\":\"n7\"}") `shouldEqual` Just (HFSpoke "n7")
+    decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"spoke\"}") `shouldEqual` Nothing
+    decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"ended\",\"why\":\"the app left the screen\"}") `shouldEqual` Just (HFEnded "the app left the screen")
+    decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"bargeIn\"}") `shouldEqual` Just HFBargeIn
+    decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"approve\"}") `shouldEqual` Nothing
+    decodeHandsFreeEvent (j "{\"kind\":\"dictation\",\"event\":\"heard\"}") `shouldEqual` Nothing
+  it "story #323: no hands-free outside the app; the screenshots run's stand-in offers it alone and gets only its messages" do
+    liftEffect removeApp
+    f <- liftEffect Native.features
+    f.handsFree `shouldEqual` false
+    liftEffect installStandIn
+    g <- liftEffect Native.features
+    g.handsFree `shouldEqual` true
+    g.dictation `shouldEqual` false
+    liftEffect (Native.post (handsFreeMessage "listen"))
+    liftEffect (Native.post cardsMessage)
+    ms <- liftEffect postedMessages
+    ms `shouldEqual` [ "{\"v\":1,\"op\":\"handsfree\",\"action\":\"listen\"}" ]
+    liftEffect removeStandIn
   where
   decodeDraft m = length <$> (obj m >>= \o -> str o "draft")

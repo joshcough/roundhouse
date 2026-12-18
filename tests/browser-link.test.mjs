@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import zlib from "node:zlib";
 import {readFileSync, writeFileSync, mkdirSync} from "node:fs";
 import path from "node:path";
@@ -236,10 +237,10 @@ test("by direct address, the bridge must have the app over the relay on: without
 
 test("the board page carries ?link's origin in its CSP, and only that", async t => {
   const w = await world(t);
-  const res = await new Promise((resolve, reject) => http.get({host: "127.0.0.1", port: w.b.port, path: "/board/?link=" + encodeURIComponent("http://127.0.0.1:9"), headers: {host: "127.0.0.1:" + w.b.port}}, resolve).on("error", reject));
+  const res = await new Promise((resolve, reject) => httpx.get({host: "127.0.0.1", port: w.b.port, path: "/board/?link=" + encodeURIComponent("http://127.0.0.1:9"), headers: {host: "127.0.0.1:" + w.b.port}}, resolve).on("error", reject));
   res.resume();
   assert.match(res.headers["content-security-policy"], /connect-src 'self' http:\/\/127\.0\.0\.1:9 ws:\/\/127\.0\.0\.1:9;/);
-  const plain = await new Promise((resolve, reject) => http.get({host: "127.0.0.1", port: w.b.port, path: "/board/?link=" + encodeURIComponent("https://x/evil"), headers: {host: "127.0.0.1:" + w.b.port}}, resolve).on("error", reject));
+  const plain = await new Promise((resolve, reject) => httpx.get({host: "127.0.0.1", port: w.b.port, path: "/board/?link=" + encodeURIComponent("https://x/evil"), headers: {host: "127.0.0.1:" + w.b.port}}, resolve).on("error", reject));
   plain.resume();
   assert.equal(plain.headers["content-security-policy"], BOARD_CSP);
 });

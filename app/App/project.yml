@@ -23,6 +23,8 @@ targetTemplates:
     platform: iOS
     sources:
       - Sources
+      # story #325: what the app and its widget extension share (the Live Activity's attributes, the widget's numbers, the views)
+      - Shared
       - Assets.xcassets
       # The bundled web board (native shell step 2): bridge/board vendored with BridgeChat by tools/bridgechat-sync.sh, a folder
       # reference, so the bundle gets Board/ as it is; BoardShell's nr-board:// scheme handler serves it.
@@ -91,6 +93,13 @@ targets:
         # Cards break through a Focus (2026-12-09 plan O5). Automatic signing adds it to the dev App ID. The TestFlight target
         # gets it only after its manual "<id> AppStore" profile is regenerated with Time Sensitive Notifications (to-do from #2006).
         com.apple.developer.usernotifications.time-sensitive: true
+        # story #325: the widget's numbers, saved by the app for the extension (automatic signing registers the group)
+        com.apple.security.application-groups:
+          - group.com.joshcough.nightroll.chat.dev
+    # story #325: the widget extension, embedded in the dev app only (the TestFlight app gets it once its ids are set up)
+    dependencies:
+      - target: RoundhouseWidgets
+        embed: true
     info:
       path: Info.plist
       properties:
@@ -98,6 +107,13 @@ targets:
         # "Tell Claude in Roundhouse" to pick one. Home screen and Siri: "Roundhouse Dev". The old names (the app was
         # "NR Chat" until 2026-12-10) stay as alternatives so Siri still knows them.
         CFBundleDisplayName: Roundhouse Dev
+        # story #325: the Live Activity, the widget extension (LiveActivityHost reads RHWidgets), the App Group they share, and
+        # the bridge's background push that refreshes the widget while the app is closed
+        NSSupportsLiveActivities: true
+        RHWidgets: true
+        RHAppGroup: group.com.joshcough.nightroll.chat.dev
+        UIBackgroundModes:
+          - remote-notification
         INAlternativeAppNames:
           - INAlternativeAppName: Agent Console Dev
           - INAlternativeAppName: NR Chat Dev
@@ -142,6 +158,39 @@ targets:
           # Unstripped, its symbol table keeps the debug map: the full path of every source folder, object file and
           # .swiftmodule on the build Mac, which tools/check-release.sh --store refuses (the home folder scan).
           DEPLOYMENT_POSTPROCESSING: YES
+  # Story #325: the Live Activity (Lock Screen, Dynamic Island) and the Home / Lock Screen widget. Embedded in RoundhouseChat
+  # only. Its own bundle id under the app's; the App Group carries the numbers the app saves (Shared/WorkActivity.swift).
+  RoundhouseWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+    entitlements:
+      path: Widgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.joshcough.nightroll.chat.dev
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Roundhouse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        RHAppGroup: group.com.joshcough.nightroll.chat.dev
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.joshcough.nightroll.chat.dev.widgets
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
   # Unit tests (O4, #2006): the Siri / Shortcuts intents against BridgeChat's in-process StubBridge, never the real bridge.
   # tools/unittest.sh runs them on a simulator.
   RoundhouseChatTests:

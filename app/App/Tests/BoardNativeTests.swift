@@ -21,6 +21,23 @@ final class BoardNativeTests: XCTestCase {
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "cancel"]), .dictation(.cancel, draft: ""))
     }
 
+    /// Story #323: hands-free's four asks; a speak needs an id and words; only a real true lets his voice cut it off.
+    func testTheHandsFreeMessages() {
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "handsfree", "action": "listen"]), .handsFree(.listen))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "handsfree", "action": "quiet"]), .handsFree(.quiet))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "handsfree", "action": "end"]), .handsFree(.end))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "handsfree", "action": "speak", "id": "n7", "text": "Done.", "bargeIn": true]), .handsFree(.speak(id: "n7", text: "Done.", bargeIn: true)))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "handsfree", "action": "speak", "id": "n7", "text": "Done.", "bargeIn": 1]), .handsFree(.speak(id: "n7", text: "Done.", bargeIn: false)))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "handsfree", "action": "speak", "id": "n7", "text": "Done."]), .handsFree(.speak(id: "n7", text: "Done.", bargeIn: false)))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "handsfree", "action": "speak", "text": "Done."]), "no id")
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "handsfree", "action": "speak", "id": "n7", "text": String(repeating: "a", count: BoardNative.maxSpeak + 1)]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "handsfree", "action": "allow"]), "no way to decide a card by voice")
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "handsfree"]))
+        let js = BoardNative.handsFreeScript("heard", text: "deploy \"it\"\u{2028}")
+        XCTAssertTrue(js.hasPrefix("window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {"))
+        XCTAssertTrue(js.contains(#""event":"heard""#) && js.contains(#""kind":"handsfree""#) && js.contains("\\u2028"), js)
+    }
+
     func testAnythingElseIsDropped() {
         XCTAssertNil(BoardNative.message("cards"))
         XCTAssertNil(BoardNative.message(["op": "cards"]), "no version")
@@ -48,8 +65,9 @@ final class BoardNativeTests: XCTestCase {
     }
 
     func testTheFeaturesScript() {
-        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true});")
-        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true, share: true});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, handsFree: false});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true, share: true, handsFree: false});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true, handsFree: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, handsFree: true});")
     }
 
     /// The attach menu's pictures (msg #470): a PNG or JPEG goes as it is, base64, in one `nr-native` attach event;

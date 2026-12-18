@@ -3,6 +3,7 @@ module Component.Action
   ( Action(..)
   ) where
 
+import Bridge.Types.Diff (Anchor, DiffTarget)
 import Component.BoardHelpers (Pane)
 import Data.Argonaut.Core (Json)
 import Component.ChatHelpers (Reply)
@@ -189,6 +190,21 @@ data Action
   -- | story #306: Show output / Refresh on an agent row (the bridge reads its transcript now), and Hide
   | OutputShow String
   | OutputHide String
+  -- | story #322: Changes on a Work or MRs row (GET /v1/diff, read on the tap): open the sheet, a file, back to the
+  -- | list, close; a line's or the file's comment box (open, typing, Save, Cancel), Delete one; Send them all as one
+  -- | chat message; Discard (asked first)
+  | DiffOpen DiffTarget
+  | DiffClose
+  | DiffPick String
+  | DiffBack
+  | DiffEdit Anchor
+  | DiffEditInput String
+  | DiffEditSave
+  | DiffEditCancel
+  | DiffDelete String
+  | DiffSend
+  | DiffDiscardAsk Boolean
+  | DiffDiscard
   -- | #2008 lanes: the window's width, a lane's × / ⋯ row (move, default width) a grip's drag, keys and double
   -- | click, and Reset layout
   | Resized

@@ -20,6 +20,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.ChangesHelpers (FixError, approvalsText, endedHidden, endedHiddenText, fixErrorFor, groupHeader, groups, hiddenText, indentClass, keptText, lookText, safeUrl, sourceLine, split, visible)
 import Component.RowActions (changeBar)
+import Component.DiffHelpers (changeDiffTarget, changeDiffable)
 import Component.RowActions as RowActions
 import Component.View (domId, empty, testId)
 import Data.Array (concatMap, elem, filter, length, null)
@@ -136,6 +137,7 @@ render p =
         , case c.agentLabel of
             Just a | trim a /= "" -> HH.div [ cls [ "dim" ], testId ("ai.changes.agent." <> c.id) ] [ HH.text ("agent: " <> a) ]
             _ -> HH.text ""
+        , if changeDiffable c then HH.div [ cls [ "chips" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffOpen (changeDiffTarget c), testId ("ai.changes.diff." <> c.id), HP.title "The files this change touches, against its target branch" ] [ HH.text "Changes" ] ] else HH.text "" -- story #322
         , fixLine c
         ]
   -- #2006: "Fix it" (in the row's bar) sends one chat message after a question in the row (Cancel first); nothing

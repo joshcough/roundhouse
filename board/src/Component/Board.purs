@@ -42,6 +42,9 @@ import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, dec
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
 import Component.WatcherCard as WatcherCard
+import Component.DiffPanel as DiffPanel
+import Component.DiffHelpers (anchorKey, commentFor, diffQuery, dropComment, reviewMessage, saveComment, canSave)
+import Bridge.Types.Diff (Comment, DiffSheet, DiffTarget, Loadable(..), decodeDiffFile, decodeDiffList)
 import Component.WatchersHelpers (parseGroupFolds, showGroupFolds, toggleGroupFold, watchersDue)
 import Component.WatchersHelpers (pageBehind, passRunning) -- to-do #1011
 import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
@@ -134,7 +137,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, scrollTopOf, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, scrollTopOf, scrollTopSel, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -307,6 +310,8 @@ type State =
   , askSending :: Array String -- story #170: rows whose ❓ is on its way (the button reads "❓ Sent" at once)
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go: why, on that row
   , outputs :: Map String OutputView -- story #306: agent rows whose Show output was tapped (nothing is read before); never stored
+  , diff :: Maybe DiffSheet -- story #322: the Changes sheet of a Work or MRs row (GET /v1/diff, read on the tap)
+  , diffDrafts :: Map String (Array Comment) -- its comments not yet sent, per row ("agent:<id>" / "change:<id>"), kept while the board runs
   , wrongNote :: Maybe { id :: String, text :: String } -- the answer, shown on that row only
   , reacting :: Array Int
   , reactError :: Maybe { text :: String, at :: Number }
@@ -511,6 +516,8 @@ initialState i =
   , askSending: []
   , askNote: Nothing
   , outputs: M.empty
+  , diff: Nothing
+  , diffDrafts: M.empty
   , wrongNote: Nothing
   , reacting: []
   , reactError: Nothing
@@ -583,7 +590,21 @@ render s =
         <> (if s.updateOpen then [ updateSheet ] else [])
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
         <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet { id: c.id, label: maybe c.id _.label (find (\w -> w.id == c.id) s.watchers), card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos, loadedAt: c.loadedAt } ]) s.watcherCard else [])
+        <> (if s.problem == Nothing then maybeOr [] (\d -> [ DiffPanel.sheet { sheet: d, comments: diffComments s d.target } ]) s.diff else [])
     )
+
+-- | Story #322: the comments typed on a row's Changes and not sent yet.
+diffKey :: DiffTarget -> String
+diffKey t = t.kind <> ":" <> t.id
+
+-- | A 404 is a bridge without the route (an older one); the bridge's own refusals come with their plain line.
+diffError :: ApiError -> String
+diffError = case _ of
+  Missing -> "This bridge cannot show changes yet: update it to see them here."
+  e -> errorText e
+
+diffComments :: State -> DiffTarget -> Array Comment
+diffComments s t = fromMaybe [] (M.lookup (diffKey t) s.diffDrafts)
 
 -- | to-do #309: the bridge's notices and the board's own (Component.Notices), one list for the header.
 noticesOf :: State -> Array Notice
@@ -1894,6 +1915,49 @@ handleAction = case _ of
         Left StaleKey -> staleKey
         _ -> pure unit
   OutputHide id -> H.modify_ \st -> st { outputs = M.delete id st.outputs }
+  -- story #322: Changes. Read only on the tap; the comments stay per row (diffDrafts) until Send or Discard
+  DiffOpen t -> do
+    H.modify_ _ { diff = Just { target: t, list: Reading, file: Nothing, editing: Nothing, sending: false, sent: 0, error: Nothing, discardAsk: false } }
+    r <- getJson (diffQuery t Nothing)
+    let v = either (NotRead <<< diffError) (\j -> maybe (NotRead "the bridge's answer was not understood") Got (decodeDiffList j)) r
+    H.modify_ \st -> st { diff = map (\d -> if diffKey d.target == diffKey t then d { list = v } else d) st.diff }
+    when (r == Left StaleKey) staleKey
+  DiffClose -> H.modify_ _ { diff = Nothing }
+  DiffPick path -> do
+    s <- H.get
+    for_ s.diff \d -> do
+      H.modify_ _ { diff = Just d { file = Just { path, view: Reading }, editing = Nothing } }
+      r <- getJson (diffQuery d.target (Just path))
+      let v = either (NotRead <<< diffError) (\j -> maybe (NotRead "the bridge's answer was not understood") Got (decodeDiffFile j)) r
+      H.modify_ \st -> st { diff = map (\x -> if diffKey x.target == diffKey d.target && map _.path x.file == Just path then x { file = Just { path, view: v } } else x) st.diff }
+      liftEffect (scrollTopSel ".diff-sheet .sheet-body")
+  DiffBack -> H.modify_ \st -> st { diff = map (_ { file = Nothing, editing = Nothing }) st.diff }
+  DiffEdit a -> H.modify_ \st -> st { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments st d.target)) }, discardAsk = false }) st.diff }
+  DiffEditInput t -> H.modify_ \st -> st { diff = map (\d -> d { editing = map (_ { text = t }) d.editing }) st.diff }
+  DiffEditCancel -> H.modify_ \st -> st { diff = map (_ { editing = Nothing }) st.diff }
+  DiffEditSave -> H.modify_ \st -> case st.diff of
+    Just d | Just e <- d.editing, canSave d.target e.anchor e.text (diffComments st d.target) ->
+      st { diff = Just d { editing = Nothing, sent = 0, error = Nothing }, diffDrafts = M.insert (diffKey d.target) (saveComment e.anchor e.text (diffComments st d.target)) st.diffDrafts }
+    _ -> st
+  DiffDelete k -> H.modify_ \st -> case st.diff of
+    Just d -> st { diffDrafts = M.insert (diffKey d.target) (dropComment k (diffComments st d.target)) st.diffDrafts }
+    Nothing -> st
+  DiffDiscardAsk b -> H.modify_ \st -> st { diff = map (_ { discardAsk = b }) st.diff }
+  DiffDiscard -> H.modify_ \st -> case st.diff of
+    Just d -> st { diff = Just d { discardAsk = false, editing = Nothing, error = Nothing }, diffDrafts = M.delete (diffKey d.target) st.diffDrafts }
+    Nothing -> st
+  DiffSend -> do
+    s <- H.get
+    for_ s.diff \d -> do
+      let cs = diffComments s d.target
+      when (not d.sending && not (null cs)) do
+        H.modify_ _ { diff = Just d { sending = true, error = Nothing, editing = Nothing } }
+        r <- sendMessage (reviewMessage d.target cs)
+        case r of
+          Right _ -> H.modify_ \st -> st { diff = map (_ { sending = false, sent = length cs }) st.diff, diffDrafts = M.delete (diffKey d.target) st.diffDrafts }
+          Left e -> do
+            H.modify_ \st -> st { diff = map (_ { sending = false, error = Just (errorText e) }) st.diff }
+            when (e == StaleKey) staleKey
   AskRow id -> do -- story #170: once; the button reads "❓ Sent" before the POST leaves, and stays so while the bridge keeps asked.at
     s <- H.get
     when (not (elem id s.askSending)) do
@@ -2360,6 +2424,9 @@ escape s = do
   else if s.keysOpen then H.modify_ _ { keysOpen = false }
   else if s.updateOpen then H.modify_ _ { updateOpen = false }
   else if isJust s.watcherCard then H.modify_ _ { watcherCard = Nothing }
+  else if maybe false (isJust <<< _.editing) s.diff then H.modify_ \st -> st { diff = map (_ { editing = Nothing }) st.diff } -- story #322: the comment box first, then the file, then the sheet (its comments stay)
+  else if maybe false (isJust <<< _.file) s.diff then H.modify_ \st -> st { diff = map (_ { file = Nothing }) st.diff }
+  else if isJust s.diff then H.modify_ _ { diff = Nothing }
   else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
   else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
   else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing } *> barClosed

@@ -140,6 +140,7 @@ export const growComposer = rule => () => {
 
 export const touchKeyboard = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
 // A lane's scroll back to its top (story #149: a story's page never opens mid-page). `slug`: the lane's (plan).
+export const scrollTopSel = sel => () => { const el = document.querySelector(sel); if (el) el.scrollTop = 0; };
 export const scrollTopOf = slug => () => {
   const el = document.querySelector(".pane.p-" + slug);
   if (el) el.scrollTop = 0;

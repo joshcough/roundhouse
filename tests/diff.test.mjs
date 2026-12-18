@@ -98,7 +98,7 @@ test("AC1 a worktree: committed and uncommitted work and untracked files against
 
   s.calls.length = 0;
   for (const p of [".env", "config.pem"]) await assert.rejects(diffFile({kind: "agent", id: "w1"}, where, p, {git: s.git}), e => e.code === 403 && e.errCode === "secret", p);
-  await assert.rejects(diffFile({kind: "agent", id: "w1"}, where, "../outside.txt", {git: s.git}), e => e.code === 404, "only a path the list names");
+  await assert.rejects(diffFile({kind: "agent", id: "w1"}, where, "../outside.txt", {git: s.git}), e => e.code === 422, "only a path the list names");
   assert.ok(!s.calls.some(c => c.includes(".env") || c.includes("config.pem")), "git never ran on a secret: " + JSON.stringify(s.calls));
   assert.ok(!s.calls.some(c => c.includes("diff") && c.includes("big.txt")), "no diff is run for a too-big file");
 });
@@ -113,15 +113,15 @@ test("AC1 a branch (no worktree) and an MRs row: committed work only, against th
   const c = await whereForChange({id: "owner/proj#3", repo: "owner/proj", source: "feat", target: "main"}, [repo]);
   const cl = await diffList({kind: "change", id: "owner/proj#3"}, c);
   assert.equal(cl.base, "main"); assert.ok(byPath(cl)["c.txt"]);
-  await assert.rejects(whereForChange({repo: "owner/other", source: "feat"}, [repo]), e => e.code === 404 && /Can't find/.test(e.message));
-  await assert.rejects(whereForChange({repo: "owner/proj", source: "nope"}, [repo]), e => e.code === 404 && /not on this Mac/.test(e.message));
-  await assert.rejects(whereForAgent({worktree: "/no/such/place"}, [repo]), e => e.code === 404);
-  await assert.rejects(whereForAgent({}, [repo]), e => e.code === 404 && /no worktree or branch/.test(e.message));
+  await assert.rejects(whereForChange({repo: "owner/other", source: "feat"}, [repo]), e => e.code === 422 && /Can't find/.test(e.message));
+  await assert.rejects(whereForChange({repo: "owner/proj", source: "nope"}, [repo]), e => e.code === 422 && /not on this Mac/.test(e.message));
+  await assert.rejects(whereForAgent({worktree: "/no/such/place"}, [repo]), e => e.code === 422);
+  await assert.rejects(whereForAgent({}, [repo]), e => e.code === 422 && /no worktree or branch/.test(e.message));
 });
 
 test("AC4 a worktree outside the repos the bridge reads is refused", async t => {
   const {wt} = makeRepo(t), other = realpathSync(tempDir(t, "rh-diff-other-"));
-  await assert.rejects(whereForAgent({worktree: wt}, [other]), e => e.code === 404 && /not in a repo the bridge watches/.test(e.message));
+  await assert.rejects(whereForAgent({worktree: wt}, [other]), e => e.code === 422 && /not in a repo the bridge watches/.test(e.message));
 });
 
 test("AC4 more files than the list holds: the first ones, sorted, and `more` counts the rest", async t => {
@@ -156,8 +156,8 @@ test("review: credentials- or secrets-named code is shown; a fork's change and a
   assert.ok(!secretPath("app/tools/secrets.sh") && !secretPath("lib/credentials.ts"));
   assert.ok(secretPath("secrets.json") && secretPath("config/credentials.yml"));
   const {repo} = makeRepo(t);
-  await assert.rejects(whereForChange({repo: "owner/proj", source: "main", target: "main"}, [repo]), e => e.code === 404 && /fork/.test(e.message));
-  await assert.rejects(whereForChange({repo: "owner/proj", source: "feat", target: "main", state: "merged"}, [repo]), e => e.code === 404 && /merged/.test(e.message));
+  await assert.rejects(whereForChange({repo: "owner/proj", source: "main", target: "main"}, [repo]), e => e.code === 422 && /fork/.test(e.message));
+  await assert.rejects(whereForChange({repo: "owner/proj", source: "feat", target: "main", state: "merged"}, [repo]), e => e.code === 422 && /merged/.test(e.message));
 });
 
 test("AC5 routes: GET /v1/diff is on the board's list, the app's board list and the relay check; nothing else on that path", () => {
@@ -197,8 +197,8 @@ test("AC1/AC2/AC4/AC5 the route on a throwaway bridge: a Work row and an MRs row
 
   const sec = await raw(port, "GET", "/v1/diff?agent=w1&file=.env");
   assert.equal(sec.status, 403); assert.equal(sec.json.error.code, "secret"); assert.ok(!sec.text.includes("made-up-value"));
-  assert.equal((await raw(port, "GET", "/v1/diff?agent=w2")).status, 404, "no worktree or branch");
-  assert.equal((await raw(port, "GET", "/v1/diff?agent=nobody")).status, 404);
+  assert.equal((await raw(port, "GET", "/v1/diff?agent=w2")).status, 422, "no worktree or branch: a plain line, not a missing route");
+  assert.equal((await raw(port, "GET", "/v1/diff?agent=nobody")).status, 422);
   assert.equal((await raw(port, "GET", "/v1/diff")).status, 400, "names nothing");
   assert.equal((await raw(port, "GET", "/v1/diff?agent=w1&change=x")).status, 400, "names two");
   assert.notEqual((await raw(port, "POST", "/v1/diff?agent=w1")).status, 200, "read only");

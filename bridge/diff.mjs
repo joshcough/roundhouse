@@ -136,7 +136,7 @@ async function baseOf(git, where) {
       return {baseSha: r.out.trim(), headSha, asOf: (+ct || 0) * 1000, baseName: b.replace(/^origin\//, "")};
     }
   }
-  throw fail(404, "No common commit with the base branch, so there is nothing to compare against.");
+  throw fail(422, "No common commit with the base branch, so there is nothing to compare against.");
 }
 
 function lineCount(buf) { let n = 0; for (const b of buf) if (b === 10) n++; return buf.length && buf[buf.length - 1] !== 10 ? n + 1 : n; }
@@ -202,7 +202,7 @@ export async function diffFile(target, where, file, {git = gitRunner(), fsx = fs
   const base = await baseOf(git, where);
   const files = await allFiles(git, where, base, fsx);
   const f = files.find(x => x.path === file);
-  if (!f) throw fail(404, "That file is not in this change.");
+  if (!f) throw fail(422, "That file is not in this change.");
   if (f.hidden) throw fail(403, "This file may hold secrets, so it is never shown.", "secret");
   if (f.unread) { const x = untrackedFacts(where.dir, f.path, fsx); f.added = x.added; f.binary = x.binary; if (x.partial || x.size > DIFF_MAX_FILE_BYTES || x.added > DIFF_MAX_FILE_LINES) f.tooBig = true; }
   const head = {path: f.path, ...(f.old ? {old: f.old} : {}), added: f.added, removed: f.removed, binary: f.binary, status: f.status, ...(f.untracked ? {untracked: true} : {})};
@@ -259,7 +259,7 @@ export async function whereForAgent(a, repos, {git = gitRunner(), fsx = fs, chan
     if (real && fsx.statSync(real).isDirectory()) {
       const main = await mainOf(git, real, fsx);
       if (main && repos.includes(main)) return {dir: real, mode: "worktree", branch: a.branch || "", base};
-      if (main) throw fail(404, "This worktree is not in a repo the bridge watches.");
+      if (main) throw fail(422, "This worktree is not in a repo the bridge watches.");
     }
   }
   if (a.branch && refOk(a.branch)) {
@@ -268,22 +268,22 @@ export async function whereForAgent(a, repos, {git = gitRunner(), fsx = fs, chan
       const r = await git(["rev-parse", "--verify", "--quiet", ref], dir);
       if (r.ok) return {dir, mode: "branch", ref: ref.replace(/^refs\/(heads|remotes)\//, ""), branch: a.branch, base};
     }
-    throw fail(404, "The branch " + a.branch + " is not on this Mac.");
+    throw fail(422, "The branch " + a.branch + " is not on this Mac.");
   }
-  throw fail(404, a.worktree ? "Its worktree is gone and it names no branch." : "This row has no worktree or branch.");
+  throw fail(422, a.worktree ? "Its worktree is gone and it names no branch." : "This row has no worktree or branch.");
 }
 
 // An MRs row: its source branch (origin/<source>, else the local one) in the repo on this Mac whose origin is c.repo.
 export async function whereForChange(c, repos, {git = gitRunner(), fsx = fs} = {}) {
-  if (!refOk(c.source)) throw fail(404, "This change names no branch.");
-  if (c.source === c.target) throw fail(404, "This change is from a fork (its " + c.source + " into " + c.target + "), so there is no branch here to compare.");
-  if (c.state === "merged" || c.state === "closed") throw fail(404, "This change is " + c.state + ": its branch may be gone, so there is nothing to compare.");
+  if (!refOk(c.source)) throw fail(422, "This change names no branch.");
+  if (c.source === c.target) throw fail(422, "This change is from a fork (its " + c.source + " into " + c.target + "), so there is no branch here to compare.");
+  if (c.state === "merged" || c.state === "closed") throw fail(422, "This change is " + c.state + ": its branch may be gone, so there is nothing to compare.");
   const dir = await repoFor(c.repo, repos, {git, fsx});
   for (const ref of ["refs/remotes/origin/" + c.source, "refs/heads/" + c.source]) {
     const r = await git(["rev-parse", "--verify", "--quiet", ref], dir);
     if (r.ok) return {dir, mode: "branch", ref: ref.replace(/^refs\/(heads|remotes)\//, ""), branch: c.source, base: refOk(c.target) ? c.target : ""};
   }
-  throw fail(404, "The branch " + c.source + " is not on this Mac yet (the bridge does not fetch).");
+  throw fail(422, "The branch " + c.source + " is not on this Mac yet (the bridge does not fetch).");
 }
 
 async function mainOf(git, dir, fsx = fs) {
@@ -296,7 +296,7 @@ async function mainOf(git, dir, fsx = fs) {
 // The one repo among `repos` whose origin is `repo` (owner/name), or whose folder name is `repo`. None or two: throws.
 export async function repoFor(repo, repos, {git = gitRunner()} = {}) {
   const want = String(repo || "").trim();
-  if (!want) { if (repos.length === 1) return repos[0]; throw fail(404, "Can't tell which repo on this Mac this is."); }
+  if (!want) { if (repos.length === 1) return repos[0]; throw fail(422, "Can't tell which repo on this Mac this is."); }
   const hits = [];
   for (const dir of repos) {
     const u = await git(["remote", "get-url", "origin"], dir);
@@ -304,5 +304,5 @@ export async function repoFor(repo, repos, {git = gitRunner()} = {}) {
     if (byOrigin || byName) hits.push(dir);
   }
   if (hits.length === 1) return hits[0];
-  throw fail(404, hits.length ? "Two repos on this Mac match " + want + "." : "Can't find " + want + " on this Mac.");
+  throw fail(422, hits.length ? "Two repos on this Mac match " + want + "." : "Can't find " + want + " on this Mac.");
 }

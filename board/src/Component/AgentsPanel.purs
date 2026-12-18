@@ -22,6 +22,7 @@ import Bridge.Types.Story (Story)
 import Bridge.Types.Watcher (Watcher)
 import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
+import Component.DiffHelpers (agentDiffTarget)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Data.Map (Map)
@@ -585,6 +586,7 @@ renderWith folds ws p =
                     (map (\m -> HH.div [ cls [ "amsg", clsIf m.fromMain "main" ] ] [ HH.div [ cls [ "who", "dim" ] ] [ HH.text (if m.fromMain then "Main → agent" else "Agent → main") ], HH.div [ cls [ "brief" ] ] [ HH.text m.text ] ]) a.messages)
                 ]
             )
+          <> changesSection a
           <> outputSection a
           <> case a.report of
             Just r -> [ section "Report", HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
@@ -672,6 +674,16 @@ renderWith folds ws p =
               ([ f.lead ] <> f.same)
           )
       ]
+  -- story #322: Changes on a row with a worktree or a branch: the files it changed, read only when tapped (a sheet)
+  changesSection a
+    | isJob a || not (isJust a.worktree || isJust a.branch) = []
+    | otherwise =
+        [ HH.div [ cls [ "section" ] ] [ HH.text "Changes" ]
+        , HH.div [ cls [ "output-bar" ] ]
+            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffOpen (agentDiffTarget a), testId ("ai.agents.changes." <> a.id), HP.title "The files this worker changed, against its base branch" ] [ HH.text "Changes" ]
+            , HH.span [ cls [ "dim" ] ] [ HH.text "Its changed files and their diffs; comment on a line" ]
+            ]
+        ]
   -- story #306: Show output on an agent row the bridge can read (a.output). Nothing is fetched until the tap; then its
   -- last few messages and tools, as text (never markup), with when they were read, Refresh and Hide. A failed read is
   -- one plain line and Try again.

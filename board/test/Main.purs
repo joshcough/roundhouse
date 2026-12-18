@@ -11,6 +11,7 @@ import Test.CompactHeaderSpec as CompactHeader
 import Test.StopSpec as Stop
 import Test.AskSpec as Ask
 import Test.AgentOutputSpec as AgentOutput
+import Test.DiffSpec as Diff
 import Test.ResumeSpec as Resume
 import Test.HideTabsSpec as HideTabs
 import Test.WorkTidySpec as WorkTidy
@@ -112,6 +113,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Stop.spec
   Ask.spec
   AgentOutput.spec
+  Diff.spec
   Resume.spec
   WorkTidy.spec
   Phone.spec

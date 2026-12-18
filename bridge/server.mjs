@@ -4921,19 +4921,19 @@ const server = http.createServer(async (req, res) => {
         const box = agentsLoad(AGENTS_FILE);
         let a = [...box.agents, ...(box.young || [])].find(x => x.id === aid || x.aka === aid);
         if (!a) { try { a = (agentsArchiveRead(AGENTS_FILE) || []).filter(x => x && (x.id === aid || x.aka === aid)).pop(); } catch { a = null; } }
-        if (!a) return json(res, 404, {error: {message: "This Work row is no longer listed."}});
+        if (!a) return json(res, 422, {error: {message: "This Work row is no longer listed."}}); // 422, not 404: a 404 is an older bridge without the route
         let chTarget = null; try { const cb = changesLoad(CHANGES_FILE); const c = cb && agentChangeFor(a, cb.changes); chTarget = c ? c.target : null; } catch { /* none */ } // its linked change (never a guess): the base to compare with
         target = {kind: "agent", id: a.id, label: cleanText(a.label, 120, true) || a.id};
         where = await whereForAgent(a, repos, {changeTarget: chTarget});
       } else {
         let c = null; try { const cb = changesLoad(CHANGES_FILE); c = cb && cb.changes.find(x => x.id === cid); } catch { c = null; }
-        if (!c) return json(res, 404, {error: {message: "This change is no longer listed."}});
+        if (!c) return json(res, 422, {error: {message: "This change is no longer listed."}});
         target = {kind: "change", id: c.id, label: cleanText(c.title, 120, true) || c.id, ref: c.ref || "", repo: c.repo || ""};
         where = await whereForChange(c, repos);
       }
       return json(res, 200, file == null ? await diffList(target, where) : {target, ...(await diffFile(target, where, file))});
     } catch (err) {
-      const code = [403, 404, 413].includes(err.code) ? err.code : 500;
+      const code = [403, 413, 422].includes(err.code) ? err.code : 500;
       return json(res, code, {error: {message: String(err.message || "could not read the changes").slice(0, 300), ...(err.errCode ? {code: err.errCode} : {})}});
     }
   }

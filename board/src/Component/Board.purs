@@ -7,6 +7,9 @@
 module Component.Board
   ( component
   , Input
+  , State
+  , initialState
+  , header
   ) where
 
 import Prelude
@@ -578,26 +581,32 @@ render s =
 noticesOf :: State -> Array Notice
 noticesOf s = Notices.allNotices { served: maybe [] _.notices s.status, keyStale: s.keyStale, newBuild: s.newBuild, native: s.native, appBehind: s.appBehind && s.appBarHidden /= s.served, phoneError: s.phoneError, bridgeError: s.bridgeError }
 
--- | Compact (to-do #516, docs/compact.md): only when the bridge sends `compact` (the Mac's board, the main Claude inside
--- | tmux); greyed with the bridge's reason while Claude is busy, workers run or a question waits. Its answer shows beside
--- | it for 20 s.
+-- | Compact (to-do #516, docs/compact.md): only when the bridge sends `compact` (the main Claude inside tmux; the Mac's
+-- | board and the app's, #1492); greyed with the bridge's reason while Claude is busy, workers run or a question waits.
+-- | The button sits directly left of the gear (#1479, #1550); its reason and its answer (20 s) go in the status words,
+-- | so a long reason never pushes the gear along.
 compactButton :: forall w. State -> HH.HTML w Action
 compactButton s = case s.status >>= _.compact of
   Nothing -> HH.text ""
   Just c ->
     let
-      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else c.why
+      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Compact waits: " <> c.why
+    in
+      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
+
+-- | Compact's words in the status line: why it is greyed (a touch screen never shows the tooltip, #1414) and, for 20 s
+-- | after a press, its answer.
+compactWords :: forall w. State -> HH.HTML w Action
+compactWords s = case s.status >>= _.compact of
+  Nothing -> HH.text ""
+  Just c ->
+    let
       note = case s.compactNote of
         Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
         _ -> []
-      -- a touch screen never shows the tooltip, so the reason sits beside the greyed button (#1414)
-      why = if c.ready || c.why == "" then [] else [ HH.span [ cls [ "dim", "compact-why" ], testId "board.compactWhy" ] [ HH.text c.why ] ]
+      why = if c.ready || c.why == "" || not (null note) then [] else [ HH.span [ cls [ "dim", "compact-why" ], testId "board.compactWhy", HP.title c.why ] [ HH.text ("Compact waits: " <> c.why) ] ]
     in
-      HH.span [ cls [ "compact" ] ]
-        ( [ HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ] ]
-            <> why
-            <> note
-        )
+      if null why && null note then HH.text "" else HH.span [ cls [ "compact" ] ] (why <> note)
 
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
@@ -608,7 +617,7 @@ header s =
     [ brand
     , HH.div [ cls [ "status" ], testId "board.status" ]
         [ if st.label == "" then HH.text "" else HH.span [ cls [ "conn-words", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.connWords", HP.title st.tip ] [ HH.text st.label ]
-        , compactButton s
+        , compactWords s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
         , let
             qs = length (openCards s)
@@ -626,6 +635,7 @@ header s =
     , connChip
     , Settings.usageGauge (settingsView s)
     , Settings.profileChip (settingsView s)
+    , compactButton s -- directly left of the gear (#1479, #1550)
     , Settings.gearButton (settingsView s)
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }

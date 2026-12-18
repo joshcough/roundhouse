@@ -7,6 +7,7 @@ import Test.AgentLinksSpec as AgentLinks
 import Test.WrongSpec as Wrong
 import Test.ProjectsSpec as Projects
 import Test.CompactTodosSpec as CompactTodos
+import Test.CompactHeaderSpec as CompactHeader
 import Test.StopSpec as Stop
 import Test.AskSpec as Ask
 import Test.ResumeSpec as Resume
@@ -85,6 +86,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   GraphLayout.spec
   Paste.spec
   CompactTodos.spec
+  CompactHeader.spec
   DataFold.spec
   Fixtures.spec
   ServedContract.spec

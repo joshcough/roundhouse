@@ -37,9 +37,10 @@ a { color: var(--accent); }
 .brand .word { margin-left: 10px; color: var(--text); font-weight: 500; letter-spacing: .04em; }
 .status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; flex-wrap: wrap; row-gap: 4px; } /* review: a notice squeezed to "⚠ C" (390) or under the next words (834 Huge) goes to a line of its own instead */
 .cards { color: var(--gold); white-space: nowrap; font-size: 12px; }
-/* Compact (to-do #516): beside the connection dot, only while the main Claude runs inside tmux */
+/* Compact (to-do #516): the button directly left of the gear (#1550), only while the main Claude runs inside tmux; its
+   reason and answer in the status words */
 .compact { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; }
-.compact-btn { font-size: 12px; }
+.compact-btn { font-size: 12px; flex: none; }
 .compact { min-width: 0; flex: 0 1 auto; }
 .compact-btn.ready { color: var(--text); }
 .compact-btn:disabled { color: var(--dim); border-style: dashed; cursor: default; }

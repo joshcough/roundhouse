@@ -2145,9 +2145,21 @@ handleAction = case _ of
         "road" -> f { road = t }
         _ -> f { token = Just t }
     }
-  ProfileCancel -> H.modify_ _ { profileForm = Nothing }
+  ProfileCancel -> do
+    st <- H.get
+    let waiting = st.shell.paste && st.shell.pairing && (st.profileForm <#> _.mode) == Just "add"
+    if waiting then do
+      H.modify_ _ { removing = Just ConnectionSettings.stopAsk }
+      liftAff (delay (Milliseconds 60.0)) -- drawn first, so focus can scroll the answer into view
+      liftEffect (focusById "profileStopKeep") -- the answer he needs, in view and focused
+    else H.modify_ _ { profileForm = Nothing }
+  ProfileStopPairing -> do
+    liftEffect (Native.post (profileMessage "cancelPair" { id: "", name: "", url: "", token: Nothing, pairing: "" }))
+    H.modify_ \st -> st { profileForm = Nothing, removing = Nothing, shell = st.shell { pairing = false, code = "" } } -- the code box goes with the sheet
   ProfileSave -> saveProfileForm
-  ProfileRemoveAsk id -> H.modify_ _ { removing = if id == "" then Nothing else Just id }
+  ProfileRemoveAsk id -> do
+    H.modify_ _ { removing = if id == "" then Nothing else Just id }
+    when (id == "") (liftEffect (focusById "profileCancel"))
   ProfileRemove id -> do
     liftEffect (Native.post (profileMessage "remove" { id, name: "", url: "", token: Nothing, pairing: "" }))
     H.modify_ _ { removing = Nothing }
@@ -2222,7 +2234,7 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
-    if s.settingsOpen && isJust s.profileForm then H.modify_ _ { profileForm = Nothing } -- to-do #837: the profile sheet first
+    if s.settingsOpen && isJust s.profileForm then handleAction ProfileCancel -- to-do #837: the profile sheet first
     else if s.settingsOpen && isNothing s.dockDrag && isJust s.watcherOpen then handleAction (WatcherPick Nothing) -- a watcher's page: back to the list first
     else if s.settingsOpen && unpaired s.shell then pure unit -- story #250: nothing behind it yet (ToggleSettings)
     else if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear

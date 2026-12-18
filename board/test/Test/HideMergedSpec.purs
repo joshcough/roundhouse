@@ -23,7 +23,7 @@ import Test.Spec.Assertions (shouldEqual)
 import Test.TodoPicturesSpec (htmlFacts)
 
 draw :: Array Change -> String -> Boolean -> Array String
-draw cs q showEnded = htmlFacts (ChangesPanel.render { empty: "No merge requests tracked.", changes: cs, checkedAt: Nothing, now: 0.0, filter: q, showEnded, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty })
+draw cs q showEnded = htmlFacts (ChangesPanel.render { autofix: { top: Nothing, open: false, editable: true, sending: [], error: Nothing }, empty: "No merge requests tracked.", changes: cs, checkedAt: Nothing, now: 0.0, filter: q, showEnded, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty })
 
 spec :: Spec Unit
 spec = describe "hide merged changes (story #246)" do

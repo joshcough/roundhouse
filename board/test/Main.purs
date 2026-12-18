@@ -46,6 +46,7 @@ import Test.TodoIdleSpec as TodoIdle
 import Test.TodoSourcesSpec as TodoSources
 import Test.ReviewTodosSpec as ReviewTodos
 import Test.HideMergedSpec as HideMerged
+import Test.AutofixSpec as Autofix
 import Test.TodoQuestionsSpec as TodoQuestions
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
@@ -105,6 +106,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoSources.spec
   ReviewTodos.spec
   HideMerged.spec
+  Autofix.spec
   TodoQuestions.spec
   ShouldFix.spec
   AgentLinks.spec

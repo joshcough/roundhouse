@@ -113,13 +113,91 @@ public struct ChangesFiltersSection: View {
     }
 }
 
+/// Auto-fix (story #327), read-only: what it does, and each repo of his own open changes (plus the ones that are on) with
+/// its state in words. Changed only on the Mac's board or through Claude (the plan's decision 2: a switch that spends
+/// tokens is the Mac's), so there is no control here, only where to change it.
+public struct ChangesAutofixSection: View {
+    let store: ChangesStore
+    @Environment(\.bridgeChatTheme) private var theme
+    private var dim: Color { theme.dim ?? .secondary }
+
+    public init(store: ChangesStore) { self.store = store }
+
+    public var body: some View {
+        if let a = store.autofix {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Auto-fix").font(.subheadline.weight(.semibold))
+                Text("On: when the checks of one of your own PRs fail, or a reviewer leaves a new comment on it, Claude gets a to-do "
+                     + "to fix it and starts on it without asking. Each fix uses Claude's tokens. At most \(a.max) fix to-dos a PR; "
+                     + "after that you get a to-do saying auto-fix gave up. Nothing is merged, and PRs you review or watch are never touched.")
+                    .font(.footnote).foregroundStyle(dim).fixedSize(horizontal: false, vertical: true)
+                let repos = store.autofixRepos
+                if repos.isEmpty {
+                    Text("No open PRs of yours yet.").font(.footnote).foregroundStyle(dim)
+                        .accessibilityIdentifier(ChangesID.autofixNone)
+                }
+                ForEach(repos, id: \.self) { r in
+                    let on = store.autofixOn(r)
+                    HStack(spacing: 8) {
+                        Text(r).font(.body.monospaced()).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Label(on ? "On" : "Off", systemImage: on ? "checkmark.circle.fill" : "circle")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(on ? (theme.text ?? .primary) : dim)
+                    }
+                    .frame(minHeight: 40)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(r): auto-fix \(on ? "on" : "off")")
+                    .accessibilityIdentifier(ChangesID.autofixRepo(r))
+                }
+                Text("Turned on or off on the Mac's board, or ask Claude.")
+                    .font(.footnote).foregroundStyle(dim).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(ChangesID.autofixReadOnly)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(ChangesID.autofixSection)
+        }
+    }
+}
+
+/// The phone's Changes panel laid out flat (no ScrollView: ImageRenderer draws none), for a host's picture tests on a
+/// simulator (the Roundhouse app's AutofixShotTests, to-do #1694). Never on screen.
+public struct ChangesPanelStill: View {
+    let store: ChangesStore
+    public init(store: ChangesStore) { self.store = store }
+    public var body: some View { ChangesPanel(store: store, wide: false, scrolls: false) }
+}
+
+/// The auto-fix sheet: the read-only section alone, from the list's "Auto-fix: on for … · Details" line.
+struct ChangesAutofixSheet: View {
+    let store: ChangesStore
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView { ChangesAutofixSection(store: store).padding() }
+                .navigationTitle("Auto-fix")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier(ChangesID.filtersDone) } }
+        }
+        .bridgeChatTextSize()
+    }
+}
+
 /// The funnel sheet: the same section, from the panel's header or its "not shown" line.
 struct ChangesFiltersSheet: View {
     let store: ChangesStore
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            ScrollView { ChangesFiltersSection(store: store, showsTitle: false).padding() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    ChangesFiltersSection(store: store, showsTitle: false)
+                    ChangesAutofixSection(store: store)
+                }
+                .padding()
+            }
                 .navigationTitle("\(store.many) filters")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)

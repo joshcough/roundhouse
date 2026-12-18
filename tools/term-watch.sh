@@ -133,7 +133,16 @@ fi
 TERMID=${TMUX_PANE:-${ITERM_SESSION_ID:-$TERM_SESSION_ID}}
 if [ -z "$SINGLE" ] && { [ -n "$TERMID" ] || [ "$TAKEOVER" = true ]; }; then
   REG=$(mktemp)
-  if [ "$TAKEOVER" = true ]; then BODY="{\"session\":\"$CLAUDE_CODE_SESSION_ID\",\"terminal\":\"$TERMID\",\"takeover\":true}"; else BODY="{\"terminal\":\"$TERMID\"}"; fi
+  if [ "$TAKEOVER" = true ]; then
+    # also send the Claude process (nearest ancestor running claude) and the tmux pane, so the board keeps its Compact button
+    EXTRA=""; P=$$
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      P=$(ps -o ppid= -p $P 2>/dev/null | tr -d ' '); [ -n "$P" ] && [ "$P" -gt 1 ] || break
+      case "$(ps -o comm= -p $P 2>/dev/null)" in claude|*/claude) EXTRA="$EXTRA,\"pid\":$P"; break ;; esac
+    done
+    if [ -n "$TMUX" ] && [ -n "$TMUX_PANE" ]; then EXTRA="$EXTRA,\"tmux\":{\"socket\":\"${TMUX%%,*}\",\"pane\":\"$TMUX_PANE\"}"; fi
+    BODY="{\"session\":\"$CLAUDE_CODE_SESSION_ID\",\"terminal\":\"$TERMID\",\"takeover\":true$EXTRA}"
+  else BODY="{\"terminal\":\"$TERMID\"}"; fi
   code=$(/usr/bin/curl ${AUTH[@]} -s -m 5 -o $REG -w '%{http_code}' -X POST -H 'content-type: application/json' \
     -d "$BODY" "$BRIDGE/v1/ai-session" 2>/dev/null)
   if [ "$code" = 409 ]; then

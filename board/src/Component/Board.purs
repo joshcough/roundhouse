@@ -74,7 +74,8 @@ import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug,
 import Component.Dock as Dock
 import Component.DockAuto (Autos, autoDock, autoOn, bucket, decodeAutos, encodeAutos, fits, floored)
 import Data.Number.Format (fixed, toStringWith)
-import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, parseKept, showKept)
+import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, installDevice, installRequest, parseKept, showKept)
+import Utils.Meta (nativeShell)
 import Component.ChangesPanel as ChangesPanel
 import Component.ConnHelpers (connState, liveRoad, offline, roadWord)
 import Component.Reconnect (refetchAfter)
@@ -246,6 +247,7 @@ type State =
   , stepDrafts :: Map String String -- to-do #295: input steps' fields as typed, by "<row>:<step>"
   , undo :: Maybe { id :: Int, title :: String, done :: Boolean, dismissed :: Boolean, at :: Number }
   , rowLink :: Maybe { hash :: String, since :: Number } -- #159: the row the address names (#row-agent-<id>...), looked for until the board has it
+  , installAskedAt :: Number -- when the app-behind notice's tap last asked Claude to install (0 = never)
   , rowNote :: Maybe { text :: String, at :: Number } -- ... and the note when it is not there
   , tickError :: Maybe { text :: String, at :: Number }
   , openAgents :: Array String
@@ -456,6 +458,7 @@ initialState i =
   , stepDrafts: M.empty
   , undo: Nothing
   , rowLink: Nothing
+  , installAskedAt: 0.0
   , rowNote: Nothing
   , tickError: Nothing
   , openAgents: []
@@ -1298,12 +1301,26 @@ handleAction = case _ of
   HideAppBar -> do
     s <- H.modify \st -> st { appBarHidden = st.served }
     liftEffect (Prefs.set "appBarHidden" s.served)
+  InstallAsk -> do
+    s <- H.get
+    mac <- liftEffect nativeShell
+    now <- liftEffect nowMs
+    case installRequest { last: s.installAskedAt, now, device: installDevice { mac, width: s.width } } of
+      Nothing -> H.modify_ _ { rowNote = Just { text: "Already asked Claude to install", at: s.now } }
+      Just text -> do
+        r <- sendMessage text
+        case r of
+          Right _ -> do
+            H.modify_ _ { installAskedAt = now, rowNote = Just { text: "Asked Claude to install", at: s.now } }
+            round [ PollThread ]
+          Left e -> H.modify_ _ { rowNote = Just { text: "Not sent: " <> errorText e, at: s.now } }
   ToggleNotices -> H.modify_ \st -> st { noticesOpen = not st.noticesOpen }
   NoticeAct kind -> do
     H.modify_ _ { noticesOpen = false }
     case kind of
       "reload" -> handleAction ReloadNow
       "hide" -> handleAction HideAppBar
+      "install" -> handleAction InstallAsk
       "settings" -> handleAction (SettingsShow SettingsTab.Connection) -- what a notice sends him to Settings for is there
       _ -> pure unit
   -- a hand-typed route or Back / Forward: the same laying out as a chip (Chat coming on screen is seen, at the bottom,

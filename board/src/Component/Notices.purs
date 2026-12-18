@@ -63,14 +63,14 @@ line p = case noticeLine p.notices of
       ( [ HH.button
             [ cls [ "notice-open" ]
             , HP.type_ HP.ButtonButton
-            , HE.onClick \_ -> ToggleNotices
+            , HE.onClick \_ -> if first.id == "app-behind" then NoticeAct "install" else ToggleNotices
             , testId "board.notices.open"
             , HP.attr (HH.AttrName "aria-expanded") (if p.open then "true" else "false")
             , HP.attr (HH.AttrName "aria-controls") "notices-list"
-            , HP.title (if more > 0 then "All " <> show (more + 1) <> " notices" else first.text)
+            , HP.title (if first.id == "app-behind" then "Ask Claude to install the latest app" else if more > 0 then "All " <> show (more + 1) <> " notices" else first.text)
             ]
             ( [ sign first.level
-              , HH.span [ cls [ "notice-text" ], testId "board.notices.text" ] [ HH.text first.text ]
+              , HH.span [ cls ([ "notice-text" ] <> (if first.id == "app-behind" then [ "tappable" ] else [])), testId "board.notices.text" ] [ HH.text first.text ]
               ]
                 <> (if more > 0 then [ HH.span [ cls [ "notice-more" ], testId "board.notices.more" ] [ HH.text ("+" <> show more) ] ] else [])
             )

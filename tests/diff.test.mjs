@@ -119,6 +119,23 @@ test("AC1 a branch (no worktree) and an MRs row: committed work only, against th
   await assert.rejects(whereForAgent({}, [repo]), e => e.code === 422 && /no worktree or branch/.test(e.message));
 });
 
+test("review: a file name with glob characters is read literally, never as a pattern that pulls in .env", async t => {
+  const {repo, wt} = makeRepo(t);
+  writeFileSync(path.join(wt, ".en[v]"), "plain\n");
+  git(wt, "add", "-A"); git(wt, "commit", "-q", "-m", "a glob name"); // tracked, so its diff goes through a pathspec
+  const where = await whereForAgent({worktree: wt, branch: "feat", repo: "proj"}, [repo]);
+  const f = await diffFile({kind: "agent", id: "w1"}, where, ".en[v]");
+  assert.ok(!JSON.stringify(f).includes("made-up-value"), "the secret's rows never come with it");
+  assert.deepEqual(f.lines.filter(l => l.k === "a").map(l => l.t), ["plain"]);
+});
+
+test("review: a worktree folder now on another branch is not this row's work: its branch is read instead", async t => {
+  const {repo, wt} = makeRepo(t);
+  git(wt, "stash", "-u", "-q"); git(wt, "checkout", "-q", "-b", "other");
+  const w = await whereForAgent({worktree: wt, branch: "feat", repo: "proj"}, [repo]);
+  assert.equal(w.mode, "branch"); assert.equal(w.ref, "feat");
+});
+
 test("AC4 a worktree outside the repos the bridge reads is refused", async t => {
   const {wt} = makeRepo(t), other = realpathSync(tempDir(t, "rh-diff-other-"));
   await assert.rejects(whereForAgent({worktree: wt}, [other]), e => e.code === 422 && /not in a repo the bridge watches/.test(e.message));

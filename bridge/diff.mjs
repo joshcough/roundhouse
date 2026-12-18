@@ -116,7 +116,7 @@ export function repoMatches(url, repo) {
 // The real runner: execFile, never a shell; no prompt, no optional locks, no external diff or textconv. {ok, code, out}.
 export function gitRunner({timeout = DIFF_GIT_TIMEOUT_MS, maxBuffer = 4 * 1024 * 1024} = {}) {
   return (args, cwd) => new Promise(resolve => {
-    execFile("git", ["-c", "core.quotepath=off", ...args], {cwd, timeout, maxBuffer, encoding: "utf8", env: {...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_EXTERNAL_DIFF: "", GIT_PAGER: "cat"}},
+    execFile("git", ["--literal-pathspecs", "-c", "core.quotepath=off", ...args], {cwd, timeout, maxBuffer, encoding: "utf8", env: {...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_EXTERNAL_DIFF: "", GIT_PAGER: "cat"}},
       (err, stdout) => resolve({ok: !err, code: err ? (typeof err.code === "number" ? err.code : -1) : 0, out: String(stdout || ""), big: !!(err && /maxBuffer/i.test(String(err.message)))}));
   });
 }
@@ -254,16 +254,22 @@ export const refOk = s => REF_RE.test(String(s || "")) && !String(s).includes(".
 // (else its branch in that repo). repos: the main checkouts this bridge may read. Throws a plain line.
 export async function whereForAgent(a, repos, {git = gitRunner(), fsx = fs, changeTarget = null} = {}) {
   const base = refOk(changeTarget) ? changeTarget : "";
+  let known = null; // the repo the worktree folder belongs to, when it is one the bridge reads
   if (a.worktree) {
     let real = null; try { real = fsx.realpathSync(a.worktree); } catch { real = null; }
     if (real && fsx.statSync(real).isDirectory()) {
       const main = await mainOf(git, real, fsx);
-      if (main && repos.includes(main)) return {dir: real, mode: "worktree", branch: a.branch || "", base};
-      if (main) throw fail(422, "This worktree is not in a repo the bridge watches.");
+      if (main && !repos.includes(main)) throw fail(422, "This worktree is not in a repo the bridge watches.");
+      if (main) {
+        // a folder re-made for another branch (or the main checkout) is not this row's work: then its branch is read
+        const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], real);
+        if (!a.branch || (head.ok && head.out.trim() === a.branch)) return {dir: real, mode: "worktree", branch: a.branch || "", base};
+        known = main;
+      }
     }
   }
   if (a.branch && refOk(a.branch)) {
-    const dir = await repoFor(a.repo, repos, {git, fsx});
+    const dir = known || await repoFor(a.repo, repos, {git, fsx});
     for (const ref of ["refs/heads/" + a.branch, "refs/remotes/origin/" + a.branch]) {
       const r = await git(["rev-parse", "--verify", "--quiet", ref], dir);
       if (r.ok) return {dir, mode: "branch", ref: ref.replace(/^refs\/(heads|remotes)\//, ""), branch: a.branch, base};

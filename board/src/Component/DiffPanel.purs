@@ -139,7 +139,7 @@ commentBlock p a = case p.sheet.editing of
       ok = canSave p.sheet.target a e.text p.comments
     in
       [ HH.div [ cls [ "diff-box" ], testId "board.diff.box" ]
-          ( [ HH.textarea [ cls [ "diff-input" ], HP.value e.text, HE.onValueInput DiffEditInput, attr "aria-label" (if a.line == Nothing then "Comment on this file" else "Comment on this line"), HP.placeholder (if a.line == Nothing then "Your comment on this file" else "Your comment on this line"), HP.rows 3, testId "board.diff.input", HP.autofocus true ] ]
+          ( [ HH.textarea [ cls [ "diff-input" ], HP.id "diff-input", HP.value e.text, HE.onValueInput DiffEditInput, attr "aria-label" (if a.line == Nothing then "Comment on this file" else "Comment on this line"), HP.placeholder (if a.line == Nothing then "Your comment on this file" else "Your comment on this line"), HP.rows 3, testId "board.diff.input", HP.autofocus true ] ]
               <> (if ok then [] else [ HH.p [ cls [ "warn" ], testId "board.diff.tooLong" ] [ HH.text "That is more than one message holds: send these comments first." ] ])
               <>
                 [ HH.div [ cls [ "diff-box-actions" ] ]

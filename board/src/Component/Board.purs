@@ -43,7 +43,7 @@ import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
 import Component.WatcherCard as WatcherCard
 import Component.DiffPanel as DiffPanel
-import Component.DiffHelpers (anchorKey, commentFor, diffQuery, dropComment, reviewMessage, saveComment, canSave)
+import Component.DiffHelpers (anchorKey, commentFor, commentKey, diffQuery, dropComment, reviewMessage, saveComment, canSave)
 import Bridge.Types.Diff (Comment, DiffSheet, DiffTarget, Loadable(..), decodeDiffFile, decodeDiffList)
 import Component.WatchersHelpers (parseGroupFolds, showGroupFolds, toggleGroupFold, watchersDue)
 import Component.WatchersHelpers (pageBehind, passRunning) -- to-do #1011
@@ -596,6 +596,18 @@ render s =
 -- | Story #322: the comments typed on a row's Changes and not sent yet.
 diffKey :: DiffTarget -> String
 diffKey t = t.kind <> ":" <> t.id
+
+-- | Story #322: the comment box open with text is saved before the sheet moves on (another line tapped, a file, Back,
+-- | Send), so a stray tap never loses what he typed; an empty box, or one past the message's limit, just closes.
+keepDiffBox :: State -> State
+keepDiffBox st = case st.diff of
+  Just d | Just e <- d.editing ->
+    let
+      cs = diffComments st d.target
+      ok = trim e.text /= "" && canSave d.target e.anchor e.text cs
+    in
+      st { diff = Just d { editing = Nothing }, diffDrafts = if ok then M.insert (diffKey d.target) (saveComment e.anchor e.text cs) st.diffDrafts else st.diffDrafts }
+  _ -> st
 
 -- | A 404 is a bridge without the route (an older one); the bridge's own refusals come with their plain line.
 diffError :: ApiError -> String
@@ -1922,8 +1934,9 @@ handleAction = case _ of
     let v = either (NotRead <<< diffError) (\j -> maybe (NotRead "the bridge's answer was not understood") Got (decodeDiffList j)) r
     H.modify_ \st -> st { diff = map (\d -> if diffKey d.target == diffKey t then d { list = v } else d) st.diff }
     when (r == Left StaleKey) staleKey
-  DiffClose -> H.modify_ _ { diff = Nothing }
+  DiffClose -> H.modify_ \st -> (keepDiffBox st) { diff = Nothing } -- what was typed in an open box stays with the row
   DiffPick path -> do
+    H.modify_ keepDiffBox
     s <- H.get
     for_ s.diff \d -> do
       H.modify_ _ { diff = Just d { file = Just { path, view: Reading }, editing = Nothing } }
@@ -1931,8 +1944,12 @@ handleAction = case _ of
       let v = either (NotRead <<< diffError) (\j -> maybe (NotRead "the bridge's answer was not understood") Got (decodeDiffFile j)) r
       H.modify_ \st -> st { diff = map (\x -> if diffKey x.target == diffKey d.target && map _.path x.file == Just path then x { file = Just { path, view: v } } else x) st.diff }
       liftEffect (scrollTopSel ".diff-sheet .sheet-body")
-  DiffBack -> H.modify_ \st -> st { diff = map (_ { file = Nothing, editing = Nothing }) st.diff }
-  DiffEdit a -> H.modify_ \st -> st { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments st d.target)) }, discardAsk = false }) st.diff }
+  DiffBack -> H.modify_ \st -> let k = keepDiffBox st in k { diff = map (_ { file = Nothing, editing = Nothing }) k.diff }
+  DiffEdit a -> (*>) (H.modify_ \st ->
+    let
+      k = if map (anchorKey <<< _.anchor) (st.diff >>= _.editing) == Just (anchorKey a) then st else keepDiffBox st -- a tap on another line keeps what was typed in the open box
+    in
+      k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false }) k.diff }) (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
   DiffEditInput t -> H.modify_ \st -> st { diff = map (\d -> d { editing = map (_ { text = t }) d.editing }) st.diff }
   DiffEditCancel -> H.modify_ \st -> st { diff = map (_ { editing = Nothing }) st.diff }
   DiffEditSave -> H.modify_ \st -> case st.diff of
@@ -1947,16 +1964,23 @@ handleAction = case _ of
     Just d -> st { diff = Just d { discardAsk = false, editing = Nothing, error = Nothing }, diffDrafts = M.delete (diffKey d.target) st.diffDrafts }
     Nothing -> st
   DiffSend -> do
+    H.modify_ keepDiffBox -- a box still open goes with them
     s <- H.get
     for_ s.diff \d -> do
-      let cs = diffComments s d.target
+      let
+        cs = diffComments s d.target
+        key = diffKey d.target
+        same x = diffKey x.target == key -- the sheet may have closed, or another row's opened, while it was sent
       when (not d.sending && not (null cs)) do
         H.modify_ _ { diff = Just d { sending = true, error = Nothing, editing = Nothing } }
         r <- sendMessage (reviewMessage d.target cs)
         case r of
-          Right _ -> H.modify_ \st -> st { diff = map (_ { sending = false, sent = length cs }) st.diff, diffDrafts = M.delete (diffKey d.target) st.diffDrafts }
+          Right _ -> H.modify_ \st -> st
+            { diff = map (\x -> if same x then x { sending = false, sent = length cs } else x) st.diff
+            , diffDrafts = M.insert key (filter (\c -> not (elem (commentKey c) (map commentKey cs)) || c.text /= maybe "" _.text (commentFor (commentKey c) cs)) (fromMaybe [] (M.lookup key st.diffDrafts))) st.diffDrafts -- only what went: a comment saved meanwhile stays
+            }
           Left e -> do
-            H.modify_ \st -> st { diff = map (_ { sending = false, error = Just (errorText e) }) st.diff }
+            H.modify_ \st -> st { diff = map (\x -> if same x then x { sending = false, error = Just (errorText e) } else x) st.diff }
             when (e == StaleKey) staleKey
   AskRow id -> do -- story #170: once; the button reads "❓ Sent" before the POST leaves, and stays so while the bridge keeps asked.at
     s <- H.get
@@ -2424,7 +2448,7 @@ escape s = do
   else if s.keysOpen then H.modify_ _ { keysOpen = false }
   else if s.updateOpen then H.modify_ _ { updateOpen = false }
   else if isJust s.watcherCard then H.modify_ _ { watcherCard = Nothing }
-  else if maybe false (isJust <<< _.editing) s.diff then H.modify_ \st -> st { diff = map (_ { editing = Nothing }) st.diff } -- story #322: the comment box first, then the file, then the sheet (its comments stay)
+  else if maybe false (isJust <<< _.editing) s.diff then H.modify_ keepDiffBox -- story #322 (what he typed is kept): the comment box first, then the file, then the sheet (its comments stay)
   else if maybe false (isJust <<< _.file) s.diff then H.modify_ \st -> st { diff = map (_ { file = Nothing }) st.diff }
   else if isJust s.diff then H.modify_ _ { diff = Nothing }
   else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }

@@ -36,7 +36,7 @@ import Component.RowActions as RowActions
 import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, ticketFolded, ticketName, ticketOf, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
-import Data.Int (round)
+import Data.Int (floor, round)
 import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.String as S
 import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, take, toLower, trim)
@@ -683,23 +683,30 @@ renderWith folds ws p =
           showB = chip "ai.agents.output.show" (OutputShow a.id) "Show output" false "Read this agent's latest messages and the tools it used"
           refreshB loading = chip "ai.agents.output.refresh" (OutputShow a.id) (if loading then "Refreshing..." else "Refresh") loading "Read them again now"
           hideB = chip "ai.agents.output.hide" (OutputHide a.id) "Hide" false "Hide its output"
-          list o loading =
+          -- "As of 3:04:27 PM": the seconds show a Refresh did read again, even when nothing changed
+          asOf t = case lastIndexOf (Pattern " ") (clock p.tz t) of
+            Just i -> take i (clock p.tz t) <> ":" <> pad (floor (t / 1000.0) `mod` 60) <> drop i (clock p.tz t)
+            Nothing -> clock p.tz t
+          pad n = if n < 10 then "0" <> show n else show n
+          failLine' = HH.span [ cls [ "tone-orange" ], testId ("ai.agents.output.fail." <> a.id) ] [ HH.text outputFail ]
+          list o loading failed =
             [ if null o.items then HH.p [ cls [ "dim" ], testId ("ai.agents.output.none." <> a.id) ] [ HH.text "No messages or tools yet." ]
               else HH.ol [ cls [ "agent-output" ], testId ("ai.agents.output.list." <> a.id), HP.attr (HH.AttrName "aria-label") ("Latest output of " <> a.label) ] (map outputItem o.items)
             , HH.div [ cls [ "output-bar" ] ]
-                [ HH.span [ cls [ "dim" ], testId ("ai.agents.output.at." <> a.id) ] [ HH.text ("Read at " <> clock p.tz o.readAt) ]
+                [ HH.span [ cls [ "dim" ], testId ("ai.agents.output.at." <> a.id) ] [ HH.text ("Newest last · as of " <> asOf o.readAt) ]
                 , refreshB loading
                 , hideB
                 ]
-            ]
+            ] <> (if failed then [ HH.div [ cls [ "output-bar" ] ] [ failLine', HH.span [ cls [ "dim" ] ] [ HH.text "Showing the last read." ] ] ] else [])
           shownNow = case M.lookup a.id p.outputs of
-            Nothing -> [ HH.div [ cls [ "output-bar" ] ] [ showB, HH.span [ cls [ "dim" ] ] [ HH.text "Its latest messages and tools, read when you tap" ] ] ]
+            Nothing -> [ HH.div [ cls [ "output-bar" ] ] [ showB, HH.span [ cls [ "dim" ] ] [ HH.text "Shows its latest messages and tools when you tap" ] ] ]
             Just (OutputLoading Nothing) -> [ HH.div [ cls [ "output-bar" ] ] [ chip "ai.agents.output.show" (OutputShow a.id) "Loading..." true "Reading its output" ] ]
-            Just (OutputLoading (Just o)) -> list o true
-            Just (OutputShown o) -> list o false
-            Just (OutputFailed t) ->
+            Just (OutputLoading (Just o)) -> list o true false
+            Just (OutputShown o) -> list o false false
+            Just (OutputFailed _ (Just o)) -> list o false true
+            Just (OutputFailed _ Nothing) ->
               [ HH.div [ cls [ "output-bar" ] ]
-                  [ HH.span [ cls [ "tone-orange" ], testId ("ai.agents.output.fail." <> a.id) ] [ HH.text (if t == "" then outputFail else t) ]
+                  [ failLine'
                   , chip "ai.agents.output.retry" (OutputShow a.id) "Try again" false "Read it again"
                   , hideB
                   ]

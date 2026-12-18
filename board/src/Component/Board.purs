@@ -1857,14 +1857,15 @@ handleAction = case _ of
       prev = case M.lookup id s.outputs of
         Just (OutputShown o) -> Just o
         Just (OutputLoading o) -> o
-        _ -> Nothing
+        Just (OutputFailed _ o) -> o
+        Nothing -> Nothing
     when (not (isLoading (M.lookup id s.outputs))) do
       H.modify_ \st -> st { outputs = M.insert id (OutputLoading prev) st.outputs }
       r <- agentOutput id
       let
         v = case r of
-          Right j -> maybe (OutputFailed outputFail) OutputShown (decodeAgentOutput j)
-          Left _ -> OutputFailed outputFail
+          Right j -> maybe (OutputFailed outputFail prev) OutputShown (decodeAgentOutput j)
+          Left _ -> OutputFailed outputFail prev
       H.modify_ \st -> if M.member id st.outputs then st { outputs = M.insert id v st.outputs } else st -- hidden meanwhile: stays hidden
       case r of
         Left StaleKey -> staleKey

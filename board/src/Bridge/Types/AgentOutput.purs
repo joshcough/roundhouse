@@ -31,7 +31,7 @@ type AgentOutput = { items :: Array OutputItem, readAt :: Number }
 data OutputView
   = OutputLoading (Maybe AgentOutput) -- asked; the last answer stays while a Refresh is on its way
   | OutputShown AgentOutput
-  | OutputFailed String
+  | OutputFailed String (Maybe AgentOutput) -- the plain line, and the last answer if there was one (a failed Refresh keeps it on screen)
 
 derive instance eqOutputView :: Eq OutputView
 

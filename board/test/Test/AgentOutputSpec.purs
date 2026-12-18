@@ -71,9 +71,16 @@ spec = describe "Show output on an agent row (story #306)" do
   it "AC4: a failed read is one plain line with Try again, never garbage" do
     let
       rows = catMaybes [ row "a1" "agent" """, "output": true""" ]
-      f = facts rows [ "a1" ] (M.singleton "a1" (OutputFailed outputFail))
+      f = facts rows [ "a1" ] (M.singleton "a1" (OutputFailed outputFail Nothing))
     map (has f) [ "testid=ai.agents.output.fail.a1", "text=Can't read this agent's output.", "testid=ai.agents.output.retry.a1", "testid=ai.agents.output.list.a1" ] `shouldEqual` [ true, true, true, false ]
     isNothing (parse "[1, 2]" >>= decodeAgentOutput) `shouldEqual` true
+  it "a failed Refresh keeps the last answer on screen, with the plain line beside it" do
+    let
+      rows = catMaybes [ row "a1" "agent" """, "output": true""" ]
+      kept = case answer of
+        Just (OutputShown o) -> M.singleton "a1" (OutputFailed outputFail (Just o))
+        _ -> M.empty
+    map (has (facts rows [ "a1" ] kept)) [ "text=Starting on the form.", "testid=ai.agents.output.fail.a1", "text=Showing the last read.", "testid=ai.agents.output.refresh.a1" ] `shouldEqual` [ true, true, true, true ]
   where
   maybe' = case _ of
     Just v -> M.fromFoldable [ Tuple "a1" v ]

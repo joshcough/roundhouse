@@ -137,6 +137,7 @@ export const BOARD_ROUTES = new Set([
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
   "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
+  "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)
 ]);
 // Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -154,9 +155,6 @@ export const BOARD_ID_ROUTES = [
 // Phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only, never the app's board (APP_BOARD_ROUTES has none of
 // them). The routes answer 404 while phone approvals are off.
 export const BOARD_PHONE_ROUTES = new Set(["GET /v1/phone", "POST /v1/phone/pair", "POST /v1/phone/forget"]);
-// Compact (to-do #516, bridge/compact.mjs): the Mac's keyed board only, never the app's board. The server checks it beside boardRouteOk.
-export const BOARD_SESSION_ROUTES = new Set(["POST /v1/session/compact"]);
-export const boardSessionRouteOk = (method, pathname) => BOARD_SESSION_ROUTES.has(String(method) + " " + String(pathname));
 // Story #277: a file dropped from Finder is already on this Mac; the keyed board (a browser on this Mac) asks for its path
 // (bridge/files.mjs dropPaths). Never the app's board, never the relay: they have no Finder to ask.
 export const BOARD_LOCAL_ROUTES = new Set(["POST /v1/board/paths"]);
@@ -192,6 +190,7 @@ export const APP_BOARD_ROUTES = new Set([
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
   "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
+  "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to
@@ -205,9 +204,7 @@ export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/tokens/switches": "the token switches (story #194) change what the bridge and its hook allow, so they are set from the Mac's own board (Settings > Tokens); the app's board reads GET /v1/tokens and shows them read-only",
   "/v1/tokens/pace": "plan pacing (story #191) changes how many workers the coordinator may start, so it is turned on and its reading entered from the Mac's own board (Settings > Tokens); the app's board reads it on GET /v1/tokens and shows it read-only",
-  "/v1/code-host": "the code host (story #175) is changed from the Mac's own board; the app's board reads it on GET /v1/watchers?settings=1 and shows it read-only",
-  "/v1/session/compact": "Compact types /compact into the Mac's tmux window (to-do #516): pressed on the Mac's own board only",
-});
+  "/v1/code-host": "the code host (story #175) is changed from the Mac's own board; the app's board reads it on GET /v1/watchers?settings=1 and shows it read-only",});
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
 // The app's own native calls (not its board's page) that also go through the phone relay (to-do #305): push

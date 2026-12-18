@@ -415,7 +415,6 @@ import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueHolds
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, sendCompact, findTmux, validTarget} from "./compact.mjs";
-import {boardSessionRouteOk} from "./board.mjs"; // Compact's route (to-do #516)
 import {boardLocalRouteOk} from "./board.mjs";
 import {FILE_MAX, FILES_PER_MIN, FILE_TYPE, FILE_LINE_RE, keepFile, pathsAsk, dropPaths} from "./files.mjs"; // story #277
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
@@ -2726,7 +2725,7 @@ if (RPC_SECRET) PHONE.on("rpc-part", (b, env, dev) => {
 });
 
 // ---- Compact the main Claude (to-do #516, bridge/compact.mjs, docs/compact.md): only when it runs inside tmux. The board's
-// button (POST /v1/session/compact, the Mac's keyed board only), GET /v1/status's `compact` (the Mac's board only; absent
+// button (POST /v1/session/compact, his tap on the Mac's board or the app's, #1492), GET /v1/status's `compact` (both boards; absent
 // without tmux, so nothing shows) and the setting "Compact Claude when all work is finished" (a 30 s check).
 const TMUX_BIN = () => findTmux(process.env);
 const COMPACT_IDLE_MS = envMs("BRIDGE_COMPACT_IDLE_MS", 10000), COMPACT_AUTO_IDLE_MS = envMs("BRIDGE_COMPACT_AUTO_IDLE_MS", 60000), COMPACT_GAP_MS = envMs("BRIDGE_COMPACT_GAP_MS", 120000), COMPACT_RECENT_MS = envMs("BRIDGE_COMPACT_RECENT_MS", 60000); // tests and drills only
@@ -4207,7 +4206,7 @@ function boardGate(req, res) {
     if (!keyEquals(String(h["x-board-key"]), BOARD_KEY)) return refuse(403, "this board's key is old: reload the page", {code: "board-key"});
     if (!fromThisMac(req)) return refuse(403, "the board works only in a browser on the Mac that runs the bridge");
     const hd = keyedHeaderError(h); if (hd) return refuse(403, hd);
-    if (!boardRouteOk(req.method, url.pathname) && !boardSessionRouteOk(req.method, url.pathname) && !boardLocalRouteOk(req.method, url.pathname)) return refuse(403, "the board may not do this");
+    if (!boardRouteOk(req.method, url.pathname) && !boardLocalRouteOk(req.method, url.pathname)) return refuse(403, "the board may not do this");
     if (!authorized(req, true)) return refuse(401, "this bridge wants its token", {code: "token"});
     req.board = true; res.boardKeyed = true;
     res.setHeader("cache-control", "no-store"); res.setHeader("cross-origin-resource-policy", "same-origin");
@@ -5145,10 +5144,10 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(raw); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     try { return json(res, 200, apns.register(b, {relay: !!req.phoneRpc})); } catch (err) { return json(res, 400, {error: {message: err.message}}); } // through the relay: its cards' buttons open the app (to-do #337)
   }
-  if (url.pathname === "/v1/session/compact") { // Compact on the board (to-do #516): the Mac's keyed board only; acts only when idle
+  if (url.pathname === "/v1/session/compact") { // Compact on the board (to-do #516): the Mac's keyed board or the app's (#1492), his own tap; acts only when idle
     if (req.method !== "POST") return json(res, 405, {error: {message: "POST to compact"}});
-    if (!req.board) return json(res, 403, {error: {message: "Compact is pressed on the board on this Mac"}});
-    const r = await compactNow("board");
+    if (!allows("compact", actor(req))) { console.log(`compact refused (403): not his tap (${actor(req)})`); return personRefused(res, "Compact is the user's own tap on the board or in a paired app"); }
+    const r = await compactNow(req.appBoard ? "app board" : "board");
     return json(res, r.status, r.body);
   }
   if (url.pathname === "/v1/bridge/settings" || url.pathname === "/v1/bridge/restart") { // bridge settings (to-do #290)
@@ -5547,7 +5546,7 @@ const server = http.createServer(async (req, res) => {
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(req.board && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi
         ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});

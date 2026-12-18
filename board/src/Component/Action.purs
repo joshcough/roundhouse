@@ -178,6 +178,14 @@ data Action
   | StarMsg String Boolean
   | ChatStarred Boolean
   | StarJump String
+  -- | Story #326 (Component.Search): the search sheet opens (/ or the header's button), its words change, a fetch after
+  -- | the typing pause (its sequence number), the box's keys, a hit chosen (its row key), the sheet closes
+  | SearchOpen
+  | SearchInput String
+  | SearchRun Int
+  | SearchKey KeyboardEvent
+  | SearchPick String
+  | SearchClose
   | LongPress Int
   -- | #2006: "Fix it" on a change row: ask in the row, cancel, or send the one chat message
   | FixAsk String

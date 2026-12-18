@@ -107,6 +107,7 @@ of the Mac cannot be added without a test being edited.
 | `bridge/watchers.mjs` | The watcher table, schedules and their rows |
 | `bridge/workcheck.mjs` | The Work check: names stuck jobs every 10 minutes |
 | `bridge/board.mjs` | The board's routes, its key and the app-board gate |
+| `bridge/search.mjs` | Search everything: one scan over the thread, to-dos, workers and MRs, grouped, newest first |
 | `bridge/phonerelay.mjs`, `bridge/localrelay.mjs` | The relay link and the bridge's own small relay for a browser paired by address |
 | `bridge/apns.mjs` | Apple Push |
 | `bridge/peer.mjs` | The peer mailbox between two bridges on one Mac (files, never HTTP) |
@@ -154,6 +155,7 @@ from a process on this Mac. The board's routes need its key; the app's routes ne
 | `/v1/phone`, `/v1/phone/pair`, `/v1/apns/register` | board, app | Pairing a device, registering for push |
 | `/v1/shot`, `/v1/images`, `/v1/file` | apps | Pictures and files sent with a message |
 | `/v1/addons`, `/v1/transcribe`, `/v1/parts` | board, apps | Add-ons: dictation, writers |
+| `GET /v1/board/search?q=` | board, apps | Search everything: the board's own thread (archive too), to-dos, workers and MRs (`bridge/search.mjs`) |
 | `GET /board/` | browser | The board, with its key written into the page |
 
 ### The hook

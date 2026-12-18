@@ -404,8 +404,10 @@ import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
-import {createArchive, threadPage} from "./history.mjs"; // story #213: older chat pages from the archive
+import {createArchive, threadPage, CACHE_ALL_FILES} from "./history.mjs"; // story #213: older chat pages from the archive
 import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript.mjs"; // story #152: Save transcript
+import {parseQuery as searchQuery, searchAll, chatRows as searchChatRows} from "./search.mjs"; // story #326: search everything
+import {agentsArchivePath} from "./agents.mjs"; // story #326: finished workers are searched too
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
@@ -1918,7 +1920,14 @@ const CLI_APP = profile.defaultApp || profile.boardApp ? appIdOf(profile.default
 const appOrCliDefault = v => v == null || v === "" ? CLI_APP : v;
 const forApp = (row, app) => appIdOf(row.app) === app;
 // rows trimmed off the live files (the last 200 stay) are appended to archive/<file>-YYYY-MM.jsonl, never dropped
-const threadArchive = createArchive(path.join(STATE_DIR, "archive")); // story #213: read by GET /v1/board/thread?before=
+const threadArchive = createArchive(path.join(STATE_DIR, "archive"), fs, {cap: CACHE_ALL_FILES}); // story #213: read by GET /v1/board/thread?before=; story #326 (review 6): search scans every month, so every month stays parsed
+// story #326: the finished workers' archive for search, parsed again only when the file changed (its size or mtime)
+let searchAgentsAt = "", searchAgentsRows = [];
+function searchAgentsArchive() {
+  let at = ""; try { const st = fs.statSync(agentsArchivePath(AGENTS_FILE)); at = st.size + ":" + st.mtimeMs; } catch { /* none yet */ }
+  if (at !== searchAgentsAt) { searchAgentsRows = at ? agentsArchiveRead(AGENTS_FILE).reverse() : []; searchAgentsAt = at; } // newest last in the file: a row archived twice is found once, the newest copy first
+  return searchAgentsRows;
+}
 function archiveRows(name, rows) { if (!rows.length) return; try { const dir = path.join(STATE_DIR, "archive"); fs.mkdirSync(dir, {recursive: true}); fs.appendFileSync(path.join(dir, name + "-" + new Date().toISOString().slice(0, 7) + ".jsonl"), rows.map(r => JSON.stringify(r)).join("\n") + "\n"); } catch (err) { console.error("archive " + name + ": " + err.message); } }
 // imageDims(buf): {w, h} from a PNG's IHDR or a JPEG's SOF marker; null when neither.
 function imageDims(buf) {
@@ -4779,6 +4788,15 @@ const server = http.createServer(async (req, res) => {
     if (!boardish(req)) return json(res, 403, {error: {message: "the starred list is read only by the board's own page"}});
     const app = boardAppFor(req);
     return json(res, 200, {app, stars: starsView(starsLoad(STATE_DIR), app, (kind, id) => starTarget(kind, id, app))});
+  }
+  if (url.pathname === "/v1/board/search" && req.method === "GET") { // story #326 (bridge/search.mjs): one box over the chat (the caller's own thread only), to-dos, workers and MRs. Reads only
+    if (!boardish(req)) return json(res, 403, {error: {message: "search is the board's own"}});
+    const p = searchQuery(url.searchParams.get("q")); if (p.error) return json(res, p.error[0], {error: {message: p.error[1]}});
+    const t0 = Date.now(), app = boardAppFor(req);
+    const abox = agentsLoad(AGENTS_FILE), tbox = todosLoad(TODOS_FILE), cbox = changesLoad(CHANGES_FILE);
+    const r = searchAll({chat: searchChatRows(threadArchive, terminalAll(), inboxAll(), app), todos: tbox.todos || [], agents: [...abox.agents, ...searchAgentsArchive()], changes: (cbox && cbox.changes) || []}, p.words);
+    console.log(`search [${app}]: ${p.q.length} characters, ${r.groups.map(g => g.kind + " " + g.total).join(", ") || "no hits"} (${Date.now() - t0} ms)`); // never the words
+    return json(res, 200, {app, q: p.q, ...r});
   }
   if (url.pathname === "/v1/board/transcript" && req.method === "GET") { // story #152: Save transcript (bridge/transcript.mjs): the board's conversation as Markdown, only the rows after ?after=<cursor>; his own tap only (actor rule "transcript"). Reads only
     if (!allows("transcript", actor(req))) { console.log(`transcript refused (403): not his tap (${actor(req)})`); return personRefused(res, "the transcript is saved by the user's own tap on the board or in a paired app, never the CLI"); }

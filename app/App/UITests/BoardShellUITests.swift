@@ -205,7 +205,11 @@ final class BoardShellUITests: XCTestCase {
         stub.setAskCards([["id": "ask-push", "kind": "permission", "tool": "Bash", "summary": "git push origin main",
                            "what": "Push the branch", "expiresAt": Date().timeIntervalSince1970 * 1000 + 600_000]])
         let app = launch(pushTap: ["ask": "ask-push"])
-        XCTAssertTrue(app.id(BridgeChatID.askAllow).waitForExistence(timeout: 20), "a card's tap: the app's Allow / Deny sheet")
+        // The tap waits for the board's page to load (ShellRouter.pending), then the sheet reads the cards. The first
+        // test of a cold CI runner took 44 s here and missed a single 20 s wait (PR #288): wait for the shell first, as
+        // the other launches do, then give the load and the sheet their own time.
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
+        XCTAssertTrue(app.id(BridgeChatID.askAllow).waitForExistence(timeout: 30), "a card's tap: the app's Allow / Deny sheet")
         shot("board-shell-push-card")
     }
 

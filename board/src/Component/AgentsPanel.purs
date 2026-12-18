@@ -266,7 +266,7 @@ render ws p =
               )
           ]
             <> (if null meta then [] else [ HH.span [ cls [ "ticket-meta" ] ] meta ])
-            <> [ HH.button [ cls [ "chip", "ticket-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> opener, HP.title (openWord <> " " <> t.ref <> (if t.kind == "story" then " on the Plan" else " in the To do list")), HP.attr (HH.AttrName "aria-label") (openWord <> " " <> name), testId (tid <> ".open") ] [ HH.text openWord ] ]
+            <> (if t.kind == "story" && title == Nothing then [] else [ HH.button [ cls [ "chip", "ticket-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> opener, HP.title (openWord <> " " <> t.ref <> (if t.kind == "story" then " on the Plan" else " in the To do list")), HP.attr (HH.AttrName "aria-label") (openWord <> " " <> name), testId (tid <> ".open") ] [ HH.text openWord ] ]) -- a story the Plan has not loaded would open the bare list: no button
         )
 
   -- msg #806: an agent's Job rows fold into one line under it (its chevron; from 2 jobs up unless he chose otherwise);
@@ -443,9 +443,13 @@ render ws p =
   -- #58 / !69 in its label and its story tag (story #149): chips, so with the row's buttons (first)
   refsParts a =
     let
-      c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (M.lookup ("agent:" <> a.id) p.stories)
+      c = refChips p.refs a.label <> storyChip ("ai.agents.story." <> a.id) (storyTag a)
     in
       if null c then [] else [ HH.span [ cls [ "row-refs" ], testId ("ai.agents.refs." <> a.id) ] c ]
+  -- story #282: inside its own story's card the row's Story chip would only repeat the card's header
+  storyTag a = case M.lookup ("agent:" <> a.id) p.stories of
+    Just t | Just k <- tk a, k.kind == "story", toLower k.ref == toLower t.ref -> Nothing
+    x -> x
   sentence a end = HH.span [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (sentenceHtml end (line p.tz p.now a))
   -- to-do #932: a short later part (a time) never breaks inside; the last part carries the buttons, if any
   sentenceHtml end t =

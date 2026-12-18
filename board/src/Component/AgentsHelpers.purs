@@ -108,7 +108,7 @@ import Bridge.Types.Story (Story)
 import Control.Alt ((<|>))
 import Data.Int as Int
 import Data.String as S
-import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, null, snoc, sortBy, takeEnd, uncons)
+import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, nubByEq, null, snoc, sort, sortBy, takeEnd, uncons)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix, toLower, trim)
@@ -820,7 +820,7 @@ ticketTitle todos stories t
 type Card = { ticket :: Maybe Ticket, entries :: Array Entry, todos :: Array Int }
 
 ticketCards :: (Agent -> Maybe Ticket) -> Array Entry -> Array Card
-ticketCards tk = foldl add []
+ticketCards tk es = map (\c -> c { entries = parentFirst c.entries, todos = sort c.todos }) (foldl add [] es)
   where
   add acc e =
     let
@@ -830,6 +830,20 @@ ticketCards tk = foldl add []
       case findIndex (\c -> (_.key <$> c.ticket) == k) acc of
         Just i -> fromMaybe acc (modifyAt i (\c -> c { entries = snoc c.entries e, todos = nub (c.todos <> maybe [] _.todos t) }) acc)
         Nothing -> snoc acc { ticket: t, entries: [ e ], todos: maybe [] _.todos t }
+
+-- | A card's entries in reading order: a row that needs him first (as inGroup puts it), then each agent followed by the
+-- | helpers it started (by id or aka, at most 4 deep), so a worker reads above its reviewer. A row a cycle would lose is
+-- | kept, last; none is drawn twice.
+parentFirst :: Array Entry -> Array Entry
+parentFirst es = nubByEq (\x y -> x.fold.lead.id == y.fold.lead.id) (looks <> concatMap (walk 0) roots <> rest)
+  where
+  isLook e = e.fold.lead.show.group == "look"
+  looks = filter isLook es
+  rest = filter (not <<< isLook) es
+  names e = catMaybes [ Just e.fold.lead.id, e.fold.lead.aka ]
+  startedBy' x e = x.fold.lead.id /= e.fold.lead.id && maybe false (\p -> elem p (names e)) x.fold.lead.parent
+  roots = filter (\x -> not (any (startedBy' x) rest)) rest
+  walk n e = [ e ] <> (if n >= 4 then [] else concatMap (walk (n + 1)) (filter (\x -> startedBy' x e) rest))
 
 -- | Every row a card draws (its agents, their jobs, folded waits too).
 cardRows :: Card -> Array Agent
@@ -850,6 +864,7 @@ cardState :: Card -> Maybe { text :: String, tone :: String }
 cardState c =
   if any (\a -> a.show.group == "look") rs then Just { text: "Needs you", tone: "orange" }
   else if any (\a -> a.show.kind == "stalled") rs then Just { text: "Stuck", tone: "red" }
+  else if any failedJob rs then Just { text: "Failed", tone: "red" }
   else Nothing
   where
   rs = cardRows c
@@ -874,11 +889,16 @@ ticketFolded v k = elem ("-" <> k) v.ticketFolds
 toggleTicketFold :: String -> WorkView -> Array String
 toggleTicketFold k v = takeEnd 200 (filter (\x -> x /= "+" <> k && x /= "-" <> k) v.ticketFolds <> (if ticketFolded v k then [] else [ "-" <> k ]))
 
--- | A card's entries as drawn: all of them, or while folded only the ones that need him (they never hide).
+-- | A card's entries as drawn: all of them, or while folded only the loud ones (they never hide).
 cardEntries :: WorkView -> Card -> Array Entry
 cardEntries v c = case c.ticket of
-  Just t | ticketFolded v t.key -> filter (\e -> e.fold.lead.show.group == "look") c.entries
+  Just t | ticketFolded v t.key -> filter loud c.entries
   _ -> c.entries
+  where
+  -- what a fold never hides (the review of story #282): a row that needs him, a stuck one, a failed one, or an agent
+  -- whose own jobs hold one (jobsFold's loud rows)
+  noisy a = kept a || failedJob a
+  loud e = any noisy ([ e.fold.lead ] <> e.fold.same) || not (null (jobsFold e.kids).loud)
 
 -- | The row ids of a Now list in screen order with its ticket cards (the cursor walks them): a folded card's agents are
 -- | left out, as a folded agent's quiet jobs are.

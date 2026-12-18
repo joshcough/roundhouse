@@ -88,3 +88,23 @@ test("ticket 6: the hook's spawn event carries the brief's story (a helper's too
   const spawns = srv.requests.filter(q => q.path === "/v1/agents/auto" && q.json && q.json.event === "spawn").map(q => q.json);
   assert.deepEqual(spawns.map(x => [x.story || null, x.todos || null]), [["o/r#282", [41]], ["o/r#282", null]]);
 });
+
+test("ticket 7 (review): a story cleared by hand stays cleared; a touched row that moves notes drops the brief's story", () => {
+  const b = box();
+  agentsAuto(b, spawnEv("tu1", {story: "o/r#282"}), T);
+  agentsAuto(b, startEv("a1"), T + 1);
+  const a = b.young.find(x => x.id === "a1") || b.agents.find(x => x.id === "a1");
+  agentsApply(b, {id: "a1", event: "update", story: "none"}, T + 2);
+  assert.equal(a.story, undefined);
+  agentsAuto(b, {event: "launched", toolUseId: "tu1", agentId: "a1", status: "async_launched"}, T + 3);
+  assert.equal(a.story, undefined, "the spawn does not bring it back");
+
+  const c = box();
+  agentsAuto(c, spawnEv("tu1", {story: "o/r#1"}), T);
+  agentsAuto(c, spawnEv("tu2", {description: "Other", story: "o/r#2"}), T + 1);
+  agentsAuto(c, startEv("a1", {toolUseId: "tu1"}), T + 2);
+  const r = c.young.find(x => x.id === "a1") || c.agents.find(x => x.id === "a1");
+  r.touched = true;
+  agentsAuto(c, {event: "launched", toolUseId: "tu2", agentId: "a1", status: "async_launched"}, T + 3);
+  assert.equal(r.story, "o/r#2");
+});

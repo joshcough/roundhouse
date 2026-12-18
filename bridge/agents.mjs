@@ -379,7 +379,7 @@ export function agentLinks(b) {
 function setLinks(a, l) {
   let changed = false;
   for (const [k, v] of Object.entries(l)) {
-    if (k === "story") delete a.storyAuto; // a story set (or cleared) by hand is the row's own (story #282)
+    if (k === "story") { delete a.storyAuto; if (v == null) a.storyOff = true; else delete a.storyOff; } // a story set (or cleared: storyOff) by hand is the row's own (story #282)
     if (v == null) { if (a[k] != null) { delete a[k]; changed = true; } continue; }
     const next = k === "commits" ? [...(a.commits || []).filter(x => !v.includes(x)), ...v].slice(-AGENT_COMMITS_MAX) : v;
     if (JSON.stringify(a[k]) !== JSON.stringify(next)) { a[k] = next; changed = true; }
@@ -1341,7 +1341,8 @@ function autoEvent(box, ev, now) {
     else {
       if (moved) for (const x of box.spawns) if (x !== s && x.claimedBy === agentId) delete x.claimedBy;
       if (moved && row.steps && row.steps.every(x => !x.at) && !row.touched) delete row.steps; // the other note's list, never ticked
-      if (moved && !row.touched) { delete row.todoIds; if (row.storyAuto) { delete row.story; delete row.storyAuto; } }
+      if (moved && !row.touched) delete row.todoIds;
+      if (moved && row.storyAuto) { delete row.story; delete row.storyAuto; } // the other note's story: never one set by hand
       delete row.spawnGuess; s.claimedBy = agentId; row.toolUseId = s.toolUseId;
     }
     const own = (row.auto && !row.touched) || !!moved; // a hand-made (linked) or touched row keeps what it was given
@@ -1354,7 +1355,7 @@ function autoEvent(box, ev, now) {
     if (s.place && s.place.alts) for (const p of s.place.alts) addAlt(row, p); // every path the brief's Worktree line named (to-do #400)
     if (s.place) setPlace(row, s.place); // never over a place set by hand, nor after --worktree none (placeOff)
     if (s.todos && !row.todoIds) row.todoIds = s.todos; // the to-do rows it works on: server.mjs marks them started
-    if (s.story && !row.story) { row.story = s.story; row.storyAuto = true; } // its story (story #282): never over one set by hand
+    if (s.story && !row.story && !row.storyOff) { row.story = s.story; row.storyAuto = true; } // its story (story #282): never over one set by hand
     if (s.steps && !(row.steps && row.steps.length)) row.steps = stepsOf(s.steps); // a list given by hand is kept
   };
 
@@ -2126,7 +2127,7 @@ export const timerEndOf = a => {
 };
 const shown = (a, now = Date.now(), box = null) => {
   const v = {...a};
-  for (const k of ["lapsed", "lapsedAt", "hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "lockWait", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "storyAuto", "wt", "ciAt", "tq"]) delete v[k];
+  for (const k of ["lapsed", "lapsedAt", "hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto", "wtAlt", "hookTick", "spawnGuess", "task", "lockWait", "rc", "wrongTodo", "resultNew", "okBy", "todoIds", "storyAuto", "storyOff", "wt", "ciAt", "tq"]) delete v[k];
   if (!a.task && Array.isArray(a.todoIds) && a.todoIds.length) v.todos = a.todoIds; // the to-dos its brief named: the board's ticket card (story #282)
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at, ...(!x.at && a.state === "done" ? {missed: true} : {})})); // to-do #301: data, never the tick times; missed: the row is done and this step was never ticked (msgs #761-#762: "not reported")

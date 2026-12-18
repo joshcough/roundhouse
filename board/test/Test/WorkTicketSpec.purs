@@ -95,6 +95,10 @@ spec = describe "Work by ticket (story #282)" do
     let cards = ticketCards (ticketOf [ w, storyWorker ] todos) (tree [ w, storyWorker ] "working")
     length cards `shouldEqual` 1
     map cardExtra cards `shouldEqual` [ Just "To-dos #51, #60" ]
+    let
+      w6 = ag ("""{"id": "w6", "label": "A", "worker": "agent", "todos": [51, 70], """ <> running <> "}")
+      w7 = ag ("""{"id": "w7", "label": "B", "worker": "agent", "todos": [51, 60], """ <> running <> "}")
+    map cardExtra (ticketCards (ticketOf [ w6, w7 ] todos) (tree [ w6, w7 ] "working")) `shouldEqual` [ Just "To-dos #51, #60, #70" ] -- in number order
   it "parents: by aka, at most 4 hops, and a cycle ends with no ticket" do
     let
       chain = [ ag ("""{"id": "c0", "label": "c0", "worker": "agent", "todos": [41], """ <> running <> "}") ]
@@ -117,6 +121,13 @@ spec = describe "Work by ticket (story #282)" do
     map cardState cards `shouldEqual` [ Nothing, Nothing, Nothing ]
     map (\c -> c.ticket <#> ticketName) cards `shouldEqual` [ Nothing, Just "To-do #41", Just "Story #282" ]
     map (\c -> c.ticket >>= ticketTitle todos stories) cards `shouldEqual` [ Nothing, Just "Fix the tick", Just "Work column groups agents under their ticket" ]
+  it "in a card a worker reads above the helpers it started, whatever their start order; a cycle loses no row" do
+    let cards = ticketCards (ticketOf [ reviewer, worker ] todos) (tree [ reviewer, worker ] "working")
+    map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "w1", "r1" ] ]
+    let
+      x = ag ("""{"id": "x1", "label": "x", "worker": "agent", "todos": [41], "parent": "y1", """ <> running <> "}")
+      y = ag ("""{"id": "y1", "label": "y", "worker": "agent", "todos": [41], "parent": "x1", """ <> running <> "}")
+    map (map (_.fold.lead.id) <<< _.entries) (ticketCards (ticketOf [ x, y ] todos) (tree [ x, y ] "working")) `shouldEqual` [ [ "x1", "y1" ] ]
   it "a needs-you job sits in its agent's card and makes the card's state; the card counts follow the filters" do
     let
       look = ag """{"id": "k1", "label": "Push", "worker": "job", "parent": "w1", "state": "running", "startedAt": 1796985000000, "show": {"group": "look", "kind": "prompt", "tone": "orange", "line": "Waiting at a prompt", "step": false}}"""
@@ -145,6 +156,13 @@ spec = describe "Work by ticket (story #282)" do
     ticketFolded shut "todo:41" `shouldEqual` true
     workIds shut tk rows `shouldEqual` [ "k1", "o1" ]
     toggleTicketFold "todo:41" shut `shouldEqual` []
+    -- review: a fold never hides a failed job either, nor the agent it sits under; the header says Failed
+    let
+      bad = ag """{"id": "j2", "label": "Build", "worker": "job", "parent": "w1", "exit": 1, "state": "running", "startedAt": 1796985000000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Running", "step": false}}"""
+      rows2 = [ worker, reviewer, bad ]
+      tk2 = ticketOf rows2 todos
+    workIds shut tk2 rows2 `shouldEqual` [ "w1", "j2" ]
+    map cardState (ticketCards tk2 (tree rows2 "working")) `shouldEqual` [ Just { text: "Failed", tone: "red" } ]
     -- no ticket anywhere: the same order as before
     workIds work (const Nothing) rows `shouldEqual` treeIds work rows
   it "the panel: a card per ticket with its header, Other only once some row has a ticket, the open link, the fold" do

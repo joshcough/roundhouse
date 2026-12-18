@@ -1,1 +1,1 @@
-- Board chat: a paste with any words on the clipboard (plain Cmd+V, Superwhisper, text with HTML or RTF) always reaches the message box; only a picture-only paste goes to the tray. Other files come by drop or the paperclip (#1493, #1509).
+- Board chat: a paste with any words on the clipboard (plain Cmd+V, Superwhisper, text with HTML or RTF) always reaches the message box; the board takes a paste only when the clipboard holds files and nothing else (#1493, #1509).

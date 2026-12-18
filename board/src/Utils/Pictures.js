@@ -6,21 +6,11 @@ const MAX_SIDE = 2752, KEEP_BYTES = 2 * 1024 * 1024;
 const isPicture = f => !!f && /^image\//i.test(f.type || "");
 const filesOf = list => Array.from(list || []);
 
-// a paste: the pictures on the clipboard (a screenshot or a copied picture); [] for words. The board takes the paste
-// (preventDefault) only when this is not []: a text paste must always reach the box (#1493, #1509: about every other
-// paste, plain Cmd+V and Superwhisper, did nothing in Brave after story #277 let any file through here). So any words
-// on the clipboard win, whatever their flavor (plain, HTML, RTF, a link: cells from Numbers or Excel carry words AND a
-// rendered picture), only pictures are taken (other files come by drop and the paperclip), and a clipboard the browser
-// will not show us is left to the browser.
+// a paste: the files on the clipboard (a screenshot, a copied picture or a file copied in Finder); [] for words
 export const pastedFiles = e => () => {
-  try {
-    const dt = e.clipboardData;
-    if (!dt) return [];
-    if (Array.from(dt.types || []).some(t => t !== "Files")) return [];
-    const items = filesOf(dt.items);
-    if (items.some(i => i.kind !== "file")) return [];
-    return items.map(i => i.getAsFile()).filter(isPicture);
-  } catch (_) { return []; }
+  const items = filesOf(e.clipboardData && e.clipboardData.items);
+  if (items.some(i => i.kind === "string" && i.type === "text/plain")) return []; // cells from Numbers or Excel carry words AND a rendered picture: the words win
+  return items.filter(i => i.kind === "file").map(i => i.getAsFile()).filter(Boolean);
 };
 // a drag over the pane carries files (not words or a link being dragged)
 export const dragHasFiles = e => () => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));

@@ -1,1 +1,1 @@
-- The built-files guard now also counts built files changed in the working tree and fetches its base first, so it says locally what CI says; app test and build scripts put app/vendor back as HEAD has it on exit instead of leaving VERSION rewritten.
+- tools/built-files.mjs acts on the repo that holds the script, not the shell's folder, and `--restore` refuses a checkout a running bridge serves from (the bridge now writes `serving.json` in its state folder) or a shell folder that is another checkout (to-do #1510).

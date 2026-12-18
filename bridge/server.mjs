@@ -5827,6 +5827,8 @@ else if (opts.MAC_CONFIRM) console.log("decisions: --mac-confirm ignored: the we
 if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}: every caller's address (decisions, "this Mac", the board) comes from a header any client can send. Tests only: unset it.`);
 server.listen(PORT, HOST, async () => {
   await addonsReady;
+  // which checkout this bridge serves from: tools/built-files.mjs refuses to rewrite built files there (to-do #1510)
+  try { writeJSON(path.join(STATE_DIR, "serving.json"), {checkout: fs.realpathSync(new URL("..", import.meta.url).pathname), pid: process.pid, at: new Date().toISOString()}); } catch (err) { console.error("serving.json: " + err.message); }
   todosStartupSweep();
   try { selfUpdateCheck(); } catch (err) { console.error("self-update check: " + err.message); } // to-do #1049: does this bridge run the merge it updated itself for?
   const {models} = await listModels();

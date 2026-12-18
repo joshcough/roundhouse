@@ -256,8 +256,47 @@ export function dropBuilt(repo, branch, {push = true, base = "origin/main", fetc
   } finally { wt.remove(); }
 }
 
-export function main(argv, {cwd = process.cwd(), out = console.log, err = console.error, fetch = true} = {}) {
-  const repoOf = () => must(git(cwd, "rev-parse", "--show-toplevel"), "not in a git checkout");
+// ---- which checkout a tool acts on ----
+// The repo (or worktree) that holds THIS script, never the shell's folder: a worker running its own worktree's copy from
+// the folder a bridge serves from used to reset that checkout's built files (to-do #1510).
+const realOf = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+export const scriptRepo = (here = HERE) => realOf(must(git(here, "rev-parse", "--show-toplevel"), "this script is not in a git checkout"));
+
+// The checkouts running bridges serve from: each bridge writes <state dir>/serving.json {checkout, pid} when it starts
+// (bridge/server.mjs). Looks in NR_HOOK_STATE and the state folders under the home folder; a dead pid is ignored.
+export function servedCheckouts({env = process.env, home = env.HOME || os.homedir(), stateDirs = null} = {}) {
+  let dirs = stateDirs;
+  if (!dirs) {
+    dirs = [env.NR_HOOK_STATE].filter(Boolean);
+    try { for (const d of fs.readdirSync(home)) if (/^\.(night-roll-bridge|roundhouse-bridge)/.test(d)) dirs.push(path.join(home, d)); } catch { /* none */ }
+  }
+  const out = [];
+  for (const d of dirs) {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(d, "serving.json"), "utf8"));
+      if (!j || typeof j.checkout !== "string" || !Number.isInteger(j.pid)) continue;
+      try { process.kill(j.pid, 0); } catch (e) { if (e.code !== "EPERM") continue; }
+      out.push(realOf(j.checkout));
+    } catch { /* no bridge there */ }
+  }
+  return out;
+}
+
+// Why a writing mode must not touch `repo` ("" when it may). Two rules: the shell's folder is another checkout than the
+// script's (the wrong-folder mistake: print the right command), and a running bridge serves from this checkout.
+export function writeRefusal(repo, {cwd, served = servedCheckouts(), script = process.argv[1], mode = "--restore"} = {}) {
+  const top = git(cwd, "rev-parse", "--show-toplevel");
+  if (top.ok && realOf(top.out) !== repo)
+    return `refusing: this shell is in ${realOf(top.out)} but ${script || "this script"} belongs to ${repo}; ${mode} would change ${repo}. ` +
+      `To act on ${realOf(top.out)}, run its own copy from inside it: cd ${realOf(top.out)} && node tools/built-files.mjs ${mode}. ` +
+      `To act on ${repo}, run: cd ${repo} && node tools/built-files.mjs ${mode}`;
+  if (served.includes(repo))
+    return `refusing: a running bridge serves from ${repo}, and ${mode} would rewrite its built files under it. Run it from a worktree of your own: node <your worktree>/tools/built-files.mjs ${mode}`;
+  return "";
+}
+
+export function main(argv, {cwd = process.cwd(), repo = null, served, out = console.log, err = console.error, fetch = true} = {}) {
+  const repoOf = () => repo ? realOf(repo) : scriptRepo();
   try {
     if (argv[0] === "--guard") {
       const base = argv[1] || "origin/main";
@@ -269,6 +308,8 @@ export function main(argv, {cwd = process.cwd(), out = console.log, err = consol
       return 1;
     }
     if (argv[0] === "--restore") {
+      const why = writeRefusal(repoOf(), {cwd, served, mode: "--restore"});
+      if (why) { err(why); return 1; }
       if (fetch) fetchBase(repoOf(), argv[1] || "origin/main");
       const files = restore(repoOf(), argv[1] || "origin/main");
       out(files.length ? `restored ${files.length} built file(s) as ${argv[1] || "origin/main"} has them; commit the change` : "no built file to restore");

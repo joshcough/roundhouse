@@ -1343,7 +1343,7 @@ button.group.plan-fold:hover { color: var(--text); }
 a.plan-work-link { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .plan-copy { margin-left: auto; min-height: 36px; }
 /* a phone or a touch screen: the work strip's links and Copy at 44 px */
-@media (pointer: coarse), (max-width: 500px) { .plan-copy { min-height: 44px; min-width: 72px; } .plan-work-fact { min-height: 44px; } a.plan-work-link { display: inline-block; padding: 10px 0; } .plan .graph-wide { min-height: 44px; padding: 0 14px; } .mode-switch .lane-btn.mode { min-height: 44px; padding: 0 14px; } .lane-head, .p-chat .lane-head { padding-bottom: 6px; } /* the 44 px All | Starred and List | Graph keep 6 px below as above, not touching the first card */ }
+@media (pointer: coarse), (max-width: 500px) { .plan-copy { min-height: 44px; min-width: 72px; } .plan-work-fact { min-height: 44px; } a.plan-work-link { display: inline-block; padding: 10px 0; } .plan .graph-wide { min-height: 44px; padding: 0 14px; } .mode-switch .lane-btn.mode { min-height: 44px; padding: 0 6px; } .lane-head, .p-chat .lane-head { padding-bottom: 6px; } /* the 44 px All | Starred and List | Graph keep 6 px below as above, not touching the first card */ }
 .plan-legend { margin: 8px 0; font-size: 13px; }
 .jira-listline { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
 .jira-listline .jira-title { color: var(--text); }
@@ -1479,6 +1479,9 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .lane-line { flex-wrap: wrap; }
 .pane-title { flex: 1 0 auto; }
 .lane-ctrls { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+/* to-do #1567: in a narrow touch lane (iPad, four lanes) List | Graph, ⋯ and × stay on the title row with To do: ⋯ and ×
+   are drawn 28 px wide, each with a 44 px hit area from an invisible ::after (as a row's small buttons have) */
+@media (pointer: coarse) { .lane-ctrls .lane-btn:not(.mode) { min-width: 28px; padding: 1px 3px; position: relative; } .lane-ctrls { gap: 0; margin-right: -12px; } .lane-ctrls .lane-btn:not(.mode)::after { content: ""; position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); } }
 /* #985: with a mouse a note's Reply floats beside it on the open side; the note leaves room for it inside the lane
    (at 1194 px Huge, four lanes, it sat past Chat's edge) */
 @media (hover: hover) { .bubble { max-width: min(85%, calc(100% - 4.6em)); } }

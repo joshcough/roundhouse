@@ -1,0 +1,1 @@
+- Board: in a narrow touch lane (iPad, four lanes) List | Graph stays on the To do title row beside the title, like Chat's All | Starred, at Default and Huge text.

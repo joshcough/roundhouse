@@ -81,6 +81,22 @@ module Component.AgentsHelpers
   , toggleJobsFold
   , parseJobFolds
   , showJobFolds
+  , Ticket
+  , ticketOf
+  , ticketName
+  , ticketTitle
+  , storyTicket
+  , Card
+  , ticketCards
+  , cardRows
+  , cardCount
+  , cardState
+  , cardExtra
+  , ticketFolded
+  , toggleTicketFold
+  , cardEntries
+  , isHelper
+  , workIds
   ) where
 
 import Prelude
@@ -89,10 +105,11 @@ import Bridge.Types.Agent (Agent, AgentCounts, AgentsPage, NowCounts, finishTime
 import Bridge.Types.Watcher (Watcher)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo, Wait(..))
+import Bridge.Types.Story (Story)
 import Control.Alt ((<|>))
 import Data.Int as Int
 import Data.String as S
-import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, null, snoc, sortBy, takeEnd, uncons)
+import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, nubByEq, null, snoc, sort, sortBy, takeEnd, uncons)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix, toLower, trim)
@@ -131,7 +148,8 @@ workRows showSystem = if showSystem then identity else filter (not <<< _.system)
 -- | off (board.workKindsOff; none: all shown), the hidden labels (board.workHidden: "Hide rows like this", keyed by
 -- | hideKey) and whether the hidden rows are shown for now (not kept).
 -- | `jobFolds` (msg #806, board.workJobFolds): the agents whose Job rows he folded ("-id") or unfolded ("+id") by hand.
-type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Boolean, jobFolds :: Array String }
+-- | `ticketFolds` (story #282, board.workTicketFolds): the ticket cards he folded ("-key"); a card is open by default.
+type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Boolean, jobFolds :: Array String, ticketFolds :: Array String }
 
 -- | The filter's kinds, in chip order: a Workflow counts as a Job (its tag still says Workflow).
 kinds :: Array String
@@ -749,3 +767,151 @@ foldTitle f
       where
       newest = sortBy (\a b -> compare (fromMaybe 0.0 b.lastAt) (fromMaybe 0.0 a.lastAt)) (filter (\a -> not (null a.tail)) ([ f.lead ] <> f.same))
       reason = fromMaybe "no output yet" (uncons newest >>= \x -> last x.head.tail)
+
+-- | Story #282 (#1473: "an outer thing, which is the ticket being worked on, and then the agents would live under that,
+-- | and then jobs would live under the agents still"): the to-do or story a row works on. `key` ("todo:41",
+-- | "story:o/r#282", lowercased) is the card and its fold; `num` the to-do's or story's number; `todos` the to-do numbers
+-- | the card lists (a to-do ticket: its first and the rest its brief named; a story: the to-dos lifted into it).
+type Ticket = { key :: String, kind :: String, ref :: String, num :: Int, todos :: Array Int }
+
+todoTicket :: Int -> Array Int -> Ticket
+todoTicket n more = { key: "todo:" <> show n, kind: "todo", ref: "#" <> show n, num: n, todos: nub ([ n ] <> more) }
+
+-- | "owner/repo#12" as a story ticket (the shape only, as the bridge's storyRef), else Nothing.
+storyTicket :: String -> Maybe Ticket
+storyTicket r = case S.lastIndexOf (Pattern "#") r of
+  Just i
+    | i > 0
+    , contains (Pattern "/") (S.take i r)
+    , Just n <- Int.fromString (S.drop (i + 1) r)
+    , n > 0 -> Just { key: "story:" <> toLower r, kind: "story", ref: r, num: n, todos: [] }
+  _ -> Nothing
+
+-- | The ticket a row is on (docs/plans/2026-12-18-work-by-ticket.md, section 1), first match wins: its own story; its own
+-- | to-dos (the brief's); the open to-do whose worker it is (`work.agent`, by id or aka: the Stories panel's rule); else
+-- | the agent that started it (a job's agent, a helper's worker; by id or aka, at most 4 hops, cycle-safe). A to-do that
+-- | names a story lifts to that story, so a story and its to-dos are one card. `rows`: every loaded row (Finished too, so
+-- | a helper whose worker just finished still finds its ticket).
+ticketOf :: Array Agent -> Array Todo -> Agent -> Maybe Ticket
+ticketOf rows todos a0 = lift <$> walk 0 [] a0
+  where
+  walk :: Int -> Array String -> Agent -> Maybe Ticket
+  walk n seen a
+    | n > 4 || elem a.id seen = Nothing
+    | Just t <- a.story >>= storyTicket = Just t
+    | Just x <- uncons a.todos = Just (todoTicket x.head x.tail)
+    | Just t <- find (\t -> not t.done && maybe false (\w -> w.agent == a.id || Just w.agent == a.aka) t.work) todos = Just (todoTicket t.id [])
+    | otherwise = a.parent >>= (\pid -> find (\x -> x.id == pid || x.aka == Just pid) rows) >>= walk (n + 1) (snoc seen a.id)
+  lift t
+    | t.kind == "todo", Just s <- find (\x -> x.id == t.num) todos >>= _.story >>= storyTicket = s { todos = t.todos }
+    | otherwise = t
+
+-- | A ticket's name and its title from the to-do and story lists: "To-do #41" and "Fix the tick", "Story #282" and its
+-- | title; no title when the list does not hold it.
+ticketName :: Ticket -> String
+ticketName t = (if t.kind == "story" then "Story #" else "To-do #") <> show t.num
+
+ticketTitle :: Array Todo -> Array Story -> Ticket -> Maybe String
+ticketTitle todos stories t
+  | t.kind == "story" = _.title <$> find (\s -> toLower s.ref == toLower t.ref) stories
+  | otherwise = _.title <$> find (\x -> x.id == t.num) todos
+
+-- | A Now group's entries as ticket cards (`ticket` Nothing: Other), each in the order of its first entry (one holding a
+-- | row that needs him comes first, as inGroup puts those first). `todos`: every to-do number its entries named.
+type Card = { ticket :: Maybe Ticket, entries :: Array Entry, todos :: Array Int }
+
+ticketCards :: (Agent -> Maybe Ticket) -> Array Entry -> Array Card
+ticketCards tk es = otherLast (map (\c -> c { entries = parentFirst c.entries, todos = sort c.todos }) (foldl add [] es))
+  where
+  -- the UI review: the rows with no ticket come after the cards, unless one of them needs him
+  otherLast cs = filter (not <<< plainOther) cs <> filter plainOther cs
+  plainOther c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
+  add acc e =
+    let
+      t = tk e.fold.lead
+      k = _.key <$> t
+    in
+      case findIndex (\c -> (_.key <$> c.ticket) == k) acc of
+        Just i -> fromMaybe acc (modifyAt i (\c -> c { entries = snoc c.entries e, todos = nub (c.todos <> maybe [] _.todos t) }) acc)
+        Nothing -> snoc acc { ticket: t, entries: [ e ], todos: maybe [] _.todos t }
+
+-- | A card's entries in reading order: a row that needs him first (as inGroup puts it), then each agent followed by the
+-- | helpers it started (by id or aka, at most 4 deep), so a worker reads above its reviewer. A row a cycle would lose is
+-- | kept, last; none is drawn twice.
+parentFirst :: Array Entry -> Array Entry
+parentFirst es = nubByEq (\x y -> x.fold.lead.id == y.fold.lead.id) (looks <> concatMap (walk 0) roots <> rest)
+  where
+  isLook e = e.fold.lead.show.group == "look"
+  looks = filter isLook es
+  rest = filter (not <<< isLook) es
+  names e = catMaybes [ Just e.fold.lead.id, e.fold.lead.aka ]
+  startedBy' x e = x.fold.lead.id /= e.fold.lead.id && maybe false (\p -> elem p (names e)) x.fold.lead.parent
+  roots = filter (\x -> not (any (startedBy' x) rest)) rest
+  walk n e = [ e ] <> (if n >= 4 then [] else concatMap (walk (n + 1)) (filter (\x -> startedBy' x e) rest))
+
+-- | An entry drawn as a helper of another agent in the same card (the UI review: "I cannot tell which agent started
+-- | which agent"): its lead's parent is the lead of another entry there (by id or aka).
+isHelper :: Card -> Entry -> Boolean
+isHelper c e = case e.fold.lead.parent of
+  Just p -> any (\x -> x.fold.lead.id /= e.fold.lead.id && (x.fold.lead.id == p || x.fold.lead.aka == Just p)) c.entries
+  Nothing -> false
+
+-- | Every row a card draws (its agents, their jobs, folded waits too).
+cardRows :: Card -> Array Agent
+cardRows c = concatMap (\e -> concatMap (\f -> [ f.lead ] <> f.same) ([ e.fold ] <> e.kids)) c.entries
+
+-- | "2 agents · 3 jobs" (zero parts left out); Nothing for a card of one row (its header stays one line).
+cardCount :: Card -> Maybe String
+cardCount c =
+  if length rs <= 1 then Nothing
+  else Just (joinWith " · " (catMaybes [ part "agent" (length (filter (not <<< isJob) rs)), part "job" (length (filter isJob rs)) ]))
+  where
+  rs = cardRows c
+  part w n = if n == 0 then Nothing else Just (show n <> " " <> w <> (if n == 1 then "" else "s"))
+
+-- | The card's loudest state, worded (never colour alone): a row that needs him, else a stuck one; else none (the group
+-- | heading already says Working, Paused or Queued).
+cardState :: Card -> Maybe { text :: String, tone :: String }
+cardState c =
+  if any (\a -> a.show.group == "look") rs then Just { text: "Needs you", tone: "orange" }
+  else if any (\a -> a.show.kind == "stalled") rs then Just { text: "Stuck", tone: "red" }
+  else if any failedJob rs then Just { text: "Failed", tone: "red" }
+  else Nothing
+  where
+  rs = cardRows c
+
+-- | The other to-dos a card names after its own: a to-do card's "+ #42", a story card's "To-dos #41, #42".
+cardExtra :: Card -> Maybe String
+cardExtra c = case c.ticket of
+  Nothing -> Nothing
+  Just t ->
+    let
+      nums = if t.kind == "todo" then filter (_ /= t.num) c.todos else c.todos
+      list = joinWith ", " (map (\n -> "#" <> show n) nums)
+    in
+      if null nums then Nothing
+      else if t.kind == "todo" then Just ("+ " <> list)
+      else Just ((if length nums == 1 then "To-do " else "To-dos ") <> list)
+
+-- | board.workTicketFolds (the same "+key" / "-key" lines as workJobFolds): a card is open unless he folded it.
+ticketFolded :: WorkView -> String -> Boolean
+ticketFolded v k = elem ("-" <> k) v.ticketFolds
+
+toggleTicketFold :: String -> WorkView -> Array String
+toggleTicketFold k v = takeEnd 200 (filter (\x -> x /= "+" <> k && x /= "-" <> k) v.ticketFolds <> (if ticketFolded v k then [] else [ "-" <> k ]))
+
+-- | A card's entries as drawn: all of them, or while folded only the loud ones (they never hide).
+cardEntries :: WorkView -> Card -> Array Entry
+cardEntries v c = case c.ticket of
+  Just t | ticketFolded v t.key -> filter loud c.entries
+  _ -> c.entries
+  where
+  -- what a fold never hides (the review of story #282): a row that needs him, a stuck one, a failed one, or an agent
+  -- whose own jobs hold one (jobsFold's loud rows)
+  noisy a = kept a || failedJob a
+  loud e = any noisy ([ e.fold.lead ] <> e.fold.same) || not (null (jobsFold e.kids).loud)
+
+-- | The row ids of a Now list in screen order with its ticket cards (the cursor walks them): a folded card's agents are
+-- | left out, as a folded agent's quiet jobs are.
+workIds :: WorkView -> (Agent -> Maybe Ticket) -> Array Agent -> Array String
+workIds v tk rows = concatMap (\(Tuple g _) -> concatMap (\c -> concatMap (\e -> [ e.fold.lead.id ] <> map (_.lead.id) (shownKids v e)) (cardEntries v c)) (ticketCards tk (tree rows g))) groups

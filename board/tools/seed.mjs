@@ -154,3 +154,15 @@ export function seedLater(port) {
   later(run("--todo-add", "Check the EU trader status", "--kind", "for-you", "--detail", "Why: the store listing asks for it.\nSteps: answer the trader question in App Store Connect."));
   later(run("--todo-add", "Tidy the old bridge logs", "--kind", "for-claude", "--detail", "Why: the state dir keeps a year of logs.\nSteps: keep the last 30 days."));
 }
+
+// Story #282 (msg #1482): a worker on a to-do with a 200-character title, for the Work card's one-line header check
+// (shots.mjs --tickets). Run it after seed(); returns the to-do's number.
+export function seedTicketTitle(port) {
+  if (+port === 8787) throw new Error("seed.mjs never writes to the live bridge (8787)");
+  const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };
+  run("--agent-start", "w6", "--label", "Tick fix", "--model", "sonnet", "--brief", "Fix the tick.");
+  const out = run("--todo-add", "Left from Changelog fragments for piano-app: Defaults I picked: a fragment counts only when it is added or modified, so the release fold's deletions do not count, and the guard names the file it saw first", "--kind", "for-claude", "--from-agent", "w6", "--why", "the long title must stay on one line.", "--step", "Fix the tick");
+  const id = +((out.match(/#(\d+)/) || [])[1] || 0);
+  run("--todo-start", String(id), "--agent", "w6"); // w6 is on it: its ticket card is this to-do
+  return id;
+}

@@ -34,7 +34,7 @@ watchers :: Array Agent -> Int
 watchers = kindCount view "watcher"
 
 view :: WorkView
-view = { kindsOff: [], hidden: [], reveal: false, jobFolds: [] }
+view = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
 
 word :: StartedBy -> String
 word = case _ of

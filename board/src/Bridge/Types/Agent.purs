@@ -6,9 +6,9 @@ import Prelude
 
 import Bridge.Types.Image (Image, images)
 import Data.Argonaut.Core (Json)
-import Data.Array (elem, mapMaybe, take)
+import Data.Array (elem, filter, mapMaybe, take)
 import Data.Maybe (Maybe(..), fromMaybe)
-import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, many, num, obj, str, strOr, strs)
+import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
 
 type AgentShow = { group :: String, kind :: String, tone :: String, line :: String, step :: Boolean, rank :: Int, bar :: Maybe { done :: Number, total :: Number, open :: Boolean } }
 
@@ -84,6 +84,10 @@ type Agent =
   , request :: Maybe { action :: String, lapsed :: Boolean, line :: String }
   -- | When he last tapped ❓ on this row (story #170; agents.mjs `asked.at`): the row shows it was sent for 15 minutes.
   , asked :: Maybe Number
+  -- | Story #282 (the Work column's ticket cards): the to-dos its brief named (served `todos`, agent rows only) and the
+  -- | story it is on (`story`, "owner/repo#12": its brief's "Story:" line or set by hand). [] / Nothing: none of its own.
+  , todos :: Array Int
+  , story :: Maybe String
   }
 
 -- | One line of the thread between the main session and the agent (from "main" or "agent").
@@ -204,6 +208,8 @@ decodeAgent j = do
     , actions: strs o "actions"
     , request: field o "request" >>= obj >>= \r -> { action: _, lapsed: fromMaybe false (bool r "lapsed"), line: _ } <$> str r "action" <*> str r "line"
     , asked: field o "asked" >>= obj >>= \x -> num x "at"
+    , todos: take 10 (filter (_ > 0) (ints o "todos"))
+    , story: str o "story"
     }
 
 decodeMessage :: Json -> Maybe AgentMessage

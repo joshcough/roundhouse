@@ -38,6 +38,17 @@ under the profiles that opens.
 
 ![Settings, Connection: a profile's card](images/settings-after.png) ![The sheet that edits it](images/settings-after-automatic.png)
 
+## Lock Screen, Dynamic Island and widgets (iPhone)
+
+While workers run, a Live Activity shows how many are working and how many cards wait on you, on the Lock Screen and
+in the Dynamic Island; it ends when both reach zero. A widget (small, medium, and three Lock Screen sizes) shows the
+same numbers plus the For you to-dos; a tap opens that lane. Settings, Notifications, **Lock Screen** has two switches:
+the Live Activity (on) and **Show names on the Lock Screen and widgets** (off: numbers only). Its status line says whether the Mac
+updates it by push while the app is closed, or only while the app is open (push not set up; see [apns.md](apns.md)).
+The widget extension ships in the dev app only for now.
+
+![Lock Screen](images/live-activity/la-3-lock-screen.png) ![Dynamic Island](images/live-activity/la-2-dynamic-island-expanded.png) ![Medium widget](images/live-activity/widget-medium.png)
+
 ## Reaching the bridge from a phone
 
 The bridge listens on `127.0.0.1` only. From a phone, use Tailscale on both ends and `tailscale serve` on the Mac

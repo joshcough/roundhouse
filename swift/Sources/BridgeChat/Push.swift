@@ -169,6 +169,12 @@ public struct PushOpenCard: Equatable, Sendable {
     /// A profile's own bridge, by the id a push carries, for Allow / Deny from a profile that is not the live one; nil:
     /// the live one's (as saved by the last poll).
     public var profileConfig: (@MainActor (String) -> BridgeConfig?)?
+    /// Story #325: each status read's `activity` (BridgeMonitor), for a host's Live Activity and widgets. nil: no host wants it.
+    public var onActivity: (@MainActor (BridgeActivity) -> Void)?
+    /// Story #325: the registration's `la` object (the Live Activity switches and tokens), sent only to the live profile's
+    /// bridge (`post`), never to another profile's (`register(elsewhere:)`): two bridges pushing their own numbers to one
+    /// activity would make it flip between them. nil: none.
+    public var registrationExtra: (@MainActor () -> [String: Any]?)?
     /// Before the one retry of a decision sent from a notification (tests: 0).
     var decideRetryDelay: TimeInterval = 1
     private var badgeShown: Int?
@@ -397,10 +403,10 @@ public struct PushOpenCard: Equatable, Sendable {
 
     /// The bytes POSTed to /v1/apns/register. `profile` (to-do #329): its id, name (the pushes' subtitle) and road; its
     /// switch off mutes this device on that bridge. `forget`: drop this device there (a deleted profile).
-    func registrationBody(_ c: BridgeConfig, profile p: PushProfile? = nil, forget: Bool = false) -> Data? {
-        registrationBody(app: c.appId, profile: p, forget: forget)
+    func registrationBody(_ c: BridgeConfig, profile p: PushProfile? = nil, forget: Bool = false, la: [String: Any]? = nil) -> Data? {
+        registrationBody(app: c.appId, profile: p, forget: forget, la: la)
     }
-    func registrationBody(app: String, profile p: PushProfile?, forget: Bool = false) -> Data? {
+    func registrationBody(app: String, profile p: PushProfile?, forget: Bool = false, la: [String: Any]? = nil) -> Data? {
         guard let token else { return nil }
         var o: [String: Any] = ["app": app, "bundleId": bundleId, "token": token, "env": environment]
         if forget { o["forget"] = true; return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) }
@@ -409,6 +415,7 @@ public struct PushOpenCard: Equatable, Sendable {
             o["profile"] = p.id; o["road"] = p.relay ? "relay" : "direct"
             if !p.label.isEmpty { o["label"] = String(p.label.prefix(40)) }
         }
+        if let la, JSONSerialization.isValidJSONObject(la) { o["la"] = la }
         return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
     }
 
@@ -421,16 +428,35 @@ public struct PushOpenCard: Equatable, Sendable {
         return (try? await send(body))?.ok == true
     }
 
-    private func post(_ c: BridgeConfig) async {
+    /// Story #325: the `la` object changed (a switch, a new activity or push-to-start token): tell the live bridge now.
+    /// From a background launch (iOS woke the app for an activity the bridge started) no poll has run yet: the saved bridge.
+    /// A post in flight or a failed one is tried again a few times (code review 4): on a background wake no status read
+    /// follows to repair it, and a lost activity token leaves the Lock Screen unchanged until the app is opened.
+    public func registrationChanged(tries: Int = 4) async {
+        for i in 0..<max(1, tries) {
+            guard let c = lastConfig ?? pushConfig() else { return }
+            if await post(c) { return }
+            if i < tries - 1 { try? await Task.sleep(nanoseconds: UInt64(retryDelay * Double(i + 1) * 1_000_000_000)) }
+        }
+    }
+    var retryDelay: Double = 2
+
+    /// Whether the bridge has this registration now (true too when there is nothing to send).
+    @discardableResult
+    private func post(_ c: BridgeConfig) async -> Bool {
         let p = profile?()
-        guard let body = registrationBody(c, profile: p), !posting else { return }
-        let key = "\(c.baseURL.absoluteString)|\(c.appId)|\(token ?? "")|\(environment)|\(muted)|\(p.map { "\($0.id)|\($0.label)|\($0.on)|\($0.relay)" } ?? "")"
-        guard posted != key else { return }   // already told this bridge, this launch
+        let la = registrationExtra?()
+        guard let body = registrationBody(c, profile: p, la: la) else { return true }
+        guard !posting else { return false }
+        let laKey = la.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let key = "\(c.baseURL.absoluteString)|\(c.appId)|\(token ?? "")|\(environment)|\(muted)|\(p.map { "\($0.id)|\($0.label)|\($0.on)|\($0.relay)" } ?? "")|\(laKey)"
+        guard posted != key else { return true }   // already told this bridge, this launch
         posting = true; defer { posting = false }
         if let r = try? await BridgeClient(config: c, transport: transportFactory()).registerPush(body), r.ok {
             posted = key
             if let on = r.push { bridgePushOn = on }
         }
+        return posted == key
     }
 
     var transportFactory: () -> ChatTransport = { URLSessionTransport() }

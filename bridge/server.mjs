@@ -215,7 +215,7 @@
 // his row: row.reaction, the row done and read, no note; the app reads it from the inbox poll's ticks.
 //
 // Push (#1093): a new card also goes out as an Apple Push alert to the registered devices of its app
-// (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?, profile?, label?, road?, forget?} (x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
+// (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?, profile?, label?, road?, forget?, la?} (la: story #325, the Live Activity and widget; x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
 // POST /v1/app-key {name} (x-nr-app, x-nr-device; JSON): pair an app so its taps count as his (bridge/actor.mjs). Proof:
 // his Allow in the bridge's Mac dialog (--mac-confirm) or the approver's device on the decision listener; → {key, device},
 // which the app sends as x-nr-app-key from then on. GET /v1/app-key → {paired, pairing}: is this device's key good here.
@@ -366,6 +366,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import {promisify} from "node:util";
 import {createApns, askBlurb} from "./apns.mjs";
+import {activityNow, workingRows, ACTIVITY_TICK_MS} from "./activity.mjs";
 import {cardWords, cardHead, cardButtons} from "./cardtext.mjs";
 import {stripReceipt} from "./receipt.mjs";
 import {runFeedback} from "./feedback.mjs";
@@ -3206,6 +3207,30 @@ function pushBadge(now = Date.now()) {
   for (const a of asks.values()) if (a.status === "open" && now < a.expiresAt) n++;
   return n + badgeTodos();
 }
+// The Lock Screen's numbers (story #325, bridge/activity.mjs): workers running, cards waiting, ready for-you to-dos and
+// the names line. GET /v1/status carries them as `activity`; every ACTIVITY_TICK_MS they go to the devices that asked for
+// a Live Activity or the widget (apns.notifyActivity: quiet when nothing changed). The worker rows are read again only
+// when agents.json changed (its identity, as badgeTodos).
+let activityRowsCache = null; // {key, rows}
+function activityRows() {
+  let st; try { st = fs.statSync(AGENTS_FILE); } catch (err) { return []; }
+  const key = st.ino + ":" + st.mtimeMs + ":" + st.size;
+  if (activityRowsCache && activityRowsCache.key === key) return activityRowsCache.rows;
+  let rows = []; try { rows = workingRows(agentsLoad(AGENTS_FILE).agents); } catch (err) { rows = []; }
+  activityRowsCache = {key, rows};
+  return rows;
+}
+const activityState = (now = Date.now()) => activityNow({workers: activityRows(), asks: asks.values(), forYou: badgeTodos(), now});
+{
+  let busy = false; // a slow push round is never overlapped by the next tick (it would send the same push twice)
+  const t = setInterval(() => {
+    if (busy || !apns.configured() || !apns.wantsActivity()) return;
+    busy = true;
+    apns.notifyActivity(activityState()).catch(err => console.error("APNs: " + err.message)).finally(() => { busy = false; });
+  },+process.env.BRIDGE_ACTIVITY_TICK_MS || ACTIVITY_TICK_MS); // BRIDGE_ACTIVITY_TICK_MS: tests only
+  t.unref();
+  queueMicrotask(() => server.once("close", () => clearInterval(t)));
+}
 // A badge-only push (should-fix 1) after the count went down without an alert push: a card decided, answered, gone or
 // expired, a for-you to-do ticked or deleted. apns coalesces it (one per device per 30 s) and skips an unchanged number.
 // Asked at the end of the turn, once: several cards closed together (a session ended, one sweep) are one push with the
@@ -5597,7 +5622,7 @@ const server = http.createServer(async (req, res) => {
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi
         ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});

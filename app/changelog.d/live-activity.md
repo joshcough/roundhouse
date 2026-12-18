@@ -1,0 +1,3 @@
+- iPhone: a Live Activity on the Lock Screen and in the Dynamic Island shows how many workers run and how many cards wait on you; it ends when both reach zero (story #325).
+- iPhone: Home Screen and Lock Screen widgets show the same numbers plus For you to-dos; a tap opens that lane.
+- Settings, Notifications, Lock Screen: the Live Activity switch (on) and Show names on the Lock Screen and widgets (off by default).

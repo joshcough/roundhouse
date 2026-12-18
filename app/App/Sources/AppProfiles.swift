@@ -18,7 +18,12 @@ enum AppProfiles {
     static func installPush() {
         BridgePush.shared.profile = { shared.active.pushProfile }
         BridgePush.shared.profileConfig = { id in UUID(uuidString: id).flatMap { shared.directConfig($0) } }
+        shared.onSwitch = { left in if LiveActivityHost.shared.offersActivity { Task { await leftBridge(left) } } }
     }
+
+    /// Story #325: the bridge just left is told again without `la` (register(elsewhere:) never carries it), so it stops
+    /// pushing to the Live Activity the new profile's bridge now drives. Tests swap it.
+    static var leftBridge: (BridgeProfile) async -> Void = { p in _ = await tellBridge(p) }
 
     /// A push from another profile (its tap, or Allow / Deny that opens the app): that profile becomes live. Returns
     /// whether it switched.

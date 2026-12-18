@@ -74,6 +74,7 @@ test("paths pure: the ask's names are names; Finder's selection by name and size
   utimesSync(folder, when, when);
   assert.equal(fromSpotlight([folder], {name: "Plans", size: 96, modified: when.getTime()}), folder);
   assert.equal(fromSpotlight([folder], {name: "Plans", size: 96, modified: when.getTime() + 60000}), null, "another folder of that name");
+  assert.equal(fromSpotlight([folder], {name: "Plans", size: 96, modified: null}), null, "no time sent: a folder is never named by its name alone");
   mkdirSync(path.join(d, "c", "Plans")); utimesSync(path.join(d, "c", "Plans"), when, when);
   assert.equal(fromSpotlight([folder, path.join(d, "c", "Plans")], {name: "Plans", size: 64, modified: when.getTime()}), null, "two folders alike: say nothing");
 });

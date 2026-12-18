@@ -93,6 +93,7 @@ function looksLike(p, f, fuzzy, stat = statOf) {
   const st = stat(p);
   if (!st) return false;
   if (!st.isDirectory() && f.size != null && st.size !== f.size) return false;
+  if (fuzzy && st.isDirectory() && f.modified == null) return false; // a folder by name alone: never from Spotlight
   if (fuzzy && f.modified != null && Math.abs(st.mtimeMs - f.modified) > 2000) return false;
   return true;
 }

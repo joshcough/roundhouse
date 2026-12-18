@@ -10,10 +10,11 @@ import Bridge.MonadBridge (uploadShot)
 import Bridge.Types.Image (imagePath, shotImage)
 import Bridge.Types.Thread (ThreadRow(..))
 import Component.ChatHelpers (Item(..), items, msgShots, noteImages, replyOf)
-import Component.ShotHelpers (Shot, canSendWith, dropNote, fileLines, fileType, maxShots, msgFiles, outgoing, outgoingAll, picture, ready, room, shotName, shotPaths, shotWords, sizeText, uploading)
+import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileType, maxShots, msgFiles, outgoing, outgoingAll, picture, ready, room, shotName, shotPaths, shotWords, sizeText, uploading)
 import Bridge.MonadBridge (fileQuery, uploadFile)
 import Data.Argonaut.Core (fromObject, fromString)
 import Data.Array (mapMaybe, replicate)
+import Data.Array (range) as A
 import Data.ArrayBuffer.Types (ArrayBuffer)
 import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
@@ -145,6 +146,20 @@ spec = describe "board pictures" do
     dropNote none { looked = false, missed = [ { name: "a.zip", fits: true } ] } `shouldEqual` ""
     dropNote none { looked = false, folders = [ "Plans" ] } `shouldEqual` "Can't send the folder Plans: pick the files in it."
     dropNote none { looked = false, folders = [ "Plans", "src" ], finderRefused = true } `shouldEqual` "Can't send 2 folders: pick the files in them."
+  it "story #277: a drop split by the Mac's answer: paths (folders as the browser or the bridge says), files to upload, folders never" do
+    let
+      x name folder = { item: name, folder }
+      loc paths folders = Just { paths, folders, finderRefused: false }
+    dropSplit (loc [ Just "/a/Q3.pdf", Just "/a/Plans", Nothing, Nothing ] [ false, true ]) [ x "Q3.pdf" false, x "Plans" false, x "notes.txt" false, x "Old" true ]
+      `shouldEqual` { found: [ { path: "/a/Q3.pdf", folder: false }, { path: "/a/Plans", folder: true } ], missedFiles: [ "notes.txt" ], missedFolders: [ "Old" ] }
+    -- an older bridge (no folders): the browser's mark alone; the app or a refused lookup: nothing found
+    dropSplit (loc [ Just "/a/Plans" ] []) [ x "Plans" true ] `shouldEqual` { found: [ { path: "/a/Plans", folder: true } ], missedFiles: [], missedFolders: [] }
+    dropSplit (Nothing :: Maybe { paths :: Array (Maybe String), folders :: Array Boolean }) [ x "a.zip" false, x "Plans" true ] `shouldEqual` { found: [], missedFiles: [ "a.zip" ], missedFolders: [ "Plans" ] }
+    -- past the 20th: never a path (a longer answer is not believed), a folder stays a folder
+    let many = map (\n -> x ("f" <> show n) false) (A.range 1 20) <> [ x "file21" false, x "Dir22" true ]
+    let r = dropSplit (loc (replicate 22 (Just "/a/x")) []) many
+    r.missedFiles `shouldEqual` [ "file21" ]
+    r.missedFolders `shouldEqual` [ "Dir22" ]
   it "story #277: a file's type label and size, as the chip and the bridge show them" do
     map fileType [ "a.pdf", "notes.Markdown", "Makefile", ".env", "x.tar.gz", "y.c" ] `shouldEqual` [ "PDF", "FILE", "FILE", "FILE", "GZ", "C" ]
     map sizeText [ 512.0, 12288.0, 2202009.0, 15728640.0 ] `shouldEqual` [ "512 B", "12 KB", "2.1 MB", "15 MB" ]

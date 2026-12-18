@@ -28,6 +28,7 @@ module Component.ShotHelpers
   , canSendWith
   , tooMany
   , DropLook
+  , dropSplit
   , dropNote
   , folderUnread
   ) where
@@ -35,13 +36,14 @@ module Component.ShotHelpers
 import Prelude
 
 import Data.Array (filter, length, mapMaybe, null)
+import Data.Array (index, mapWithIndex, take) as A
 import Data.Int (round) as I
 import Data.Number.Format (fixed, toStringWith) as NF
 import Data.String.Regex.Flags (noFlags)
 import Data.Foldable (foldMap)
 import Data.Array.NonEmpty as NEA
 import Data.Either (hush)
-import Data.Maybe (Maybe(..), isJust, isNothing, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (Pattern(..), drop, lastIndexOf, length, take, toUpper, trim) as S
 import Data.String.CodeUnits as CU
 import Data.String.Regex (Regex, match, regex, replace, test)
@@ -201,6 +203,26 @@ type DropLook =
   , looked :: Boolean
   , finderRefused :: Boolean
   }
+
+-- | Story #277: a drop's files and folders after the Mac's lookup (Nothing: the app, or the lookup refused). The
+-- | lookup answers for the first 20 at most; each found one is a path (a folder when the browser marked it or the bridge
+-- | said so); the rest are files to upload and folders that never are.
+dropSplit
+  :: forall a r
+   . Maybe { paths :: Array (Maybe String), folders :: Array Boolean | r }
+  -> Array { item :: a, folder :: Boolean }
+  -> { found :: Array { path :: String, folder :: Boolean }, missedFiles :: Array a, missedFolders :: Array a }
+dropSplit loc xs =
+  let
+    paths = maybe [] (A.take 20 <<< _.paths) loc
+    dirs = maybe [] _.folders loc
+    rows = A.mapWithIndex (\i x -> { item: x.item, p: join (A.index paths i), d: x.folder || fromMaybe false (A.index dirs i) }) xs
+    missed = filter (isNothing <<< _.p) rows
+  in
+    { found: mapMaybe (\r -> map (\p -> { path: p, folder: r.d }) r.p) rows
+    , missedFiles: map _.item (filter (not <<< _.d) missed)
+    , missedFolders: map _.item (filter _.d missed)
+    }
 
 dropNote :: DropLook -> String
 dropNote d = S.trim (named <> missing <> folderLine <> hint)

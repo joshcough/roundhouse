@@ -19,10 +19,9 @@ import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, dec
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
-import Component.ShotHelpers (Shot, canSendWith, dropNote, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
+import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
-import Data.Array (index, mapMaybe, mapWithIndex) as A277 -- story #277
 import Data.String.Regex (test) as R277
 import Data.String.Regex.Flags (noFlags) as R277
 import Data.String.Regex.Unsafe (unsafeRegex) as R277
@@ -2626,20 +2625,14 @@ addShots files = do
       r <- if s0.native then pure (Left BadAnswer) else locateFiles (map Pictures.fileInfo (take 20 docs0))
       let
         loc = either (const Nothing) Just r
-        paths = maybe [] (take 20 <<< _.paths) loc
-        isDir = maybe [] _.folders loc
-        rows = A277.mapWithIndex (\i f -> { f, p: join (A277.index paths i), d: fromMaybe false (A277.index isDir i) || Pictures.fileIsFolder f }) docs0
-        found = A277.mapMaybe (\x -> map (\p -> { path: p, folder: x.d }) x.p) rows
-        missedRows = filter (isNothing <<< _.p) rows
-        missedFolders = map _.f (filter _.d missedRows)
-        missedFiles = map _.f (filter (not <<< _.d) missedRows)
+        { found, missedFiles, missedFolders } = dropSplit loc (map (\f -> { item: f, folder: Pictures.fileIsFolder f }) docs0)
       unless (null found) do
         st <- H.modify \x -> x { draft = withPaths x.draft (map (Pictures.terminalPath <<< _.path) found) }
         liftEffect (Prefs.set "draft" st.draft)
       let
         note = dropNote
           { found
-          , missed: map (\f -> let i = Pictures.fileInfo f in { name: i.name, fits: i.size <= fileMax }) missedFiles
+          , missed: map (\f -> let i = Pictures.fileInfo f in { name: i.name, fits: i.size <= fileMax && not (Pictures.fileUntyped f) }) missedFiles
           , folders: map (\f -> (Pictures.fileInfo f).name) missedFolders
           , looked: isJust loc
           , finderRefused: maybe false _.finderRefused loc
@@ -2673,7 +2666,7 @@ addFile f = unless (Pictures.fileIsFolder f) do -- a folder is never uploaded (a
   unless big $ void $ H.fork do
     bytes <- liftAff (attempt (Pictures.fileBytes f))
     r <- case bytes of
-      Left _ -> pure (Left folderUnread) -- a folder the browser did not mark (a paste) cannot be read: say what to do
+      Left err -> pure (Left (if Pictures.fileUntyped f then folderUnread else message err)) -- a folder the browser did not mark (a paste) cannot be read: say what to do
       Right b -> uploadFile info.name b >>= case _ of
         Right up -> pure (Right up)
         Left e -> do

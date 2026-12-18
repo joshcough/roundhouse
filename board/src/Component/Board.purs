@@ -598,23 +598,21 @@ compactButton s = case s.status >>= _.compact of
   Nothing -> HH.text ""
   Just c ->
     let
-      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Compact waits: " <> c.why
+      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Can't compact yet: " <> c.why
     in
-      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.disabled (not c.ready), HP.title tip, HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
+      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
 
--- | Compact's words in the status line: why it is greyed (a touch screen never shows the tooltip, #1414) and, for 20 s
--- | after a press, its answer.
+-- | Compact's answer in the status line for 20 s after a press (a blocked press says why; no standing line, #1559).
 compactWords :: forall w. State -> HH.HTML w Action
 compactWords s = case s.status >>= _.compact of
   Nothing -> HH.text ""
-  Just c ->
+  Just _ ->
     let
       note = case s.compactNote of
         Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
         _ -> []
-      why = if c.ready || c.why == "" || not (null note) then [] else [ HH.span [ cls [ "dim", "compact-why" ], testId "board.compactWhy", HP.title c.why ] [ HH.text ("Compact waits: " <> c.why) ] ]
     in
-      if null why && null note then HH.text "" else HH.span [ cls [ "compact" ] ] (why <> note)
+      if null note then HH.text "" else HH.span [ cls [ "compact" ] ] note
 
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
@@ -2209,12 +2207,18 @@ handleAction = case _ of
     t <- H.gets _.bridgeUrl
     for_ t \u -> bridgeSave "phoneRelayUrl" (fromString u)
   CompactSession -> do
-    r <- compactSession
-    let
-      text = case r of
-        Right _ -> "Sent /compact to Claude."
-        Left e -> errorText e
-    H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+    blocked <- H.gets \st -> case st.status >>= _.compact of
+      Just c | not c.ready -> Just (if c.why == "" then "Can't compact yet." else "Can't compact yet: " <> c.why)
+      _ -> Nothing
+    case blocked of
+      Just text -> H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+      Nothing -> do
+        r <- compactSession
+        let
+          text = case r of
+            Right _ -> "Sent /compact to Claude."
+            Left e -> errorText e
+        H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
   BridgeRestart -> do
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere

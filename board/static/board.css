@@ -43,9 +43,8 @@ a { color: var(--accent); }
 .compact-btn { font-size: 12px; flex: none; }
 .compact { min-width: 0; flex: 0 1 auto; }
 .compact-btn.ready { color: var(--text); }
-.compact-btn:disabled { color: var(--dim); border-style: dashed; cursor: default; }
+.compact-btn.waiting { color: var(--dim); border-style: dashed; cursor: default; }
 @media (pointer: coarse) { .compact-btn { min-height: 44px; } }
-.compact-why { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch; } /* #1414: why Compact is greyed, on one line so the header keeps its height; the full text is the button's title */
 /* msg #750: the connection label beside the gear: the dot with how this device reaches the bridge ("Direct",
    "Direct · VPN", "Relay", "Offline"; never colour alone); a tap opens Settings, Connection first */
 .conn { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
@@ -1563,4 +1562,4 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .profile-sheet .profile-note { margin: 0; }
 .pair-code-box { margin-bottom: 12px; }
 .profile-sheet .pair-code-box { margin-bottom: 0; }
-@media (max-width: 600px) { .compact { flex-wrap: wrap; } .compact-why { white-space: normal; max-width: none; } } /* a phone: the whole reason, never cut off */
+@media (max-width: 600px) { .compact { flex-wrap: wrap; } 

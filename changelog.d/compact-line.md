@@ -1,0 +1,1 @@
+- Header: the always-on "Compact waits" line is gone. Pressing Compact while it cannot run now shows why beside the button.

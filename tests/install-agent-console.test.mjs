@@ -189,6 +189,18 @@ test("dry run --token: reaches the launch agent args and the settings env, is ma
   assert.doesNotMatch(none.stdout, /BRIDGE_TOKEN|--token/, "no --token, no token anywhere");
 });
 
+// A Claude's Bash tool has no terminal: without --yes the first question cannot be answered, so the installer stops
+// there, says how to go on (--dry-run to the user, then --yes), and changes nothing.
+test("no terminal and no --yes: stops at the first question with the --dry-run / --yes message, changes nothing", {skip: darwin}, () => {
+  const a = sandbox();
+  const r = spawnSync(process.execPath, [SCRIPT, "--port", "18998", "--label", "com.roundhouse.bridge.unittest", "--src", path.join(a.home, "src")], {encoding: "utf8", env: a.env, input: ""});
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /No terminal to answer in\. Show your user the --dry-run, then run again with --yes after they OK it\./);
+  assert.equal(r.stdout.match(/Do it\?/g).length, 1, "only the first question is asked");
+  assert.doesNotMatch(a.read(), /clone/, "nothing was cloned");
+  assert.deepEqual(readdirSync(a.home).filter(n => n !== "fake.log").sort(), ["fakebin"], "nothing was written to the throwaway HOME");
+});
+
 // to-do #535: the dev skills and their agents are recorded one by one; --uninstall takes out each that is as installed
 // and keeps an edited one.
 test("--uninstall removes recorded dev skills and agents that are untouched, keeps an edited one", () => {

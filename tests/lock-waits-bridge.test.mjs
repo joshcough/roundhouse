@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import * as httpx from "./helpers/http-request.mjs";
 import {spawn} from "node:child_process";
-import {mkdirSync, readFileSync, writeFileSync, openSync, closeSync, realpathSync} from "node:fs";
+import {mkdirSync, readFileSync, writeFileSync, openSync, closeSync, realpathSync, existsSync, chmodSync, rmSync} from "node:fs";
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
@@ -62,11 +62,14 @@ test("bridge: a job queued behind the test slot says who holds it; an orphaned w
   writeFileSync(path.join(slot, "pid"), holder.pid + "\n"); writeFileSync(path.join(slot, "repo"), "app-ui\n");
   const loop = holding(t, outOf("jloop"), "/bin/sh", ["-c", "while :; do sleep 1; done"]);
   writeFileSync(outOf("gone1"), ""); // the task it waits on: ended, wrote nothing, no row
+  // lsof as the bridge runs it, except that while `blind` exists it gives no answer (as when its cap runs out on a loaded Mac)
+  const blind = path.join(base, "lsof-blind"), lsof = path.join(tools, "lsof");
+  writeFileSync(lsof, `#!/bin/sh\n[ -e '${blind}' ] && exit 2\nexec ${existsSync("/usr/sbin/lsof") ? "/usr/sbin/lsof" : "lsof"} "$@"\n`); chmodSync(lsof, 0o755);
   const b = await bridge(t, [
     row("jhold", "Run the UI tests", {task: {type: "shell", out: outOf("jhold")}}),
     row("jwait", "Run the quick tests", {task: {type: "shell", out: outOf("jwait")}}),
     row("jloop", "Waiting for another job", {task: {type: "shell", out: outOf("jloop"), cmd: `until [ -s ${outOf("gone1")} ]; do sleep 5; done`}}),
-  ], {BRIDGE_TASKS_BASE: base, BRIDGE_RECONCILE_MS: "300", BRIDGE_TEST_SLOT: slot, BRIDGE_LOCK_WAITS_DIR: waits});
+  ], {BRIDGE_TASKS_BASE: base, BRIDGE_RECONCILE_MS: "300", BRIDGE_TEST_SLOT: slot, BRIDGE_LOCK_WAITS_DIR: waits, BRIDGE_LSOF: lsof});
 
   assert.ok(await waitFor(async () => (await b.agent("jwait")).show.kind === "waiting", 120000), "the queued job is seen waiting\n" + JSON.stringify(await b.agent("jwait")) + "\n" + b.out());
   const w = await b.agent("jwait");
@@ -84,11 +87,24 @@ test("bridge: a job queued behind the test slot says who holds it; an orphaned w
   assert.equal(no.status, 409, no.text);
   assert.equal(waiter.exitCode === null && waiter.signalCode === null, true, "a row that is not orphaned keeps its processes");
   assert.equal((await b.agent("jwait")).state, "running");
-  const gone = new Promise(r => loop.once("exit", (code, sig) => r(sig)));
+  // to-do #1730: lsof gives no answer at Stop: nothing was signalled, so Stop says so and the row stays (it once said
+  // stopped, and this test then waited on the loop's exit until the suite's 5-minute cap killed it)
+  writeFileSync(blind, "");
+  const unseen = await b.keyed("POST", "/v1/agents/jloop/wrong", {stop: true});
+  assert.equal(unseen.status, 503, unseen.text);
+  assert.match(unseen.json.error.message, /nothing was stopped/);
+  assert.equal(loop.exitCode === null && loop.signalCode === null, true, "its shell still runs");
+  assert.equal((await b.agent("jloop")).state, "running", "the row is not closed");
+  rmSync(blind);
+  assert.ok(await waitFor(async () => (await b.agent("jloop")).show.kind === "orphaned", 120000), "the loop is flagged again\n" + JSON.stringify(await b.agent("jloop")));
+
+  let capped; // a loop that never ends fails here with a message, not at the suite's cap
+  const gone = Promise.race([new Promise(r => loop.once("exit", (code, sig) => r(sig))), new Promise(r => { capped = setTimeout(() => r("still running after 60 s"), 60000); })]);
   const yes = await b.keyed("POST", "/v1/agents/jloop/wrong", {stop: true});
   assert.equal(yes.status, 200, yes.text);
   assert.deepEqual([yes.json.stopped, yes.json.agent.state, yes.json.agent.show.group], [true, "stopped", "finished"]);
-  assert.equal(await gone, "SIGTERM", "its shell was ended");
+  const sig = await gone; clearTimeout(capped);
+  assert.equal(sig, "SIGTERM", "its shell was ended");
   assert.equal(holder.exitCode === null && waiter.exitCode === null && holder.signalCode === null && waiter.signalCode === null, true, "no other job was touched");
   assert.equal(b.todos().length, 0, "Stop files no to-do");
   assert.match(b.out(), /work row jloop stopped from the board/);

@@ -3578,10 +3578,10 @@ const PS = process.env.BRIDGE_PS || (fs.existsSync("/bin/ps") ? "/bin/ps" : "ps"
 const TOOL_ENV = {PATH: "/usr/sbin:/usr/bin:/bin"};
 const niced = child => { try { if (child.pid) os.setPriority(child.pid, 15); } catch (e) {} return child; }; // the look at the machine never competes with the work it looks at
 // Answers Map out → [pid of each process holding it open] ([] = held by nobody), or null (unknown).
-function lsofHeld(outs) {
+function lsofHeld(outs, ms = 5000) {
   return new Promise(resolve => {
     if (!outs.length) return resolve(new Map());
-    niced(execFile(LSOF, ["-F", "pn", "--", ...outs], {timeout: 5000, maxBuffer: 1 << 20, env: TOOL_ENV}, (err, stdout) => {
+    niced(execFile(LSOF, ["-F", "pn", "--", ...outs], {timeout: ms, maxBuffer: 1 << 20, env: TOOL_ENV}, (err, stdout) => {
       if (err && !(err.code === 1 && !err.killed && !err.signal)) return resolve(null); // exit 1 = some file held by nobody (normal)
       const names = new Map();
       let pid = 0;
@@ -3640,11 +3640,14 @@ async function jobsBusy(held, sessionPids) {
   return out;
 }
 // Ends one job's processes (SIGTERM): those holding its output file open, and their descendants; never the bridge or a
-// Claude Code session. Answers how many were signalled (0: already gone, or lsof / ps gave nothing).
+// Claude Code session. Answers how many were signalled (0: already gone), or null when lsof gave no answer (to-do #1730:
+// on a loaded Mac its 5 s cap ran out, Stop signalled nothing and still said stopped; it now gets 20 s, and unknown is
+// never reported as stopped).
 async function jobStop(out, sessionPids) {
   if (!out) return 0;
-  const held = await lsofHeld([out]), skip = new Set([process.pid, ...sessionPids]);
-  const roots = held && held.has(out) ? held.get(out).pids.filter(p => !skip.has(p)) : [];
+  const held = await lsofHeld([out], 20000), skip = new Set([process.pid, ...sessionPids]);
+  if (!held) return null;
+  const roots = held.has(out) ? held.get(out).pids.filter(p => !skip.has(p)) : [];
   if (!roots.length) return 0;
   const procs = await psAll();
   const pids = procs ? [...procTrees(procs, new Map([[out, roots]])).get(out).keys()].filter(p => !skip.has(p)) : roots;
@@ -5141,6 +5144,7 @@ const server = http.createServer(async (req, res) => {
     if (stop) { // Stop (to-do #832): {stop: true}, only for a job the bridge itself flags orphaned or stuck (to-do #958; agentsStopCheck: 409 for any other row; no to-do is filed). The board asked "Stop it?" first. Ends the processes that hold its output file, and theirs
       let a; try { a = agentsStopCheck(box, id, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       const n = await jobStop(a.task.out, Object.values(box.sessions || {}).map(x => +x.pid || 0));
+      if (n === null) { console.log(`work row ${a.id}: Stop could not see its processes (lsof gave no answer); nothing signalled`); return json(res, 503, {error: {message: "could not see the job's processes just now; nothing was stopped. Try Stop again."}}); }
       const box2 = agentsLoad(AGENTS_FILE), a2 = box2.agents.find(x => x.id === a.id); // loaded again after the awaits: nothing stored meanwhile is lost
       if (!a2) return json(res, 404, {error: {message: "no such row"}});
       if (agentsStopClose(box2, a2, Date.now())) saveAgents(box2);

@@ -77,3 +77,18 @@ test("usage errors: no text, bad area", () => {
   assert.equal(b.cli(["--feedback", "x", "--area", "nope"]).status, 2);
   assert.deepEqual(b.calls(), []);
 });
+
+test("home profile: the rate file goes to the profile's state folder, never ~/.roundhouse-bridge (#1446)", () => {
+  const b = box(), mine = path.join(b.home, ".night-roll-bridge-home");
+  const env = {NR_HOOK_STATE: mine, BRIDGE_URL: "http://127.0.0.1:1", CLAUDE_CONFIG_DIR: path.join(b.home, ".claude-home")};
+  const run = args => spawnSync(process.execPath, [RUN, ...args], {encoding: "utf8", env: {PATH: path.join(b.home, "bin") + ":/usr/bin:/bin:" + path.dirname(process.execPath), HOME: b.home, FAKE_GH_LOG: path.join(b.home, "gh.log"), ...env}});
+  const r = run(["--feedback", "a note", "--area", "bridge"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(mine, "feedback-rate.json")));
+  assert.ok(!fs.existsSync(path.join(b.home, ".roundhouse-bridge")));
+  assert.ok(!fs.existsSync(path.join(b.home, ".roundhouse-test")));
+  // no state folder named anywhere: refused, and nothing is created
+  const none = spawnSync(process.execPath, [RUN, "--feedback", "a note"], {encoding: "utf8", env: {PATH: path.join(b.home, "bin") + ":/usr/bin:/bin:" + path.dirname(process.execPath), HOME: b.home, CLAUDE_CONFIG_DIR: path.join(b.home, ".claude-home")}});
+  assert.equal(none.status, 2);
+  assert.ok(!fs.existsSync(path.join(b.home, ".roundhouse-bridge")));
+});

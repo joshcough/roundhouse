@@ -1,0 +1,1 @@
+- Add profile sheet: no strip under its sticky Close row, a divider above that row, and Tab / Shift+Tab stay inside the sheet while it is open (focus returns to the button that opened it).

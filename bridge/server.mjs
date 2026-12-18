@@ -5389,9 +5389,10 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, {ok: true, session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at});
       }
       if (live && aiSession.id !== id && !(b && b.takeover) && !sameTerm) return refuse();
-      const tmux = b && validTarget(b.tmux) ? {socket: b.tmux.socket, pane: b.tmux.pane} : null; // inside tmux (bridge/compact.mjs): where Compact types
+      const same = !!(aiSession && aiSession.id === id); // the same session re-registering without tmux or pid (term-watch --takeover) keeps the ones it had
+      const tmux = b && validTarget(b.tmux) ? {socket: b.tmux.socket, pane: b.tmux.pane} : same && aiSession.tmux ? aiSession.tmux : null; // inside tmux (bridge/compact.mjs): where Compact types
       const compactAt = b && b.source === "compact" ? Date.now() : aiSession && aiSession.compactAt; // a compaction (his, auto or ours) restarts "work since the last compact"
-      aiSession = {id, at: aiSession && aiSession.id === id ? aiSession.at : Date.now(), terminal: term || (aiSession && aiSession.id === id ? aiSession.terminal : ""), pid: +(b && b.pid) > 0 ? +b.pid : 0, ...(tmux ? {tmux} : {}), ...(compactAt ? {compactAt} : {})};
+      aiSession = {id, at: aiSession && aiSession.id === id ? aiSession.at : Date.now(), terminal: term || (aiSession && aiSession.id === id ? aiSession.terminal : ""), pid: +(b && b.pid) > 0 ? +b.pid : same && aiSession.pid > 0 ? aiSession.pid : 0, ...(tmux ? {tmux} : {}), ...(compactAt ? {compactAt} : {})};
       aiSessionSave();
       if (b && typeof b.projects === "string" && !localCallerError(req)) tokenProfileSave(b.projects); // story #194: only a program on this Mac names the profile's transcripts
       console.log(`ai-session ${id} registered${b && b.takeover ? " (takeover)" : sameTerm ? " (same terminal)" : ""}`);

@@ -302,3 +302,44 @@ export const watchChatEnd = () => {
     }
   });
 };
+
+// The profile sheet is a dialog (aria-modal): Tab and Shift+Tab cycle inside it, and when it goes away the focus
+// returns to what opened it (the Add profile or Edit button), if that is still on the page.
+const SHEET_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+let sheetOpener = null, sheetWatch = null;
+// the sheet may be drawn by the board itself (a pairing waiting, a reload): whenever it appears with the focus outside
+// it, the focus goes in (the Name field, else the first control, else the sheet), and what had it is remembered
+const watchSheet = () => {
+  let was = false;
+  new MutationObserver(() => {
+    const dlg = document.querySelector(".profile-sheet");
+    if (dlg && !was) {
+      const a = document.activeElement;
+      if (!dlg.contains(a)) {
+        sheetOpener = a && a !== document.body ? a : null;
+        const f = dlg.querySelector("#profileName") || dlg.querySelector(SHEET_FOCUSABLE) || dlg;
+        try { f.focus({preventScroll: true}); } catch (e) { f.focus(); }
+      }
+    } else if (!dlg && was) {
+      const o = sheetOpener; sheetOpener = null;
+      if (o && o.isConnected && o.focus && (!document.activeElement || document.activeElement === document.body)) o.focus();
+    }
+    was = !!dlg;
+  }).observe(document.body, {childList: true, subtree: true});
+};
+export const sheetOpened = () => {
+  const a = document.activeElement;
+  if (a && a !== document.body) sheetOpener = a;
+  if (!sheetWatch) { sheetWatch = true; watchSheet(); }
+};
+export const trapTab = e => () => {
+  const dlg = document.querySelector(".profile-sheet");
+  if (!dlg || e.key !== "Tab") return false;
+  const els = [...dlg.querySelectorAll(SHEET_FOCUSABLE)].filter(x => x.getClientRects().length > 0);
+  if (els.length === 0) { e.preventDefault(); dlg.focus(); return true; }
+  const first = els[0], last = els[els.length - 1], a = document.activeElement;
+  if (!dlg.contains(a) || a === dlg) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return true; }
+  if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); return true; }
+  if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); return true; }
+  return false;
+};

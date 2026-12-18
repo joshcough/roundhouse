@@ -45,7 +45,7 @@ spec = describe "auto-fix in the MRs panel (story #327)" do
   it "AC1: the Filters line is there with no merged row; open, the section lists his repos with their switches" do
     let shut = draw false true
     elem "testid=ai.changes.filters" shut `shouldEqual` true
-    elem "text=Filters" shut `shouldEqual` true
+    elem "text=Auto-fix" shut `shouldEqual` true
     elem "testid=ai.changes.autofix" shut `shouldEqual` false
     let open = draw true true
     elem "testid=ai.changes.autofix" open `shouldEqual` true
@@ -63,8 +63,8 @@ spec = describe "auto-fix in the MRs panel (story #327)" do
   it "AC5: the chip shows queued and running, gave up in words, and nothing on a row with no fix" do
     let f = draw false true
     elem "testid=ai.changes.autofix.chip.Acme/Shop-API#41" f `shouldEqual` true
-    elem "text=Auto-fix queued · 1 of 3" f `shouldEqual` true
-    elem "text=Auto-fix running · 2 of 3" f `shouldEqual` true
-    elem "text=Auto-fix gave up after 3" f `shouldEqual` true
+    elem "text=Auto-fix: to-do #815 waits for Claude (try 1 of 3)" f `shouldEqual` true
+    elem "text=Auto-fix: Claude is fixing it (to-do #816, try 2 of 3)" f `shouldEqual` true
+    elem "text=Auto-fix gave up after 3 tries: to-do #820 is yours" f `shouldEqual` true
     elem "testid=ai.changes.autofix.chip.acme/web#7" f `shouldEqual` false
     elem "testid=ai.changes.autofix.chip.acme/web#9" f `shouldEqual` false

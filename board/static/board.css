@@ -402,6 +402,11 @@ button.group { cursor: pointer; }
 button.chip { cursor: pointer; }
 button.chip:hover { border-color: var(--accent); }
 .chip.problem { color: var(--warn); border-color: var(--warn); }
+/* auto-fix (story #327): the chip is a button to its to-do, in the body colour (its words carry the state; gave up: .problem) */
+.chip.autofix-chip { color: var(--text); cursor: pointer; text-align: left; }
+.chip.autofix-chip.problem { color: var(--warn); }
+@media (pointer: coarse) { .chip.autofix-chip { min-height: 44px; } }
+.autofix-about { color: var(--text); font-size: 13px; line-height: 18px; margin: 4px 0 8px; }
 /* story #178: a change's comments to answer: a Secondary chip (the guide: panel2 fill, text, a grid border); only the tab's count is red. To-do #989: not orange, orange is for "needs a look" and a row already says so */
 .chip.reviews-chip { color: var(--text); border-color: var(--grid); }
 .chip.only-change { color: var(--text); }

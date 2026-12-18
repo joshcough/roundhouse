@@ -124,7 +124,7 @@ export function autofixDetail(c, keys, todos, repo) {
 function giveUpDetail(c, parked) {
   return ["Claude had " + AUTOFIX_MAX + " fix tries on " + c.id + " and it still needs work. Auto-fix stops here so a loop cannot burn tokens.",
     ...(parked.length ? ["", "Its red CI row" + (parked.length === 1 ? " #" + parked[0] + " is" : "s " + parked.map(n => "#" + n).join(", ") + " are") + " in Later: bring it back to let Claude try again."] : []),
-    "", "Steps:", "1. " + (c.url ? "Open the change: " + c.url : "Open change " + c.id + "."), "2. Fix it yourself, or tap Fix it on its MRs row to send Claude once more."].join("\n");
+    "", "Steps:", "1. " + (c.url ? "Open the change: " + c.url : "Open change " + c.id + "."), "2. Fix it yourself, or tap Fix it on its row in the PRs (or MRs) tab to send Claude once more; auto-fix itself stays stopped for this change."].join("\n");
 }
 
 // One pass over the changes (served or stored rows) and the to-dos. Mutates st and tbox (the to-dos box: rows filed,
@@ -220,8 +220,8 @@ export function autofixPass(st, {changes = [], tbox, covers = () => false, now =
     function giveUp() {
       if (e.gaveUp) return;
       const parked = red.filter(t => !t.later && !todoStarted(t)).map(t => t.id);
-      const body = {title: "Auto-fix gave up on " + c.id + " after " + AUTOFIX_MAX + " tries" + (reasons([...(freshPipe ? [freshPipe] : []), ...freshComments]) ? ": " + reasons([...(freshPipe ? [freshPipe] : []), ...freshComments]) : ""), kind: "for-you", detail: giveUpDetail(c, parked), closesOn: ["change:" + c.id + ":ended"]};
-      let t; try { t = todosAdd(tbox, body, now, () => null, findChange, {changes}); } catch (err) { return; }
+      const body = {title: "Auto-fix gave up on " + c.id + " after " + AUTOFIX_MAX + " tries" + (reasons([...(freshPipe ? [freshPipe] : []), ...freshComments]) ? ": " + reasons([...(freshPipe ? [freshPipe] : []), ...freshComments]) : ""), kind: "for-you", detail: giveUpDetail(c, parked), closesOn: ["change:" + c.id + ":ended"], from: {change: c.id, ...(/^https?:\/\//.test(String(c.url || "")) ? {url: c.url} : {})}};
+      let t; try { t = todosAdd(tbox, body, now, () => null, findChange, {changes}); } catch (err) { try { delete body.from; t = todosAdd(tbox, body, now, () => null, findChange, {changes}); } catch (err2) { return; } }
       t.autofix = {change: c.id, gaveUp: true};
       e.gaveUp = t.id; out.gaveUp.push(t.id); out.todosChanged = true; out.changed = true;
     }

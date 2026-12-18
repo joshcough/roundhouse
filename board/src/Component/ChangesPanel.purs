@@ -94,7 +94,6 @@ render p =
                 Nothing -> HH.span [ cls [ "title" ] ] [ HH.text c.title ]
             , HH.span [ cls [ "mono", "dim" ] ] [ HH.text c.ref ]
             , if c.role == "review" || c.role == "watch" then HH.span [ cls [ "chip", "role" ], testId ("ai.changes.role." <> c.id) ] [ HH.text c.role ] else HH.text ""
-            , ChangesAutofix.chip c -- story #327
             , case keptText p.changes c of
                 Just k -> HH.span [ cls [ "chip", "kept", "dim" ], testId ("ai.changes.kept." <> c.id) ] [ HH.text k ]
                 Nothing -> HH.text ""
@@ -108,6 +107,7 @@ render p =
                 <> fact "approvals" (approvalsText <$> c.approvals)
                 <> (if c.conflicts then fact "conflicts" (Just "conflicts") else [])
             )
+        , ChangesAutofix.chip c -- story #327: its own line under the facts; a tap opens its to-do
         , case O.lookup c.id p.reviewsBy of
             -- story #178: new comments by others on this change, each a Reviews to-do; a tap opens them in To do
             Just k | k > 0 ->

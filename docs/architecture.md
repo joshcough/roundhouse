@@ -148,6 +148,7 @@ from a process on this Mac. The board's routes need its key; the app's routes ne
 | `/v1/agents`, `/v1/agents/auto`, `/v1/agents/:id` | CLI, hook | Work rows: hand-made rows and the hook's automatic ones |
 | `/v1/todos`, `/v1/todos/graph` | CLI, apps | To do rows and what waits on what |
 | `/v1/changes`, `/v1/stories`, `/v1/merge-queue` | watchers, CLI | The changes panel, stories, the merge queue |
+| `GET /v1/diff` (`agent=` or `change=`, `file=`) | board, apps | A Work or MRs row's changed files and one file's diff, read from git on the tap (`bridge/diff.mjs`) |
 | `/v1/watchers`, `/v1/bridge/settings`, `/v1/code-host`, `/v1/tokens` | board | Settings |
 | `/v1/ai-session`, `/v1/ai-session/heartbeat` | hook | Which session is the one main session, and whether it listens |
 | `/v1/phone`, `/v1/phone/pair`, `/v1/apns/register` | board, app | Pairing a device, registering for push |

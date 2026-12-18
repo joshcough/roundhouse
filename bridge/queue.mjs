@@ -21,6 +21,7 @@
 // Pure: no reads, no writes, no clock (the server passes now and the loaded stores).
 import {todoReady, todoPriorityRank, todoTurn} from "./todos.mjs";
 import {liveWorkerRows} from "./agents.mjs";
+import {OWNER_ONLY_AC, claudeOpen} from "../tools/stories-format.mjs";
 
 export const QUEUE_LIMIT_DEFAULT = 3;
 export const QUEUE_TOP = 3;
@@ -69,14 +70,14 @@ export function queueReadyRows(box, now = Date.now()) {
     .sort((a, b) => todoPriorityRank(a) - todoPriorityRank(b) || (a.created || 0) - (b.created || 0) || a.id - b.id);
 }
 
-// A story criterion only the owner can meet: tried or checked on his device, his say-so (#1421: "Tried on", "on the
-// iPhone/iPad", his name, "the owner"). His name is never written here: `owners` (tools/public-words.mjs ownerNamesLoad,
-// the "@owner <name>" lines of <state>/private-words.txt) turns it into "the owner" first.
-export const OWNER_ONLY_AC = /\btried\b|\bon (?:an?|the|one|his)?\s*(?:real\s+)?(?:iphone|ipad|android (?:phone|tablet)|phone|tablet|device|windows pc)\b|\bthe owner\b|\bneeds? (?:the )?owner\b/i;
-const ownerText = (t, owners) => (owners || []).reduce((x, re) => x.replace(new RegExp(re.source, "gi"), "the owner"), String(t || ""));
+// A story criterion only the owner can meet: its "(owner)" marker, else its text (tried or checked on his device, in
+// TestFlight or the App Store, his say-so): tools/stories-format.mjs ownerOnly, the one rule `stories.mjs next` uses too.
+// `owners` (tools/public-words.mjs ownerNamesLoad, the "@owner <name>" lines of <state>/private-words.txt) turns his name
+// into "the owner" first.
+export {OWNER_ONLY_AC};
 // A story marked "waits-on-owner" (stories.mjs wait-owner; snapshot field waitsOnOwner) is never listed as work.
 export const storyWorkable = (s, owners = []) => !!s && s.state === "ready" && !s.waitsOnOwner && !(Array.isArray(s.on) && s.on.length) &&
-  Array.isArray(s.criteria) && s.criteria.some(c => c && !c.done && !c.dropped && !OWNER_ONLY_AC.test(ownerText(c.text, owners)));
+  claudeOpen(s.criteria, owners).length > 0;
 // The ready stories Claude can work on now, in rank order: stories-store.mjs storiesView rows (state "ready": open,
 // trusted, unblocked, no open PR or live agent; `on` empty: no to-do or agent carries it) with at least one open
 // criterion that does not need the owner. → [{ref, title}]
@@ -92,15 +93,18 @@ const oneLine = s => { const x = String(s == null ? "" : s).replace(/\s+/g, " ")
 // With `slots` {free, limit, paced} the line opens "SLOTS FREE: 1 of 3; next ready: ..." (paced: "1 of 2 (plan pace)", the
 // limit plan pacing suggests, story #191) and points at the ready stories too (#1092:
 // an install hold never stops work, so a free slot always means start the next row or story).
-// stories (queueReadyStories): "; ready stories: owner/repo#29 Title; ..." (the top QUEUE_TOP, after the to-dos).
+// stories (queueReadyStories): "; ready stories: owner/repo#29 Title; ..." (after the to-dos): the top QUEUE_TOP, or as
+// many as there are free slots when that is more (#1539: a story whose open criteria wait on the owner is never among
+// them, so it cannot hide the ones below it). "start one per free slot, top first": every one named is work for Claude.
 export function queueText(rows, slots = null, stories = []) {
   const list = rows.slice(0, QUEUE_TOP).map(t => `#${t.id} ${oneLine(t.title)} (${PRIO_WORD[todoPriorityRank(t)]})`).join("; ");
-  const st = (stories || []).slice(0, QUEUE_TOP).map(s => `${s.ref} ${oneLine(s.title)}`).join("; ");
+  const storyTop = Math.max(QUEUE_TOP, slots && slots.free > 0 ? Math.min(slots.free, QUEUE_IDS_MAX) : 0);
+  const st = (stories || []).slice(0, storyTop).map(s => `${s.ref} ${oneLine(s.title)}`).join("; ");
   const more = (n, top) => n > top ? ` (+${n - top} more)` : "";
-  const storyPart = st ? `ready stories: ${st}${more(stories.length, QUEUE_TOP)}` : "";
+  const storyPart = st ? `ready stories: ${st}${more(stories.length, storyTop)}` : "";
   if (!slots || !(slots.free > 0)) return [list, storyPart].filter(Boolean).join("; ");
   const todoPart = list ? `next ready: ${list}${more(rows.length, QUEUE_TOP)}` : "";
-  return `SLOTS FREE: ${slots.free} of ${slots.limit}${slots.paced ? " (plan pace)" : ""}; ${[todoPart, storyPart].filter(Boolean).join("; ")}` + (storyPart ? "; start the top one now" : "; then stories.mjs next") + ". A hold stops installs only.";
+  return `SLOTS FREE: ${slots.free} of ${slots.limit}${slots.paced ? " (plan pace)" : ""}; ${[todoPart, storyPart].filter(Boolean).join("; ")}` + (storyPart ? "; start one per free slot, top first" : "; then stories.mjs next") + ". A hold stops installs only.";
 }
 // A stored QUEUE READY row as of now (to-do #221): `ready` is queueReadyRows now. null: not a row this applies to (another
 // kind, or one stored before rows carried `queue`), served as stored. Else the text naming only the rows it named that are

@@ -3678,7 +3678,7 @@ function queueReadyCheck(rows, tbox) {
     const cur = earCursor();
     if (terminalAll().msgs.some(m => m.kind === "queueready" && (cur == null ? !m.deliveredAt : m.id > cur) && now - m.t < OWED_DAY_MS && queueStill(m, ready) !== "")) return; // the last one is still unread (a moot one, every row it named started since, does not count)
     const slots = {free: Math.max(0, limit - queueLiveWorkers(rows)), limit, ...(paced ? {paced: true} : {})};
-    terminalAdd(queueText(ready, slots, stories), null, DEFAULT_APP, null, {kind: "queueready", queue: ready.map(t => t.id), stories: stories.slice(0, QUEUE_TOP), slots});
+    terminalAdd(queueText(ready, slots, stories), null, DEFAULT_APP, null, {kind: "queueready", queue: ready.map(t => t.id), stories: stories.slice(0, Math.max(QUEUE_TOP, Math.min(slots.free, QUEUE_IDS_MAX))), slots});
     terminalNotify();
     console.log(`queue ready (${why}): ${[...ready.slice(0, 3).map(t => "#" + t.id), ...stories.slice(0, 3).map(s => s.ref)].join(", ")}`);
   } catch (err) { console.error("queue ready: " + err.message); }

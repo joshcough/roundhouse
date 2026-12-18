@@ -125,6 +125,21 @@ export function parseStory(body, repo = "") {
   return {why, criteria, notes, blockedBy: blockedBy.map(refText), other, flags, format: flags.includes("no-criteria") || flags.includes("same-id")};
 }
 export const liveCriteria = parsed => parsed.criteria.filter(c => !c.dropped);
+
+// ---- whose move a criterion is (#1421, to-do #1539) ----
+// A criterion only the owner can meet ends with the marker "(owner)" (`new --ac-owner`, `update --ac-add-owner`; "(you)"
+// is read the same). A criterion written before the marker, or by hand, is the owner's when its text says so: tried or
+// checked on his device, in TestFlight or the App Store, his say-so. His name is never written here: `owners` (regexes,
+// tools/public-words.mjs ownerNamesLoad) turns it into "the owner" first.
+export const OWNER_MARK = "(owner)";
+const OWNER_MARK_RX = /\((?:owner|you)\)\s*$/i;
+export const OWNER_ONLY_AC = /\btried\b|\bon (?:an?|the|one|his)?\s*(?:real\s+)?(?:iphone|ipad|android (?:phone|tablet)|phone|tablet|device|windows pc)\b|\btestflight\b|\bapp store\b|\bthe owner\b|\bneeds? (?:the )?owner\b/i;
+export const ownerMarked = text => OWNER_MARK_RX.test(String(text == null ? "" : text));
+export const withOwnerMark = text => { const t = String(text == null ? "" : text).trim(); return !t || ownerMarked(t) ? t : t + " " + OWNER_MARK; };
+const ownerText = (t, owners) => (owners || []).reduce((x, re) => x.replace(new RegExp(re.source, "gi"), "the owner"), String(t == null ? "" : t));
+export const ownerOnly = (text, owners = []) => ownerMarked(text) || OWNER_ONLY_AC.test(ownerText(text, owners));
+// The open criteria Claude can meet: not ticked, not dropped, not the owner's.
+export const claudeOpen = (criteria, owners = []) => (Array.isArray(criteria) ? criteria : []).filter(c => c && !c.done && !c.dropped && !ownerOnly(c.text, owners));
 export const normalId = id => { const m = /^AC([1-9][0-9]{0,3})$/i.exec(String(id || "").trim()); return m ? "AC" + +m[1] : null; };
 
 // ---- the rules on a write ----

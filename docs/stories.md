@@ -94,11 +94,11 @@ A `<ref>` is `owner/repo#12`, the issue's URL, or `#12` when `--repo` is given o
 
 | Command | Does |
 |---|---|
-| `new --repo <owner/repo> --title <t> --why <w> --ac <c>...` | Checks the format, makes the `story` label if the repo lacks it, creates the issue, links `--blocked-by <ref>` (repeatable), puts it in the order (last, or `--top`, `--before <ref>`, `--after <ref>`, `--to <n>`), prints the reference and URL. `--plan <path>`, `--todo <n>` and `--note <text>` go into the notes. |
+| `new --repo <owner/repo> --title <t> --why <w> --ac <c>...` | Checks the format (`--ac-owner <c>`, repeatable: a criterion only the owner can meet, written after the `--ac` ones with the `(owner)` marker), makes the `story` label if the repo lacks it, creates the issue, links `--blocked-by <ref>` (repeatable), puts it in the order (last, or `--top`, `--before <ref>`, `--after <ref>`, `--to <n>`), prints the reference and URL. `--plan <path>`, `--todo <n>` and `--note <text>` go into the notes. |
 | `show <ref>` | The why, the criteria with ids, ticks and proof, blockers, what it blocks, rank, state, pull requests. What a worker reads. Refuses a story that is not trusted. |
 | `list` | Open stories in rank order, unranked last. `--ready`: only those nothing blocks. `--repo <owner/repo>`: one repo's. |
-| `next` | The first ready story. |
-| `update <ref>` | `--title <t>`, `--why <w>`, `--note <text>`, `--ac-add <c>`, `--ac-edit <id> <c>`, `--ac-drop <id>` (the last three repeatable). A criteria change adds a comment that says what changed. |
+| `next` | Every ready story with an open criterion Claude can meet and nobody on it, in rank order, up to `--count <n>` (default: the bridge's free worker slots, at least 1; else 4). Each line names the criteria for Claude and the owner's; one `passed over:` line names the stories left out (only the owner's criteria open, `waits-on-owner`, or someone on it). Who is on a story and the free slots come from the bridge (`GET /v1/stories`, `GET /v1/queue-ready`; `--bridge <url>`, `--bridge none` asks none). `--json`: `{stories, passed, count, bridge, errors}`. |
+| `update <ref>` | `--title <t>`, `--why <w>`, `--note <text>`, `--ac-add <c>`, `--ac-add-owner <c>` (with the `(owner)` marker), `--ac-edit <id> <c>`, `--ac-drop <id>` (the last four repeatable). A criteria change adds a comment that says what changed. |
 | `block <ref> --by <ref>`, `unblock <ref> --by <ref>` | Links or unlinks. Refuses a loop, and a private reference in a public body. |
 | `rank <ref>` | With `--top`, `--before <ref>`, `--after <ref>` or `--to <n>`: moves one line of the order issue. Warns when the story lands above one of its own blockers. |
 | `tick <ref> <id> --proof <text>` | Ticks one criterion and adds a comment whose first line is `AC2 met: <proof>`. |
@@ -113,6 +113,12 @@ A `<ref>` is `owner/repo#12`, the issue's URL, or `#12` when `--repo` is given o
 
 `show`, `list`, `next`, `check`, `pr-check`, `summary` and `backfill` take `--json`. Exit codes: 0 done, 1 refused or failed (the reason on stderr), 2 a
 command line the tool does not take.
+
+**The owner's criteria** (to-do #1539). A criterion whose text ends `(owner)` (`(you)` reads the same) is one only the
+owner can meet: a try on his device, his sign-off. One written without the marker counts as his when its text says
+"tried", "on the iPhone/iPad/a device", "TestFlight", "App Store" or "the owner" (`tools/stories-format.mjs` `ownerOnly`;
+the bridge's ready list uses the same rule). A story whose open criteria are all the owner's is passed over by `next`
+and the queue, so it never hides the stories below it; mark the whole story with `wait-owner` when it cannot move at all.
 
 **Proof.** A tick alone is not proof: anyone with write access can click a box on the website. `check` and `close`
 therefore want, for each ticked criterion, a `met` comment for its id from a trusted author that is newer than its

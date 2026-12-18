@@ -16,10 +16,10 @@ const RH = "joshcough/roundhouse";
 const SEED_REPOS = [RH, "acme/plans", "acme/tablet", "acme/web", "acme/player", "acme/strings"];
 
 // A forge in a temp folder. → {run(...args) → {status, out, err}, state() (what the forge holds now), set(fn), dir}
-function forge(t, state, {repos = Object.keys(state.repos), order = "", flags = []} = {}) {
+function forge(t, state, {repos = Object.keys(state.repos), order = "", flags = [], bridge = "none"} = {}) {
   const dir = tempDir(t, "rh-stories-"), file = path.join(dir, "forge.json");
   fs.writeFileSync(file, JSON.stringify(state));
-  const base = ["--gh", `"${process.execPath}" "${FAKE}" "${file}"`, "--state-dir", path.join(dir, "state"), ...(repos.length ? ["--repos", repos.join(",")] : []), ...(order ? ["--order", order] : []), "--lock-wait", "1", ...flags];
+  const base = ["--gh", `"${process.execPath}" "${FAKE}" "${file}"`, "--state-dir", path.join(dir, "state"), ...(repos.length ? ["--repos", repos.join(",")] : []), ...(order ? ["--order", order] : []), "--lock-wait", "1", "--bridge", bridge, ...flags];
   const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
   return {
     dir, state: read,
@@ -409,4 +409,64 @@ test("wait-owner and unwait-owner: the waits-on-owner label, made once, with the
   assert.match(ok(f.run("unwait-owner", "o/pub#2")).out, /no longer waits on the owner/);
   assert.ok(!f.issue("o/pub", 2).labels.includes("waits-on-owner"));
   assert.match(ok(f.run("unwait-owner", "o/pub#2")).out, /does not wait/);
+});
+
+// #1539: the top story's one open criterion was a try on the owner's device, and `next` named only it.
+const acBody = (...lines) => "## Why\nBecause.\n\n## Acceptance criteria\n" + lines.join("\n") + "\n";
+function ownerTop() {
+  return small([issue("o/pub", 5, {title: "Five"}), issue("o/pub", 6, {title: "Six"}), issue("o/pub", 7, {title: "Seven"})]);
+}
+function waitingTop(f) {
+  f.set(s => {
+    s.issues.find(i => i.number === 2 && i.repo === "o/pub").body = acBody("- [x] AC1: The build passes", "- [ ] AC2: Tried on the iPhone: import two zips");
+    s.issues.find(i => i.number === 4 && i.repo === "o/priv").body = acBody("- [ ] AC1: The release notes read well (owner)");
+  });
+}
+
+test("next: a top story whose open criteria wait on the owner hides nothing; every ready story with work for Claude is listed (#1539)", t => {
+  const f = forge(t, ownerTop(), {order: "o/priv"});
+  waitingTop(f);
+  const r = ok(f.run("next"));
+  assert.deepEqual([...r.out.matchAll(/^ +(?:\d+\.|-) (\S+)/gm)].map(m => m[1]), ["o/pub#3", "o/pub#5", "o/pub#6", "o/pub#7"], "the lower ones are offered, in rank order, up to 4");
+  assert.match(r.out, /for Claude: AC1/);
+  assert.match(r.out, /passed over: o\/pub#2 \(only the owner's criteria are open\); o\/priv#4 \(only the owner's criteria are open\)/);
+  assert.deepEqual([...ok(f.run("next", "--count", "2")).out.matchAll(/^ +(?:\d+\.|-) (\S+)/gm)].map(m => m[1]), ["o/pub#3", "o/pub#5"]);
+  const j = JSON.parse(ok(f.run("next", "--json", "--count", "1")).out);
+  assert.deepEqual(j.stories.map(s => [s.ref, s.claude, s.owner]), [["o/pub#3", ["AC1"], []]]);
+  assert.equal(j.bridge, false);
+  assert.equal(f.run("next", "--count", "0").status, 2);
+  f.set(s => { for (const i of s.issues) if (i.repo === "o/pub" && i.number !== 2) i.state = "CLOSED"; s.issues.find(i => i.repo === "o/priv" && i.number === 4).state = "CLOSED"; });
+  assert.match(ok(f.run("next")).out, /^no ready story with work for Claude\npassed over: o\/pub#2/);
+  assert.deepEqual(writes(f), [], "reading wrote nothing");
+});
+
+test("new --ac-owner and update --ac-add-owner write the (owner) marker that next reads (#1539)", t => {
+  const f = forge(t, small(), {order: "o/priv"});
+  ok(f.run("new", "--repo", "o/pub", "--title", "Device check", "--why", "w", "--ac", "The import keeps both zips", "--ac-owner", "The import looks right on his tablet"));
+  assert.match(f.issue("o/pub", 4).body, /- \[ \] AC1: The import keeps both zips\n- \[ \] AC2: The import looks right on his tablet \(owner\)\n/);
+  ok(f.run("update", "o/pub#2", "--ac-add-owner", "Signed off (owner)"));
+  assert.match(f.issue("o/pub", 2).body, /- \[ \] AC2: Signed off \(owner\)\n/, "a marker already there is not written twice");
+  assert.equal(f.run("new", "--repo", "o/pub", "--title", "T", "--why", "w", "--ac-owner", " ").status, 1, "an empty criterion is refused, marker or not");
+});
+
+test("next asks the bridge: a story an agent is on is passed over, and the free slots are the count (#1539)", async t => {
+  const http = await import("node:http"), {execFile} = await import("node:child_process");
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push(req.url);
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/v1/queue-ready") return res.end(JSON.stringify({live: 1, limit: 3, free: 2}));
+    if (req.url === "/v1/stories") return res.end(JSON.stringify({configured: true, stories: [{ref: "o/pub#3", on: [{kind: "agent", id: "w-3", state: "running"}]}, {ref: "o/pub#5", on: []}]}));
+    res.statusCode = 404; res.end("{}");
+  });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const f = forge(t, ownerTop(), {order: "o/priv", bridge: `http://127.0.0.1:${server.address().port}`});
+  waitingTop(f);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BRIDGE_/.test(k)));
+  const base = ["--gh", `"${process.execPath}" "${FAKE}" "${path.join(f.dir, "forge.json")}"`, "--state-dir", path.join(f.dir, "state"), "--repos", "o/pub,o/priv", "--order", "o/priv", "--bridge", `http://127.0.0.1:${server.address().port}`];
+  const out = await new Promise((resolve, reject) => execFile(process.execPath, [CLI, "next", ...base], {env, timeout: 60000}, (err, stdout, stderr) => err ? reject(new Error(stderr || err.message)) : resolve(stdout)));
+  assert.deepEqual([...out.matchAll(/^ +(?:\d+\.|-) (\S+)/gm)].map(m => m[1]), ["o/pub#5", "o/pub#6"], "#3 has an agent on it; two slots are free");
+  assert.match(out, /o\/pub#3 \(on it: agent w-3\)/);
+  assert.deepEqual(seen.sort(), ["/v1/queue-ready", "/v1/stories"]);
 });

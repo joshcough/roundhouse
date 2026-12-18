@@ -341,7 +341,7 @@ async function workGuard(ev) {
   let was = null; try { was = JSON.parse(fs.readFileSync(WORK_FILE(), "utf8")); } catch {}
   if (was && was.session === ev.session_id && was.sig === j.sig && nowMs() - (+was.at || 0) < WORK_BLOCK_AGAIN_MS) return "";
   try { fs.writeFileSync(WORK_FILE(), JSON.stringify({session: ev.session_id, sig: j.sig, at: nowMs()})); } catch { return ""; } // cannot remember it: never refuse (it would repeat)
-  return `WORK AVAILABLE: no worker is running and ready work waits. ${String(j.text).slice(0, 1500)}\nStart the top item in a worker now. If it truly cannot start, give its to-do a not-before or a wait (or say why in chat) and end the turn again; this list is not refused twice.`;
+  return `WORK AVAILABLE: no worker is running and ready work waits. ${String(j.text).slice(0, 1500)}\nStart a worker on each, top first, up to the free slots (every story named has a criterion Claude can meet). If one truly cannot start, give its to-do a not-before or a wait (or say why in chat) and end the turn again; this list is not refused twice.`;
 }
 async function stopGuard(ev) {
   if (!inScope(ev) || ev.agent_id) return;

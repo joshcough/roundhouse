@@ -1,2 +1,1 @@
 - The board's Compact button now sits directly left of the Settings gear; why it is greyed shows in the status words.
-- The app's board (iPad and Mac apps) gets Compact too: the bridge sends it `compact` and lets it press the button.

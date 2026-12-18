@@ -17,7 +17,7 @@ import Bridge.Types.Todo (decodeTodosPage, handActions, isBlocked)
 import Bridge.Types.Watcher (decodeWatchers)
 import Component.WatchersHelpers (watcherBit)
 import Bridge.Api (ApiError(..), answerOf)
-import Component.AgentsHelpers (clockFirst, icon, line, stepMark)
+import Component.AgentsHelpers (clockFirst, icon, line, stepMark, ticketOf)
 import Data.Either (Either(..))
 import Data.String (Pattern(..), contains, trim)
 import Data.String.Common (joinWith)
@@ -37,7 +37,7 @@ import Node.Encoding (Encoding(..))
 import Node.FS.Sync (readTextFile)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (fail, shouldEqual)
-import Utils.Json (arr, bool, field, int, num, obj, parse, str, strs)
+import Utils.Json (arr, bool, field, int, ints, num, obj, parse, str, strs)
 
 load :: Aff Json
 load = do
@@ -166,6 +166,14 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
         let marks id = map (\st -> (stepMark st).label) (maybe [] _.steps (find (\a -> a.id == id) p.agents.items))
         marks "steps-missed" `shouldEqual` [ "done", "not reported", "not reported" ]
         marks "steps" `shouldEqual` [ "done", "not done", "not done" ]
+  it "agents: a row's to-dos, story and parent are the bridge's; the ticket card each lands in (story #282)" do
+    j <- load
+    case decodeAgentsPage (at j [ "agents", "served" ]) of
+      Nothing -> fail "the agents page did not decode"
+      Just p -> do
+        map (\a -> { id: a.id, todos: a.todos, story: a.story, parent: a.parent }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, todos: ints o "todos", story: str o "story", parent: str o "parent" } <$> str o "id") (list j [ "agents", "expect", "rows" ])
+        let key id = find (\a -> a.id == id) p.agents.items >>= ticketOf p.agents.items [] <#> _.key
+        map key [ "ticket-worker", "ticket-helper", "ticket-story", "working" ] `shouldEqual` [ Just "todo:41", Just "todo:41", Just "story:o/r#282", Nothing ]
   it "agents: finishedAt and quietSince are the bridge's; a row with no state is unknown, never running" do
     j <- load
     case decodeAgentsPage (at j [ "agents", "served" ]) of

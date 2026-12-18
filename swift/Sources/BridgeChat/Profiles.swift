@@ -158,6 +158,9 @@ public final class BridgeProfiles: ObservableObject {
         return paired && url.isEmpty ? "Relay" : "My Mac"
     }
 
+    /// After a switch, with the profile just left (story #325: the app tells that bridge to stop pushing the Live Activity).
+    public var onSwitch: ((_ left: BridgeProfile) -> Void)?
+
     public var profiles: [BridgeProfile] { list.profiles }
     public var activeID: UUID { list.active }
     public var active: BridgeProfile { list.profiles.first { $0.id == list.active } ?? list.profiles[0] }
@@ -185,6 +188,7 @@ public final class BridgeProfiles: ObservableObject {
     public func switchTo(_ id: UUID) -> Bool {
         guard id != list.active, let p = list.profiles.first(where: { $0.id == id }) else { return false }
         capture()
+        let left = active
         do { try link.adopt(p.pairing) } catch { self.error = "The pairing for \(p.name) could not be read: pair again."; try? link.adopt(nil) }
         set(Self.urlKey, p.url); set(Self.tokenKey, p.token)
         defaults.set(p.viaRelay, forKey: relayKey)
@@ -193,6 +197,7 @@ public final class BridgeProfiles: ObservableObject {
         list.active = id
         persist()
         NativeRelay.shared.road.addressChanged()   // another bridge: what the old address did says nothing
+        onSwitch?(left)
         return true
     }
 

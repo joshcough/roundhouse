@@ -7,6 +7,7 @@
 //   node board/tools/shots.mjs <port> --narrow <out dir>  (narrow lanes on a touch screen and a phone: row titles keep their width; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --composer <out dir>  (the chat box beside the app's Speak in a narrow lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --focus <out dir>  (a phone 320-440 px with the message box focused: 16 px text, no sideways scroll with a long unbroken word in the box and in a note, Return a new line; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --diff <out dir>  (story #322: Changes on a Work row and an MRs row at 390 touch and 1194, Default and Huge: the list, a wrapped diff, two comments; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --todos <out dir>  (to-do #1272: To-do rows seeded by seed.mjs seedLongTodos at 390 touch, 1194 and a very wide lane, Default and Huge: a closed row at most 2 lines, its meta one line with "+N" counting what is hidden, a click opens and closes it (aria-expanded), the row as wide as its lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
@@ -611,6 +612,84 @@ async function focusRun(port, out) {
 // To-dos #980/#985: the controls under a finger, the lane bar and the lane titles, on every lane at 390 px (one lane at
 // a time, touch) and 1194 px (four lanes, touch and a mouse), Default and Huge. Inline links in text are left out (a
 // word in a sentence), as are the row Reply and Answer in Chat, whose 44 px hit area is drawn by ::after.
+// Story #322: Changes on a Work row (w1, whose worktree dev.mjs made) at 390 px touch and 1194 px, Default and Huge:
+// the files list, a file's diff (its long line wraps: no sideways scroll), a line comment and a file comment saved, and
+// the foot's Send; then Changes on the MRs row !41. Every control in the sheet 44 px under a finger (the diff's own line
+// rows are dense text, drawn at least 32 px). Pictures of each step. Exit 1 on a failure.
+async function diffRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64")); console.log(`       picture ${f}`); };
+  const click = async sel => { const ok = await b.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.scrollIntoView({block: "center"}); e.click(); return true; })()`); await sleep(900); return ok; };
+  const MEASURE = `JSON.stringify((() => {
+    const sheet = document.querySelector(".diff-sheet"), body = sheet && sheet.querySelector(".sheet-body");
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const small = !sheet || !coarse ? [] : [...sheet.querySelectorAll("button, textarea")].filter(vis).filter(e => e.getBoundingClientRect().height < (43.5)).map(e => (e.className || e.tagName) + " " + Math.round(e.getBoundingClientRect().height));
+    const se = document.scrollingElement, main = sheet && sheet.querySelector(".diff-main");
+    return {open: !!sheet, coarse, small, sideways: Math.max(se.scrollWidth, document.body.scrollWidth) - innerWidth, inner: main ? main.scrollWidth - main.clientWidth : 0,
+      foot: ((sheet && sheet.querySelector(".diff-foot")) || {}).textContent || "", body: body ? Math.round(body.getBoundingClientRect().width) : 0, vw: innerWidth};
+  })())`;
+  const open = async (w, h, touch, ts) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: w < 500});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); })()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+  };
+  const comment = async (sel, text) => {
+    await click(sel);
+    await b.evalJs(`(() => { const t = document.querySelector(".diff-input"); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event("input", {bubbles: true})); })()`); await sleep(300);
+    await click(`[data-testid="board.diff.save"]`);
+  };
+  try {
+    for (const ts of ["default", "huge"]) for (const [w, h, touch] of [[390, 844, true], [1194, 834, true]]) {
+      const tag = `${w}-${ts}`;
+      await open(w, h, touch, ts);
+      if (w < 500) await b.evalJs(`[...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Work")).click()`);
+      await sleep(600);
+      await b.evalJs(`(() => { const r = [...document.querySelectorAll(".row.agent")].find(x => x.textContent.includes("Piano store build")); const btn = r && r.querySelector(".row-btn"); if (btn && !r.classList.contains("open")) btn.click(); })()`); await sleep(700);
+      say(await click(`[data-testid="ai.agents.changes.w1"]`), `${tag}: the opened Work row has Changes`);
+      await sleep(1200);
+      let m = JSON.parse(await b.evalJs(MEASURE));
+      const list = await b.evalJs(`[...document.querySelectorAll(".diff-file")].map(x => x.textContent).join(" | ")`);
+      say(m.open && /limit\.ts/.test(list) && /may hold secrets/.test(list) && /too big/.test(list) && m.sideways <= 0 && m.small.length === 0, `${tag} list: files with counts, .env hidden, the big file says so, no sideways scroll, 44 px controls`, {m, list});
+      await shot(`diff-${tag}-1-list`);
+      await click(`[data-testid="board.diff.file.src/limit.ts"]`); await sleep(600);
+      m = JSON.parse(await b.evalJs(MEASURE));
+      say(m.sideways <= 0 && m.inner <= 0 && m.small.length === 0, `${tag} file: the long line wraps (no sideways scroll in the page or the sheet)`, m);
+      await shot(`diff-${tag}-2-file`);
+      await comment(`[data-testid="board.diff.line.new.8"]`, "Shorter please: one sentence.");
+      await comment(`[data-testid="board.diff.fileComment"]`, "Add a test for the burst.");
+      m = JSON.parse(await b.evalJs(MEASURE));
+      say(/Send 2 comments/.test(m.foot) && m.small.length === 0 && m.sideways <= 0, `${tag} comments: a line and the file, the foot offers Send 2 comments`, m);
+      await shot(`diff-${tag}-3-comments`);
+      await click(`[data-testid="board.diff.delete"]`);
+      const asked = await b.evalJs(`!!document.querySelector('[data-testid="board.diff.deleteAsk"]')`);
+      say(asked, `${tag}: Delete asks first`, asked);
+      await shot(`diff-${tag}-3b-delete-ask`);
+      await click(`[data-testid="board.diff.deleteKeep"]`);
+      await click(`[data-testid="board.diff.close"]`);
+      const chip = JSON.parse(await b.evalJs(`JSON.stringify((() => { const e = document.querySelector('[data-testid="ai.agents.changes.w1"]'); if (!e) return {text: "", out: 0}; const r = e.getBoundingClientRect(), row = e.closest(".row").getBoundingClientRect(); return {text: e.textContent, out: Math.round(r.right - row.right)}; })())`));
+      say(/2 comments/.test(chip.text) && chip.out <= 0, `${tag}: closed with comments waiting, the row's button says how many, inside its card`, chip);
+      await click(`[data-testid="ai.agents.changes.w1"]`); await sleep(900);
+      await click(`[data-testid="board.diff.discard"]`); await click(`[data-testid="board.diff.discardYes"]`);
+      await click(`[data-testid="board.diff.close"]`);
+      if (w < 500) await b.evalJs(`[...document.querySelectorAll(".tabs .tab")].find(x => /^(MRs|PRs|Changes)/.test(x.textContent.trim())).click()`);
+      await sleep(600);
+      say(await click(`[data-testid="ai.changes.diff.shop-api!41"]`), `${tag}: the MRs row !41 has Changes`);
+      await sleep(1200);
+      m = JSON.parse(await b.evalJs(MEASURE));
+      const l2 = await b.evalJs(`(document.querySelector(".diff-facts") || {}).textContent || (document.querySelector(".diff-main") || {}).textContent`);
+      say(m.open && /committed work only/.test(l2) && m.sideways <= 0, `${tag} MR: its branch against main, committed work only`, {m, l2});
+      await shot(`diff-${tag}-4-mr`);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 async function touchRun(port, out) {
   fs.mkdirSync(out, {recursive: true});
   const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
@@ -1314,6 +1393,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--focus") process.exit(await focusRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--composer") process.exit(await composerRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--touch") process.exit(await touchRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--diff") process.exit(await diffRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--history") process.exit(await historyRun(port, process.argv[4] || "shots", process.argv[5] || undefined) ? 1 : 0);
   else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--scroll") process.exit(await scrollRun(port, process.argv[4] || "shots") ? 1 : 0);

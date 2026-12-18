@@ -179,6 +179,14 @@ public final class AIWindowModel {
         todos.showLane = { [weak self] in self?.lanes.reveal(.todos) ?? false }
         changes.showLane = { [weak self] in self?.lanes.reveal(.mrs) ?? false }
         changes.agentName = { [weak self] id in self?.agents.agents.first { $0.id == id }?.label }
+        // An auto-fix chip (story #327): its to-do in the To-do panel. A phone's Changes sheet goes first (one sheet at a time).
+        changes.openTodo = { [weak self] id in
+            guard let self else { return }
+            if self.changes.isOpen {
+                self.changes.isOpen = false
+                Task { @MainActor [weak self] in try? await Task.sleep(nanoseconds: 450_000_000); self?.todos.show(id) }
+            } else { self.todos.show(id) }
+        }
         if host.terminalTab && !host.onDeviceOnly {   // "Fix it" on a Changes row (#2006): one normal Worker-chat message, the composer's own path
             changes.tell = { [weak self] words in
                 guard let self else { return "the chat is closed" }

@@ -306,8 +306,7 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
 - **Worktree cleanup.** Once an hour, every linked git worktree (never a repo's main checkout) of the repos the live
   merger knows (`<state>/live-repos.json`), plus the `"repos"` listed and every repo with worktrees right under one of
   the `"roots"` (`{"worktrees": {"roots": ["~/dev"], "repos": ["/abs/repo"]}}` in `<state>/watchers.json`). With no
-  roots set, the folders those repos live in are the roots, so every repo with worktrees beside them is watched. Never watched: `claude-bridge`, `night-roll-chat` and `claude-skills`
-  (shared with another profile's Claude) and any repo at or under a path in `"skip": [...]`. After a
+  roots set, the folders those repos live in are the roots, so every repo with worktrees beside them is watched. Repos at or under a path in `"skip": [...]` (repos shared with another profile's Claude, say) are never watched, listed or removed. After a
   `git fetch --all --prune`, a branch counts as merged when its tip is in the remote's default branch or its remote
   branch is gone; else the forge is asked, when one answers: `gh pr list --head <branch>` (GitHub), else `glab mr list
   --source-branch <branch>` (GitLab), and a merged or closed request at this very tip counts (squash merges and closed

@@ -261,7 +261,7 @@ test("no roots set: every repo with worktrees beside the live repos is watched, 
   assert.equal(existsSync(other), true, "the main checkout stays");
 });
 
-test("shared repos (claude-bridge, night-roll-chat, claude-skills) and any \"skip\" path are never listed or touched, even with a merged clean worktree", t => {
+test("a repo under a \"skip\" path is never listed or touched, even with a merged clean worktree", t => {
   const w = world(t);
   const mk = name => {
     w.g(w.d, "clone", "-q", path.join(w.d, "remote.git"), name);
@@ -271,12 +271,12 @@ test("shared repos (claude-bridge, night-roll-chat, claude-skills) and any \"ski
     w.g(r, "fetch", "-q"); w.g(r, "merge", "-q", "--no-edit", "origin/done-" + name); w.g(r, "push", "-q", "origin", "main");
     return {r, p};
   };
-  const shared = mk("claude-skills"), mine = mk("mine"), custom = mk("custom");
+  const shared = mk("shared"), mine = mk("mine"), custom = mk("custom");
   const git = (args, cwd) => runner(w.env)(["git"], ["-C", cwd, ...args]);
-  assert.deepEqual(reposOf({repos: [shared.r, mine.r], roots: [w.d]}, w.state, {home: w.d, env: {}, git}), [mine.r, custom.r], "a listed or found shared repo is dropped");
-  assert.deepEqual(reposOf({repos: [custom.r], roots: [w.d], skip: [custom.r]}, w.state, {home: w.d, env: {}, git}), [mine.r], "skip: a path");
-  const r = w.pass({repos: [shared.r], roots: [w.d], skip: [custom.r]});
-  assert.doesNotMatch(r.text, /claude-skills-wt|custom-wt/);
+  assert.deepEqual(reposOf({repos: [shared.r, mine.r], roots: [w.d], skip: [shared.r]}, w.state, {home: w.d, env: {}, git}), [mine.r, custom.r], "a listed or found repo under a skip path is dropped");
+  assert.deepEqual(reposOf({repos: [custom.r], roots: [w.d], skip: [custom.r]}, w.state, {home: w.d, env: {}, git}), [mine.r, shared.r], "skip: a path");
+  const r = w.pass({repos: [shared.r], roots: [w.d], skip: [custom.r, shared.r]});
+  assert.doesNotMatch(r.text, /shared-wt|custom-wt/);
   assert.match(r.text, /removed .*mine-wt\/done/);
   assert.equal(existsSync(shared.p), true); assert.equal(existsSync(custom.p), true); assert.equal(existsSync(mine.p), false);
 });

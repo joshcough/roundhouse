@@ -1,1 +1,1 @@
-- The worktree cleanup watcher never touches claude-bridge, night-roll-chat or claude-skills (shared with another profile), and watchers.json "worktrees" takes a "skip" list of paths.
+- The worktree cleanup watcher skips any repo at or under a path in the "skip" list of watchers.json "worktrees" (a repo shared with another profile): never listed, removed or reported stuck.

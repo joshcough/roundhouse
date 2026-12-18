@@ -5,8 +5,8 @@
 //   Repos: the live merger's registry (<state>/live-repos.json), the "repos" listed, and every repo with worktrees found
 //     right under one of the "roots" (Settings: watchers.json "worktrees" {repos: [...], roots: [...], skip: [...]}). No roots set:
 //     the folders the registry's and listed repos live in (to-do #1593).
-//   Never the repos shared with another profile (SKIP_REPOS: claude-bridge, night-roll-chat, claude-skills, and their -wt
-//     folders) nor any repo at or under a "skip" path: not listed, removed or reported stuck.
+//   Never a repo at or under a "skip" path (a repo shared with another profile's agents, whose agents.json this pass cannot
+//     read): not listed, removed or reported stuck.
 //   A detached worktree goes only from the repo's own <repo>-wt folder, at a commit already on a remote.
 //   Worker scratch (SCRATCH: *.log, *.log.state.json, .branch-*.diff, untracked) does not keep a worktree: those files
 //     are deleted one by one by path just before the remove. Ignored files (build folders) never keep it and go with it.
@@ -36,9 +36,6 @@ import {worktreeList, worktreeProtected, worktreeHeldBy} from "../bridge/worktre
 
 export const STATE_FILE = "watch-worktrees-state.json";
 export const DEFAULTS = {dryRun: false, stuckDays: 7, minIdleHours: 2, repos: [], roots: [], skip: []};
-// Repos shared with another profile's Claude (its agents.json is not ours to read): never listed, removed or reported
-// stuck, by repo folder name (and so their <name>-wt folders). More in watchers.json "worktrees" {skip: [paths]}.
-export const SKIP_REPOS = ["claude-bridge", "night-roll-chat", "claude-skills"];
 const DAY = 24 * 3600 * 1000, HOUR = 3600 * 1000;
 const LIVE_STATES = new Set(["running", "waiting", "paused", "queued"]);
 
@@ -62,7 +59,7 @@ export function runner(env = process.env) {
 export function reposOf(cfg, dir, {home = os.homedir(), env = process.env, git} = {}) {
   const seen = new Map();
   const skipPaths = (cfg.skip || []).map(p => real(expand(p, home)));
-  const skipped = main => SKIP_REPOS.includes(path.basename(real(main))) || skipPaths.some(sp => inside(real(main), sp) || inside(real(main) + "-wt", sp));
+  const skipped = main => skipPaths.some(sp => inside(real(main), sp) || inside(real(main) + "-wt", sp));
   const add = p => {
     if (!p || !fs.existsSync(p)) return;
     const r = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], p);

@@ -15,7 +15,7 @@ Injected at session start by `tools/bridge-hook.mjs`. Every app on the bridge ta
 ## Answering
 
 - Don't repeat the bridge's "Sent to Claude (#n)" and "Claude has #n now".
-- Answer: `node {{CLI}} --done <n> "text"` (goes to row n's app, marks it done). Unprompted: `--say "text" --app <app>`. His chat message always gets words (`--done`, even a short ack); `--read <n> --no-reply` only when truly none are meant (a bare `--read` on his message is refused); REACTION/peer/report rows: `--read <n>`. Tapback instead of words (#1817): `--react <n> ❤️` (or 👍 👎 ‼️ ❓).
+- Answer: `node {{CLI}} --done <n> "text"` (goes to row n's app, marks it done). Unprompted: `--say "text" --app <app>`. A "thanks" still gets `--done`; no words at all: `--read <n> --no-reply`. Tapback instead of words (#1817): `--react <n> ❤️` (or 👍 👎 ‼️ ❓).
 - Notes are short (2-4 sentences), never a paragraph: a plain first sentence, then bullets with bold labels (`**What's in it:**`, `**Proved by:**`, `**Not done:**`, `**Your next step:**`), full links, nesting by 2-space indent:
   ```
   Done: the login fix is merged.

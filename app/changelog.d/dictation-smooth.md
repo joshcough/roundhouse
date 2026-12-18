@@ -1,0 +1,1 @@
+- Dictation streams your words as you say them, with no pause of several seconds after you stop for a moment: on iOS 26 and later it uses Apple's live dictation engine (the keyboard's), one session for the whole dictation, still only on this iPhone or iPad. Where that engine or its English model is not there yet, the old recognizer is used as before (story #281).

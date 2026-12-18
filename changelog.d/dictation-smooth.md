@@ -1,0 +1,1 @@
+- BridgeChat dictation: a live engine (SpeechAnalyzer with DictationTranscriber, volatile results) on iOS/macOS 26 and later, chosen when its model is installed; UserDefaults `dictationEngine` "recognizer" keeps the old SFSpeechRecognizer engine. `DictationLiveClipTests` times a recorded clip through it (story #281).

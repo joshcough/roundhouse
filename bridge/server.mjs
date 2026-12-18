@@ -1275,11 +1275,11 @@ export function main(argv, profile) {
       .catch(err => { console.error("could not react to #" + id + ": " + err.message); process.exit(1); });
     return;
   }
-  if (is("--read")) { // the AI saw terminal row n and it needs no answer (a "thanks"): marks it read, sends no note (#1753):  --read 12
+  if (is("--read")) { // the AI saw terminal row n and it needs no answer: marks it read, sends no note (#1753):  --read 12. His own chat message needs --no-reply too (#1554): the bridge refuses it otherwise
     const id = row();
     if (!(id > 0)) { console.error("--read needs a row number: --read 12"); process.exit(2); }
-    fetch(base() + "/v1/terminal/read", {method: "POST", headers: authHeaders(), body: JSON.stringify({id})})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " read"); process.exit(0); })
+    fetch(base() + "/v1/terminal/read", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, ...(has("--no-reply") ? {noReply: true} : {})})})
+      .then(async r => { const j = await r.json().catch(() => ({})); if (r.status === 409) { console.error("--read refused: " + (j.error && j.error.message || "HTTP 409")); process.exit(3); } if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " read" + (j.noReply ? ", no reply (the chat's typing dots end)" : "")); process.exit(0); })
       .catch(err => { console.error("could not mark #" + id + " read: " + err.message); process.exit(1); });
     return;
   }
@@ -2098,7 +2098,10 @@ const FRONT_DESK = "front-desk", WORKERS = ["guitar", "tuner", "chat", "piano"],
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
 function terminalRead(id) { const box = terminalAll(), m = box.msgs.find(x => x.id === id); if (!m || m.readAt) return; const now = Date.now(); m.readAt = now; if (!m.deliveredAt) m.deliveredAt = now; writeJSON(TERMINAL_FILE, box); }
-const tickRows = (app, device) => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}), ...tickText({text: shownText(m.text, m.device), device: m.device}, device), ...(m.device ? {device: m.device} : {}), ...(m.replyTo ? {replyTo: servedQuote(m.replyTo)} : {})})); // text/device/replyTo (web board review R3): a client draws a message another device (or the board) sent; old builds ignore them; text left out for the caller's own rows and capped (tickText) // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
+// #1554: why a bare --read on his own chat message is refused, and what to do instead
+const readRefusal = id => "#" + id + " is a message he typed in a chat app: answer it with --done " + id + " \"text\" (even a short ack); use --read " + id + " --no-reply only when truly no words back are meant. Nothing was marked.";
+// noReply (#1554): the AI read it and sends no words back (--read --no-reply), so a client's typing dots end at once
+const tickRows = (app, device) => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}), ...(m.noReply ? {noReply: true} : {}), ...tickText({text: shownText(m.text, m.device), device: m.device}, device), ...(m.device ? {device: m.device} : {}), ...(m.replyTo ? {replyTo: servedQuote(m.replyTo)} : {})})); // text/device/replyTo (web board review R3): a client draws a message another device (or the board) sent; old builds ignore them; text left out for the caller's own rows and capped (tickText) // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
@@ -5375,8 +5378,15 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     const row = terminalAll().msgs.find(x => x.id === +(b && b.id));
     if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
+    // #1554 (Roundhouse #293): a bare --read on his own chat message left the chat's typing dots running and no words
+    // back (the answer went to the terminal). His message wants --done, even a short ack; --read --no-reply only when no
+    // words are meant, and then the row says so (noReply) so the dots end at once. Rows not from a person (REACTION, peer,
+    // bridge reports, hand-offs) and rows already answered keep the plain --read.
+    const person = !row.kind && row.acked && !row.fwd && !row.done && !row.reaction;
+    if (person && !(b && b.noReply)) return json(res, 409, {error: {message: readRefusal(row.id)}});
+    if (person) terminalMark(row.id, {noReply: Date.now()});
     terminalRead(row.id);
-    return json(res, 200, {id: row.id, app: appIdOf(row.app)});
+    return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(person ? {noReply: true} : {})});
   }
   if (url.pathname === "/v1/ai-session") { // the one AI registers itself; a second session is refused (409) while the first polled in the last 90 s, unless it says takeover or comes from the same terminal (a /clear: same tab, new id)
     if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), watcher: watcherInfo(), owed: owedRows().filter(m => !m.owedShown).length});

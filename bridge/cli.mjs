@@ -48,7 +48,7 @@ export const COMMANDS = {
   // to-do #242 (msg #384): a question to him as fields; the bridge writes the note and its To do row (POST /v1/questions)
   "--ask": {pos: [{name: "text", required: true, need: "--ask needs the question: --ask \"Which fix?\" --option a --option b --recommend a [--default a] [--expires 2h] [--context \"why\"]"}], flags: {"--option": V({arg: "answer", repeat: true}), "--recommend": V({arg: "answer"}), "--no-recommendation": V({arg: "reason"}), "--default": V({arg: "answer"}), "--expires": V({arg: "30m|2h|1d|never"}), "--context": V({arg: "text"}), "--your-step": V({arg: "answer whose next step is the user's", repeat: true}), "--no-work": V({arg: "answer that leaves nothing to do", repeat: true}), "--image": V({arg: "path", repeat: true}), "--app": V({arg: "id"}), "--from": V({arg: "who"}), "--todo": V({arg: "row"})}},
   "--react": {pos: [ROW, {name: "emoji"}], flags: {}},
-  "--read": {pos: [ROW], flags: {}},
+  "--read": {pos: [ROW], flags: {"--no-reply": B}}, // #1554: the bridge refuses a bare --read on his own chat message
   "--forward": {pos: [{name: "text", required: true, need: "--forward needs --app <id> and the text: --forward --app tuner \"text\""}], flags: {"--app": V({arg: "id", required: true, need: "--forward needs --app <id> and the text: --forward --app tuner \"text\""}), "--from-app": V({arg: "id"})}},
   "--peer-send": {pos: [{name: "text", required: true, need: "--peer-send needs the text: --peer-send \"text\" [--to <peer>] [--re <n>]"}], flags: {"--to": V({arg: "peer"}), "--re": V({arg: "n", int: true})}},
   "--status": {pos: [{name: "text"}], flags: {"--app": V({arg: "id"}), "--msg": V({arg: "n", int: true})}},

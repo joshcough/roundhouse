@@ -22,7 +22,7 @@ note :: Int -> Boolean -> ThreadRow
 note id starred = Note { id, t: 1000.0, from: "terminal", text: "note", routine: false, reaction: Nothing, images: [], replyTo: Nothing, starred }
 
 msg :: Int -> Boolean -> ThreadRow
-msg id starred = Msg { id, t: 1500.0, text: "mine", device: Just "board", receivedAt: Nothing, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred }
+msg id starred = Msg { id, t: 1500.0, text: "mine", device: Just "board", receivedAt: Nothing, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred, noReply: false }
 
 spec :: Spec Unit
 spec = describe "stars (story #212)" do

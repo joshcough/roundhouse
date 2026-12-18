@@ -45,7 +45,7 @@ l1 :: String
 l1 = "(file: " <> f1 <> ", Q3 report (final).pdf, 2.1 MB)"
 
 msg :: Int -> String -> ThreadRow
-msg id text = Msg { id, t: 1000.0, text, device: Just "board", receivedAt: Just 1000.0, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false }
+msg id text = Msg { id, t: 1000.0, text, device: Just "board", receivedAt: Just 1000.0, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
 
 spec :: Spec Unit
 spec = describe "board pictures" do

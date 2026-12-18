@@ -312,7 +312,7 @@ async function owedText(budget) { // the owed rows that fit, as watcher lines; t
   const f = fitRows(msgs, budget, {again: true});
   await bridge("GET", "/v1/ai-session/owed?show=" + f.ids.join(","), null, left(600));
   return "These messages are still owed (no --done or --read yet). Each is shown here once:\n" + f.lines.join("\n") + (f.left ? `\n(${f.left} more not shown: GET ${HOSTPORT}/v1/terminal for them)` : "") +
-    "\nAnswer each with `--done <n> \"text\"` or `--read <n>` if it needs no answer.";
+    "\nAnswer each with `--done <n> \"text\"` (even a short ack); `--read <n> --no-reply` only when truly no words back are meant.";
 }
 // The ear-off stop (to-do #277): while this session is the registered AI, no watcher is alive and ear.off is absent, the
 // turn cannot end (both profiles; stopGuard "remind" or "off" in hook.json says otherwise). Loop guards: a stop that a

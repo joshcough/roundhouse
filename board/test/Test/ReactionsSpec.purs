@@ -22,7 +22,7 @@ note :: Int -> Maybe String -> ThreadRow
 note id reaction = Note { id, t: 1000.0 + toNumber id, from: "terminal", text: "note " <> show id, routine: false, reaction, images: [], replyTo: Nothing, starred: false }
 
 msg :: Int -> ThreadRow
-msg id = Msg { id, t: 1500.0, text: "mine", device: Just "board", receivedAt: Nothing, deliveredAt: Nothing, readAt: Nothing, reaction: Just "👍", replyTo: Nothing, origin: Nothing, starred: false }
+msg id = Msg { id, t: 1500.0, text: "mine", device: Just "board", receivedAt: Nothing, deliveredAt: Nothing, readAt: Nothing, reaction: Just "👍", replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
 
 spec :: Spec Unit
 spec = describe "tapbacks (#2002)" do

@@ -22,7 +22,13 @@ read :: Marks
 read = delivered { readAt = Just 1200.0 }
 
 msg :: Marks -> Maybe String -> ThreadRow
-msg m reaction = Msg { id: 7, t: 1000.0, text: "is it signed?", device: Just "board", receivedAt: m.receivedAt, deliveredAt: m.deliveredAt, readAt: m.readAt, reaction, replyTo: Nothing, origin: Nothing, starred: false }
+msg m reaction = Msg { id: 7, t: 1000.0, text: "is it signed?", device: Just "board", receivedAt: m.receivedAt, deliveredAt: m.deliveredAt, readAt: m.readAt, reaction, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
+
+-- | #1554: read with no words back (`--read n --no-reply`)
+readNoReply :: ThreadRow
+readNoReply = case msg read Nothing of
+  Msg m -> Msg m { noReply = true }
+  r -> r
 
 note :: Boolean -> ThreadRow
 note routine = Note { id: 3, t: 1300.0, from: "terminal", text: if routine then "Claude has #7 now." else "Yes, signed.", routine, reaction: Nothing, images: [], replyTo: Nothing, starred: false }
@@ -48,6 +54,9 @@ spec = describe "ticks and typing (#2011)" do
   it "gone when the answer arrives, or the AI tapbacks his message" do
     typing 2000.0 [ msg read Nothing, note false ] `shouldEqual` false
     typing 2000.0 [ msg read (Just "👍") ] `shouldEqual` false
+  it "gone at once when the AI reads it with no reply meant (--read --no-reply, #1554)" do
+    typing 2000.0 [ readNoReply ] `shouldEqual` false
+    typing 2000.0 [ readNoReply, note true ] `shouldEqual` false
   it "gone an hour after he sent it, and on an empty chat" do
     typing (1000.0 + typingMaxAge - 1.0) [ msg read Nothing ] `shouldEqual` true
     typing (1000.0 + typingMaxAge) [ msg read Nothing ] `shouldEqual` false

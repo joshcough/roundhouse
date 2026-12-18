@@ -20,4 +20,10 @@ final class TypingTests: XCTestCase {
         let now = Date()
         XCTAssertFalse(TypingRule.shows(after: ChatMessage(role: .user, text: "hi", at: now, tick: .read, reaction: Reaction.heart), now: now))
     }
+
+    /// #1554: `--read n --no-reply` reads his message and sends no words: the dots end at once, not after the hour.
+    func testReadWithNoReplyEndsTheDots() {
+        let now = Date()
+        XCTAssertFalse(TypingRule.shows(after: ChatMessage(role: .user, text: "thanks", at: now, tick: .read, noReply: true), now: now))
+    }
 }

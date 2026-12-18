@@ -66,6 +66,8 @@ import Bridge.MonadBridge (pacePost) -- story #191
 import Data.Argonaut.Core (toArray, toString) as J1007
 import Data.Array (mapMaybe) as A1007
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
+import Bridge.MonadBridge (autofixPost) -- story #327
+import Component.ChangesAutofix as ChangesAutofix -- story #327
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
@@ -210,6 +212,7 @@ type State =
   , changesReview :: Maybe String
   , changesNames :: Maybe { one :: String, many :: String } -- the coordinator's words (--changes-names), as GET /v1/changes serves them
   , changesHidden :: { repo :: Int, age :: Int } -- #1998: the "n not shown" counts
+  , autofix :: { top :: Maybe { max :: Int, repos :: Array String }, open :: Boolean, sending :: Array String, error :: Maybe { repo :: String, text :: String } } -- story #327: the MRs Filters > Auto-fix section
   , changesHint :: Maybe Int
   , changesSeen :: Maybe Int
   , changesAt :: Number
@@ -432,6 +435,7 @@ initialState i =
   , changesReview: Nothing
   , changesNames: Nothing
   , changesHidden: { repo: 0, age: 0 }
+  , autofix: { top: Nothing, open: false, sending: [], error: Nothing }
   , changesHint: Nothing
   , changesSeen: Nothing
   , changesAt: 0.0
@@ -952,7 +956,7 @@ panesView s =
     Agents -> AgentsPanel.renderWith s.watcherGroupFolds s.watchers (agentsProps s)
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.render (todosProps s)
-    Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
+    Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen }
     Plan -> PlanPanel.render { scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
@@ -1155,7 +1159,7 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
+changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, autofix: { top: s.autofix.top, open: s.autofix.open, editable: not s.native, sending: s.autofix.sending, error: s.autofix.error }, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
     Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
     _ -> m) O.empty s.todos, diffDrafts: O.fromFoldable (draftCounts "change" s) }
 
@@ -2329,6 +2333,18 @@ handleAction = case _ of
       Right Nothing -> H.modify_ _ { tokensError = Just "the bridge's token report was not understood", tokensAt = Just now }
       Left Missing -> H.modify_ _ { tokensPage = Nothing, tokensAt = Just now } -- an older bridge: no Tokens tab
       Left e -> H.modify_ _ { tokensError = Just (errorText e), tokensAt = Just now }
+  AutofixOpen o -> H.modify_ \st -> st { autofix = st.autofix { open = o, error = Nothing } }
+  AutofixSet repo on -> do -- story #327: once per repo at a time; the answer is GET /v1/changes's, so the panel follows it
+    s <- H.get
+    unless (elem repo s.autofix.sending) do
+      H.modify_ \st -> st { autofix = st.autofix { sending = st.autofix.sending <> [ repo ], error = Nothing } }
+      r <- autofixPost repo on
+      case r of
+        Right j -> applyChanges j
+        Left e -> do
+          H.modify_ \st -> st { autofix = st.autofix { error = Just { repo, text: errorText e } } }
+          when (e == StaleKey) staleKey
+      H.modify_ \st -> st { autofix = st.autofix { sending = filter (_ /= repo) st.autofix.sending } }
   TokenSwitchSet key v -> do
     r <- tokenSwitchPost key v
     H.modify_ _ { tokensError = either (Just <<< errorText) (const Nothing) r }
@@ -3632,7 +3648,7 @@ applyTodos j = case decodeTodosPage j of
   _ -> pure false
 
 applyChanges :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Unit
-applyChanges j = for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
+applyChanges j = for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, autofix = st.autofix { top = page.autofix }, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
 
 applyThread :: forall o m. MonadAff m => MonadBridge m => Json -> H.HalogenM State Action () o m Unit
 applyThread j = for_ (decodeThread j) \th -> do

@@ -165,7 +165,7 @@ export const boardLocalRouteOk = (method, pathname) => BOARD_LOCAL_ROUTES.has(St
 // (the app sends them through the relay signed with Face ID, never as a board call); reading them is on both lists.
 // The code host (story #175, bridge/codehost.mjs): changed from the Mac's keyed board only; both boards read it on GET
 // /v1/watchers?settings=1 (its codeHost part), so no read route is added to either list.
-export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart", "POST /v1/code-host", "POST /v1/tokens/switches", "POST /v1/tokens/pace"]); // token switches: story #194; plan pacing: story #191
+export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1/bridge/restart", "POST /v1/code-host", "POST /v1/tokens/switches", "POST /v1/tokens/pace", "POST /v1/changes/autofix"]); // token switches: story #194; plan pacing: story #191; auto-fix: story #327
 // Watchers (bridge/watchers.mjs, to-do #483): turning one on or off, its settings and Run now are the Mac's keyed board's
 // only (the app's board shows them read-only). The id is one of the bridge's own watchers: made from WATCHER_TABLE, so a new
 // watcher's switch works on the board without a second list (worktrees was missing from a hand-written one).
@@ -207,7 +207,8 @@ export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/tokens/switches": "the token switches (story #194) change what the bridge and its hook allow, so they are set from the Mac's own board (Settings > Tokens); the app's board reads GET /v1/tokens and shows them read-only",
   "/v1/tokens/pace": "plan pacing (story #191) changes how many workers the coordinator may start, so it is turned on and its reading entered from the Mac's own board (Settings > Tokens); the app's board reads it on GET /v1/tokens and shows it read-only",
-  "/v1/code-host": "the code host (story #175) is changed from the Mac's own board; the app's board reads it on GET /v1/watchers?settings=1 and shows it read-only",});
+  "/v1/code-host": "the code host (story #175) is changed from the Mac's own board; the app's board reads it on GET /v1/watchers?settings=1 and shows it read-only",
+  "/v1/changes/autofix": "auto-fix (story #327) lets the bridge file fix rows Claude spends tokens on, so a repo's switch is set from the Mac's own board (MRs > Filters) or by Claude there; the app's board reads it on GET /v1/changes and shows it read-only",});
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
 // The app's own native calls (not its board's page) that also go through the phone relay (to-do #305): push

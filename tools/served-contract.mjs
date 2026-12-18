@@ -24,6 +24,7 @@ import {cardText, cardHead, cardButtons} from "../bridge/cardtext.mjs";
 import {AI_STATES, AI_TEXT_UNKNOWN, aiText, replyWho, spanText, agoText, secondsAgoText, TIME_CASES_MS, ERROR_CODES, ERROR_CODES_NAMED, withErrorCode, shownText, SHOWN_TEXT_CASES, noticesOf} from "../bridge/served.mjs";
 import {BOARD_TEXT_MAX} from "../bridge/board.mjs";
 import {changesView, changesFiltersDryRun} from "../bridge/changes.mjs";
+import {autofixOverlay} from "../bridge/autofix.mjs";
 import {watcherBeat, watchersViewAll, watchersConfigCheck} from "../bridge/watchers.mjs";
 
 export const NOW = 1_800_000_000_000;
@@ -206,6 +207,9 @@ export function servedContract() {
     changes: {served: changes, expect: changes.changes.map(c => ({id: c.id, role: c.role, state: c.state, fix: c.fix ? c.fix.text : null}))},
     // The filters' dry run against the shared match table: the app shows `served.leave`.
     changeFilters: filterDryRuns(),
+    // GET /v1/changes with auto-fix (story #327): the switch list, each of his live rows' repo key, and the chip on a row
+    // whose fix row is queued (a review or watch row never has either).
+    autofix: (() => { const v = autofixOverlay(changesView(changeSeed(), null, {now: NOW}), {repos: {"o/r": {on: true, at: NOW, seen: true}}, changes: {"o/r!1": {repo: "o/r", pipe: "failed", k: 1, armedAt: NOW, base: [], tries: [{n: 1, todo: 1, at: NOW, keys: ["pipeline:o/r!1:1"]}], gaveUp: 0}}}, [{id: 1, title: "Fix change o/r!1: pipeline failed (auto-fix 1 of 3)", kind: "for-claude", done: false}]); return {served: v, expect: {top: v.autofix, rows: v.changes.map(c => ({id: c.id, autofixRepo: c.autofixRepo || null, chip: c.autofix ? c.autofix.state : null}))}}; })(),
     // GET /v1/watchers (to-do #480): the state is the bridge's; every client draws it in that tone, the error as served.
     watchers: (() => { const v = watchersViewAll(watcherSeed(), watcherConfigSeed(), NOW); return {served: v, expect: v.watchers.map(w => ({id: w.id, tone: w.state, error: w.error || null}))}; })(),
     // B3 (to-do #195): the one time spec every client's formatter matches (the bridge serves times; clients format them).

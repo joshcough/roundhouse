@@ -310,6 +310,14 @@ stateDiagram-v2
 - **Changes** (`bridge/changes.mjs`): your open PRs or MRs, stacked by base branch, with CI, approvals, comments and
   conflicts, then the ones you review or watch. The bridge only stores and serves them; the Changes watcher fills them
   with your own `gh` or `glab`.
+- **Auto-fix** (`bridge/autofix.mjs`, story #327, [plan](plans/2026-12-18-autofix.md)): a per-repo switch (off by
+  default; the panel's Filters, or `--change-autofix`). With it on, a pipeline of one of your own changes that turns
+  failed, or a new review comment on it, makes one For Claude row with Fix it's words. A red check another loop already
+  filed (the CI watcher's row, the merge queue's) is adopted instead of a second row; while the CI watcher covers the
+  repo the event waits for its row. At most 3 tries a change, then one For you row says it gave up and the red rows are
+  parked in Later. Review and watch changes are never armed; it files and ticks rows only, and never merges. Known
+  limits: a re-run that fails twice between two Changes rounds is one event; with the CI watcher off and the live
+  merger on, the merger's row and an auto-fix row can both exist for one failure.
 - **Questions** come as cards with options, a recommendation, a default and an expiry (`--ask`); the default is taken
   when the time runs out.
 

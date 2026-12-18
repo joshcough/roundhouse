@@ -1,0 +1,1 @@
+- A Work ticket card (to-do or story) shows its title on one line with an ellipsis, the full title on hover; "To-do #n", the title and Open stay on one row at any width and text size.

@@ -256,13 +256,13 @@ render ws p =
               , HP.type_ HP.ButtonButton
               , HE.onClick \_ -> FoldTicket t.key
               , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
-              , HP.title (if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line")
+              , HP.title (maybe "" (\x -> name <> ": " <> x <> "\n") title <> (if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line")) -- the whole title on the name too, not only over the cut words
               , testId (tid <> ".toggle")
               ]
               ( [ HH.span [ cls [ "chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if shut then "▸" else "▾") ]
                 , HH.span [ cls [ "ticket-name" ] ] [ HH.text name ]
                 ]
-                  <> maybe [] (\x -> [ HH.span [ cls [ "ticket-title" ], testId (tid <> ".title") ] [ HH.text x ] ]) title
+                  <> maybe [] (\x -> [ HH.span [ cls [ "ticket-title" ], HP.title x, HP.attr (HH.AttrName "aria-label") x, testId (tid <> ".title") ] [ HH.text x ] ]) title
               )
           ]
             <> (if null meta then [] else [ HH.span [ cls [ "ticket-meta" ] ] meta ])

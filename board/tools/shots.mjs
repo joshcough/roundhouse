@@ -10,6 +10,7 @@
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --todos <out dir>  (to-do #1272: To-do rows seeded by seed.mjs seedLongTodos at 390 touch, 1194 and a very wide lane, Default and Huge: a closed row at most 2 lines, its meta one line with "+N" counting what is hidden, a click opens and closes it (aria-expanded), the row as wide as its lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --tickets <out dir>  (story #282, msg #1482: the Work column's ticket cards at 390 touch and 1280, Default and Huge, with a 200-character title forced on every card: To-do/Story name, the title on ONE line with an ellipsis (full title in title and aria-label) and Open on one row; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tabs    (to-dos #1007/#1011: Hide this tab on Jira, Settings' Hidden tabs and Show, the last tab kept; Check now on Work check ends with its result; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --history <out dir> [marker]  (story #213: Chat at 390 touch and 1194, Default and Huge: Show older pages back to the first row with
 //                                         the marker in its words (the bridge's archive too), each once; with the bridge cut off the device's own history draws and pages; Settings > General's line; exit 1 on a failure)
@@ -20,6 +21,7 @@
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
 import {spawn} from "node:child_process";
+import {seedTicketTitle} from "./seed.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -730,6 +732,55 @@ async function rowsRun(port, out) {
   return failed;
 }
 
+// Story #282 (msg #1482: "Having the whole title there is just broken"): every Work ticket card's header is ONE row: the
+// name ("To-do #n"), the title cut to one line with an ellipsis, and Open; the whole title is its hover (title) and
+// aria-label. A 200-character title is forced on each card. At 390 touch and 1280, Default and Huge. Exit 1 on a failure.
+export const TICKET_CHECK = `JSON.stringify((() => {
+  const long = "Left from Changelog fragments for piano-app: Defaults I picked: a fragment counts only when it is added or modified, so the release fold's deletions do not count, and the guard names the file it saw first and then the next one after that";
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const out = {cards: 0, multi: [], notCut: [], noHover: [], openOff: [], wide: []};
+  for (const head of [...document.querySelectorAll(".ticket-head")].filter(vis)) {
+    const id = (head.closest(".ticket") || {getAttribute: () => "?"}).getAttribute("data-testid");
+    const t = head.querySelector(".ticket-title"), name = head.querySelector(".ticket-name"), open = head.querySelector(".ticket-open");
+    if (!t) continue;
+    out.cards++;
+    const before = t.getAttribute("title") && t.getAttribute("aria-label");
+    t.textContent = long; t.title = long; t.setAttribute("aria-label", long);
+    const h = head.getBoundingClientRect(), tr = t.getBoundingClientRect(), nr = name.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
+    if (tr.height > lh * 1.5) out.multi.push(id + " title " + Math.round(tr.height) + "px tall");
+    if (!(t.scrollWidth > t.clientWidth) || getComputedStyle(t).textOverflow !== "ellipsis") out.notCut.push(id);
+    if (!before) out.noHover.push(id);
+    if (open && vis(open)) { const o = open.getBoundingClientRect(); if (Math.abs(o.top + o.height / 2 - (nr.top + nr.height / 2)) > 14 || o.right > h.right + 1) out.openOff.push(id + " Open at " + Math.round(o.top) + " vs name " + Math.round(nr.top)); }
+    if (head.scrollWidth > head.clientWidth + 1) out.wide.push(id);
+  }
+  return out;
+})())`;
+async function ticketsRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  seedTicketTitle(port);
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const workOnly = {...STATES.default, hidden: ["chat", "todos", "mrs"]};
+  try {
+    for (const ts of ["default", "huge"]) for (const [w, touch] of [[390, true], [1280, false]]) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: 2400, deviceScaleFactor: 2, mobile: w < 500});
+      await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+      await b.send("Page.navigate", {url}); await sleep(600);
+      await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); ${w >= 500 ? `localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(workOnly))});` : ""} })()`);
+      await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+      if (w < 500) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Work")); if (t) t.click(); })()`); await sleep(800); }
+      const m = JSON.parse(await b.evalJs(TICKET_CHECK)); await sleep(200);
+      say(m.cards >= 2 && !m.multi.length && !m.notCut.length && !m.noHover.length && !m.openOff.length && !m.wide.length, `${w}px ${ts}: ${m.cards} ticket cards, a long title on one line with an ellipsis, hover and aria-label, Open on the name's row`, m);
+      const f = path.join(out, `tickets-${w}-${ts}.png`);
+      fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", clip: {x: 0, y: 0, width: w, height: 900, scale: 1}})).data, "base64"));
+      console.log(`       picture ${f}`);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 // To-do #1272 ("Some of these to-dos are nasty. They can't be shrunk down to one line or even two lines"): every closed
 // To-do row on screen is at most 2 lines (the title at most 2, the meta 1 beside it, nothing under the head), "+N" is
 // the number of hidden chips, the row is as wide as its lane; a click on a long title opens the row (aria-expanded true,
@@ -1193,6 +1244,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--history") process.exit(await historyRun(port, process.argv[4] || "shots", process.argv[5] || undefined) ? 1 : 0);
   else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--scroll") process.exit(await scrollRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--tickets") process.exit(await ticketsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));

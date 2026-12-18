@@ -1,0 +1,1 @@
+- A cap on agents running at once across the machine (to-do #1476): with 8 running (workers and their helpers, foreground ones too), the next Agent spawn is refused with how many run and to wait for one to finish or do the step itself. Set `maxRunning` in hook.json (0 = no cap).

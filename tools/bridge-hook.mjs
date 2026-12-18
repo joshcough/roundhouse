@@ -47,7 +47,7 @@
 // path | none), owner, device, askUserQuestion (deny | card | terminal; card needs the --wait entry, else it is terminal),
 // stopGuard (block | remind | off), guards {daytimeTests, releaseInstall, slowForeground}, apps (folder -> app, "*" for the
 // rest; a key written "/regex/" is matched against the folder's name), watch (the command that starts the watcher; default:
-// the term-watch.sh beside this hook), uiBrief (a UI brief must name the style guide and a reviewer: tools/ui-brief.mjs). Where a Mac's checkouts are, what its folders are called and which CLI answers are
+// the term-watch.sh beside this hook), uiBrief (a UI brief must name the style guide and a reviewer: tools/ui-brief.mjs), maxRunning (agents running at once on this machine, workers and helpers: 8 by default, 0 = no cap; tools/token-gate.mjs). Where a Mac's checkouts are, what its folders are called and which CLI answers are
 // that Mac's own: they live in its hook.json, never here.
 // The env knobs below still win. A hook.json that cannot be read as a profile makes the hook do nothing at all.
 // STATE/ear.off (any profile): the person is at the terminal, so the Stop guard is silent and SessionStart does not ask
@@ -74,7 +74,7 @@ import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./
 import { watchStart, withWatchStart, bashStart } from "./watch-usage.mjs";
 import { slowForeground, SLOW_FG_TEXT, subagentWait, subagentWaitText } from "./slow-command.mjs";
 import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
-import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper } from "./token-gate.mjs";
+import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper, runningAgents, withSpawnLock, claimSpawn } from "./token-gate.mjs";
 import { helperKind } from "./helper-kind.mjs";
 import { tokenSwitchValues } from "../bridge/token-switches.mjs";
 
@@ -512,11 +512,13 @@ let spawnSeen = null;
 const spawnGate = (ev, input) => {
   if (spawnSeen && spawnSeen.ev === ev) return spawnSeen.g;
   const parent = spawnParent(ev), use = String(ev.tool_use_id || "");
-  const g = withHelperLock(STATE, parent, () => {
-    const r = tokenGate({switches: tokenSwitchValues(STATE), input, parent, rounds: readRounds(STATE, parent), live: liveHelpers(STATE, parent, {except: use})});
+  const g = withSpawnLock(STATE, () => withHelperLock(STATE, parent, () => { // the machine's lock, then the worker's
+    const r = tokenGate({switches: tokenSwitchValues(STATE), input, parent, rounds: readRounds(STATE, parent), live: liveHelpers(STATE, parent, {except: use}),
+      maxRunning: PROFILE.maxRunning, running: runningAgents(STATE, {except: use})}); // hook.json `maxRunning`: the machine-wide cap (to-do #1476)
     if (!r.deny && parent) claimHelper(STATE, parent, use);
+    if (!r.deny) claimSpawn(STATE, use);
     return r;
-  });
+  }));
   spawnSeen = {ev, g};
   return g;
 };

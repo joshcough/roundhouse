@@ -105,6 +105,9 @@ Nothing outside this list. Each item is shown, as a command or a diff, before it
    `"/regex/"`; the default knows the words UI and UX and common front-end file types), a brief holding the `skip`
    text (default `"No UI change:"`) is let through, a brief with a line starting `tiny` (default `"Tiny UI:"`, for a tiny change the owner reviews himself) needs only the style-guide line and its merge needs no `--merge-signoff`, and `exemptTypes` (default `["Explore", "Plan"]`) are agent types
    never checked. See `tools/ui-brief.mjs`.
+   `maxRunning` (default 8; `0` turns it off): how many agents may run at once on this machine, workers and their
+   helpers, foreground or background, counted from the rows the bridge shows as running. A spawn past it is refused
+   with how many run, and asked to wait for one to finish or do the step itself. See `tools/token-gate.mjs`.
 5. **Claude Code settings**, `<config-dir>/settings.json`:
    - hook entries for `tools/bridge-hook.mjs` on 11 events (session start and end, tool use, permission prompts,
      workers starting and stopping), added beside any hooks you have;

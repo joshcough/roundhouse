@@ -4,7 +4,8 @@
 //   tokenGate({switches, input, parent, rounds}) -> {deny: <reason>} | {allow: true, review: <kind> | ""}
 //     switches: tokenSwitchValues(...); input: the Agent call's tool_input; parent: the spawning agent's id ("" for the
 //     main session); rounds: readRounds(state, parent), that worker's review rounds so far; live: liveHelpers(state,
-//     parent, ...), the helpers that worker has running now
+//     parent, ...), the helpers that worker has running now; running: runningAgents(state, ...), every agent running on
+//     this bridge; maxRunning: hook.json `maxRunning` (the machine-wide cap, below)
 // One classifier (tools/helper-kind.mjs) for this and the token report, so "a UI review" means the same in both.
 //
 // Review rounds (reviewRounds): counted per worker and kind of review. Several reviewers started together (a review
@@ -36,8 +37,16 @@ export function roundFor(rounds, kind, named = 1) {
 export function tokenGate(o = {}) {
   const r = switchGate(o), live = Array.isArray(o.live) ? o.live : [];
   if (r.allow && o.parent && live.length) return {deny: oneHelperText(live[0])};
+  const max = maxRunningOf(o.maxRunning), running = Array.isArray(o.running) ? o.running.length : 0;
+  if (r.allow && max > 0 && running >= max) return {deny: capText(running, max)};
   return r;
 }
+// The machine-wide cap (to-do #1476): at most maxRunning agents (workers and their helpers, foreground or background)
+// running at once on this bridge, counted from the rows it shows as running (runningAgents). hook.json `maxRunning`: a
+// whole number, 0 = no cap; anything else = MAX_RUNNING_DEFAULT. The main session's spawns count too: it is the same machine.
+export const MAX_RUNNING_DEFAULT = 8;
+export const maxRunningOf = v => Number.isInteger(v) && v >= 0 ? v : MAX_RUNNING_DEFAULT;
+export const capText = (n, max) => `Refused: ${n} agents are running on this machine and the limit is ${max} at once. Wait for one to finish (its report comes back), or do this step yourself instead of starting a helper.`;
 export const oneHelperText = h => `Refused: you already have a helper running (${h && h.label ? JSON.stringify(String(h.label).slice(0, 60)) : "started a moment ago"}). A worker runs one helper at a time. Wait for that helper to finish (its report comes back to you), or do this step yourself.`;
 function switchGate({switches = {}, input = {}, parent = "", rounds = {}} = {}) {
   const k = helperKind({description: input.description, agentType: input.subagent_type, prompt: input.prompt});
@@ -97,22 +106,45 @@ export function liveHelpers(stateDir, parent, {except = "", now = Date.now()} = 
   if (!parent || !ID.test(parent)) return [];
   const rows = agentRows(stateDir), known = new Set(rows.map(a => a.toolUseId).filter(Boolean)), out = [];
   for (const a of rows) if (a.parent === parent && !FINISHED.has(a.state) && a.toolUseId !== except && a.id !== except) out.push({id: String(a.id), label: String(a.label || "")});
-  const dir = claimDir(stateDir, parent);
+  for (const n of freshClaims(claimDir(stateDir, parent), {except, now})) if (!known.has(n)) out.push({id: n, label: ""});
+  return out;
+}
+// ---- the machine-wide cap (to-do #1476): every agent row the bridge shows as running (state running or waiting; not
+// queued, paused, finished, nor a background job), anyone's, plus the hook's own spawn claims (<state>/spawn-claims/<tool
+// use id>) the bridge has no row for yet. Same claim rules as above, so side-by-side spawns cannot all pass.
+const RUNNING = new Set(["running", "waiting"]);
+const spawnClaimDir = stateDir => path.join(stateDir, "spawn-claims");
+export function runningAgents(stateDir, {except = "", now = Date.now()} = {}) {
+  const rows = agentRows(stateDir), known = new Set(rows.map(a => a.toolUseId).filter(Boolean)), out = [];
+  for (const a of rows) if (RUNNING.has(a.state) && a.toolUseId !== except && a.id !== except) out.push({id: String(a.id), label: String(a.label || "")});
+  return [...out, ...freshClaims(spawnClaimDir(stateDir), {except, now}).filter(n => !known.has(n)).map(id => ({id, label: ""}))];
+}
+function freshClaims(dir, {except, now}) {
   let names = []; try { names = fs.readdirSync(dir); } catch {}
+  const out = [];
   for (const n of names) {
     if (n === except || n.endsWith(".tmp")) continue;
     let at = 0; try { at = fs.statSync(path.join(dir, n)).mtimeMs; } catch { continue; }
     if (now - at > HELPER_CLAIM_MS) { try { fs.unlinkSync(path.join(dir, n)); } catch {} continue; }
-    if (!known.has(n)) out.push({id: n, label: ""});
+    out.push(n);
   }
   return out;
 }
+export const withSpawnLock = (stateDir, fn) => withLock(spawnClaimDir(stateDir) + ".lock", fn);
+export function claimSpawn(stateDir, toolUseId) {
+  if (!ID.test(String(toolUseId || ""))) return;
+  const dir = spawnClaimDir(stateDir);
+  try { fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(path.join(dir, toolUseId), String(Date.now()), {mode: 0o600}); } catch {}
+}
+
 // Runs fn() under this worker's lock (a directory: mkdir is atomic), so a check and its claim are one step. A lock left by
 // a killed hook is taken over after 5 s; no lock within ~1.5 s: fn runs anyway (never a hang, never a crash).
 export function withHelperLock(stateDir, parent, fn) {
   const dir = claimDir(stateDir, parent);
-  if (!dir) return fn();
-  const lock = dir + ".lock", end = Date.now() + 1500;
+  return dir ? withLock(dir + ".lock", fn) : fn();
+}
+function withLock(lock, fn) {
+  const end = Date.now() + 1500;
   let held = false;
   try { fs.mkdirSync(path.dirname(lock), {recursive: true}); } catch {}
   while (!held) {

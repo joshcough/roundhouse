@@ -172,7 +172,7 @@ render p =
         , if null p.cards && null p.holds then HH.text "" else HH.div [ cls [ "cards" ], testId "ai.chat.cards" ] (map hold p.holds <> map card p.cards)
         ]
     -- to-do #1290: a row of its own under the log (it used to float 110 px up, over a card or the last note)
-    , if p.newPill then HH.div [ cls [ "new-pill-row" ] ] [ button [ "new-pill" ] "ai.chat.new" ToBottom "New messages ↓" ] else if p.backPill then HH.div [ cls [ "new-pill-row" ] ] [ button [ "new-pill" ] "ai.chat.back" ToBottom "Back to the newest ↓" ] else HH.text ""
+    , if p.newPill then HH.div [ cls [ "new-pill-row" ] ] [ button [ "new-pill" ] "ai.chat.new" ToBottom "New messages ↓" ] else if p.backPill then HH.div [ cls [ "new-pill-row" ] ] [ button [ "back-pill" ] "ai.chat.back" ToBottom "Back to the newest ↓" ] else HH.text ""
     , HH.div [ cls [ "composer" ] ]
         [ handsFreeRow p.handsFree
         , case p.sendError of

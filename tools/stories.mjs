@@ -17,6 +17,8 @@
 //   wait-owner <ref> --why <text>           marks a story only the owner can move (label waits-on-owner): the queue never lists it
 //   unwait-owner <ref>                      clears the mark
 //   rank <ref> --top | --before <ref> | --after <ref> | --to <n>       moves one line of the order issue
+//   order --refresh                         rewrites the label after each story on the order issue (whose move it is);
+//                                           new, rank, close, tick and untick do it too (--no-labels: not)
 //   tick <ref> <id> --proof <text>          ticks one criterion and records the proof in a comment
 //   untick <ref> <id> [--reason <text>]
 //   check <ref> [--ready] [--json]          exit 0 when every live criterion is ticked with proof; --ready: exit 0 when
@@ -62,7 +64,7 @@ class UsageError extends Error {}
 export class GhError extends Error {}
 const fail = msg => { throw new StoryError(msg); };
 
-const GLOBAL = {"--gh": "v", "--config": "v", "--watchers": "v", "--state-dir": "v", "--repos": "v", "--order": "v", "--done-days": "v", "--lock-wait": "v", "--bridge": "v", "--json": "b", "--help": "b"};
+const GLOBAL = {"--gh": "v", "--config": "v", "--watchers": "v", "--state-dir": "v", "--repos": "v", "--order": "v", "--done-days": "v", "--lock-wait": "v", "--bridge": "v", "--no-labels": "b", "--json": "b", "--help": "b"};
 const PLACE = {"--top": "b", "--before": "v", "--after": "v", "--to": "v"};
 export const COMMANDS = {
   new: {args: [], flags: {"--repo": "v", "--title": "v", "--why": "v", "--ac": "m", "--ac-owner": "m", "--blocked-by": "m", ...PLACE, "--plan": "v", "--todo": "v", "--note": "v"}},
@@ -79,6 +81,7 @@ export const COMMANDS = {
   untick: {args: ["ref", "id"], flags: {"--repo": "v", "--reason": "v"}},
   check: {args: ["ref"], flags: {"--repo": "v", "--ready": "b"}},
   close: {args: ["ref"], flags: {"--repo": "v", "--not-planned": "b", "--reason": "v", "--comment": "v", "--note": "v"}},
+  order: {args: [], flags: {"--refresh": "b"}},
   init: {args: [], flags: {"--repo": "v"}},
   "pr-check": {args: ["pr"], flags: {}},
   summary: {args: ["ref"], flags: {"--repo": "v", "--post": "b", "--not-done": "m"}},
@@ -451,6 +454,29 @@ function noPrivateRefs(H, repo, isPrivate, text, what) {
     if (priv) fail(`${what} names ${refText(r)}, which is in a private repo (or one that cannot be read): a public story never names a private one`);
   }
 }
+// The label after a story on the order (docs/stories.md): whose move it is, and how many criteria are open.
+//   blocked by <ref>        a blocker is open
+//   Claude: working         the bridge says a to-do or an agent is on it
+//   waiting on: you         the owner label, or every open criterion is the owner's (F.ownerOnly)
+//   waiting on: Claude      anything else
+export function ownerLabel(H, w, s, {on = new Map(), owners = [], showPrivate = false} = {}) {
+  if (!s.open || !s.isStory || !s.trusted) return "";
+  const live = F.liveCriteria(s.parsed), open = live.filter(c => !c.done), by = blockers(H, s, w).filter(b => b.open);
+  const count = ` (${open.length} open)`;
+  if (by.length) return "blocked by " + by.map(b => b.private && !showPrivate ? "a private story" : b.ref).join(", ") + count;
+  if (on.get(refKey(s))) return "Claude: working" + count;
+  if (s.waitsOnOwner || (open.length && !F.claudeOpen(live, owners).length)) return "waiting on: you" + count;
+  return "waiting on: Claude" + count;
+}
+// → ref text → label | undefined, for F.editOrder: a story this run cannot see keeps its line as it is
+function labelFn(H, cfg, w, story, orderPrivate) {
+  const L = cfg.labels;
+  if (!L) return null;
+  return r => {
+    const k = refKey(parseRef(r)), s = story && refKey(parseRef(story.ref)) === k ? story : w && w.stories.get(k);
+    return s ? ownerLabel(H, w, s, {on: L.on, owners: L.owners, showPrivate: orderPrivate}) : undefined;
+  };
+}
 const same = (a, b) => String(a).replace(/\r\n/g, "\n").trimEnd() === String(b).replace(/\r\n/g, "\n").trimEnd();
 // One write of the order issue: under the lock; refused when the issue changed between the read and the write; read
 // again after the write and tried once more when the change is not there. Every write also drops a story's second
@@ -468,7 +494,7 @@ function writeOrder(H, cfg, w, change, warn) {
       const old = Date.now() - cfg.doneDays * 86400000;
       const known = r => w && w.stories.get(refKey(parseRef(r)));
       const prune = order.refs.filter(r => { const s = known(r); return s && !s.open && s.closedAt && Date.parse(s.closedAt) < old; });
-      const res = F.editOrder(order.issue.body, cfg.order, {move: change.move, place: change.place, remove: change.remove, prune, isOpen: r => { const s = known(r); return !s || s.open; }});
+      const res = F.editOrder(order.issue.body, cfg.order, {move: change.move, place: change.place, remove: change.remove, prune, labels: labelFn(H, cfg, w, change.story, order.issue.private), isOpen: r => { const s = known(r); return !s || s.open; }});
       if (res.body === order.issue.body) return {...res, order: order.issue.ref, written: false};
       if (H.one(order.issue.ref, {fresh: true}).body !== order.issue.body) fail(`the order issue ${order.issue.ref} changed since it was read: nothing was written. Run the command again.`);
       H.rest("PATCH", repoPath(order.issue), {body: res.body});
@@ -614,16 +640,36 @@ async function nextStories(rows, o, cfg, w, io, json, warn) {
 }
 
 // ---- the commands ----
-export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s => process.stderr.write(s + "\n")}) {
+// Whose move each story on the order is (the label after its line): the bridge says who is on it, so ask it first.
+const LABELLED = new Set(["new", "rank", "close", "tick", "untick", "order"]);
+export async function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s => process.stderr.write(s + "\n")}) {
+  const {cmd, o} = parseArgs(argv);
+  let labels = null;
+  if (LABELLED.has(cmd) && !o["--no-labels"]) {
+    const b = await bridgeView(o);
+    labels = {on: b ? b.on : new Map(), owners: []};
+  }
+  return runCmd(argv, io, labels);
+}
+function runCmd(argv, io, labels) {
   const {cmd, args, o} = parseArgs(argv);
   if (cmd === "help") { io.out(usage()); return 0; }
   const cfg = readConfig(o), H = hub(makeGh(o["--gh"], {limitDir: cfg.stateDir}));
+  if (labels && cfg.stateDir) labels.owners = ownerNamesLoad(cfg.stateDir);
+  cfg.labels = cfg.order ? labels : null;
   const warn = m => io.err("stories: " + m), json = x => io.out(JSON.stringify(x, null, 1));
   const defaultRepo = o["--repo"] || (cfg.repos.length === 1 ? cfg.repos[0] : "");
   const ref = text => parseRef(text, defaultRepo) || fail(`not a story reference: ${text} (owner/repo#12, an issue's URL, or #12 with --repo)`);
   const need = (flag, what) => { const v = o[flag]; if (v == null || (typeof v === "string" && !v.trim())) throw new UsageError(`${cmd} needs ${flag} <${what}>`); return v; };
   // the world when repos are configured, else only what the one story shows
   const maybeWorld = r => { const c = cfg.repos.length ? cfg : {...cfg, repos: [r.repo]}; try { return world(H, c, warn); } catch (err) { if (err instanceof GhError) { warn(err.message); return null; } throw err; } };
+  // the labels on the order after a change to a story: said, not a failure, when the order cannot be written
+  const refreshLabels = s => {
+    if (!cfg.order || !cfg.labels) return null;
+    try { return writeOrder(H, cfg, maybeWorld(s), {}, warn); }
+    catch (err) { if (!(err instanceof StoryError || err instanceof GhError)) throw err; warn("the order labels were not refreshed: " + err.message); return null; }
+  };
+
   const view = (s, w, by) => {
     const p = F.proofs(s.comments), g = F.gate(s.parsed, s.comments);
     return {ref: s.ref, title: s.title, url: s.url, state: stateOf(s, by), rank: rankOf(w, s.ref) || null, trusted: true, why: s.parsed.why,
@@ -722,7 +768,7 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
       catch (err) { if (!(err instanceof StoryError)) throw err; warn(err.message); }
     }
     if (cfg.order) {
-      const res = writeOrder(H, cfg, w, {move: s.ref, place: place || {end: true}, story: s}, warn);
+      const res = writeOrder(H, cfg, w, {move: s.ref, place: place || {end: true}, story: by.length ? H.one(s.ref, {fresh: true}) : s}, warn);
       io.out(`${s.ref} ${s.url}\nrank ${res.rank} in ${res.order}`);
     } else { io.out(`${s.ref} ${s.url}`); warn("no order repo is configured: the story is not ranked"); }
     return 0;
@@ -804,6 +850,18 @@ export function run(argv, io = {out: s => process.stdout.write(s + "\n"), err: s
     const {s, res} = editBody(H, cfg, r, cmd, s => F.tickCriterion(s.body, args[1], done));
     comment(H, s, done ? F.proofLine(res.id, proof) : F.untickLine(res.id, proof));
     io.out(`${s.ref} ${res.id} ${done ? "ticked" : "unticked"}: ${res.text}`);
+    refreshLabels(s);
+    return 0;
+  }
+
+  if (cmd === "order") {
+    if (!o["--refresh"]) throw new UsageError("order needs --refresh (it rewrites the label after each story on the order issue)");
+    if (!cfg.order) fail("no order repo is configured (--order <owner/repo>)");
+    if (!cfg.labels) fail("--no-labels and --refresh do not go together");
+    const w = world(H, cfg, warn);
+    for (const e of w.errors) warn("could not read " + e);
+    const res = writeOrder(H, cfg, w, {}, warn);
+    io.out(`${res.order} labels ${res.written ? "refreshed" : "already current"}`);
     return 0;
   }
 

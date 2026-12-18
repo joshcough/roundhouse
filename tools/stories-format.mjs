@@ -429,12 +429,31 @@ export function parseOrder(body, orderRepo = "") {
 }
 export const orderRefs = (body, orderRepo = "") => parseOrder(body, orderRepo).entries.map(e => e.ref);
 
+// The label after a story's reference on its order line: `1. owner/app#12 — waiting on: you (2 open)`. The parser reads
+// only the reference, so the label is for the reader and a move of the line keeps it. A write replaces a label of this
+// shape and leaves any other words after the reference alone.
+const ORDER_LINE_FULL = /^([ \t]*(?:[0-9]+[.)]|[-*])[ \t]+)(\S+)(.*)$/;
+const ORDER_LABEL_RX = /[ \t]+\u2014[ \t]+(?:waiting on: |Claude: working|blocked by ).*$/;
+export const ORDER_LABEL_SEP = " \u2014 ";
+// labelOf(refText) → text | "" (no label) | undefined (leave the line as it is). → the lines with each story's label.
+export function labelOrderLines(lines, orderRepo, labelOf) {
+  return lines.map(line => {
+    const m = ORDER_LINE_FULL.exec(line);
+    const ref = m ? parseRef(m[2].replace(/[,;:.]+$/, ""), orderRepo) : null;
+    if (!ref) return line;
+    const text = labelOf(refText(ref));
+    if (text === undefined) return line;
+    const rest = m[3].replace(ORDER_LABEL_RX, "");
+    return m[1] + m[2] + rest + (text ? ORDER_LABEL_SEP + text : "");
+  });
+}
+
 // One write of the order: a story's second line goes, the lines of `prune` (stories closed long ago) go, and then
 // `move` puts one story where `place` says, or `remove` takes one out. Every other line stays as it was written.
 //   place: {top: true} | {before: ref} | {after: ref} | {to: n} | {end: true}. `to` counts open ranked stories (isOpen
 //   says which references are open; one it does not know counts as open), not lines.
 // → {body, moved, removed: [refs], rank}
-export function editOrder(body, orderRepo, {move = null, place = {end: true}, remove = null, prune = [], isOpen = () => true} = {}) {
+export function editOrder(body, orderRepo, {move = null, place = {end: true}, remove = null, prune = [], isOpen = () => true, labels = null} = {}) {
   const eol = eolOf(body), parsed = parseOrder(body, orderRepo);
   const key = r => refKey(typeof r === "string" ? (parseRef(r, orderRepo) || fail("not a story reference: " + r)) : r);
   const gone = new Set(prune.map(key)), removed = [];
@@ -448,7 +467,8 @@ export function editOrder(body, orderRepo, {move = null, place = {end: true}, re
     else if (e.key === moving) { drop.add(e.line); kept = parsed.lines[e.line]; }
   }
   const lines = parsed.lines.filter((_, i) => !drop.has(i));
-  if (!move) return {body: lines.join(eol), moved: false, removed, rank: 0};
+  const relabel = ls => labels ? labelOrderLines(ls, orderRepo, labels) : ls; // labels: ref text → label (labelOrderLines)
+  if (!move) return {body: relabel(lines).join(eol), moved: false, removed, rank: 0};
   const now = parseOrder(lines.join("\n"), orderRepo).entries;
   const anchor = r => { const e = now.find(x => x.key === key(r)); if (!e) fail(`${typeof r === "string" ? r : refText(r)} is not in the order, so nothing can be ranked against it`); return e.line; };
   const open = now.filter(e => isOpen(e.ref));
@@ -470,7 +490,7 @@ export function editOrder(body, orderRepo, {move = null, place = {end: true}, re
     lines.splice(at, 0, line);
     if (at === lines.length - 1) lines.push("");
   }
-  const out = lines.join(eol), after = parseOrder(out, orderRepo).entries.filter(e => isOpen(e.ref) || e.key === moving);
+  const out = relabel(lines).join(eol), after = parseOrder(out, orderRepo).entries.filter(e => isOpen(e.ref) || e.key === moving);
   return {body: out, moved: true, removed, rank: after.findIndex(e => e.key === moving) + 1};
 }
 export const newOrderBody = () => "The order stories are planned in, top first. One story per line; move a line to re-rank.\n";

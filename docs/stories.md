@@ -70,6 +70,20 @@ the reference, `#n` for a story in the order's own repo, an issue's URL, and wor
 are kept. A story's rank is its place among the stories that are still open; a story not in the list is unranked and
 comes last, oldest first.
 
+**Whose move it is.** GitHub's green icon only means "open", so each line carries a label after its reference:
+`1. owner/app#12 — waiting on: you (2 open)`. The reader takes the reference only, so moving a line keeps its label.
+The labels, first match wins (the number is the open criteria):
+
+- `blocked by owner/app#7 (2 open)`: a blocker is open.
+- `Claude: working (2 open)`: the bridge (`GET /v1/stories`, its `on` field) says a to-do or an agent is on it.
+- `waiting on: you (2 open)`: the story has the `waits-on-owner` label, or every open criterion is the owner's (the
+  `(owner)` marker, else the words `ownerOnly` knows).
+- `waiting on: Claude (2 open)`: anything else.
+
+A write replaces a label of this shape and leaves other words after the reference. `new`, `rank`, `close`, `tick`,
+`untick` and `order --refresh` refresh every label in the same write; with no bridge answering, nothing counts as
+"working". A change to a blocker or an owner label shows at the next of these (`order --refresh` forces it).
+
 Every write of the order takes a lock (a file in the bridge's state folder), compares the issue with what it read just
 before writing and refuses when it changed, and reads it back afterwards (trying once more when the change is not
 there). It also removes a story's second line, and the lines of stories closed more than `doneDays` ago.
@@ -101,6 +115,7 @@ A `<ref>` is `owner/repo#12`, the issue's URL, or `#12` when `--repo` is given o
 | `update <ref>` | `--title <t>`, `--why <w>`, `--note <text>`, `--ac-add <c>`, `--ac-add-owner <c>` (with the `(owner)` marker), `--ac-edit <id> <c>`, `--ac-drop <id>` (the last four repeatable). A criteria change adds a comment that says what changed. |
 | `block <ref> --by <ref>`, `unblock <ref> --by <ref>` | Links or unlinks. Refuses a loop, and a private reference in a public body. |
 | `rank <ref>` | With `--top`, `--before <ref>`, `--after <ref>` or `--to <n>`: moves one line of the order issue. Warns when the story lands above one of its own blockers. |
+| `order --refresh` | Rewrites the label after each story's reference on the order issue (see "Whose move it is" under The order). `new`, `rank`, `close`, `tick` and `untick` do the same in their own write; `--no-labels` skips it. |
 | `tick <ref> <id> --proof <text>` | Ticks one criterion and adds a comment whose first line is `AC2 met: <proof>`. |
 | `untick <ref> <id>` | Clears the box and adds `AC2 unticked` (`--reason <text>`); the older proof no longer counts. |
 | `check <ref>` | Exit 0 when every live criterion is ticked **with proof**; else exit 1 and the list. An open blocker is a warning here. `check <ref> --ready` answers "may work start": exit 1 while a blocker is open. |

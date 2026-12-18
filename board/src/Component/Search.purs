@@ -25,6 +25,7 @@ module Component.Search
   , searchButton
   , sheet
   , searchError
+  , selectBox
   , resultsLine
   ) where
 
@@ -51,6 +52,10 @@ import Halogen.Svg.Elements as SE
 import JSURI (encodeURIComponent)
 import Utils.Json as J
 import Utils.Time (stamp)
+import Effect (Effect)
+
+-- | The box focused, its words selected (Search.js).
+foreign import selectBox :: Effect Unit
 
 -- | open: the sheet is up. query: the box's words. seq: the newest asking (a late answer to an older one is dropped).
 -- | asked: the words the shown answer is for. sel: the highlighted hit (an index into hitKeys), Up / Down move it.
@@ -109,18 +114,18 @@ decodeSearch j = do
     Just [ a, b ] -> Tuple <$> (toNumber a >>= fromNumber) <*> (toNumber b >>= fromNumber)
     _ -> Nothing
 
--- | A kind's name as a group heading.
-kindName :: String -> String
-kindName = case _ of
+-- | A kind's name as a group heading; many: what this board calls its changes ("PRs" or "MRs", the lane's own word).
+kindName :: String -> String -> String
+kindName many = case _ of
   "chat" -> "Chat"
   "todos" -> "To do"
   "workers" -> "Workers"
-  "changes" -> "MRs"
+  "changes" -> many
   k -> k
 
 -- | "Chat · 3", or "Chat · 20 of 143" when the bridge cut the list.
-groupTitle :: Group -> String
-groupTitle g = kindName g.kind <> " \x00b7 " <> (if g.total > length g.hits then show (length g.hits) <> " of " <> show g.total else show g.total)
+groupTitle :: String -> Group -> String
+groupTitle many g = kindName many g.kind <> " \x00b7 " <> (if g.total > length g.hits then show (length g.hits) <> " of " <> show g.total else show g.total)
 
 -- | What the sheet draws, in screen order: each group's heading, then its hits, numbered across the whole list (the
 -- | number is what Up / Down and Enter use).
@@ -134,12 +139,12 @@ instance Show ListRow where
   show (Heading k t) = "Heading " <> show k <> " " <> show t
   show (Item i h) = "Item " <> show i <> " " <> show h.key
 
-listOf :: Answer -> Array ListRow
-listOf a = (foldl step { n: 0, rows: [] } a.groups).rows
+listOf :: String -> Answer -> Array ListRow
+listOf many a = (foldl step { n: 0, rows: [] } a.groups).rows
   where
   step acc g =
     { n: acc.n + length g.hits
-    , rows: snoc acc.rows (Heading g.kind (groupTitle g)) <> mapWithIndex (\i h -> Item (acc.n + i) h) g.hits
+    , rows: snoc acc.rows (Heading g.kind (groupTitle many g)) <> mapWithIndex (\i h -> Item (acc.n + i) h) g.hits
     }
 
 -- | Every hit's row key, in screen order.
@@ -187,7 +192,7 @@ searchError = case _ of
   BadAnswer -> "The bridge's answer could not be read."
   _ -> "Search failed."
 
--- | "3 results, newest first", or, when a group was cut, "161 results: the newest 20 of each kind".
+-- | "3 results, newest first", "1 result", or, when a group was cut, "161 results: the newest 20 of each kind. Add a word to narrow it."
 resultsLine :: Maybe Answer -> String
 resultsLine = case _ of
   Nothing -> ""
@@ -197,7 +202,7 @@ resultsLine = case _ of
       cut = foldl (\b g -> b || g.total > length g.hits) false a.groups
       n = if total == 1 then "1 result" else show total <> " results"
     in
-      if cut then n <> ": the newest 20 of each kind" else n <> ", newest first"
+      if cut then n <> ": the newest 20 of each kind. Add a word to narrow it." else if total == 1 then n else n <> ", newest first"
 
 -- | The longest path the relay takes is 1024 characters; the board stays under this.
 pathMax :: Int
@@ -220,7 +225,7 @@ queryPath q = go (CP.length w)
 -- | The header's search button (AC1: the app shows this same board, so it is the app's search button too).
 searchButton :: forall w. HH.HTML w Action
 searchButton =
-  HH.button [ cls [ "search-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SearchOpen, testId "board.search", HP.title "Search chat, to-dos, workers and MRs (/)", HP.attr (HH.AttrName "aria-label") "Search" ]
+  HH.button [ HP.id "search-btn", cls [ "search-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SearchOpen, testId "board.search", HP.title "Search everything (/)", HP.attr (HH.AttrName "aria-label") "Search" ]
     [ SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, HP.attr (HH.AttrName "aria-hidden") "true" ]
         [ SE.circle [ SA.cx 6.8, SA.cy 6.8, SA.r 4.6, SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.6 ]
         , SE.line [ SA.x1 10.2, SA.y1 10.2, SA.x2 14.2, SA.y2 14.2, SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.8 ]
@@ -228,7 +233,8 @@ searchButton =
     , HH.span [ cls [ "search-btn-word" ] ] [ HH.text "Search" ]
     ]
 
-type SheetIn = { search :: SearchState, now :: Number, tz :: Number }
+-- | many: the board's own word for its changes ("PRs" or "MRs").
+type SheetIn = { search :: SearchState, now :: Number, tz :: Number, many :: String }
 
 -- | The sheet: the box, a line saying what is happening, the grouped hits. A tap outside the sheet closes it.
 sheet :: forall w. SheetIn -> HH.HTML w Action
@@ -242,17 +248,17 @@ sheet p =
                 , cls [ "search-box" ]
                 , HP.type_ HP.InputSearch
                 , HP.value s.query
-                , HP.placeholder "Search chat, to-dos, workers and MRs"
+                , HP.placeholder "Search everything"
                 , HP.autocomplete HP.AutocompleteOff
                 , HP.attr (HH.AttrName "enterkeyhint") "search"
-                , HP.attr (HH.AttrName "aria-label") "Search chat, to-dos, workers and MRs"
+                , HP.attr (HH.AttrName "aria-label") ("Search chat, to-dos, workers and " <> p.many)
                 , HE.onValueInput SearchInput
                 , HE.onKeyDown SearchKey
                 , testId "board.searchBox"
                 ]
             , HH.button [ cls [ "chip", "search-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SearchClose, testId "board.searchClose" ] [ HH.text "Close" ]
             ]
-        , HH.p [ cls [ "dim", "search-state" ], testId "board.searchState", HP.attr (HH.AttrName "role") "status" ] [ HH.text stateLine ]
+        , HH.p [ cls [ "dim", "search-state" ], testId "board.searchState", HP.attr (HH.AttrName "role") "status" ] (stateLine <> (if CP.length words < minChars then [ HH.span [ cls [ "search-keys-hint" ] ] [ HH.text " Up and down pick a result, Enter opens it, Esc closes." ] ] else []))
         , HH.div [ cls [ "search-list" ], testId "board.searchList" ] (map row rows)
         ]
     ]
@@ -260,14 +266,14 @@ sheet p =
   s = p.search
   words = trim s.query
   current = s.asked == words
-  rows = if current then maybe [] listOf s.answer else []
+  rows = if current then maybe [] (listOf p.many) s.answer else []
   count = if current then maybe 0 (length <<< hitKeys) s.answer else 0
   stateLine
-    | CP.length words < minChars = "Type at least 2 letters. Up and down pick a result, Enter opens it, Esc closes."
-    | Just e <- s.error = e
-    | not current = "Searching\x2026"
-    | count == 0 = "No matches for \x201c" <> words <> "\x201d"
-    | otherwise = resultsLine (if current then s.answer else Nothing)
+    | CP.length words < minChars = [ HH.text ("Type at least 2 letters to search chat, to-dos, workers and " <> p.many <> ".") ]
+    | Just e <- s.error = [ HH.text e ]
+    | not current = [ HH.text "Searching\x2026" ]
+    | count == 0 = [ HH.text ("No matches for \x201c" <> words <> "\x201d. Check the spelling, or try fewer words.") ]
+    | otherwise = [ HH.text (resultsLine (if current then s.answer else Nothing)) ]
   row = case _ of
     Heading kind title -> HH.h3 [ cls [ "search-group" ], testId ("board.searchGroup." <> kind) ] [ HH.text title ]
     Item i h ->
@@ -284,6 +290,19 @@ sheet p =
             , if h.t > 0.0 then HH.span [ cls [ "dim", "search-hit-when" ] ] [ HH.text (stamp p.tz p.now h.t) ] else HH.text ""
             ]
         , if A.elem h.field [ "id", "title", "label" ] then HH.text ""
-          else HH.span [ cls [ "search-hit-text" ] ] (map seg (segments h.text h.marks))
+          else HH.span [ cls [ "search-hit-text" ] ] ((if fieldWord h.field == "" then [] else [ HH.span [ cls [ "dim", "search-hit-field" ] ] [ HH.text (fieldWord h.field <> ": ") ] ]) <> map seg (segments h.text h.marks))
         ]
   seg x = if x.hit then HH.mark_ [ HH.text x.text ] else HH.text x.text
+
+-- | Where in its row a snippet came from (UI review: a worker's brief or its report), "" for a chat message.
+fieldWord :: String -> String
+fieldWord = case _ of
+  "detail" -> "Detail"
+  "why" -> "Why"
+  "doneWhen" -> "Done when"
+  "steps" -> "Steps"
+  "brief" -> "Brief"
+  "report" -> "Report"
+  "branch" -> "Branch"
+  "ref" -> "Number"
+  _ -> ""

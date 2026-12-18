@@ -10,6 +10,7 @@
 import {DEFAULT_APP, currentApp} from "../tools/apps.mjs";
 import {shownText} from "./served.mjs";
 import {changeRef} from "./changes.mjs";
+import {plainWords} from "./stars.mjs";
 
 export const QUERY_MAX = 200, WORDS_MAX = 8, QUERY_MIN = 2, HITS_MAX = 20, SNIPPET_MAX = 160;
 export const KINDS = ["chat", "todos", "workers", "changes"];
@@ -61,7 +62,8 @@ export function snippetOf(text, words, max = SNIPPET_MAX) {
 // whose brief says parity). [fieldName, text] of the field holding the most of the words (a tie: the earlier field), or null.
 function firstMatch(fields, words) {
   const fs = [];
-  for (const [name, text] of fields) if (text != null && text !== "") { const s = String(text); fs.push([name, s, s.toLowerCase()]); }
+  if (!hasAll(fields.map(f => f[1] == null ? "" : String(f[1])).join("\n").toLowerCase(), words)) return null; // the cheap test first: most rows end here
+  for (const [name, text] of fields) if (text != null && text !== "") { const s = plainWords(text); if (s) fs.push([name, s, s.toLowerCase()]); } // UI review: Markdown marks and tags off, as the chat draws them
   if (!hasAll(fs.map(f => f[2]).join("\n"), words)) return null;
   let best = null, most = 0;
   for (const [name, s, lower] of fs) {
@@ -143,7 +145,7 @@ export function searchAll(data, words, {limit = HITS_MAX} = {}) {
   for (const c of d.changes || []) {
     if (!c || !c.id) continue;
     const m = firstMatch([["title", c.title], ["ref", changeRef(c)], ["id", c.id], ["branch", c.source]], words);
-    if (m) changes.push(hit("change:" + c.id, +c.updated || +c.created || 0, flat(c.title), [c.repo, c.state].filter(Boolean).join(" \u00b7 "), m));
+    if (m) changes.push(hit("change:" + c.id, +c.updated || +c.created || 0, flat(c.title), [c.repo, changeRef(c), c.state].filter(Boolean).join(" \u00b7 "), m));
   }
   out.push(group("changes", changes, limit));
 

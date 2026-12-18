@@ -231,6 +231,7 @@ type State =
   , seenNoteT :: Number
   , atBottom :: Boolean
   , newPill :: Boolean
+  , searchBack :: Boolean -- story #326 (UI review): after a search opened an old note, a pill back to the newest
   , filter :: String
   , filterOpen :: Boolean
   , finishedSearch :: String -- to-do #343
@@ -452,6 +453,7 @@ initialState i =
   , seenNoteT: 0.0
   , atBottom: true
   , newPill: false
+  , searchBack: false
   , filter: ""
   , filterOpen: false
   , finishedSearch: ""
@@ -593,7 +595,7 @@ render s =
             Nothing -> [ tokenForm s ]
           Nothing -> [ laneBar s, skippedLine s, panesView s, toast s ]
         <> (if s.settingsOpen then [ Settings.sheet (settingsView s) ] else [])
-        <> (if s.search.open then [ Search.sheet { search: s.search, now: s.now, tz: s.tz } ] else []) -- story #326
+        <> (if s.search.open then [ Search.sheet { search: s.search, now: s.now, tz: s.tz, many: (changeWordsOf s).many } ] else []) -- story #326
         <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
         <> (if s.updateOpen then [ updateSheet ] else [])
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
@@ -924,7 +926,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen }
     Plan -> PlanPanel.render { scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -1787,7 +1789,7 @@ handleAction = case _ of
       -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
       -- changed (a redraw per frame kept the page busy under his finger).
       when (bottom /= st0.atBottom || (st0.newPill && bottom)) do
-        H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom }
+        H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom, searchBack = st.searchBack && not bottom }
   OlderThread -> do
     -- story #213: the bridge's older page first (it reads on into its archive, so a device that never saw a row gets
     -- it, and it is kept here too); when the bridge has nothing older or cannot be reached, this device's own. The time
@@ -1854,8 +1856,10 @@ handleAction = case _ of
   StarJump key -> starJump key
   SearchOpen -> do -- story #326: the last search stays in the box (reopening finds it again)
     H.modify_ \st -> st { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
-    liftEffect (focusById "search-box")
-  SearchClose -> H.modify_ \st -> st { search = st.search { open = false } }
+    liftEffect Search.selectBox -- UI review: the old words selected, so typing replaces them
+  SearchClose -> do
+    H.modify_ \st -> st { search = st.search { open = false } }
+    liftEffect (focusById "search-btn") -- UI review: the focus goes back to the button
   SearchInput q -> do
     s <- H.modify \st -> st { search = st.search { query = q, seq = st.search.seq + 1, error = Nothing, sel = 0 } }
     when (SCU.length (trim q) >= Search.minChars) do
@@ -2733,9 +2737,12 @@ searchPick k = do
   if isJust (stripPrefix (Pattern "note:") k) || isJust (stripPrefix (Pattern "msg:") k) then do
     showChat
     starJump k
+    H.modify_ \st -> st { searchBack = not st.atBottom } -- UI review: one tap back to the newest
   else do
     s <- H.get
     for_ (stripPrefix (Pattern "todo:") k >>= Int.fromString) \id -> when (any (\t -> t.id == id) s.todos && not (elem id s.openTodos)) (handleAction (ToggleTodo id))
+    -- UI review: a worker opens with its brief and report showing (its matched words are there); an archived one opens once paged in
+    for_ (stripPrefix (Pattern "agent:") k) \id -> H.modify_ \st -> st { openAgents = if elem id st.openAgents then st.openAgents else cons id st.openAgents }
     H.modify_ \st -> st { rowLink = Just { hash: domId k, since: st.now }, rowNote = Nothing }
     rowLinkStep
 
@@ -3263,7 +3270,7 @@ toBottom = do
     let e = HTMLElement.toElement h
     height <- liftEffect (Element.scrollHeight e)
     liftEffect (Element.setScrollTop height e)
-  H.modify_ _ { atBottom = true, newPill = false }
+  H.modify_ _ { atBottom = true, newPill = false, searchBack = false }
 
 blur :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 blur = liftEffect do

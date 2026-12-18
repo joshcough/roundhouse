@@ -88,7 +88,9 @@ test("search: groups in the order chat, to-dos, workers, MRs, a kind with no hit
   assert.deepEqual(g("workers").hits.map(h => [h.key, h.field, h.sub]), [["agent:w1", "label", "Done"], ["agent:w3", "report", "Failed"], ["agent:w2", "brief", "Running"]]);
   assert.equal(g("workers").hits[0].title, "Piano build", "a row in both lists: the first (live) one");
   assert.equal(g("todos").hits[2].title, "#7 Fix the piano tuner");
-  assert.equal(g("changes").hits[0].sub, "org/piano \u00b7 open");
+  assert.equal(g("changes").hits[0].sub, "org/piano \u00b7 !41 \u00b7 open", "its number too (UI review)");
+  const md = searchAll({chat: [{kind: "note", id: 1, t: 1, who: "Claude", text: "**Build 41** is `signed`: [notes](https://x.org) <b>ok</b>"}]}, words("build signed"));
+  assert.equal(md.groups[0].hits[0].snippet.text, "Build 41 is signed: notes ok", "Markdown marks and tags off (UI review)");
   for (const grp of r.groups) for (const h of grp.hits) {
     assert.ok(h.snippet.marks.length > 0, h.key);
     for (const [s, n] of h.snippet.marks) assert.equal(h.snippet.text.slice(s, s + n).toLowerCase(), "piano", h.key);

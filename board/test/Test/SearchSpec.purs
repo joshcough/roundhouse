@@ -6,7 +6,7 @@ module Test.SearchSpec where
 
 import Prelude
 
-import Component.Search (Answer, Hit, ListRow(..), decodeSearch, groupTitle, hitKeys, listOf, moveSel, pathMax, queryPath, segments, titleSegments)
+import Component.Search (Answer, Hit, ListRow(..), decodeSearch, groupTitle, hitKeys, listOf, moveSel, pathMax, queryPath, resultsLine, segments, titleSegments)
 import Data.Argonaut.Core (jsonNull)
 import Data.Array (head, length, mapMaybe, replicate)
 import Data.Maybe (Maybe(..))
@@ -51,12 +51,14 @@ spec = describe "search (story #326)" do
     decodeSearch jsonNull `shouldEqual` Nothing
     (parse "{\"groups\":[{\"kind\":\"chat\",\"total\":0,\"hits\":[]}]}" >>= decodeSearch) `shouldEqual` Just { groups: [] }
   it "the list: each group's heading then its hits, numbered across the list; a cut group says how many of how many" do
-    listOf answer `shouldEqual`
+    listOf "PRs" answer `shouldEqual`
       [ Heading "chat" "Chat \x00b7 2 of 143", Item 0 (hit "note:9" "text" "a" []), Item 1 (hit "msg:2" "text" "b" [])
       , Heading "todos" "To do \x00b7 1", Item 2 (hit "todo:4" "title" "c" [])
       ]
-    map groupTitle answer.groups `shouldEqual` [ "Chat \x00b7 2 of 143", "To do \x00b7 1" ]
+    map (groupTitle "PRs") answer.groups `shouldEqual` [ "Chat \x00b7 2 of 143", "To do \x00b7 1" ]
     hitKeys answer `shouldEqual` [ "note:9", "msg:2", "todo:4" ]
+    resultsLine (Just answer) `shouldEqual` "144 results: the newest 20 of each kind. Add a word to narrow it."
+    resultsLine (Just { groups: [ { kind: "todos", total: 1, hits: [ hit "todo:4" "title" "c" [] ] } ] }) `shouldEqual` "1 result"
   it "Up and Down stay on the list" do
     [ moveSel 3 1 0, moveSel 3 1 2, moveSel 3 (-1) 0, moveSel 0 1 0 ] `shouldEqual` [ 1, 2, 0, 0 ]
   it "the marked runs: at the start, in the middle, at the end, side by side, past the end" do

@@ -169,7 +169,7 @@ final class BoardDictation {
     @ObservationIgnored var deliver: ((BoardNative.Event, @escaping @MainActor () -> Void) -> Void)?
     /// The clock the engine's timestamps use (story #281). Tests swap it.
     @ObservationIgnored var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
-    @ObservationIgnored private lazy var pacer = DictationPacer(now: { [weak self] in self?.now() ?? 0 }) { [weak self] e, done in
+    @ObservationIgnored private lazy var pacer: DictationPacer = DictationPacer(now: { [weak self] in self?.now() ?? 0 }) { [weak self] e, done in
         guard let self else { return done() }
         let n = e.text != nil ? self.timing.sending() : nil
         let taken: @MainActor () -> Void = { [weak self] in

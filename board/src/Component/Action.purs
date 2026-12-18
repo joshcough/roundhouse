@@ -162,6 +162,11 @@ data Action
   | AppCards
   -- | The 📎 in the app: the app's own attach menu (Screenshot of this screen, Photo Library, Take Photo, Choose Files)
   | AppAttach
+  -- | Story #323: the Hands-free switch; a press or a key anywhere while it is on ("tap" ends it, "switch" is the switch
+  -- | itself, whose click toggles); the loop's 250 ms clock
+  | HandsFreeToggle
+  | HandsFreeTouch String
+  | HandsFreeTick
   -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
   | ReactMenu Int
   | React Int String

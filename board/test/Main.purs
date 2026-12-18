@@ -9,6 +9,7 @@ import Test.ProjectsSpec as Projects
 import Test.CompactTodosSpec as CompactTodos
 import Test.CompactHeaderSpec as CompactHeader
 import Test.StopSpec as Stop
+import Test.HandsFreeSpec as HandsFree
 import Test.AskSpec as Ask
 import Test.AgentOutputSpec as AgentOutput
 import Test.DiffSpec as Diff
@@ -111,6 +112,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Wrong.spec
   Projects.spec
   Stop.spec
+  HandsFree.spec
   Ask.spec
   AgentOutput.spec
   Diff.spec

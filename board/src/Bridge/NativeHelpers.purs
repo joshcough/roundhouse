@@ -22,12 +22,16 @@ module Bridge.NativeHelpers
   , decodeAttachEvent
   , decodeRoadEvent
   , maxDraft
+  , HandsFreeEvent(..)
+  , decodeHandsFreeEvent
+  , handsFreeMessage
+  , handsFreeSpeak
   ) where
 
 import Prelude
 
 import Bridge.Api (ApiError(..), answerOf)
-import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString, stringify, toArray, toObject)
+import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromObject, fromString, stringify, toArray, toObject)
 import Data.Array (mapMaybe)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
@@ -174,3 +178,46 @@ decodeAttachEvent j = do
     mime <- str po "mime"
     b64 <- str po "base64"
     if (mime == "image/png" || mime == "image/jpeg") && b64 /= "" then Just { mime, base64: b64 } else Nothing
+
+-- | Story #323: what the app says about hands-free, `{kind: "handsfree", event, text?, id?, why?}`. `Heard`: an
+-- | utterance ended at a pause (its cleaned words); `Silence`: the engine ended with nothing heard; `Spoke`: a reading
+-- | finished by itself; `BargeIn`: his voice cut a reading off (the app already stopped it and listens); `Ended`: the app
+-- | ended the session itself (background, a sheet, an interruption, a refusal), with why.
+data HandsFreeEvent = HFListening | HFHeard String | HFSilence | HFSpoke String | HFBargeIn | HFEnded String
+
+derive instance Eq HandsFreeEvent
+instance Show HandsFreeEvent where
+  show = case _ of
+    HFListening -> "listening"
+    HFHeard t -> "heard " <> show t
+    HFSilence -> "silence"
+    HFSpoke id -> "spoke " <> id
+    HFBargeIn -> "bargeIn"
+    HFEnded w -> "ended " <> show w
+
+decodeHandsFreeEvent :: Json -> Maybe HandsFreeEvent
+decodeHandsFreeEvent j = do
+  o <- toObject j
+  k <- str o "kind"
+  if k /= "handsfree" then Nothing
+  else case str o "event" of
+    Just "listening" -> Just HFListening
+    Just "heard" -> Just (HFHeard (strOr "" o "text"))
+    Just "silence" -> Just HFSilence
+    Just "spoke" -> HFSpoke <$> str o "id"
+    Just "bargeIn" -> Just HFBargeIn
+    Just "ended" -> Just (HFEnded (strOr "" o "why"))
+    _ -> Nothing
+
+-- | {v: 1, op: "handsfree", action: listen | quiet | end}: the app listens (its recogniser on, the voice off), goes
+-- | quiet (neither: the microphone only to its voice gate), or ends the session (everything off).
+handsFreeMessage :: String -> Json
+handsFreeMessage action = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "handsfree"), Tuple "action" (fromString action) ])
+
+-- | {v: 1, op: "handsfree", action: "speak", id, text, bargeIn}: read `text` aloud (the app turns Markdown into words and
+-- | cuts a long note); `bargeIn` false: his voice may not cut it off (a card's reading is its own options).
+handsFreeSpeak :: { id :: String, text :: String, bargeIn :: Boolean } -> Json
+handsFreeSpeak s = fromObject (O.fromFoldable
+  [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "handsfree"), Tuple "action" (fromString "speak")
+  , Tuple "id" (fromString (take 64 s.id)), Tuple "text" (fromString (take 8000 s.text)), Tuple "bargeIn" (fromBoolean s.bargeIn)
+  ])

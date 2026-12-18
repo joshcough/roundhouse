@@ -15,7 +15,10 @@ import Foundation
 ///   NR_BRIDGE_URL        written as `bridgeURL`
 ///   NR_SEED_PAIRING      a relay address: a stand-in relay pairing is saved (its keys sign nothing), as a paired phone has
 ///   NR_STUB_CAMERA       the attach menu's Take Photo attaches a stand-in picture instead of opening the camera
-///   NR_FAKE_DICTATION    JSON `{partials, every, seconds}`: Speak runs ScriptedDictation (fixed words, a silent clip), no microphone
+///   NR_FAKE_DICTATION    JSON `{partials, every, seconds, turns?}`: Speak runs ScriptedDictation (fixed words, a silent clip), no microphone;
+///                        `turns` (story #323): one list of partials per start, as hands-free listens again and again
+///   NR_FAKE_SPEECH       JSON `{seconds, bargeIn?}` (story #323): hands-free's silent voice "reads" for that long; the listed
+///                        readings (1 is the first) are cut off halfway as if he spoke over them
 ///   NR_PUSH_TAP          JSON userInfo of a tapped push (`{"todo": 7}`): BridgePush.enable routes it as a real tap (O3)
 public enum UITestLaunch {
     /// Also true in a hosted XCTest process, which launches the app too.

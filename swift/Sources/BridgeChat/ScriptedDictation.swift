@@ -9,12 +9,16 @@ import AVFoundation
         public var partials: [String]
         public var every: Double?
         public var seconds: Double?
-        public init(partials: [String], every: Double? = nil, seconds: Double? = nil) { self.partials = partials; self.every = every; self.seconds = seconds }
+        /// Story #323: one list of partials per start (hands-free listens again and again); after the last, a start hears nothing.
+        public var turns: [[String]]?
+        public init(partials: [String], every: Double? = nil, seconds: Double? = nil, turns: [[String]]? = nil) { self.partials = partials; self.every = every; self.seconds = seconds; self.turns = turns }
     }
     private let script: Script
     private var timer: Task<Void, Never>?
     private var clip: DictationClip?
     private var startedAt = Date()
+    /// Starts so far (story #323: which of `turns` the next start plays).
+    public private(set) var starts = 0
 
     public init(script: Script) { self.script = script; super.init() }
 
@@ -29,7 +33,10 @@ import AVFoundation
         guard state != .listening else { return }
         partial = ""; clip = nil; startedAt = Date()
         state = .listening
-        let every = script.every ?? 0.3, parts = script.partials
+        let every = script.every ?? 0.3
+        let n = starts
+        let parts = script.turns.map { t in t.indices.contains(n) ? t[n] : [] } ?? script.partials
+        starts += 1
         timer = Task { [weak self] in
             for p in parts {
                 try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000))

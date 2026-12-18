@@ -11,6 +11,12 @@ import AVFoundation
     /// iOS will not let us interrupt it.
     func configure(mixing: Bool) throws
     func setActive(_ on: Bool) throws
+    /// Story #323: hands-free's mode (talk and listen in one session, with echo cancelling). Default: refused.
+    func configureHandsFree() throws
+}
+
+public extension DictationSessionControl {
+    func configureHandsFree() throws { throw DictationError.micBusy }
 }
 
 /// The one owner of a host's dictation audio session (#1880: "session activation failed" on Speak). The category is set only
@@ -20,8 +26,12 @@ import AVFoundation
 @MainActor public final class DictationSession {
     private static let log = Logger(subsystem: "BridgeChat", category: "dictation")
     private let control: DictationSessionControl
-    /// The mode last set (nil: never). Set again only when the next attempt needs the other one.
-    public private(set) var configured: Bool?
+    /// The mode last set (nil: never). Set again only when the next attempt needs another one.
+    public enum Mode: Equatable, Sendable { case record, mixing, handsFree }
+    public private(set) var mode: Mode?
+    /// Speak's two modes as before (false: record, true: mixing); nil for never or hands-free's (plan review 7: one owner,
+    /// so Speak after hands-free sets its own category again).
+    public var configured: Bool? { mode == .record ? false : mode == .mixing ? true : nil }
     public private(set) var active = false
     /// Each Apple error met on the way (logged; the tests read it).
     public private(set) var refusals: [String] = []
@@ -36,9 +46,9 @@ import AVFoundation
             do {
                 if configured != mixing {
                     if active { try? control.setActive(false); active = false }   // never change the category while on
-                    configured = nil
+                    mode = nil
                     try control.configure(mixing: mixing)
-                    configured = mixing
+                    mode = mixing ? .mixing : .record
                 }
                 try control.setActive(true)
                 active = true
@@ -47,6 +57,31 @@ import AVFoundation
             } catch {
                 refusals.append(String(describing: error))
                 Self.log.error("dictation session refused (mixing \(mixing)): \(String(describing: error), privacy: .public)")
+                try? control.setActive(false)
+                active = false
+            }
+        }
+        throw DictationError.micBusy
+    }
+
+    /// Story #323: on for hands-free (play and record, echo cancelled). The category changes only while off; one refusal is
+    /// retried once, then `DictationError.micBusy`.
+    public func activateHandsFree() throws {
+        refusals = []
+        for _ in 0..<2 {
+            do {
+                if mode != .handsFree {
+                    if active { try? control.setActive(false); active = false }
+                    mode = nil
+                    try control.configureHandsFree()
+                    mode = .handsFree
+                }
+                try control.setActive(true)
+                active = true
+                return
+            } catch {
+                refusals.append(String(describing: error))
+                Self.log.error("hands-free session refused: \(String(describing: error), privacy: .public)")
                 try? control.setActive(false)
                 active = false
             }
@@ -69,6 +104,11 @@ import AVFoundation
         let s = AVAudioSession.sharedInstance()
         if mixing { try s.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers]) }
         else { try s.setCategory(.record, mode: .measurement, options: [.duckOthers]) }
+    }
+    /// Story #323: talk and listen: the voice plays and the microphone hears, through the built-in speaker, other audio
+    /// turned down. `.voiceChat` asks for Apple's echo cancelling.
+    public func configureHandsFree() throws {
+        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .duckOthers])
     }
     public func setActive(_ on: Bool) throws {
         try AVAudioSession.sharedInstance().setActive(on, options: .notifyOthersOnDeactivation)

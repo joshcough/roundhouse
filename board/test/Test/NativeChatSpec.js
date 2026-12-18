@@ -17,6 +17,9 @@ export const removeApp = () => {
   saved = null;
 };
 export const postedMessages = () => posted.slice();
+// Story #323: the screenshots run's stand-in for the app's hands-free half (outside the app only).
+export const installStandIn = () => { posted = []; globalThis.nrNativeStandIn = {features: {handsFree: true}, postMessage: m => { posted.push(JSON.stringify(m)); }}; };
+export const removeStandIn = () => { delete globalThis.nrNativeStandIn; };
 // An `nr-native` event as the app dispatches it (a CustomEvent's detail), or one with none.
 export const nativeEvent = detail => ({type: "nr-native", detail});
 export const bareEvent = {type: "nr-native"};

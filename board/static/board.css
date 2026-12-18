@@ -979,6 +979,21 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .speak:hover { border-color: var(--accent); }
 .speak.on { background: rgba(91, 120, 232, .25); border-color: var(--accent); } /* the .option.on look: accent is a fill, not text */
 .dict-note { margin-top: 4px; }
+/* Story #323: the Hands-free row over the box (the app on an iPhone or iPad). A switch (accent when on, never colour
+   alone: its label and the state line say it), the loop's state in words, and how to end it. 44 px target. */
+.handsfree { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; min-height: 44px; }
+.hf-switch { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 8px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
+.hf-switch:hover:not(:disabled) { border-color: var(--accent); }
+.hf-switch:disabled { color: var(--dim); cursor: default; }
+.hf-track { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--grid); flex: none; }
+.hf-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--dim); transition: left .15s; }
+.hf-switch.on .hf-track { background: var(--accent); }
+.hf-switch.on .hf-knob { left: 16px; background: #fff; }
+.hf-text { min-width: 0; flex: 1; }
+.hf-state { font-weight: 600; overflow-wrap: anywhere; }
+.handsfree.on .hf-state { color: var(--text); }
+.hf-hint { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .hf-knob { transition: none; } }
 /* In the app the composer's buttons are touch targets: at least 44 pt (the style guide) */
 .nr-app .compose-row .attach, .nr-app .compose-row .speak, .nr-app .compose-row .send { min-height: 44px; min-width: 44px; }
 /* #39: with Speak beside it the box kept about 115 px in a narrow lane (four lanes on an iPad in landscape, Chat ~340 px).

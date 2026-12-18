@@ -13,6 +13,12 @@ import XCTest
         XCTAssertFalse(on, "the category is never changed while the session is on")
         mode = mixing
     }
+    var handsFree = false
+    func configureHandsFree() throws {
+        calls.append("configure(handsFree)")
+        XCTAssertFalse(on, "the category is never changed while the session is on")
+        mode = nil; handsFree = true
+    }
     func setActive(_ want: Bool) throws {
         calls.append("active(\(want))")
         if want {
@@ -38,6 +44,20 @@ final class DictationSessionTests: XCTestCase {
         try s.activate(); s.deactivate()
         XCTAssertEqual(f.calls, ["configure(false)", "active(true)", "active(false)", "active(true)", "active(false)"],
                        "configured once; Speak after Stop only turns it on again")
+    }
+
+    /// Story #323, plan review 7: one owner of the session, so plain Speak after hands-free sets its own category again.
+    @MainActor func testSpeakAfterHandsFreeConfiguresRecordAgain() throws {
+        let f = FakeSession(), s = DictationSession(control: f)
+        try s.activate(); s.deactivate()
+        try s.activateHandsFree(); s.deactivate()
+        try s.activate(); s.deactivate()
+        XCTAssertEqual(f.calls, ["configure(false)", "active(true)", "active(false)", "configure(handsFree)", "active(true)", "active(false)",
+                                 "configure(false)", "active(true)", "active(false)"])
+        XCTAssertEqual(s.mode, .record)
+        try s.activateHandsFree()
+        XCTAssertEqual(s.mode, .handsFree)
+        XCTAssertNil(s.configured)
     }
 
     @MainActor func testOneRefusalIsRetriedInTheUsualMode() throws {

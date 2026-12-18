@@ -25,7 +25,7 @@ test("uiBriefRule: off without a styleGuide; defaults for the rest", () => {
 
 test("uiBriefMissing: a Tiny UI line needs only the style guide", () => {
   const rule = uiBriefRule({styleGuide: GUIDE, match: ["board/"]});
-  const TINY = "Tiny UI: one CSS rule; Josh reviews on his screen\n";
+  const TINY = "Tiny UI: one CSS rule; the owner reviews it\n";
   assert.equal(uiBriefMissing(rule, UI + GUIDE_LINE + TINY), null, "style guide + Tiny UI line: through");
   assert.deepEqual(uiBriefMissing(rule, UI + TINY), {hit: "board/", styleGuide: true, reviewer: false, rewalk: false, headless: false}, "the style guide stays required");
   assert.ok(uiBriefMissing(rule, UI + GUIDE_LINE + "This is not a Tiny UI: really.\n"), "the line must START with it");

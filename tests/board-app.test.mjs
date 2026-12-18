@@ -75,12 +75,12 @@ const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000
 const row = (id, over = {}) => { const old = Date.now() - 5 * 60 * 1000; return {id, auto: true, label: "Run " + id, model: "", state: "running", startedAt: old, lastAt: old, stateAt: old, brief: "b", messages: [], rev: 5, act: {text: "Running", at: old}, ...over}; };
 
 // ---------------------------------------------------------------- pure
-test("board.mjs: APP_BOARD_ROUTES is BOARD_ROUTES minus GET /v1/board/notices (POST /v1/todos/seen in both); the id routes are the board's seven; the header rule; the app rule", () => {
+test("board.mjs: APP_BOARD_ROUTES is BOARD_ROUTES minus GET /v1/board/notices (POST /v1/todos/seen in both); the id routes are the board's eight; the header rule; the app rule", () => {
   assert.deepEqual([...APP_BOARD_ROUTES].sort(), [...BOARD_ROUTES].filter(r => r !== "GET /v1/board/notices").sort(), "pinned: a route added to the board is a choice made in APP_BOARD_ROUTES");
   assert.ok(APP_BOARD_ROUTES.has("POST /v1/todos/seen") && BOARD_ROUTES.has("POST /v1/todos/seen"));
   assert.ok(!APP_BOARD_ROUTES.has("GET /v1/board/notices") && !appBoardRouteOk("GET", "/v1/board/notices"));
-  assert.equal(BOARD_ID_ROUTES.length, 7);
-  for (const r of ["GET /v1/watchers/ci", "POST /v1/todos/7/action", "POST /v1/asks/question-0001", "GET /v1/images/img_abc123", "POST /v1/agents/w1/wrong", "POST /v1/agents/w1/react", "GET /v1/shots/2026-12-11T10-20-30-123Z.png"]) assert.ok(appBoardRouteOk(...r.split(" ")) && boardRouteOk(...r.split(" ")), r);
+  assert.equal(BOARD_ID_ROUTES.length, 8);
+  for (const r of ["GET /v1/watchers/ci", "POST /v1/todos/7/action", "POST /v1/asks/question-0001", "GET /v1/images/img_abc123", "POST /v1/agents/w1/wrong", "POST /v1/agents/w1/react", "GET /v1/agents/w1/output", "GET /v1/shots/2026-12-11T10-20-30-123Z.png"]) assert.ok(appBoardRouteOk(...r.split(" ")) && boardRouteOk(...r.split(" ")), r);
   assert.equal(APP_BOARD_HEADER, "x-nr-board");
   assert.equal(appBoardHeaderError({"x-nr-board": "app"}), null);
   assert.equal(appBoardHeaderError({"x-nr-board": "app", "x-nr-app": "chat", authorization: "Bearer x", host: "h"}), null);

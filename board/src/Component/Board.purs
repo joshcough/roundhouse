@@ -21,7 +21,8 @@ import Bridge.Native as Native
 import Bridge.NativeHelpers (attachMessage, cardsMessage, decodeAttachEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -304,6 +305,7 @@ type State =
   , resumeSending :: Array String -- to-do #925: paused rows whose Resume is on its way: no second send
   , askSending :: Array String -- story #170: rows whose ❓ is on its way (the button reads "❓ Sent" at once)
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go: why, on that row
+  , outputs :: Map String OutputView -- story #306: agent rows whose Show output was tapped (nothing is read before); never stored
   , wrongNote :: Maybe { id :: String, text :: String } -- the answer, shown on that row only
   , reacting :: Array Int
   , reactError :: Maybe { text :: String, at :: Number }
@@ -506,6 +508,7 @@ initialState i =
   , resumeSending: []
   , askSending: []
   , askNote: Nothing
+  , outputs: M.empty
   , wrongNote: Nothing
   , reacting: []
   , reactError: Nothing
@@ -1079,7 +1082,7 @@ projectEntries s =
     Proj.entries c s.project (map (Proj.todoProject c) s.todos <> map (Proj.agentProject c) s.agents.agents <> map Proj.changeProject s.changes <> maybe [] (\pg -> map Proj.storyProject pg.stories) s.plan.page)
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1848,6 +1851,25 @@ handleAction = case _ of
           H.modify_ _ { wrongNote = Just { id, text: "Not resumed: " <> errorText e } }
           when (e == StaleKey) staleKey
       H.modify_ \st -> st { resumeSending = filter (_ /= id) st.resumeSending }
+  OutputShow id -> do -- story #306: read now, only on his tap; a Refresh keeps the last answer on screen until the new one comes
+    s <- H.get
+    let
+      prev = case M.lookup id s.outputs of
+        Just (OutputShown o) -> Just o
+        Just (OutputLoading o) -> o
+        _ -> Nothing
+    when (not (isLoading (M.lookup id s.outputs))) do
+      H.modify_ \st -> st { outputs = M.insert id (OutputLoading prev) st.outputs }
+      r <- agentOutput id
+      let
+        v = case r of
+          Right j -> maybe (OutputFailed outputFail) OutputShown (decodeAgentOutput j)
+          Left _ -> OutputFailed outputFail
+      H.modify_ \st -> if M.member id st.outputs then st { outputs = M.insert id v st.outputs } else st -- hidden meanwhile: stays hidden
+      case r of
+        Left StaleKey -> staleKey
+        _ -> pure unit
+  OutputHide id -> H.modify_ \st -> st { outputs = M.delete id st.outputs }
   AskRow id -> do -- story #170: once; the button reads "❓ Sent" before the POST leaves, and stays so while the bridge keeps asked.at
     s <- H.get
     when (not (elem id s.askSending)) do

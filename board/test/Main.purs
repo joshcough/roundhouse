@@ -10,6 +10,7 @@ import Test.CompactTodosSpec as CompactTodos
 import Test.CompactHeaderSpec as CompactHeader
 import Test.StopSpec as Stop
 import Test.AskSpec as Ask
+import Test.AgentOutputSpec as AgentOutput
 import Test.ResumeSpec as Resume
 import Test.HideTabsSpec as HideTabs
 import Test.WorkTidySpec as WorkTidy
@@ -110,6 +111,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Projects.spec
   Stop.spec
   Ask.spec
+  AgentOutput.spec
   Resume.spec
   WorkTidy.spec
   Phone.spec

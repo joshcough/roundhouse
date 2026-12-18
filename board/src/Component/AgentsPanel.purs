@@ -15,6 +15,7 @@ module Component.AgentsPanel
 import Prelude
 
 import Bridge.Types.Agent (Agent, AgentCounts, NowCounts)
+import Bridge.Types.AgentOutput (OutputItem, OutputView(..), outputFail)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Story (Story)
@@ -41,6 +42,7 @@ import Data.String as S
 import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, take, toLower, trim)
 import Data.Array as A
 import Data.Tuple (Tuple(..))
+import Utils.Time (clock)
 import Halogen.HTML as HH
 import Halogen.HTML.Properties as HP
 import Halogen.Svg.Attributes as SA
@@ -77,6 +79,7 @@ type Props =
   , storyList :: Array Story -- story #282: the stories' titles, for the Work column's ticket cards
   , ask :: RowActions.AskState -- story #170: ❓ on a Work row (sent rows read "❓ Sent")
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
+  , outputs :: Map String OutputView -- story #306: rows whose Show output was tapped; no key: nothing read
   }
 
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
@@ -582,11 +585,12 @@ renderWith folds ws p =
                     (map (\m -> HH.div [ cls [ "amsg", clsIf m.fromMain "main" ] ] [ HH.div [ cls [ "who", "dim" ] ] [ HH.text (if m.fromMain then "Main → agent" else "Agent → main") ], HH.div [ cls [ "brief" ] ] [ HH.text m.text ] ]) a.messages)
                 ]
             )
+          <> outputSection a
           <> case a.report of
             Just r -> [ section "Report", HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
             Nothing -> []
           <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images p.zoomed ("Picture from " <> a.label)) a.images) ])
-          <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
+          <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) && not a.output then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
       )
   -- a hidden row, shown for now: its rule can go
   unhide a =
@@ -668,6 +672,44 @@ renderWith folds ws p =
               ([ f.lead ] <> f.same)
           )
       ]
+  -- story #306: Show output on an agent row the bridge can read (a.output). Nothing is fetched until the tap; then its
+  -- last few messages and tools, as text (never markup), with when they were read, Refresh and Hide. A failed read is
+  -- one plain line and Try again.
+  outputSection a
+    | not a.output || isJob a = []
+    | otherwise =
+        let
+          chip tid act label dis title = HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled dis, HE.onClick \_ -> act, testId (tid <> "." <> a.id), HP.title title ] [ HH.text label ]
+          showB = chip "ai.agents.output.show" (OutputShow a.id) "Show output" false "Read this agent's latest messages and the tools it used"
+          refreshB loading = chip "ai.agents.output.refresh" (OutputShow a.id) (if loading then "Refreshing..." else "Refresh") loading "Read them again now"
+          hideB = chip "ai.agents.output.hide" (OutputHide a.id) "Hide" false "Hide its output"
+          list o loading =
+            [ if null o.items then HH.p [ cls [ "dim" ], testId ("ai.agents.output.none." <> a.id) ] [ HH.text "No messages or tools yet." ]
+              else HH.ol [ cls [ "agent-output" ], testId ("ai.agents.output.list." <> a.id), HP.attr (HH.AttrName "aria-label") ("Latest output of " <> a.label) ] (map outputItem o.items)
+            , HH.div [ cls [ "output-bar" ] ]
+                [ HH.span [ cls [ "dim" ], testId ("ai.agents.output.at." <> a.id) ] [ HH.text ("Read at " <> clock p.tz o.readAt) ]
+                , refreshB loading
+                , hideB
+                ]
+            ]
+          shownNow = case M.lookup a.id p.outputs of
+            Nothing -> [ HH.div [ cls [ "output-bar" ] ] [ showB, HH.span [ cls [ "dim" ] ] [ HH.text "Its latest messages and tools, read when you tap" ] ] ]
+            Just (OutputLoading Nothing) -> [ HH.div [ cls [ "output-bar" ] ] [ chip "ai.agents.output.show" (OutputShow a.id) "Loading..." true "Reading its output" ] ]
+            Just (OutputLoading (Just o)) -> list o true
+            Just (OutputShown o) -> list o false
+            Just (OutputFailed t) ->
+              [ HH.div [ cls [ "output-bar" ] ]
+                  [ HH.span [ cls [ "tone-orange" ], testId ("ai.agents.output.fail." <> a.id) ] [ HH.text (if t == "" then outputFail else t) ]
+                  , chip "ai.agents.output.retry" (OutputShow a.id) "Try again" false "Read it again"
+                  , hideB
+                  ]
+              ]
+        in
+          [ HH.div [ cls [ "section" ] ] [ HH.text "Output" ], HH.div [ cls [ "output" ], testId ("ai.agents.output." <> a.id) ] shownNow ]
+  outputItem :: OutputItem -> HH.HTML w Action
+  outputItem it =
+    if it.kind == "tool" then HH.li [ cls [ "out-tool" ] ] ([ HH.span [ cls [ "out-name" ] ] [ HH.text it.tool ] ] <> (if it.text == "" then [] else [ HH.span [ cls [ "mono", "dim", "out-what" ] ] [ HH.text it.text ] ]))
+    else HH.li [ cls [ "out-text" ] ] [ HH.text it.text ]
   -- a job's last output lines, as text (never markup)
   outputLines a = HH.div [ cls [ "tail", "mono", "dim" ], testId ("ai.agents.tail." <> a.id) ] (map (\l -> HH.div_ [ HH.text l ]) a.tail)
   -- #2001: where its work is. The MR opens its Changes row (Jump); "Open MR" opens the forge page in a new tab (an

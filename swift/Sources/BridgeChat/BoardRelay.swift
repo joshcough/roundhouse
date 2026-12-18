@@ -97,7 +97,7 @@ public final class BoardRelay: Sendable {
         "GET /v1/board/transcript", // story #152: Save transcript
         "POST /v1/session/compact", // to-do #516, #1492: Compact
     ]
-    /// bridge/board.mjs BOARD_ID_ROUTES, all seven, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
+    /// bridge/board.mjs BOARD_ID_ROUTES, all eight, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and
     /// digits; JavaScript's do not), case-sensitive (SEC-3).
     static let idRoutes: [(method: String, re: NSRegularExpression)] = [
@@ -106,6 +106,7 @@ public final class BoardRelay: Sendable {
         ("GET", #"\A/v1/images/img_[a-z0-9]{6,40}\z"#),
         ("POST", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/wrong\z"#),
         ("POST", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/react\z"#),
+        ("GET", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/output\z"#), // story #306: Show output on an agent row
         ("GET", #"\A/v1/watchers/[a-z0-9][a-z0-9_-]{0,39}\z"#),
         ("GET", #"\A/v1/shots/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z(-[1-9][0-9]?)?\.(png|jpg)\z"#),
     ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }

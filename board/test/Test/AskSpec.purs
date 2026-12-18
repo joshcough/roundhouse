@@ -29,7 +29,7 @@ row id group extra = parse ("""{"id": """ <> show id <> """, "label": "Wait for 
 
 props :: Array Agent -> Array String -> Array String -> Number -> AgentsPanel.Props
 props agents open asking now =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now, asking }, storyList: [], askNote: Nothing }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now, asking }, storyList: [], askNote: Nothing, outputs: M.empty }
 
 has :: Array String -> String -> Boolean
 has f x = elem x f

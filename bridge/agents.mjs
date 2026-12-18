@@ -1866,21 +1866,26 @@ export function agentsReconcileNeeds(box) {
 // interrupted?} (interrupted: its last line is Claude Code's "[Request interrupted by user ...]") or
 // null (no such file: unknown). Reads at most the last 64 KB; the path is found by the ids alone (both checked), never
 // taken from a sender. `found` caches a path per agent.
+// An agent's own transcript file (<config dir>/projects/<project>/<session>/subagents/agent-<id>.jsonl) from its ids
+// alone, or "" (story #306's Show output reads it too, only when asked).
+export function agentTranscriptFile(dirs, session, agentId) {
+  if (!ID_RE.test(String(session || "")) || !/^[\w-]{1,64}$/.test(String(agentId || "")) || session === "." || session === "..") return "";
+  for (const d of dirs) {
+    let projects = []; try { projects = fs.readdirSync(path.join(d, "projects")); } catch { continue; }
+    for (const p of projects) {
+      const f = path.join(d, "projects", p, session, "subagents", "agent-" + agentId + ".jsonl");
+      if (fs.existsSync(f)) return f;
+    }
+  }
+  return "";
+}
 export function agentTranscriptEnd(dirs, session, agentId, found = new Map()) {
   if (!ID_RE.test(String(session || "")) || !/^[\w-]{1,64}$/.test(String(agentId || ""))) return null;
   const key = session + "/" + agentId;
   let file = found.get(key);
   if (typeof file === "number") { if (Date.now() - file < 5 * 60 * 1000) return null; file = ""; } // a miss is looked for again after 5 min
   if (!file || !fs.existsSync(file)) {
-    file = "";
-    for (const d of dirs) {
-      let projects = []; try { projects = fs.readdirSync(path.join(d, "projects")); } catch { continue; }
-      for (const p of projects) {
-        const f = path.join(d, "projects", p, session, "subagents", "agent-" + agentId + ".jsonl");
-        if (fs.existsSync(f)) { file = f; break; }
-      }
-      if (file) break;
-    }
+    file = agentTranscriptFile(dirs, session, agentId);
     if (!file) { found.set(key, Date.now()); if (found.size > 500) found.delete(found.keys().next().value); return null; }
     found.set(key, file);
     if (found.size > 500) found.delete(found.keys().next().value);
@@ -2136,6 +2141,7 @@ const shown = (a, now = Date.now(), box = null) => {
   if (a.task && a.task.system) v.system = true; // the Roundhouse's own plumbing: the board hides it unless "Show system jobs"
   if (a.task && Array.isArray(a.task.tail) && a.task.tail.length) v.tail = a.task.tail; // the output's last lines, as data (never the output path)
   if (a.task && a.task.exit != null) v.exit = a.task.exit;
+  if (!a.task && a.session && ID_RE.test(String(a.session)) && /^[\w-]{1,64}$/.test(String(a.aka || a.id))) v.output = true; // story #306: a Claude agent with a session: GET /v1/agents/<id>/output can read it (only when asked)
   if (a.task && a.task.cmd) v.cmd = a.task.cmd; // the command, masked (tools/job-label.mjs): only in the row's opened details
   if (a.task && !a.parent && a.session) v.by = box && (box.mainSession === a.session || (box.taskIgnore || []).some(x => x.session === a.session)) ? "main" : "session"; // who started it, as a word (F9: never the session id)
   if (!handStatus(a) && a.act && a.act.text) v.status = a.act.text;

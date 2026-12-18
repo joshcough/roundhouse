@@ -186,7 +186,7 @@ public struct BridgeSettingsView: View {
     /// Turning it on asks the permission; under the Notifications (push) switch, with its own status line.
     private var agentNotices: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle("Notify me when an agent finishes or Claude asks", isOn: $agentNoticesOn)
+            Toggle("Notify me when a worker finishes or Claude asks", isOn: $agentNoticesOn)
                 .font(.headline)
                 .accessibilityIdentifier(BridgeChatID.settingsAgentNotices)
                 .onChange(of: agentNoticesOn) { _, on in

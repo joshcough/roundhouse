@@ -39,7 +39,9 @@ test("counts: running and waiting workers only; open unexpired cards and questio
 
 test("detail: the oldest open card's title (never its command), else up to two working labels", () => {
   const s = activityNow({now: NOW, workers: [worker()], asks: [card({worker: "Ship it", createdAt: NOW - 100}), card({kind: "question", createdAt: NOW - 900})]});
-  assert.equal(s.detail, "Claude has a question");
+  assert.equal(s.detail, "Claude has a question \u00B7 1 more", "the oldest, and how many more");
+  const long = activityNow({now: NOW, asks: [card({worker: "y".repeat(200), createdAt: 1}), card({createdAt: 2}), card({createdAt: 3})]}).detail;
+  assert.ok(long.length <= 80); assert.ok(long.endsWith(" \u00B7 2 more"), "a long name is cut, never the count");
   assert.equal(activityNow({now: NOW, asks: [card({worker: "Ship it"})]}).detail, 'Worker "Ship it" needs your OK');
   assert.ok(!activityNow({now: NOW, asks: [card()]}).detail.includes("rm -rf"), "the command never");
   assert.equal(activityNow({now: NOW, workers: [worker({label: "Old", startedAt: 1}), worker({label: "New", startedAt: 3}), worker({label: "Mid", startedAt: 2})]}).detail, "Working: New, Mid");

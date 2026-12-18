@@ -56,8 +56,8 @@ final class LiveActivityHost {
         if !on { return .off }
         if !enabledInSettings { return .offInSettings }
         if push == .deniedInSettings { return .appOnly("To keep it right while Roundhouse is closed, turn on notifications for Roundhouse in iPhone Settings.") }
-        if bridgePush == false || push == .notSetUpOnMac { return .appOnly("To keep it right while Roundhouse is closed, set up Apple push on your Mac (docs: apns.md).") }
-        if bridgePush == nil { return .appOnly("Your Mac has not said yet whether it can push; this changes once Roundhouse reaches it.") }
+        if bridgePush == false || push == .notSetUpOnMac { return .appOnly("To keep it right while Roundhouse is closed, your Mac needs Apple notifications set up (Roundhouse docs, Push for permission cards).") }
+        if bridgePush == nil { return .appOnly("Your Mac has not said yet whether it can update this while Roundhouse is closed; this changes once Roundhouse reaches it.") }
         return .push
     }
     static func words(_ r: Road) -> String {

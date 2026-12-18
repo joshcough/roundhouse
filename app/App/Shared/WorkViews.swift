@@ -61,9 +61,11 @@ struct WorkCount: View {
 struct WorkUpdated: View {
     let date: Date
     var stale = false
+    /// A narrow place (the small widget): old numbers show the triangle and the time only, so the time is never cut.
+    var short = false
     var body: some View {
         if stale {
-            Label { Text(WorkWords.stale) + Text(date, style: .time) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+            Label { short ? Text(date, style: .time) : Text(WorkWords.stale) + Text(date, style: .time) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                 .font(.caption).foregroundStyle(WorkPalette.warn).lineLimit(1)
         } else {
             (Text("Updated ") + Text(date, style: .time)).font(.caption).foregroundStyle(WorkPalette.dim)
@@ -233,7 +235,7 @@ struct SmallWidgetView: View {
                 WorkLine(value: s.waiting, label: WorkWords.needsLabel(s.waiting), symbol: WorkSymbol.needs, tint: WorkPalette.warn)
                 WorkLine(value: s.forYou, label: WorkWords.forYouLabel(s.forYou), symbol: WorkSymbol.forYou, tint: WorkPalette.text)
                 Spacer(minLength: 0)
-                WorkUpdated(date: s.date, stale: workIsStale(s, now: now))
+                WorkUpdated(date: s.date, stale: workIsStale(s, now: now), short: true)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .accessibilityElement(children: .ignore)

@@ -20,7 +20,7 @@ export const DETAIL_MAX = 80;
 export const ATTRIBUTES_TYPE = "WorkActivityAttributes"; // the app's ActivityAttributes type (push-to-start names it)
 
 const one = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
-const clip = s => s.length > DETAIL_MAX ? s.slice(0, DETAIL_MAX - 1) + "\u2026" : s;
+const clip = (s, max = DETAIL_MAX) => s.length > max ? s.slice(0, max - 1) + "\u2026" : s;
 const WORKING = ["running", "waiting"];
 export const workingRows = rows => (rows || []).filter(a => a && !a.task && !a.parent && WORKING.includes(a.state));
 const openCards = (asks, now) => [...(asks || [])].filter(a => a && a.status === "open" && now < +a.expiresAt);
@@ -37,7 +37,10 @@ export function activityNow({workers = [], asks = [], forYou = 0, now}) {
   const open = openCards(asks, now), live = workingRows(workers);
   const cards = open.filter(a => a.kind !== "question").length, questions = open.length - cards;
   let detail = null;
-  if (open.length) detail = clip(cardTitle([...open].sort((x, y) => (+x.createdAt || 0) - (+y.createdAt || 0))[0]));
+  if (open.length) { // the oldest card, and how many more (UI review: "2 need you" over one name read as one)
+    const more = open.length > 1 ? " \u00B7 " + (open.length - 1) + " more" : "";
+    detail = clip(cardTitle([...open].sort((x, y) => (+x.createdAt || 0) - (+y.createdAt || 0))[0]), DETAIL_MAX - more.length) + more;
+  }
   else {
     const labels = [...live].sort((x, y) => (+y.startedAt || 0) - (+x.startedAt || 0)).map(a => one(a.label)).filter(Boolean).slice(0, 2);
     if (labels.length) detail = clip("Working: " + labels.join(", "));

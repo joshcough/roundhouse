@@ -27,7 +27,7 @@ final class LiveActivityHostTests: XCTestCase {
         typealias H = LiveActivityHost
         XCTAssertEqual(H.words(H.road(on: true, enabledInSettings: true, push: .on, bridgePush: true)), "Stays right while Roundhouse is closed: your Mac updates it.")
         XCTAssertEqual(H.words(H.road(on: true, enabledInSettings: true, push: .notSetUpOnMac, bridgePush: false)),
-                       "Updates only while Roundhouse is open. To keep it right while Roundhouse is closed, set up Apple push on your Mac (docs: apns.md).")
+                       "Updates only while Roundhouse is open. To keep it right while Roundhouse is closed, your Mac needs Apple notifications set up (Roundhouse docs, Push for permission cards).")
         XCTAssertEqual(H.words(H.road(on: true, enabledInSettings: true, push: .deniedInSettings, bridgePush: true)),
                        "Updates only while Roundhouse is open. To keep it right while Roundhouse is closed, turn on notifications for Roundhouse in iPhone Settings.")
         XCTAssertEqual(H.road(on: true, enabledInSettings: false, push: .on, bridgePush: true), .offInSettings)
@@ -115,7 +115,7 @@ final class LiveActivityHostTests: XCTestCase {
         let named = WorkState(working: 3, waiting: 1, detail: "Worker \"Piano build\" needs your OK", at: now)
         let calm = WorkState(working: 2, waiting: 0, at: now)
         let snap = WorkSnapshot(working: 3, waiting: 1, cards: 1, questions: 0, forYou: 2, at: now)
-        let named2 = WorkState(working: 1, waiting: 2, detail: "Claude needs your OK", at: now)
+        let named2 = WorkState(working: 1, waiting: 2, detail: "Claude needs your OK \u{00B7} 1 more", at: now)
         let namedSnap = WorkSnapshot(working: 3, waiting: 1, cards: 1, questions: 0, forYou: 2, detail: "Worker \"Piano build\" needs your OK", at: now)
         let calmSnap = WorkSnapshot(working: 2, waiting: 0, cards: 0, questions: 0, forYou: 1, at: now)
         let later = Date(timeIntervalSince1970: now + 3600)
@@ -137,6 +137,7 @@ final class LiveActivityHostTests: XCTestCase {
             ("island-expanded", AnyView(expanded(state))),
             ("island-expanded-nothing-waiting", AnyView(expanded(calm))),
             ("island-expanded-names-on", AnyView(expanded(named))),
+            ("island-expanded-names-on-two-waiting", AnyView(expanded(named2))),
             ("island-minimal-nothing-waiting", AnyView(IslandMinimal(state: calm).frame(width: 37, height: 37).background(island, in: Circle()))),
             ("lockscreen-activity-names-on-two-waiting", AnyView(LockScreenActivityView(state: named2).frame(width: 364).background(WorkPalette.panel).clipShape(RoundedRectangle(cornerRadius: 22)))),
             ("lockscreen-activity-names-on-stale", AnyView(LockScreenActivityView(state: named, stale: true).frame(width: 364).background(WorkPalette.panel).clipShape(RoundedRectangle(cornerRadius: 22)))),

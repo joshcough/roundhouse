@@ -307,7 +307,7 @@ export function watcherConfigCheck(id, c, ctx = {}) {
     if (id === "worktrees") {
       if (c.dryRun != null && typeof c.dryRun !== "boolean") throw fail(400, "worktrees: dryRun is true or false");
       out.dryRun = c.dryRun === true;
-      for (const k of ["repos", "roots"]) {
+      for (const k of ["repos", "roots", "skip"]) {
         const v = c[k] == null ? [] : c[k];
         if (!Array.isArray(v) || v.length > WATCHER_PATHS_MAX || v.some(x => typeof x !== "string" || !FOLDER.test(x) || x.split("/").includes(".."))) throw fail(400, "worktrees: " + k + " is a list of folders (absolute or ~/...)");
         out[k] = [...new Set(v)];
@@ -593,7 +593,7 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   const allowed = id === "ci" ? ["on", "everySec", "owners", "repos", "exclude", "branches", "errorLines"]
     : id === "changes" ? ["on", "everySec", "forge", "review", "recentDays", "watch", "gitlabHost"]
     : id === "stories" ? ["on", "everySec", "repos", "order", "doneDays"]
-    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots"] : [])];
+    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots", "skip"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
   const {auto, offHost, keptOn, ...was} = cfg[id]; // eslint-disable-line no-unused-vars
   if (auto) delete was.on; // still the default unless this change names it

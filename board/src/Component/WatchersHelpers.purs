@@ -9,6 +9,14 @@ module Component.WatchersHelpers
   , watcherStatus
   , watchersShown
   , watchersFoldTone
+  , WatcherGroup
+  , watcherGroups
+  , groupLine
+  , groupAlert
+  , parseGroupFolds
+  , showGroupFolds
+  , groupFolded
+  , toggleGroupFold
   , watchersDue
   , watchersEveryMs
   , everyChoices
@@ -21,9 +29,10 @@ import Prelude
 
 import Bridge.Types.Watcher (Watcher)
 import Data.Int (round, toNumber)
-import Data.Array (any, filter, find)
+import Data.Array (any, elem, filter, find, length, nub, takeEnd)
+import Data.Foldable (minimum)
 import Data.Maybe (Maybe(..), maybe)
-import Data.String (Pattern(..), stripPrefix, take)
+import Data.String (Pattern(..), joinWith, split, stripPrefix, take, trim)
 import Utils.Time (ago, span)
 
 -- | One watcher as drawn: tone is ok, late, error, running, new, off or unknown (a state this board does not know).
@@ -64,6 +73,45 @@ watchersFoldTone ws0 =
     if any (\w -> w.state == "error") ws then Just "error"
     else if any (\w -> w.state == "late") ws then Just "late"
     else Nothing
+
+-- | Story #298: the watchers under one heading, as the bridge groups them (each watcher names its group), in the order
+-- | served. An older bridge names none: one group with id "" (drawn with no heading of its own).
+type WatcherGroup = { id :: String, label :: String, watchers :: Array Watcher }
+
+watcherGroups :: Array Watcher -> Array WatcherGroup
+watcherGroups ws = map (\g -> { id: g, label: maybe g _.groupLabel (find (\w -> w.group == g) ws), watchers: filter (\w -> w.group == g) ws }) (nub (map _.group ws))
+
+-- | A group's heading words: how many it lists and the soonest next due among them ("4 watchers · next in 2m"; "due
+-- | now" when one is already due). A running or off one has no next due of its own.
+groupLine :: Number -> Array Watcher -> String
+groupLine now ws =
+  (if n == 1 then "1 watcher" else show n <> " watchers")
+    <> maybe "" (\t -> " · next " <> (if t > now then "in " <> span (t - now) else "due now")) (minimum (map _.nextAt (filter (\w -> w.state /= "running" && w.state /= "off") ws)))
+  where
+  n = length ws
+
+-- | A folded group's attention mark: its dot's tone and the words beside it (a colour never alone): "1 failing" (red)
+-- | when any in it fails, else "1 late" (amber); none when all are fine.
+groupAlert :: Array Watcher -> Maybe { tone :: String, text :: String }
+groupAlert ws = case watchersFoldTone ws of
+  Just "error" -> Just { tone: "error", text: show (count "error") <> " failing" }
+  Just t -> Just { tone: t, text: show (count "late") <> " late" }
+  Nothing -> Nothing
+  where
+  count st = length (filter (\w -> w.state == st) ws)
+
+-- | board.watcherGroupFolds (a device's, Utils.Prefs): the folded groups' ids, one a line. A group is open unless folded.
+parseGroupFolds :: String -> Array String
+parseGroupFolds t = takeEnd 50 (nub (filter (_ /= "") (map trim (split (Pattern "\n") t))))
+
+showGroupFolds :: Array String -> String
+showGroupFolds = joinWith "\n"
+
+groupFolded :: Array String -> String -> Boolean
+groupFolded folds g = elem g folds
+
+toggleGroupFold :: String -> Array String -> Array String
+toggleGroupFold g folds = if elem g folds then filter (_ /= g) folds else takeEnd 50 (folds <> [ g ])
 
 -- | How often the board asks (the jobs run every few minutes at most).
 watchersEveryMs :: Number

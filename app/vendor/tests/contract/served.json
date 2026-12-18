@@ -3568,6 +3568,8 @@
     {
      "id": "ci",
      "label": "CI failures",
+     "group": "source",
+     "groupLabel": "Source control",
      "at": 1799999880000,
      "everySec": 300,
      "nextAt": 1800000180000,
@@ -3579,6 +3581,8 @@
     {
      "id": "issues",
      "label": "Issues and plans",
+     "group": "source",
+     "groupLabel": "Source control",
      "everySec": 300,
      "nextAt": 1800000000000,
      "state": "off",
@@ -3588,6 +3592,8 @@
     {
      "id": "changes",
      "label": "Pull requests",
+     "group": "source",
+     "groupLabel": "Source control",
      "everySec": 300,
      "nextAt": 1800000000000,
      "state": "off",
@@ -3597,6 +3603,8 @@
     {
      "id": "stories",
      "label": "Stories",
+     "group": "source",
+     "groupLabel": "Source control",
      "everySec": 300,
      "nextAt": 1800000000000,
      "state": "off",
@@ -3606,7 +3614,20 @@
     {
      "id": "minutes",
      "label": "Actions minutes",
+     "group": "source",
+     "groupLabel": "Source control",
      "everySec": 3600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "merge",
+     "label": "Merge queue",
+     "group": "source",
+     "groupLabel": "Source control",
+     "everySec": 120,
      "nextAt": 1800000000000,
      "state": "new",
      "by": "bridge",
@@ -3615,6 +3636,8 @@
     {
      "id": "relay",
      "label": "Relay usage",
+     "group": "roundhouse",
+     "groupLabel": "Roundhouse",
      "everySec": 900,
      "nextAt": 1800000000000,
      "state": "off",
@@ -3622,8 +3645,32 @@
      "on": false
     },
     {
+     "id": "work",
+     "label": "Work check",
+     "group": "roundhouse",
+     "groupLabel": "Roundhouse",
+     "everySec": 600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
+     "id": "decisions",
+     "label": "Decisions files",
+     "group": "roundhouse",
+     "groupLabel": "Roundhouse",
+     "everySec": 3600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
      "id": "disk",
      "label": "Disk space",
+     "group": "computer",
+     "groupLabel": "This computer",
      "everySec": 900,
      "nextAt": 1800000000000,
      "state": "new",
@@ -3633,33 +3680,8 @@
     {
      "id": "worktrees",
      "label": "Worktree cleanup",
-     "everySec": 3600,
-     "nextAt": 1800000000000,
-     "state": "new",
-     "by": "bridge",
-     "on": true
-    },
-    {
-     "id": "work",
-     "label": "Work check",
-     "everySec": 600,
-     "nextAt": 1800000000000,
-     "state": "new",
-     "by": "bridge",
-     "on": true
-    },
-    {
-     "id": "merge",
-     "label": "Merge queue",
-     "everySec": 120,
-     "nextAt": 1800000000000,
-     "state": "new",
-     "by": "bridge",
-     "on": true
-    },
-    {
-     "id": "decisions",
-     "label": "Decisions files",
+     "group": "computer",
+     "groupLabel": "This computer",
      "everySec": 3600,
      "nextAt": 1800000000000,
      "state": "new",
@@ -3669,6 +3691,8 @@
     {
      "id": "live-merge",
      "label": "Live merger",
+     "group": "outside",
+     "groupLabel": "Outside jobs",
      "at": 1799999880000,
      "everySec": 120,
      "nextAt": 1800000000000,
@@ -3678,6 +3702,8 @@
     {
      "id": "todo-sources",
      "label": "To-do sources",
+     "group": "outside",
+     "groupLabel": "Outside jobs",
      "at": 1799997600000,
      "everySec": 300,
      "nextAt": 1799997900000,
@@ -3713,8 +3739,23 @@
     "error": null
    },
    {
+    "id": "merge",
+    "tone": "new",
+    "error": null
+   },
+   {
     "id": "relay",
     "tone": "off",
+    "error": null
+   },
+   {
+    "id": "work",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "decisions",
+    "tone": "new",
     "error": null
    },
    {
@@ -3724,21 +3765,6 @@
    },
    {
     "id": "worktrees",
-    "tone": "new",
-    "error": null
-   },
-   {
-    "id": "work",
-    "tone": "new",
-    "error": null
-   },
-   {
-    "id": "merge",
-    "tone": "new",
-    "error": null
-   },
-   {
-    "id": "decisions",
     "tone": "new",
     "error": null
    },

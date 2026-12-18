@@ -5,6 +5,7 @@
 module Component.AgentsPanel
   ( Props
   , render
+  , renderWith
   , rowIds
   , watcherRows
   , kindChip
@@ -18,7 +19,7 @@ import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Story (Story)
 import Bridge.Types.Watcher (Watcher)
-import Component.WatchersHelpers (watcherBit, watcherStatus, watchersShown)
+import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
@@ -82,12 +83,57 @@ type Props =
 -- | row a job that runs on a schedule, in the Work rows' style: its dot in its tone (ok, late, failing, running, new), a
 -- | Watcher tag, its label, its last run and next due. A watcher that is off is left out (Settings > Watchers lists it).
 -- | A tap opens its card (to-do #710, Component.WatcherCard): what it watches, what it did, what it will do.
-watcherRows :: forall w. Number -> Array Watcher -> Array (HH.HTML w Action)
-watcherRows now ws0 =
+-- | Story #298: under the Watchers heading, one heading per group the bridge names (its count and soonest next due), a
+-- | tap folds it (`folds`: the device's folded group ids); a folded group with a failing or late watcher keeps a dot and
+-- | the words ("1 failing"). While the search box has words (`searching`) every group is open, so a match is never
+-- | folded away. An older bridge names no groups: its watchers are listed under Watchers alone, as before.
+watcherRows :: forall w. Number -> Array String -> Boolean -> Array Watcher -> Array (HH.HTML w Action)
+watcherRows now folds searching ws0 =
   if null ws then []
-  else [ HH.h3 [ cls [ "group" ], testId "ai.agents.group.watchers" ] [ HH.text "Watchers" ] ] <> map row ws
+  else [ HH.h3 [ cls [ "group" ], testId "ai.agents.group.watchers" ] [ HH.text "Watchers" ] ] <> concatMap groupRows (watcherGroups ws)
   where
   ws = watchersShown ws0
+  groupRows g
+    | g.id == "" = map row g.watchers
+    | otherwise =
+        let
+          shut = not searching && groupFolded folds g.id
+        in
+          [ groupHead g shut ] <> (if shut then [] else map row g.watchers)
+  groupHead g shut =
+    let
+      gid = "ai.agents.watchergroup." <> g.id
+      alert = if shut then groupAlert g.watchers else Nothing
+    in
+      HH.div [ cls [ "watcher-group", clsIf shut "shut" ], testId gid ]
+        [ HH.button
+            [ cls [ "watcher-group-toggle" ]
+            , HP.type_ HP.ButtonButton
+            , HE.onClick \_ -> FoldWatcherGroup g.id
+            , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
+            , HP.disabled searching
+            , HP.title (if searching then "Every group is open while you search" else if shut then "Show these watchers" else "Hide these watchers")
+            , testId (gid <> ".toggle")
+            ]
+            ( (if searching then [] else [ chevron shut ])
+                <> [ HH.span [ cls [ "watcher-group-name" ] ] [ HH.text g.label ]
+                , HH.span [ cls [ "watcher-group-line" ], testId (gid <> ".line") ] [ HH.text (groupLine now g.watchers <> (if searching then " · open while searching" else "")) ]
+                ]
+                <> maybe []
+                  ( \a ->
+                      [ HH.span [ cls [ "watcher-group-alert", "tone-" <> a.tone ], testId (gid <> ".alert." <> a.tone) ]
+                          [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> a.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] []
+                          , HH.text a.text
+                          ]
+                      ]
+                  )
+                  alert
+            )
+        ]
+  -- a stroke chevron (the style guide: inline stroke icons on the web): right when folded, down when open
+  chevron shut =
+    SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 14.0, SA.height 14.0, SA.classes [ HH.ClassName "watcher-group-chev" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+      [ SE.path [ HP.attr (HH.AttrName "d") (if shut then "M6 3.5 L10.5 8 L6 12.5" else "M3.5 6 L8 10.5 L12.5 6"), SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.8, HP.attr (HH.AttrName "stroke-linejoin") "round", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
   row w =
     let
       b = watcherBit now w
@@ -144,7 +190,11 @@ rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (fi
 
 -- | The panel; the watchers (to-do #480: the jobs that run on a schedule, GET /v1/watchers) come apart from Props.
 render :: forall w. Array Watcher -> Props -> HH.HTML w Action
-render ws p =
+render = renderWith []
+
+-- | The panel with the device's folded watcher groups (story #298, board.watcherGroupFolds).
+renderWith :: forall w. Array String -> Array Watcher -> Props -> HH.HTML w Action
+renderWith folds ws p =
   HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
     [ HH.div [ cls [ "subtabs", "work-bar" ] ]
         [ nowTab
@@ -182,7 +232,7 @@ render ws p =
           , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> RevealHidden (not p.work.reveal), testId "ai.agents.hidden.toggle" ] [ HH.text (if p.work.reveal then "Hide again" else "Show") ]
           ]
   -- the watchers come after the Work rows, in the Now tab only (they never finish)
-  wRows = watcherRows p.now (nowWatchers p.work p.filter ws)
+  wRows = watcherRows p.now folds (p.filter /= "") (nowWatchers p.work p.filter ws)
   now =
     let
       rows = shown p (nowRows (vis p))

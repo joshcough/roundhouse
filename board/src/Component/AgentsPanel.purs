@@ -692,12 +692,16 @@ renderWith folds ws p =
           list o loading failed =
             [ if null o.items then HH.p [ cls [ "dim" ], testId ("ai.agents.output.none." <> a.id) ] [ HH.text "No messages or tools yet." ]
               else HH.ol [ cls [ "agent-output" ], testId ("ai.agents.output.list." <> a.id), HP.attr (HH.AttrName "aria-label") ("Latest output of " <> a.label) ] (map outputItem o.items)
-            , HH.div [ cls [ "output-bar" ] ]
-                [ HH.span [ cls [ "dim" ], testId ("ai.agents.output.at." <> a.id) ] [ HH.text ("Newest last · as of " <> asOf o.readAt) ]
-                , refreshB loading
-                , hideB
+            ]
+              -- a failed Refresh: said above its buttons, so a phone scrolled to Refresh sees it (UI review round 2)
+              <> (if failed then [ HH.div [ cls [ "output-bar" ], HP.attr (HH.AttrName "role") "status" ] [ failLine', HH.span [ cls [ "dim" ] ] [ HH.text "Showing the last read." ] ] ] else [])
+              <>
+                [ HH.div [ cls [ "output-bar" ] ]
+                    [ HH.span [ cls [ "dim" ], testId ("ai.agents.output.at." <> a.id) ] [ HH.text ("Newest last · as of " <> asOf o.readAt) ]
+                    , refreshB loading
+                    , hideB
+                    ]
                 ]
-            ] <> (if failed then [ HH.div [ cls [ "output-bar" ] ] [ failLine', HH.span [ cls [ "dim" ] ] [ HH.text "Showing the last read." ] ] ] else [])
           shownNow = case M.lookup a.id p.outputs of
             Nothing -> [ HH.div [ cls [ "output-bar" ] ] [ showB, HH.span [ cls [ "dim" ] ] [ HH.text "Shows its latest messages and tools when you tap" ] ] ]
             Just (OutputLoading Nothing) -> [ HH.div [ cls [ "output-bar" ] ] [ chip "ai.agents.output.show" (OutputShow a.id) "Loading..." true "Reading its output" ] ]

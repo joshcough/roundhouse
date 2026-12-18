@@ -43,6 +43,9 @@ Claude's Bash tool has no terminal, so it cannot answer the installer's question
 **New here? Start with [docs/setup.md](docs/setup.md)**: from nothing to talking to Claude from the board, with what the
 installer changes, approvals, phones, two profiles, updating, uninstalling and troubleshooting.
 
+**How it fits together: [docs/architecture.md](docs/architecture.md)**, with diagrams of the parts, a message's life
+from your phone to the session and back, a worker's lifecycle, and how the live branch and the merge loops land PRs.
+
 The reference for each step by hand and the optional extras (the native app, GitHub To do rows, phone access over
 Tailscale, push) is [docs/install.md](docs/install.md). Every CLI command and flag: [docs/cli.md](docs/cli.md).
 
@@ -207,7 +210,7 @@ The switches are per bridge, saved in its state folder, and apply to the next jo
   using it on a shared one.
 - Phone access opens the bridge to your tailnet. Approvals from the phone are taken only from devices you list.
 
-More in [docs/architecture.md](docs/architecture.md).
+More in [docs/architecture.md](docs/architecture.md#11-decisions).
 
 ## Layout
 

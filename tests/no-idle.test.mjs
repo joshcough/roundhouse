@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
@@ -149,7 +150,7 @@ test("agentTranscriptEnd says interrupted when the run ends on Claude Code's int
 function raw(port, method, p, body) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, "content-type": "application/json", ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, "content-type": "application/json", ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch {} resolve({status: res.statusCode, text, json}); });
     });
     r.on("error", reject); if (data != null) r.write(data); r.end();

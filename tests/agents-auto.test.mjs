@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {readFileSync, readdirSync, existsSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {agentsAuto, agentsApply, agentsSweep, agentsView, agentsRequest, cleanText, AGENT_YOUNG_MS, AGENT_QUIET_MS, AGENT_SPAWN_MS, AGENTS_MAX, AGENTS_AUTO_MAX, AGENTS_YOUNG_MAX, agentShow, agentsAsk, agentsSeen, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, AGENT_LOOK_MS, AGENT_STALL_SILENT_MS} from "../bridge/agents.mjs";
@@ -353,7 +354,7 @@ const raw = (port, p, body, headers = {}) => new Promise((resolve, reject) => {
   const data = typeof body === "string" ? body : JSON.stringify(body);
   const h = {"content-type": "application/json", "content-length": Buffer.byteLength(data), ...headers};
   for (const k of Object.keys(h)) if (h[k] === null) delete h[k]; // null = send no such header
-  const req = http.request({host: "127.0.0.1", port, path: p, method: "POST", headers: h}, res => {
+  const req = httpx.request({host: "127.0.0.1", port, path: p, method: "POST", headers: h}, res => {
     let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, body: s}));
   });
   req.on("error", reject); req.end(data);

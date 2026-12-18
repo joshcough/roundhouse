@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {mkdirSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {redactOutput, outputItems, toolSummary, agentOutput, OUTPUT_FAIL, OUTPUT_READ_BYTES} from "../bridge/agent-output.mjs";
@@ -103,7 +104,7 @@ test("AC3 routes: GET /v1/agents/<id>/output is on the board's list, the app's b
 
 function raw(port, method, p, headers) {
   return new Promise((resolve, reject) => {
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {})}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })()}));
     });
     r.on("error", reject); r.end();

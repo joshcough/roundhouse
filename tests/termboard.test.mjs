@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {spawn} from "node:child_process";
 import {readFileSync} from "node:fs";
 import path from "node:path";
@@ -40,7 +41,7 @@ function cli(args, env, ms = 15000) {
 }
 function get(port, p, headers) {
   return new Promise((resolve, reject) => {
-    http.get({host: "127.0.0.1", port, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {})}}, res => { let text = ""; res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text})); }).on("error", reject);
+    httpx.get({host: "127.0.0.1", port, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {})}}, res => { let text = ""; res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, text})); }).on("error", reject);
   });
 }
 const stateFile = (b, n) => { try { return readFileSync(path.join(b.dir, "jobs", "state", n), "utf8"); } catch { return ""; } };

@@ -6,6 +6,7 @@
 // a deadline per call. `release` picks which app it plays: "f0545b47" (the iPad build of 2026-12-14, protocol 1: no
 // handshake, at most 96 pieces an answer, no ?thumb=1) or "current" (what swift/ does now).
 import http from "node:http";
+import * as httpx from "./http-request.mjs";
 import crypto from "node:crypto";
 import {spawn} from "node:child_process";
 import {mkdirSync, writeFileSync} from "node:fs";
@@ -90,12 +91,12 @@ export function bridgeOn(t, {dir, relayUrl, env = {}}) {
   b.signal = sig => { if (child) child.kill(sig); };   // SIGSTOP / SIGCONT: the Mac asleep and awake again
   b.stop = async () => { if (!child) return; const c = child; child = null; if (c.exitCode !== null || c.signalCode !== null) return; const gone = new Promise(r => c.once("exit", r)); killGroup(c); await gone; };
   b.get = (p, headers = {}) => new Promise((resolve, reject) => {
-    http.get({host: "127.0.0.1", port, path: p, timeout: REQ_MS, headers: {host: "127.0.0.1:" + port, ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); })
+    httpx.get({host: "127.0.0.1", port, path: p, timeout: REQ_MS, headers: {host: "127.0.0.1:" + port, ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); })
       .on("timeout", function () { this.destroy(new Error(`GET ${p}: no answer from the bridge in ${REQ_MS} ms`)); }).on("error", reject);
   });
   b.post = (p, body, headers = {}) => new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method: "POST", path: p, timeout: REQ_MS, headers: {host: "127.0.0.1:" + port, "content-type": "application/json", "content-length": Buffer.byteLength(data), ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); });
+    const r = httpx.request({host: "127.0.0.1", port, method: "POST", path: p, timeout: REQ_MS, headers: {host: "127.0.0.1:" + port, "content-type": "application/json", "content-length": Buffer.byteLength(data), ...headers}}, res => { let s = ""; res.on("data", d => { s += d; }); res.on("end", () => resolve({status: res.statusCode, text: s})); });
     r.on("timeout", () => r.destroy(new Error(`POST ${p}: no answer from the bridge in ${REQ_MS} ms`))); r.on("error", reject); r.end(data);
   });
   return b;

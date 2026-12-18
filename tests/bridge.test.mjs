@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {spawn, spawnSync} from "node:child_process";
 import {rmSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync} from "node:fs";
 import path from "node:path";
@@ -1765,7 +1766,7 @@ test("ear ladder: busy waits its own longer limit and says mid-task; a stalled r
 // ---------------------------------------------------------------- browser lock (work-ready plan B2)
 function rawReq(port, method, p, headers = {}, body) { // node:http, so a test can send any Host, Origin or Sec-Fetch-Site
   return new Promise((resolve, reject) => {
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {...(body != null ? {"content-type": "application/json"} : {}), ...headers}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {...(body != null ? {"content-type": "application/json"} : {}), ...headers}}, res => {
       let t = ""; res.on("data", d => { t += d; }); res.on("end", () => resolve({status: res.statusCode, headers: res.headers, text: t}));
     });
     r.on("error", reject);

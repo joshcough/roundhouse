@@ -65,7 +65,7 @@ line p = case noticeLine p.notices of
       ( [ HH.button
             [ cls [ "chip", "install-update" ]
             , HP.type_ HP.ButtonButton
-            , HE.onClick \_ -> NoticeAct "install"
+            , HE.onClick \_ -> UpdateSheet true
             , testId "board.notices.open"
             , HP.title first.text
             , HP.attr (HH.AttrName "aria-label") ("Install update. " <> first.text)

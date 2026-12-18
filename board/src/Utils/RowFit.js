@@ -44,7 +44,7 @@ function fitAll() {
       + [...lead.querySelectorAll(".title > :not(.title-text)")].reduce((a, c) => a + c.getBoundingClientRect().width, 0);
     const room = Math.max(0.4 * headW, headW - hgap - leadRest - titleW - 1);
     const kids = [...m.children].filter(c => c !== more && c.getBoundingClientRect().width > 0);
-    const pinned_ = c => c.classList.contains("id") || c.classList.contains("pin"); // .pin: a parked row's owner tag (story #253), a repeating row's next time and a run's time (story #324), never hidden
+    const pinned_ = c => c.classList.contains("id") || c.classList.contains("pin"); // .pin: a parked row's owner tag (story #253), never hidden
     const pinnedEls = kids.filter(pinned_);
     const chips = kids.filter(c => !pinned_(c));
     const gap = parseFloat(getComputedStyle(m).columnGap) || 0;

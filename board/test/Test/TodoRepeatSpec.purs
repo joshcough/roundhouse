@@ -58,10 +58,11 @@ spec = describe "recurring to-dos (story #324)" do
     elem "text=repeats " f `shouldEqual` true
     elem "text=waits on " f `shouldEqual` false
     elem "text=mon 09:00 · paused" (facts ForYou paused [] Nothing) `shouldEqual` true
-  it "closed: Repeats · next first (Paused in its place), in Comes back later, never Blocked (UI review)" do
+  it "closed: Repeats · next on its own line (Paused in its place), in Comes back later, never Blocked (UI review)" do
     let f = facts ForClaude armed [] Nothing
     any (contains (Pattern "text=Repeats · next ")) f `shouldEqual` true
     elem "testid=ai.todos.repeats.31" f `shouldEqual` true
+    elem "testid=ai.todos.repeats.31" (facts ForClaude armed [ 31 ] Nothing) `shouldEqual` false
     elem "testid=ai.todos.waiting" f `shouldEqual` true
     elem "testid=ai.todos.blocked" f `shouldEqual` false
     elem "text=Paused" (facts ForYou paused [] Nothing) `shouldEqual` true
@@ -86,11 +87,15 @@ spec = describe "recurring to-dos (story #324)" do
     elem "testid=ai.todos.drop.cancel.31" ask `shouldEqual` true
     elem "testid=ai.todos.drop.confirm.31" ask `shouldEqual` true
     elem "testid=ai.todos.info.drop-ask.31" ask `shouldEqual` false
-  it "a finished run is a done row with a plain mark and its Run n · time chip, closed" do
+  it "a finished run: a plain mark and its Run n · time on a line of its own closed; opened, the chip to its row" do
     let f = facts Done run [] Nothing
     elem "testid=ai.todos.runmark.34" f `shouldEqual` true
-    elem "testid=ai.todos.runof.34" f `shouldEqual` true
+    elem "testid=ai.todos.runline.34" f `shouldEqual` true
+    elem "testid=ai.todos.runof.34" f `shouldEqual` false
     elem "text=Run 2 · Dec 13 07:12" f `shouldEqual` true
+    let o = facts Done run [ 34 ] Nothing
+    elem "testid=ai.todos.runof.34" o `shouldEqual` true
+    elem "testid=ai.todos.runline.34" o `shouldEqual` false
   it "Pause, Resume and Delete post exactly {action: pause | resume | drop}" do
     let Tuple _ w = runMock (world [ Tuple "action" (Right (fromObject O.empty)) ]) (repeatTodo 31 "pause" *> repeatTodo 31 "resume" *> repeatTodo 31 "drop")
     map stringify w.posted `shouldEqual` [ """{"action":"pause"}""", """{"action":"resume"}""", """{"action":"drop"}""" ]

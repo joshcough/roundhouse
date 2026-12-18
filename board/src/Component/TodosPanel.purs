@@ -173,7 +173,7 @@ render p =
             , HH.span [ cls [ "row-meta" ] ]
                 -- to-do #1272: a closed row keeps its meta on one line; what does not fit is hidden from the end (never the
                 -- number) and counted in "+N" (Utils/RowFit.js), so whose move it is and the status come first
-                ( runOfChip t <> repeatHead opened t <> [ case t.yourStep of
+                ( (if opened then runOfChip t else []) <> [ case t.yourStep of
                         Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
                         _ -> HH.text ""
                     , case t.idle of
@@ -204,6 +204,7 @@ render p =
                 )
             , RowActions.render "todos" (show t.id) (todoBar t)
             ]
+        , if opened then HH.text "" else repeatLine t -- story #324 (UI review): its own line, the title keeps its width
         -- to-do #1272: a closed row is its head only (title at most 2 lines, meta 1); answers, steps, waits, times and
         -- the detail show when it is opened
         , if not opened then HH.text ""
@@ -490,14 +491,16 @@ render p =
     Just x -> x
     Nothing -> d
   -- story #324 (UI review): the closed row says it repeats and when it comes back, first in its meta; Paused in warn
-  -- "pin": the closed row never folds it into +N (Utils/RowFit.js); opened, the repeats chip below says it all
-  repeatHead opened t = case t.repeat of
-    Just rp | not t.done && not opened -> [ HH.span [ cls [ "q-status", "repeat-chip", "pin", clsIf rp.paused "paused" ], HP.title (rp.text <> (if rp.paused then ": paused, no runs until you resume it" else ": it comes back by itself")), testId ("ai.todos.repeats." <> show t.id) ]
-        [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ] ]
-    _ -> []
+  -- a closed row: a line under the head, so it is never folded into +N and never squeezes the title; opened, the
+  -- repeats chip and the Repeats line say it
+  repeatLine t = case t.repeat, t.runOf of
+    Just rp, _ | not t.done -> HH.div [ cls [ "row-sub", clsIf rp.paused "paused" ], HP.title (rp.text <> (if rp.paused then ": paused, no runs until you resume it" else ": it comes back by itself")), testId ("ai.todos.repeats." <> show t.id) ]
+        [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ]
+    _, Just r | t.done -> HH.div [ cls [ "row-sub" ], testId ("ai.todos.runline." <> show t.id) ] [ HH.text (if r.text == "" then "Run " <> show r.n else r.text) ]
+    _, _ -> HH.text ""
   -- story #324: a finished run says which and when, on the closed row; a tap shows the recurring row
   runOfChip t = case t.runOf of
-    Just r -> [ HH.button [ cls [ "chip", "run-of", "pin" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show r.todo), HP.title ("A finished run of #" <> show r.todo <> ": show the recurring row"), testId ("ai.todos.runof." <> show t.id) ] [ HH.text (if r.text == "" then "Run " <> show r.n else r.text) ] ]
+    Just r -> [ HH.button [ cls [ "chip", "run-of" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show r.todo), HP.title ("A finished run of #" <> show r.todo <> ": show the recurring row"), testId ("ai.todos.runof." <> show t.id) ] [ HH.text (if r.text == "" then "Run " <> show r.n else r.text) ] ]
     Nothing -> []
   -- story #324: in the open recurring row, Pause or Resume and Delete (it stops repeating; its finished runs stay in Done)
   repeatButtons t =

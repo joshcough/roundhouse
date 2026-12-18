@@ -1,0 +1,1 @@
+- Bridge: `/v1/status` carries `activity` (workers working, cards waiting, questions, For you to-dos), and with APNs set up the bridge starts, updates and ends the iPhone's Live Activity and refreshes its widgets by push (story #325).

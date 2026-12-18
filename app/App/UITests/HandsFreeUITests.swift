@@ -83,7 +83,7 @@ final class HandsFreeUITests: XCTestCase {
         turnOn(app)
         XCTAssertTrue(text(app, "Listening…").waitForExistence(timeout: 5))
         shot("1-listening")
-        waitFor("his words fill the box as he speaks") { (self.composer(app).value as? String)?.lowercased().contains("deploy the app") == true }
+        XCTAssertTrue(text(app, "deploy the app").waitForExistence(timeout: 10), "his words fill the box as he speaks")
         shot("2-listening-words")
         waitFor("sent after the pause, with no tap") { self.sent("deploy the app") }
         XCTAssertTrue(text(app, "Waiting for Claude…").waitForExistence(timeout: 5))
@@ -115,14 +115,14 @@ final class HandsFreeUITests: XCTestCase {
 
     /// AC4: a question card is read with its options and answered by saying one.
     func testAQuestionCardIsReadAndAnsweredByVoice() {
-        stub.setQuestionCards([["id": "q1", "kind": "question", "questions": [["question": "Ship it now?", "header": "Ship",
+        stub.setQuestionCards([["id": "ask-ship-q1", "kind": "question", "questions": [["question": "Ship it now?", "header": "Ship",
             "options": [["label": "Ship it", "description": ""], ["label": "Wait for the tests", "description": ""]]]]]])
         let app = launch(turns: [["option two"]], speech: ["seconds": 4])
         turnOn(app)
         XCTAssertTrue(text(app, "Reading the question").waitForExistence(timeout: 10))
         shot("9-reading-question")
         waitFor("the spoken option answered the card", timeout: 20) { self.stub.openQuestionCards.isEmpty }
-        XCTAssertTrue(stub.requests(method: "POST", pathPrefix: "/v1/asks/q1").contains { $0.body.contains("Wait for the tests") })
+        XCTAssertTrue(stub.requests(method: "POST", pathPrefix: "/v1/asks/ask-ship-q1").contains { $0.body.contains("Wait for the tests") })
         XCTAssertFalse(sent("option two"), "an answer is not also sent as a message")
         shot("10-answered")
     }

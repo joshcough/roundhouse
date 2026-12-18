@@ -9,7 +9,7 @@ import Prelude
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Profile, Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, prefMessage, profileMessage, profilePushMessage, profileRoadMessage, validPairing, validUrl)
 import Component.SettingsTab (Tab(..))
-import Component.ConnectionSettings (addForm, editForm, formProblem, formRoad, relaySet, relayText, roadAfterEdit, saveMessages, usesText)
+import Component.ConnectionSettings (addForm, editForm, formProblem, formRoad, relaySet, relayText, roadAfterEdit, saveMessages, stopAsk, usesText)
 import Component.WatchersSettings (gitlabHostIdle)
 import Component.Settings (SettingsView, profileChip, sections, sheet)
 import Data.Argonaut.Core (fromBoolean, stringify)
@@ -203,6 +203,18 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     map stringify (saveMessages sh ((editForm (both "auto")) { url = "", road = "direct" })) `shouldEqual`
       [ "{\"v\":1,\"op\":\"profile\",\"action\":\"edit\",\"id\":\"C\",\"name\":\"Both\",\"url\":\"\"}" ]
     stringify (profileRoadMessage "A" "auto") `shouldEqual` "{\"v\":1,\"op\":\"profile\",\"action\":\"road\",\"id\":\"A\",\"road\":\"auto\"}"
+  it "to-do #1389: Close while a pairing waits asks Stop pairing? first; Keep waiting and the Destructive Stop pairing follow" do
+    let
+      waiting = fromMaybe browserShell (parse """{"kind": "shell", "paste": true, "pairing": true, "code": "AB12-CD34", "note": "", "active": "this", "profiles": [{"id": "this", "name": "This Mac", "kind": "this"}]}""" >>= decodeShellEvent)
+      asked = (view waiting false) { profileForm = Just addForm, removing = Just stopAsk }
+      plain = (view waiting false) { profileForm = Just addForm }
+    has "testid=board.profileCancel" (settingsFacts (sheet plain)) `shouldEqual` true
+    has "text=Close" (settingsFacts (sheet plain)) `shouldEqual` true
+    has "testid=board.profileStopAsk" (settingsFacts (sheet plain)) `shouldEqual` false
+    has "testid=board.profileStopAsk" (settingsFacts (sheet asked)) `shouldEqual` true
+    has "testid=board.profileStopKeep" (settingsFacts (sheet asked)) `shouldEqual` true
+    has "testid=board.profileStopConfirm" (settingsFacts (sheet asked)) `shouldEqual` true
+    has "testid=board.profileCancel" (settingsFacts (sheet asked)) `shouldEqual` false
   it "to-do #837: one sheet adds a profile: a name, an address and the relay together; Add says what happens next" do
     let c = settingsFacts (sheet ((view appShell true) { profileForm = Just addForm }))
     has "text=Add a profile" c `shouldEqual` true

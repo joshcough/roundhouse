@@ -1134,7 +1134,9 @@ svg.graph { zoom: var(--ts, 1); }
 .profile-sheet .profile-problem { margin: 0; }
 .profile-sheet input[type=checkbox] { accent-color: var(--accent); }
 .settings-profile .profile-note { margin: 12px 0 0; }
-.profile-sheet-actions { border-top: 1px solid var(--grid); padding-top: 12px; }
+.profile-sheet-actions { border-top: 1px solid var(--grid); padding-top: 12px; position: sticky; bottom: 0; background: var(--panel); padding-bottom: 8px; } /* Close and its Stop pairing? answer stay in view however tall the sheet is */
+.profile-sheet-actions .chip, .profile-sheet-actions .send, .profile-sheet-actions .destructive { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 15px; } /* the style guide: at least 36 tall (44 under a finger, below) */
+@media (pointer: coarse) { .profile-sheet-actions .chip, .profile-sheet-actions .send, .profile-sheet-actions .destructive { min-height: 44px; } }
 /* which one to use, folded away: three buttons, the chosen one in accent (a control, not the brand) */
 .profile-road { border-top: 1px solid var(--grid); padding-top: 12px; }
 .profile-road summary { cursor: pointer; }

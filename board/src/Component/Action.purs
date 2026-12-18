@@ -136,6 +136,7 @@ data Action
   | ProfileField String String -- name | url | token | pairing as he types; relay ("on" or ""); road (auto | direct | relay)
   | ProfileSave
   | ProfileCancel
+  | ProfileStopPairing -- Close while a pairing waits asks first; this is the yes: the wait ends and the sheet closes
   | ProfileRemoveAsk String -- Delete asks in place ("" keeps it)
   | ProfileRemove String
   | ProfilePair String -- the sheet's Pair (again): what the sheet holds is saved, then the app's camera

@@ -308,9 +308,10 @@ export function transport(base, {direct = false, fetchImpl = (...a) => globalThi
 }
 export const transportFor = (p, opts = {}) => p.kind === "direct" ? transport(p.address + "/relay", {...opts, direct: true}) : transport(p.relay, opts);
 
+const stopped = () => Object.assign(new Error("Pairing stopped."), {stopped: true});
 // ---- pairing (PhoneLink.pair + refresh). via: {kind: "relay"} or {kind: "direct", address}. onCode(code): the code to
 // type at the Mac, as soon as it is known. Answers the profile to keep (its keys are CryptoKeys, never extractable).
-export async function pair({text, name, via = {kind: "relay"}, onCode = () => {}, timeoutMs = 5 * 60 * 1000, transportOpts = {}, now = () => Date.now()}) {
+export async function pair({text, name, via = {kind: "relay"}, onCode = () => {}, cancelled = () => false, timeoutMs = 5 * 60 * 1000, transportOpts = {}, now = () => Date.now()}) {
   const p = parsePayload(text);
   const address = via.kind === "direct" ? addressOf(via.address) : null;
   if (via.kind === "direct" && !address) throw new Error("That address is not http(s)://host[:port].");
@@ -338,6 +339,7 @@ export async function pair({text, name, via = {kind: "relay"}, onCode = () => {}
   if (via.kind === "direct") {
     let cursor = since;
     while (!found && now() < end) {
+      if (cancelled()) throw stopped();
       let msgs; try { msgs = await tr.poll(pk.topic, cursor, 20); } catch (err) { if (err.status === 404) throw new Error("The pairing ended on the Mac (cancelled, expired or refused)."); await sleep(1000); continue; }
       for (const m of msgs) { cursor = m.id; await check(m.message); }
     }
@@ -346,6 +348,7 @@ export async function pair({text, name, via = {kind: "relay"}, onCode = () => {}
     const heard = [];
     l = tr.listen(pk.topic, since, {onMessage: (id, body) => heard.push(body), onClose: () => { failed = true; }});
     while (!found && now() < end) {
+      if (cancelled()) { if (l) l.cancel(); throw stopped(); }
       while (heard.length) await check(heard.shift());
       if (found) break;
       if (!l || failed) { try { for (const m of await tr.poll(pk.topic, cursor)) { cursor = m.id; await check(m.message); } } catch (_) { /* a relay without CORS: the listener is the way */ } }
@@ -546,7 +549,7 @@ export function installShell({win = globalThis, store = null, storage = globalTh
   if (!alone && !pending && !active && here) { win.location.replace(boardUrlFor("", win.location.hash)); return {redirecting: true}; }
   // with nothing paired yet, the app opens on Settings, where Add profile is
   if (alone && !active) { try { if (!win.location.hash || win.location.hash === "#" || win.location.hash === "#/") win.location.hash = "#/settings"; } catch (_) { /* no location */ } }
-  let note = "", busy = false, link = null, code = "", failed = false;
+  let note = "", busy = false, link = null, code = "", failed = false, stopPair = false;
   const resume = pending ? {name: pending.name || "", url: pending.url || "", pairing: pending.pairing || ""} : null; // what the form held before the reload
   const loaded = st.all().catch(() => []);
   const liveProfile = active ? loaded.then(list => list.find(p => p.id === active.id) || null) : Promise.resolve(null);
@@ -555,7 +558,7 @@ export function installShell({win = globalThis, store = null, storage = globalTh
   async function shell() {
     const list = (await st.all().catch(() => [])).sort((a, b) => a.pairedAt - b.pairedAt);
     const thisMac = alone ? [] : [{id: "this", name: "This Mac", kind: "this", summary: "The bridge that served this page", url: "", hasToken: false, paired: false}];
-    emit({kind: "shell", paste: true, admin: false, prefs: [], note, pairing: busy, code, failed, ...(resume ? {resume} : {}), active: active ? active.id : alone ? "" : "this", ...(alone ? {alone: true, scan: typeof alone.scan === "function"} : {}),
+    emit({kind: "shell", paste: true, admin: false, prefs: [], note, pairing: busy && !stopPair, code: stopPair ? "" : code, failed, ...(resume ? {resume} : {}), active: active ? active.id : alone ? "" : "this", ...(alone ? {alone: true, scan: typeof alone.scan === "function"} : {}),
       profiles: [...thisMac,
         ...list.map(p => ({id: p.id, name: p.name, kind: p.kind, summary: (p.kind === "direct" ? "Direct · " + host(p.address) : "Relay · " + host(p.relay)) + " · code " + p.code, url: p.kind === "direct" ? p.address : "", hasToken: false, paired: true, relay: p.kind === "direct" ? "" : host(p.relay)}))]});
   }
@@ -574,6 +577,7 @@ export function installShell({win = globalThis, store = null, storage = globalTh
     return reloadAt(p.origin);
   }
   async function add(m, kind) {
+    if (busy && stopPair) { while (busy) await new Promise(r => setTimeout(r, 40)); } // the stopped one is still ending
     if (busy) return fail("A pairing is already under way.");
     // the app's camera: no pasted text, so the QR code on that Mac's board is read here
     if (alone && typeof alone.scan === "function" && !String(m.pairing || "").trim()) {
@@ -594,17 +598,19 @@ export function installShell({win = globalThis, store = null, storage = globalTh
       win.location.replace(boardUrlFor(origin, "#/settings"));
       return undefined;
     }
-    busy = true;
+    busy = true; stopPair = false;
+    // kept while it waits: a reload now cannot carry the pairing on (its keys live in this page), but the words come back
+    if (!alone) { try { session.setItem(PENDING, JSON.stringify({at: Date.now(), origin, kind, name: m.name || "", url: m.url || "", pairing: m.pairing || "", waiting: true})); } catch (_) { /* not kept */ } }
     try {
       await say("Pairing…");
       const p = await pair({text: m.pairing || "", name: m.name || (alone && alone.name) || "", via: kind === "direct" ? {kind: "direct", address: m.url} : {kind: "relay"},
-        onCode: c => { code = c; return say("Type " + c + " in the dialog on that Mac. Waiting for it…"); }});
+        onCode: c => { code = c; return say("Type " + c + " in the dialog on that Mac. Waiting for it…"); }, cancelled: () => stopPair});
       await st.put(p);
       if (alone) { note = ""; return use(p.id); } // the app: the new profile is the one in use (as on the iPhone)
       busy = false; code = "";
       await say("Paired with " + (kind === "direct" ? host(p.address) : "the bridge through " + host(p.relay)) + " (code " + p.code + "). Press Use to switch to it.");
-    } catch (err) { busy = false; code = ""; await fail(/failed to fetch|networkerror|load failed/i.test(String(err && err.message)) ? "Could not reach that Mac's relay. Check the connection and try again." : String(err && err.message || err)); }
-    finally { busy = false; code = ""; }
+    } catch (err) { busy = false; code = ""; if (err && err.stopped) await say("Pairing stopped."); else await fail(/failed to fetch|networkerror|load failed/i.test(String(err && err.message)) ? "Could not reach that Mac's relay. Check the connection and try again." : String(err && err.message || err)); }
+    finally { busy = false; code = ""; if (!alone) { try { session.removeItem(PENDING); } catch (_) { /* gone */ } } }
   }
   async function onMessage(m) {
     if (!m || typeof m !== "object" || m.v !== 1) return;
@@ -615,6 +621,7 @@ export function installShell({win = globalThis, store = null, storage = globalTh
       case "switch": return use(id);
       case "addRelay": return add(m, "relay");
       case "addDirect": return add(m, "direct");
+      case "cancelPair": if (busy) { stopPair = true; return say("Pairing stopped."); } return undefined; // Close on the sheet: the wait ends within a second
       case "edit": {
         const p = (await st.all()).find(q => q.id === id);
         if (p && typeof m.name === "string" && m.name.trim()) { p.name = m.name.trim().slice(0, 40); await st.put(p); }
@@ -657,7 +664,8 @@ export function installShell({win = globalThis, store = null, storage = globalTh
   };
   // the app has no bridge of its own: the stand-in answers every call ("not answering" until a profile is live)
   const api = {native: {postMessage: m => { onMessage(m).catch(() => {}); }}, bridge: alone || (active && active.origin === here) ? bridge : null, active, shell, alone: !!alone};
-  if (pending) setTimeout(() => { add(pending, pending.kind === "direct" ? "direct" : "relay").catch(() => {}); }, 0);
+  if (pending && pending.waiting) setTimeout(() => { fail("Pairing stopped when the page reloaded. Press Pair to start again.").catch(() => {}); }, 0);
+  else if (pending) setTimeout(() => { add(pending, pending.kind === "direct" ? "direct" : "relay").catch(() => {}); }, 0);
   win.nrLink = api;
   return api;
 }

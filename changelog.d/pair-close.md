@@ -1,0 +1,1 @@
+- Add profile in the board: Close while a pairing waits asks "Stop pairing?" and then really stops that pairing (it no longer waits up to 5 minutes). The sheet's Close, Cancel and Pair buttons are at least 36 px tall on a mouse. A pairing that survives a page reload now has a test.

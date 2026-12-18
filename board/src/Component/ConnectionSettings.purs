@@ -10,6 +10,7 @@ module Component.ConnectionSettings
   ( ProfileForm
   , ConnView
   , addForm
+  , stopAsk
   , editForm
   , addressSet
   , relaySet
@@ -46,6 +47,10 @@ type ProfileForm = { mode :: String, id :: String, name :: String, url :: String
 
 -- | What the section draws from: the shell, the open sheet, the profile Delete is asking about, and the road the live
 -- | profile is on now ("direct", "relay", or "" when the app has not said).
+-- | The `removing` value that means "Stop pairing?" is asked (no profile has this id).
+stopAsk :: String
+stopAsk = "stop-pairing"
+
 type ConnView = { shell :: Shell, form :: Maybe ProfileForm, removing :: Maybe String, liveRoad :: String }
 
 addForm :: ProfileForm
@@ -164,7 +169,7 @@ connectionBody v =
       [ HH.div [ cls [ "pair-code-box" ], testId "board.pairCodeBox" ]
           [ HH.span [ cls [ "dim" ] ] [ HH.text "Type this code in the dialog on that Mac" ]
           , HH.span [ cls [ "pair-code" ], testId "board.pairCode", HP.attr (HH.AttrName "aria-label") ("Pairing code " <> spaced sh.code) ] [ HH.text sh.code ]
-          , HH.span [ cls [ "dim" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text "Waiting for that Mac, up to 5 minutes. Closing this does not stop it." ] 
+          , HH.span [ cls [ "dim" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text "Waiting for that Mac, up to 5 minutes. Close asks before it stops." ] 
           ]
       ]
     else []
@@ -238,21 +243,30 @@ connectionBody v =
                 , HH.p [ cls [ "dim" ] ] [ HH.text (intro <> (if f.mode == "add" && not sh.paste then " The new profile becomes the one in use." else "")) ]
                 ]
                   <> (if sh.paste && f.mode == "add" then codeBlock else [])
+                  <> (if sh.paste && f.mode == "add" && sh.failed then inlineNote else []) -- a failure first: it must not wait below the fold
                   <>
                 [ field "profileName" "Name" f.name (maybe "Like Home or Work" _.name saved) HP.InputText maxName (ProfileField "name")
                 ]
                   <> (if sh.paste then pasteGroups f saved else [ addressGroup f saved, relayGroup f saved ] <> roadGroup f saved)
-                  <> (if sh.paste && f.mode == "add" then inlineNote else [])
+                  <> (if sh.paste && f.mode == "add" && not sh.failed then inlineNote else [])
                   <> maybe [] (\w -> [ HH.p [ cls [ "settings-warn", "profile-problem" ], testId "board.profileProblem", HP.attr (HH.AttrName "role") "status" ] [ HH.text w ] ]) problem
                   <>
                     [ HH.div [ cls [ "settings-actions", "profile-sheet-actions" ] ]
-                        [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileSave, HP.disabled (problem /= Nothing || (sh.paste && sh.pairing)), testId "board.profileSave" ] [ HH.text (saveLabel f) ]
-                        , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileCancel, testId "board.profileCancel" ] [ HH.text (if sh.paste && sh.pairing && f.mode == "add" then "Close" else "Cancel") ]
-                        ]
+                        ( (if v.removing == Just stopAsk then [] else [ HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileSave, HP.disabled (problem /= Nothing || (sh.paste && sh.pairing)), testId "board.profileSave" ] [ HH.text (saveLabel f) ] ])
+                            <> closeButtons f
+                        )
                     ]
               )
           ]
       ]
+  -- Close while a pairing waits asks first (the style guide's confirm: the question, then Keep, then the Destructive answer)
+  closeButtons f
+    | sh.paste && sh.pairing && f.mode == "add" && v.removing == Just stopAsk =
+        [ HH.p [ cls [ "settings-line", "profile-remove-ask" ], testId "board.profileStopAsk", HP.attr (HH.AttrName "role") "alert" ] [ HH.text "Stop pairing? This device stops waiting for the code." ]
+        , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileRemoveAsk "", HP.id "profileStopKeep", testId "board.profileStopKeep" ] [ HH.text "Keep waiting" ]
+        , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileStopPairing, testId "board.profileStopConfirm" ] [ HH.text "Stop pairing" ]
+        ]
+    | otherwise = [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileCancel, HP.id "profileCancel", testId "board.profileCancel" ] [ HH.text (if sh.paste && sh.pairing && f.mode == "add" then "Close" else "Cancel") ] ]
   -- a pairing's words inside the sheet: a failure is a warning, the wait is plain
   inlineNote =
     if sh.note == "" || codeShown then []

@@ -538,7 +538,7 @@ extension ChangesPanel {
     @ViewBuilder var autofixLine: some View {
         if let t = store.autofixSummary {
             Button { showAutofix = true } label: {
-                (Text(t) + Text(" \u{b7} ") + Text("Details").foregroundColor(.accentColor))
+                (Text(t) + Text(" \u{b7} ") + Text(store.autofix?.repos.isEmpty == false ? "Details" : "What is this?").foregroundColor(.accentColor))
                     .font(.footnote).foregroundStyle(theme.dim ?? .secondary).multilineTextAlignment(.leading)
                     .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: Self.touchHeight, alignment: .leading)
                     .contentShape(Rectangle())
@@ -559,11 +559,15 @@ extension ChangesPanel {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: icon).accessibilityHidden(true)
                     Text(a.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    if store.openTodo != nil {   // a tap opens the to-do (review round 1: say it can be tapped)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                    }
                 }
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(a.gaveUp ? warn : (theme.text ?? .primary))
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .frame(minHeight: Self.touchHeight, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: Self.touchHeight, alignment: .leading)
                 .background(theme.button ?? Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(a.gaveUp ? warn.opacity(0.8) : (theme.border ?? Color.secondary.opacity(0.35)), lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: 10))

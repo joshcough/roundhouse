@@ -127,10 +127,16 @@ public struct ChangesAutofixSection: View {
         if let a = store.autofix {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Auto-fix").font(.subheadline.weight(.semibold))
-                Text("On: when the checks of one of your own PRs fail, or a reviewer leaves a new comment on it, Claude gets a to-do "
-                     + "to fix it and starts on it without asking. Each fix uses Claude's tokens. At most \(a.max) fix to-dos a PR; "
-                     + "after that you get a to-do saying auto-fix gave up. Nothing is merged, and PRs you review or watch are never touched.")
-                    .font(.footnote).foregroundStyle(dim).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("When one of your own PRs fails its checks or gets a new review comment, Claude gets a to-do to fix it and starts by itself.")
+                    Text("Each fix uses Claude's tokens. At most \(a.max) tries a PR, then a to-do tells you it gave up.")
+                    Text("Nothing is merged. PRs you review or watch are never touched.")
+                }
+                .font(.footnote).foregroundStyle(dim).fixedSize(horizontal: false, vertical: true)
+                Label("You can't change this on the phone. Use the Mac's board, or ask Claude.", systemImage: "lock")
+                    .font(.footnote.weight(.medium)).foregroundStyle(theme.text ?? .primary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier(ChangesID.autofixReadOnly)
                 let repos = store.autofixRepos
                 if repos.isEmpty {
                     Text("No open PRs of yours yet.").font(.footnote).foregroundStyle(dim)
@@ -141,7 +147,7 @@ public struct ChangesAutofixSection: View {
                     HStack(spacing: 8) {
                         Text(r).font(.body.monospaced()).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 8)
-                        Label(on ? "On" : "Off", systemImage: on ? "checkmark.circle.fill" : "circle")
+                        Text(on ? "On" : "Off")   // a word, no circle: nothing here looks like a control (review round 1)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(on ? (theme.text ?? .primary) : dim)
                     }
@@ -150,9 +156,6 @@ public struct ChangesAutofixSection: View {
                     .accessibilityLabel("\(r): auto-fix \(on ? "on" : "off")")
                     .accessibilityIdentifier(ChangesID.autofixRepo(r))
                 }
-                Text("Turned on or off on the Mac's board, or ask Claude.")
-                    .font(.footnote).foregroundStyle(dim).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(ChangesID.autofixReadOnly)
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(ChangesID.autofixSection)

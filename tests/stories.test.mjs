@@ -9,17 +9,17 @@ import path from "node:path";
 import {FAKE, seedState, issue} from "./helpers/fake-gh-stories.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {parseArgs, COMMANDS, usage} from "../tools/stories.mjs";
-import {CLAUDE_MARK} from "../tools/stories-format.mjs";
+import {CLAUDE_MARK, parseOrder, orderRefs, labelOrderLines} from "../tools/stories-format.mjs";
 
 const CLI = new URL("../tools/stories.mjs", import.meta.url).pathname;
 const RH = "joshcough/roundhouse";
 const SEED_REPOS = [RH, "acme/plans", "acme/tablet", "acme/web", "acme/player", "acme/strings"];
 
 // A forge in a temp folder. → {run(...args) → {status, out, err}, state() (what the forge holds now), set(fn), dir}
-function forge(t, state, {repos = Object.keys(state.repos), order = "", flags = [], bridge = "none"} = {}) {
+function forge(t, state, {repos = Object.keys(state.repos), order = "", flags = [], bridge = "none", labels = false} = {}) {
   const dir = tempDir(t, "rh-stories-"), file = path.join(dir, "forge.json");
   fs.writeFileSync(file, JSON.stringify(state));
-  const base = ["--gh", `"${process.execPath}" "${FAKE}" "${file}"`, "--state-dir", path.join(dir, "state"), ...(repos.length ? ["--repos", repos.join(",")] : []), ...(order ? ["--order", order] : []), "--lock-wait", "1", "--bridge", bridge, ...flags];
+  const base = ["--gh", `"${process.execPath}" "${FAKE}" "${file}"`, "--state-dir", path.join(dir, "state"), ...(repos.length ? ["--repos", repos.join(",")] : []), ...(order ? ["--order", order] : []), "--lock-wait", "1", "--bridge", bridge, ...(labels ? [] : ["--no-labels"]), ...flags];
   const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
   return {
     dir, state: read,
@@ -385,7 +385,7 @@ test("the config: the stories part of watchers.json, else stories-config.json, i
 });
 
 test("the command line: every command of the table parses; an unknown flag or command is exit 2; --help lists them", t => {
-  assert.deepEqual(Object.keys(COMMANDS), ["new", "show", "list", "next", "update", "block", "unblock", "wait-owner", "unwait-owner", "rank", "tick", "untick", "check", "close", "init", "pr-check", "summary", "backfill", "recheck"]);
+  assert.deepEqual(Object.keys(COMMANDS), ["new", "show", "list", "next", "update", "block", "unblock", "wait-owner", "unwait-owner", "rank", "tick", "untick", "check", "close", "order", "init", "pr-check", "summary", "backfill", "recheck"]);
   for (const c of Object.keys(COMMANDS)) assert.match(usage(), new RegExp("^  " + c + "\\b", "m"), c + " is in --help");
   assert.deepEqual(parseArgs(["--repos", "o/a", "update", "#1", "--ac-edit", "AC1", "text", "--ac-add=--starts with dashes", "--ac-add", "b"]), {cmd: "update", args: ["#1"], o: {"--repos": "o/a", "--ac-edit": [["AC1", "text"]], "--ac-add": ["--starts with dashes", "b"]}});
   assert.throws(() => parseArgs(["list", "--nope"]), /list takes no --nope/);
@@ -469,4 +469,64 @@ test("next asks the bridge: a story an agent is on is passed over, and the free 
   assert.deepEqual([...out.matchAll(/^ +(?:\d+\.|-) (\S+)/gm)].map(m => m[1]), ["o/pub#5", "o/pub#6"], "#3 has an agent on it; two slots are free");
   assert.match(out, /o\/pub#3 \(on it: agent w-3\)/);
   assert.deepEqual(seen.sort(), ["/v1/queue-ready", "/v1/stories"]);
+});
+
+// The order's labels: whose move it is, after each story's reference. The parser reads the reference only.
+test("order labels: the parser ignores the suffix, a rewrite replaces it and keeps other words", () => {
+  const body = "Text\n\n1. o/pub#2 \u2014 waiting on: you (1 open)\n1. o/pub#3 keep \u2014 Claude: working (2 open)\n1. o/priv#4\n";
+  assert.deepEqual(orderRefs(body), ["o/pub#2", "o/pub#3", "o/priv#4"]);
+  assert.deepEqual(parseOrder(body).dups, []);
+  const out = labelOrderLines(body.split("\n"), "o/priv", r => ({"o/pub#2": "waiting on: Claude (3 open)", "o/pub#3": "", "o/priv#4": "blocked by o/pub#2 (1 open)"})[r]).join("\n");
+  assert.equal(out, "Text\n\n1. o/pub#2 \u2014 waiting on: Claude (3 open)\n1. o/pub#3 keep\n1. o/priv#4 \u2014 blocked by o/pub#2 (1 open)\n");
+  assert.equal(labelOrderLines(["1. o/pub#9 x"], "o/priv", () => undefined)[0], "1. o/pub#9 x", "a story the run cannot see keeps its line");
+  assert.deepEqual(orderRefs(out), ["o/pub#2", "o/pub#3", "o/priv#4"], "moving a line keeps the label and the order reads the same");
+});
+
+test("order --refresh and every order write label each story: blocked, you, Claude", t => {
+  const f = forge(t, ownerTop(), {order: "o/priv", labels: true});
+  waitingTop(f);
+  ok(f.run("block", "o/pub#3", "--by", "o/pub#5"));
+  assert.equal(f.issue("o/priv", 1).body, "The order.\n\n1. o/pub#2\n1. o/pub#3\n1. o/priv#4\n", "block alone does not write the order");
+  assert.match(ok(f.run("order", "--refresh")).out, /o\/priv#1 labels refreshed/);
+  assert.equal(f.issue("o/priv", 1).body, "The order.\n\n1. o/pub#2 \u2014 waiting on: you (1 open)\n1. o/pub#3 \u2014 blocked by o/pub#5 (1 open)\n1. o/priv#4 \u2014 waiting on: you (1 open)\n");
+  const before = writes(f).length;
+  assert.match(ok(f.run("order", "--refresh")).out, /already current/);
+  assert.equal(writes(f).length, before, "nothing changed: nothing written");
+  assert.equal(f.run("order").status, 2);
+  ok(f.run("rank", "o/pub#3", "--top"));
+  assert.match(f.issue("o/priv", 1).body, /\n1\. o\/pub#3 \u2014 blocked by o\/pub#5 \(1 open\)\n1\. o\/pub#2 \u2014 waiting on: you/);
+  ok(f.run("tick", "o/pub#2", "AC2", "--proof", "tried on the phone"));
+  assert.match(f.issue("o/priv", 1).body, /1\. o\/pub#2 \u2014 waiting on: Claude \(0 open\)/, "nothing open any more: Claude closes it");
+  ok(f.run("untick", "o/pub#2", "AC2"));
+  assert.match(f.issue("o/priv", 1).body, /1\. o\/pub#2 \u2014 waiting on: you \(1 open\)/);
+  ok(f.run("tick", "o/pub#5", "AC1", "--proof", "done"));
+  ok(f.run("close", "o/pub#5", "--note", "done"));
+  assert.match(f.issue("o/priv", 1).body, /1\. o\/pub#3 \u2014 waiting on: Claude \(1 open\)/, "its blocker closed");
+  const r = ok(f.run("new", "--repo", "o/pub", "--title", "New one", "--why", "w", "--ac", "Claude does it", "--ac-owner", "I look at it"));
+  assert.match(r.out, /rank 4/);
+  assert.match(f.issue("o/priv", 1).body, /1\. o\/pub#\d+ \u2014 waiting on: Claude \(2 open\)\n$/);
+});
+
+test("order labels: the bridge's on says Claude: working; --no-labels leaves the lines alone", async t => {
+  const http = await import("node:http"), {execFile} = await import("node:child_process");
+  const server = http.createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/v1/queue-ready") return res.end(JSON.stringify({free: 2}));
+    if (req.url === "/v1/stories") return res.end(JSON.stringify({stories: [{ref: "o/pub#3", on: [{kind: "todo", id: 12}]}, {ref: "o/pub#2", on: []}]}));
+    res.statusCode = 404; res.end("{}");
+  });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port;
+  const f = forge(t, ownerTop(), {order: "o/priv", labels: true, bridge: url});
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BRIDGE_/.test(k)));
+  const base = ["--gh", `"${process.execPath}" "${FAKE}" "${path.join(f.dir, "forge.json")}"`, "--state-dir", path.join(f.dir, "state"), "--repos", "o/pub,o/priv", "--order", "o/priv", "--bridge", url];
+  const go = (...a) => new Promise((resolve, reject) => execFile(process.execPath, [CLI, ...a, ...base], {env, timeout: 60000}, (err, stdout, stderr) => err ? reject(new Error(stderr || err.message)) : resolve(stdout)));
+  await go("order", "--refresh");
+  const body = f.issue("o/priv", 1).body;
+  assert.match(body, /1\. o\/pub#2 \u2014 waiting on: Claude \(1 open\)/);
+  assert.match(body, /1\. o\/pub#3 \u2014 Claude: working \(1 open\)/);
+  f.set(s => { s.issues[0].body = "The order.\n\n1. o/pub#2\n1. o/pub#3\n"; });
+  await go("rank", "o/pub#3", "--top", "--no-labels");
+  assert.equal(f.issue("o/priv", 1).body, "The order.\n\n1. o/pub#3\n1. o/pub#2\n");
 });

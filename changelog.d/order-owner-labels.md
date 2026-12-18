@@ -1,0 +1,1 @@
+- The story order issue shows whose move each story is (waiting on you, waiting on Claude, Claude working, blocked by) and the open criteria count after each line; `stories.mjs order --refresh` rewrites the labels.

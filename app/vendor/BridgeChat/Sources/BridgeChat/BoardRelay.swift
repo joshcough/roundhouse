@@ -81,6 +81,8 @@ public final class BoardRelay: Sendable {
     /// The bridge's BOARD_BODY_MAX and BOARD_SHOT_MAX (it checks again).
     public static let jsonBodyMax = 64 * 1024
     public static let pictureMax = 10 * 1024 * 1024
+    /// Story #277: a file from Files (POST /v1/file), as the bridge takes it (bridge/files.mjs FILE_MAX, FILE_TYPE).
+    public static let fileMax = 10 * 1024 * 1024, fileType = "application/octet-stream"
     /// 15 s for JSON, 60 s for a picture either way; the page keeps its own 75 s guard.
     public static let jsonTimeout: TimeInterval = 15
     public static let pictureTimeout: TimeInterval = 60
@@ -89,7 +91,7 @@ public final class BoardRelay: Sendable {
     /// trailing slash, another case or a line break matches nothing.
     static let routes: Set<String> = [
         "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
-        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
         "POST /v1/board/tabs", "POST /v1/board/dismissed",
         "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message; the Starred list
         "GET /v1/board/transcript", // story #152: Save transcript
@@ -155,6 +157,11 @@ public final class BoardRelay: Sendable {
             guard let body, bodyBase64, bodyType == "image/png" || bodyType == "image/jpeg" else { return "a picture is a PNG or a JPEG, base64" }
             guard let bytes = Data(base64Encoded: body) else { return "a picture is a PNG or a JPEG, base64" }
             guard bytes.count <= pictureMax else { return "a picture is at most 10 MB" }
+            return nil
+        }
+        if pathname == "/v1/file" {   // story #277: any file from Files, its bytes base64 (bridge/files.mjs)
+            guard let body, bodyBase64, bodyType == fileType, let bytes = Data(base64Encoded: body), !bytes.isEmpty else { return "a file is its bytes, base64, as \(fileType)" }
+            guard bytes.count <= fileMax else { return "too big: a file is at most 10 MB" }
             return nil
         }
         if let body {
@@ -277,6 +284,21 @@ extension BoardRelay {
         var t = r
         t.path += "?thumb=1"
         return t
+    }
+
+    /// A board upload (`bodyBase64`) as it goes through the relay: a picture shrunk to fit (relayPicture); a file (story
+    /// #277, POST /v1/file) as it is, never shrunk, so one over the bridge's relay cap (PhoneRelay.rpcUploadMax) is
+    /// refused here with its reason and nothing is sent. Either the bytes and their type, or the refusal.
+    public static func relayUpload(_ r: BoardRequest) -> (data: Data, type: String)? {
+        guard let raw = r.body.flatMap({ Data(base64Encoded: $0) }) else { return nil }
+        if r.path == "/v1/file" || r.path.hasPrefix("/v1/file?") {
+            return raw.count <= PhoneRelay.rpcUploadMax ? (raw, fileType) : nil
+        }
+        return relayPicture(raw)
+    }
+    /// Why relayUpload gave nothing, as the page shows it.
+    public static func relayUploadRefusal(_ r: BoardRequest) -> String {
+        r.path == "/v1/file" || r.path.hasPrefix("/v1/file?") ? "too big to send through the relay (at most 1 MB)" : "that picture is too big to send through the relay"
     }
 
     /// The most a picture is through the relay: the bridge takes up to 1 MB (bridge/phonerelay.mjs RPC_UPLOAD_MAX), and

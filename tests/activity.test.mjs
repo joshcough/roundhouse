@@ -107,6 +107,10 @@ test("plan: one push-to-start per run; an ended token is never updated; the 8-ho
   assert.deepEqual([roll.event, roll.roll], ["end", true]);
   m = activitySent(m, roll, s, NOW + ACTIVITY_ROLL_MS);
   assert.equal(activityPlan({on: true, start: START}, s, m, NOW + ACTIVITY_ROLL_MS + 10000).event, "start", "the roll's end allows a new start");
+  // a bridge restart forgets its memory; the registration's tokenAt still rolls the activity (code review 3)
+  const restarted = activityPlan({on: true, token: LA2, tokenAt: NOW}, s, {}, NOW + ACTIVITY_ROLL_MS);
+  assert.deepEqual([restarted.event, restarted.roll], ["end", true]);
+  assert.equal(activityPlan({on: true, token: LA2, tokenAt: NOW}, s, {}, NOW + 1000).event, "update", "young: an update");
 });
 
 test("aps: start names the attributes type and has a numbers-only alert; end dismisses now; update has a stale date", () => {
@@ -165,7 +169,11 @@ const reg = (la, over = {}) => ({app: "chat", bundleId: "com.j.chat", token: TOK
 test("apns: register keeps la (switches and hex tokens), refuses a bad token, and a body without la has none", () => {
   const p = createApns({dir: mkdtempSync(path.join(tmpdir(), "nr-la-"))});
   p.register(reg({on: true, details: "yes", widget: true, token: LA.toUpperCase(), start: ""}));
-  assert.deepEqual(p.devices()[0].la, {on: true, details: false, widget: true, token: LA});
+  const first = p.devices()[0].la;
+  assert.equal(typeof first.tokenAt, "number", "when the bridge first heard of the activity token");
+  assert.deepEqual({...first, tokenAt: 0}, {on: true, details: false, widget: true, token: LA, tokenAt: 0});
+  p.register(reg({on: true, details: true, token: LA}));
+  assert.equal(p.devices()[0].la.tokenAt, first.tokenAt, "the same token again keeps its stamp");
   assert.throws(() => p.register(reg({on: true, token: "zz"})), /la.token must be a hex token/);
   assert.throws(() => p.register(reg([])), /la must be an object/);
   p.register(reg(undefined));

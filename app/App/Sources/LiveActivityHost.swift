@@ -78,6 +78,8 @@ final class LiveActivityHost {
     private(set) var activityToken: String?
     private(set) var startToken: String?
     private var watching = Set<String>()
+    private var tokens: [String: String] = [:]   // each activity's push token, by its id
+    private var keptID: String?                  // the one activity kept when two run
     private var installed = false
 
     /// At launch: the status reads and the registration go through here.
@@ -169,9 +171,12 @@ final class LiveActivityHost {
             }
             lastState = s
         case .update, .keepOneUpdate:
-            // at most one (plan review 4): a local start and a push start can race; the newest stays
-            for extra in running.dropLast() { await extra.end(nil, dismissalPolicy: .immediate) }
-            if let a = running.last, lastState != s || a.content.state != s { await a.update(content); lastState = s }
+            // at most one (plan review 4): a local start and a push start can race. One survivor, picked the same way every
+            // time (code review 2); the bridge gets that one's token, never an ended one's
+            let keep = survivor(running)
+            for extra in running where extra.id != keep?.id { forget(extra.id); await extra.end(nil, dismissalPolicy: .immediate) }
+            if let a = keep, lastState != s || a.content.state != s { await a.update(content); lastState = s }
+            await adoptToken()
         }
     }
 
@@ -180,7 +185,28 @@ final class LiveActivityHost {
             await a.end(ActivityContent(state: a.content.state, staleDate: nil), dismissalPolicy: .immediate)
         }
         lastState = nil
+        tokens.removeAll(); keptID = nil
         if activityToken != nil { activityToken = nil; await BridgePush.shared.registrationChanged() }
+    }
+
+    private var live: [Activity<WorkActivityAttributes>] {
+        Activity<WorkActivityAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
+    }
+
+    /// The one activity kept: the one kept before while it lives, else one whose push token is known, else the newest.
+    private func survivor(_ running: [Activity<WorkActivityAttributes>]) -> Activity<WorkActivityAttributes>? {
+        if let k = keptID, let a = running.first(where: { $0.id == k }) { return a }
+        let a = running.first { tokens[$0.id] != nil } ?? running.last
+        keptID = a?.id
+        return a
+    }
+
+    private func forget(_ id: String) { tokens.removeValue(forKey: id); if keptID == id { keptID = nil } }
+
+    /// The bridge's token is the survivor's (nil until it has one): it never pushes to an ended activity.
+    private func adoptToken() async {
+        let t = survivor(live).flatMap { tokens[$0.id] }
+        if t != activityToken { activityToken = t; await BridgePush.shared.registrationChanged() }
     }
 
     /// Tokens: every activity's (one the bridge started by push appears only in activityUpdates; iOS wakes the app for it)
@@ -208,16 +234,16 @@ final class LiveActivityHost {
         Task { [weak self] in
             for await t in a.pushTokenUpdates {
                 guard let self else { return }
-                let h = Self.hex(t)
-                if h != self.activityToken { self.activityToken = h; await BridgePush.shared.registrationChanged() }
+                self.tokens[a.id] = Self.hex(t)
+                await self.adoptToken()
             }
         }
         Task { [weak self] in
             for await st in a.activityStateUpdates where st == .ended || st == .dismissed {
                 guard let self else { return }
                 self.watching.remove(a.id)
-                let alive = Activity<WorkActivityAttributes>.activities.contains { $0.activityState == .active || $0.activityState == .stale }
-                if !alive, self.activityToken != nil { self.activityToken = nil; await BridgePush.shared.registrationChanged() }
+                self.forget(a.id)
+                await self.adoptToken()
             }
         }
     }

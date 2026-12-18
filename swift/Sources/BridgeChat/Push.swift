@@ -430,22 +430,33 @@ public struct PushOpenCard: Equatable, Sendable {
 
     /// Story #325: the `la` object changed (a switch, a new activity or push-to-start token): tell the live bridge now.
     /// From a background launch (iOS woke the app for an activity the bridge started) no poll has run yet: the saved bridge.
-    public func registrationChanged() async {
-        if let c = lastConfig ?? pushConfig() { await post(c) }
+    /// A post in flight or a failed one is tried again a few times (code review 4): on a background wake no status read
+    /// follows to repair it, and a lost activity token leaves the Lock Screen unchanged until the app is opened.
+    public func registrationChanged(tries: Int = 4) async {
+        for i in 0..<max(1, tries) {
+            guard let c = lastConfig ?? pushConfig() else { return }
+            if await post(c) { return }
+            if i < tries - 1 { try? await Task.sleep(nanoseconds: UInt64(retryDelay * Double(i + 1) * 1_000_000_000)) }
+        }
     }
+    var retryDelay: Double = 2
 
-    private func post(_ c: BridgeConfig) async {
+    /// Whether the bridge has this registration now (true too when there is nothing to send).
+    @discardableResult
+    private func post(_ c: BridgeConfig) async -> Bool {
         let p = profile?()
         let la = registrationExtra?()
-        guard let body = registrationBody(c, profile: p, la: la), !posting else { return }
+        guard let body = registrationBody(c, profile: p, la: la) else { return true }
+        guard !posting else { return false }
         let laKey = la.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
         let key = "\(c.baseURL.absoluteString)|\(c.appId)|\(token ?? "")|\(environment)|\(muted)|\(p.map { "\($0.id)|\($0.label)|\($0.on)|\($0.relay)" } ?? "")|\(laKey)"
-        guard posted != key else { return }   // already told this bridge, this launch
+        guard posted != key else { return true }   // already told this bridge, this launch
         posting = true; defer { posting = false }
         if let r = try? await BridgeClient(config: c, transport: transportFactory()).registerPush(body), r.ok {
             posted = key
             if let on = r.push { bridgePushOn = on }
         }
+        return posted == key
     }
 
     var transportFactory: () -> ChatTransport = { URLSessionTransport() }

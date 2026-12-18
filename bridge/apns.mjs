@@ -128,7 +128,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (!/^[\w.-]{3,120}$/.test(bundleId)) throw new Error("bundleId looks wrong");
     if (!/^[0-9a-f]{32,200}$/.test(token)) throw new Error("token must be the hex device token");
     if (b.profile != null && !/^[\w-]{1,64}$/.test(String(b.profile))) throw new Error("profile looks wrong");
-    const list = devices().filter(d => d.token !== token);
+    const all = devices(), old = all.find(d => d.token === token), list = all.filter(d => d.token !== token);
     if (b.forget === true) { save(list); return {ok: true, push: configured(), forgot: true}; }
     const d = {app, bundleId, token, env, at: now()};
     if (b.muted === true) d.muted = true; // the app's own Notifications switch is off (#1475): kept, but never pushed to
@@ -136,7 +136,11 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     const label = one(b.label).slice(0, 40);
     if (label) d.label = label;
     if (relay || b.road === "relay") d.road = "relay";
-    if (b.la != null) d.la = laOf(b.la); // story #325: the Live Activity and widget switches and tokens
+    if (b.la != null) { // story #325: the Live Activity and widget switches and tokens
+      d.la = laOf(b.la);
+      // when the bridge first heard of this activity token: the 8-hour roll survives a bridge restart (code review 3)
+      if (d.la.token) d.la.tokenAt = old && old.la && old.la.token === d.la.token && old.la.tokenAt ? old.la.tokenAt : now();
+    }
     list.push(d);
     save(list.sort((x, y) => (x.at || 0) - (y.at || 0)).slice(-MAX_DEVICES)); // oldest registrations fall off past the cap
     return {ok: true, push: configured()};
@@ -287,6 +291,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
       const gone = drop.filter(x => x[0] === d.token);
       if (!gone.length || !d.la) return d;
       const la = {...d.la}; for (const [, k, tok] of gone) if (la[k] === tok) delete la[k];
+      if (!la.token) delete la.tokenAt;
       return {...d, la};
     }));
     return {sent, tried: jobs.length};

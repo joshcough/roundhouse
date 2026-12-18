@@ -82,7 +82,8 @@ export function activityPlan(la, s, mem, now) {
   const token = la.token && la.token !== mem.endedToken ? la.token : null; // an activity we ended is gone: start a new one
   if (live) {
     if (token) {
-      if (mem.token === token && mem.since && now - mem.since >= ACTIVITY_ROLL_MS) return {event: "end", token, content, priority: 10, roll: true};
+      const born = la.tokenAt || (mem.token === token ? mem.since : 0); // the registration's stamp outlives a bridge restart
+      if (born && now - born >= ACTIVITY_ROLL_MS) return {event: "end", token, content, priority: 10, roll: true};
       const same = mem.token === token && mem.sig === sig && mem.event !== "end";
       if (same && now - (mem.at || 0) < ACTIVITY_REFRESH_MS) return null;
       const priority = !same && s.waiting > (mem.token === token ? mem.waiting || 0 : 0) ? 10 : 5; // more waiting on him: at once

@@ -4,9 +4,12 @@ import BridgeChatTestSupport
 
 private final class RegisterBridge: ChatTransport, @unchecked Sendable {
     private let lock = NSLock(); private var _bodies: [String] = []
+    var failFirst = 0   // that many registrations answer 503 first
     var bodies: [String] { lock.lock(); defer { lock.unlock() }; return _bodies }
     func send(_ req: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
         lock.lock(); if (req.url?.path ?? "").hasSuffix("/v1/apns/register") { _bodies.append(String(decoding: req.httpBody ?? Data(), as: UTF8.self)) }; lock.unlock()
+        lock.lock(); let fail = failFirst > 0; if fail { failFirst -= 1 }; lock.unlock()
+        if fail { return (503, AsyncThrowingStream { c in c.yield("{\"error\":\"busy\"}"); c.finish() }) }
         return (200, AsyncThrowingStream { c in c.yield("{\"ok\":true,\"push\":true}"); c.finish() })
     }
 }
@@ -67,5 +70,20 @@ final class BridgeActivityTests: XCTestCase {
         await p.registrationChanged()
         XCTAssertEqual(net.bodies.count, 2)
         XCTAssertTrue(net.bodies[1].contains(#""token":"cd34""#))
+    }
+
+    /// Code review 4: a new activity token whose post fails is sent again (a background wake has no status read to repair it).
+    func testAFailedLaPostIsTriedAgain() async {
+        let net = RegisterBridge(); net.failFirst = 2
+        let p = BridgePush(system: nil, defaults: UserDefaults(suiteName: "la-" + UUID().uuidString)!, bundleId: "com.j.app", environment: "development")
+        p.transportFactory = { net }
+        p.retryDelay = 0.01
+        p.registrationExtra = { ["on": true, "details": false, "widget": true, "token": "ef56"] }
+        p.tokenArrived("ab12")
+        p.defaults.set("http://stub.local", forKey: BridgePush.baseKey)
+        await p.registrationChanged()
+        XCTAssertEqual(net.bodies.count, 3, "two refused, the third taken")
+        await p.registrationChanged()
+        XCTAssertEqual(net.bodies.count, 3, "taken: not again")
     }
 }

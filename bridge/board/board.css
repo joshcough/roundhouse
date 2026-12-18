@@ -68,6 +68,7 @@ a { color: var(--accent); }
 .notice-line { display: flex; align-items: center; gap: 6px; min-width: min(16em, 100%); max-width: 100%; flex: 0 1 auto; font-size: calc(12px * var(--ts, 1)); }
 .notice-open { display: flex; align-items: center; gap: 6px; min-width: 0; background: none; border: 1px solid var(--grid); border-radius: 999px; padding: 2px 10px 2px 7px; color: inherit; font: inherit; cursor: pointer; line-height: calc(18px * var(--ts, 1)); }
 .notice-open:hover { background: var(--panel2); }
+.notice-text.tappable { color: var(--accent); text-decoration: underline; }
 .notice-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .notice-more { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
 .notice-sign { display: inline-flex; flex: none; }

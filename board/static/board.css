@@ -1275,7 +1275,7 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-other { font-size: 13px; font-weight: 600; color: var(--dim); margin: 4px 0 0 2px; }
 .ticket-helper { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--grid); } /* an agent another agent in the card started */
 .ticket-tag { font-size: 13px; color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; }
-@container work-rows (max-width: 480px) { .ticket-toggle { min-width: 0; } .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); } } /* a phone: the count and state under the name, then Open */ /* a phone: the count and state go under the name */
+@container work-rows (max-width: 480px) { .ticket-head { margin-bottom: 20px; } .ticket-toggle { min-width: 0; } .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); } } /* a phone: the count and state under the name, then Open */ /* a phone: the count and state go under the name */
 @media (pointer: coarse) { .ticket-toggle, .ticket-open { min-height: 44px; } }
 .ref-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 /* story #149: the Plan lane (docs/plans/2026-12-16-stories.md section 9), read-only */

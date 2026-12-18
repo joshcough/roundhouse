@@ -10,6 +10,7 @@
 //   node board/tools/shots.mjs <port> --diff <out dir>  (story #322: Changes on a Work row and an MRs row at 390 touch and 1194, Default and Huge: the list, a wrapped diff, two comments; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --todos <out dir>  (to-do #1272: To-do rows seeded by seed.mjs seedLongTodos at 390 touch, 1194 and a very wide lane, Default and Huge: a closed row at most 2 lines, its meta one line with "+N" counting what is hidden, a click opens and closes it (aria-expanded), the row as wide as its lane; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --autofix <out dir>  (story #327: the MRs chips, Filters > Auto-fix and the give-up row at 390 and 820; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tickets <out dir>  (story #282, msg #1482: the Work column's ticket cards at 390 touch and 1280, Default and Huge, with a 200-character title forced on every card: To-do/Story name, the title on ONE line with an ellipsis (full title in title and aria-label) and Open on one row; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tabs    (to-dos #1007/#1011: Hide this tab on Jira, Settings' Hidden tabs and Show, the last tab kept; Check now on Work check ends with its result; exit 1 on a failure)
@@ -288,6 +289,44 @@ async function narrowRun(port, out) {
     }
   } finally { await b.close(); }
   if (titles === 0) { console.log("FAILED no row titles anywhere: nothing was checked"); failed++; }
+  return failed;
+}
+
+// Story #327: auto-fix in the MRs panel at 390 (a phone, touch) and 820 (an iPad, To do and MRs side by side). Seed the
+// bridge with auto-fix rows first (a repo switched on, a queued fix, a gave-up change). Per width: the MRs rows with their
+// chips, the Filters section open, and To do > For you with the give-up row. Exit 1 when the Filters line, a switch or
+// a chip is not on screen.
+//   node board/tools/shots.mjs <port> --autofix <out dir>
+async function autofixShots(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  const lanes = {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: ["chat", "agents"], widths: {}, last: null};
+  const has = sel => b.evalJs(`[...document.querySelectorAll(${JSON.stringify(sel)})].some(e => e.getBoundingClientRect().width > 0)`); // on screen, not only in the page
+  const click = sel => b.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (e) e.click(); return !!e; })()`);
+  const tab = name => b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs button")].find(x => x.textContent.trim().startsWith(${JSON.stringify(name)})); if (t) t.click(); return !!t; })()`);
+  const shoot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false}); const f = path.join(out, name); fs.writeFileSync(f, Buffer.from(r.data, "base64")); console.log("       picture " + f); };
+  let failed = 0;
+  const check = async (what, sel) => { const ok = await has(sel); if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}`); };
+  try {
+    for (const c of [{w: 390, h: 844, mobile: true}, {w: 820, h: 1180, mobile: true}]) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: c.w, height: c.h, deviceScaleFactor: 2, mobile: c.mobile});
+      await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+      await load(b, url, c.w, c.w > 600 ? lanes : null);
+      await b.send("Emulation.setDeviceMetricsOverride", {width: c.w, height: c.h, deviceScaleFactor: 2, mobile: c.mobile});
+      if (c.w < 600) { if (!await tab("MRs")) await tab("PRs"); await sleep(800); } // the tab says the coordinator's word
+      await check(`${c.w}: the Filters line`, '[data-testid="ai.changes.filters"]');
+      await check(`${c.w}: a chip`, '[data-testid^="ai.changes.autofix.chip."]');
+      await shoot(`autofix-${c.w}-rows.png`);
+      await click('[data-testid="ai.changes.filters"]'); await sleep(500);
+      await check(`${c.w}: a repo's switch`, '[data-testid^="ai.changes.autofix.toggle."]');
+      await b.evalJs(`(() => { const e = document.querySelector('[data-testid="ai.changes.autofix"]'); if (e) e.scrollIntoView({block: "start"}); })()`); await sleep(300);
+      await shoot(`autofix-${c.w}-filters.png`);
+      if (c.w < 600) { await tab("To do"); await sleep(800); }
+      await b.evalJs(`(() => { const e = [...document.querySelectorAll(".row")].find(r => /Auto-fix gave up/.test(r.textContent)); if (e) e.scrollIntoView({block: "center"}); })()`); await sleep(300);
+      await shoot(`autofix-${c.w}-gaveup.png`);
+    }
+  } finally { await b.close(); }
   return failed;
 }
 
@@ -1399,6 +1438,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--scroll") process.exit(await scrollRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--tickets") process.exit(await ticketsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--autofix") process.exit(await autofixShots(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dictation") process.exit(await dictationRun(port, process.argv[4] || "shots", process.argv.slice(5)) ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));

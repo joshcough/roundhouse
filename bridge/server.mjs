@@ -404,13 +404,16 @@ import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
-import {createArchive, threadPage} from "./history.mjs"; // story #213: older chat pages from the archive
+import {createArchive, threadPage, CACHE_ALL_FILES} from "./history.mjs"; // story #213: older chat pages from the archive
 import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript.mjs"; // story #152: Save transcript
+import {parseQuery as searchQuery, searchAll, chatRows as searchChatRows} from "./search.mjs"; // story #326: search everything
+import {agentsArchivePath} from "./agents.mjs"; // story #326: finished workers are searched too
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
+import {AUTOFIX_FILE, autofixLoad, autofixSave, autofixSet, autofixCovers, autofixPass, autofixServed, autofixOverlay} from "./autofix.mjs"; // story #327
 import {runTermBoard} from "./termboard.mjs";
 import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
@@ -871,6 +874,7 @@ export function todoGitPlace(dir, linkedOnly) {
 //                                  poll's pre-filter: held = the ids the bridge stores)
 //   --change-filters [--ignore-add <repo>]… [--ignore-remove <repo>]… [--max-age-days <n>] | --reset
 //   --change-upsert <id> … --keep yes|no   the coordinator's pin: kept despite the filters
+//   --change-autofix [<repo> on|off] [--json]   auto-fix (story #327): the repos it is on for, or switch one (owner/name)
 // changeArgs answers {method, path, body?} for the request (exported for the tests). Quote ids in the shell ('shop-api!41').
 export function changeArgs(argv, cmd) {
   const P = parsedFor(argv, cmd), flag = (n, d) => P.get(n, d), has = n => P.has(n), arg = P.list[0];
@@ -890,6 +894,12 @@ export function changeArgs(argv, cmd) {
     if (has("--max-age-days")) { const v = flag("--max-age-days", ""); if (!/^\d+$/.test(v)) throw new Error("--max-age-days takes a whole number of days (0 = off)"); body.maxAgeDays = +v; }
     if (body.reset && Object.keys(body).length > 1) throw new Error("--reset goes alone");
     return Object.keys(body).length ? {method: "POST", path: "/v1/changes/filters", body} : {method: "GET", path: "/v1/changes"};
+  }
+  if (cmd === "--change-autofix") { // story #327: no repo lists them (GET /v1/changes carries them); <repo> on|off switches one
+    if (!arg) return {method: "GET", path: "/v1/changes"};
+    const v = String(P.list[1] || "").toLowerCase();
+    if (v !== "on" && v !== "off") throw new Error("--change-autofix takes a repo and on or off: --change-autofix owner/repo on");
+    return {method: "POST", path: "/v1/changes/autofix", body: {repo: arg, on: v === "on"}};
   }
   if (cmd === "--changes-names") {
     if (!has("--one") || !has("--many")) throw new Error("--changes-names needs --one and --many: --changes-names --one <word> --many <words>");
@@ -926,6 +936,12 @@ export function changeArgs(argv, cmd) {
 export function filtersForPoll(j) {
   const f = j && j.filters ? j.filters : CHANGE_FILTER_DEFAULTS;
   return {ignoreRepos: [...(f.ignoreRepos || [])], maxAgeDays: f.maxAgeDays == null ? CHANGE_FILTER_DEFAULTS.maxAgeDays : f.maxAgeDays, held: ((j && j.changes) || []).map(c => c.id), ...(j && j.polledBy === "bridge" ? {bridgeRuns: true} : {})};
+}
+// --change-autofix (story #327): the repos auto-fix is on for, and his own open changes with a fix queued, running or given up.
+export function autofixText(j) {
+  const a = (j && j.autofix) || {repos: []}, rows = ((j && j.changes) || []).filter(c => c.autofix);
+  const head = a.repos && a.repos.length ? "auto-fix is on for " + a.repos.join(", ") + " (at most " + (a.max || 3) + " fix rows a change)" : "auto-fix is off for every repo";
+  return [head, ...rows.map(c => "  " + c.id + ": " + (c.autofix.state === "gave-up" ? "gave up" : c.autofix.state) + ", try " + c.autofix.n + " of " + c.autofix.max + " (#" + c.autofix.todo + ")")].join("\n");
 }
 export function filtersText(j) {
   const f = filtersForPoll(j), h = (j && j.hidden) || {}, kept = ((j && j.changes) || []).filter(c => c.pin);
@@ -1070,6 +1086,7 @@ export function main(argv, profile) {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
         if (changeCmd === "--change-filters") console.log(has("--json") ? JSON.stringify(filtersForPoll(j)) : filtersText(j));
+        else if (changeCmd === "--change-autofix") console.log(has("--json") ? JSON.stringify(j.autofix || {max: 3, repos: []}) : autofixText(j));
         else if (changeCmd === "--change-list") console.log(has("--json") ? JSON.stringify(has("--all") ? j.changes || [] : (j.changes || []).filter(c => c.state === "draft" || c.state === "open"), null, 1) : changesText(j.changes || [], {all: has("--all")}));
         else if (changeCmd === "--change-remove") console.log("change " + decodeURIComponent(r.path.split("/")[3]) + ": removed");
         else if (changeCmd === "--changes-names") console.log("names: " + (j.names ? j.names.one + " / " + j.names.many + (j.names.review ? " / " + j.names.review : "") : "Change / Changes"));
@@ -1903,7 +1920,14 @@ const CLI_APP = profile.defaultApp || profile.boardApp ? appIdOf(profile.default
 const appOrCliDefault = v => v == null || v === "" ? CLI_APP : v;
 const forApp = (row, app) => appIdOf(row.app) === app;
 // rows trimmed off the live files (the last 200 stay) are appended to archive/<file>-YYYY-MM.jsonl, never dropped
-const threadArchive = createArchive(path.join(STATE_DIR, "archive")); // story #213: read by GET /v1/board/thread?before=
+const threadArchive = createArchive(path.join(STATE_DIR, "archive"), fs, {cap: CACHE_ALL_FILES}); // story #213: read by GET /v1/board/thread?before=; story #326 (review 6): search scans every month, so every month stays parsed
+// story #326: the finished workers' archive for search, parsed again only when the file changed (its size or mtime)
+let searchAgentsAt = "", searchAgentsRows = [];
+function searchAgentsArchive() {
+  let at = ""; try { const st = fs.statSync(agentsArchivePath(AGENTS_FILE)); at = st.size + ":" + st.mtimeMs; } catch { /* none yet */ }
+  if (at !== searchAgentsAt) { searchAgentsRows = at ? agentsArchiveRead(AGENTS_FILE).reverse() : []; searchAgentsAt = at; } // newest last in the file: a row archived twice is found once, the newest copy first
+  return searchAgentsRows;
+}
 function archiveRows(name, rows) { if (!rows.length) return; try { const dir = path.join(STATE_DIR, "archive"); fs.mkdirSync(dir, {recursive: true}); fs.appendFileSync(path.join(dir, name + "-" + new Date().toISOString().slice(0, 7) + ".jsonl"), rows.map(r => JSON.stringify(r)).join("\n") + "\n"); } catch (err) { console.error("archive " + name + ": " + err.message); } }
 // imageDims(buf): {w, h} from a PNG's IHDR or a JPEG's SOF marker; null when neither.
 function imageDims(buf) {
@@ -3644,6 +3668,7 @@ function todosSettled(rows, changeRows, sweptRows) {
   if (todosReadable(TODOS_FILE)) { try { idle = todoIdleSettled(box); } catch (err) { console.error("to-do idle: " + err.message); } }
   if (s.changed || q || expired.length || idle.changed) { todosSave(TODOS_FILE, box); todosClosedRows(box, s.closed); todosReadyRows(box, s.ready); questionExpiredRows(expired); }
   if (idle.changed) badgeChanged();
+  if (!changeRows) autofixRefresh(null, box); // story #327: a worker started on a fix row moves the chip (one writer rule: a caller with change rows refreshes itself)
   return box;
 }
 // TODO IDLE (the plan's Idle rule): open rows that are Claude's move with no worker, no wait and no date, past their
@@ -3774,6 +3799,58 @@ function changesCached() {
   changesCache = {key, box};
   return box;
 }
+// Auto-fix (story #327, bridge/autofix.mjs). autofixRun: one pass after a Changes round, a ci or review sync and a switch
+// change; synchronous from load to save; a failure is logged and never fails its caller. autofixRefresh: the served
+// overlay moves without changes.json moving (a worker starts on a fix row), so when it differs from the last one announced,
+// changes.json's `last` goes up (the boards refetch on the hint). One writer rule (plan review F5): a route holding its own
+// changes box passes it, and nothing saves that box after; todosSettled refreshes only when it holds no change rows.
+const AUTOFIX_PATH = path.join(STATE_DIR, AUTOFIX_FILE);
+let autofixBadSaid = false, autofixSig = null;
+function autofixState() {
+  const st = autofixLoad(AUTOFIX_PATH);
+  if (!st && !autofixBadSaid) { autofixBadSaid = true; console.error("auto-fix: autofix.json does not parse; auto-fix does nothing until it is fixed or deleted"); }
+  if (st) autofixBadSaid = false;
+  return st;
+}
+function autofixRun(cbox) {
+  try {
+    const st = autofixState();
+    if (!st || (!Object.keys(st.repos).length && !Object.keys(st.changes).length)) return;
+    const box = cbox || changesLoad(CHANGES_FILE);
+    if (!box || !todosReadable(TODOS_FILE)) return;
+    const tbox = todosLoad(TODOS_FILE), cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
+    if (autofixSig === null) autofixRefresh(box, tbox); // review 4: the first look after a start is taken BEFORE the pass, so what it files moves the chip
+    const r = autofixPass(st, {changes: box.changes, tbox, covers: autofixCovers(cfg && cfg.ci, codeHostLoad(STATE_DIR).host)});
+    if (r.todosChanged) { todosSave(TODOS_FILE, tbox); todosReadyRows(tbox, r.filed); }
+    if (r.changed) autofixSave(AUTOFIX_PATH, st);
+    const said = [["filed", r.filed], ["gave up", r.gaveUp], ["ticked", r.ticked], ["parked", r.parked]].filter(([, ids]) => ids.length).map(([w, ids]) => w + " " + ids.map(i => "#" + i).join(" "));
+    if (r.adopted) said.push(r.adopted + " adopted"); // ids and counts only, never forge text
+    if (said.length) console.log("auto-fix: " + said.join(", "));
+    autofixRefresh(box, tbox);
+  } catch (err) { console.error("auto-fix: " + err.message); }
+}
+function autofixRefresh(cbox, tbox) {
+  try {
+    const st = autofixLoad(AUTOFIX_PATH);
+    if (!st || (!Object.keys(st.repos).length && !Object.keys(st.changes).length && autofixSig === null)) return; // never on: nothing read further
+    const seen = cbox || changesCached(); // read only; loaded again below to bump
+    if (!seen || !seen.changes.length) return;
+    const s = autofixServed(st, seen.changes, (tbox || todosLoad(TODOS_FILE)).todos);
+    const sig = JSON.stringify([s.top, [...s.rows]]);
+    if (autofixSig === null) { autofixSig = sig; return; } // first look since the start: the boards load whole anyway
+    if (sig === autofixSig) return;
+    const box = cbox || changesLoad(CHANGES_FILE);
+    if (!box) return;
+    box.last++; changesSave(CHANGES_FILE, box); changesHintSet(box);
+    autofixSig = sig; // set only after the save that carries the bump
+  } catch (err) { console.error("auto-fix: " + err.message); }
+}
+// The overlay on an answer of changesView's shape. todos.json is read only when some change has auto-fix state (review 3).
+const autofixView = view => {
+  if (!view || !Array.isArray(view.changes)) return view; // an `unchanged` answer
+  try { const st = autofixLoad(AUTOFIX_PATH); return st ? autofixOverlay(view, st, Object.keys(st.changes).length ? todosLoad(TODOS_FILE).todos : []) : view; } catch (err) { return view; }
+};
+const autofixOk = rateGate(30); // POST /v1/changes/autofix: 30 a minute
 // Whether an agent still pins its change against the filters (should-fix 4): its row is live, or finished less than
 // CHANGE_AGENT_PIN_MS ago. Gone from agents.json: no pin. agents.json missing or broken: null (every agent pins).
 function changeAgentHolds(now = Date.now()) {
@@ -4545,7 +4622,7 @@ const server = http.createServer(async (req, res) => {
     try { changesRemove(box, id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     changesSave(CHANGES_FILE, box); changesHintSet(box);
     console.log(`change ${id}: removed`);
-    todosSettled(null, box.changes, box.swept); // a to-do waiting on it is marked gone in the same request
+    todosSettled(null, box.changes, box.swept); autofixRefresh(box); // a to-do waiting on it is marked gone in the same request
     return json(res, 200, {last: box.last});
   }
   if (url.pathname === "/v1/changes/filters/dry-run" && req.method === "POST") { // {patches: [patch]} (to-do #195): what each patch would take out, by the bridge's own rule and pins; nothing is changed
@@ -4558,6 +4635,22 @@ const server = http.createServer(async (req, res) => {
     if (!todosReadable(TODOS_FILE)) return json(res, 500, {error: {message: "todos.json does not parse, so a dry run cannot see which changes a to-do waits on"}});
     let leave; try { leave = changesFiltersDryRun(box, b && b.patches, todosWaitedChanges(todosLoad(TODOS_FILE)), Date.now(), changeAgentHolds()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     return json(res, 200, {last: box.last, leave});
+  }
+  if (url.pathname === "/v1/changes/autofix" && req.method === "POST") { // story #327: {repo, on}, from this Mac (the CLI) or its keyed board; answers what GET /v1/changes answers
+    if (!req.board && localCallerError(req)) return json(res, 403, {error: {message: "auto-fix is switched from the board on this Mac, or by Claude there"}});
+    if (!autofixOk()) return json(res, 429, {error: {message: "slow down: at most 30 auto-fix changes a minute"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const st = autofixLoad(AUTOFIX_PATH), box = changesLoad(CHANGES_FILE);
+    if (!st) return json(res, 500, {error: {message: "autofix.json does not parse; fix or delete it"}});
+    if (!box) return json(res, 500, {error: {message: "changes.json does not parse; fix or delete it"}});
+    let changed; try { changed = autofixSet(st, b && b.repo, b && b.on); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (changed) {
+      autofixSave(AUTOFIX_PATH, st);
+      console.log(`auto-fix: ${Object.keys(st.repos).length} repo${Object.keys(st.repos).length === 1 ? "" : "s"} on (from the ${req.board ? "board" : "Mac"})`); // a count, never a name
+      autofixRun(box); // the baseline now: what is red or commented already is not fixed
+      box.last++; changesSave(CHANGES_FILE, box); changesHintSet(box); // every board refetches and sees the switch
+    }
+    return json(res, 200, autofixView(changesView(box, null, {waited: changesWaited(), agentHolds: changeAgentHolds()})));
   }
   if (url.pathname === "/v1/changes/filters" && req.method === "POST") { // the filters (#1998): a patch from his apps or this Mac; answers what GET /v1/changes answers
     const why = changeFiltersCallerError(req); // the to-do unblock gate (review R1); a keyed board request never gets here (not in BOARD_ROUTES, QF8)
@@ -4572,11 +4665,11 @@ const server = http.createServer(async (req, res) => {
     const waited = todosWaitedChanges(todosLoad(TODOS_FILE)), gone = changesSwept(box, waited);
     if (changed || gone) { changesSave(CHANGES_FILE, box); changesHintSet(box); }
     if (changed) { const f = changesFilters(box); console.log(`change filters: ${f.ignoreRepos.length} repo${f.ignoreRepos.length === 1 ? "" : "s"} ignored, ${f.maxAgeDays ? "older than " + f.maxAgeDays + " days" : "no age limit"}`); } // counts; never a repo name
-    return json(res, 200, changesView(box, null, {waited, agentHolds: changeAgentHolds()}));
+    return json(res, 200, autofixView(changesView(box, null, {waited, agentHolds: changeAgentHolds()})));
   }
   if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
     if (req.method === "GET") {
-      const box = changesLoad(CHANGES_FILE), whole = since => ({...changesView(box || {last: changesHint.last, changes: []}, since, {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})}), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})});
+      const box = changesLoad(CHANGES_FILE), whole = since => ({...autofixView(changesView(box || {last: changesHint.last, changes: []}, since, {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})})), ...(changesWatcherOn() ? {polledBy: "bridge"} : {})});
       if (url.searchParams.has("cur")) return json(res, 200, boardDeltas.answer("changes", "", url.searchParams.get("cur"), () => whole(null))); // to-do #766 (bridge/delta.mjs)
       return json(res, 200, whole(url.searchParams.get("since")));
     } // the to-dos are read only when some row matches a filter; polledBy: the bridge runs the Changes watcher (a poll of its own steps aside)
@@ -4607,9 +4700,10 @@ const server = http.createServer(async (req, res) => {
       const tbox = todosSettled(null, box.changes, box.swept), waited = todosReadable(TODOS_FILE) ? todosWaitedChanges(tbox) : null;
       changesSwept(box, waited);
       changesSave(CHANGES_FILE, box); changesHintSet(box);
+      if (Array.isArray(b.changes)) autofixRun(box); // story #327: a whole round; it may bump and save the box itself (one writer rule)
       for (const o of out) if (o.changed && box.changes.some(c => c.id === o.row.id)) console.log(`change ${o.row.id}: ${before.has(o.row.id) ? before.get(o.row.id) + " → " : ""}${o.row.state}`); // the id and the state only: never forge text
       if (out.some(o => o.changed)) { try { const ab = agentsLoad(AGENTS_FILE); if (agentsLinkSettle(ab, box)) saveAgents(ab); } catch (err) { console.error("agent links: " + err.message); } } // an agent's MR shows on its row (#2001)
-      const v = changesView(box, null, {waited, agentHolds: changeAgentHolds()}), byId = new Map(v.changes.map(c => [c.id, c]));
+      const v = autofixView(changesView(box, null, {waited, agentHolds: changeAgentHolds()})), byId = new Map(v.changes.map(c => [c.id, c]));
       const nSkipped = (skipped.repo || 0) + (skipped.age || 0);
       if (Array.isArray(b.changes)) { // to-do #710: a whole round, on the Changes watcher's pass when it is the one running
         const moved = out.filter(o => o.changed && byId.has(o.row.id)).map(o => byId.get(o.row.id));
@@ -4694,6 +4788,15 @@ const server = http.createServer(async (req, res) => {
     if (!boardish(req)) return json(res, 403, {error: {message: "the starred list is read only by the board's own page"}});
     const app = boardAppFor(req);
     return json(res, 200, {app, stars: starsView(starsLoad(STATE_DIR), app, (kind, id) => starTarget(kind, id, app))});
+  }
+  if (url.pathname === "/v1/board/search" && req.method === "GET") { // story #326 (bridge/search.mjs): one box over the chat (the caller's own thread only), to-dos, workers and MRs. Reads only
+    if (!boardish(req)) return json(res, 403, {error: {message: "search is the board's own"}});
+    const p = searchQuery(url.searchParams.get("q")); if (p.error) return json(res, p.error[0], {error: {message: p.error[1]}});
+    const t0 = Date.now(), app = boardAppFor(req);
+    const abox = agentsLoad(AGENTS_FILE), tbox = todosLoad(TODOS_FILE), cbox = changesLoad(CHANGES_FILE);
+    const r = searchAll({chat: searchChatRows(threadArchive, terminalAll(), inboxAll(), app), todos: tbox.todos || [], agents: [...abox.agents, ...searchAgentsArchive()], changes: (cbox && cbox.changes) || []}, p.words);
+    console.log(`search [${app}]: ${p.q.length} characters, ${r.groups.map(g => g.kind + " " + g.total).join(", ") || "no hits"} (${Date.now() - t0} ms)`); // never the words
+    return json(res, 200, {app, q: p.q, ...r});
   }
   if (url.pathname === "/v1/board/transcript" && req.method === "GET") { // story #152: Save transcript (bridge/transcript.mjs): the board's conversation as Markdown, only the rows after ?after=<cursor>; his own tap only (actor rule "transcript"). Reads only
     if (!allows("transcript", actor(req))) { console.log(`transcript refused (403): not his tap (${actor(req)})`); return personRefused(res, "the transcript is saved by the user's own tap on the board or in a paired app, never the CLI"); }
@@ -4813,6 +4916,7 @@ const server = http.createServer(async (req, res) => {
       // to-do #710: what this sync did, on the pass of the watcher that sent it (the CI or the issues watcher)
       const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "#" + tid;
       watchers.report(b.source === "ci" ? "ci" : b.source === "review" ? "changes" : "issues", {actions: [["filed", r.added], ["reopened", r.reopened], ["updated", r.updated], ["ticked", r.done]].flatMap(([did, ids]) => ids.map(tid => ({did, text: title(tid), todo: tid})))});
+      if (b.source === "ci" || b.source === "review") autofixRun(); // story #327: a new red row or comment row
     }
     return json(res, 200, {last: box.last, ...r});
   }

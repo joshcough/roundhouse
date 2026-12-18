@@ -1,6 +1,6 @@
 {
  "last": 11,
- "checkedAt": 1797614450195,
+ "checkedAt": 1797618928816,
  "changes": [
   {
    "id": "shop-api!41",
@@ -22,7 +22,7 @@
    },
    "agent": "w1",
    "agentLabel": "Piano store build",
-   "created": 1797614449599,
+   "created": 1797618928167,
    "rev": 1,
    "role": "mine",
    "depth": 0,
@@ -34,7 +34,8 @@
    ],
    "fix": {
     "text": "Fix change shop-api!41: 2 new comments"
-   }
+   },
+   "autofixRepo": "shop-api"
   },
   {
    "id": "shop-api!42",
@@ -47,7 +48,7 @@
    "parent": "shop-api!41",
    "pipeline": "failed",
    "conflicts": true,
-   "created": 1797614449677,
+   "created": 1797618928250,
    "rev": 2,
    "role": "mine",
    "depth": 1,
@@ -61,7 +62,8 @@
    ],
    "fix": {
     "text": "Fix change shop-api!42: pipeline failed"
-   }
+   },
+   "autofixRepo": "shop-api"
   },
   {
    "id": "shop-api!43",
@@ -73,11 +75,12 @@
    "target": "rate-limit-config",
    "parent": "shop-api!42",
    "pipeline": "passed",
-   "created": 1797614449752,
+   "created": 1797618928332,
    "rev": 3,
    "role": "mine",
    "depth": 2,
-   "then": "main"
+   "then": "main",
+   "autofixRepo": "shop-api"
   },
   {
    "id": "old-tool!3",
@@ -86,12 +89,13 @@
    "ref": "!3",
    "repo": "old-tool",
    "keep": true,
-   "created": 1797614450119,
+   "created": 1797618928736,
    "rev": 8,
    "role": "mine",
    "depth": 0,
    "pin": "keep",
-   "filtered": "repo"
+   "filtered": "repo",
+   "autofixRepo": "old-tool"
   },
   {
    "id": "lib-core#7",
@@ -105,7 +109,7 @@
    "url": "https://git.example/lib-core/pull/7",
    "pipeline": "passed",
    "role": "review",
-   "created": 1797614449825,
+   "created": 1797618928414,
    "rev": 4,
    "depth": 0
   },
@@ -119,7 +123,7 @@
    "target": "main",
    "author": "lee",
    "role": "watch",
-   "created": 1797614449899,
+   "created": 1797618928499,
    "rev": 5,
    "depth": 0
   },
@@ -129,8 +133,8 @@
    "state": "closed",
    "ref": "!38",
    "repo": "shop-api",
-   "endedAt": 1797614450045,
-   "created": 1797614450045,
+   "endedAt": 1797618928660,
+   "created": 1797618928660,
    "rev": 7,
    "role": "mine",
    "depth": 0
@@ -141,8 +145,8 @@
    "state": "merged",
    "ref": "!39",
    "repo": "shop-api",
-   "endedAt": 1797614449972,
-   "created": 1797614449972,
+   "endedAt": 1797618928580,
+   "created": 1797618928580,
    "rev": 6,
    "role": "mine",
    "depth": 0
@@ -156,5 +160,9 @@
  },
  "hidden": {
   "repo": 1
+ },
+ "autofix": {
+  "max": 3,
+  "repos": []
  }
 }

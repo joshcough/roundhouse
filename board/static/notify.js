@@ -19,7 +19,7 @@ function draw() {
   if (!chip) return;
   const p = supported ? Notification.permission : "denied";
   const on = wanted();
-  chip.textContent = p === "denied" ? "Notifications blocked" : p === "default" ? "Notify me when agents finish" : on ? "Notifications on" : "Notifications off";
+  chip.textContent = p === "denied" ? "Notifications blocked" : p === "default" ? "Notify me when workers finish" : on ? "Notifications on" : "Notifications off";
   chip.title = p === "denied" ? "This browser blocks notifications for this page: allow them in the site settings, then reload. Until then the Mac shows its own."
     : p === "default" ? "Ask this browser for permission to show a notification when an agent finishes or Claude needs you"
     : on ? "This tab shows a notification when an agent finishes or Claude needs you. Click to turn off (the Mac then shows its own)."

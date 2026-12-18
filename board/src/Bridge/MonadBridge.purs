@@ -46,6 +46,7 @@ module Bridge.MonadBridge
   , gitlabHostPost
   , addonPost
   , tokenSwitchPost
+  , autofixPost
   , pacePost
   , tabsPost
   , dismissFinishedPost
@@ -267,6 +268,11 @@ gitlabHostPost h = postJson "../v1/code-host" (fromObject (O.fromFoldable [ Tupl
 -- | POST /v1/tokens/switches {key: value} (story #194): one token switch, from the Mac's keyed board
 tokenSwitchPost :: forall m. MonadBridge m => String -> Json -> m (Either ApiError Json)
 tokenSwitchPost key v = postJson "../v1/tokens/switches" (fromObject (O.singleton key v))
+
+-- | POST /v1/changes/autofix {repo, on} (story #327): one repo's auto-fix switch, from the Mac's keyed board; answers what
+-- | GET /v1/changes answers
+autofixPost :: forall m. MonadBridge m => String -> Boolean -> m (Either ApiError Json)
+autofixPost repo on = postJson "../v1/changes/autofix" (fromObject (O.fromFoldable [ Tuple "repo" (fromString repo), Tuple "on" (fromBoolean on) ]))
 
 -- | POST /v1/tokens/pace {on} or a reading {used, reset} (story #191): plan pacing, from the Mac's keyed board
 pacePost :: forall m. MonadBridge m => Json -> m (Either ApiError Json)

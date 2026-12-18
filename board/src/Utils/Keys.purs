@@ -26,6 +26,7 @@ data KeyAction
   | ReplyKey
   | Escape
   | Filter
+  | Search
   | CycleKind
   | Refresh
   | Help
@@ -54,7 +55,8 @@ keyToAction k
       "Enter" -> Just OpenRow
       "x" -> Just TickKey
       "q" -> Just ReplyKey
-      "/" -> Just Filter
+      "/" -> Just Search -- story #326: search everything
+      "F" -> Just Filter -- Shift+f: filter this panel (/ was its key before search)
       "f" -> Just CycleKind
       "r" -> Just Refresh
       "?" -> Just Help
@@ -76,7 +78,8 @@ keyList =
   , Tuple "q" "reply: to the to-do under the cursor, else to Claude's last note (Reply under a bubble does any message)"
   , Tuple "⋯" "under a note (hover, or a long press on a touch screen): react ❤️ 👍 👎 ‼️ ❓; the same one again takes it off"
   , Tuple "Esc" "close; leave the message box"
-  , Tuple "/" "filter this panel"
+  , Tuple "/" "search chat, to-dos, workers and MRs (the magnifier in the header too)"
+  , Tuple "F" "filter this panel (Shift+f)"
   , Tuple "f" "next To do tab"
   , Tuple "r" "refresh now"
   , Tuple "?" "this list (Reset layout is at its foot)"

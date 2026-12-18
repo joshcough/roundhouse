@@ -50,7 +50,7 @@ changes = fromMaybe [] (parse """{"last": 1, "changes": [
   {"id": "o/p#6", "ref": "#6", "repo": "o/p", "title": "No branch", "state": "open", "role": "mine", "depth": 0}]}""" >>= decodeChangesPage <#> _.changes.items)
 
 changeFacts :: Array String
-changeFacts = htmlFacts (ChangesPanel.render { empty: "none", changes, checkedAt: Nothing, now: 0.0, filter: "", showEnded: true, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty, diffDrafts: FO.empty })
+changeFacts = htmlFacts (ChangesPanel.render { autofix: { top: Nothing, open: false, editable: true, sending: [], error: Nothing }, empty: "none", changes, checkedAt: Nothing, now: 0.0, filter: "", showEnded: true, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty, diffDrafts: FO.empty })
 
 target :: { kind :: String, id :: String, label :: String, ref :: String, repo :: String, branch :: String }
 target = { kind: "agent", id: "a1", label: "Fix the form", ref: "", repo: "p", branch: "form" }

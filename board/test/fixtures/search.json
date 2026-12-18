@@ -1,0 +1,203 @@
+{
+ "app": "chat",
+ "q": "build",
+ "words": [
+  "build"
+ ],
+ "groups": [
+  {
+   "kind": "chat",
+   "total": 3,
+   "hits": [
+    {
+     "key": "note:4",
+     "t": 1797618930648,
+     "title": "Claude",
+     "sub": "",
+     "field": "text",
+     "snippet": {
+      "text": "The Piano build is uploaded. QUESTION: Submit it for review tonight? Options: tonight | tomorrow morning (recommended) [default: tomorrow morning; expires: 2h]…",
+      "marks": [
+       [
+        10,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "key": "note:3",
+     "t": 1797618930454,
+     "title": "Claude",
+     "sub": "",
+     "field": "text",
+     "snippet": {
+      "text": "Morning. Two builds are running; the Piano one needs your App Store record first. https://example.org/notes",
+      "marks": [
+       [
+        13,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "key": "note:1",
+     "t": 1797618927722,
+     "title": "Claude",
+     "sub": "",
+     "field": "text",
+     "snippet": {
+      "text": "Build 41 is signed: uploaded to TestFlight NR Store Test installed Screenshot below; release notes. not bold",
+      "marks": [
+       [
+        0,
+        5
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "kind": "todos",
+   "total": 6,
+   "hits": [
+    {
+     "key": "todo:13",
+     "t": 1797618930733,
+     "title": "#13 Add the dark icon too?",
+     "sub": "Done",
+     "field": "detail",
+     "snippet": {
+      "text": "The Piano build is uploaded.",
+      "marks": [
+       [
+        10,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "key": "todo:12",
+     "t": 1797618930648,
+     "title": "#12 Submit it for review tonight? Options: tonight | tomorrow morning (recommended)",
+     "sub": "For you",
+     "field": "detail",
+     "snippet": {
+      "text": "The Piano build is uploaded.",
+      "marks": [
+       [
+        10,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "key": "todo:4",
+     "t": 1797618929282,
+     "title": "#4 Test the Piano build on your iPad",
+     "sub": "For you",
+     "field": "title",
+     "snippet": {
+      "text": "Test the Piano build on your iPad",
+      "marks": [
+       [
+        15,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "key": "todo:3",
+     "t": 1797618929181,
+     "title": "#3 Install the Piano build on your iPad",
+     "sub": "For Claude",
+     "field": "title",
+     "snippet": {
+      "text": "Install the Piano build on your iPad",
+      "marks": [
+       [
+        18,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "key": "todo:2",
+     "t": 1797618929081,
+     "title": "#2 Upload the Piano build",
+     "sub": "For Claude",
+     "field": "title",
+     "snippet": {
+      "text": "Upload the Piano build",
+      "marks": [
+       [
+        17,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "key": "todo:1",
+     "t": 1797618929000,
+     "title": "#1 Create the Piano app record in App Store Connect",
+     "sub": "For you",
+     "field": "detail",
+     "snippet": {
+      "text": "Why: the store build cannot upload until the app has a record. Steps: 1. Open https://appstoreconnect.apple.com/apps 2. Tap + then New App; bundle id com.round…",
+      "marks": [
+       [
+        15,
+        5
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "kind": "workers",
+   "total": 2,
+   "hits": [
+    {
+     "key": "agent:w2",
+     "t": 1797618927370,
+     "title": "Retro sync build",
+     "sub": "Stopped",
+     "field": "label",
+     "snippet": {
+      "text": "Retro sync build",
+      "marks": [
+       [
+        11,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "key": "agent:w1",
+     "t": 1797618926992,
+     "title": "Piano store build",
+     "sub": "Running",
+     "field": "label",
+     "snippet": {
+      "text": "Piano store build",
+      "marks": [
+       [
+        12,
+        5
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

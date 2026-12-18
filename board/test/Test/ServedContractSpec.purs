@@ -228,6 +228,13 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     case decodeChangesPage (at j [ "changes", "served" ]) of
       Nothing -> fail "the changes page did not decode"
       Just p -> map (\c -> { id: c.id, fix: c.fix }) p.changes.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, fix: str o "fix" } <$> str o "id") (list j [ "changes", "expect" ])
+  it "changes: auto-fix's switch list, repo key and chip state are the bridge's (story #327)" do
+    j <- load
+    case decodeChangesPage (at j [ "autofix", "served" ]) of
+      Nothing -> fail "the auto-fix page did not decode"
+      Just p -> do
+        map _.repos p.autofix `shouldEqual` (mapMaybe toString <$> toArray (at j [ "autofix", "expect", "top", "repos" ]))
+        map (\c -> { id: c.id, autofixRepo: c.autofixRepo, chip: map _.state c.autofix }) p.changes.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, autofixRepo: str o "autofixRepo", chip: str o "chip" } <$> str o "id") (list j [ "autofix", "expect", "rows" ])
   it "to-dos: the waits and unblocks chips are the bridge's words, tone and jump; a kind it does not know has no jump" do
     j <- load
     let

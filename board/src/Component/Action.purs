@@ -127,6 +127,9 @@ data Action
   -- | switch ({key: value}, POST /v1/tokens/switches); the work check is its watcher's switch (WatcherSet "work")
   | TokensLoad Boolean
   | TokenSwitchSet String Json
+  -- | Auto-fix (story #327): open or shut the MRs Filters section; one repo's switch (POST /v1/changes/autofix {repo, on})
+  | AutofixOpen Boolean
+  | AutofixSet String Boolean
   -- | Plan pacing (story #191): turn it on or off ({on}); a field of the reading as he types (used | reset); Save reading
   | PaceSet Json
   | PaceField String String
@@ -175,6 +178,14 @@ data Action
   | StarMsg String Boolean
   | ChatStarred Boolean
   | StarJump String
+  -- | Story #326 (Component.Search): the search sheet opens (/ or the header's button), its words change, a fetch after
+  -- | the typing pause (its sequence number), the box's keys, a hit chosen (its row key), the sheet closes
+  | SearchOpen
+  | SearchInput String
+  | SearchRun Int
+  | SearchKey KeyboardEvent
+  | SearchPick String
+  | SearchClose
   | LongPress Int
   -- | #2006: "Fix it" on a change row: ask in the row, cancel, or send the one chat message
   | FixAsk String

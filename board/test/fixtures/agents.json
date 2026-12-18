@@ -6,13 +6,13 @@
    "label": "Metronome sound pass",
    "model": "sonnet",
    "state": "paused",
-   "startedAt": 1797614448443,
+   "startedAt": 1797618928003,
    "brief": "Swap the metronome clicks for the new samples.",
    "messages": [],
    "touched": true,
    "handLabel": true,
    "rev": 13,
-   "endedAt": 1797614448518,
+   "endedAt": 1797618928088,
    "worker": "agent",
    "show": {
     "group": "idle",
@@ -31,7 +31,7 @@
    "label": "Tuner icons",
    "model": "sonnet",
    "state": "queued",
-   "startedAt": 1797614448370,
+   "startedAt": 1797618927915,
    "brief": "",
    "messages": [],
    "touched": true,
@@ -52,16 +52,16 @@
    "label": "Piano store build",
    "model": "opus",
    "state": "running",
-   "startedAt": 1797614439698,
+   "startedAt": 1797618926992,
    "brief": "Build and sign the Piano app for the store.",
    "messages": [
     {
-     "at": 1797614441774,
+     "at": 1797618927141,
      "from": "main",
      "text": "Sign with the store profile, then upload."
     },
     {
-     "at": 1797614442857,
+     "at": 1797618927213,
      "from": "agent",
      "text": "Signed. Uploading build 41 now."
     }
@@ -77,7 +77,7 @@
    "change": "shop-api!41",
    "story": "acme/app#14",
    "worker": "agent",
-   "stepAt": 1797614440732,
+   "stepAt": 1797618927068,
    "show": {
     "group": "working",
     "kind": "working",
@@ -96,21 +96,21 @@
    "label": "Docs sweep",
    "model": "sonnet",
    "state": "done",
-   "startedAt": 1797614446014,
+   "startedAt": 1797618927456,
    "brief": "Sweep the docs.",
    "messages": [],
    "touched": true,
    "handLabel": true,
    "rev": 10,
    "report": "Swept **README** and the architecture page:\n- fixed 3 dead links\n- `docs/HELP.md` rebuilt\n\nSee [the diff](https://example.org/diff).",
-   "endedAt": 1797614447064,
-   "finishedAt": 1797614447064,
+   "endedAt": 1797618927538,
+   "finishedAt": 1797618927538,
    "images": [
     {
-     "id": "img_mxt9899v472d0570e8",
+     "id": "img_mxtbw9oo536575dd77",
      "w": 160,
      "h": 96,
-     "at": 1797614448120
+     "at": 1797618927636
     }
    ],
    "repo": "docs",
@@ -134,15 +134,15 @@
    "label": "Retro sync build",
    "model": "sonnet",
    "state": "stopped",
-   "startedAt": 1797614443893,
+   "startedAt": 1797618927289,
    "brief": "Sync Retro saves through iCloud.",
    "messages": [],
    "touched": true,
    "handLabel": true,
    "rev": 6,
    "report": "Stopped: the iCloud container is missing.",
-   "endedAt": 1797614444995,
-   "finishedAt": 1797614444995,
+   "endedAt": 1797618927370,
+   "finishedAt": 1797618927370,
    "worker": "agent",
    "show": {
     "group": "finished",

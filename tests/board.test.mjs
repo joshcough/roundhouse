@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import * as httpx from "./helpers/http-request.mjs";
 import {spawnSync} from "node:child_process";
 import {mkdtempSync, rmSync, readFileSync, writeFileSync, chmodSync, existsSync, statSync, utimesSync, readdirSync, symlinkSync, lstatSync, mkdirSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -37,7 +38,7 @@ function raw(port, method, p, headers, body) {
     const h = {host: "127.0.0.1:" + port, ...(headers || {})};
     // agent: false: a fresh connection each time. The global agent keeps sockets alive, and a test that blocks in spawnSync
     // past the bridge's keep-alive timeout would reuse a socket the bridge already closed (read ECONNRESET under load).
-    const r = http.request({host: "127.0.0.1", port, method, path: p, agent: false, headers: {...h, ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
+    const r = httpx.request({host: "127.0.0.1", port, method, path: p, agent: false, headers: {...h, ...(data != null ? {"content-length": Buffer.byteLength(data)} : {})}}, res => {
       let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => resolve({status: res.statusCode, headers: res.headers, text}));
     });
     r.on("error", reject); if (data != null) r.write(data); r.end();

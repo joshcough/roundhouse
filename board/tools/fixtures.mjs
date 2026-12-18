@@ -39,7 +39,7 @@ export async function capture({port = 24000 + Math.floor(Math.random() * 2000)} 
     const post = await req(port, "POST", "/v1/terminal", {...H, origin: "http://127.0.0.1:" + port, "content-type": "application/json"}, JSON.stringify({text: "Sent from the board"}));
     if (post.status !== 200) throw new Error("send: " + post.status + " " + post.text);
     const get = async p => { const r = await req(port, "GET", p, H); if (r.status !== 200) throw new Error(p + ": " + r.status + " " + r.text); return JSON.parse(r.text); };
-    return {agents: await get("/v1/agents"), todos: await get("/v1/todos"), changes: await get("/v1/changes"), graph: await get("/v1/todos/graph"), stories: await get("/v1/stories"), status: await get("/v1/status"), thread: await get("/v1/board/thread"), bridgeSettings: await get("/v1/bridge/settings"), send: JSON.parse(post.text)};
+    return {agents: await get("/v1/agents"), todos: await get("/v1/todos"), changes: await get("/v1/changes"), graph: await get("/v1/todos/graph"), stories: await get("/v1/stories"), status: await get("/v1/status"), thread: await get("/v1/board/thread"), bridgeSettings: await get("/v1/bridge/settings"), search: await get("/v1/board/search?q=build"), send: JSON.parse(post.text)}; // search: story #326
   } finally { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true}); }
 }
 // the shape of a JSON value: field names and types, arrays merged over their items (times and words left out)

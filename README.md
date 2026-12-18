@@ -25,6 +25,21 @@ config, and checks the result. `tools/uninstall-agent-console.sh` removes exactl
 the session to start its watcher (how it hears the board's chat). By hand, the words it is given:
 <!-- watch -->Start the watcher with the Bash tool, run_in_background: true, alone in its own response: `zsh ~/src/roundhouse/tools/term-watch.sh` (no --stream, never the Monitor tool: each 30-min Monitor expiry is a paid wake). Idle it costs nothing: it exits only when something needs you, or with WATCH RENEW. Each time it exits, start it again as the FIRST tool call of the turn that handles what it printed.<!-- /watch -->
 
+### If Claude is installing this for you
+
+Claude's Bash tool has no terminal, so it cannot answer the installer's questions. Claude, do this:
+
+1. Run `install.sh --dry-run` and show your user what it will change.
+2. Ask them where their code lives and pass `--code <that folder>`. The default is the folder that holds the clone,
+   which is wrong if they cloned it to, say, `~/Downloads`.
+3. After they OK it, run it again with `--yes`. It edits the hooks in `~/.claude/settings.json` and adds a launch
+   agent, so Claude Code will ask them to approve that command (or they can run the same line in Terminal).
+4. Tell them to exit this Claude, `cd` to their code folder and start `claude` again.
+5. The paths in these docs assume `~/src/roundhouse`; use the paths the installer printed.
+6. Permission prompts stay in the terminal until approvals are turned on ([docs/setup.md §6](docs/setup.md#6-approvals-and-the-mac-confirm-dialog)).
+7. Next, fill in `coordinator.md` with them (its template:
+   [claude/templates/coordinator.generic.md](claude/templates/coordinator.generic.md)).
+
 **New here? Start with [docs/setup.md](docs/setup.md)**: from nothing to talking to Claude from the board, with what the
 installer changes, approvals, phones, two profiles, updating, uninstalling and troubleshooting.
 

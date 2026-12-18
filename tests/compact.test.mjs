@@ -242,3 +242,16 @@ test("the setting: once a worker finishes and Claude has read its report, the br
   await sleep(800);
   assert.equal(b.sends().length, 2, "once: no new work, no second compact");
 });
+
+test("a same-session re-register without tmux or pid (term-watch --takeover) keeps the tmux and pid it had; another session does not inherit them", async t => {
+  const b = await bridge(t);
+  await b.register({socket: "/tmp/fake-tmux-sock", pane: "%3"});
+  await b.hook("Stop");
+  assert.ok(await b.compact());
+  assert.equal((await b.req("POST", "/v1/ai-session", null, {session: "sess-1", terminal: "%3", takeover: true})).status, 200);
+  await b.hook("Stop");
+  assert.ok(await b.compact(), "Compact survives the bare re-register");
+  assert.equal((await b.req("POST", "/v1/ai-session", null, {session: "sess-2", terminal: "%3", takeover: true})).status, 200);
+  await b.hook("Stop");
+  assert.equal(await b.compact(), undefined);
+});

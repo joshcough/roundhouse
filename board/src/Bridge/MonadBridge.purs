@@ -36,6 +36,7 @@ module Bridge.MonadBridge
   , stopOrphan
   , resumeAgent
   , askRow
+  , agentOutput
   , phonePair
   , phoneForget
   , bridgeSettingsSave
@@ -206,6 +207,10 @@ stopOrphan id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.from
 -- | (his own tap only). The bridge asks the main session to resume it (answers {queued}); any other row is refused (409).
 -- | POST /v1/agents/<id>/react {emoji: "❓"} (story #170): ❓ on any Work row; the bridge sends the main session a
 -- | REACTION line naming the row and keeps `asked.at` on it. A second one within 15 minutes sends nothing.
+-- | GET /v1/agents/<id>/output (story #306): an agent's last few messages and tools, read only when he taps Show output.
+agentOutput :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+agentOutput id = getJson ("../v1/agents/" <> id <> "/output")
+
 askRow :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 askRow id = postJson ("../v1/agents/" <> id <> "/react") (fromObject (O.fromFoldable [ Tuple "emoji" (fromString "❓") ]))
 

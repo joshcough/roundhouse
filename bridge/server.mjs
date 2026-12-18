@@ -424,7 +424,8 @@ import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
 import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentOutput, OUTPUT_FAIL} from "./agent-output.mjs"; // story #306: Show output on an agent row
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -4895,6 +4896,16 @@ const server = http.createServer(async (req, res) => {
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
       return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});
     }
+  }
+  const agentOut = /^\/v1\/agents\/([\w.:-]{1,64})\/output$/.exec(url.pathname);
+  if (agentOut && req.method === "GET") { // story #306: Show output on an agent's Work row. Read now, only when asked (bridge/agent-output.mjs), from this Mac's own transcripts; never stored, never a tool's result
+    const id = agentOut[1], box = agentsLoad(AGENTS_FILE);
+    let a = [...box.agents, ...(box.young || [])].find(x => x.id === id || x.aka === id);
+    if (!a) { try { a = (agentsArchiveRead(AGENTS_FILE) || []).filter(x => x && (x.id === id || x.aka === id)).pop(); } catch { a = null; } }
+    if (!a) return json(res, 404, {error: {message: OUTPUT_FAIL + " It is no longer listed."}});
+    const out = !a.task && a.session ? agentOutput(agentTranscriptFile(claudeDirs(), a.session, a.aka || a.id)) : null;
+    if (!out) return json(res, 404, {error: {message: OUTPUT_FAIL}});
+    return json(res, 200, {id: a.id, items: out.items, at: out.at, readAt: Date.now()});
   }
   const agentReact = /^\/v1\/agents\/([\w.:-]{1,64})\/react$/.exec(url.pathname);
   if (agentReact && req.method === "POST") { // story #170: ❓ on any Work row (agent or job, Now or Finished), from the board's own page or the app's board. Stored on the row (asked.at: the row shows it was sent) and a kind:"reaction" row wakes the AI (REACTION ... on job <id>, acked with --read, never owed). A second ❓ within WORK_ASK_AGAIN_MS sends nothing

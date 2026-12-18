@@ -45,6 +45,8 @@ type Agent =
   -- | background command or Monitor, "workflow"), a job's last output lines (data, shown as text) and its exit code.
   , worker :: String
   , tail :: Array String
+  -- | story #306: a Claude agent the bridge can read on GET /v1/agents/<id>/output (Show output, only when tapped)
+  , output :: Boolean
   , exit :: Maybe Int
   -- | A job that runs the Roundhouse's own plumbing (the changes poll, the watcher, the bridge CLI): the Work lane
   -- | hides it unless "Show system jobs" is on. "service" (worker): a job meant to run until stopped.
@@ -182,6 +184,7 @@ decodeAgent j = do
         Just w | elem w [ "agent", "job", "service", "workflow" ] -> w
         _ -> "agent"
     , tail: take 5 (strs o "tail")
+    , output: fromMaybe false (bool o "output")
     , exit: int o "exit"
     , system: fromMaybe false (bool o "system")
     , ended: str o "ended"

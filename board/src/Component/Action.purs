@@ -183,6 +183,9 @@ data Action
   | ResumeSend String
   -- | story #170: ❓ on any Work row: one tap asks Claude about it (a REACTION line naming the row)
   | AskRow String
+  -- | story #306: Show output / Refresh on an agent row (the bridge reads its transcript now), and Hide
+  | OutputShow String
+  | OutputHide String
   -- | #2008 lanes: the window's width, a lane's × / ⋯ row (move, default width) a grip's drag, keys and double
   -- | click, and Reset layout
   | Resized

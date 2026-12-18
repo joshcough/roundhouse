@@ -149,6 +149,7 @@ export const BOARD_ID_ROUTES = [
   ["GET", /^\/v1\/images\/img_[a-z0-9]{6,40}$/],        // a picture in a note or an agent row
   ["POST", /^\/v1\/agents\/[\w.:-]{1,64}\/wrong$/],     // "This is wrong" on a Work row (docs/plans/2026-12-11-work-reconcile.md): closes it, files a to-do
   ["POST", /^\/v1\/agents\/[\w.:-]{1,64}\/react$/],     // ❓ on a Work row (story #170): a REACTION line to the main session, ❓ only
+  ["GET", /^\/v1\/agents\/[\w.:-]{1,64}\/output$/],     // Show output on an agent row (story #306): its last few messages and tools, read only when asked
   ["GET", /^\/v1\/watchers\/[a-z0-9][a-z0-9_-]{0,39}$/], // a watcher's card (to-do #710): what it watches, its last passes; read only
   ["GET", /^\/v1\/shots\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(-[1-9]\d?)?\.(png|jpg)$/], // a picture he sent (docs/plans/2026-12-11-board-send-pictures.md): the bridge's own file names only
 ];
@@ -182,7 +183,7 @@ export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method
 // browser out is appBoardHeaderError below. No key, never req.board.
 export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 // Written out, not derived: BOARD_ROUTES without GET /v1/board/notices (a test pins the equality, so a route added to the
-// board later is a choice made here). The id routes are BOARD_ID_ROUTES, all seven.
+// board later is a choice made here). The id routes are BOARD_ID_ROUTES, all eight.
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",

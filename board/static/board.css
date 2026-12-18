@@ -1511,4 +1511,4 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .profile-sheet .profile-note { margin: 0; }
 .pair-code-box { margin-bottom: 12px; }
 .profile-sheet .pair-code-box { margin-bottom: 0; }
-@media (max-width: 600px) { .compact { flex-wrap: wrap; } .compact-why { white-space: normal; max-width: none; } } /* a phone: the whole reason, never cut off */
+@media (max-width: 600px) { .top .compact { order: 9; flex: 1 1 100%; flex-wrap: wrap; } .compact-why { white-space: normal; max-width: none; } } /* a phone: the whole reason, never cut off */

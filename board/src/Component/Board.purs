@@ -606,7 +606,6 @@ header s =
     [ brand
     , HH.div [ cls [ "status" ], testId "board.status" ]
         [ if st.label == "" then HH.text "" else HH.span [ cls [ "conn-words", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.connWords", HP.title st.tip ] [ HH.text st.label ]
-        , compactButton s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
         , let
             qs = length (openCards s)
@@ -622,6 +621,7 @@ header s =
             _ -> HH.text ""
         ]
     , connChip
+    , compactButton s -- to-do #1415: right of the Direct chip, left of Settings
     , Settings.usageGauge (settingsView s)
     , Settings.profileChip (settingsView s)
     , Settings.gearButton (settingsView s)

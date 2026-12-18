@@ -1,1 +1,2 @@
 - The Compact button now shows why it is greyed out beside it (no hover needed), and looks clearly different disabled and enabled.
+- The Compact button, with its reason, now sits right of the connection chip and left of Settings; on a phone it is a full-width row under the header buttons.

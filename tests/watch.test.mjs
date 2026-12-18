@@ -158,10 +158,12 @@ test("watcher: checks its tab with the bridge (no session id: the hook registere
   const busy = await fakeBridge([{id: 1, app: "guitar", text: "hi"}], {register: 409});
   stopFirst(t, async () => { await ok.close(); await busy.close(); });
   writeFileSync(path.join(dir, "seen"), "0");
-  const r = await runWatch(ok, dir, ["--takeover"], {CLAUDE_CODE_SESSION_ID: "sess-123", TMUX_PANE: "%1"});
+  const r = await runWatch(ok, dir, ["--takeover"], {CLAUDE_CODE_SESSION_ID: "sess-123", TMUX_PANE: "%1", TMUX: "/tmp/tmux-501/default,123,0"});
   assert.equal(r.code, 0, r.out);
   const reg = ok.requests.find(x => x.path === "/v1/ai-session");
-  assert.deepEqual(reg.json, {session: "sess-123", terminal: "%1", takeover: true});
+  const {pid, ...regRest} = reg.json; // pid is present only when a claude process is an ancestor (it is, when a Claude runs the suite)
+  assert.ok(pid === undefined || pid > 1);
+  assert.deepEqual(regRest, {session: "sess-123", terminal: "%1", takeover: true, tmux: {socket: "/tmp/tmux-501/default", pane: "%1"}}, "takeover sends the tmux pane");
   const refused = await runWatch(busy, dir, [], {CLAUDE_CODE_SESSION_ID: "sess-456", TMUX_PANE: "%2"});
   assert.deepEqual(busy.requests.find(x => x.path === "/v1/ai-session").json, {terminal: "%2"}, "a plain start sends the tab id only");
   assert.equal(refused.code, 3, refused.out); assert.match(refused.out, /^WATCH REFUSED: another AI session is live/);

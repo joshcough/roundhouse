@@ -344,7 +344,7 @@ render ws p =
                   , testId ("ai.agents.open." <> a.id)
                   ]
                   [ kindIcon a.show.tone a.show.kind
-                  , HH.span [ cls [ "src-tag", "worker-" <> a.worker ], testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a.worker) ] ]
+                  , HH.span [ cls ([ "src-tag", "worker-" <> a.worker ] <> (if workerTag a == "Helper" then [ "helper" ] else [])), testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a) ] ]
                   , HH.span [ cls [ "title" ], testId ("ai.agents.title." <> a.id) ] [ HH.text (foldTitle f) ]
                   -- to-do #932: the model and its ▾ are one piece that never breaks apart (at 390 px Huge they wrapped apart)
                   , HH.span [ cls [ "model-chev" ], testId ("ai.agents.modelChev." <> a.id) ] ((if isJob a then [] else [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ] ]) <> [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (chevText isOpen) ] ])

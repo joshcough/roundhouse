@@ -1,0 +1,1 @@
+- Work tab: an agent that another agent started shows a "Helper" tag instead of "Agent", and a ticket card's count reads "1 agent · 1 helper · 1 job".

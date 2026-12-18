@@ -111,7 +111,7 @@ import Data.Int as Int
 import Data.String as S
 import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, nubByEq, null, snoc, sort, sortBy, takeEnd, uncons)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix, toLower, trim)
 import Data.String.CodeUnits (toCharArray)
 import Data.String.CodeUnits as SCU
@@ -390,12 +390,16 @@ jobAbout rows a = case by <> waits of
 
 -- | The row's worker tag (the Work panel): Agent, Job (a one-off background command), Service (one meant to run until
 -- | stopped: a server, a watcher, a poll loop, a Monitor) or Workflow.
-workerTag :: String -> String
-workerTag = case _ of
+workerTag :: Agent -> String
+workerTag a = case a.worker of
   "job" -> "Job"
   "service" -> "Service"
   "workflow" -> "Workflow"
-  _ -> "Agent"
+  _ -> if isHelperRow a then "Helper" else "Agent"
+
+-- | An agent another agent started (it has a parent): Josh #1529, "is it worth distinguishing" - a Helper, not a worker.
+isHelperRow :: Agent -> Boolean
+isHelperRow a = not (isJob a) && isJust a.parent
 
 -- | A Job or Workflow row (not an agent): one line until opened.
 isJob :: Agent -> Boolean
@@ -864,7 +868,7 @@ cardRows c = concatMap (\e -> concatMap (\f -> [ f.lead ] <> f.same) ([ e.fold ]
 cardCount :: Card -> Maybe String
 cardCount c =
   if length rs <= 1 then Nothing
-  else Just (joinWith " · " (catMaybes [ part "agent" (length (filter (not <<< isJob) rs)), part "job" (length (filter isJob rs)) ]))
+  else Just (joinWith " · " (catMaybes [ part "agent" (length (filter (\a -> not (isJob a) && not (isHelperRow a)) rs)), part "helper" (length (filter isHelperRow rs)), part "job" (length (filter isJob rs)) ]))
   where
   rs = cardRows c
   part w n = if n == 0 then Nothing else Just (show n <> " " <> w <> (if n == 1 then "" else "s"))

@@ -1,0 +1,1 @@
+- Settings: the notification switch now reads "Notify me when a worker finishes or Claude asks" (it said "agent"); the board's chip reads "Notify me when workers finish".

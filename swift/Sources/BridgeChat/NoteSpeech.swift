@@ -224,11 +224,13 @@ public final class SystemSpeech: NSObject, SpeechEngine, AVSpeechSynthesizerDele
     private let synth = AVSpeechSynthesizer()
     private var done: (@MainActor () -> Void)?
 
-    public override init() {
+    /// `appSession` (story #323, hands-free): play in the app's own session (play and record, echo cancelled), so the
+    /// microphone's echo canceller knows the voice. Otherwise its own session, so dictation's is never touched.
+    public init(appSession: Bool = false) {
         super.init()
         synth.delegate = self
         #if os(iOS)
-        synth.usesApplicationAudioSession = false
+        synth.usesApplicationAudioSession = appSession
         #endif
     }
 

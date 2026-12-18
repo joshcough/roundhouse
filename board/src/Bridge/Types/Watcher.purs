@@ -43,6 +43,8 @@ import Utils.Json (arr, boolOr, field, int, ints, num, obj, str, strOr, strs)
 type Watcher =
   { id :: String
   , label :: String
+  , group :: String -- story #298: the Work tab's heading it sits under (the bridge names it); "": an older bridge
+  , groupLabel :: String
   , at :: Maybe Number -- its last pass ended (the bridge's clock); Nothing: never ran
   , nextAt :: Number -- when the next one is due
   , state :: String -- ok | late | error | limited | running | new | off (served)
@@ -65,6 +67,8 @@ decodeWatcher j = do
   pure
     { id
     , label: strOr id o "label"
+    , group: strOr "" o "group"
+    , groupLabel: strOr (strOr "" o "group") o "groupLabel"
     , at: num o "at"
     , nextAt
     , state: strOr "" o "state"

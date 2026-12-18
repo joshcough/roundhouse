@@ -132,29 +132,46 @@ export const watcherBeatText = w => "watcher " + (w && w.id) + ": " + (w && w.er
 // until he turns it off (true), or on when the thing it watches is set up ("configured": minutes when GitHub owners are
 // named, relay when the phone relay is on); a watcher with neither is off until turned on. `config`: it gets its settings as
 // WATCHER_CONFIG like a row watcher, but reports through the bridge CLI itself (Changes: --change-sync-file).
+// `group` (story #298): the WATCHER_GROUPS heading it sits under on the Work tab; every row must name one (checked below,
+// so a new watcher with none stops the bridge at load).
 export const WATCHER_TABLE = [
   // github(c, host): the pass talks to GitHub with these settings (docs/github-budget.md): it waits while GitHub limits us;
   // gitlab(c, host) the same for GitLab (tools/gitlab-limit.mjs). hostScript: the script it runs on that code host
   // (to-do #974: CI failures on a GitLab bridge reads GitLab pipelines, tools/gitlab-ci-watch.mjs)
-  {id: "ci", label: "CI failures", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch", github: (c, host) => host !== "gitlab", gitlab: (c, host) => host === "gitlab", hosts: ["github", "gitlab"], hostScript: {gitlab: "gitlab-ci-watch.mjs"}},
-  {id: "issues", label: "Issues and plans", script: "todo-sources-poll.mjs", everySec: 300, timeoutSec: 600, legacy: "todo-sources", github: c => Array.isArray(c.github) && c.github.length > 0},
-  {id: "changes", label: "Changes", script: "watch-changes.mjs", everySec: 300, timeoutSec: 600, config: true, github: c => c.forge !== "gitlab"},
+  {id: "ci", label: "CI failures", group: "source", script: "ci-watch.mjs", everySec: 300, timeoutSec: 600, legacy: "ci-watch", github: (c, host) => host !== "gitlab", gitlab: (c, host) => host === "gitlab", hosts: ["github", "gitlab"], hostScript: {gitlab: "gitlab-ci-watch.mjs"}},
+  {id: "issues", label: "Issues and plans", group: "source", script: "todo-sources-poll.mjs", everySec: 300, timeoutSec: 600, legacy: "todo-sources", github: c => Array.isArray(c.github) && c.github.length > 0},
+  {id: "changes", label: "Changes", group: "source", script: "watch-changes.mjs", everySec: 300, timeoutSec: 600, config: true, github: c => c.forge !== "gitlab"},
   // Stories (docs/stories.md): the ranked list of stories for GET /v1/stories, and the questions asked in their comments
-  {id: "stories", label: "Stories", script: "stories-poll.mjs", everySec: 300, timeoutSec: 600, github: () => true, hosts: ["github"]},
-  {id: "minutes", label: "Actions minutes", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured", github: () => true, hosts: ["github"]},
-  {id: "relay", label: "Relay usage", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
-  {id: "disk", label: "Disk space", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
-  {id: "worktrees", label: "Worktree cleanup", script: "watch-worktrees.mjs", everySec: 3600, timeoutSec: 900, rows: true, defaultOn: true},
+  {id: "stories", label: "Stories", group: "source", script: "stories-poll.mjs", everySec: 300, timeoutSec: 600, github: () => true, hosts: ["github"]},
+  {id: "minutes", label: "Actions minutes", group: "source", script: "watch-minutes.mjs", everySec: 3600, timeoutSec: 300, rows: true, defaultOn: "configured", github: () => true, hosts: ["github"]},
+  {id: "relay", label: "Relay usage", group: "roundhouse", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
+  {id: "disk", label: "Disk space", group: "computer", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
+  {id: "worktrees", label: "Worktree cleanup", group: "computer", script: "watch-worktrees.mjs", everySec: 3600, timeoutSec: 900, rows: true, defaultOn: true},
   // Work check (story #170, bridge/workcheck.mjs): each row in Now judged; `lines`: its rows are not To-dos but marks on
   // the Work rows, and one WORK CHECK line to the main session per stuck row (server.mjs onRows)
-  {id: "work", label: "Work check", script: "watch-work.mjs", everySec: 600, timeoutSec: 120, rows: true, defaultOn: true, lines: true},
+  {id: "work", label: "Work check", group: "roundhouse", script: "watch-work.mjs", everySec: 600, timeoutSec: 120, rows: true, defaultOn: true, lines: true},
   // The merge queue (to-do #1042, bridge/mergequeue.mjs): squash-merges a queued PR on green checks, files a For Claude
   // row on red (its rows carry kind "for-claude"), and sends the main session one MERGE QUEUE line per merge (result.lines)
-  {id: "merge", label: "Merge queue", script: "merge-queue.mjs", everySec: 120, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
+  {id: "merge", label: "Merge queue", group: "source", script: "merge-queue.mjs", everySec: 120, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
   // The decisions files (story #247, bridge/decisions.mjs): Catch up rows become dated entries in each repo's
   // docs/decisions.md, one PR per repo per day, sent into the merge queue
-  {id: "decisions", label: "Decisions files", script: "decisions-pr.mjs", everySec: 3600, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
+  {id: "decisions", label: "Decisions files", group: "roundhouse", script: "decisions-pr.mjs", everySec: 3600, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
 ];
+// Story #298: the Work tab's watcher groups, in the order they are drawn. "outside" holds the jobs outside the bridge
+// that beat (POST /v1/watchers); the bridge's own name theirs in WATCHER_TABLE.
+export const WATCHER_GROUPS = [
+  {id: "source", label: "Source control"},
+  {id: "roundhouse", label: "Roundhouse"},
+  {id: "computer", label: "This computer"},
+  {id: "outside", label: "Outside jobs"},
+];
+export const WATCHER_OUTSIDE_GROUP = "outside";
+const groupOf = id => WATCHER_GROUPS.find(g => g.id === id);
+// A table row with no group, or one not in WATCHER_GROUPS, is a mistake in this file: refuse to load.
+for (const t of WATCHER_TABLE) if (!groupOf(t.group) || t.group === WATCHER_OUTSIDE_GROUP) throw new Error(`watcher ${t.id}: group must be one of ${WATCHER_GROUPS.filter(g => g.id !== WATCHER_OUTSIDE_GROUP).map(g => g.id).join(", ")}`);
+// The served group fields of a watcher (group id and its heading).
+const groupFields = gid => ({group: gid, groupLabel: groupOf(gid).label});
+const groupRank = gid => WATCHER_GROUPS.findIndex(g => g.id === gid);
 // hosts (story #175, docs/plans/2026-12-16-code-host.md): the code hosts a watcher works with; none: every host. On a
 // bridge whose code host (bridge/codehost.mjs, ctx.host) is not listed, the watcher is off-host: off whatever the file
 // says (offHost; the file's own `on` is kept as keptOn and written back as it was), left out of the served list and
@@ -599,9 +616,12 @@ export function watchersViewAll(box, cfg, now, {running = null} = {}) {
     const at = e.at || 0, nextAt = e.nextAt || (at ? at + c.everySec * 1000 : now);
     const waiting = !!(e.waitUntil && e.waitUntil > now && e.wait);
     const state = !c.on ? "off" : running === t.id ? "running" : e.error ? "error" : waiting ? "limited" : !at ? "new" : now - nextAt > LATE_INTERVALS * c.everySec * 1000 ? "late" : "ok";
-    return {id: t.id, label: servedLabel(t, c), ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(waiting && c.on ? {wait: e.wait, waitUntil: e.waitUntil} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
+    return {id: t.id, label: servedLabel(t, c), ...groupFields(t.group), ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(waiting && c.on ? {wait: e.wait, waitUntil: e.waitUntil} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
   });
-  return {watchers: [...run, ...beats.filter(w => !hidden.has(w.id))]};
+  // story #298: served in WATCHER_GROUPS order (table order within a group), so the board draws each group once
+  const grouped = run.map((w, i) => [w, i]).sort((a, b) => groupRank(a[0].group) - groupRank(b[0].group) || a[1] - b[1]).map(([w]) => w);
+  const outside = beats.filter(w => !hidden.has(w.id)).map(({id, label, ...rest}) => ({id, label, ...groupFields(WATCHER_OUTSIDE_GROUP), ...rest}));
+  return {watchers: [...grouped, ...outside]};
 }
 
 // The board's settings for one watcher (no secrets: issues' Jira block is reduced to its host and the counts).

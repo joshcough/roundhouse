@@ -46,7 +46,7 @@ now :: Number
 now = 1800000000000.0
 
 watcher :: Boolean -> String -> Maybe String -> Maybe Watcher
-watcher on state error = Just { id: "stories", label: "Stories", at: Nothing, nextAt: now, state, error, byBridge: true, on, everySec: 300.0, note: Nothing, open: 0, fails: 0, wait: Nothing }
+watcher on state error = Just { id: "stories", label: "Stories", group: "source", groupLabel: "Source control", at: Nothing, nextAt: now, state, error, byBridge: true, on, everySec: 300.0, note: Nothing, open: 0, fails: 0, wait: Nothing }
 
 draw :: { page :: Maybe StoriesPage, open :: Maybe String, w :: Maybe Watcher, doneOpen :: Boolean } -> Array String
 draw x = htmlFacts (PlanPanel.render { plan: plan, open: x.open, back: Nothing, filter: noPlanFilter, doneOpen: x.doneOpen, watcher: x.w, now, changes: [], graph: Nothing, scope: Nothing })

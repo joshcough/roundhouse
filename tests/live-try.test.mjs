@@ -11,7 +11,7 @@ import {fileURLToPath} from "node:url";
 import {liveTry, livePassed, liveBuild, readRecords, testedFile, main as liveMain} from "../tools/live.mjs";
 import {runSuite, promote, suiteNeeded} from "../tools/live-suite.mjs";
 import {mergePass, beatLabel} from "../tools/live-merge.mjs";
-import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS} from "../tools/live-fast.mjs";
+import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS, BUILT_CHECKOUT_SKIP} from "../tools/live-fast.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -228,17 +228,29 @@ test("fastTier on a board change: the build rewrites bridge/board/ (never commit
   mkdirSync(path.join(wt, "tests"));
   mkdirSync(path.join(wt, "board/node_modules"), {recursive: true});
   const built = path.join(wt, "bridge/board/board.js");
-  const seen = [];
+  const seen = [], argsSeen = [];
   const ok = fastTier(wt, {runStep: b => { if (b.name === "board build") writeFileSync(built, "fresh build\n"); return {ok: true, out: "", err: ""}; },
-    runTests: () => { seen.push(readFileSync(built, "utf8")); return {ok: true, out: ""}; }});
+    runTests: (files, root, args) => { seen.push(readFileSync(built, "utf8")); argsSeen.push(args); return {ok: true, out: ""}; }});
   assert.equal(ok.ok, true, ok.why);
   assert.deepEqual(seen, ["fresh build\n"], "the tests ran on the fresh build");
+  // to-do #1418: the built-files checkout test (old name and new) would blame that fresh build: skipped, checked on the commit
+  assert.equal(argsSeen[0][0], BUILT_CHECKOUT_SKIP);
+  const pat = new RegExp(BUILT_CHECKOUT_SKIP.split("=").slice(1).join("="));
+  assert.ok(pat.test("this checkout changes no built file since origin/main (CI's built-files job runs the same check on every PR)"));
+  assert.ok(pat.test("this checkout's commit changes no built file since origin/main (CI's built-files job runs the same check on every PR)"));
+  assert.ok(!pat.test("--guard counts built files the working tree changed"));
   assert.equal(readFileSync(built, "utf8"), "main's build\n", "the committed copy is back");
   assert.equal(G(wt, "status", "--porcelain", "--untracked-files=no"), "");
   assert.ok(existsSync(fastFile(path.join(repo, ".git"), sha)));
   const fail = fastTier(wt, {runStep: b => { if (b.name === "board build") writeFileSync(built, "fresh build\n"); return {ok: b.name !== "board stamp", out: "", err: "stale"}; }, runTests: () => ({ok: true})});
   assert.equal(fail.ok, false);
   assert.equal(readFileSync(built, "utf8"), "main's build\n", "put back after a failed step too");
+  commit(wt, "bridge/board/board.js", "a committed build\n", "oops: the branch commits its build");
+  const steps = [];
+  const committed = fastTier(wt, {runStep: b => { steps.push(b.name); return {ok: true, out: ""}; }, runTests: () => ({ok: true, out: ""})});
+  assert.equal(committed.ok, false);
+  assert.match(committed.why, /changes 1 built file\(s\): bridge\/board\/board\.js/);
+  assert.deepEqual(steps, [], "refused before any build");
 });
 
 // To-do #860: a branch never commits app/vendor, so the checkout's vendored BridgeChat is main's; a branch that changes

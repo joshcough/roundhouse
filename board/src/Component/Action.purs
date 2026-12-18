@@ -23,6 +23,9 @@ data Action
   | ReloadNow -- #2019: the new-version notice's Reload
   | HideAppBar -- the app's "board differs" notice's Hide: hidden until the bridge serves yet another build
   | InstallAsk -- the app-behind notice's tap: ask Claude, in the chat, to install the latest app (not twice in five minutes)
+  | UpdateSheet Boolean -- the Install update chip opens (true) or closes the "Update ready" sheet
+  | UpdateLater -- the sheet's Not now: close it and hide the chip until the next version
+  | UpdateInstall -- the sheet's Install now: close it, then the same ask as InstallAsk
   | ToggleNotices -- to-do #309: the header's notice line opens or closes the list of every notice
   | NoticeAct String -- a notice's button, by its action kind (settings, reload, hide, install)
   | HashChanged

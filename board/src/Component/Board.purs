@@ -235,6 +235,7 @@ type State =
   , cursor :: Maybe String
   , flash :: Maybe String
   , keysOpen :: Boolean
+  , updateOpen :: Boolean -- the "Update ready" sheet (the Install update chip)
   , now :: Number
   , tz :: Number
   , visible :: Boolean
@@ -448,6 +449,7 @@ initialState i =
   , cursor: Nothing
   , flash: Nothing
   , keysOpen: false
+  , updateOpen: false
   , now: 0.0
   , tz: 0.0
   , visible: true
@@ -578,6 +580,7 @@ render s =
           Nothing -> [ laneBar s, skippedLine s, panesView s, toast s ]
         <> (if s.settingsOpen then [ Settings.sheet (settingsView s) ] else [])
         <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
+        <> (if s.updateOpen then [ updateSheet ] else [])
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
         <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet { id: c.id, label: maybe c.id _.label (find (\w -> w.id == c.id) s.watchers), card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos, loadedAt: c.loadedAt } ]) s.watcherCard else [])
     )
@@ -1153,6 +1156,21 @@ tokenForm s =
         ]
     ]
 
+-- | The Install update chip's sheet: Install now sends the install request, Not now hides the chip
+-- | until the bridge serves another build (HideAppBar keeps that per device).
+updateSheet :: forall w. HH.HTML w Action
+updateSheet =
+  HH.div [ cls [ "sheet" ], testId "board.updateSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Update ready" ]
+    [ HH.div [ cls [ "sheet-body" ] ]
+        [ HH.h2_ [ HH.text "Update ready" ]
+        , HH.p_ [ HH.text "A new version is ready. The app will restart." ]
+        , HH.div [ cls [ "sheet-actions" ] ]
+            [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UpdateLater, testId "board.updateSheet.later" ] [ HH.text "Not now" ]
+            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UpdateInstall, testId "board.updateSheet.install" ] [ HH.text "Install now" ]
+            ]
+        ]
+    ]
+
 -- | #2021: the ? sheet also says where the MRs panel's rows come from (the same line as the panel's top), the closest the
 -- | board has to a settings page: the bridge holds no forge login, so there is nothing to set here.
 keysSheet :: forall w. String -> Source -> HH.HTML w Action
@@ -1315,6 +1333,13 @@ handleAction = case _ of
       Prefs.set "draft" s.draft
       sessionSet "board.kept" (showKept { draft: s.draft, replying: s.replying, tab: paneSlug s.tab, chatFromBottom: if s.atBottom then Nothing else fb })
       window >>= Window.location >>= reload
+  UpdateSheet on -> H.modify_ _ { updateOpen = on, noticesOpen = false }
+  UpdateLater -> do
+    H.modify_ _ { updateOpen = false }
+    handleAction HideAppBar
+  UpdateInstall -> do
+    H.modify_ _ { updateOpen = false }
+    handleAction InstallAsk
   HideAppBar -> do
     s <- H.modify \st -> st { appBarHidden = st.served }
     liftEffect (Prefs.set "appBarHidden" s.served)
@@ -2329,6 +2354,7 @@ escape :: forall o m. MonadAff m => State -> H.HalogenM State Action () o m Unit
 escape s = do
   if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
   else if s.keysOpen then H.modify_ _ { keysOpen = false }
+  else if s.updateOpen then H.modify_ _ { updateOpen = false }
   else if isJust s.watcherCard then H.modify_ _ { watcherCard = Nothing }
   else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
   else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }

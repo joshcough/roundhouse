@@ -311,7 +311,7 @@ export function boardMessage(contentType, raw) {
   const text = typeof b.text === "string" ? b.text.trim() : "";
   if (!text) return {error: [400, "a message needs text"]};
   if (text.length > BOARD_TEXT_MAX) return {error: [400, `a message is at most ${BOARD_TEXT_MAX} characters (this one is ${text.length})`]};
-  return {text, replyTo: b.replyTo, ...(b.shell === "mac" ? {shell: "mac"} : {})}; // shell (to-do #340): the Mac app's window, a label only
+  return {text, replyTo: b.replyTo, ...(b.shell === "mac" ? {shell: "mac"} : {}), ...(typeof b.answers === "boolean" ? {answers: b.answers} : {})}; // shell (to-do #340): the Mac app's window, a label only; answers (story #361): his reply answers its question (true) or only comments (false)
 }
 // The board's to-do write (batch 2, plan step 13): {action: "done" | "undo" | "seen"}, or {action: "priority", priority}
 // (his priority chip: high | normal | low, checked here), and nothing else is read (no force: his tap is his choice).

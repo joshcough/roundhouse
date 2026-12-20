@@ -24,7 +24,7 @@ base :: { bundled :: Boolean, mine :: String, served :: String }
 base = { bundled: false, mine: a, served: b }
 
 kept :: Kept
-kept = { draft: "half a reply\nwith two lines \"quoted\" ✓", replying: Just { kind: "note", id: 412, ref: "#132", snippet: "Fixed the flash?" }, tab: "chat", chatFromBottom: Just 640.0 }
+kept = { draft: "half a reply\nwith two lines \"quoted\" ✓", replying: Just { kind: "note", id: 412, ref: "#132", snippet: "Fixed the flash?" }, tab: "chat", chatFromBottom: Just 640.0, replyComment: true }
 
 spec :: Spec Unit
 spec = do
@@ -71,7 +71,7 @@ spec = do
     it "anything unreadable restores nothing; an odd field is left out" do
       parseKept "" `shouldEqual` Nothing
       parseKept "nope" `shouldEqual` Nothing
-      parseKept "{\"draft\":\"x\",\"chatFromBottom\":-5,\"replying\":{\"kind\":\"msg\"}}" `shouldEqual` Just { draft: "x", replying: Nothing, tab: "", chatFromBottom: Nothing }
+      parseKept "{\"draft\":\"x\",\"chatFromBottom\":-5,\"replying\":{\"kind\":\"msg\"}}" `shouldEqual` Just { draft: "x", replying: Nothing, tab: "", chatFromBottom: Nothing, replyComment: false }
   describe "a request that never answers (stale data after a restart)" do
     it "ends as Unreachable after its bound, so the poll loop goes on" do
       r <- bounded 30.0 (never :: _ (Either ApiError Int))

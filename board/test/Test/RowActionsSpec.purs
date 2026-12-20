@@ -5,11 +5,11 @@ module Test.RowActionsSpec where
 import Prelude
 
 import Bridge.MockBridge (runMock, world)
-import Bridge.MonadBridge (sendReplyTo)
+import Bridge.MonadBridge (sendReplyAnswers, sendReplyTo)
 import Bridge.Types.Agent (Agent, decodeAgent)
 import Bridge.Types.Change (Change, decodeChange)
 import Bridge.Types.Todo (Todo, decodeTodo)
-import Component.ChatHelpers (Reply, agentReply, changeReply, quoteWho, replyBody, replyChip)
+import Component.ChatHelpers (Reply, agentReply, changeReply, quoteWho, replyBody, replyChip, replyQuestion, questionWords)
 import Bridge.Types.Graph (Node, decodeNode)
 import Component.RowActions (Bar, agentBar, changeBar, nodeBar, todoBar)
 import Data.Argonaut.Core (fromObject, stringify)
@@ -55,6 +55,32 @@ spec = describe "reply everywhere: one row bar" do
         let Tuple _ w = runMock (world [ Tuple "terminal" (Right (fromObject O.empty)) ]) (sendReplyTo "why red?" (replyBody (changeReply c)))
         w.calls `shouldEqual` [ "POST ../v1/terminal" ]
         map stringify w.posted `shouldEqual` [ """{"text":"why red?","replyTo":{"kind":"change","change":"cb!69"}}""" ]
+  it "story #361: a reply on an open question (its row, its note's one question, a one-question card's row) sends answers" do
+    let
+      ts = catMaybes
+        [ todo """{"id": 1, "title": "Ship it?", "source": "question", "note": 7, "options": ["yes", "no"]}"""
+        , todo """{"id": 2, "title": "A?", "source": "question", "note": 8, "options": ["x", "y"]}"""
+        , todo """{"id": 3, "title": "B?", "source": "question", "note": 8, "options": ["x", "y"]}"""
+        , todo """{"id": 4, "title": "Old?", "source": "question", "note": 9, "done": true}"""
+        , todo """{"id": 5, "title": "Branch?", "source": "question", "ask": "c1", "options": ["main", "release"]}"""
+        , todo """{"id": 6, "title": "Two? (+1 more)", "source": "question", "ask": "c2", "options": ["a", "b"]}"""
+        , todo """{"id": 10, "title": "Sign in"}"""
+        ]
+      cards = [ { id: "c1", app: "chat", questions: [ q ], waitUntil: Nothing }, { id: "c2", app: "chat", questions: [ q, q ], waitUntil: Nothing } ]
+      q = { question: "Q?", header: "", multi: false, options: [] }
+      on k id = map _.id (replyQuestion ts cards { kind: k, id, ref: "", snippet: "" })
+    on "todo" 1 `shouldEqual` Just 1
+    on "note" 7 `shouldEqual` Just 1
+    on "note" 8 `shouldEqual` Nothing -- two open questions on one note: no box (an option's words still answer one)
+    on "todo" 4 `shouldEqual` Nothing -- closed
+    on "note" 9 `shouldEqual` Nothing
+    on "todo" 5 `shouldEqual` Just 5
+    on "todo" 6 `shouldEqual` Nothing -- a two-question card is answered on the card only
+    on "todo" 10 `shouldEqual` Nothing -- not a question
+    on "msg" 1 `shouldEqual` Nothing
+    questionWords "Ship it? Options: yes (recommended) | no" `shouldEqual` "Ship it?" -- the box names the question it answers
+    let Tuple _ w = runMock (world [ Tuple "terminal" (Right (fromObject O.empty)) ]) (sendReplyAnswers "later" (replyBody { kind: "note", id: 7, ref: "", snippet: "" }) false)
+    map stringify w.posted `shouldEqual` [ """{"text":"later","replyTo":{"kind":"note","id":7},"answers":false}""" ]
   it "the chip names the kind and the row while it is on the board (a workflow is a job), else the send goes plain" do
     let
       as = catMaybes ([ agent """{"id": "w1", "label": "Fix login", "worker": "agent"}""", agent """{"id": "b2", "label": "npm test", "worker": "job"}""", agent """{"id": "s3", "label": "dev server", "worker": "service"}""", agent """{"id": "f4", "label": "nightly", "worker": "workflow"}""" ])

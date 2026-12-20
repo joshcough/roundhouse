@@ -387,7 +387,7 @@ import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettings
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -3390,6 +3390,20 @@ function questionLate(a) { // nobody is waiting for this answer any more: an ANS
   console.log(`ask ${a.id} answered after its hook left: terminal #${row.id}`);
   terminalNotify();
 }
+// A question card answered (his tap on it, or story #361: his chat reply on its row). `app` gets the "Answered:" note
+// (none for a chat answer: his own message already shows it); the asking hook takes the answer on its next poll, else an
+// ANSWER row wakes its session.
+function cardAnswered(a, answers, app, {note = true} = {}) {
+  a.status = "answered"; a.answers = answers;
+  if (note) inboxAdd(`Answered: ${answerText(a).slice(0, 400)}`, "terminal", app, {auto: true, routine: true});
+  asksLog({ev: "answer", id: a.id, kind: a.kind, app, answers: answerText(a).slice(0, 300), ...(note ? {} : {via: "chat"})});
+  console.log(`ask ${a.id} answered`);
+  const waiting = [...asksWaiters].some(w => w.id === a.id);
+  asksNotify(a);
+  if (waiting) a.delivered = Date.now();
+  else if (!a.hookLeft && Date.now() - a.polledAt < QUESTION_GRACE_MS) setTimeout(() => questionLate(a), QUESTION_GRACE_MS).unref(); // between two polls: its next poll takes it, else a row
+  else questionLate(a);
+}
 function asksNotify(a) { phoneClosed(a); for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } if (a.status !== "open") { badgeChanged(); if (a.kind === "question") questionRowsNow(); } } // every caller just closed the card (decided, answered, gone); a question card's To do row is ticked with it
 // ---- questions in the To do list (docs/plans/2026-12-11-todo-questions.md)
 // The card rows follow the open question cards: a row for each, ticked when its card closes (answered, expired, gone, or
@@ -3434,17 +3448,44 @@ function noteQuestionRows(note) {
 // message picks one of its options (to-do #683); any other reply just links to the row.
 // To-do #1052: each answered question's follow-up row comes back as {todo, for: "claude"|"you", title}, so the message
 // that carries his pick names it to Claude (the watcher prints it) before anything else reads the row.
-function questionReplied(replyTo, text = "") {
-  if (!replyTo || !(replyTo.id > 0) || (replyTo.kind !== "note" && replyTo.kind !== "todo") || !todosReadable(TODOS_FILE)) return [];
+// Story #361: `answers` is the board's explicit choice on a reply to an open question (true: his words answer it, an
+// option or not; false: only a comment; absent: the option rule). A reply on a card's row answers the card itself (one
+// question cards only), as his tap on it would (with no `answers`, an older client: only an option's words, as on a note
+// row). A plain message (no reply) answers only the one open question of its app (rows with no app count too), and only
+// with one of its options; the message then quotes that row. Answers {re, followUps, answered: [{todo,
+// answer}]}: `re` is the reply the message carries (the row it answered, for a plain message).
+function questionReplied(replyTo, text = "", answers, app = "") {
+  const none = {re: replyTo, followUps: [], answered: []};
+  if (replyTo && (!(replyTo.id > 0) || (replyTo.kind !== "note" && replyTo.kind !== "todo"))) return none;
+  if (answers === false || !todosReadable(TODOS_FILE)) return none;
   try {
-    const box = todosLoad(TODOS_FILE), ids = todosQuestionsAnswered(box, replyTo.kind === "note" ? {note: replyTo.id} : {todo: replyTo.id}, Date.now(), text);
-    if (!ids.length) return [];
+    const box = todosLoad(TODOS_FILE), now = Date.now();
+    let ref = replyTo, row = replyTo && replyTo.kind === "todo" ? box.todos.find(t => t.id === replyTo.id) : null, pick = "";
+    if (!replyTo) { // a plain message: the lone open question, and only an option's words
+      const lone = todosLoneQuestion(box, text, {app, now});
+      if (!lone) return none;
+      row = lone.row; pick = lone.pick;
+      ref = replyRef({kind: "todo", id: row.id});
+      if (!ref) return none;
+    }
+    if (row && todoIsCardQuestion(row)) { // a card's row: the card is answered (its row closes with it)
+      const a = asks.get(row.ask);
+      if (row.done || !a || a.kind !== "question" || a.status !== "open" || Date.now() >= a.expiresAt || a.questions.length !== 1) return none;
+      const q = a.questions[0], label = pick || questionPick(row, text) || (answers === true ? String(text).replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim().slice(0, 1000) : "");
+      if (!label) return none;
+      cardAnswered(a, {[q.question]: label}, a.app, {note: false});
+      console.log(`to-do #${row.id} [question] card ${a.id} answered in the chat`);
+      return {re: ref, followUps: [], answered: [{todo: row.id, answer: label.slice(0, 200), card: true}]};
+    }
+    const ids = todosQuestionsAnswered(box, ref.kind === "note" ? {note: ref.id} : {todo: ref.id}, now, text, {answers});
+    if (!ids.length) return none;
     todosSave(TODOS_FILE, box);
-    const fus = ids.map(id => box.todos.find(t => t.id === id)).map(q => q && q.followUp && box.todos.find(t => t.id === q.followUp)).filter(Boolean)
+    const qs = ids.map(id => box.todos.find(t => t.id === id)).filter(Boolean);
+    const fus = qs.map(q => q.followUp && box.todos.find(t => t.id === q.followUp)).filter(Boolean)
       .map(f => ({todo: f.id, for: f.kind === "for-you" ? "you" : "claude", title: f.title}));
-    console.log(`to-do #${ids.join(", #")} [question] answered: an option picked` + (fus.length ? `; follow-up #${fus.map(f => f.todo).join(", #")}` : ""));
-    return fus;
-  } catch (err) { console.error("question rows: " + err.message); return []; }
+    console.log(`to-do #${ids.join(", #")} [question] answered in the chat` + (fus.length ? `; follow-up #${fus.map(f => f.todo).join(", #")}` : ""));
+    return {re: ref, followUps: fus, answered: qs.map(q => ({todo: q.id, answer: String(q.picked || "").slice(0, 200)}))};
+  } catch (err) { console.error("question rows: " + err.message); return none; }
 }
 // One sweep at startup: a result row an older bridge left open is ticked (results are records, born done), and the question
 // rows settle (a card lost to the restart, a note question past its expiry). Never on a todos.json that does not parse.
@@ -5464,19 +5505,10 @@ const server = http.createServer(async (req, res) => {
       if (b && b.decision !== undefined && b.answers === undefined) return json(res, 400, {error: {message: "a question is answered with {answers}, not a decision"}});
       const answers = cleanAnswers(a, b);
       if (!answers) return json(res, 400, {error: {message: "answers must name at least one of the card's questions: {answers: {<question>: <label>}}"}});
-      a.status = "answered"; a.answers = answers;
       // The board shows every app's cards, so its answer's note goes to the card's own app (where the asking session and
       // its app read it), never the board's conversation. Safe: the note is bridge-written display text (auto, routine),
       // never a row an AI acts on, and a.app came from the hook that made the card. Other clients keep their app.
-      const tapped = appIdOf(req.board ? a.app : (b && b.app || a.app));
-      inboxAdd(`Answered: ${answerText(a).slice(0, 400)}`, "terminal", tapped, {auto: true, routine: true});
-      asksLog({ev: "answer", id, kind: a.kind, app: tapped, answers: answerText(a).slice(0, 300)});
-      console.log(`ask ${id} answered`);
-      const waiting = [...asksWaiters].some(w => w.id === id);
-      asksNotify(a);
-      if (waiting) a.delivered = Date.now();
-      else if (!a.hookLeft && Date.now() - a.polledAt < QUESTION_GRACE_MS) setTimeout(() => questionLate(a), QUESTION_GRACE_MS).unref(); // between two polls: its next poll takes it, else a row
-      else questionLate(a);
+      cardAnswered(a, answers, appIdOf(req.board ? a.app : (b && b.app || a.app)));
       return json(res, 200, askReply(a));
     }
     if (id && !id.includes("/") && req.method === "POST") { // {decision: "allow"|"deny", app?}: only the approver's device. First decision wins, a late one gets 409 and creates nothing
@@ -5611,7 +5643,7 @@ const server = http.createServer(async (req, res) => {
         const r = boardMessage(req.headers["content-type"], raw);
         if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
         if (!boardSendOk()) { refusedLog("board send refused (429): more than 30 a minute"); return json(res, 429, {error: {message: "slow down: at most 30 messages a minute from the board"}}); }
-        b = {text: r.text, replyTo: r.replyTo, app: boardAppFor(req)}; if (r.shell) req.boardShell = r.shell;
+        b = {text: r.text, replyTo: r.replyTo, app: boardAppFor(req), ...(r.answers !== undefined ? {answers: r.answers} : {})}; if (r.shell) req.boardShell = r.shell;
       } else { try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); } }
       if (!b || (!String(b.text || "").trim() && !b.shot)) return json(res, 400, {error: {message: "a message needs text"}});
       if (String(b.text || "").length > TERMINAL_TEXT_MAX) return json(res, 413, {error: {message: `a message is at most ${TERMINAL_TEXT_MAX} characters (this one is ${String(b.text).length}): send it in parts`}}); // to-do #1782: refused out loud, never cut
@@ -5629,8 +5661,9 @@ const server = http.createServer(async (req, res) => {
       const state = quiet ? (terminalReachable(null) ? "live" : aiStateOf()) : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : aiListening(state); // busy routes like live, deaf like offline // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
-      const re = replyRef(b.replyTo), followUps = fromApp && re && allows("reply-answers", actor(req)) ? questionReplied(re, String(b.text || "")) : []; // his own reply to a note's question (or to its To do row) answers that row only when it picks an option (to-do #683); its follow-up rows (to-do #1052) ride on the message
-      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, replyTo: withTodoFacts(re && followUps.length ? {...re, followUps} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
+      const qa = fromApp && allows("reply-answers", actor(req)) ? questionReplied(replyRef(b.replyTo), String(b.text || ""), typeof b.answers === "boolean" ? b.answers : undefined, to) : {re: replyRef(b.replyTo), followUps: [], answered: []}; // his own reply to a note's question (or to its To do row) answers that row when it picks an option (to-do #683) or the board says it answers (story #361); a plain message answers the lone open question with an option's words; its follow-up rows (to-do #1052) and the rows it answered ride on the message
+      const re = qa.re, followUps = qa.followUps, extra = {...(followUps.length ? {followUps} : {}), ...(qa.answered.length ? {answered: qa.answered} : {})};
+      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
       if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab

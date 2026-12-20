@@ -300,9 +300,11 @@ renderWith folds ws p =
   ticketHead g tid t c shut =
     let
       name = ticketName t
-      title = ticketTitle p.todos p.storyList p.jira.rows t
-      meta = catMaybes
-        [ (\x -> HH.span [ cls [ "ticket-extra" ], testId (tid <> ".extra") ] [ HH.text x ]) <$> cardExtra c
+      title = ticketTitle p.todos p.storyList p.jira.rows (t { todos = c.todos })
+      -- story #359 (UI review): a Jira card's to-dos are links to them, each saying what it is
+      todoLinks = if t.kind /= "jira" then [] else map (\n -> HH.button [ cls [ "ticket-todo" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show n), HP.title ("Open to-do #" <> show n <> " in the To do list" <> maybe "" (\x -> ": " <> x.title) (A.find (\x -> x.id == n) p.todos)), testId (tid <> ".todo." <> show n) ] [ HH.text ("To-do #" <> show n) ]) c.todos
+      meta = todoLinks <> catMaybes
+        [ (\x -> HH.span [ cls [ "ticket-extra" ], testId (tid <> ".extra") ] [ HH.text x ]) <$> (if t.kind == "jira" then Nothing else cardExtra c)
         , (\x -> HH.span [ cls [ "ticket-count" ], testId (tid <> ".count") ] [ HH.text x ]) <$> cardCount c
         , (\x -> HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text x.text ]) <$> (case cardState c of
             Nothing | shut -> Just { text: groupWord g, tone: if g == "working" then "green" else "grey" } -- folded: still says how it stands
@@ -325,12 +327,13 @@ renderWith folds ws p =
                         , HP.type_ HP.ButtonButton
                         , HE.onClick \_ -> FoldTicket t.key
                         , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
-                        , HP.attr (HH.AttrName "aria-label") foldWords
+                        , HP.attr (HH.AttrName "aria-label") ("Agents on " <> name) -- aria-expanded says open or folded
                         , HP.title foldWords
                         , testId (tid <> ".toggle")
                         ]
                         [ chev ]
-                    , case ticketLink p.jira.host p.jira.rows p.todos t of
+                    , HH.span [ cls [ "ticket-src" ], testId (tid <> ".src") ] [ HH.text "Jira" ] -- the UI review: the word says what the key is (a hover never shows on touch)
+                    , case ticketLink p.jira.host p.jira.rows p.todos (t { todos = c.todos }) of
                         Just u -> HH.a [ cls [ "ticket-name", "ticket-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title ("Open " <> name <> " in Jira" <> maybe "" (\x -> ": " <> x) title), HP.attr (HH.AttrName "aria-label") ("Open " <> name <> " in Jira"), testId (tid <> ".link") ] [ HH.text (name <> " ↗") ]
                         Nothing -> HH.span [ cls [ "ticket-name" ], testId (tid <> ".name") ] [ HH.text name ]
                     ]

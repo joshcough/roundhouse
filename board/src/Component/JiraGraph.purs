@@ -126,12 +126,12 @@ dropLeadingKey :: String -> String
 dropLeadingKey = replace (unsafeRegex "^\\s*\\[?[A-Z][A-Z0-9_]+-[1-9][0-9]*(?![A-Za-z0-9_]|-[0-9])\\]?[\\s:–—-]*" noFlags) ""
 
 -- | Story #359: the first brief line "Ticket: SDPC-126" that holds a key (any case, an optional "- " or "* " before it;
--- | a Jira link ".../browse/SDPC-126" too), the key uppercased. "Ticket: none" is no key.
+-- | a Jira link ".../browse/SDPC-126" too; "**Ticket:**" in bold too), the key uppercased. "Ticket: none" is no key.
 briefTicket :: String -> Maybe String
 briefTicket b = S.toUpper <$> firstGroup briefRe b
 
 briefRe :: Regex
-briefRe = unsafeRegex "^[ \\t]*(?:[-*][ \\t]+)?ticket:[ \\t]*(?:<?https?://[^ \\t/]+(?:/[^ \\t/]+)*/browse/|\\[)?([a-z][a-z0-9_]+-[1-9][0-9]*)(?![a-z0-9_]|-[0-9])" (ignoreCase <> multiline)
+briefRe = unsafeRegex "^[ \\t]*(?:[-*][ \\t]+)?(?:\\*\\*)?ticket:(?:\\*\\*)?[ \\t]*(?:<?https?://[^ \\t\\r\\n/]+(?:/[^ \\t\\r\\n/]+)*/browse/|\\[)?([a-z][a-z0-9_]+-[1-9][0-9]*)(?![a-z0-9_]|-[0-9])" (ignoreCase <> multiline)
 
 firstGroup :: Regex -> String -> Maybe String
 firstGroup re s = match re s >>= \m -> join (NEA.index m 1)
@@ -147,7 +147,7 @@ todoJiraKey :: Boolean -> Todo -> Maybe String
 todoJiraKey jira t = (t.ext >>= extKey) <|> (if jira then leadingKey t.title else Nothing)
   where
   extKey e = case S.lastIndexOf (S.Pattern "/") e of
-    Just i | S.take 11 e == "issue:jira:", i > 11 -> let k = S.drop (i + 1) e in if k == "" then Nothing else Just k
+    Just i | S.take 11 e == "issue:jira:", i > 11 -> let k = S.drop (i + 1) e in if leadingKey k == Just k then Just k else Nothing -- a key's shape only (it goes into a URL)
     _ -> Nothing
 
 -- | The Jira host a Jira ticket's to-do names (issue:jira:<host>/KEY): a link for a card when the poll has no host.

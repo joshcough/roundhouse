@@ -821,7 +821,7 @@ ticketIn jira rows todos a0 = walk 0 [] a0
         let
           td = todoT a
           lifted = td >>= \t -> (todoOf t.num >>= _.story >>= storyTicket) <#> _ { todos = t.todos }
-          own = agentJiraKey jira a
+          own = agentJiraKey (jira && a.parent == Nothing) a -- a helper's label never splits it from its worker's card (its brief line still counts)
           viaTodo = td >>= \t -> todoOf t.num >>= todoJiraKey jira <#> \k -> jiraTicket k t.todos
         in
           case lifted, own of
@@ -852,21 +852,29 @@ ticketName t = case t.kind of
   "story" -> "Story #" <> show t.num
   _ -> "To-do #" <> show t.num
 
--- | A Jira card's title (story #359): the Jira poll's summary of its key, else its first to-do's title without the key.
+-- | A Jira card's title (story #359): the Jira poll's summary of its key, else the title (without the key) of the first
+-- | of its to-dos that carries that key (pass the card's to-dos: `t { todos = card.todos }`).
 ticketTitle :: Array Todo -> Array Story -> Array JiraRow -> Ticket -> Maybe String
 ticketTitle todos stories rows t = case t.kind of
   "story" -> _.title <$> find (\s -> toLower s.ref == toLower t.ref) stories
-  "jira" -> (_.summary <$> find (\r -> S.toUpper r.key == t.ref) rows) <|> (uncons t.todos >>= \x -> find (\y -> y.id == x.head) todos >>= \y -> nonEmpty (dropLeadingKey y.title))
+  "jira" -> (_.summary <$> find (\r -> S.toUpper r.key == t.ref) rows) <|> (uncons (keyed todos t) >>= \x -> nonEmpty (dropLeadingKey x.head.title))
   _ -> _.title <$> find (\x -> x.id == t.num) todos
   where
   nonEmpty x = if trim x == "" then Nothing else Just x
 
--- | A Jira card's link (story #359): the poll's url for its key, else a page on the poll's host, else on the host a
--- | Jira ticket's to-do names; Nothing for other tickets or when no host is known (the key is then plain text).
+-- | A Jira card's link (story #359): the poll's url for its key, else a page on the host its own Jira to-do names, else
+-- | on the poll's host, else on the host any Jira ticket's to-do names; Nothing for other tickets or when no host is known (the key is then plain text).
 ticketLink :: Maybe String -> Array JiraRow -> Array Todo -> Ticket -> Maybe String
 ticketLink host rows todos t
-  | t.kind == "jira" = (find (\r -> S.toUpper r.key == t.ref) rows >>= \r -> safeLink r.url) <|> ticketUrl (host <|> (uncons (mapMaybe jiraExtHost todos) <#> _.head)) t.ref
+  | t.kind == "jira" = (find (\r -> S.toUpper r.key == t.ref) rows >>= \r -> safeLink r.url) <|> ticketUrl (first (mapMaybe jiraExtHost (keyed todos t)) <|> host <|> first (mapMaybe jiraExtHost todos)) t.ref
   | otherwise = Nothing
+
+first :: forall a. Array a -> Maybe a
+first xs = uncons xs <#> _.head
+
+-- | A Jira card's to-dos that carry its key (in the card's order).
+keyed :: Array Todo -> Ticket -> Array Todo
+keyed todos t = mapMaybe (\n -> find (\y -> y.id == n && todoJiraKey true y == Just t.ref) todos) t.todos
 
 -- | A Now group's entries as ticket cards (`ticket` Nothing: Other), each in the order of its first entry (one holding a
 -- | row that needs him comes first, as inGroup puts those first). `todos`: every to-do number its entries named.

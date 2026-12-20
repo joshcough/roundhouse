@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import path from "node:path";
-import {todosAdd, todosAct, todosView, todoParts, todoTurn, todoTab, todoOpenStep, todoTurnAt, todosForYouCount, stepAsksUser, todosLanesPass, todosSettle, TODO_MOVES_MAX} from "../bridge/todos.mjs";
+import {todosAdd, todosAct, todosView, todoParts, todoTurn, todoTab, todoOpenStep, todoTurnAt, todosForYouCount, stepAsksUser, todosLanesPass, todosSettle, TODO_MOVES_MAX, TODO_KINDS, TODO_TABS} from "../bridge/todos.mjs";
 import {queueReadyRows} from "../bridge/queue.mjs";
 import {todoArgs, stepWords, todoReminder} from "../bridge/server.mjs";
 import {boardTodoAction} from "../bridge/board.mjs";
@@ -186,6 +186,37 @@ test("CLI: --step-you / --step-claude / --step-options at add; --todo-pass later
   assert.deepEqual(ta(["--todo-add", "T", "--kind", "for-claude", "--step-you", "Do you use it?", "--step-options", "Yes|No", "--step", "Install it"]).body, {title: "T", steps: [{text: "Do you use it?", who: "user", options: ["Yes", "No"]}, "Install it"], kind: "for-claude"});
   assert.deepEqual(ta(["--todo-pass", "#7", "Which disk?", "--step-input", "Disk name"]), {method: "POST", path: "/v1/todos/7/action", body: {action: "pass", to: "user", step: "Which disk?", input: "Disk name"}});
   assert.throws(() => ta(["--todo-pass", "7"]), /what he must do or answer|needs the step/);
+});
+
+test("issue #352: a for-you row added with plain --step lines is in his lane (Needs you) and counted", () => {
+  const b = box();
+  const {body} = todoArgs(["--todo-add", "Make a UAT ticket for DevOps", "--why", "DevOps needs it", "--step", "Read the thread", "--step", "Create the ticket", "--from-msg", "486"], "--todo-add", () => null, "/");
+  const t = add(b, body);
+  const r = served(b, t.id);
+  assert.deepEqual([t.kind, r.turn, r.tab], ["for-you", "you", "forYou"]);
+  assert.equal(todosView(b).counts.forYou, 1);
+  assert.equal(todosForYouCount(b), 1);
+});
+
+test("issue #352: no row shape falls in no tab: every row the bridge serves is on exactly one of the five", () => {
+  const b = box();
+  const stepSets = [undefined, ["a", "b"], [{text: "a", who: "user"}, "b"], [{text: "a", who: "claude"}, "b"], [{text: "a", who: "claude"}, {text: "b", who: "user"}]];
+  let n = 0;
+  for (const kind of [...TODO_KINDS, "for-me", "for-ai", "undecided"]) for (const steps of stepSets) for (const end of ["open", "later", "ticked", "done", "seen"]) {
+    if (kind === "result" && end !== "open") continue; // a result is born done
+    const t = todosAdd(b, {title: kind + " " + n++, kind, why: "w", ...(steps ? {steps} : {})}, 1000 + n);
+    if (end === "later" && ["for-you", "for-claude"].includes(t.kind)) act(b, t.id, "later", {}, true);
+    if (end === "ticked" && t.steps) act(b, t.id, "step", {step: 1, done: true}, false);
+    if (end === "done" || end === "seen") act(b, t.id, "done", {}, true);
+    if (end === "seen") act(b, t.id, "seen", {}, true);
+  }
+  const rows = todosView(b).todos;
+  assert.ok(rows.length > 50);
+  const lost = rows.filter(r => !TODO_TABS.includes(r.tab));
+  assert.deepEqual(lost.map(r => [r.id, r.kind, r.tab]), []);
+  for (const t of b.todos) assert.equal(rows.find(r => r.id === t.id).tab, todoTab(t));
+  // an open row in his lane is on For you; one in Claude's on For Claude: the lane and the tab never disagree
+  for (const r of rows.filter(x => !x.done)) assert.equal(r.tab, r.turn === "you" ? "forYou" : r.turn === "claude" ? "forClaude" : "open", "#" + r.id + " " + r.title);
 });
 
 test("board: only Back to Claude passes from a page", () => {

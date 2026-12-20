@@ -426,7 +426,7 @@ import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, P
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
-import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
+import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, commitsOffRemote, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
 import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 import {agentOutput, OUTPUT_FAIL} from "./agent-output.mjs"; // story #306: Show output on an agent row
@@ -3080,12 +3080,9 @@ async function reportHandle(a) {
     const entry = ch ? queueEntryOf(entries, ch.ref) : null;
     const why = reportTriage(snap, {reviewer: uiReviewer(), entry});
     if (why.length) return reportWake(snap, why);
-    if (!ch) { // no PR: the commits it names must be on a remote (its worktree's git), else nothing to check
-      const hashes = resultHashes(snap.result);
-      if (hashes.length) {
-        if (!snap.worktree) return reportWake(snap, ["it names commits but no PR, and the bridge knows no worktree to check them in"]);
-        for (const h of hashes) { const r = await reportGit(["-C", snap.worktree, "branch", "-r", "--contains", h]); if (!r.ok || !r.out.trim()) return reportWake(snap, [`its commit ${h} is on no remote branch`]); }
-      }
+    if (!ch) { // no PR: the commits it names must be on a remote of the repo each was made in (issue #354), else nothing to check
+      const off = await commitsOffRemote(snap.result, snap.worktree, {git: reportGit, isDir: d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } }, home: os.homedir()});
+      if (off) return reportWake(snap, [off]);
       return reportFinish(snap, {});
     }
     const pr = await reportPr(ch.ref);

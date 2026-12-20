@@ -30,6 +30,34 @@ export const SELF_UPDATE_GRACE_MS = 15 * 60 * 1000;
 const one = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 
+// A report with commits and no PR (issue #354): each commit must be on a remote branch of the repo it was made in. A
+// commits entry may name that repo after the hash ("0a20eaa5 ~/dev/skills", "0a20eaa5 /abs/path"): that checkout is
+// searched first, then the worker's worktree (a bare name like "roundhouse" is not a path: only the worktree). `git`
+// runs git args and answers {ok, out}; `isDir` says whether a path is a folder; `home` expands "~". Answers the wake's
+// reason, or "" when every commit is on a remote branch.
+export const commitDir = (entry, home) => {
+  const r = String(entry == null ? "" : entry).trim().split(/\s+/)[1] || "";
+  if (r === "~" || r.startsWith("~/")) return home ? path.join(home, r.slice(1)) : "";
+  return r.startsWith("/") ? path.resolve(r) : "";
+};
+export async function commitsOffRemote(result, worktree, {git, isDir = () => true, home = ""} = {}) {
+  const entries = (isObj(result) && Array.isArray(result.commits) ? result.commits : []);
+  const hashes = resultHashes(result);
+  if (!hashes.length) return "";
+  const dirsOf = h => {
+    const named = entries.filter(c => String(c).trim().split(/\s+/)[0].toLowerCase() === h).map(c => commitDir(c, home)).filter(d => d && isDir(d));
+    return [...new Set([...named, ...(worktree ? [worktree] : [])])];
+  };
+  for (const h of hashes) {
+    const dirs = dirsOf(h);
+    if (!dirs.length) return "it names commits but no PR, and the bridge knows no worktree to check them in";
+    let on = false;
+    for (const d of dirs) { const r = await git(["-C", d, "branch", "-r", "--contains", h]); if (r && r.ok && String(r.out || "").trim()) { on = true; break; } }
+    if (!on) return `its commit ${h} is on no remote branch (looked in ${dirs.join(", ")})`;
+  }
+  return "";
+}
+
 // not_done that says nothing is left
 export const nothingLeft = s => !one(s, 200) || /^(?:none|nothing|n\/?a|no|-+|—|nothing (?:left|else)|all done)\.?$/i.test(one(s, 200));
 

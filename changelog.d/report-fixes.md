@@ -1,0 +1,2 @@
+- A report with commits and no PR is checked in the repo each commit names ("0a20eaa5 ~/dev/skills"), not only the worker's worktree, so commits pushed to another repo no longer wake the coordinator as "on no remote branch" (#354).
+- A worker resumed with a new numbered brief (SendMessage) takes its steps and label ("Label: ..." line, else "Plan ..." becomes "Build ..."); the coordinator skill sends an approved plan to a fresh build worker (#353).

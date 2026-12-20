@@ -106,6 +106,39 @@ test("AC5: a turn whose only work was restarting the watcher after WATCH RENEW s
   assert.deepEqual(b.posts(), []);
 });
 
+test("#367: housekeeping turns stay silent: QUEUE READY with nothing started, MERGE QUEUE, WATCH DUPLICATE, a watcher that died and was restarted", async t => {
+  const b = await fakeBridge(t);
+  const quiet = async (lines, rest, why) => {
+    const x = setup(t, []);
+    const out = path.join(x.dir, "b1.output"); writeFileSync(out, lines);
+    x.add(input(NOTICE(out)), ...rest);
+    const r = await stop(x, b);
+    assert.equal(r.out, "", why + " → " + r.out);
+  };
+  await quiet("QUEUE READY: SLOTS FREE: 0 of 3; next ready: #12 Fix it (high)\n", [bash(`${CLI_CMD} --agents`), result("3 running"), bash(WATCH_CMD), result("running"), say("Cap is full; nothing started.")], "QUEUE READY at the worker cap");
+  await quiet("MERGE QUEUE: merged joshcough/roundhouse#365 (no reply needed; clean up its worktree when you next pass)\n", [bash("git -C /tmp/r worktree remove /tmp/r-wt/x"), result(""), bash(WATCH_CMD), result("running"), say("Cleaned up the worktree.")], "MERGE QUEUE");
+  await quiet("WATCH DUPLICATE: another watcher (pid 42) is already running — do not start a second one\n", [say("Another watcher is already listening.")], "WATCH DUPLICATE");
+  await quiet("curl: (7) Failed to connect\n", [bash(WATCH_CMD), result("running"), say("Watcher restarted.")], "the watcher died (VPN) and was restarted");
+  assert.deepEqual(b.posts(), []);
+});
+
+test("#367: a QUEUE READY turn that started a worker, and turns with a REPORT, GRANT, ANSWER or a typed prompt are still caught", async t => {
+  const b = await fakeBridge(t);
+  const caught = async (lines, rest, why, first) => {
+    const x = setup(t, []);
+    const out = path.join(x.dir, "b1.output"); writeFileSync(out, lines);
+    x.add(input(first || NOTICE(out)), ...rest);
+    const r = await stop(x, b);
+    assert.equal(r.json && r.json.decision, "block", why + " → " + r.out);
+  };
+  await caught("QUEUE READY: SLOTS FREE: 1 of 3; next ready: #12 Fix it (high)\n", [tool("Agent", {prompt: "fix #12"}), result("started"), bash(WATCH_CMD), result("running"), say(REPLY)], "QUEUE READY that started a worker");
+  await caught("REPORT #77 [chat] (the bridge's, not from the user): the build is green\nQUEUE READY: SLOTS FREE: 0 of 3\n", [bash(WATCH_CMD), result("running"), say(REPLY)], "a REPORT beside QUEUE READY");
+  await caught("GRANT #518 [chat] (ask push): allow\nMERGE QUEUE: merged x#1\n", [bash(WATCH_CMD), result("running"), say(REPLY)], "a GRANT beside MERGE QUEUE");
+  await caught("ANSWER #9 [chat] (question Which?): a\nWATCH RENEW (no messages; relaunch me)\n", [bash(WATCH_CMD), result("running"), say(REPLY)], "an ANSWER beside WATCH RENEW");
+  await caught("", [bash(WATCH_CMD), result("running"), say(REPLY)], "a typed prompt", "restart the watcher please");
+  await caught("", [bash(WATCH_CMD), result("running"), say(REPLY)], "a REPORT input", "REPORT #78 [chat] (the bridge's, not from the user): done");
+});
+
 test("silent: ear.off, another session, a subagent, no final text, or guards.replyToChat off", async t => {
   const b = await fakeBridge(t);
   const turn = () => [input("TERMINAL MSG #1592 [chat · Web]: hi"), say(REPLY)];

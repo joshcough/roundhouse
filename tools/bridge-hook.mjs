@@ -348,7 +348,7 @@ async function workGuard(ev) {
 // registered AI's turn that ends with text but sent nothing to the chat since its last input (a chat message, GRANT,
 // REPORT, a worker's hand-back, a task notice: tools/reply-guard.mjs) is refused ONCE, naming the --say fix; if the next
 // stop of that same turn still sent nothing, the hook posts the text itself (POST /v1/inbox, as --say does), line breaks
-// and all. A turn whose only work was restarting the watcher after WATCH RENEW stays silent. stopGuard "remind" in hook.json
+// and all. A housekeeping turn stays silent (reply-guard.mjs quiet, #367): WATCH RENEW/DUPLICATE or a dead watcher restarted, QUEUE READY with no worker started, MERGE QUEUE. stopGuard "remind" in hook.json
 // never refuses: it posts at once. hook.json guards.replyToChat: false
 // turns it off. <state>/reply-guard.json {session, turn, step: "refused"|"posted", text} keeps it to once per turn; a refused turn
 // overtaken by a new input (a task notice) before its second stop gets its post then. A failed post refuses once with the --say fix.
@@ -378,7 +378,7 @@ async function replyGuard(ev, {pendingOnly = false} = {}) {
     const old = was; was = null;
     if (!turn.sent && old.text) { const r = await post(old.turn, old.text); if (r || pendingOnly) return r; }
   }
-  if (turn.sent || turn.renewOnly) return null;
+  if (turn.sent || turn.quiet) return null; // #367: housekeeping turns (QUEUE READY, MERGE QUEUE, WATCH RENEW/DUPLICATE, a watcher restart) stay silent
   const mine = was && was.turn === turn.key ? was : null;
   if (pendingOnly && !mine) return null;
   if (mine && mine.step !== "refused") return null; // once per turn

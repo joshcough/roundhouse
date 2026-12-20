@@ -173,7 +173,7 @@ sampleLists =
     }
   ]
   where
-  r key summary status cat assignee kind = { key, summary, status, cat, assignee, kind: Just kind, url: Nothing }
+  r key summary status cat assignee kind = { key, summary, status, cat, assignee, kind: Just kind, url: Nothing, links: [] }
 
 -- | To-do #960: a list's failed fetch (tools/todo-sources-poll.mjs: "HTTP <status>: <Jira's first message>", "no answer in
 -- | 30 s", ...) in plain words for its line; the raw text stays in the line's hover.

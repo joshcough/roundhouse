@@ -39,13 +39,13 @@ spec = describe "Plan usage (story #364)" do
   it "the Work tab's line: week first with its reset, then the 5-hour window, then the paced limit; warn under 20% left" do
     case parse planJson >>= decodePlanUsage of
       Just p -> do
-        planLine 0.0 now p `shouldEqual` "Plan: 59% left this week, resets Dec 27 8:46 AM · 5\x2011hour: 12% left, resets in 2h 00m · pacing: up to 2 workers (normally 3)"
+        planLine 0.0 now p `shouldEqual` "Plan: 59% left this week · resets Dec 27 8:46 AM · 5\x2011hour: 12% left, resets in 2h 00m · pacing: up to 2 workers (normally 3)"
         planTone p `shouldEqual` "warn"
       Nothing -> false `shouldEqual` true
   it "a work account behind a gateway: the spend limit leads, with its dollars and period" do
     case parse spendJson >>= decodePlanUsage of
       Just p -> do
-        planLine 0.0 now p `shouldEqual` "Plan: 37% left of the spend limit, resets Jan 1 2027 12:00 AM ($314 of $500 a month used)"
+        planLine 0.0 now p `shouldEqual` "Plan: 37% left of the spend limit · resets Jan 1 2027 12:00 AM · $314 of $500 a month used"
         planTone p `shouldEqual` ""
       Nothing -> false `shouldEqual` true
   it "Settings > Tokens: each window with what is left; with no reading, the settings line that turns it on" do
@@ -59,5 +59,5 @@ spec = describe "Plan usage (story #364)" do
     elem "text=12% left (88% used)" with `shouldEqual` true
     elem "testid=board.tokensPlanNone" with `shouldEqual` false
     elem "testid=board.tokensPlanNone" none `shouldEqual` true
-    elem "text=\"statusLine\": {\"type\": \"command\", \"command\": \"node ~/rh/tools/statusline-usage.mjs\"}" none `shouldEqual` true
+    elem "text=\"statusLine\": {\"type\": \"command\", \"command\": \"node ~/rh/tools/statusline-usage.mjs\"}," none `shouldEqual` true
     elem "text=37% left (63% used), $314 of $500 a month used" spend `shouldEqual` true

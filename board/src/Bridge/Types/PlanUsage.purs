@@ -19,7 +19,7 @@ module Bridge.Types.PlanUsage
 import Prelude
 
 import Data.Argonaut.Core (Json)
-import Data.Array (filter, find, mapMaybe, null)
+import Data.Array (concatMap, filter, find, mapMaybe, null)
 import Data.Foldable (minimum)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
@@ -78,19 +78,20 @@ planParts tz now p =
       Just w -> Just w
       Nothing -> find (const true) p.windows
     rest = filter (\w -> Just w.key /= map _.key lead && (w.key == "five_hour" || w.key == "spend_limit")) p.windows
+    word w = if w.used >= 100.0 then "Plan used up: " else if w.used > 80.0 then "Plan low: " else "Plan: "
     head = case lead of
-      Just w -> "Plan: " <> leftPct w <> " left " <> (if w.key == "seven_day" then "this week" else "of the " <> toLower (nbLabel w.label) <> (if w.key == "five_hour" then " window" else "")) <> ", resets " <> resetText tz now w.resetsAt <> paren (dollarsText w)
-      Nothing -> "Plan"
-    tail = map (\w -> nbLabel w.label <> ": " <> leftPct w <> " left, resets in " <> span (w.resetsAt - now) <> paren (dollarsText w)) rest
+      Just w -> [ word w <> leftPct w <> " left " <> (if w.key == "seven_day" then "this week" else "of the " <> toLower (nbLabel w.label) <> (if w.key == "five_hour" then " window" else "")), "resets " <> resetText tz now w.resetsAt ] <> dollarsPart w
+      Nothing -> [ "Plan" ]
+    tail = concatMap (\w -> [ nbLabel w.label <> ": " <> leftPct w <> " left, resets in " <> span (w.resetsAt - now) ] <> dollarsPart w) rest
     pace = case p.limit, p.base of
       Just 0, _ -> [ "pacing: no new workers until the reset" ]
       Just l, Just b -> [ "pacing: up to " <> show l <> " worker" <> (if l == 1 then "" else "s") <> (if l == b then "" else " (normally " <> show b <> ")") ]
       _, _ -> []
     old = if p.old then [ "read over 6 h ago" ] else []
   in
-    [ head ] <> tail <> pace <> old
+    head <> tail <> pace <> old
   where
-  paren t = if t == "" then "" else " (" <> t <> ")"
+  dollarsPart w = let d = dollarsText w in if d == "" then [] else [ d ]
 
 -- | "$314 of $500 a month used" ("" when the gateway sent no dollars).
 dollarsText :: PlanWindow -> String

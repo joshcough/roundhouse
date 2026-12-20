@@ -118,8 +118,6 @@ export function pacePlan({pace, report = null, base = 3, now, auto = null, force
   const lower = () => {
     if (!other || other.limit >= base || (out.limit != null && other.limit > out.limit)) return; // it sets (or shares) the limit: say so
     out.limit = other.limit; out.by = other.by;
-    const w = live[other.by], name = windowLabel(other.by).toLowerCase();
-    out.line += ` The ${name} limit has ${pct1(other.left)}% left (resets in ${spanText(w.resetsAt - now)}): ${other.limit === 0 ? "no new workers until then" : workers(other.limit) + " at once"}.`;
   };
   const autoFact = () => out.facts.push("From Claude Code's own figures: see Plan usage above.");
   if (!r || r.resetAt - now <= 0) {
@@ -152,7 +150,9 @@ export function pacePlan({pace, report = null, base = 3, now, auto = null, force
   out.status = usedNow >= 100 ? "spent" : d > PACE_SLACK ? "ahead" : d < -PACE_SLACK ? "behind" : "on track";
   out.limit = out.status === "spent" ? 0 : Math.max(1, Math.min(base, Math.round(base * ratio)));
   const head = {spent: "Plan used up", ahead: "Using it faster than an even pace", behind: "Using it slower than an even pace", "on track": "On an even pace"}[out.status];
-  out.line = `${head}: about ${pct1(usedNow)}% used, an even pace is ${pct1(evenNow)}% by now. Limit now: ${out.limit === 0 ? "no new workers until the reset" : workers(out.limit) + " at once"}${out.limit === base ? "" : ` (normally ${base})`}.`;
+  lower();
+  const setBy = out.by ? `, set by the ${windowLabel(out.by).toLowerCase()} limit: ${pct1(other.left)}% left, resets in ${spanText(live[out.by].resetsAt - now)}` : "";
+  out.line = `${head}: about ${pct1(usedNow)}% used, an even pace is ${pct1(evenNow)}% by now. Limit now: ${out.limit === 0 ? "no new workers" + (out.by ? "" : " until the reset") : workers(out.limit) + " at once"}${out.limit === base || out.limit === 0 ? "" : ` (normally ${base})`}${setBy}.`;
   if (useAuto) autoFact();
   else out.facts.push(`Your reading: ${pct1(r.used)}% used, entered ${now - r.at < HOUR_MS ? "just now" : daysText(now - r.at) + " ago"}. Resets in ${daysText(left)}.`);
   if (useAuto) { /* no token count on top of Claude Code's own figure */ }
@@ -161,7 +161,6 @@ export function pacePlan({pace, report = null, base = 3, now, auto = null, force
   else out.facts.push("Tokens since the reading are counted once the token report has run.");
   if (since && since.tokens > 0 && !rate) out.facts.push("Not enough use counted before the reading to turn tokens into a percent: the reading is used as it is.");
   if (!useAuto) out.facts.push("Use on other computers is not counted here: enter a new reading to catch it up.");
-  lower();
   return out;
 }
 const tokenWords = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(Math.round(n));

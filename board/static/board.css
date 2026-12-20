@@ -209,12 +209,14 @@ a { color: var(--accent); }
 .chip.kind .n + .watcher-dot, .chip.kind .watcher-dot:last-child { margin-right: 0; margin-left: 5px; }
 .finished-line { font-size: 12px; margin: 0 0 8px; }
 /* story #364: the plan's share left under the Work tabs; a 3px left rule in the state colour, the words say it too */
-.usage-line { font-size: 12px; margin: 0 0 8px; padding: 2px 0 2px 8px; border-left: 3px solid var(--grid); color: var(--text); line-height: 1.5; }
-.usage-line .usage-part { white-space: nowrap; }
+.usage-line { font-size: 13px; margin: 0 0 8px; padding: 2px 0 2px 8px; border-left: 3px solid var(--grid); color: var(--text); line-height: 1.5; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.usage-line .usage-text { display: flex; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
+.usage-line .usage-part { white-space: nowrap; max-width: 100%; overflow-wrap: anywhere; }
+.usage-line .usage-sep { display: none; } /* parts are spaced by the gap: no dot left hanging at a line's end */
 .usage-line.usage-warn { border-left-color: var(--warn); }
 .usage-line.usage-bad { border-left-color: var(--bad); }
 .usage-line .linkish { font-size: inherit; white-space: nowrap; }
-@media (pointer: coarse) { .usage-line .linkish { min-height: 44px; padding: 0 12px; } }
+@media (pointer: coarse) { .usage-line .linkish { min-height: 44px; padding: 0 12px 0 0; } }
 @media (max-width: 600px) { .work-bar .kinds { margin-left: 0; flex-basis: 100%; } } /* a phone: the pills take the second line */
 @media (pointer: coarse) { .work-bar .subtab { min-height: 44px; } } /* to-do #942: Now and Finished under a finger */
 @media (pointer: coarse) { .chip.kind, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
@@ -1626,7 +1628,10 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .tokens-plan-state { font-weight: 600; }
 .usage-warn .tokens-plan-state { color: var(--warn); } .usage-bad .tokens-plan-state { color: var(--bad); }
 .tokens-plan-label { font-weight: 600; min-width: 7em; }
-.tokens-plan-setup { white-space: pre; overflow-x: auto; user-select: all; background: var(--panel2); border: 1px solid var(--grid); border-radius: 6px; padding: 8px; font-size: 12px; }
+.tokens-pace .settings-note, .tokens-plan .settings-fact { overflow-wrap: anywhere; }
+.tokens-plan-snippet { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; }
+.tokens-plan-snippet .copy-btn { min-height: 36px; }
+.tokens-plan-setup { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; background: var(--panel2); border: 1px solid var(--grid); border-radius: 6px; padding: 8px; font-size: 12px; }
 @media (pointer: coarse) { .tokens-pace-form input, .tokens-pace .settings-actions .send { min-height: 44px; } }
 /* the pairing code while a pairing waits: big and spaced, to read across the desk and type at the Mac */
 .pair-code-box { display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; padding: 12px; border: 1px solid var(--grid); border-radius: 12px; background: var(--bg); }

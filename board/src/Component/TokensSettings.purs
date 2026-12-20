@@ -26,6 +26,7 @@ import Foreign.Object as O
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Web.UIEvent.MouseEvent as ME
 import Utils.Time (ago, span)
 
 -- | editable: this board may change the switches (the Mac's own); now: the board's clock (for "counted 3 min ago").
@@ -268,12 +269,19 @@ planCard now plan command settingsFile =
             ]
           Nothing ->
             [ HH.p [ cls [ "settings-fact" ], HP.attr (HH.AttrName "role") "status", testId "board.tokensPlanNone" ] [ HH.text ("No reading yet. Claude Code knows how much of your plan is used; Roundhouse can keep a copy each time Claude answers, at no extra cost. To turn it on, add this line to " <> settingsFile <> " (inside its outer { }), then use Claude once:") ]
-            , HH.pre [ cls [ "tokens-plan-setup" ], testId "board.tokensPlanSetup" ] [ HH.code_ [ HH.text ("\"statusLine\": {\"type\": \"command\", \"command\": \"" <> command <> "\"}") ] ]
-            , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Already have a status line? Keep it, and send the same input on to this command with --quiet added." ]
+            , snippet "board.tokensPlanSetup" "Copy the settings line" ("\"statusLine\": {\"type\": \"command\", \"command\": \"" <> command <> "\"},")
+            , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Already have a status line script? Keep it, and add this line to it, after the line that reads its input into $input:" ]
+            , snippet "board.tokensPlanQuiet" "Copy the script line" ("echo \"$input\" | " <> command <> " --quiet")
             , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "It shows the 5-hour and weekly limits of a Pro or Max plan, or the spend limit an admin set on a work account. An account with no limits shows nothing here." ]
             ]
     )
   where
+  snippet tid label text =
+    HH.div [ cls [ "tokens-plan-snippet" ] ]
+      [ HH.pre [ cls [ "tokens-plan-setup" ], testId tid ] [ HH.code_ [ HH.text text ] ]
+      , HH.button [ cls [ "copy-btn" ], HP.type_ HP.ButtonButton, HP.title label, HP.attr (HH.AttrName "aria-label") label, HE.onClick \e -> CopyText text (ME.toEvent e), testId (tid <> ".copy") ]
+          [ HH.span [ cls [ "copy-label" ] ] [ HH.text "Copy" ], HH.span [ cls [ "copy-done" ], HP.attr (HH.AttrName "aria-live") "polite" ] [ HH.text "Copied" ], HH.span [ cls [ "copy-fail" ] ] [ HH.text "Select and copy" ] ]
+      ]
   windowRow :: PlanWindow -> HH.HTML w Action
   windowRow w =
     HH.li [ cls [ "tokens-plan-window", clsIf (w.used >= 100.0) "usage-bad", clsIf (w.used < 100.0 && w.used > 80.0) "usage-warn" ], testId ("board.tokensPlan." <> w.key) ]

@@ -156,7 +156,7 @@ test("AC3: the pace uses Claude Code's weekly figure when it is newer than the t
   // the 5-hour window nearly used up: it sets the limit
   const tight = {windows: {...win(40, 3.5 * DAY_MS).windows, ...win(97, 4 * HOUR_MS, "five_hour").windows}};
   p = pacePlan({pace: {on: true, reading: null}, base: 3, now: NOW, auto: tight});
-  assert.equal(p.limit, 1); assert.equal(p.by, "five_hour"); assert.match(p.line, /The 5-hour limit has 3% left \(resets in 4h 00m\): 1 worker at once\./);
+  assert.equal(p.limit, 1); assert.equal(p.by, "five_hour"); assert.match(p.line, /Limit now: 1 worker at once \(normally 3\), set by the 5-hour limit: 3% left, resets in 4h 00m\.$/);
   // only a 5-hour window came (windows arrive alone): pace on it, never ask for a typed reading
   p = pacePlan({pace: {on: true, reading: null}, base: 3, now: NOW, auto: win(100, 2 * HOUR_MS, "five_hour")});
   assert.equal(p.status, "spent"); assert.equal(p.limit, 0); assert.match(p.line, /^5-hour: 0% left, resets in 2h 00m\. Limit now: no new workers until the reset\.$/);

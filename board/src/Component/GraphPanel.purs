@@ -19,13 +19,14 @@ import Bridge.Types.Graph (Graph, Node, isBlocked, isDone, isTodo)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions as RowActions
+import Component.JiraGraph (JiraBox)
 import Component.TodoGraph (groupName, groupOf, kindClass)
 import Component.View (empty, testId)
 import Data.Array (elem, foldl, index, last, mapWithIndex, null, snoc, take, uncons)
 import Data.Array as A
 import Data.Int (toNumber)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), length, split)
 import Data.String as S
 import Data.Tuple (Tuple(..))
@@ -40,8 +41,8 @@ import Halogen.Svg.Elements as SE
 import Web.UIEvent.KeyboardEvent as KE
 
 -- | `ids`: the test-id prefix ("ai.todos.graph", "ai.changes.graph"); `wide`: the Wide button's action (none: in the
--- | overlay itself).
-type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String }
+-- | overlay itself). `jira` (story #363): the Jira graph's boxes (a link to the ticket, its category, its live work).
+type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox }
 
 targetOf :: Node -> Maybe String
 targetOf n
@@ -115,7 +116,7 @@ render p = case p.graph of
     _ -> ""
   line ln =
     let
-      klass = SA.classes (map HH.ClassName [ "edge", clsIf ln.done "done", clsIf ln.problem "problem", clsIf ln.back "back", clsIf (elem (ln.from <> " " <> ln.to) p.dashed) "mention" ])
+      klass = SA.classes (map HH.ClassName [ "edge", clsIf ln.done "done", clsIf ln.problem "problem", clsIf ln.back "back", clsIf (elem (ln.from <> " " <> ln.to) p.dashed) "mention", clsIf (elem (ln.from <> " " <> ln.to) p.dashed && isJira ln.from) "parent" ])
     in
       SE.g [] case uncons ln.points of
         Nothing -> []
@@ -132,6 +133,8 @@ render p = case p.graph of
     , HH.text " a to-do row · solid arrow: waits on / stacked on the box above · dashed: the to-do names that MR · "
     , HH.text (p.lone <> ": MRs in no stack, with no to-do on them")
     ]
+  svgNS = HH.Namespace "http://www.w3.org/2000/svg"
+  isJira id = A.any (\j -> j.id == id) p.jira
   arrow klass (pt :: Point) = SE.path [ klass, SA.d [ m Abs (pt.x - 5.0) (pt.y - 8.0), l Abs pt.x pt.y, l Abs (pt.x + 5.0) (pt.y - 8.0) ] ]
   cons' x xs = [ x ] <> xs
   box byId (Tuple id r) =
@@ -145,7 +148,12 @@ render p = case p.graph of
         Just x | x.type == "agent" -> "agent"
         Just x | x.type == "change" -> "change"
         Just x | x.type == "story" -> "story st-" <> fromMaybe "" x.status
+        Just x | x.type == "jira" -> "jira cat-" <> maybe "" _.cat jb
         _ -> "other"
+      -- story #363: a Jira box: its link, category and live work
+      jb = A.find (\j -> j.id == id) p.jira
+      jWork = maybe [] _.work jb
+      jUrl = jb >>= _.url
       problem = (n >>= _.problem) /= Nothing
       maybeProblem = case n >>= _.problem of
         Just pr -> " (" <> pr <> ")"
@@ -161,6 +169,7 @@ render p = case p.graph of
         Just x | x.type == "change" -> fit 26 (fromMaybe "merge request" x.status)
         Just x | x.type == "story" -> fromMaybe "" x.label <> " · " <> storyWord (fromMaybe "" x.status)
         Just x | x.type == "issue" -> fromMaybe "" x.label <> " · not a story"
+        Just x | x.type == "jira" -> fit 26 (fromMaybe "" x.label <> " · " <> fromMaybe "" x.status)
         Just x -> x.type
         Nothing -> ""
       lines = wrap 27 2 title
@@ -190,19 +199,33 @@ render p = case p.graph of
               <> [ SE.text [ SA.x (ri.x + 9.0), SA.y (ri.y + ri.h - 7.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text ("#" <> maybe'' (n >>= _.todo) <> (if maybe false isBlocked n then " · waits" else "")) ]
                  , tag "To do" (ri.x + ri.w - 5.0) (ri.y + ri.h - 6.0)
                  ]
+        | not (null jWork) =
+            -- story #363 AC3: one title line, then who works on it ("+2" for more)
+            mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 22.0 + 17.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) (wrap 27 1 title)
+              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 39.0), SA.classes [ HH.ClassName "w" ], testId (p.ids <> ".work." <> id) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text (A.intercalate "; " jWork) ], HH.text (fit (if A.length jWork > 1 then 23 else 27) (fromMaybe "" (A.head jWork)) <> (if A.length jWork > 1 then " +" <> show (A.length jWork - 1) else "")) ]
+                 , SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text (fit 28 sub) ]
+                 ]
         | otherwise =
             mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 22.0 + 17.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) lines
               <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text sub ] ]
       strip = { x: r.x, y: r.y, w: r.w }
+      isJiraBox = (_.type <$> n) == Just "jira"
+      jiraLabel = "Jira " <> id <> ": " <> title <> ", " <> fromMaybe "" (n >>= _.status) <> (if maybe false _.outside jb then ", linked from a ticket in the query" else "") <> (if null jWork then "" else ". " <> S.joinWith ". " jWork) <> (if isJust jUrl then ". Opens in Jira" else "")
+      -- story #363 AC1: a Jira box is a link to the ticket (a new tab), focusable like any link
+      linkTo inner = case jUrl of
+        Just u | isJiraBox ->
+          HH.elementNS svgNS (HH.ElemName "a")
+            [ HP.attr (HH.AttrName "href") u, HP.attr (HH.AttrName "target") "_blank", HP.attr (HH.AttrName "rel") "noopener noreferrer", HP.attr (HH.AttrName "aria-label") jiraLabel, SA.classes [ HH.ClassName "jira-link" ], testId (p.ids <> ".link." <> id) ]
+            [ inner ]
+        _ -> inner
     in
       SE.g [ SA.classes [ HH.ClassName "gwrap" ] ]
-        ( [ SE.g
-        ( [ SA.classes (map HH.ClassName [ "node", kind, clsIf mrTodo "mr-todo", clsIf mrChange "mr-change", clsIf problem "problem", clsIf (p.flash == target) "flash", clsIf (elem id p.dim) "dim", maybe "" kindClass n ])
+        ( [ linkTo $ SE.g
+        ( [ SA.classes (map HH.ClassName [ "node", kind, clsIf mrTodo "mr-todo", clsIf mrChange "mr-change", clsIf problem "problem", clsIf (isJust target && p.flash == target) "flash", clsIf (elem id p.dim) "dim", maybe "" kindClass n ])
           , testId (p.ids <> ".node." <> id)
           ]
             <> (if target == Nothing then [] else [ HP.tabIndex 0, HP.attr (HH.AttrName "role") "button" ]) -- story #177: an outside issue opens nothing
-            <> [ HP.attr (HH.AttrName "aria-label") ((if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem)
-             ]
+            <> (if isJiraBox && isJust jUrl then [] else [ HP.attr (HH.AttrName "aria-label") (if isJiraBox then jiraLabel else (if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem) ]) -- a Jira box's link carries it
             <> case target of
               Just t -> [ HE.onClick \_ -> Jump t, HE.onKeyDown \e -> if KE.key e == "Enter" || KE.key e == " " then Jump t else Tick ]
               Nothing -> []

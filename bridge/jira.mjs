@@ -7,7 +7,8 @@
 //   - read: GET /v1/jira[?since=last] → {configured: true, last, checkedAt, host, lists} or {last, unchanged: true}, or
 //     {configured: false, last: 0} with no file. The web board reads it (BOARD_ROUTES).
 // jira.json: {last, checkedAt, host, lists: [{name, jql, group?, rows: [row], total?, more?, error?, at?}]}. A row is
-// {key, summary, status, cat, assignee?, type?, url}; cat is Jira's status category (new, indeterminate, done or "").
+// {key, summary, status, cat, assignee?, type?, url, links?}; cat is Jira's status category (new, indeterminate, done or "").
+// links (story #363): the row's blocks / blockedBy / parent tickets, for the Jira tab's graph.
 // A post replaces the snapshot (the lists in the order sent). A list sent as {name, jql, error} keeps the rows (and `at`)
 // the stored list of that name had, and shows the error: a failed fetch never empties a list. `last` goes up only on a
 // real change. Bounded: 20 lists, 200 rows a list; a bad field refuses the whole post (400, naming the list and row).
@@ -16,7 +17,7 @@ import path from "node:path";
 
 export const JIRA_LISTS_MAX = 20, JIRA_ROWS_MAX = 200;
 export const JIRA_NAME_MAX = 60, JIRA_JQL_MAX = 1000, JIRA_SUMMARY_MAX = 300, JIRA_FIELD_MAX = 80, JIRA_ERROR_MAX = 200;
-export const JIRA_BODY_MAX = 1024 * 1024;
+export const JIRA_BODY_MAX = 4 * 1024 * 1024; // story #363: rows carry their links now (the poll drops them past 3 MB)
 export const JIRA_CATS = ["new", "indeterminate", "done", ""];
 export const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,19}-[1-9][0-9]{0,8}$/;
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:\d{1,5})?$/;
@@ -62,7 +63,26 @@ function jiraRow(r, where) {
   if (!URL_RX.test(url) || hasUserinfo(url)) throw fail(400, where + "url is not an http(s) link");
   const out = {key, summary, status: text(r.status, JIRA_FIELD_MAX), cat, url};
   for (const k of ["assignee", "type"]) { const v = text(r[k], JIRA_FIELD_MAX); if (v) out[k] = v; }
+  if (r.links != null) { const links = jiraLinksCheck(r.links, where).filter(l => l.key !== key); if (links.length) out.links = links; } // a link to itself is dropped
   return out;
+}
+
+// Story #363 (docs/plans/2026-12-21-jira-graph.md): a row's blocks links and parent, for the Jira tab's graph:
+// [{key, rel: blocks | blockedBy | parent, summary, status, cat}], at most JIRA_LINKS_MAX. Throws a 400 naming where.
+export const JIRA_LINKS_MAX = 10, JIRA_LINK_SUMMARY_MAX = 120, JIRA_RELS = ["blocks", "blockedBy", "parent"];
+function jiraLinksCheck(ls, where) {
+  if (!Array.isArray(ls) || ls.length > JIRA_LINKS_MAX) throw fail(400, where + "links is a list of at most " + JIRA_LINKS_MAX);
+  const seen = new Set();
+  return ls.map((l, i) => {
+    const at = where + "link " + (i + 1) + ": ";
+    if (!l || typeof l !== "object" || Array.isArray(l)) throw fail(400, at + "not an object");
+    const key = String(l.key == null ? "" : l.key);
+    if (!JIRA_KEY.test(key)) throw fail(400, at + "key is like ABC-123");
+    if (!JIRA_RELS.includes(l.rel)) throw fail(400, at + "rel is blocks, blockedBy or parent");
+    const cat = l.cat == null ? "" : String(l.cat);
+    if (!JIRA_CATS.includes(cat)) throw fail(400, at + "cat is new, indeterminate or done");
+    return {key, rel: l.rel, summary: text(l.summary, JIRA_LINK_SUMMARY_MAX) || key, status: text(l.status, JIRA_FIELD_MAX), cat};
+  }).filter(l => { const k = l.rel + " " + l.key; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 // POST /v1/jira's body → the new snapshot's lists (all checked), or throws a 400.

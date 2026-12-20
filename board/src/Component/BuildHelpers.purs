@@ -23,7 +23,7 @@ module Component.BuildHelpers
 import Prelude
 
 import Component.ChatHelpers (Reply)
-import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString, jsonNull, stringify)
+import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromObject, fromString, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (all, elem)
 import Data.Either (hush)
@@ -35,7 +35,7 @@ import Data.Show.Generic (genericShow)
 import Data.String.CodeUnits (length, toCharArray)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
-import Utils.Json (Obj, field, num, obj, str)
+import Utils.Json (Obj, boolOr, field, num, obj, str)
 
 data BuildVerdict
   = Current -- the same build, or one side does not know its build (a bridge or a page from before #2019)
@@ -80,6 +80,7 @@ type Kept =
   , replying :: Maybe Reply
   , tab :: String
   , chatFromBottom :: Maybe Number
+  , replyComment :: Boolean -- story #361: he unticked "This answers the question"
   }
 
 showKept :: Kept -> String
@@ -89,6 +90,7 @@ showKept k = stringify $ fromObject $ O.fromFoldable
   , Tuple "tab" (fromString k.tab)
   , Tuple "replying" (maybe' replyJson k.replying)
   , Tuple "chatFromBottom" (maybe' fromNumber k.chatFromBottom)
+  , Tuple "replyComment" (fromBoolean k.replyComment)
   ]
   where
   maybe' :: forall a. (a -> Json) -> Maybe a -> Json
@@ -109,6 +111,7 @@ parseKept s = do
     , chatFromBottom: case num o "chatFromBottom" of
         Just n | isFinite n && n >= 0.0 -> Just n
         _ -> Nothing
+    , replyComment: boolOr false o "replyComment"
     }
   where
   replyOf :: Obj -> Maybe Reply

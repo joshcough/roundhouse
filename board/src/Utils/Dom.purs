@@ -9,6 +9,7 @@ module Utils.Dom
   , boxToEnd
   , sheetOpened
   , trapTab
+  , trapTabIn
   , setVar
   , pointerX
   , capturePointer
@@ -20,6 +21,7 @@ module Utils.Dom
   , pointerButton
   , pointerButtons
   , inLaneMenu
+  , keyboardFocused
   , copyText
   , growComposer
   , watchUserScroll
@@ -58,6 +60,8 @@ foreign import boxToEnd :: String -> Effect Unit
 foreign import sheetOpened :: Effect Unit
 -- | Tab or Shift+Tab inside the open profile sheet wraps at its ends (true: it moved the focus itself).
 foreign import trapTab :: Event -> Effect Boolean
+-- | The same inside the element the selector finds (story #357: the header's Claude menu); false when there is none.
+foreign import trapTabIn :: String -> Event -> Effect Boolean
 foreign import setVar :: Element -> String -> String -> Effect Unit
 foreign import pointerX :: Event -> Number
 foreign import capturePointer :: Event -> Effect Unit
@@ -97,6 +101,8 @@ foreign import onControl :: Event -> Boolean
 foreign import pointerButton :: Event -> Int
 foreign import pointerButtons :: Event -> Int
 foreign import inLaneMenu :: Event -> Boolean
+-- | Story #1798: the key went to a button or link the keyboard focused (:focus-visible), not one a click left focused.
+foreign import keyboardFocused :: Event -> Boolean
 
 -- | A Copy button's click: the text on the clipboard (navigator.clipboard, else a hidden textarea and execCommand for
 -- | WKWebView pages that have no clipboard API), and the clicked .copy-btn marked data-copied for 1.5 s ("Copied").

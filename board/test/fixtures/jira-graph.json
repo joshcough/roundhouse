@@ -1,0 +1,120 @@
+{
+ "configured": true,
+ "last": 1,
+ "checkedAt": 1796855055315,
+ "host": "acme.atlassian.net",
+ "lists": [
+  {
+   "name": "Rate limiting",
+   "jql": "project = ABC AND statusCategory != Done",
+   "rows": [
+    {
+     "key": "ABC-12",
+     "summary": "Rate limiter: per-tenant buckets",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ABC-12",
+     "assignee": "Pat Kim",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ABC-10",
+       "rel": "parent",
+       "summary": "Rate limiting for the public API",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ABC-14",
+       "rel": "blocks",
+       "summary": "Per-tenant limits in the admin page",
+       "status": "To Do",
+       "cat": "new"
+      },
+      {
+       "key": "ABC-13",
+       "rel": "blockedBy",
+       "summary": "Bucket store on Redis",
+       "status": "In Review",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ABC-13",
+     "summary": "Bucket store on Redis",
+     "status": "In Review",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ABC-13",
+     "type": "Task",
+     "links": [
+      {
+       "key": "ABC-10",
+       "rel": "parent",
+       "summary": "Rate limiting for the public API",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ABC-12",
+       "rel": "blocks",
+       "summary": "Rate limiter: per-tenant buckets",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "OPS-7",
+       "rel": "blockedBy",
+       "summary": "Redis cluster for the API tier",
+       "status": "Done",
+       "cat": "done"
+      }
+     ]
+    },
+    {
+     "key": "ABC-14",
+     "summary": "Per-tenant limits in the admin page",
+     "status": "To Do",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ABC-14",
+     "assignee": "Sam Ortiz",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ABC-12",
+       "rel": "blockedBy",
+       "summary": "Rate limiter: per-tenant buckets",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    }
+   ],
+   "at": 1796855055315
+  },
+  {
+   "name": "Epics and bugs",
+   "jql": "project = ABC AND type in (Epic, Bug)",
+   "rows": [
+    {
+     "key": "ABC-10",
+     "summary": "Rate limiting for the public API",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ABC-10",
+     "assignee": "Pat Kim",
+     "type": "Epic"
+    },
+    {
+     "key": "ABC-15",
+     "summary": "Webhook retries back off",
+     "status": "To Do",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ABC-15",
+     "type": "Bug"
+    }
+   ],
+   "at": 1796855055315
+  }
+ ]
+}

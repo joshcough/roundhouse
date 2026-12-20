@@ -37,6 +37,7 @@ import Test.ServedContractSpec as ServedContract
 import Test.GraphLayoutSpec as GraphLayout
 import Test.HelpersSpec as Helpers
 import Test.JiraSpec as Jira
+import Test.JiraGraphSpec as JiraGraph
 import Test.PlanSpec as Plan
 import Test.PlanLiveSpec as PlanLive
 import Test.TodoDetailSpec as TodoDetail
@@ -68,6 +69,7 @@ import Test.CatchUpSpec as CatchUp
 import Test.TodoPrioritySpec as TodoPriority
 import Test.TodoDismissSpec as TodoDismiss
 import Test.TodoLaterSpec as TodoLater
+import Test.TodoGroupsSpec as TodoGroups
 import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
 import Test.TodoRecordedSpec as TodoRecorded
@@ -143,6 +145,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoPriority.spec
   TodoDismiss.spec
   TodoLater.spec
+  TodoGroups.spec
   TodoWork.spec
   TodoEnded.spec
   TodoRecorded.spec
@@ -151,6 +154,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Conn.spec
   Reconnect.spec
   Jira.spec
+  JiraGraph.spec
   Plan.spec
   PlanLive.spec
   Shots.spec

@@ -13,6 +13,7 @@
 //   node board/tools/shots.mjs <port> --autofix <out dir>  (story #327: the MRs chips, Filters > Auto-fix and the give-up row at 390 and 820; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tickets <out dir>  (story #282, msg #1482: the Work column's ticket cards at 390 touch and 1280, Default and Huge, with a 200-character title forced on every card: To-do/Story name, the title on ONE line with an ellipsis (full title in title and aria-label) and Open on one row; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --keys    (story #1798: Enter on the gear and on a row's Details presses them; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tabs    (to-dos #1007/#1011: Hide this tab on Jira, Settings' Hidden tabs and Show, the last tab kept; Check now on Work check ends with its result; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --history <out dir> [marker]  (story #213: Chat at 390 touch and 1194, Default and Huge: Show older pages back to the first row with
 //                                         the marker in its words (the bridge's archive too), each once; with the bridge cut off the device's own history draws and pages; Settings > General's line; exit 1 on a failure)
@@ -246,6 +247,50 @@ async function tabsRun(port) {
     console.log(`       (the page said "Checking now": ${await until(`${status}.includes("Checking now")`, 5000)})`);
     const ended = await until(`!${status}.includes("Checking now") && !!${q("board.watcherRun.work")} && !${q("board.watcherRunning.work")} && /Checked|Last check|nothing|failed/i.test(${status})`, 60000);
     say(ended, "Check now: the page shows the pass's result when it ends", await b.evalJs(status));
+  } finally { await b.close(); }
+  return failed;
+}
+
+// Story #1798: Enter on a focused button presses it. Real key events (Input.dispatchKeyEvent) on the gear and on a Work
+// row's Details button; Enter in the chat composer still sends nothing new there and a text box keeps its own Enter.
+//   node board/tools/shots.mjs <port> --keys
+async function keysRun(port) {
+  const b = await launch();
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const until = async (expr, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await b.evalJs(expr)) return true; await sleep(200); } return false; };
+  const enter = async () => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", {type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === "keyDown" ? {text: "\r"} : {})}); await sleep(400); };
+  try {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 1500, height: 900, deviceScaleFactor: 1, mobile: false});
+    await b.send("Page.navigate", {url});
+    await until(`!!document.querySelector('[data-testid="board.settingsBtn"]')`);
+    await sleep(2500);
+    const gear = `document.querySelector('[data-testid="board.settingsBtn"]')`;
+    await b.evalJs(`${gear}.focus()`);
+    await enter();
+    say(await b.evalJs(`${gear}.getAttribute("aria-expanded") === "true"`), "Enter on the gear opens Settings", null);
+    await b.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}))`); await sleep(400);
+    await b.evalJs(`location.hash = "/agents"`); await sleep(800);
+    const det = `document.querySelector(".row.agent .row-btn")`;
+    say(await until(`!!${det}`), "a Work row with a Details button is on screen", null);
+    const was = await b.evalJs(`${det}.getAttribute("aria-expanded")`);
+    await b.evalJs(`${det}.focus()`);
+    await enter();
+    const now = await b.evalJs(`${det}.getAttribute("aria-expanded")`);
+    say(now !== was, "Enter on a row's Details opens it", {was, now});
+    await enter();
+    say(await b.evalJs(`${det}.getAttribute("aria-expanded")`) === was, "Enter again closes it", null);
+    // a text box keeps its own Enter: in the search box Enter does not open the cursor's row
+    await b.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", {key: "c", bubbles: true}))`); await sleep(500);
+    const comp = `document.getElementById("composer")`;
+    if (await b.evalJs(`!!${comp}`)) {
+      await b.evalJs(`${comp}.focus()`);
+      await b.send("Input.insertText", {text: "hello"});
+      const before = await b.evalJs(`${det}.getAttribute("aria-expanded")`);
+      await enter();
+      say(await b.evalJs(`${det}.getAttribute("aria-expanded")`) === before, "Enter in the chat composer opens no row", null);
+    }
   } finally { await b.close(); }
   return failed;
 }
@@ -1424,6 +1469,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
   if (process.argv[3] === "--csp") await csp(port);
+  else if (process.argv[3] === "--keys") process.exit(await keysRun(port) ? 1 : 0);
   else if (process.argv[3] === "--tabs") process.exit(await tabsRun(port) ? 1 : 0);
   else if (process.argv[3] === "--transcript") process.exit(await transcriptRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--check") process.exit(await check(port) ? 1 : 0);

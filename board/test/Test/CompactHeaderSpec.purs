@@ -42,3 +42,29 @@ spec = describe "Compact in the header (#1492)" do
       st = hush (jsonParser """{"aiState":"live","compact":{"ready":false,"why":"1 question is waiting for you."}}""") >>= decodeStatus
       f = htmlFacts (header ((initialState { key: "k", token: ref, native: false }) { status = st, compactNote = Just { text: "Can't compact yet: 1 question is waiting for you.", at: 0.0 } }))
     elem "text=Can't compact yet: 1 question is waiting for you." f `shouldEqual` true
+  -- story #357: with `session` (Clear and Restart) the header draws one Claude chip in Compact's place, opening a menu
+  it "with session: one Claude chip directly left of the gear, no separate Compact button" do
+    ref <- liftEffect (Ref.new "")
+    let
+      st = hush (jsonParser sessionJson) >>= decodeStatus
+      f = htmlFacts (header ((initialState { key: "k", token: ref, native: false }) { status = st }))
+      ids = filter (contains (Pattern "testid=")) f
+      at x = elemIndex x ids
+    map (_ + 1) (at "testid=board.session") `shouldEqual` at "testid=board.settingsBtn"
+    at "testid=board.compact" `shouldEqual` Nothing
+    at "testid=board.sessionMenu" `shouldEqual` Nothing
+  it "the open menu lists Compact, Clear and Restart; a greyed one says why; Restart's question names what stops" do
+    ref <- liftEffect (Ref.new "")
+    let
+      st = hush (jsonParser sessionJson) >>= decodeStatus
+      base = (initialState { key: "k", token: ref, native: false }) { status = st, sessionMenu = true }
+      f = htmlFacts (header base)
+      g = htmlFacts (header (base { sessionAsk = Just "restart" }))
+    map (\k -> elem ("testid=board.session." <> k) f) [ "compact", "clear", "restart" ] `shouldEqual` [ true, true, true ]
+    elem "text=Not now: Claude is in the middle of a turn." f `shouldEqual` true
+    elem "text=Restart Claude?" g `shouldEqual` true
+    elem "text=Claude quits and starts again in the same folder and profile, with an empty conversation. It is in the middle of a turn: that turn stops. 2 running workers stop with it. 1 waiting card closes. To-dos, stories and files stay." g `shouldEqual` true
+    elem "text=Restart Claude" g `shouldEqual` true
+    elem "text=Cancel" g `shouldEqual` true
+  where
+  sessionJson = """{"aiState":"live","compact":{"ready":false,"why":"Claude is in the middle of a turn."},"session":{"clear":{"ready":false,"why":"Claude is in the middle of a turn."},"restart":{"ready":true,"why":"","midTurn":true,"workers":2,"cards":1}}}"""

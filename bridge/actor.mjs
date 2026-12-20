@@ -35,7 +35,7 @@ export const RULES = Object.freeze({
   "question-decide": ["claude"],   // POST /v1/todos/:id/action decide: the asking Claude's --question-close on this Mac, never his tap
   "tap-no-turn": ["person"],       // his own done/delete: rows that waited on it get no "Your turn" (he is looking at them)
   "tick-by-him": ["person"],       // todosAct's `his`: the tick is recorded as his
-  "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply that picks an option answers that question row (to-do #683)
+  "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply that picks an option (to-do #683) or that the board marks as an answer (story #361) answers that question; a plain message, the lone open question
   "notices": ["person"],           // GET /v1/board/notices: only his board or his app takes (and acks) notices
   "agent-stop": ["person"],        // POST /v1/agents/:id/wrong {stop: true} on an agent row (story #151): only his tap asks the main session to stop one
   "dismiss-finished": ["person"],  // POST /v1/board/dismissed (to-do #1039): sending a Just finished row away on every board of this bridge
@@ -43,6 +43,7 @@ export const RULES = Object.freeze({
   "star": ["person"],              // POST /v1/board/star (story #212): starring or unstarring a chat message on every board of this bridge
   "transcript": ["person"],       // GET /v1/board/transcript (story #152): Save transcript, the whole conversation as a file: his tap only, never the CLI
   "compact": ["person"],           // POST /v1/session/compact (to-do #516, #1492): Compact on the Mac's board or the app's, his tap only
+  "session-reset": ["person"],     // POST /v1/session/clear and /v1/session/restart (story #357): Clear and Restart beside Compact, his tap only
   "agent-resume": ["person"],      // POST /v1/agents/:id/wrong {resume: true} on a paused agent row (to-do #925): only his tap asks the main session to resume one
 });
 export function allows(rule, actor) {

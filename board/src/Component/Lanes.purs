@@ -142,7 +142,7 @@ defaultLayout = { order: lanes, hidden: [], widths: M.empty, last: Nothing, grap
 -- | #2026: the lanes that have a graph mode: To do (the to-do graph), MRs (the stack graph) and Plan (story #177: what
 -- | blocks what). Agents is flat: none.
 graphLanes :: Array Lane
-graphLanes = [ LTodos, LMrs, LPlan ]
+graphLanes = [ LTodos, LMrs, LPlan, LJira ] -- LJira: story #363
 
 graphOn :: Lane -> Layout -> Boolean
 graphOn lane l = elem lane l.graph

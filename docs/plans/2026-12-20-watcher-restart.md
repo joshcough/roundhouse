@@ -1,6 +1,6 @@
 # Watchers restart themselves (story #362)
 
-Josh, msg 1763: "Have a way for me to automatically restart watchers that stop (like due to vpn)".
+The user (msg 1763): "Have a way for me to automatically restart watchers that stop (like due to vpn)".
 
 ## What stops the ear today
 
@@ -13,7 +13,7 @@ most 3 times in a row). It stays dead when:
 2. the Stop guard's loop guard lets the turn end (3 refusals, or `stopGuard: remind`);
 3. the watcher was killed (TaskStop, a crash) while the session was idle.
 
-In all three the session is idle and nothing wakes it until Josh types at the Mac.
+In all three the session is idle and nothing wakes it until the user types at the Mac.
 
 ## AC1: the ear guard wakes the idle session
 

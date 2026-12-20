@@ -3197,7 +3197,7 @@ async function reportHandle(a) {
     const why = reportTriage(snap, {reviewer: uiReviewer(), entry});
     if (why.length) return reportWake(snap, why);
     if (!ch) { // no PR: the commits it names must be on a remote of the repo each was made in (issue #354), else nothing to check
-      const off = await commitsOffRemote(snap.result, snap.worktree, {git: reportGit, isDir: d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } }, home: os.homedir()});
+      const off = await commitsOffRemote(snap.result, snap.worktree, {git: reportGit, isDir: d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } }, home: os.homedir(), repoDirs: ROUTE_ROOT ? Object.values(ROUTE_REPOS || {}).map(d => path.join(ROUTE_ROOT, d)) : [], roots: ROUTE_ROOT ? [ROUTE_ROOT] : []});
       if (off) return reportWake(snap, [off]);
       return reportFinish(snap, {});
     }

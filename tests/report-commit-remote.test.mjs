@@ -48,9 +48,31 @@ test("a commit pushed in another repo than the worker's worktree is found there;
   // a commit that is on no remote anywhere still wakes, naming where it looked
   const local = commit(skills, "d.txt");
   assert.match(await commitsOffRemote({commits: [local + " ~/dev/skills"]}, coord, opts), new RegExp(`its commit ${local} is on no remote branch \\(looked in ${skills.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, `));
-  assert.match(await commitsOffRemote({commits: [pushed + " skills"]}, coord, opts), /is on no remote branch/, "a bare name is no path: only the worktree, where it is not");
+  assert.equal(await commitsOffRemote({commits: [pushed + " skills"]}, coord, opts), "", "a bare name of a repo beside the worktree's checkout resolves");
+  assert.match(await commitsOffRemote({commits: [pushed + " unknownrepo"]}, coord, opts), /is on no remote branch/, "an unknown bare name: only the worktree, where it is not");
   // no worktree and no path: the bridge cannot check
   assert.match(await commitsOffRemote({commits: [pushed + " skills"]}, "", opts), /knows no worktree/);
   assert.equal(await commitsOffRemote({commits: [pushed + " ~/dev/skills"]}, "", opts), "", "a named repo needs no worktree");
   assert.equal(await commitsOffRemote({commits: []}, coord, opts), "");
+});
+
+test("a bare repo name resolves to a known repo; a trailing (note) is ignored; unpushed still wakes", async t => {
+  const home = tempDir(t, "rh-bare-");
+  const root = path.join(home, "dev", "work");
+  mkdirSync(root, {recursive: true});
+  const coord = repo(root, "coord"), other = repo(root, "other"), cfg = repo(path.join(home, "elsewhere"), "cfgrepo");
+  const opts = {git, isDir, home};
+  // a commit pushed on a side branch of beside the worktree's checkout: any remote branch counts
+  g("-C", other, "checkout", "-q", "-b", "side");
+  const onSide = commit(other, "s.txt"); g("-C", other, "push", "-q", "origin", "side");
+  assert.equal(await commitsOffRemote({commits: [onSide + " other (side)"]}, coord, opts), "", "bare name beside the worktree's checkout, trailing note ignored");
+  assert.equal(await commitsOffRemote({commits: [onSide + " OTHER"]}, coord, opts), "", "name match is case-insensitive");
+  const local = commit(other, "u.txt");
+  assert.match(await commitsOffRemote({commits: [local + " other (unpushed)"]}, coord, opts), /its commit .* is on no remote branch/, "unpushed still wakes");
+  assert.match(await commitsOffRemote({commits: [onSide + " nosuch"]}, coord, opts), /is on no remote branch/, "unknown name: only the worktree");
+  // a configured repo (the bridge's repoDirs) and an owner/repo name via the worktree's origin
+  const cpushed = commit(cfg, "c.txt"); g("-C", cfg, "push", "-q", "origin", "main");
+  assert.equal(await commitsOffRemote({commits: [cpushed + " cfgrepo"]}, coord, {...opts, repoDirs: [cfg]}), "", "configured repo");
+  g("-C", other, "remote", "set-url", "origin", "git@github.com:acme/other.git");
+  assert.equal(await commitsOffRemote({commits: [onSide + " acme/other"]}, coord, {...opts, repoDirs: [other]}), "", "owner/repo against a known repo's origin");
 });

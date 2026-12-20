@@ -1,0 +1,1 @@
+- Auto-fix in the native Changes panel (BridgeChat, the other apps' AI window): a PR row shows the auto-fix chip (queued, running or gave up, in words) that opens its to-do, and a read-only "Auto-fix: on for ..." line opens which repos it is on for; it is changed on the Mac's board or through Claude (story #327, to-do #1694).

@@ -25,6 +25,7 @@ import Data.Array (length, mapMaybe, null)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Bridge.Types.Notice (Notice, decodeNotices)
 import Bridge.Types.Phone (Phone, decodePhone)
+import Bridge.Types.PlanUsage (PlanUsage, decodePlanUsage)
 import Utils.Json (Obj, arr, boolOr, field, intOr, num, obj, str, strOr)
 
 type CardQuestion = { question :: String, header :: String, multi :: Boolean, options :: Array { label :: String, description :: String } }
@@ -100,6 +101,8 @@ type Status =
   -- | The bridge's notices (to-do #309, bridge/served.mjs noticesOf): the header's line. [] from an older bridge.
   , notices :: Array Notice
   , compact :: Maybe Compact
+  -- | Story #364: how much of the Claude plan is used (Bridge.Types.PlanUsage); Nothing with no reading or an older bridge.
+  , plan :: Maybe PlanUsage
   , session :: Maybe SessionCtl
   }
 
@@ -173,5 +176,6 @@ decodeStatus j = do
         Just _ -> decodeNotices o
         Nothing -> legacyNotices o
     , compact: field o "compact" >>= decodeCompact
+    , plan: field o "plan" >>= decodePlanUsage
     , session: field o "session" >>= decodeSessionCtl
     }

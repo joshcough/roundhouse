@@ -148,6 +148,24 @@
 //   about. --todo-add --image <path> and --todo-image <row> <path>... (action `image` {images}, this Mac only) add more.
 //   Rows stored before this with a note link get the note's pictures once, at the bridge's startup (todosNoteImages).
 //   Served as stored, on open and done rows alike.
+// Recurring (story #324, docs/plans/2026-12-18-recurring.md): a for-you or for-claude quick row with `every` (the schedule,
+//   bridge/recur.mjs: {kind: "span", ms, text} | {kind: "at", min, days?, text}) comes back on that schedule. Set by
+//   --todo-add --every <spec> and the this-Mac-only action `every` {every: <spec> | "none"} (--todo-every). Its next due
+//   time is its `notBefore`, so readiness keeps one answer (todoWaits): when the time passes, the settle's one blocked →
+//   ready change makes it ready and wakes Claude once (TODO READY) or pushes "Your turn" once. A due time missed while the
+//   Mac slept or the bridge was down is one past notBefore: it fires once on wake, never once per missed slot.
+//   A tick (any path: a hand tick, --todo-done, the last step, a worker's finished report) does not close it: todoTick
+//   adds a born-done run record {runOf: <row id>, run: n, doneNote "Run n of #id · daily 07:00 · Dec 19 07:12"} and
+//   re-arms the row (notBefore = the next due time after the tick; only a due row is ticked, a tick while armed or
+//   paused changes nothing; steps unticked; work, pushedAt, readyAt, ended, turnAt cleared; runs, lastRun). Each recurring
+//   row keeps its newest TODO_RUNS_KEEP records. A record's only hand action is delete (undo would make a twin row).
+//   `paused: true` (action `pause`; `resume` re-arms from now, never running what was missed) is one more wait, whatever
+//   its time. Action `drop` deletes a recurring row (the board may post it; it never deletes an ordinary row); its
+//   records stay in Done. Refused: closes-on on a recurring row (it would hold for good and tick it on every settle), a
+//   wait on one (it is never done), --every with --not-before. Served on an open row: repeat {text, next? | due?,
+//   paused?, runs, lastRun?} and a first chip {kind: "repeat", role: "repeats", text: "daily 07:00 · next Dec 19 07:00"}
+//   in place of the "from" time chip; on a record: runOf {todo, n}.
+//   A schedule only ever makes a row ready (AC5): there is no command, path or URL in it, and nothing runs at its time.
 // Duplicates (item 4): a POSTed add that matches a row made in the last TODO_DUP_MS (same kind, same title ignoring case
 // and spaces, and the same from.msg or from.agent, or neither has one; an open row, or a result row) answers that row
 // instead of a twin (server.mjs: {todo, dup: id}), so a retry after "fetch failed" or a second add after a compaction is
@@ -160,6 +178,7 @@ import {USER_NAME, USER_REF} from "./user-name.mjs";
 import {DEFAULT_APP} from "../tools/apps.mjs";
 import {agentStuck} from "./agents.mjs";
 import {storyRef} from "./stories-store.mjs";
+import {parseEvery, nextDue, everyText} from "./recur.mjs";
 // prioBy is "user"; "josh" is what state files written before the rename carry, so it still reads as the user's.
 const isUserBy = by => by === "user" || by === "josh";
 
@@ -172,7 +191,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story", "group"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story", "group", "pause", "resume", "drop", "every"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -211,9 +230,18 @@ export function notBeforeText(ms, now = Date.now()) {
   return MONTHS[d.getMonth()] + " " + d.getDate() + (d.getFullYear() !== new Date(now).getFullYear() ? " " + d.getFullYear() : "") + " " + p(d.getHours()) + ":" + p(d.getMinutes());
 }
 // Whether the row's not-before time is still ahead (to-do #211).
-export const todoNotYet = (t, now = Date.now()) => !!t && !t.done && +t.notBefore > now;
+export const todoNotYet = (t, now = Date.now()) => !!t && !t.done && (+t.notBefore > now || todoPaused(t));
+// Recurring (story #324): the row repeats; a paused one waits whatever its time.
+export const todoRepeats = t => !!t && !!t.every && !t.done;
+export const todoPaused = t => todoRepeats(t) && t.paused === true;
+const REPEAT_NO_CLOSES = "a recurring row is finished by its tick or its worker; a closes-on condition holds for good and would tick it on every settle";
+// A recurring row that is not due (armed for a later time, or paused): a tick now is refused as a no-op (plan review 1:
+// a repeated --todo-done after a failed fetch must not record a second run).
+export const todoNotDue = (t, now = Date.now()) => todoRepeats(t) && todoNotYet(t, now);
+export const TODO_RUNS_KEEP = 20; // run records kept per recurring row
+export const TODO_REPEAT_KINDS = ["for-you", "for-claude"];
 export const TODO_SEEN_MAX = 250; // ids in one Mark all seen (todosSeen)
-export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "story"]; // decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
+export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "story", "every"]; // every: a row's schedule (story #324); decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
 // open to the apps' "Move to ready" on a bridge with a tailnet decision listener (server.mjs todoActionError)
 export const TODO_ORDER_MAX = 9999;
 export const TODO_IMAGES_MAX = 10; // pictures on one row (to-do #212)
@@ -251,7 +279,7 @@ export const TODO_SOURCES = ["quick", "issue", "plan", "ci", "review"];
 export const TODO_SYNC_ROWS_MAX = 200, TODO_SYNC_REPOS_MAX = 50, TODO_SYNC_DETAIL_MAX = 2 * 1024;
 const TODO_EXT_RX = /^(issue|plan|ci|question|review):[A-Za-z0-9._:\/#@!+=-]{1,240}$/;
 export const TODO_REVIEW_OPEN_MAX = 100; // open review rows one sync may hold (tools/review-comments.mjs ROWS_MAX)
-export const TODO_HAND_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back"]; // done, undo, foryou refused on an external row (undo of a dismissed one apart); dismiss only on one; later / back (story #253) on any for-you or for-claude row but a question
+export const TODO_HAND_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "pause", "resume", "drop"]; // pause / resume / drop: a recurring row only (story #324) // done, undo, foryou refused on an external row (undo of a dismissed one apart); dismiss only on one; later / back (story #253) on any for-you or for-claude row but a question
 // The kinds a row may be parked in Later with (story #253): an `open` row is Later's own, a result is a record.
 export const TODO_LATER_KINDS = ["for-you", "for-claude"];
 export const todoIsExternal = t => !!t && (t.source === "issue" || t.source === "plan" || t.source === "ci" || t.source === "review");
@@ -267,6 +295,8 @@ export const todoTag = t => t.source === "issue" && String(t.ext || "").startsWi
 // The one check of a hand action (tick, un-tick, delete, Move to For you): the refusal sentence, or "" when it is allowed.
 export function todoHandRefusal(t, action) {
   if (!TODO_HAND_ACTIONS.includes(action)) return "";
+  if (action === "pause" || action === "resume" || action === "drop") return todoRepeats(t) ? "" : "#" + t.id + " does not repeat" + (t.runOf ? ": it is a finished run of #" + t.runOf : ""); // story #324
+  if (t.runOf && action !== "delete") return "#" + t.id + " is a finished run of #" + t.runOf + ", a record; to run #" + t.runOf + " again now: --todo-not-before " + t.runOf + " none (or Move to ready)"; // story #324: an un-tick would make a twin row
   if (action === "dismiss") return todoIsExternal(t) ? "" : "#" + t.id + " is not from a source (issue, plan, ci); only a source's row is dismissed: mark it done instead";
   if (action === "later" || action === "back") { // story #253: parking moves no outcome, so a source's row may be parked too
     if (t.source === "question") return "#" + t.id + " is a question: answer it (or let it expire); it does not move to Later";
@@ -283,9 +313,10 @@ export function todoHandRefusal(t, action) {
 }
 // The hand actions that would change the row now (a tick on an open row, an un-tick on a done one, Move to For you on an
 // open row of another kind, delete), each one the bridge accepts.
-export function todoActions(t) {
+export function todoActions(t, clock = Date.now()) {
   const now = t.source === "review" ? {done: !t.done, undo: !!t.done} // story #178: one tick box (a dismiss underneath), no second button
-    : {done: !t.done, undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you", dismiss: !t.done, later: !t.done && !t.later && TODO_LATER_KINDS.includes(t.kind), back: !t.done && !!t.later};
+    : {done: !t.done && !todoNotDue(t, clock), undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you", dismiss: !t.done, later: !t.done && !t.later && TODO_LATER_KINDS.includes(t.kind), back: !t.done && !!t.later,
+      pause: todoRepeats(t) && !todoPaused(t), resume: todoPaused(t), drop: todoRepeats(t)}; // story #324
   return TODO_HAND_ACTIONS.filter(a => now[a] && !todoHandRefusal(t, a));
 }
 // The tab a row belongs to (convention audit B1/B2; to-do #179), decided here and served as `tab`: catchUp (done, unseen),
@@ -632,7 +663,7 @@ export function todoParts(b) {
 //   - un-ticking a step (its value goes too) of a done row opens the row again (the row's own undo path).
 //   - the answer's `step` {n, of, text, tell, done, closed, value?} tells the server whether to message Claude: his tick of a
 //     tell (or input) step, or of the step that closed the row; Claude's own ticks and every un-tick send nothing.
-export const todoStepTickable = t => !!t && !todoIsExternal(t) && t.source !== "question" && t.kind !== "result";
+export const todoStepTickable = t => !!t && !todoIsExternal(t) && t.source !== "question" && t.kind !== "result" && !t.runOf; // story #324: a run record is history
 export const todoStepState = t => (t.steps || []).map((_, i) => {
   const x = (t.stepState || [])[i] || {};
   return {done: !!x.done, tell: !!x.tell, ...(TODO_STEP_WHO.includes(x.who) ? {who: x.who} : {}), ...(Array.isArray(x.options) && x.options.length ? {options: x.options} : {}), ...(x.back ? {back: true} : {}), ...(x.input ? {input: x.input} : {}), ...(x.done && x.value ? {value: x.value} : {}), ...(x.done && x.by ? {by: x.by} : {}), ...(x.done && x.at ? {at: x.at} : {})};
@@ -722,6 +753,9 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   const priority = b.priority == null || b.priority === "" ? "normal" : parsePriority(b.priority);
   const attention = parseAttention(b.attention);
   const notBefore = kind === "result" ? 0 : parseNotBefore(b.notBefore, now);
+  const every = b.every == null || b.every === "" ? null : parseEvery(b.every); // story #324: a string only, one closed grammar
+  if (every && !TODO_REPEAT_KINDS.includes(kind)) throw fail(400, "only a for-you or for-claude row repeats; not a " + kind + " row");
+  if (every && notBefore) throw fail(400, "--every sets the first time itself: give --every or --not-before, not both");
   const images = todoImages(b.images);
   const story = parseStory(b.story);
   const group = parseGroup(b.group);
@@ -732,7 +766,8 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   if (kind !== "result" && openCount(box) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; mark some done first");
   const waits = b.blockedBy == null || kind === "result" ? [] : checkWaits(box, null, parseWaits(b.blockedBy), findAgent, findChange);
   const closes = b.closesOn == null || kind === "result" ? [] : checkCloses(null, parseClosesOn(b.closesOn), findAgent, findChange);
-  if (opts.posted) { const no = todoDoorRefusal({kind, title, why: parts && parts.why, steps: parts && parts.steps, stepState: parts && parts.stepMeta, waits, notBefore}); if (no) throw fail(400, no); }
+  if (every && closes.length) throw fail(400, REPEAT_NO_CLOSES);
+  if (opts.posted) { const no = todoDoorRefusal({kind, title, why: parts && parts.why, steps: parts && parts.steps, stepState: parts && parts.stepMeta, waits, notBefore: notBefore || (every ? 1 : 0)}); if (no) throw fail(400, no); }
   const noDetail = !detail && TODO_NEEDS_DETAIL.includes(kind) && (opts.posted || b.noDetail === true);
   if (noDetail && b.noDetail !== true) throw fail(400, "a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
   const from = opts.posted || b.from != null ? todoFrom(b.from, {app, now, findAgent}) : null;
@@ -747,6 +782,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   if (attention) t.attention = attention;
   if (waits.length) { t.blockedBy = waits; t.blk = true; }
   if (notBefore) { t.notBefore = notBefore; t.blk = true; }
+  if (every) { t.every = every; t.notBefore = nextDue(every, now); t.blk = true; } // story #324: the first due time
   if (story) t.story = story;
   if (group) t.group = group;
   if (closes.length) t.closesOn = closes;
@@ -847,6 +883,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   if (action === "done" && ((body && body.force === true && todoIsExternal(t)) || t.source === "review")) action = "dismiss"; // --todo-done --force on a source's row (any tick of a review row, story #178): a dismiss, never a tick
   const no = todoHandRefusal(t, action);
   if (no) throw fail(400, no);
+  if (action === "pause" || action === "resume" || action === "drop" || action === "every") return repeatSet(box, t, i, action, body, now); // story #324
   if (action === "dismiss") {
     if (t.done) return {todo: t, changed: false};
     const att = parseAttention(body && body.attention); if (att) t.attention = att;
@@ -879,6 +916,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
     const v = parseNotBefore(body ? body.notBefore : null, now);
     if ((+t.notBefore || 0) === v) return {todo: t, changed: false};
     if (v) { t.notBefore = v; t.blk = true; delete t.readyAt; } else delete t.notBefore; // cleared: the settle marks it ready (TODO READY)
+    if (todoRepeats(t)) delete t.pushedAt; // story #324: a recurring row's moved run pushes "Your turn" again
     t.rev = ++box.last;
     return {todo: t, changed: true};
   }
@@ -889,6 +927,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   if (action === "block") { // body.waitsOn and/or body.closesOn (#2012: --todo-block --closes-on)
     if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
     const hasCloses = body && body.closesOn != null;
+    if (hasCloses && todoRepeats(t)) throw fail(400, REPEAT_NO_CLOSES); // story #324
     const add = !hasCloses || body.waitsOn != null ? checkWaits(box, t, parseWaits(body && body.waitsOn), findAgent, findChange) : [];
     const addC = hasCloses ? checkCloses(t, parseClosesOn(body.closesOn), findAgent, findChange) : [];
     if (!add.length && !addC.length) return {todo: t, changed: false};
@@ -901,6 +940,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
     if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
     const v = body ? body.closesOn : null;
     const clear = v == null || (Array.isArray(v) && !v.length) || String(v).trim().toLowerCase() === "none";
+    if (!clear && todoRepeats(t)) throw fail(400, REPEAT_NO_CLOSES); // story #324
     const next = clear ? [] : checkCloses({}, parseClosesOn(v), findAgent, findChange);
     if (JSON.stringify(next) === JSON.stringify(t.closesOn || [])) return {todo: t, changed: false};
     if (next.length) t.closesOn = next; else delete t.closesOn;
@@ -955,8 +995,9 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   }
   const done = action === "done";
   if (t.done === done) return {todo: t, changed: false}; // a repeat (a retry) changes nothing
+  if (done && todoNotDue(t, now)) return {todo: t, changed: false, notDue: true}; // story #324: armed or paused: a repeat tick records nothing
   if (done && !mine && todoStarted(t) && !(body && body.force === true)) throw fail(409, "#" + t.id + " is started (" + (t.work.label || t.work.agent) + " is on it); it closes by itself when that work lands (its report says done, its change merged). Pass --force to tick it anyway");
-  if (done) { const att = parseAttention(body && body.attention); if (att) t.attention = att; todoTick(box, t, now, mine ? null : {doneBy: "claude"}); return {todo: t, changed: true}; }
+  if (done) { const att = parseAttention(body && body.attention); if (att) t.attention = att; const rec = todoTick(box, t, now, mine ? null : {doneBy: "claude"}); return {todo: t, changed: true, ...(rec && rec !== t ? {run: rec.id} : {})}; } // run: a recurring row re-armed (story #324)
   const wasAuto = t.doneBy === "auto";
   t.done = false;
   if (t.closedByStep) { const x = (t.stepState || [])[t.closedByStep - 1]; if (x) { delete x.done; delete x.by; delete x.at; delete x.value; } delete t.closedByStep; } // to-do #295: the row's Undo after its last step closed it
@@ -974,10 +1015,48 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   t.rev = ++box.last;
   return {todo: t, changed: true};
 }
+// Recurring rows (story #324): pause (one more wait, whatever its time), resume (the next due time from now: what was
+// missed while paused never runs), drop (deletes a recurring row; its run records stay), every {every: spec | "none"}
+// (this Mac only: set or change the schedule, next time from now; none makes it an ordinary row that keeps its time).
+// Why row t may not get a schedule (the add checks the same of a new row), or "".
+export function everyRefusal(box, t) {
+  if (t.runOf) return "#" + t.id + " is a finished run of #" + t.runOf + ", a record";
+  if (!TODO_REPEAT_KINDS.includes(t.kind) || (t.source && t.source !== "quick") || t.watch || t.followUpOf || t.stale) return "only a for-you or for-claude row of your own repeats; #" + t.id + " is " + (t.source && t.source !== "quick" ? "a " + t.source + " row" : t.watch ? "a watcher's row" : t.followUpOf ? "a follow-up of a question" : t.stale ? "the bridge's own row" : "a " + t.kind + " row");
+  if (t.closesOn && t.closesOn.length) return REPEAT_NO_CLOSES + ": clear it first (--todo-closes-on " + t.id + " none)";
+  if (box.todos.some(x => !x.done && (x.blockedBy || []).some(w => w.todo === t.id))) return "#" + t.id + " has rows waiting on it; a recurring row is never done, so they would wait for good";
+  return "";
+}
+function repeatSet(box, t, i, action, body, now) {
+  if (action === "drop") { box.todos.splice(i, 1); box.last++; return {todo: null, changed: true}; }
+  if (action === "pause") {
+    if (t.paused) return {todo: t, changed: false};
+    t.paused = true; t.blk = true; delete t.readyAt; delete t.pushedAt; t.rev = ++box.last; // pushedAt: his next due time pushes again
+    return {todo: t, changed: true};
+  }
+  if (action === "resume") {
+    if (!t.paused) return {todo: t, changed: false};
+    delete t.paused; t.notBefore = nextDue(t.every, now); t.blk = true; delete t.readyAt; delete t.pushedAt; t.rev = ++box.last;
+    return {todo: t, changed: true};
+  }
+  if (t.done) throw fail(400, "#" + t.id + " is done; mark it not done first");
+  const v = body ? body.every : null;
+  if (v == null || String(v).trim() === "" || (typeof v === "string" && v.trim().toLowerCase() === "none")) {
+    if (!t.every) return {todo: t, changed: false};
+    delete t.every; delete t.paused; t.rev = ++box.last;
+    return {todo: t, changed: true};
+  }
+  const e = parseEvery(v);
+  const no = everyRefusal(box, t);
+  if (no) throw fail(400, no);
+  if (t.every && t.every.text === e.text) return {todo: t, changed: false};
+  t.every = e; t.notBefore = nextDue(e, now); t.blk = true; delete t.readyAt; delete t.pushedAt; t.rev = ++box.last;
+  return {todo: t, changed: true};
+}
 // The action `step` (to-do #295; see todoStepState above). An old run-on row whose steps are only cut on read gets them
 // stored first, so the numbers he sees are the numbers ticked.
 function stepSet(box, t, now, body, findAgent, findChange, mine) {
-  if (!todoStepTickable(t)) throw fail(400, "#" + t.id + " is a " + (t.source || t.kind) + " row: its steps are not ticked by hand");
+  if (!todoStepTickable(t)) throw fail(400, "#" + t.id + " is a " + (t.runOf ? "finished run of #" + t.runOf : (t.source || t.kind) + " row") + ": its steps are not ticked by hand");
+  if (todoNotDue(t, now)) return {todo: t, changed: false, notDue: true, step: {n: Math.floor(+(body && body.step)) || 0, of: (t.steps || []).length, done: false, closed: false}}; // story #324: armed or paused, nothing to tick yet
   if (!t.steps && !t.why && !t.doneWhen && todoRunOn(t.detail)) { const p = todoSplitDetail(t.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(t, q); } }
   const steps = t.steps || [];
   if (!steps.length) throw fail(400, "#" + t.id + " has no steps");
@@ -998,7 +1077,7 @@ function stepSet(box, t, now, body, findAgent, findChange, mine) {
     if (x.done && !t.done) { x.value = value; x.by = mine ? "user" : "claude"; x.at = now; t.stepState = st; t.rev = ++box.last; return {todo: t, changed: true, step: info}; } // a new value on a ticked step
     Object.assign(x, {done: true, by: mine ? "user" : "claude", at: now, ...(value ? {value} : {})});
     t.stepState = st;
-    if (last) { todoTick(box, t, now, mine ? null : {doneBy: "claude"}); t.closedByStep = n; info.closed = true; return {todo: t, changed: true, step: info}; }
+    if (last) { const rec = todoTick(box, t, now, mine ? null : {doneBy: "claude"}); if (rec === t) { t.closedByStep = n; info.closed = true; } else if (rec) info.ran = rec.id; return {todo: t, changed: true, step: info, ...(rec && rec !== t ? {run: rec.id} : {})}; } // story #324: a recurring row re-arms
     t.rev = ++box.last;
     return {todo: t, changed: true, step: info};
   }
@@ -1161,7 +1240,40 @@ export function watcherRowsApply(box, wid, label, rows, have, note, now = Date.n
   for (const [k, tid] of gone) if (todoAutoTick(box, tid, `no longer true (the ${label} watcher)`, now)) { changed = true; ticked.push([tid, k]); }
   return {out, changed, filed, ticked};
 }
+// Answers the row that is now done: t itself, or for a recurring row (story #324) its new run record (todoRun).
 function todoTick(box, t, now, by = null) {
+  if (todoRepeats(t)) return todoRun(box, t, now, by);
+  return todoTickPlain(box, t, now, by);
+}
+// A recurring row's tick (story #324): a born-done run record carries the finished run (its steps as ticked, who ticked
+// it, the caller's note after "Run n of #id · <schedule> · <time>"), and the row re-arms for its next due time.
+function todoRun(box, t, now, by) {
+  if (todoNotDue(t, now)) { if (t.work) { delete t.work; t.rev = ++box.last; } return null; } // a worker that finished while it was not due: its link goes, no run
+  const n = (+t.runs || 0) + 1;
+  const rec = {id: ++box.next, title: t.title, kind: t.kind, created: now, done: false, rev: ++box.last, runOf: t.id, run: n};
+  for (const k of ["app", "detail", "why", "steps", "doneWhen", "noDetail", "story", "attention"]) if (t[k] != null) rec[k] = t[k];
+  if (t.from) rec.from = {...t.from};
+  if (t.images && t.images.length) rec.images = t.images.map(x => ({...x}));
+  if (t.stepState) rec.stepState = t.stepState.map(x => ({...(x || {})}));
+  if (t.work) rec.work = {...t.work};
+  box.todos.push(rec);
+  const note = "Run " + n + " of #" + t.id + " · " + everyText(t.every) + " · " + notBeforeText(now, now);
+  todoTickPlain(box, rec, now, {doneBy: by ? by.doneBy : "", doneNote: note + (by && by.doneNote ? " · " + by.doneNote : ""), ...(by && by.outcome ? {outcome: by.outcome} : {})});
+  if (!by || !by.doneBy) delete rec.doneBy; // his own tap: as a plain hand tick
+  catchUpMark(rec);
+  const runs = box.todos.filter(x => x.done && x.runOf === t.id).sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0) || a.id - b.id);
+  if (runs.length > TODO_RUNS_KEEP) { const drop = new Set(runs.slice(0, runs.length - TODO_RUNS_KEEP).map(x => x.id)); box.todos = box.todos.filter(x => !drop.has(x.id)); }
+  // re-arm: the next due time after the tick. Only a due row gets here: a tick while armed or paused changes nothing
+  // (todoNotDue above; plan review 1), so a retried tick never records a second run or skips a slot
+  t.notBefore = nextDue(t.every, now);
+  t.blk = true;
+  t.runs = n; t.lastRun = now;
+  for (const k of ["readyAt", "pushedAt", "work", "ended", "closedByStep", "picked", "attention", "turnAt", "doneAt", "doneBy", "doneNote", "outcome", "unseen", "catchUp"]) delete t[k];
+  if (t.stepState) t.stepState = t.stepState.map(x => { const {done, by: _by, at, value, back, ...keep} = x || {}; return keep; });
+  t.rev = ++box.last;
+  return rec;
+}
+function todoTickPlain(box, t, now, by = null) {
   t.done = true;
   t.doneAt = now;
   delete t.closedByStep; // to-do #295: set again by the step tick that called this
@@ -1177,6 +1289,7 @@ function todoTick(box, t, now, by = null) {
     for (const x of ticked.slice(0, Math.max(0, ticked.length + ((t.source === "question") === q ? 1 : 0) - max))) drop.add(x.id);
   }
   if (drop.size) box.todos = box.todos.filter(x => !drop.has(x.id));
+  return t;
 }
 // A source row's signature for dismiss (to-do #255): what its source says about it now. A sync whose row has another one is
 // a new event (a later CI run has another url; an issue updated has another event; a new title).
@@ -1202,7 +1315,7 @@ const changeCloses = (c, when) => when === "closed" ? c.state === "closed" : whe
 // A not-before time still ahead (to-do #211) is one more wait, {notBefore}: this is the one answer to "is it ready yet".
 // now: the clock (tests pass their own).
 export function todoWaits(box, t, byId = null, now = Date.now()) {
-  const time = todoNotYet(t, now) ? [{notBefore: +t.notBefore}] : [];
+  const time = todoNotYet(t, now) ? [{notBefore: +t.notBefore || 0}] : []; // a paused recurring row (story #324) too
   if (!t.blockedBy || !t.blockedBy.length) return time;
   const m = byId || new Map(box.todos.map(x => [x.id, x]));
   return [...t.blockedBy.filter(w => w.agent != null || w.change != null || (m.has(w.todo) && !m.get(w.todo).done)), ...time];
@@ -1219,7 +1332,7 @@ export const todoReady = (box, t, byId = null, now = Date.now()) => !t.done && !
 //   {kind: todo|agent|change, id, role, text, tone: plain|warn}
 // text: "#3 Title", "agent <label>" or "<one> <ref>", with " · <problem>" when the wait will not end by itself
 // (tone warn). A client jumps to the row `kind`:`id` names; it builds no words of its own.
-export function todoChips(r, byId, changes = null) {
+export function todoChips(r, byId, changes = null, now = Date.now()) {
   const one = changes && changes.names && changes.names.one ? String(changes.names.one) : "Change";
   const tail = p => p ? " \u00b7 " + p : "";
   const todoText = (n, title) => "#" + n + (title ? " " + title : "");
@@ -1230,8 +1343,16 @@ export function todoChips(r, byId, changes = null) {
     return {kind: "agent", id: w.agent, role: "waits", text: "agent " + (w.label || w.agent) + tail(w.problem), tone: w.problem ? "warn" : "plain"};
   });
   for (const n of r.blocks || []) out.push({kind: "todo", id: String(n), role: "unblocks", text: todoText(n, (byId.get(n) || {}).title), tone: "plain"});
+  if (r.repeat) return [{kind: "repeat", id: String(r.id), role: "repeats", text: todoRepeatText(r.repeat, now), tone: "plain"}, ...out.filter(c => c.kind !== "time")]; // story #324: in place of the "from" time chip
   return out;
 }
+// A recurring row as served (story #324): {text, next? (armed), due? (the time that fired; 0: due now), paused?, runs,
+// lastRun?}, and its one line of words: "daily 07:00 · next Dec 19 07:00" | "· due since Dec 19 07:00" | "· paused".
+export function todoRepeatServed(t, now = Date.now()) {
+  const at = +t.notBefore || 0, paused = todoPaused(t);
+  return {text: everyText(t.every), ...(paused ? {paused: true} : at > now ? {next: at} : (at || +t.readyAt) ? {due: at || +t.readyAt} : {}), runs: +t.runs || 0, ...(t.lastRun ? {lastRun: +t.lastRun} : {})};
+}
+export const todoRepeatText = (rp, now = Date.now()) => rp.text + " · " + (rp.paused ? "paused" : rp.next ? "next " + notBeforeText(rp.next, now) : rp.due ? "due since " + notBeforeText(rp.due, now) : "due now"); // no time (moved to ready by hand): "due now", never an unset time
 export function todosView(box, since, opts = {}) {
   if (since != null && since !== "" && +since === box.last) return {last: box.last, unchanged: true};
   const now = opts.now == null ? Date.now() : +opts.now; // the not-before clock (to-do #211)
@@ -1254,7 +1375,8 @@ export function todosView(box, since, opts = {}) {
   const idles = new Map(); // idle rows (todoIdle): served on the row and counted
   for (const t of box.todos) { const i = todoIdle(box, t, byId, now); if (i) idles.set(t.id, i); }
   const serve = t => {
-    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, later, laterAt, autofix, ...r} = t; // autofix: story #327 (bridge/autofix.mjs), never served
+    const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, later, laterAt, every, paused, runs, lastRun, runOf, run, autofix, ...r} = t; // autofix: story #327 (bridge/autofix.mjs), never served
+    if (runOf) r.runOf = {todo: runOf, n: +run || 0, text: "Run " + (+run || 0) + " · " + notBeforeText(+t.doneAt || +t.created || 0, now)}; // story #324: a finished run of a recurring row
     { const rec = t.done && t.catchUp ? decisionServed(decision) : null; if (rec) r.recorded = rec; } // story #247: where its decisions-file entry went (bridge/decisions.mjs)
     { // to-do #1052: the follow-up's link to the question it answers, and the answered question's to its follow-up
       const q = followUpOf && byId.get(followUpOf), f = followUp && byId.get(followUp);
@@ -1262,7 +1384,7 @@ export function todosView(box, since, opts = {}) {
       if (f && f.followUpOf === t.id) r.followUp = {todo: f.id, title: followUpTitle(f), answer: t.picked || "", done: !!f.done, for: f.kind === "for-you" ? "you" : "claude"};
     }
     if (!r.steps && !r.why && !r.doneWhen && todoRunOn(r.detail)) { const p = todoSplitDetail(r.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(r, q); } } // to-do #283: an old run-on row reads structured
-    if (r.steps && r.steps.length) { r.stepState = todoStepState({steps: r.steps, stepState}); if (todoStepTickable(t)) r.stepTicks = true; } // to-do #295
+    if (r.steps && r.steps.length) { r.stepState = todoStepState({steps: r.steps, stepState}); if (todoStepTickable(t) && !todoNotDue(t, now)) r.stepTicks = true; } // to-do #295; story #324: a recurring row only while due
     if (t.done) return r;
     if (later) { const home = todoTurn({...t, later: false}); r.later = {for: home, tag: home === "claude" ? "For Claude" : "For you"}; } // story #253: whose it stays, and the column Bring back returns it to
     { // lanes: whose move it is, since when, his step when the move is his by a step, and how it changed hands
@@ -1278,19 +1400,20 @@ export function todosView(box, since, opts = {}) {
       if (Array.isArray(stale)) r.stale = stale.map(id => { const x = byId.get(id), i = idles.get(id); return {id, title: x ? x.title : "", ...(i ? {text: todoIdleText(i, now)} : {})}; });
       if (moves && moves.length) r.moves = moves.map(m => ({to: m.to, at: m.at, by: m.by, ...(m.step ? {step: m.step} : {})}));
     }
-    if (todoNotYet(t, now)) r.notBefore = +notBefore;
+    if (todoNotYet(t, now)) r.notBefore = +notBefore || 0;
+    if (todoRepeats(t)) r.repeat = todoRepeatServed(t, now); // story #324
     if (links && links.length) r.links = links.map(l => ({change: l.change, label: l.label || l.change}));
     if (ended) r.ended = {change: ended.change, label: ended.label || ended.change, state: ended.state};
     if (work) { r.work = {agent: work.agent, label: work.label || work.agent, ...(work.st ? {st: work.st} : {}), ...(work.st === "stuck" && work.stuck ? {stuck: {what: work.stuck.what, since: work.stuck.since}} : {})}; if (todoStarted(t)) r.stage = "started"; }
     if (closesOn && closesOn.length) r.closesOn = closesOn.map(c => c.change != null ? {change: c.change, label: c.label || c.change, when: c.when || "merged"} : {agent: c.agent, label: c.label || c.agent});
     const w = waits.get(t.id);
     if (w) {
-      r.waits = w.map(x => x.notBefore != null ? {notBefore: x.notBefore, label: "from " + notBeforeText(x.notBefore, now)} : x.todo != null ? {todo: x.todo, title: byId.get(x.todo).title} : x.change != null ? {change: x.change, label: x.label || x.change, ...(x.st ? {problem: x.st} : {})} : {agent: x.agent, label: x.label || x.agent, ...(x.st ? {problem: x.st} : {})});
+      r.waits = w.map(x => x.notBefore != null ? {notBefore: x.notBefore, label: todoRepeats(t) ? (todoPaused(t) ? "paused" : "next " + notBeforeText(x.notBefore, now)) : "from " + notBeforeText(x.notBefore, now)} : x.todo != null ? {todo: x.todo, title: byId.get(x.todo).title} : x.change != null ? {change: x.change, label: x.label || x.change, ...(x.st ? {problem: x.st} : {})} : {agent: x.agent, label: x.label || x.agent, ...(x.st ? {problem: x.st} : {})});
       r.depth = depth(t.id);
     }
     if (blocks.has(t.id)) r.blocks = blocks.get(t.id).sort((a, b) => a - b);
     if (readyAt && !w) r.readyAt = readyAt;
-    if (r.waits || r.blocks) r.chips = todoChips(r, byId, opts.changes);
+    if (r.waits || r.blocks || r.repeat) r.chips = todoChips(r, byId, opts.changes, now);
     return r;
   };
   const newest = (a, b) => b.created - a.created || b.id - a.id;
@@ -1300,7 +1423,7 @@ export function todosView(box, since, opts = {}) {
   const ready = open.filter(t => !waits.has(t.id)).sort((a, b) => prio(a, b) || step(a, b) || newest(a, b));
   const blocked = open.filter(t => waits.has(t.id)).sort((a, b) => depth(a.id) - depth(b.id) || prio(a, b) || step(a, b) || newest(a, b));
   const done = box.todos.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0) || b.id - a.id);
-  const rows = [...ready, ...blocked, ...done].map((t, ord) => { const st = todoStatus(t); return {...serve(t), tag: todoTag(t), actions: todoActions(t), ord, tab: todoTab(t), blocked: waits.has(t.id), ...(st ? {status: st} : {})}; });
+  const rows = [...ready, ...blocked, ...done].map((t, ord) => { const st = todoStatus(t); return {...serve(t), tag: todoTag(t), actions: todoActions(t, now), ord, tab: todoTab(t), blocked: waits.has(t.id), ...(st ? {status: st} : {})}; });
   const tab = t => { const k = todoTab(t); return k === "forYou" || k === "done" ? "" : k; };
   const counts = {forYou: 0, forClaude: 0, open: 0, catchUp: 0};
   for (const t of box.todos) {
@@ -1432,8 +1555,8 @@ export function todosSettle(box, agents, now = Date.now(), changes = null, swept
     if (r.moved) changed = true;
     if (!r.note) continue;
     if (!box.todos.includes(t)) continue;
-    todoTick(box, t, now, {doneBy: "auto", doneNote: r.note});
-    closed.push(t.id);
+    const rec = todoTick(box, t, now, {doneBy: "auto", doneNote: r.note});
+    if (rec) closed.push(rec.id);
     changed = true;
   }
   if (agents) for (const t of [...box.todos]) { // started rows (item 1): ended by the worker's report and its change
@@ -1441,8 +1564,8 @@ export function todosSettle(box, agents, now = Date.now(), changes = null, swept
     const r = workCheck(t, agents, changes, swept, now);
     if (r.moved) { t.rev = ++box.last; changed = true; }
     if (!r.note) continue;
-    todoTick(box, t, now, {doneBy: "auto", doneNote: r.note});
-    closed.push(t.id);
+    const rec = todoTick(box, t, now, {doneBy: "auto", doneNote: r.note}); // a recurring row: its run record, or none when it was not due (story #324)
+    if (rec) closed.push(rec.id);
     changed = true;
   }
   const flagged = [];
@@ -1697,6 +1820,7 @@ function checkWaits(box, t, list, findAgent, findChange = () => null) {
       const target = byId.get(w.todo);
       if (!target) throw fail(400, "no to-do #" + w.todo);
       if (target.done) throw fail(400, "#" + w.todo + " is already done");
+      if (todoRepeats(target)) throw fail(400, "#" + w.todo + " repeats, it is never done; nothing can wait on it"); // story #324
       if (t && reaches(box, w.todo, t.id)) throw fail(400, "#" + t.id + " waiting on #" + w.todo + " would be a loop: #" + w.todo + " already waits on #" + t.id);
       if (!dup(w)) out.push({todo: w.todo});
     } else if (w.change != null) {
@@ -2223,7 +2347,8 @@ export function todosText(rows, {all = false, ready = false, kind = "", idle = f
   if (!shown.length) return ready ? "no ready to-dos" : all ? "no to-dos" : "no open to-dos";
   return shown.map(t => `#${t.id} ${t.dismissedAt ? "[dismissed] " : t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${!t.done && t.later ? "[later] " : ""}${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
     (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` + (t.work.stuck ? ` · STUCK: ${t.work.stuck.what}, since ${new Date(+t.work.stuck.since || 0).toTimeString().slice(0, 5)}` : "") : "") +
-    waitsLine(t.waits) +
+    waitsLine(t.repeat ? (t.waits || []).filter(x => x.notBefore == null) : t.waits) +
+    (!t.done && t.repeat ? " · repeats " + todoRepeatText(t.repeat) : "") +
     (!t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "") +
     (t.story ? " · story " + t.story : "") +
     (t.followUpOf ? " · answer to #" + t.followUpOf.todo : "") + (t.followUp ? " · follow-up #" + t.followUp.todo + (t.followUp.done ? " (done)" : " (open)") : "") +
@@ -2236,7 +2361,7 @@ export function todosText(rows, {all = false, ready = false, kind = "", idle = f
 }
 // One wait in the CLI's words (--todo-list and the --todo-* answers).
 export const closeText = c => c.change != null ? "change " + c.change + " " + (c.when === "closed" ? "closed unmerged" : c.when === "ended" ? "ends" : "merged") : `agent "${c.label}" done`;
-export const waitText = w => w.notBefore != null ? "not before " + notBeforeText(w.notBefore) : w.todo != null ? "#" + w.todo : (w.change != null ? "change " + w.change : `agent "${w.label}"`) + (w.problem ? " (" + w.problem + ")" : "");
+export const waitText = w => w.notBefore != null ? (w.label === "paused" ? "paused" : "not before " + notBeforeText(w.notBefore)) : w.todo != null ? "#" + w.todo : (w.change != null ? "change " + w.change : `agent "${w.label}"`) + (w.problem ? " (" + w.problem + ")" : "");
 
 // A served row's waits in the CLI's words: " · waits on #52, agent "…"" then " · not before Dec 14 21:00" (to-do #211).
 export function waitsLine(waits) {

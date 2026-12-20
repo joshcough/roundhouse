@@ -58,14 +58,14 @@ test("AC2: ahead, on track, behind and used up, each with a suggested limit from
   const at = (used, base = 3) => pacePlan({pace: on(used, 3.5 * D), base, now: NOW});
   let p = at(50);
   assert.equal(p.status, "on track"); assert.equal(p.evenNow, 50); assert.equal(p.limit, 3);
-  assert.match(p.line, /^On track: about 50% used, an even pace is 50% by now\. Limit now: 3 workers at once\.$/);
+  assert.match(p.line, /^On an even pace: about 50% used, an even pace is 50% by now\. Limit now: 3 workers at once\.$/);
   p = at(54); assert.equal(p.status, "on track", "within 5 points");
   p = at(70); // 30% over 3.5 days: 0.6 of an even day -> 3 x 0.6 = 1.8 -> 2
   assert.equal(p.status, "ahead"); assert.equal(p.limit, 2);
-  assert.match(p.line, /^Ahead of pace, using it fast: about 70% used, an even pace is 50% by now\. Limit now: 2 workers at once \(normally 3\)\.$/);
+  assert.match(p.line, /^Using it faster than an even pace: about 70% used, an even pace is 50% by now\. Limit now: 2 workers at once \(normally 3\)\.$/);
   p = at(95); assert.equal(p.limit, 1, "never under 1 while some is left");
   p = at(20); assert.equal(p.status, "behind"); assert.equal(p.limit, 3, "never over the coordinator's limit");
-  assert.match(p.line, /^Behind pace, room to spare: about 20% used/);
+  assert.match(p.line, /^Using it slower than an even pace: about 20% used/);
   p = at(100); assert.equal(p.status, "spent"); assert.equal(p.limit, 0);
   assert.match(p.line, /no new workers until the reset/);
   assert.equal(at(70, 6).limit, 4, "scales with the base");
@@ -117,6 +117,6 @@ test("AC4 bridge: per bridge in its state folder; changed from the board on this
   r = await b.keyed("POST", "/v1/tokens/pace", {used: 70, reset: new Date(Date.now() + 3.5 * D).toISOString()});
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.pace.status, "ahead"); assert.equal(r.json.pace.limit, 2);
-  assert.match(r.json.pace.line, /^Ahead of pace, using it fast: about 70% used/);
+  assert.match(r.json.pace.line, /^Using it faster than an even pace: about 70% used/);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(b.state, PACE_FILE), "utf8"))).sort(), ["at", "on", "resetAt", "used"]);
 });

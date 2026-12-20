@@ -69,6 +69,7 @@ import Test.CatchUpSpec as CatchUp
 import Test.TodoPrioritySpec as TodoPriority
 import Test.TodoDismissSpec as TodoDismiss
 import Test.TodoLaterSpec as TodoLater
+import Test.TodoRepeatSpec as TodoRepeat
 import Test.TodoGroupsSpec as TodoGroups
 import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
@@ -78,6 +79,7 @@ import Test.WatchersSpec as Watchers
 import Test.WatcherCardSpec as WatcherCard
 import Test.AddonsSpec as Addons
 import Test.TokensSpec as TokensSpec
+import Test.PlanUsageSpec as PlanUsageSpec
 import Test.RefsSpec as Refs
 import Test.CodeHostSpec as CodeHost
 import Test.GitlabCiSpec as GitlabCi
@@ -145,6 +147,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoPriority.spec
   TodoDismiss.spec
   TodoLater.spec
+  TodoRepeat.spec
   TodoGroups.spec
   TodoWork.spec
   TodoEnded.spec
@@ -170,6 +173,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   WatcherCard.spec
   Addons.spec
   TokensSpec.spec
+  PlanUsageSpec.spec
   Native.spec
   NativeChat.spec
   HideTabs.spec

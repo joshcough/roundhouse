@@ -39,7 +39,13 @@ const RUNS_CLI = /^\s*(?:\w+=\S*\s+)*(?:(?:nice|nohup|time)(?:\s+-n\s*-?\d+)?\s+
 const CLI_SEND = /\s--(?:say|done|ask|agent-done|no-reply)(?=\s|=|$)/;
 const STORY_NOTE = /^\s*(?:node\s+)?["']?[^\s"']*stories\.mjs["']?\s+close\b.*\s--note\b/;
 export const sendsToChat = command => String(command || "").split(/\n|;|&&|\|\|/).some(seg => (RUNS_CLI.test(seg) && CLI_SEND.test(seg)) || STORY_NOTE.test(seg));
-const MESSAGE_RX = /\b(?:TERMINAL MSG|GRANT #|REPORT #)/; // a watcher line that needs an answer
+const MESSAGE_RX = /\b(?:TERMINAL MSG|GRANT #|REPORT #|ANSWER #)/; // a watcher line that needs an answer
+// The watcher's header lines (tools/ear-core.mjs: only they start at column 0). #367: a turn whose only ones are
+// housekeeping (QUEUE READY, MERGE QUEUE, WATCH RENEW, WATCH DUPLICATE) has nothing to tell the user.
+const HEADER_RX = /^(TERMINAL MSG|GRANT|ANSWERED|ANSWER|SLASH|AGENT ACTION|REACTION|TODO READY|TODO IDLE|QUEUE READY|STALLED|WORK CHECK|PEER MSG|REPORT|MERGE QUEUE|BRIDGE ROW|QUESTION EXPIRED|LAST|WATCH [A-Z]+)\b/gm;
+const QUIET_HEADERS = new Set(["QUEUE READY", "MERGE QUEUE", "WATCH RENEW", "WATCH DUPLICATE"]);
+const WORK_TOOLS = new Set(["Agent", "Task", "Edit", "Write", "NotebookEdit"]); // a turn that used one started work: not housekeeping
+const NOTICE_RX = /^\s*<task-notification>/; // the input came from a background task (the watcher), not the person
 const WATCH_RX = /term-watch\.sh|nr-watch/;
 const READ_TOOLS = new Set(["Read", "TaskOutput", "BashOutput"]);
 const sends = b => (b.name === "Bash" && sendsToChat(b.input && b.input.command)) || b.name === "AskUserQuestion";
@@ -51,7 +57,12 @@ const readOnly = b => READ_TOOLS.has(b.name) || (b.name === "Bash" && /^\s*(cat|
 //   sent: the turn sent something to the chat (a send whose result is an error, or was denied, did not send)
 //   text: the turn's final text (the assistant's words after its last tool or hook feedback)
 //   toolsAfterHook: a tool ran after the last hook feedback (after a refusal: the session went on working)
-//   renewOnly: no message to answer, WATCH RENEW seen, and the turn did nothing but restart the watcher and read output
+//   quiet (renewOnly, its old name): a housekeeping turn that stays silent (#367). Its input is a task notice (never a
+//     prompt typed by the person) and nothing in it needs an answer (no TERMINAL MSG, GRANT, REPORT, ANSWER), and either
+//     - every watcher header seen is QUEUE READY or MERGE QUEUE (maybe with WATCH RENEW/DUPLICATE) and no worker was
+//       started and no file edited (QUEUE READY at the worker cap; a merge's worktree cleanup), or
+//     - every header seen is WATCH RENEW/DUPLICATE, or none was and the watcher's output was looked at (it died, e.g. VPN),
+//       and the turn did nothing but restart the watcher and read output
 export function lastTurn(entries, extra = "") {
   let i = entries.length - 1;
   while (i >= 0 && !isInput(entries[i])) i--;
@@ -70,8 +81,14 @@ export function lastTurn(entries, extra = "") {
     const t = textOf(bs); if (t.trim()) parts.unshift(t);
   }
   const seen = textOf(blocks(input)) + "\n" + results + "\n" + extra;
-  return {key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook,
-    renewOnly: /WATCH RENEW|EAR GUARD WAKE/.test(seen) && !MESSAGE_RX.test(seen) && tools.every(b => watcherStart(b) || readOnly(b))}; // EAR GUARD WAKE (story #362): the ear guard woke the session only to restart its watcher
+  const heads = [...seen.matchAll(HEADER_RX)].map(m => m[1]);
+  const fromTask = NOTICE_RX.test(textOf(blocks(input))) && !MESSAGE_RX.test(seen) && heads.every(h => QUIET_HEADERS.has(h));
+  const queueish = heads.some(h => h === "QUEUE READY" || h === "MERGE QUEUE");
+  const restartOnly = tools.every(b => watcherStart(b) || readOnly(b));
+  const earWake = /EAR GUARD WAKE/.test(seen) && !MESSAGE_RX.test(seen) && restartOnly; // EAR GUARD WAKE (story #362): the ear guard woke the session only to restart its watcher
+  const quiet = earWake || fromTask && (queueish ? !tools.some(b => WORK_TOOLS.has(b.name))
+    : heads.length ? restartOnly : restartOnly && tools.some(watcherStart) && (!!String(extra).trim() || tools.some(readOnly)));
+  return {quiet, renewOnly: quiet, key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook};
 }
 
 // The output file a task notice names (<output-file>…</output-file>), so the hook can look for WATCH RENEW in it.

@@ -1,12 +1,12 @@
 {
  "now": {
   "text": "signing the Piano build",
-  "t": 1797610681868
+  "t": 1797781469301
  },
  "recent": [
   {
    "text": "signing the Piano build",
-   "t": 1797610681868
+   "t": 1797781469301
   }
  ],
  "terminal": true,
@@ -25,7 +25,7 @@
   "alive": false,
   "since": null,
   "lastPoll": null,
-  "downSince": 1797610672047,
+  "downSince": 1797781466279,
   "earOff": false,
   "aiRegistered": false,
   "notListening": false,
@@ -39,7 +39,7 @@
    "id": "ai-offline",
    "level": "warning",
    "text": "Claude is not running on the Mac; your message waits for it",
-   "since": 1797610682127
+   "since": 1797781469488
   }
  ],
  "asks": [],
@@ -56,8 +56,8 @@
    "repo": "",
    "agent_type": "",
    "app": "chat",
-   "createdAt": 1797610681912,
-   "expiresAt": 1797617881912,
+   "createdAt": 1797781469333,
+   "expiresAt": 1797788669333,
    "questions": [
     {
      "question": "Which icon for the Piano store listing?",
@@ -75,7 +75,7 @@
      ]
     }
    ],
-   "waitUntil": 1797612481912
+   "waitUntil": 1797783269333
   }
  ],
  "badge": 3,
@@ -92,6 +92,7 @@
  "appBoard": true,
  "sessions": true,
  "quota": null,
+ "plan": null,
  "transcribe": {
   "installed": false,
   "warm": false,

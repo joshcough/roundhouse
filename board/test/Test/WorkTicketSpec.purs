@@ -72,7 +72,7 @@ key rows a = _.key <$> ticketOf rows todos a
 
 props :: Array Agent -> AgentsPanel.Props
 props agents =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 1796985720000.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos, wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, storyList: stories, jira: { host: Nothing, rows: [] }, ask: { now: 0.0, asking: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: M.empty }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 1796985720000.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos, wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, storyList: stories, jira: { host: Nothing, rows: [] }, ask: { now: 0.0, asking: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: M.empty, plan: Nothing }
 
 has :: Array String -> String -> { x :: String, has :: Boolean }
 has f x = { x, has: elem x f }

@@ -477,6 +477,43 @@
      "blocked": false
     },
     {
+     "id": 32,
+     "title": "Row 32",
+     "kind": "for-claude",
+     "created": 1799998080000,
+     "done": false,
+     "detail": "x",
+     "turn": "claude",
+     "turnAt": 1799998200000,
+     "repeat": {
+      "text": "24h",
+      "due": 1799998200000,
+      "runs": 1
+     },
+     "readyAt": 1799998200000,
+     "chips": [
+      {
+       "kind": "repeat",
+       "id": "32",
+       "role": "repeats",
+       "text": "24h · due since Jan 15 07:30",
+       "tone": "plain"
+      }
+     ],
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete",
+      "foryou",
+      "later",
+      "pause",
+      "drop"
+     ],
+     "ord": 17,
+     "tab": "forClaude",
+     "blocked": false
+    },
+    {
      "id": 11,
      "title": "Row 11",
      "kind": "for-you",
@@ -506,7 +543,7 @@
       "delete",
       "later"
      ],
-     "ord": 17,
+     "ord": 18,
      "tab": "forYou",
      "blocked": true
     },
@@ -540,7 +577,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 18,
+     "ord": 19,
      "tab": "open",
      "blocked": true
     },
@@ -609,7 +646,7 @@
       "delete",
       "later"
      ],
-     "ord": 19,
+     "ord": 20,
      "tab": "forYou",
      "blocked": true
     },
@@ -646,8 +683,93 @@
       "foryou",
       "later"
      ],
-     "ord": 20,
+     "ord": 21,
      "tab": "forClaude",
+     "blocked": true
+    },
+    {
+     "id": 31,
+     "title": "Row 31",
+     "kind": "for-claude",
+     "created": 1799998140000,
+     "done": false,
+     "detail": "x",
+     "turn": "claude",
+     "turnAt": 1799998140000,
+     "notBefore": 1800064800000,
+     "repeat": {
+      "text": "daily 07:00",
+      "next": 1800064800000,
+      "runs": 2,
+      "lastRun": 1799978400000
+     },
+     "waits": [
+      {
+       "notBefore": 1800064800000,
+       "label": "next Jan 16 02:00"
+      }
+     ],
+     "depth": 1,
+     "chips": [
+      {
+       "kind": "repeat",
+       "id": "31",
+       "role": "repeats",
+       "text": "daily 07:00 · next Jan 16 02:00",
+       "tone": "plain"
+      }
+     ],
+     "tag": "Quick",
+     "actions": [
+      "delete",
+      "foryou",
+      "later",
+      "pause",
+      "drop"
+     ],
+     "ord": 22,
+     "tab": "forClaude",
+     "blocked": true
+    },
+    {
+     "id": 33,
+     "title": "Row 33",
+     "kind": "for-you",
+     "created": 1799998020000,
+     "done": false,
+     "turn": "you",
+     "turnAt": 1799998020000,
+     "notBefore": 1800259200000,
+     "repeat": {
+      "text": "mon 09:00",
+      "paused": true,
+      "runs": 0
+     },
+     "waits": [
+      {
+       "notBefore": 1800259200000,
+       "label": "paused"
+      }
+     ],
+     "depth": 1,
+     "chips": [
+      {
+       "kind": "repeat",
+       "id": "33",
+       "role": "repeats",
+       "text": "mon 09:00 · paused",
+       "tone": "plain"
+      }
+     ],
+     "tag": "Quick",
+     "actions": [
+      "delete",
+      "later",
+      "resume",
+      "drop"
+     ],
+     "ord": 23,
+     "tab": "forYou",
      "blocked": true
     },
     {
@@ -665,7 +787,7 @@
       "undo",
       "delete"
      ],
-     "ord": 21,
+     "ord": 24,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -685,7 +807,7 @@
       "undo",
       "delete"
      ],
-     "ord": 22,
+     "ord": 25,
      "tab": "done",
      "blocked": false
     },
@@ -703,7 +825,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 23,
+     "ord": 26,
      "tab": "done",
      "blocked": false
     },
@@ -723,7 +845,7 @@
       "undo",
       "delete"
      ],
-     "ord": 24,
+     "ord": 27,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -745,7 +867,7 @@
      "outcome": "answered",
      "tag": "Question",
      "actions": [],
-     "ord": 25,
+     "ord": 28,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -769,7 +891,7 @@
      "catchUp": "yours",
      "tag": "Plan",
      "actions": [],
-     "ord": 26,
+     "ord": 29,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -793,7 +915,7 @@
       "undo",
       "delete"
      ],
-     "ord": 27,
+     "ord": 30,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -821,7 +943,7 @@
       "undo",
       "delete"
      ],
-     "ord": 28,
+     "ord": 31,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -849,18 +971,40 @@
      "actions": [
       "undo"
      ],
-     "ord": 29,
+     "ord": 32,
      "tab": "done",
      "blocked": false,
      "status": {
       "text": "Handled",
       "tone": "ok"
      }
+    },
+    {
+     "id": 34,
+     "title": "Row 34",
+     "kind": "for-claude",
+     "created": 1799997960000,
+     "done": true,
+     "detail": "x",
+     "doneAt": 1799999340000,
+     "doneNote": "Run 2 of #31 · daily 07:00 · Dec 13 07:12",
+     "runOf": {
+      "todo": 31,
+      "n": 2,
+      "text": "Run 2 · Jan 15 07:49"
+     },
+     "tag": "Quick",
+     "actions": [
+      "delete"
+     ],
+     "ord": 33,
+     "tab": "done",
+     "blocked": false
     }
    ],
    "counts": {
     "forYou": 6,
-    "forClaude": 3,
+    "forClaude": 4,
     "open": 2,
     "catchUp": 2,
     "idle": 0,
@@ -1177,6 +1321,30 @@
      "blocked": false
     },
     {
+     "id": 32,
+     "tag": "Quick",
+     "actions": [
+      "done",
+      "delete",
+      "foryou",
+      "later",
+      "pause",
+      "drop"
+     ],
+     "ord": 17,
+     "tab": "forClaude",
+     "blocked": false,
+     "chips": [
+      {
+       "kind": "repeat",
+       "id": "32",
+       "role": "repeats",
+       "text": "24h · due since Jan 15 07:30",
+       "tone": "plain"
+      }
+     ]
+    },
+    {
      "id": 11,
      "tag": "Quick",
      "actions": [
@@ -1184,7 +1352,7 @@
       "delete",
       "later"
      ],
-     "ord": 17,
+     "ord": 18,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -1205,7 +1373,7 @@
       "delete",
       "foryou"
      ],
-     "ord": 18,
+     "ord": 19,
      "tab": "open",
      "blocked": true,
      "chips": [
@@ -1226,7 +1394,7 @@
       "delete",
       "later"
      ],
-     "ord": 19,
+     "ord": 20,
      "tab": "forYou",
      "blocked": true,
      "chips": [
@@ -1269,7 +1437,7 @@
       "foryou",
       "later"
      ],
-     "ord": 20,
+     "ord": 21,
      "tab": "forClaude",
      "blocked": true,
      "chips": [
@@ -1283,13 +1451,58 @@
      ]
     },
     {
+     "id": 31,
+     "tag": "Quick",
+     "actions": [
+      "delete",
+      "foryou",
+      "later",
+      "pause",
+      "drop"
+     ],
+     "ord": 22,
+     "tab": "forClaude",
+     "blocked": true,
+     "chips": [
+      {
+       "kind": "repeat",
+       "id": "31",
+       "role": "repeats",
+       "text": "daily 07:00 · next Jan 16 02:00",
+       "tone": "plain"
+      }
+     ]
+    },
+    {
+     "id": 33,
+     "tag": "Quick",
+     "actions": [
+      "delete",
+      "later",
+      "resume",
+      "drop"
+     ],
+     "ord": 23,
+     "tab": "forYou",
+     "blocked": true,
+     "chips": [
+      {
+       "kind": "repeat",
+       "id": "33",
+       "role": "repeats",
+       "text": "mon 09:00 · paused",
+       "tone": "plain"
+      }
+     ]
+    },
+    {
      "id": 13,
      "tag": "Quick",
      "actions": [
       "undo",
       "delete"
      ],
-     "ord": 21,
+     "ord": 24,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -1304,7 +1517,7 @@
       "undo",
       "delete"
      ],
-     "ord": 22,
+     "ord": 25,
      "tab": "done",
      "blocked": false
     },
@@ -1314,7 +1527,7 @@
      "actions": [
       "delete"
      ],
-     "ord": 23,
+     "ord": 26,
      "tab": "done",
      "blocked": false
     },
@@ -1325,7 +1538,7 @@
       "undo",
       "delete"
      ],
-     "ord": 24,
+     "ord": 27,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1337,7 +1550,7 @@
      "id": 17,
      "tag": "Question",
      "actions": [],
-     "ord": 25,
+     "ord": 28,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1349,7 +1562,7 @@
      "id": 18,
      "tag": "Plan",
      "actions": [],
-     "ord": 26,
+     "ord": 29,
      "tab": "catchUp",
      "blocked": false,
      "status": {
@@ -1364,7 +1577,7 @@
       "undo",
       "delete"
      ],
-     "ord": 27,
+     "ord": 30,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1379,7 +1592,7 @@
       "undo",
       "delete"
      ],
-     "ord": 28,
+     "ord": 31,
      "tab": "done",
      "blocked": false,
      "status": {
@@ -1393,18 +1606,28 @@
      "actions": [
       "undo"
      ],
-     "ord": 29,
+     "ord": 32,
      "tab": "done",
      "blocked": false,
      "status": {
       "text": "Handled",
       "tone": "ok"
      }
+    },
+    {
+     "id": 34,
+     "tag": "Quick",
+     "actions": [
+      "delete"
+     ],
+     "ord": 33,
+     "tab": "done",
+     "blocked": false
     }
    ],
    "counts": {
     "forYou": 6,
-    "forClaude": 3,
+    "forClaude": 4,
     "open": 2,
     "catchUp": 2,
     "idle": 0,

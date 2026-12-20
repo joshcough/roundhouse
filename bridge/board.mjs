@@ -205,6 +205,7 @@ export const APP_BOARD_ROUTES = new Set([
 // "reachable on the app's board (so through the relay)" or "named here". A path the board starts to fetch is a choice made
 // here or in APP_BOARD_ROUTES, never a picture or button that silently fails on the iPad.
 export const APP_BOARD_MAC_ONLY = Object.freeze({
+  "/v1/todos/later": "a group's Move all to Later / Bring all back in one call (story #358); the app's relay list (swift BoardRelay) does not name it yet, so the app's board sends each row's own later / back instead (Board.purs moveLater)",
   "/v1/board/paths": "a file dropped from Finder is already on the Mac: only the Mac's own board asks for its path (story #277); the app uploads the file instead (POST /v1/file)",
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",

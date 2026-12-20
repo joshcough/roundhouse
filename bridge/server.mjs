@@ -4894,7 +4894,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`jira sync refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
-      let b; try { b = JSON.parse(await readBodyCapped(req, JIRA_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (1 MB at most)" : "bad JSON"}}); }
+      let b; try { b = JSON.parse(await readBodyCapped(req, JIRA_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (4 MB at most)" : "bad JSON"}}); }
       const old = jiraLoad(JIRA_FILE);
       if (b && b.clear === true) { const tomb = {cleared: true, last: ((old && old.last) || 0) + 1, lists: []}; try { jiraSave(JIRA_FILE, tomb); } catch (err) { return json(res, 500, {error: {message: err.message}}); } console.log("jira: cleared"); return json(res, 200, jiraView(tomb)); }
       // a new box (no file, a tombstone, or a file that does not parse) starts its last from the clock, so it never repeats one a board holds

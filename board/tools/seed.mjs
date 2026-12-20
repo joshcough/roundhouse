@@ -8,6 +8,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import {fileURLToPath} from "node:url";
+import {jiraIssue} from "../../tools/todo-sources-poll.mjs";
 
 // a small grey-on-blue PNG of w x h (no image tools needed), for the seeded pictures
 function pngOf(w, h) {
@@ -170,6 +171,25 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) { seed(process.argv[2] |
 
 // Story #253: one row of his and one of Claude's parked in Later, each keeping whose it is (dev.mjs only: the fixtures
 // and the terminal board's test count the plain seed's rows). Run it after seed().
+// Story #363 (the dev board only, not the fixtures): two Jira lists whose rows carry blocks and parent links, built by
+// the poll's own code from the hand-written Jira answer (tests/fixtures/jira-graph/search.json), before the fixture's
+// lists, and live work on two of the tickets, for the Jira tab's graph.
+export function seedJiraGraph(port) {
+  if (+port === 8787 || +port === 8788) throw new Error("seed.mjs never writes to a live bridge");
+  const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };
+  const fx = JSON.parse(readFileSync(fileURLToPath(new URL("../test/fixtures/jira.json", import.meta.url)), "utf8"));
+  const rest = JSON.parse(readFileSync(fileURLToPath(new URL("../../tests/fixtures/jira-graph/search.json", import.meta.url)), "utf8"));
+  const rows = rest.issues.map(x => jiraIssue({host: fx.host}, x));
+  const dir = mkdtempSync(path.join(tmpdir(), "nr-board-jira-"));
+  try {
+    const file = path.join(dir, "jira.json");
+    writeFileSync(file, JSON.stringify({host: fx.host, lists: [{name: "Rate limiting", jql: "project = ABC AND statusCategory != Done", rows: rows.slice(0, 3)}, {name: "Epics and bugs", jql: "project = ABC AND type in (Epic, Bug)", rows: rows.slice(3)}, ...fx.lists.filter(l => l.name !== "Assigned to me")]}));
+    run("--jira-sync-file", file);
+  } finally { rmSync(dir, {recursive: true, force: true}); }
+  run("--agent-start", "w9", "--label", "ABC-13 bucket store", "--model", "opus", "--brief", "Build the Redis bucket store (ABC-13).");
+  run("--todo-add", "Write the ABC-12 rollout note", "--kind", "for-claude", "--detail", "Why: ABC-12 ships next week.");
+}
+
 export function seedLater(port) {
   if (+port === 8787 || +port === 8788) throw new Error("seed.mjs never writes to a live bridge");
   const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };

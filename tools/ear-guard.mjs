@@ -7,12 +7,13 @@
 // started by one turn's Stop or StopFailure still wakes the idle session after later turns, and a woken turn that fails
 // on the API fires StopFailure, which starts the next guard). Nothing is paid while the ear is fine: no wake, no output.
 //
-// State {session, pending, at, tries, fails, wakes, day, dayWakes, gaveUp}:
-//   pending: a wake was sent and its turn has not ended yet. The next guard's start settles it: started by Stop, the woken
-//     turn ran (a try); started by StopFailure, it could not reach the model (a VPN drop: a fail). Tries count toward
+// State {session, pending, check, at, tries, fails, wakes, day, dayWakes, gaveUp}:
+//   pending: a wake was sent and its turn has not ended yet. The next guard's start settles it: started by StopFailure,
+//     the woken turn could not reach the model (a VPN drop: a fail); started by Stop, the turn ran, and `check` asks the
+//     guard's first look: watcher alive = it worked (nothing counted), still dead = a try (see look). Tries count toward
 //     giving up (the session ran and still did not restart it); fails never do, they only back off.
-//   Every wake waits BACKOFF_MS * 2^(tries + fails - 1) after the last one, at most BACKOFF_CAP_MS. At most DAY_MAX
-//   wakes a day. A watcher alive for RESET_MS clears it all.
+//   Every wake waits BACKOFF_MS * 2^(tries + fails - 1) after the last one, at most BACKOFF_CAP_MS. Past DAY_MAX wakes a
+//   day it waits for the next day (never gives up on it). A watcher alive for RESET_MS clears it all.
 export const EAR_GUARD = {
   deadMs: 2 * 60000,        // AC1: dead this long before a wake
   idleMs: 10 * 60000,       // no hook at all for this long also counts as idle (a turn that died with no Stop/StopFailure)
@@ -24,19 +25,28 @@ export const EAR_GUARD = {
   lifeMs: 23.5 * 3600000,   // the hook's timeout is 24 h
 };
 
-export const freshState = session => ({session, pending: false, at: 0, tries: 0, fails: 0, wakes: 0, day: "", dayWakes: 0, gaveUp: false});
+export const freshState = session => ({session, pending: false, check: false, at: 0, tries: 0, fails: 0, wakes: 0, day: "", dayWakes: 0, gaveUp: false});
 export const stateFor = (raw, session) => raw && typeof raw === "object" && raw.session === session ? {...freshState(session), ...raw} : freshState(session);
 
 // A guard just started on `event` (Stop or StopFailure): settle a pending wake.
 export function settle(st, event) {
   if (!st.pending) return st;
-  return {...st, pending: false, ...(event === "StopFailure" ? {fails: st.fails + 1} : {tries: st.tries + 1})};
+  return {...st, pending: false, ...(event === "StopFailure" ? {fails: st.fails + 1} : {check: true})};
+}
+// The guard's look at the ear after a Stop-settled wake: alive, the woken turn restarted it (no try); dead, it did not.
+export function look(st, alive) {
+  if (!st.check) return st;
+  return {...st, check: false, ...(alive ? {} : {tries: st.tries + 1})};
 }
 
 // Is the main thread idle? Its last hook (the bridge's GET /v1/ai-session `hook`) is a turn's end, or nothing for idleMs.
-export function idleOf(hook, now, cfg = EAR_GUARD) {
-  if (!hook || !(+hook.at > 0)) return true;
-  return hook.event === "Stop" || hook.event === "StopFailure" || now - hook.at >= cfg.idleMs;
+// deliveredAt: when the ear last handed rows over (they start a turn, which may show no hook before its first tool call):
+// newer than that hook and recent = busy.
+export function idleOf(hook, now, cfg = EAR_GUARD, deliveredAt = 0) {
+  const hookAt = hook && +hook.at > 0 ? +hook.at : 0;
+  if (deliveredAt > hookAt && now - deliveredAt < cfg.idleMs) return false;
+  if (!hookAt) return true;
+  return hook.event === "Stop" || hook.event === "StopFailure" || now - hookAt >= cfg.idleMs;
 }
 
 export const backoffOf = (st, cfg = EAR_GUARD) => { const k = st.tries + st.fails; return k <= 0 ? 0 : Math.min(cfg.backoffCapMs, cfg.backoffMs * 2 ** (k - 1)); };
@@ -47,7 +57,7 @@ export function decide({st, now, deadSince, idle, cfg = EAR_GUARD}) {
   if (st.gaveUp) return "wait";
   if (!(deadSince > 0) || now - deadSince < cfg.deadMs || !idle) return "wait";
   if (st.tries >= cfg.tries) return "giveup";
-  if (st.day === dayOf(now) && st.dayWakes >= cfg.dayMax) return "giveup";
+  if (st.day === dayOf(now) && st.dayWakes >= cfg.dayMax) return "wait"; // the day's cap: wait for tomorrow
   if (st.at && now - st.at < backoffOf(st, cfg)) return "wait";
   return "wake";
 }

@@ -1166,13 +1166,13 @@ const GUARD_LOCK = () => path.join(STATE, "ear-guard.lock"), GUARD_STATE = () =>
 const envMsOr = (k, d) => +env[k] > 0 ? +env[k] : d;
 const procCommand = pid => { const r = spawnSync("ps", ["-p", String(pid), "-o", "command="], {encoding: "utf8", timeout: 3000}); return r.error ? null : String(r.stdout || ""); };
 const alivePid = pid => { try { process.kill(pid, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); } };
-function guardTake(session) { // stop an older guard (only a live --ear-guard process), then write ours by temp file + rename
-  try {
-    const [p] = fs.readFileSync(GUARD_LOCK(), "utf8").trim().split(/\s+/), pid = parseInt(p, 10);
-    if (pid > 0 && pid !== process.pid && alivePid(pid) && /--ear-guard/.test(procCommand(pid) || "")) process.kill(pid, "SIGTERM");
-  } catch {}
+function guardTake(session) { // write ours (temp file + rename), then stop the older guard (only a live --ear-guard process)
+  let old = 0; try { old = parseInt(fs.readFileSync(GUARD_LOCK(), "utf8").trim().split(/\s+/)[0], 10); } catch {}
   const tmp = GUARD_LOCK() + "." + process.pid;
-  try { fs.writeFileSync(tmp, `${process.pid} ${session}\n`); fs.renameSync(tmp, GUARD_LOCK()); return true; } catch { try { fs.unlinkSync(tmp); } catch {} return false; }
+  try { fs.writeFileSync(tmp, `${process.pid} ${session}\n`); fs.renameSync(tmp, GUARD_LOCK()); } catch { try { fs.unlinkSync(tmp); } catch {} return false; }
+  // the old one sees the lock is no longer its own at its next look, before any wake; the kill only saves its wait
+  try { if (old > 0 && old !== process.pid && alivePid(old) && /--ear-guard/.test(procCommand(old) || "")) process.kill(old, "SIGTERM"); } catch {}
+  return true;
 }
 const guardOurs = () => { try { return parseInt(fs.readFileSync(GUARD_LOCK(), "utf8").trim().split(/\s+/)[0], 10) === process.pid; } catch { return false; } };
 const guardLoad = session => { let raw = null; try { raw = JSON.parse(fs.readFileSync(GUARD_STATE(), "utf8")); } catch {} return EG.stateFor(raw, session); };
@@ -1186,10 +1186,10 @@ async function earGuard(ev) {
   let s = null;
   for (let i = 0; i < 5 && !s; i++) { const r = await bridge("GET", "/v1/ai-session", null, 3000); s = r && r.status === 200 ? r.json : null; if (!s) await sleep(POLL); }
   if (!s || s.session !== session) return 0;
+  process.on("SIGTERM", () => process.exit(0));
+  if (!guardTake(session)) return 0;
   let st = EG.settle(guardLoad(session), ev.hook_event_name);
   guardSave(st);
-  if (!guardTake(session)) return 0;
-  process.on("SIGTERM", () => process.exit(0));
   let seenDead = 0;
   while (Date.now() < end) {
     await sleep(POLL);
@@ -1200,14 +1200,17 @@ async function earGuard(ev) {
     if (s.session !== session) return 0;
     const now = Date.now(), w = s.watcher || {};
     if (earOffFile() || refusedRecently()) { seenDead = 0; continue; } // he is at the terminal, or a start was refused (the Stop guard's rule)
-    if (s.earParked || w.alive || watcherProc(session)) {
+    const alive = !!(s.earParked || w.alive || watcherProc(session));
+    if (st.check) { st = EG.look(st, alive); guardSave(st); } // the woken turn ran: did it restart the watcher?
+    if (alive) {
       seenDead = 0;
       if ((st.tries || st.fails || st.gaveUp || st.pending) && w.since && now - w.since >= cfg.resetMs) { st = EG.freshState(session); guardSave(st); }
       continue;
     }
     if (!seenDead) seenDead = now;
     const deadSince = +w.downSince > 0 ? Math.min(+w.downSince, now) : seenDead;
-    const act = EG.decide({st, now, deadSince, idle: EG.idleOf(s.hook, now, cfg), cfg});
+    const act = EG.decide({st, now, deadSince, idle: EG.idleOf(s.hook, now, cfg, +s.earDeliveredAt || 0), cfg});
+    if (act !== "wait" && !guardOurs()) return 0; // a newer guard took over meanwhile: it decides
     if (act === "giveup") {
       st = {...st, gaveUp: true}; guardSave(st);
       await bridge("POST", "/v1/ai-session/rewake", {session, deadSince, attempt: st.tries, max: cfg.tries, gaveUp: true}, 3000);

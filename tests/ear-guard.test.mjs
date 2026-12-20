@@ -11,7 +11,7 @@ import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {sandbox, hookEnv, liveFree, HOOK} from "./helpers/hook-runner.mjs";
-import {EAR_GUARD, freshState, stateFor, settle, idleOf, backoffOf, decide, woke, wakeText, EAR_GUARD_MARK} from "../tools/ear-guard.mjs";
+import {EAR_GUARD, freshState, stateFor, settle, look, idleOf, backoffOf, decide, woke, wakeText, EAR_GUARD_MARK} from "../tools/ear-guard.mjs";
 import {hookBlock, EAR_GUARD_TIMEOUT} from "../tools/hook-entries.mjs";
 import {lastTurn} from "../tools/reply-guard.mjs";
 
@@ -36,19 +36,25 @@ test("ear guard rules: dead 2 min and idle wakes; busy, freshly dead or backing 
   assert.notEqual(decide({st: {...s, at: 0}, now: T0, deadSince: T0 - 10 * MIN, idle: true}), "giveup", "fails never give up");
   // woken turns that ran (Stop) and still did not restart it: 3, then give up
   let r = freshState("s1");
-  for (let i = 0; i < 3; i++) r = settle(woke(r, T0), "Stop");
+  const ran = settle(woke(r, T0), "Stop");
+  assert.deepEqual([ran.pending, ran.check, ran.tries], [false, true, 0], "a Stop after a wake: the next look decides");
+  assert.deepEqual([look(ran, true).check, look(ran, true).tries], [false, 0], "the woken turn restarted it: no try");
+  for (let i = 0; i < 3; i++) r = look(settle(woke(r, T0), "Stop"), false);
   assert.equal(r.tries, 3);
   assert.equal(decide({st: r, now: T0 + 99 * MIN, deadSince: T0 - 10 * MIN, idle: true}), "giveup");
   assert.equal(decide({st: {...r, gaveUp: true}, now: T0 + 99 * MIN, deadSince: T0 - 10 * MIN, idle: true}), "wait", "gave up: silent");
-  // a day's cap
+  // a day's cap: wait for the next day, never give up on it
   const capped = {...freshState("s1"), day: woke(freshState("s1"), T0).day, dayWakes: EAR_GUARD.dayMax};
-  assert.equal(decide({st: capped, now: T0, deadSince: T0 - 10 * MIN, idle: true}), "giveup");
+  assert.equal(decide({st: capped, now: T0, deadSince: T0 - 10 * MIN, idle: true}), "wait");
+  assert.equal(decide({st: capped, now: T0 + 24 * 60 * MIN, deadSince: T0 - 10 * MIN, idle: true}), "wake");
   // idle: the main thread's last hook ended a turn, or nothing for 10 min
   assert.equal(idleOf({event: "Stop", at: T0}, T0), true);
   assert.equal(idleOf({event: "StopFailure", at: T0}, T0), true);
   assert.equal(idleOf({event: "PostToolUse", at: T0 - MIN}, T0), false);
   assert.equal(idleOf({event: "PostToolUse", at: T0 - 11 * MIN}, T0), true);
   assert.equal(idleOf(null, T0), true);
+  assert.equal(idleOf({event: "Stop", at: T0 - 2 * MIN}, T0, EAR_GUARD, T0 - MIN), false, "the ear just handed rows over: a turn has begun");
+  assert.equal(idleOf({event: "Stop", at: T0 - 2 * MIN}, T0, EAR_GUARD, T0 - 3 * MIN), true);
   // another session's state is not ours
   assert.deepEqual(stateFor({session: "other", tries: 3}, "s1"), freshState("s1"));
   const w = wakeText({deadFor: 3 * MIN, attempt: 1, max: 3, restart: "Restart it now."});
@@ -81,13 +87,13 @@ test("reply guard: a turn the ear guard woke that only restarts the watcher stay
 // ---- the loop, against a real bridge
 async function bridge(t) {
   const dir = tempDir(t, "nr-ear-guard-");
-  const {port} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_WATCH_ALIVE_MS: "1500", BRIDGE_NOT_LISTENING_MS: "700"}});
+  const {port} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_WATCH_ALIVE_MS: "3000", BRIDGE_NOT_LISTENING_MS: "700"}});
   const B = "http://127.0.0.1:" + port;
   return {B, get: p => fetch(B + p).then(r => r.json()), post: (p, o) => fetch(B + p, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(o)}).then(r => r.json())};
 }
 // the hook as Claude Code runs the guard entry: `node bridge-hook.mjs --ear-guard`, the Stop (or StopFailure) input on stdin
 function guard(sb, B, ev, env = {}) {
-  const c = spawn(process.execPath, [HOOK, "--ear-guard"], {env: {...liveFree(), ...hookEnv(sb, {BRIDGE_URL: B, NR_EAR_GUARD_DEAD_MS: "1500", NR_EAR_GUARD_POLL_MS: "150", ...env})}, stdio: ["pipe", "pipe", "pipe"]});
+  const c = spawn(process.execPath, [HOOK, "--ear-guard"], {env: {...liveFree(), ...hookEnv(sb, {BRIDGE_URL: B, NR_EAR_GUARD_DEAD_MS: "3000", NR_EAR_GUARD_POLL_MS: "150", ...env})}, stdio: ["pipe", "pipe", "pipe"]});
   let out = "", err = "";
   c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { err += d; });
   const done = new Promise(r => c.on("close", code => r({code, out, err})));
@@ -102,7 +108,7 @@ test("ear guard (AC1, AC3): quiet while the watcher polls; dead 2 min (shortened
   const g = guard(sb, b.B, {});
   t.after(() => killed(g));
   // a live ear: the guard stays quiet well past the dead window
-  const until = Date.now() + 3000;
+  const until = Date.now() + 5000;
   while (Date.now() < until) { await b.get("/v1/terminal?since=0&app=chat&ear=1"); await sleep(300); }
   assert.equal(g.c.exitCode, null, "still waiting while the watcher runs");
   // the watcher stops (no more polls): after the window the guard wakes the session
@@ -142,7 +148,7 @@ test("ear guard: another session's turn end, a worker's, or ear.off never wakes;
   writeFileSync(path.join(sb.state, "ear.off"), "");
   const first = guard(sb, b.B, {});
   t.after(() => killed(first));
-  await sleep(2500);
+  await sleep(4500);
   assert.equal(first.c.exitCode, null, "ear.off: no wake");
   // a newer guard (the next turn's end) takes over: the older one goes quietly
   const second = guard(sb, b.B, {});

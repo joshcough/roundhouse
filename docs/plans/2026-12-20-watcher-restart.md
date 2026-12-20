@@ -41,10 +41,12 @@ So:
     10 min) never counts.
   - wakes when dead 2 min AND idle (the bridge's last main-thread hook is Stop or StopFailure, or no hook for 10 min),
     so a long turn is never interrupted.
-  - state `<state>/ear-guard.json`: a pending wake is settled by the next guard's start: Stop = a try (the turn ran),
-    StopFailure = a fail (the API was not reachable). Wakes back off 2, 4, 8, 16, 30 min (tries + fails); 3 tries give
-    up (said once on the board); fails never give up (a long VPN outage costs no tokens: those calls fail). At most 20
-    wakes a day. A watcher alive 5 min clears it all.
+  - state `<state>/ear-guard.json`: a pending wake is settled by the next guard's start: StopFailure = a fail (the API
+    was not reachable); Stop = the turn ran, and the guard's first look decides (watcher alive: it worked; still dead: a
+    try). Wakes back off 2, 4, 8, 16, 30 min (tries + fails); 3 tries give up (said once on the board); fails never give
+    up (a long VPN outage costs no tokens: those calls fail). Past 20 wakes a day it waits for the next day. A watcher
+    alive 5 min clears it all. Idle also needs no ear delivery newer than the last hook (rows start a turn that may show
+    no hook before its first tool call).
   - the wake: POST /v1/ai-session/rewake, stderr "EAR GUARD WAKE (try k of 3): your watcher has not run for n min ...
     <the exact restart> If a message is still owed, answer it; otherwise end the turn with no text", exit 2.
 - tools/reply-guard.mjs: a woken turn that only restarts the watcher stays silent, like WATCH RENEW.

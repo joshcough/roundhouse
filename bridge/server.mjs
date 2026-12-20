@@ -2116,10 +2116,10 @@ const earOffOn = () => { try { fs.statSync(path.join(STATE_DIR, "ear.off")); ret
 // max, gaveUp, session}: the last wake (or the guard giving up) while the ear is down; when the ear comes back it becomes
 // earRestarted {at, downSince, wokeAt, attempt}, served for RESTARTED_SHOW_MS so the board can say it restarted by itself.
 const RESTARTED_SHOW_MS = envMs("BRIDGE_RESTARTED_SHOW_MS", 15 * 60000), REWAKE_CLAIM_MS = 10 * 60000; // a watcher back within 10 min of a wake counts as restarted by it
-let earRewake = null, earRestarted = null;
+let earRewake = null, earRestarted = null, earDeliveredAt = 0; // earDeliveredAt: the ear last handed rows over (they start a turn): the guard does not wake a turn that just began
 function earBack(now) { // the ear just came alive again (stampPoll)
   if (!earRewake) return;
-  if (earRewake.gaveUp || now - earRewake.at > REWAKE_CLAIM_MS) { earRewake = null; return; } // started by hand after the guard gave up, or long after its wake: not "automatically"
+  if (!aiSession || earRewake.session !== aiSession.id || earRewake.gaveUp || now - earRewake.at > REWAKE_CLAIM_MS) { earRewake = null; return; } // started by hand after the guard gave up, or long after its wake: not "automatically"
   earRestarted = {at: now, downSince: earRewake.deadSince || earRewake.at, wokeAt: earRewake.at, attempt: earRewake.attempt};
   console.log(`ear guard: the watcher is back (${clock(now)}) after the wake at ${clock(earRewake.at)} (try ${earRewake.attempt})`);
   earRewake = null;
@@ -2348,7 +2348,7 @@ function owedRows(now = Date.now()) { // what the Stop guard and the compaction 
 // outage in outages.jsonl. The poke (step 3) and the restart card (layer D) are not built.
 const OUTAGES_FILE = path.join(STATE_DIR, "outages.jsonl");
 let outage = null, lastAlarmAt = 0, lastDeliveryBy = ""; // outage: {start, kind, ids: Set, app, alarmedAt}
-function earDelivered(by) { lastDeliveryBy = by; }
+function earDelivered(by) { lastDeliveryBy = by; if (by === "ear") earDeliveredAt = Date.now(); }
 const lastHeard = () => Math.max(aiSeenAt || 0, aiHook && aiSession && aiHook.session === aiSession.id ? aiHook.at : 0);
 function stalledRow(now) { // live, an app's message handed over more than 5 min ago, and no main-thread hook since
   const hookAt = aiHook && aiSession && aiHook.session === aiSession.id ? aiHook.at : 0;
@@ -5596,7 +5596,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(person ? {noReply: true} : {})});
   }
   if (url.pathname === "/v1/ai-session") { // the one AI registers itself; a second session is refused (409) while the first polled in the last 90 s, unless it says takeover or comes from the same terminal (a /clear: same tab, new id)
-    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), watcher: watcherInfo(), owed: owedRows().filter(m => !m.owedShown).length, hook: aiHook && aiSession && aiHook.session === aiSession.id ? {event: aiHook.event, at: aiHook.at} : null}); // hook: the main thread's last hook (the ear guard wakes only an idle session: Stop or StopFailure)
+    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), watcher: watcherInfo(), owed: owedRows().filter(m => !m.owedShown).length, earDeliveredAt: earDeliveredAt || null, hook: aiHook && aiSession && aiHook.session === aiSession.id ? {event: aiHook.event, at: aiHook.at} : null}); // hook: the main thread's last hook (the ear guard wakes only an idle session: Stop or StopFailure)
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       const id = String(b && b.session || "").replace(/[^\w.:-]/g, "").slice(0, 80), term = String(b && b.terminal || "").slice(0, 120);
@@ -5613,6 +5613,7 @@ const server = http.createServer(async (req, res) => {
       const compactAt = b && b.source === "compact" ? Date.now() : aiSession && aiSession.compactAt; // a compaction (his, auto or ours) restarts "work since the last compact"
       aiSession = {id, at: aiSession && aiSession.id === id ? aiSession.at : Date.now(), terminal: term || (aiSession && aiSession.id === id ? aiSession.terminal : ""), pid: +(b && b.pid) > 0 ? +b.pid : same && aiSession.pid > 0 ? aiSession.pid : 0, ...(tmux ? {tmux} : {}), ...(compactAt ? {compactAt} : {})};
       aiSessionSave();
+      if (earRewake && earRewake.session !== id) earRewake = null; // a new session: an old wake is not its restart
       if (b && typeof b.projects === "string" && !localCallerError(req)) tokenProfileSave(b.projects); // story #194: only a program on this Mac names the profile's transcripts
       console.log(`ai-session ${id} registered${b && b.takeover ? " (takeover)" : sameTerm ? " (same terminal)" : ""}`);
       return json(res, 200, {ok: true, session: id, registeredAt: aiSession.at});
@@ -5627,6 +5628,7 @@ const server = http.createServer(async (req, res) => {
       if (ahead) console.log(`terminal: the ${byHook ? "hook" : "watcher"}'s cursor ${since} is past the last row ${terminalAll().last}: listing undelivered messages, cursor reset`);
       const r = terminalPoll(apps, since, ahead);
       if (byHook && r.msgs.length) { earDelivered("hook"); console.log(`terminal #${r.msgs.map(m => m.id).join(", #")} handed over by the hook (no ear)`); }
+      if (ear && r.msgs.length) earDelivered("ear");
       if (r.msgs.length || !wait || byHook) return json(res, 200, r);
       const w = {apps, since, res, timer: null, ear, ahead}; // long-poll: parked until a row arrives or the wait runs out
       w.timer = setTimeout(() => { terminalWaiters.delete(w); stampPoll(apps, ear); json(res, 200, terminalPoll(apps, since, ahead)); }, wait * 1000);

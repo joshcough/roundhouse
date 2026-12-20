@@ -59,10 +59,17 @@ final class AppKeyTests: XCTestCase {
         await BridgeAppKey().ensure(client(off), decideUrl: nil)
         XCTAssertEqual(off.seen.map(\.method), ["GET"], "a bridge that pairs nothing is never asked to")
         let no = PairBridge(); no.pairCode = 403
+        // A fixed clock: the nightly run once slept the Mac 938 s mid-test, and the wall clock passed the ten minutes.
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
         let k = BridgeAppKey(), c = client(no)
+        k.clock = { now }
         await k.ensure(c, decideUrl: nil)
         XCTAssertNil(BridgeAppKey.key(for: c.config.baseURL))
+        now += BridgeAppKey.retryAfter - 1
         await k.ensure(c, decideUrl: nil)
         XCTAssertEqual(no.seen.count, 2, "a refused pairing is not asked again for ten minutes")
+        now += 1
+        await k.ensure(c, decideUrl: nil)
+        XCTAssertEqual(no.seen.map(\.method), ["GET", "POST", "GET", "POST"], "after ten minutes it asks again")
     }
 }

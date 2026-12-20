@@ -28,7 +28,7 @@ test("a resume with a new numbered brief and a Label: line: the row takes both, 
   const b = box();
   planner(b);
   assert.match(served(b, "ag1", T0 + 6).label, /^Plan SDPC-128/);
-  resume(b, "Josh approved the plan. Build it now.\nLabel: Build SDPC-128 export\nSteps:\n1. Write the code.\n2. Test it.\n3. Push.\n4. Open the PR.\n");
+  resume(b, "The user approved the plan. Build it now.\nLabel: Build SDPC-128 export\nSteps:\n1. Write the code.\n2. Test it.\n3. Push.\n4. Open the PR.\n");
   const v = served(b, "ag1", T0 + 20);
   assert.equal(v.label, "Build SDPC-128 export");
   assert.deepEqual(v.steps, ["Write the code.", "Test it.", "Push.", "Open the PR."].map(text => ({text, done: false})));
@@ -57,9 +57,9 @@ test("a label set by hand is never replaced by a resume; the agent's own message
   const b = box();
   planner(b);
   const row = b.agents.find(a => a.id === "ag1" || a.aka === "ag1");
-  Object.assign(row, {label: "Josh's name for it", handLabel: true}); // as --agent-update <id> --label leaves it
+  Object.assign(row, {label: "The user's name for it", handLabel: true}); // as --agent-update <id> --label leaves it
   resume(b, "Label: Build it\n1. a\n2. b\n");
-  assert.equal(served(b, "ag1", T0 + 20).label, "Josh's name for it");
+  assert.equal(served(b, "ag1", T0 + 20).label, "The user's name for it");
   assert.equal(served(b, "ag1", T0 + 20).steps.length, 2, "the steps still follow the new brief");
   const c = box();
   planner(c);

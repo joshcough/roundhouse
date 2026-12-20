@@ -1,7 +1,7 @@
 # Jira graph: a what-blocks-what graph in the Jira tab (story #363)
 
-Why: on the work Mac the work is in Jira (SDPC-...). The board's Jira tab (#/jira, `board/src/Component/JiraPanel.purs`)
-lists the tickets but not how they depend on each other. Josh (via the coordinator, 2026-12-20): the graph belongs in
+Why: on the owner's machine the work is in Jira (ABC-...). The board's Jira tab (#/jira, `board/src/Component/JiraPanel.purs`)
+lists the tickets but not how they depend on each other. the owner (via the coordinator, 2026-12-20): the graph belongs in
 the Jira tab, built from the Jira data the bridge already has, drawn with the Plan view's graph code (story #177).
 
 ## What exists (kept as it is)
@@ -56,7 +56,7 @@ the Jira tab, built from the Jira data the bridge already has, drawn with the Pl
 ## Not in scope
 
 Server's Epic Link custom field (Cloud's `parent` covers epics; added later if the work Jira is Server); Jira writes;
-AC5 (Josh checks the real SDPC tickets on the work Mac).
+AC5 (the owner checks the real ABC tickets on the owner's machine).
 
 ## Plan review (Fable, 2026-12-20, on the first version that put the graph on the Plan view)
 

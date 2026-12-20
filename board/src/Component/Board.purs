@@ -23,7 +23,7 @@ import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -111,7 +111,7 @@ import Component.Settings as Settings
 import Component.SettingsTab as SettingsTab
 import Component.Notices as Notices
 import Bridge.Types.Notice (Notice)
-import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldl, head, index, init, last, length, mapWithIndex, nub, nubByEq, null, take, zip)
+import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldM, foldl, head, index, init, last, length, mapWithIndex, nub, nubByEq, null, take, takeEnd, zip)
 import Utils.Json (field, obj)
 import Utils.Json as J
 import Data.String.CodeUnits as SCU
@@ -120,10 +120,11 @@ import Data.Traversable (for, traverse)
 import Data.Either (Either(..), either, isRight)
 import Data.Int (toNumber)
 import Data.Argonaut.Core (fromNumber) as J
+import Data.Argonaut.Core (toNumber) as JN
 import Data.JSDate as JSDate
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Number as Number
-import Data.String (Pattern(..), joinWith, split, stripPrefix, toLower, trim)
+import Data.String (Pattern(..), contains, joinWith, split, stripPrefix, toLower, trim)
 import Data.Int (fromString, round) as Int
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
@@ -207,6 +208,7 @@ type State =
   , todoSrc :: SrcFilter -- the From chips, saved as board.todoFrom
   , project :: Proj.Project -- story #248: the lane bar's Project menu, every panel narrowed to it (board.project, the device's)
   , blockedFolded :: Boolean
+  , todoGroupFolds :: Array String -- story #358: the to-do groups folded (their keys; board.todoGroupFolds, one a line: a device key like the Blocked fold, since the app's own bridge-key list is not changed here)
   , changes :: Array Change
   , showEnded :: Boolean -- story #246: merged and closed changes shown (board.changesShowEnded; off by default)
   , changesLoaded :: Boolean
@@ -433,6 +435,7 @@ initialState i =
   , todoSrc: noFilter
   , project: Proj.AllProjects
   , blockedFolded: false
+  , todoGroupFolds: []
   , changes: []
   , showEnded: false
   , changesLoaded: false
@@ -1162,7 +1165,7 @@ finishedOf s = case s.finishedCounts of
   Nothing -> s.finished
 
 todosProps :: State -> TodosPanel.Props
-todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, scope: Proj.scopeWords s.project, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page }
+todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, scope: Proj.scopeWords s.project, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -1284,6 +1287,7 @@ handleAction = case _ of
     jl <- liftEffect (Prefs.get "jiraList")
     pReady <- liftEffect (Prefs.get "planReady")
     bf <- liftEffect (Prefs.get "blockedFolded")
+    tgf <- liftEffect (Prefs.get "todoGroupFolds")
     se <- liftEffect (Prefs.get "changesShowEnded")
     sysJobs <- liftEffect (Prefs.get "systemJobs")
     wFolded <- liftEffect (Prefs.get "watchersFolded")
@@ -1321,6 +1325,7 @@ handleAction = case _ of
       , planFilter = noPlanFilter { ready = pReady == Just "1" }
       , project = Proj.parseProject proj
       , blockedFolded = bf == Just "1"
+      , todoGroupFolds = filter (_ /= "") (split (Pattern "\n") (fromMaybe "" tgf))
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
       , watcherGroupFolds = parseGroupFolds (fromMaybe "" groupFolds)
@@ -1700,6 +1705,9 @@ handleAction = case _ of
     let p = Proj.parseProject (Just v)
     H.modify_ _ { project = p, cursor = Nothing }
     liftEffect (maybe (Prefs.remove "project") (Prefs.set "project") (Proj.projectPref p))
+  FoldTodoGroup k -> do
+    s <- H.modify \st -> st { todoGroupFolds = if elem k st.todoGroupFolds then filter (_ /= k) st.todoGroupFolds else takeEnd 200 (st.todoGroupFolds <> [ k ]) }
+    liftEffect (Prefs.set "todoGroupFolds" (joinWith "\n" s.todoGroupFolds))
   FoldBlocked -> do
     s <- H.modify \st -> st { blockedFolded = not st.blockedFolded }
     liftEffect (Prefs.set "blockedFolded" (if s.blockedFolded then "1" else "0"))
@@ -1902,7 +1910,14 @@ handleAction = case _ of
     H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
     unless (trim v == "") (tickStep id n true (Just (trim v)))
   DismissTodo id -> dismiss id
-  LaterTodo id park -> moveLater id park
+  LaterTodo id park -> moveLater [ id ] park false
+  LaterGroup ids park -> moveLater ids park true
+  GroupDraft id v -> H.modify_ \st -> st { stepDrafts = M.insert ("group:" <> show id) v st.stepDrafts }
+  GroupTodo id g -> setGroup id g
+  GroupKey id e -> when (KE.key e == "Enter") do
+    s <- H.get
+    let v = trim (fromMaybe "" (M.lookup ("group:" <> show id) s.stepDrafts))
+    for_ (find (\t -> t.id == id) s.todos) \t -> unless (v == "" || Just v == t.group) (setGroup id v)
   SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)
   PriorityTodo id p -> setPriority id p
   SeenAll ids -> markTodosSeen ids seenTodos
@@ -2691,27 +2706,69 @@ dismiss id = do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }
           failed e
 
--- | Later and Bring back (story #253): the row moves tab at once (Later; or its owner's column, the bridge's `later.for`),
--- | is sent, and is put back as it was on a refusal (with the reason). The next poll brings the bridge's own view of it.
-moveLater :: forall o m. MonadAff m => MonadBridge m => Int -> Boolean -> H.HalogenM State Action () o m Unit
-moveLater id park = do
+-- | Later and Bring back (story #253): the rows move tab at once (Later; or each its owner's column, the bridge's
+-- | `later.for`), are sent, and are put back as they were on a refusal (with the reason). The next poll brings the
+-- | bridge's own view of them. Story #358: a group's button sends its rows in one call (POST /v1/todos/later); where that
+-- | route is not open (the app's board, until its relay lists it) each row is sent with its own action. A row already in
+-- | flight is left to its own request.
+moveLater :: forall o m. MonadAff m => MonadBridge m => Array Int -> Boolean -> Boolean -> H.HalogenM State Action () o m Unit
+moveLater ids park batch = do
+  s0 <- H.get
+  let rows = filter (\t -> elem t.id ids && not (elem t.id s0.ticking) && not t.done && elem (if park then "later" else "back") (handActions t)) s0.todos
+  let sent = map _.id rows
+  unless (null rows) do
+    let
+      home row = maybe (if row.kind == "for-claude" then "forClaude" else "forYou") (\l -> if l.for == "claude" then "forClaude" else "forYou") row.later
+      moved t =
+        if park then t { tab = Just "open", later = Just { for: if t.tab == Just "forClaude" then "claude" else "you", tag: if t.tab == Just "forClaude" then "For Claude" else "For you" }, actions = map (\as -> filter (_ /= "later") as <> [ "back" ]) t.actions }
+        else t { tab = Just (home t), later = Nothing, actions = map (\as -> filter (_ /= "back") as <> [ "later" ]) t.actions }
+      putBack bad = H.modify_ \st -> st { todos = map (\t -> maybe t identity (find (\x -> x.id == t.id && elem t.id bad) rows)) st.todos }
+    H.modify_ \st -> st { ticking = sent <> st.ticking, todos = map (\t -> if elem t.id sent then moved t else t) st.todos, tickError = Nothing, openTodos = filter (\x -> not (elem x sent)) st.openTodos } -- review: they arrive closed, as their new neighbours are
+    r0 <- if batch then laterTodos sent park else laterTodo (fromMaybe 0 (head sent)) park
+    -- the app's board has no batch route yet: one action a row; the rows refused are put back, the first refusal said
+    res <- case r0 of
+      Left e | batch && routeClosed e -> foldM (\acc id -> do
+        x <- laterTodo id park
+        pure case x of
+          Right _ -> acc { moved = acc.moved <> [ id ] }
+          Left err -> acc { err = if isJust acc.err then acc.err else Just err }) { moved: [], err: Nothing } sent
+      Right j | batch -> pure { moved: movedIds j, err: Nothing } -- the bridge skips a row that cannot move: that one goes back
+      Right _ -> pure { moved: sent, err: Nothing }
+      Left e -> pure { moved: [], err: Just e }
+    now <- H.gets _.now
+    H.modify_ \st -> st { ticking = filter (\x -> not (elem x sent)) st.ticking }
+    putBack (filter (\x -> not (elem x res.moved)) sent)
+    round [ PollTodos ]
+    for_ res.err \e -> do
+      H.modify_ _ { tickError = Just { text: errorText e, at: now } }
+      failed e
+  where
+  -- the batch route is not open here (the app's board, until its relay lists it)
+  routeClosed = case _ of
+    Missing -> true
+    Refused m -> contains (Pattern "app's board may not") m
+    _ -> false
+  movedIds j = fromMaybe [] (toObject j >>= O.lookup "moved" >>= J1007.toArray <#> A1007.mapMaybe (\x -> JN.toNumber x <#> Int.round))
+
+-- | Story #358: the opened row's Group field: drawn at once, sent, put back as it was on a refusal (with the reason).
+setGroup :: forall o m. MonadAff m => MonadBridge m => Int -> String -> H.HalogenM State Action () o m Unit
+setGroup id g = do
   s0 <- H.get
   unless (elem id s0.ticking) do
-    for_ (find (\t -> t.id == id && not t.done && elem (if park then "later" else "back") (handActions t)) s0.todos) \row -> do
-      let
-        home = maybe (if row.kind == "for-claude" then "forClaude" else "forYou") (\l -> if l.for == "claude" then "forClaude" else "forYou") row.later
-        moved t =
-          if park then t { tab = Just "open", later = Just { for: if t.tab == Just "forClaude" then "claude" else "you", tag: if t.tab == Just "forClaude" then "For Claude" else "For you" }, actions = map (\as -> filter (_ /= "later") as <> [ "back" ]) t.actions }
-          else t { tab = Just home, later = Nothing, actions = map (\as -> filter (_ /= "back") as <> [ "later" ]) t.actions }
-      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then moved t else t) st.todos, tickError = Nothing, openTodos = delete id st.openTodos } -- review: it arrives closed, as its new neighbours are
-      r <- laterTodo id park
+    for_ (find (\t -> t.id == id && not t.done) s0.todos) \row -> do
+      -- a name that matches a group in use (any case or spacing) takes that group's spelling
+      let same = TH.groupKeyOf (row { group = Just (trim g) })
+      let v = if trim g == "" then Nothing else Just (fromMaybe (trim g) (find (\n -> map _.key (TH.groupKeyOf (row { group = Just n })) == map _.key same) (TH.groupNames (filter (not <<< _.done) s0.todos))))
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { group = v } else t) st.todos, tickError = Nothing }
+      r <- groupTodo id (fromMaybe "" v)
       now <- H.gets _.now
+      H.modify_ \st -> st { ticking = delete id st.ticking }
       case r of
         Right _ -> do
-          H.modify_ \st -> st { ticking = delete id st.ticking }
+          H.modify_ \st -> st { stepDrafts = M.delete ("group:" <> show id) st.stepDrafts } -- kept until it is saved: a refusal leaves what he typed
           round [ PollTodos ]
         Left e -> do
-          H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }
+          H.modify_ \st -> st { todos = map (\t -> if t.id == id then t { group = row.group } else t) st.todos, tickError = Just { text: errorText e, at: now } }
           failed e
 
 -- | His priority chip: drawn at once (and marked his), sent, put back as it was on a refusal (with the reason). The next
@@ -3475,7 +3532,12 @@ jumpRow t = do
   s <- H.get
   case stripPrefix (Pattern "todo:") t of
     Just n -> do
-      for_ (find (\x -> show x.id == n) s.todos) \row -> H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.todoShown st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row
+      for_ (find (\x -> show x.id == n) s.todos) \row -> do
+        let k = map _.key (TH.groupKeyOf row) -- story #358: its group opens too, so the jump lands on the row
+        for_ k \key -> when (elem key s.todoGroupFolds) do
+          s' <- H.modify \st -> st { todoGroupFolds = filter (_ /= key) st.todoGroupFolds }
+          liftEffect (Prefs.set "todoGroupFolds" (joinWith "\n" s'.todoGroupFolds))
+        H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.todoShown st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row
       selectPane Todos
     Nothing -> case stripPrefix (Pattern "agent:") t of
       Just a -> do

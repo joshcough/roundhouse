@@ -170,7 +170,7 @@ test("Restart: works mid-turn, says what stops with it, respawns the pane, close
 test("Restart refused for a pane no launcher started; no wake comes back: the status says to look at the terminal", async t => {
   const b = await bridge(t, {start: "\"-zsh\""});
   await b.register(); await b.hook("Stop");
-  const s = await until(async () => { const x = await b.session(); return x && !/Checking/.test(x.restart.why) && x; });
+  const s = await until(async () => { const x = await b.session(); return x && !/checking/.test(x.restart.why) && x; });
   assert.equal(s.restart.ready, false); assert.match(s.restart.why, /not started by a Roundhouse launcher/);
   assert.equal((await b.keyed("POST", "/v1/session/restart", {})).status, 409);
   assert.equal(b.respawns().length, 0);

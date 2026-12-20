@@ -47,7 +47,8 @@ a { color: var(--accent); }
 @media (pointer: coarse) { .compact-btn { min-height: 44px; } }
 /* story #357: the header's Claude menu (Compact, Clear, Restart) and its confirm, under the header at the right */
 .compact-note.bad { color: var(--bad); }
-.session-chip { font-size: 12px; flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+.session-chip { font-size: 12px; flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--text); min-height: 32px; padding: 5px 10px; } /* as tall as the header chips beside it (UI review 5) */
+.session-backdrop { position: fixed; inset: 0; z-index: 7; background: transparent; } /* a press outside the menu closes it and goes no further (UI review 1) */
 .session-menu { position: absolute; z-index: 8; top: calc(100% + 4px); right: 16px; width: min(360px, calc(100% - 32px)); background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); padding: 4px; display: flex; flex-direction: column; }
 .session-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px 12px; min-height: 44px; color: var(--text); font: inherit; cursor: pointer; }
 .session-item:hover, .session-item:focus-visible { background: var(--panel2); }

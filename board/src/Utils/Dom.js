@@ -349,8 +349,10 @@ export const sheetOpened = () => {
   if (a && a !== document.body) sheetOpener = a;
   if (!sheetWatch) { sheetWatch = true; watchSheet(); }
 };
-export const trapTab = e => () => {
-  const dlg = document.querySelector(".profile-sheet");
+export const trapTab = e => trapTabIn(".profile-sheet")(e);
+// story #357: the same wrap inside any open panel (the header's Claude menu and its confirm)
+export const trapTabIn = sel => e => () => {
+  const dlg = document.querySelector(sel);
   if (!dlg || e.key !== "Tab") return false;
   const els = [...dlg.querySelectorAll(SHEET_FOCUSABLE)].filter(x => x.getClientRects().length > 0);
   if (els.length === 0) { e.preventDefault(); dlg.focus(); return true; }

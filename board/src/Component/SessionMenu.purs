@@ -33,7 +33,7 @@ chip p = case p.session of
   Just _ ->
     HH.button
       [ cls [ "chip", "session-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SessionMenu (not p.open), HP.id "session-btn"
-      , HP.title "Compact, clear or restart Claude", HP.attr (HH.AttrName "aria-haspopup") "true", HP.attr (HH.AttrName "aria-expanded") (if p.open then "true" else "false")
+      , HP.title "Compact, clear or restart Claude", HP.attr (HH.AttrName "aria-expanded") (if p.open then "true" else "false")
       , HP.attr (HH.AttrName "aria-controls") "session-menu", testId "board.session"
       ]
       [ HH.text "Claude", chevron p.open ]
@@ -52,14 +52,14 @@ menu p = case p.session, p.compact of
         Nothing ->
           [ item "compact" "Compact" "Shortens the conversation to a summary. Claude keeps working where it was." c.ready c.why
           , item "clear" "Clear" "Starts an empty conversation. To-dos, stories, workers and files stay." ctl.clear.ready ctl.clear.why
-          , item "restart" "Restart" "Quits Claude and starts it again in the same folder and profile, with an empty conversation." ctl.restart.ready ctl.restart.why
+          , item "restart" "Restart" "Quits Claude and starts it again in the same folder and profile, with an empty conversation. Use it when Claude is stuck." ctl.restart.ready ctl.restart.why
           ]
   _, _ -> HH.text ""
   where
   item k name desc ready why =
     HH.button
       [ cls [ "session-item", if ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SessionPick k
-      , HP.attr (HH.AttrName "aria-disabled") (if ready then "false" else "true"), testId ("board.session." <> k)
+      , HP.attr (HH.AttrName "aria-disabled") (if ready then "false" else "true"), HP.id ("session-item-" <> k), testId ("board.session." <> k)
       ]
       [ HH.span [ cls [ "session-item-name" ] ] [ HH.text name ]
       , HH.span [ cls [ "session-item-desc" ] ] [ HH.text (if ready || why == "" then desc else "Not now: " <> why) ]
@@ -99,8 +99,10 @@ askText k ctl =
   count n one many = if n <= 0 then "" else " " <> show n <> (if n == 1 then one else many)
 
 -- | The status words while a Clear or Restart comes back, and when it did not (then: look at its terminal).
-afterWords :: SessionCtl -> Maybe { text :: String, bad :: Boolean }
+-- | until: when the words go (0: while the state lasts); "back" is said for a minute after the press.
+afterWords :: SessionCtl -> Maybe { text :: String, bad :: Boolean, until :: Number }
 afterWords ctl = case ctl.after of
-  Just a | a.state == "lost" -> Just { text: a.why, bad: true }
-  Just a | a.state == "waiting" || a.state == "waking" -> Just { text: (if a.kind == "restart" then "Restarting Claude..." else "Clearing Claude's conversation..."), bad: false }
+  Just a | a.state == "lost" -> Just { text: a.why, bad: true, until: 0.0 }
+  Just a | a.state == "waiting" || a.state == "waking" -> Just { text: (if a.kind == "restart" then "Restarting Claude..." else "Clearing Claude's conversation..."), bad: false, until: 0.0 }
+  Just a | a.state == "back" -> Just { text: (if a.kind == "restart" then "Claude restarted." else "Conversation cleared."), bad: false, until: a.at + 60000.0 }
   _ -> Nothing

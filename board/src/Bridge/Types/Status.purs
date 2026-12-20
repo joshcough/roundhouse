@@ -22,7 +22,7 @@ import Prelude
 
 import Data.Argonaut.Core (Json)
 import Data.Array (length, mapMaybe, null)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe)
 import Bridge.Types.Notice (Notice, decodeNotices)
 import Bridge.Types.Phone (Phone, decodePhone)
 import Utils.Json (Obj, arr, boolOr, field, intOr, num, obj, str, strOr)
@@ -64,7 +64,7 @@ decodeCompact j = do
 type SessionCtl =
   { clear :: Compact
   , restart :: { ready :: Boolean, why :: String, midTurn :: Boolean, workers :: Int, cards :: Int }
-  , after :: Maybe { kind :: String, state :: String, why :: String }
+  , after :: Maybe { kind :: String, state :: String, why :: String, at :: Number }
   }
 
 decodeSessionCtl :: Json -> Maybe SessionCtl
@@ -75,7 +75,7 @@ decodeSessionCtl j = do
   pure
     { clear
     , restart: { ready: boolOr false r "ready", why: strOr "" r "why", midTurn: boolOr false r "midTurn", workers: intOr 0 r "workers", cards: intOr 0 r "cards" }
-    , after: field o "after" >>= obj <#> \a -> { kind: strOr "" a "kind", state: strOr "" a "state", why: strOr "" a "why" }
+    , after: field o "after" >>= obj <#> \a -> { kind: strOr "" a "kind", state: strOr "" a "state", why: strOr "" a "why", at: fromMaybe 0.0 (num a "at") }
     }
 
 type Status =

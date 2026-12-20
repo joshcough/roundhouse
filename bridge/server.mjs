@@ -2835,7 +2835,7 @@ function sessionStatus() { // GET /v1/status `session`, or null (no buttons: onl
   if (!compactShown()) return null;
   const clearWhy = compactFacts(false).why.filter(notCompactRecent);
   const rf = sessionBusy ? null : restartFactsNow();
-  const restartWhy = sessionBusy ? busyWords() : !rf ? "Checking how Claude was started." : rf.ok ? "" : rf.why;
+  const restartWhy = sessionBusy ? busyWords() : !rf ? "Still checking that Claude can be restarted." : rf.ok ? "" : rf.why;
   let workers = 0; try { workers = (agentsLoad(AGENTS_FILE).agents || []).filter(a => !a.task && ["running", "waiting", "queued"].includes(a.state)).length; } catch { /* no store */ }
   const midTurn = !(aiHook && aiHook.session === aiSession.id && aiHook.event === "Stop");
   const after = sessionAfter && Date.now() - sessionAfter.at < 5 * 60 * 1000 ? {kind: sessionAfter.kind, at: sessionAfter.at, state: sessionAfter.state, ...(sessionAfter.why ? {why: sessionAfter.why} : {})} : null;
@@ -5632,6 +5632,7 @@ const server = http.createServer(async (req, res) => {
     const pid = +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0);
     if (b.agent && aiHook && aiHook.session === id) aiHook.pid = pid || aiHook.pid; // a subagent's hook: the process lives, but the main thread's last hook stays what it was
     else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
+    if (!b.agent && compactShown()) restartFactsNow(); // story #357: cached per pane and pid; a new pid asks tmux once
     return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length, earParked: earParked()}); // earParked: the ear reminder's proof of a live watcher; pending: rows the ear has not handed over for 60 s (B.2)
   }
   if (url.pathname === "/v1/queue-ready" && req.method === "GET") { // the Stop guard's work check (#1421): {live, limit, free, todos, stories, sig, text}
@@ -5695,6 +5696,7 @@ const server = http.createServer(async (req, res) => {
       aiSession = {id, at: aiSession && aiSession.id === id ? aiSession.at : Date.now(), terminal: term || (aiSession && aiSession.id === id ? aiSession.terminal : ""), pid: +(b && b.pid) > 0 ? +b.pid : same && aiSession.pid > 0 ? aiSession.pid : 0, ...(tmux ? {tmux} : {}), ...(compactAt ? {compactAt} : {})};
       aiSessionSave();
       sessionRegistered(id, tmux, b && b.source); // story #357: the session Clear or Restart waits for gets its wake line
+      if (compactShown()) restartFactsNow(); // story #357: ask tmux now, so Restart is not "still checking" when the menu opens
       if (b && typeof b.projects === "string" && !localCallerError(req)) tokenProfileSave(b.projects); // story #194: only a program on this Mac names the profile's transcripts
       console.log(`ai-session ${id} registered${b && b.takeover ? " (takeover)" : sameTerm ? " (same terminal)" : ""}`);
       return json(res, 200, {ok: true, session: id, registeredAt: aiSession.at});

@@ -11,7 +11,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {todosAdd, todosAct, todosSync, todosView, todosText, TODOS_OPEN_MAX, TODO_SYNC_ROWS_MAX, TODO_SYNC_DETAIL_MAX} from "../bridge/todos.mjs";
 import {todoArgs as todoArgsAt} from "../bridge/server.mjs";
-import {parsePlan, readConfig, planRows, issueRows, jiraToken, jiraSearch, jiraRound} from "../tools/todo-sources-poll.mjs";
+import {parsePlan, readConfig, planRows, issueRows, jiraToken, jiraSearch, jiraRound, jiraLinks, jiraSyncBody, JIRA_SYNC_LINKS_MAX_BYTES} from "../tools/todo-sources-poll.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
@@ -385,7 +385,7 @@ test("jiraSearch: Cloud pages by nextPageToken with Basic auth, Server by startA
   assert.equal(r.rows.length, 120); assert.equal(r.more, true, "Cloud has no total: more");
   assert.deepEqual(J.seen.map(s => [s.url, s.body.maxResults, s.body.nextPageToken]), [["/rest/api/3/search/jql", 100, undefined], ["/rest/api/3/search/jql", 20, "100"]]);
   assert.equal(J.seen[0].auth, basic("j@acme.com", "tok"));
-  assert.deepEqual(J.seen[0].body.fields, ["summary", "status", "assignee", "issuetype"]);
+  assert.deepEqual(J.seen[0].body.fields, ["summary", "status", "assignee", "issuetype", "issuelinks", "parent"], "links and parent too: the Jira tab's graph (story #363)");
   assert.deepEqual(r.rows[0], {key: "ABC-1", summary: "T1", status: "To Do", cat: "new", assignee: "the user", type: "Story", url: "http://" + J.host + "/browse/ABC-1"}, "the url is the config host's, never the issue's self");
   J.seen.length = 0;
   const all = await jiraSearch(cloud, "tok", "q", {}, 200);
@@ -507,6 +507,48 @@ test("jiraRound: the default mine list drops cancelled-type statuses by name; mi
   r = await jiraRound({jira: {...jc, mineJql: "assignee = currentUser() AND resolution = Unresolved"}});
   assert.equal(r.lists[0].jql, "assignee = currentUser() AND resolution = Unresolved");
   assert.equal(r.mine.rows.length, 6, "an override is exact: no name filter");
+});
+
+// ---- story #363 (docs/plans/2026-12-21-jira-graph.md): the Jira tab's graph, from a hand-written Cloud answer
+const GRAPH_FX = JSON.parse(readFileSync(new URL("./fixtures/jira-graph/search.json", import.meta.url), "utf8"));
+const byKey = k => GRAPH_FX.issues.find(x => x.key === k);
+
+test("jiraLinks: Blocks links from either end (outward: it blocks; inward: it is blocked), the parent epic, the other ticket's own fields; Relates left out", () => {
+  assert.deepEqual(jiraLinks(byKey("ABC-12")), [
+    {key: "ABC-10", rel: "parent", summary: "Rate limiting for the public API", status: "In Progress", cat: "indeterminate"},
+    {key: "ABC-14", rel: "blocks", summary: "Per-tenant limits in the admin page", status: "To Do", cat: "new"},
+    {key: "ABC-13", rel: "blockedBy", summary: "Bucket store on Redis", status: "In Review", cat: "indeterminate"}]);
+  assert.deepEqual(jiraLinks(byKey("ABC-13")).map(l => l.rel + " " + l.key + " " + l.cat), ["parent ABC-10 indeterminate", "blocks ABC-12 indeterminate", "blockedBy OPS-7 done"], "OPS-7 is in no list: its link still names it");
+  assert.deepEqual(jiraLinks(byKey("ABC-14")).map(l => l.rel + " " + l.key), ["blockedBy ABC-12"], "the Relates link to ABC-16 is left out");
+  assert.deepEqual(jiraLinks(byKey("ABC-15")), []);
+  const renamed = {key: "X-1", fields: {issuelinks: [{type: {name: "Dependency", outward: "blocks", inward: "is blocked by"}, outwardIssue: {key: "X-2", fields: {}}}, {type: {name: "Blocks"}, inwardIssue: {key: "x-3"}}, {type: {name: "Blocks"}, outwardIssue: {key: "X-1"}}]}};
+  assert.deepEqual(jiraLinks(renamed), [{key: "X-2", rel: "blocks", summary: "X-2", status: "", cat: ""}], "a renamed Blocks type counts; a bad key and a link to itself do not; no summary: the key");
+  const many = {key: "M-1", fields: {issuelinks: Array.from({length: 15}, (_, i) => ({type: {name: "Blocks"}, outwardIssue: {key: "M-" + (i + 2), fields: {summary: "t"}}}))}};
+  assert.equal(jiraLinks(many).length, 10, "at most 10 a row (the bridge's cap)");
+});
+
+test("jiraRound: rows carry their links; a row with none has no links key (the To do rows from mine are as before)", async t => {
+  const dir = tempDir(t, "todo-src-");
+  const JQL = "project = ABC";
+  const J = await fakeJira(t, {lists: {[JQL]: GRAPH_FX.issues}});
+  const jc = {host: J.host, email: "j@acme.com", api: "cloud", max: 50, mine: false, lists: [{name: "ABC", jql: JQL}], token: {file: tokenFile(dir)}};
+  const r = await jiraRound({jira: jc});
+  assert.deepEqual(r.errors, []);
+  const rows = r.lists[0].rows;
+  assert.deepEqual(rows.map(x => x.key + ":" + (x.links || []).length), ["ABC-12:3", "ABC-13:3", "ABC-14:1", "ABC-10:0", "ABC-15:0"]);
+  assert.equal("links" in rows[3], false);
+  assert.equal(J.seen.find(x => x.body && x.body.jql === JQL).auth, basic("j@acme.com", "tok-123"), "the poll's own login; nothing new");
+});
+
+test("jiraSyncBody: past 3 MB the links are dropped and the lists still go", () => {
+  const row = n => ({key: "B-" + n, summary: "s".repeat(250), status: "To Do", cat: "new", url: "https://x/browse/B-" + n, links: Array.from({length: 10}, (_, i) => ({key: "L-" + i, rel: "blocks", summary: "l".repeat(250), status: "To Do", cat: "new"}))});
+  const small = [{name: "A", jql: "x", rows: [row(1)]}];
+  assert.deepEqual(JSON.parse(jiraSyncBody("h", small)).lists[0].rows[0].links.length, 10);
+  const big = Array.from({length: 20}, (_, i) => ({name: "L" + i, jql: "x", rows: Array.from({length: 200}, (_, k) => row(k + 1))}));
+  const out = jiraSyncBody("h", big);
+  assert.ok(out.length < JIRA_SYNC_LINKS_MAX_BYTES);
+  assert.equal(JSON.parse(out).lists[19].rows.length, 200);
+  assert.equal(JSON.parse(out).lists[0].rows[0].links, undefined);
 });
 
 test("readConfig: jira.mineJql is checked and kept", t => {

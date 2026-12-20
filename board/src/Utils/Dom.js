@@ -60,6 +60,7 @@ export const pointerButtons = e => typeof e.buttons === "number" ? e.buttons : 1
 // Enter presses a focused control only inside a lane's ⋯ menu (Move to by keyboard), or on the ⋯ itself; elsewhere a
 // button keeps the focus a click left there and Enter stays the row cursor's Open.
 export const inLaneMenu = e => { const t = e.target; return !!(t && t.closest && (t.closest(".lane-menu") || t.closest(".lane-btn[aria-expanded]"))); };
+export const keyboardFocused = e => { const t = e.target; try { return !!(t && t.matches && t.matches(":focus-visible")); } catch (_) { return false; } };
 // A Copy button (Component.Markdown): the exact text on the clipboard. navigator.clipboard where the page has it (a
 // secure context; WKWebView and Safari want the click's user activation, so this runs in the click's own turn), else
 // a hidden textarea and execCommand("copy"). The button gets data-copied (its "Copied" word, by CSS) for 1.5 s; Halogen
@@ -349,8 +350,10 @@ export const sheetOpened = () => {
   if (a && a !== document.body) sheetOpener = a;
   if (!sheetWatch) { sheetWatch = true; watchSheet(); }
 };
-export const trapTab = e => () => {
-  const dlg = document.querySelector(".profile-sheet");
+export const trapTab = e => trapTabIn(".profile-sheet")(e);
+// story #357: the same wrap inside any open panel (the header's Claude menu and its confirm)
+export const trapTabIn = sel => e => () => {
+  const dlg = document.querySelector(sel);
   if (!dlg || e.key !== "Tab") return false;
   const els = [...dlg.querySelectorAll(SHEET_FOCUSABLE)].filter(x => x.getClientRects().length > 0);
   if (els.length === 0) { e.preventDefault(); dlg.focus(); return true; }

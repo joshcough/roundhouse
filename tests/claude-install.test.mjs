@@ -156,3 +156,19 @@ test("dev skills: --no-dev-skills leaves the loops and the agents out; naming on
   assert.ok(fs.existsSync(path.join(r.cdir, "skills/_loop/rules.md")));
   assert.ok(fs.existsSync(path.join(r.cdir, "agents/rh-verifier.md")));
 });
+
+test("--config with a coordinator.md already there: a heading new in the template is appended and named, the user's lines kept; a rerun says kept (story #360)", t => {
+  const r = rig(t);
+  fs.copyFileSync(path.resolve(path.dirname(SCRIPT), "coordinator-config.mjs"), path.join(r.repo, "tools/coordinator-config.mjs"));
+  fs.mkdirSync(path.join(r.repo, "templates"));
+  fs.writeFileSync(path.join(r.repo, "templates/coordinator.generic.md"), "## Limits\n\n- workers: 3\n\n## Brand new\n\n- example: x\n");
+  const cfg = path.join(r.home, ".claude/coordinator.md"), mine = "bridge_cli: node /x/bridge.mjs\n\n## Repos\n\n- mine: ~/code/mine\n";
+  fs.mkdirSync(path.dirname(cfg), {recursive: true}); fs.writeFileSync(cfg, mine);
+  const o = r.run("--config", "generic");
+  assert.equal(o.status, 0, o.stderr);
+  assert.match(o.stdout, /added to .*coordinator\.md: ## Brand new/);
+  assert.equal(fs.readFileSync(cfg, "utf8"), mine + "\n## Brand new\n\n- example: x\n");
+  const again = r.run("--config", "generic");
+  assert.match(again.stdout, /kept: .*coordinator\.md/);
+  assert.equal(fs.readFileSync(cfg, "utf8"), mine + "\n## Brand new\n\n- example: x\n");
+});

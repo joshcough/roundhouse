@@ -49,6 +49,10 @@ module Component.TodosHelpers
   , reviewsBadge
   , isJira
   , fileName
+  , TodoGroup
+  , groupsOf
+  , groupNames
+  , groupKeyOf
   ) where
 
 import Prelude
@@ -121,7 +125,7 @@ readyCount CatchUp ts = length (filter (\t -> tabOf t == CatchUp) ts)
 readyCount tab ts = length (filter (\t -> tabOf t == tab && not (isBlocked t)) ts)
 
 matches :: String -> Todo -> Boolean
-matches q t = q == "" || contains (Pattern (toLower q)) (toLower (t.title <> " #" <> show t.id))
+matches q t = q == "" || contains (Pattern (toLower q)) (toLower (t.title <> " #" <> show t.id <> maybe "" (" " <> _) t.group)) -- story #358: a group's name finds its rows
 
 -- | A tab's rows in the served order: ready, then the blocked group (Done: the done rows).
 rowsOf :: Tab -> String -> Array Todo -> { ready :: Array Todo, blocked :: Array Todo }
@@ -495,3 +499,35 @@ followUpLine t = case t.followUpOf, t.followUp of
       , hint: ""
       }
   _, _ -> Nothing
+
+-- | Story #358: a group on the To do panel: the rows of one hand-made group (key "g:<name, lower case>"), or of one story
+-- | ("s:<ref>") when they have no group of their own. `name` is the group's name as first written, or the story's ref.
+type TodoGroup = { key :: String, name :: String, story :: Maybe String, rows :: Array Todo }
+
+-- | The group a row is drawn under: its own group's name wins over its story.
+groupKeyOf :: Todo -> Maybe { key :: String, name :: String, story :: Maybe String }
+groupKeyOf t = case t.group, t.story of
+  Just g, _ -> Just { key: "g:" <> toLower (joinWith " " (filter (_ /= "") (split (Pattern " ") g))), name: g, story: Nothing }
+  Nothing, Just s -> Just { key: "s:" <> s, name: s, story: Just s }
+  Nothing, Nothing -> Nothing
+
+-- | A tab's rows (in the order drawn) split into its groups, in the order of each group's first row, and the rest. Only on
+-- | For you, For Claude and Later (Catch up and Done are records). A hand-made group shows with any number of rows (he
+-- | made it); a story's rows only make a group when two or more are on the tab.
+groupsOf :: Tab -> Array Todo -> { groups :: Array TodoGroup, rest :: Array Todo }
+groupsOf tab ts
+  | tab == CatchUp || tab == Done = { groups: [], rest: ts }
+  | otherwise =
+      let
+        keyed = mapMaybe (\t -> groupKeyOf t <#> \k -> { k, t }) ts
+        keys = nub (map _.k.key keyed)
+        one key = let rs = filter (\x -> x.k.key == key) keyed in Array.head rs <#> \h -> { key, name: h.k.name, story: h.k.story, rows: map _.t rs }
+        kept g = isNothing g.story || length g.rows >= 2
+        groups = filter kept (mapMaybe one keys)
+        inGroup t = maybe false (\k -> Array.elem k.key (map _.key groups)) (groupKeyOf t)
+      in
+        { groups, rest: filter (not <<< inGroup) ts }
+
+-- | The hand-made groups' names in use (the Group field's suggestions), as first written, A to Z.
+groupNames :: Array Todo -> Array String
+groupNames ts = sort (map _.name (Array.nubByEq (\a b -> a.key == b.key) (mapMaybe (\t -> if isJust t.group then groupKeyOf t else Nothing) ts)))

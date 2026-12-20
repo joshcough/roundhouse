@@ -127,6 +127,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--change-autofix", ["--change-autofix", "Acme/app", "on"], [["POST", "/v1/changes/autofix", {repo: "Acme/app", on: true}]]], // story #327
     ["--change-autofix", ["--change-autofix", "--json"], [["GET", "/v1/changes", null]]],
     ["--todo-story", ["--todo-story", "3", "o/r#12"], [["POST", "/v1/todos/3/action", {action: "story", story: "o/r#12"}]]],
+    ["--todo-group", ["--todo-group", "3", "Release prep"], [["POST", "/v1/todos/3/action", {action: "group", group: "Release prep"}]]],
     ["--stories-sync-file", ["--stories-sync-file", storiesSync, "--json"], [["POST", "/v1/stories", {repos: [{repo: "o/r"}], order: null, stories: [], errors: []}]]],
     ["--jira-sync-file", ["--jira-sync-file", jiraSync], [["POST", "/v1/jira", {host: "h", lists: [{name: "A", jql: "x", rows: []}]}]]],
     ["--jira-clear", ["--jira-clear"], [["POST", "/v1/jira", {clear: true}]]],

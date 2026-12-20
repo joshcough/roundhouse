@@ -48,7 +48,7 @@
 //   repo: the host's name} in its own issue sync (the host is in `repos` only when GET myself named a real user and the
 //   whole list was read, up to 200: a ticket cut off or a token Jira took for nobody never reads as closed), and the first list,
 //   "Assigned to me". The default query leaves out cancelled-type statuses by name after the search (JIRA_CANCELLED);
-//   mineJql replaces the query (used as written, no status filter). Each list → {name, jql, group?, rows: [{key, summary, status, cat, assignee, type, url}]} or, when its
+//   mineJql replaces the query (used as written, no status filter). Each list → {name, jql, group?, rows: [{key, summary, status, cat, assignee, type, url, links?}]} (links: story #363, jiraLinks) or, when its
 //   fetch failed, {name, jql, error} (the bridge keeps its old rows), sent with `<bridge> --jira-sync-file <file>`.
 // CI failures are the CI watcher's (tools/ci-watch.mjs); a "ci" / "ciOrg" key here is ignored (folded into watchers.json
 // once, bridge/watchers.mjs watchersMigrate).
@@ -101,7 +101,8 @@ export const JIRA_MINE_JQL = "assignee = currentUser() AND statusCategory != Don
 // ("value does not exist") on a site that has no status of that name. Only the default query is filtered; a mineJql is exact.
 export const JIRA_CANCELLED = /^(cancell?ed|won'?t (do|fix)|declined|rejected|duplicate)$/i;
 export const JIRA_MINE_NAME = "Assigned to me";
-const JIRA_FIELDS = ["summary", "status", "assignee", "issuetype"];
+const JIRA_FIELDS = ["summary", "status", "assignee", "issuetype", "issuelinks", "parent"]; // links and parent: the Jira tab's graph (story #363)
+export const JIRA_LINKS_MAX = 10; // the bridge's
 const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,19}-[1-9][0-9]{0,8}$/; // the bridge's (bridge/jira.mjs)
 const SERVICE = /^[A-Za-z0-9._-]{1,100}$/;
 const EMAIL = /^[^\s@"'`$\\]{1,100}@[A-Za-z0-9.-]{1,200}$/;
@@ -159,16 +160,40 @@ export function jiraToken(jc, opts = {}) {
 }
 
 const jiraBase = jc => (isLoopback(jc.host) ? "http://" : "https://") + jc.host;
+const catOf = f => { const c = one(f && f.status && f.status.statusCategory && f.status.statusCategory.key); return ["new", "indeterminate", "done"].includes(c) ? c : ""; };
 // One Jira issue (REST shape) → the bridge's row, or null for one that does not look like an issue.
 export function jiraIssue(jc, x) {
   if (!x || typeof x.key !== "string" || !JIRA_KEY.test(x.key)) return null;
-  const f = x.fields || {}, one = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  const f = x.fields || {};
   const summary = one(f.summary);
   if (!summary) return null;
-  const cat = one(f.status && f.status.statusCategory && f.status.statusCategory.key);
+  const links = jiraLinks(x);
   return {key: x.key, summary: summary.slice(0, 300), status: one(f.status && f.status.name).slice(0, 80),
-    cat: ["new", "indeterminate", "done"].includes(cat) ? cat : "", ...(f.assignee && f.assignee.displayName ? {assignee: one(f.assignee.displayName).slice(0, 80)} : {}),
-    ...(f.issuetype && f.issuetype.name ? {type: one(f.issuetype.name).slice(0, 80)} : {}), url: jiraBase(jc) + "/browse/" + x.key};
+    cat: catOf(f), ...(f.assignee && f.assignee.displayName ? {assignee: one(f.assignee.displayName).slice(0, 80)} : {}),
+    ...(f.issuetype && f.issuetype.name ? {type: one(f.issuetype.name).slice(0, 80)} : {}), url: jiraBase(jc) + "/browse/" + x.key, ...(links.length ? {links} : {})};
+}
+// Story #363 (docs/plans/2026-12-21-jira-graph.md): an issue's blocks links and its parent (an epic on Cloud), for the Jira
+// tab's graph: [{key, rel: blocks | blockedBy | parent, summary, status, cat}], at most JIRA_LINKS_MAX. On issue X a Blocks
+// link's outwardIssue Y means X blocks Y; its inwardIssue Y means Y blocks X. Other link types are left out. The other
+// ticket's summary and status come from the link's own fields (it may be in no list); one with no summary shows its key.
+const isBlocksLink = t => !!t && (/^blocks$/i.test(String(t.name || "")) || /\bblocks\b/i.test(String(t.outward || "")));
+export function jiraLinks(x) {
+  const f = (x && x.fields) || {}, out = [], seen = new Set();
+  const add = (y, rel) => {
+    if (!y || typeof y.key !== "string" || !JIRA_KEY.test(y.key) || y.key === x.key || out.length >= JIRA_LINKS_MAX) return;
+    const k = rel + " " + y.key;
+    if (seen.has(k)) return;
+    seen.add(k);
+    const g = y.fields || {};
+    out.push({key: y.key, rel, summary: (one(g.summary) || y.key).slice(0, 120), status: one(g.status && g.status.name).slice(0, 80), cat: catOf(g)});
+  };
+  if (f.parent) add(f.parent, "parent");
+  for (const l of Array.isArray(f.issuelinks) ? f.issuelinks : []) {
+    if (!l || !isBlocksLink(l.type)) continue;
+    if (l.outwardIssue) add(l.outwardIssue, "blocks");
+    if (l.inwardIssue) add(l.inwardIssue, "blockedBy");
+  }
+  return out;
 }
 
 // One JQL search, every page up to max: {rows, total?, more?}. Throws "HTTP <status>: <Jira's first message>".
@@ -266,11 +291,19 @@ export async function jiraRound(cfg, opts = {}) {
 }
 
 // Sends the Jira lists: answers the bridge's line, or throws.
+// The sync file's text. Past JIRA_SYNC_LINKS_MAX_BYTES the rows' links are dropped (the bridge takes 4 MB): the lists
+// still sync, the Jira tab's graph then draws the tickets with no arrows.
+export const JIRA_SYNC_LINKS_MAX_BYTES = 3 * 1024 * 1024;
+export function jiraSyncBody(host, lists) {
+  const full = JSON.stringify({host, lists});
+  if (Buffer.byteLength(full) <= JIRA_SYNC_LINKS_MAX_BYTES) return full;
+  return JSON.stringify({host, lists: lists.map(l => (l.rows ? {...l, rows: l.rows.map(({links, ...r}) => r)} : l))}); // eslint-disable-line no-unused-vars
+}
 export function jiraSync(bridge, jc, lists) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-sources-"));
   const file = path.join(dir, "jira.json");
   try {
-    fs.writeFileSync(file, JSON.stringify({host: jc.host, lists}), {mode: 0o600});
+    fs.writeFileSync(file, jiraSyncBody(jc.host, lists), {mode: 0o600});
     return run([...argvOf(bridge), "--jira-sync-file", file]).trim();
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 }

@@ -4,7 +4,9 @@
 -- | like a story's (Component.PlanList): the summary, the key, the status as the state word, the type and assignee. A
 -- | tap opens the issue's page: Status, Assignee, Type, In lists, Open in Jira. With Jira not connected it shows made-up
 -- | issues under a note that says so and how to connect it. The lane's filter box filters by key, summary, assignee and
--- | status. Every word is a text node.
+-- | status. Every word is a text node. Story #363: in Graph mode (the lane head's switch; Jira connected) the groups give
+-- | way to a what-blocks-what graph of the same tickets (Component.JiraGraph, drawn by GraphPanel); the chips, the list
+-- | lines and the filter stay, and a ticket's page (from the list) still wins.
 module Component.JiraPanel
   ( Props
   , render
@@ -14,6 +16,7 @@ import Prelude
 
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.GraphPanel as GraphPanel
 import Component.JiraHelpers (Issue, JiraState, countText, errorWords, filterRows, issueTone, issues, jiraGroups, listChips, pickedLists, safeLink, sampleLists)
 import Component.PlanList as PL
 import Component.View (button, empty, testId)
@@ -25,8 +28,8 @@ import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (secondsAgo)
 
--- | open: the issue whose page is shown (its key); doneOpen: the Done group unfolded.
-type Props = { jira :: JiraState, pick :: Maybe String, filter :: String, now :: Number, open :: Maybe String, doneOpen :: Boolean }
+-- | open: the issue whose page is shown (its key); doneOpen: the Done group unfolded. graph: the lane in Graph mode.
+type Props = { jira :: JiraState, pick :: Maybe String, filter :: String, now :: Number, open :: Maybe String, doneOpen :: Boolean, graph :: Maybe GraphPanel.Props }
 
 render :: forall w. Props -> HH.HTML w Action
 render p =
@@ -48,11 +51,16 @@ render p =
       <>
         if not p.jira.loaded then [ empty "ai.jira.empty" "Loading…" ]
         else if null picked then [ empty "ai.jira.empty" "No tickets." ]
-        else
-          [ PL.group "ai.jira" { key: "upNext", title: "Up next", rows: map item g.upNext, note: if null g.upNext then Just "Nothing waiting to start." else Nothing } []
-          , PL.group "ai.jira" { key: "inProgress", title: "In progress", rows: map item g.inProgress, note: if null g.inProgress then Just "Nothing in progress." else Nothing } []
-          ]
-            <> (if null g.done then [] else [ PL.fold "ai.jira" { title: "Done", open: p.doneOpen, toggle: JiraDone, rows: map item g.done } ])
+        else case p.graph of
+          Just gp | not sample ->
+            [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.jira.graph.legend" ] [ HH.text "Solid arrow: blocks. Dashed arrow: parent or epic. Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira." ]
+            , GraphPanel.render gp
+            ]
+          _ ->
+            [ PL.group "ai.jira" { key: "upNext", title: "Up next", rows: map item g.upNext, note: if null g.upNext then Just "Nothing waiting to start." else Nothing } []
+            , PL.group "ai.jira" { key: "inProgress", title: "In progress", rows: map item g.inProgress, note: if null g.inProgress then Just "Nothing in progress." else Nothing } []
+            ]
+              <> (if null g.done then [] else [ PL.fold "ai.jira" { title: "Done", open: p.doneOpen, toggle: JiraDone, rows: map item g.done } ])
   sampleNote =
     HH.div [ cls [ "plan-note", "jira-sample" ], testId "ai.jira.sample" ]
       [ HH.span_ [ HH.text "Jira is not connected: these are made-up issues to show the tab. Connect Jira in the Issues and plans watcher." ]

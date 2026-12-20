@@ -1,0 +1,1 @@
+- The board's header has a Claude menu with Compact, Clear and Restart (story #357). Clear types /clear; Restart restarts Claude in its tmux pane, same folder and profile. Both ask first, and the bridge then wakes the fresh session so it starts its chat watcher.

@@ -3,6 +3,7 @@
 -- | nothing moved since `?since=last`.
 module Bridge.Types.Jira
   ( JiraRow
+  , JiraLink
   , JiraList
   , JiraPage
   , decodeJiraRow
@@ -27,7 +28,12 @@ type JiraRow =
   , assignee :: Maybe String
   , kind :: Maybe String -- the issue type (Story, Bug, Task)
   , url :: Maybe String
+  , links :: Array JiraLink -- story #363: its blocks links and parent, for the Jira tab's graph ([] from an older poll)
   }
+
+-- | rel: blocks (this ticket blocks key), blockedBy (key blocks this one) or parent (key is its parent or epic). The
+-- | other ticket's summary, status and category, as the link named them (it may be in no list).
+type JiraLink = { key :: String, rel :: String, summary :: String, status :: String, cat :: String }
 
 -- | One list: a name and its JQL; `group` draws it grouped by status. total: how many Jira has (when it said); more:
 -- | there are more than these rows. error: the last fetch failed (the rows are the last good ones).
@@ -67,7 +73,19 @@ decodeJiraRow j = do
     , assignee: nonEmpty (str o "assignee")
     , kind: nonEmpty (str o "type")
     , url: str o "url" >>= \u -> if isWeb u then Just u else Nothing
+    , links: mapMaybe decodeLink (arr o "links")
     }
+  where
+  decodeLink l = do
+    x <- obj l
+    k <- str x "key"
+    rel <- str x "rel"
+    if rel == "blocks" || rel == "blockedBy" || rel == "parent" then Just { key: k, rel, summary: strOr k x "summary", status: strOr "" x "status", cat: catWord (str x "cat") } else Nothing
+  catWord = case _ of
+    Just "new" -> "new"
+    Just "indeterminate" -> "indeterminate"
+    Just "done" -> "done"
+    _ -> ""
 
 decodeJiraList :: Json -> Maybe JiraList
 decodeJiraList j = do

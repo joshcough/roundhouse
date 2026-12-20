@@ -1,0 +1,2 @@
+- A long chat message now reaches Claude whole: the bridge cut every message at 8000 characters without saying so. Messages up to 50000 characters are kept whole; a longer one is refused with a clear error instead of being cut (to-do #1782).
+- When the mid-turn hand-over must shorten a very long message, it now gives a command that prints the whole message.

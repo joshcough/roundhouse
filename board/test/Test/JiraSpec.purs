@@ -53,7 +53,7 @@ spec = describe "Jira (the lane, its lists, the To do tag)" do
         (applyPage 20.0 (p { unchanged = true, lists = [] }) st).lists `shouldEqual` st.lists
         (applyPage 20.0 (p { configured = false, lists = [] }) st).configured `shouldEqual` false
   it "groups by category (new, indeterminate, done, unknown), then by first appearance" do
-    let r k s c = { key: k, summary: "", status: s, cat: c, assignee: Nothing, kind: Nothing, url: Nothing }
+    let r k s c = { key: k, summary: "", status: s, cat: c, assignee: Nothing, kind: Nothing, url: Nothing, links: [] }
     let rows = [ r "A-1" "Done" "done", r "A-2" "Review" "indeterminate", r "A-3" "Odd" "", r "A-4" "Doing" "indeterminate", r "A-5" "Backlog" "new", r "A-6" "Review" "indeterminate" ]
     map (\g -> Tuple g.status (map _.key g.rows)) (statusGroups rows) `shouldEqual`
       [ Tuple "Backlog" [ "A-5" ], Tuple "Review" [ "A-2", "A-6" ], Tuple "Doing" [ "A-4" ], Tuple "Done" [ "A-1" ], Tuple "Odd" [ "A-3" ] ]

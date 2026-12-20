@@ -1,0 +1,2 @@
+- Jira tab: a Graph mode (the lane head's List / Graph switch, or g) draws the shown tickets as a what-blocks-what graph: blocks links as arrows from the blocker, parent and epic links dashed, linked tickets outside the lists faded, each box a link to the ticket in Jira and naming the agents and to-dos working on it (story #363).
+- The Issues and plans watcher's Jira searches also read each ticket's blocks links and parent (at most 10 a ticket; dropped, never the tickets, past 3 MB); the bridge takes a Jira sync of up to 4 MB.

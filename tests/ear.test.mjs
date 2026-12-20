@@ -300,6 +300,7 @@ test("hand-over (B.2): one row bigger than the whole room is cut and marked, nev
   const o = out(await run(fixture("post-tool-use", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url})));
   assert.ok(o.additionalContext.length < 10000, String(o.additionalContext.length));
   assert.match(o.additionalContext, /^TERMINAL MSG #20 /m); assert.match(o.additionalContext, /\[cut: the full text is row #20/);
+  assert.match(o.additionalContext, /print it with: curl -s "http:\/\/127\.0\.0\.1:\d+\/v1\/terminal\?since=19&app=chat&by=hook"\]/, "to-do #1782: a command that prints the whole row");
   assert.equal(readFileSync(path.join(sb.state, "term-seen-ai"), "utf8").trim(), "20");
   assert.match(out(await run(fixture("post-tool-use", sb), hookEnv(sb, {BRIDGE_URL: b.srv.url}))).additionalContext, /#21 \[chat\]: after/);
 });

@@ -305,6 +305,10 @@ stateDiagram-v2
   A row can wait on another row, a PR, a worker or a date, and ticks itself when that ends (`--closes-on`,
   `--waits-on`). A row of Claude's nobody is on turns Idle. Watchers add rows that exist only while their reason holds.
   Rows you should see after the fact (money, your data, anything irreversible, failures) go to Catch up.
+- **Recurring rows** (`--every 24h | "daily 07:00" | "mon 09:00"`, `bridge/recur.mjs`): the next due time is the row's
+  not-before time, so at each due time the settle loop makes it ready once and wakes Claude (`TODO READY`); a run missed
+  while the Mac slept fires once on wake. A tick records the run as a done row and re-arms the row from that moment.
+  Pause, Resume and Delete are on the board and in the app. A schedule only makes a row ready: it never runs anything.
 - **Stories** ([stories.md](stories.md)): outcomes with acceptance criteria, blocked-by links and one planned order,
   kept in GitHub Issues by `tools/stories.mjs` and the stories skill. A feature ask becomes a story; a PR that says
   `Closes #n` closes it, and the reusable workflow `.github/workflows/stories.yml` gates the PR and writes the

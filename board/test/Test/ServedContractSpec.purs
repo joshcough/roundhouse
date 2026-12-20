@@ -239,7 +239,7 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     j <- load
     let
       jumps kind = kind == "todo" || kind == "agent" || kind == "change" -- a start time (kind "time", to-do #211) has no row to jump to
-      wantChips o = map (\x -> fromMaybe { label: "?", problem: false, target: Nothing, role: "?" } (obj x >>= \c -> (\text kind id role tone -> { label: text, problem: tone == "warn", target: if jumps kind then Just (kind <> ":" <> id) else Nothing, role: if role == "unblocks" then "unblocks" else if role == "from" then "" else "waits on" }) <$> str c "text" <*> str c "kind" <*> str c "id" <*> str c "role" <*> str c "tone")) (arr o "chips")
+      wantChips o = map (\x -> fromMaybe { label: "?", problem: false, target: Nothing, role: "?" } (obj x >>= \c -> (\text kind id role tone -> { label: text, problem: tone == "warn", target: if jumps kind then Just (kind <> ":" <> id) else Nothing, role: if role == "unblocks" then "unblocks" else if role == "repeats" then "repeats" else if role == "from" then "" else "waits on" }) <$> str c "text" <*> str c "kind" <*> str c "id" <*> str c "role" <*> str c "tone")) (arr o "chips")
       drawn = map (\c -> { label: c.label, problem: c.problem, target: c.target, role: c.role })
     case decodeTodosPage (at j [ "todos", "served" ]) of
       Nothing -> fail "the todos page did not decode"

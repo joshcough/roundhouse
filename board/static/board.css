@@ -404,6 +404,9 @@ button.group { cursor: pointer; }
 .your-step-then { font-size: 12px; }
 .your-step .your-step-done { align-self: flex-start; }
 /* The Idle rule: Claude's rows nobody is on (orange: a warning, always with its words), and the "Still want these?" list. */
+/* story #324: a closed repeating row's next time (or Paused), a run's time: a line under the title, never folded */
+.row.todo .row-sub { font-size: 13px; color: var(--dim); padding: 0 0 2px 34px; }
+.row.todo .row-sub.paused { color: var(--warn); }
 .q-status.idle-chip { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, var(--grid)); }
 .group.idle-head { color: var(--warn); }
 .stale-list { border-color: color-mix(in srgb, var(--warn) 40%, var(--grid)); gap: 10px; }

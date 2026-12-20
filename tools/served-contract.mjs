@@ -67,6 +67,10 @@ export function todoSeed() {
     t(28, {source: "review", ext: "review:github:r#5:c1", repo: "o/r", url: "https://github.com/o/r/pull/5#discussion_r1", change: "r#5", title: "alice on r#5: Can we rename this?", detail: "Can we rename this?"}), // a new comment on his change (story #178): one tick box
     t(29, {source: "review", ext: "review:github:r#5:c2", repo: "o/r", url: "https://github.com/o/r/pull/5#issuecomment-2", change: "r#5", done: true, doneAt: NOW - 10 * MIN, doneBy: "dismissed", doneNote: "Marked handled by you", dismissedAt: NOW - 10 * MIN, dismissedBy: "user", dismissSig: "[]"}), // one he marked handled: Undo only
     t(30, {kind: "for-claude", detail: "x", later: true, laterAt: NOW - MIN}), // parked in Later (story #253): still Claude's, Bring back only
+    t(31, {kind: "for-claude", detail: "x", every: {kind: "at", min: 420, text: "daily 07:00"}, notBefore: NOW + 18 * 60 * MIN, blk: true, runs: 2, lastRun: NOW - 6 * 60 * MIN}), // recurring (story #324): armed, its next time
+    t(32, {kind: "for-claude", detail: "x", every: {kind: "span", ms: 24 * 60 * MIN, text: "24h"}, notBefore: NOW - 30 * MIN, readyAt: NOW - 30 * MIN, runs: 1}), // recurring and due: Done ticks it
+    t(33, {every: {kind: "at", min: 540, days: [1], text: "mon 09:00"}, notBefore: NOW + 3 * 24 * 60 * MIN, blk: true, paused: true}), // recurring, paused: Resume
+    t(34, {kind: "for-claude", detail: "x", done: true, doneAt: NOW - 11 * MIN, runOf: 31, run: 2, doneNote: "Run 2 of #31 · daily 07:00 · Dec 13 07:12"}), // a finished run of #31: delete only
   ]};
 }
 

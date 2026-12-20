@@ -153,7 +153,7 @@ chipsOf t = map one t.chips
     { label: c.text
     , target: if c.kind == "todo" || c.kind == "agent" || c.kind == "change" then Just (c.kind <> ":" <> c.id) else Nothing
     , problem: c.tone == "warn"
-    , role: if c.role == "unblocks" then "unblocks" else if c.role == "from" then "" else "waits on" -- "from": a start time (to-do #211), its words say it all
+    , role: if c.role == "unblocks" then "unblocks" else if c.role == "repeats" then "repeats" else if c.role == "from" then "" else "waits on" -- "from": a start time (to-do #211), its words say it all; "repeats": a recurring row (story #324)
     }
 
 nextTab :: Tab -> Tab

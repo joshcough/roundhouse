@@ -25,6 +25,7 @@ module Bridge.MonadBridge
   , staleTodo
   , dismissTodo
   , laterTodo
+  , repeatTodo
   , laterTodos
   , groupTodo
   , priorityTodo
@@ -178,6 +179,10 @@ dismissTodo id = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (
 
 -- | POST /v1/todos/<id>/action {action: later | back} (story #253): park a row in Later (it keeps whose it is), or bring it
 -- | back to its owner's column.
+-- | A recurring row (story #324): {action: pause | resume | drop}.
+repeatTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
+repeatTodo id what = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString what) ]))
+
 laterTodo :: forall m. MonadBridge m => Int -> Boolean -> m (Either ApiError Json)
 laterTodo id park = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString (if park then "later" else "back")) ]))
 

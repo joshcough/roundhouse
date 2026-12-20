@@ -167,9 +167,12 @@ test("every open row with waits or rows waiting on it is served its chips: one p
   for (const r of c.todos.served.todos) {
     if (r.done) { assert.equal(r.chips, undefined, "#" + r.id); continue; }
     const waits = r.chips ? r.chips.filter(x => x.role === "waits" || x.role === "from") : [], unblocks = r.chips ? r.chips.filter(x => x.role === "unblocks") : [];
-    assert.equal(waits.length, (r.waits || []).length, "#" + r.id);
+    if (r.repeat) { // story #324: one "repeats" chip first, in place of the start-time chip
+      assert.equal(r.chips[0].role, "repeats", "#" + r.id); assert.equal(r.chips[0].kind, "repeat");
+      assert.equal(waits.length, (r.waits || []).filter(w => w.notBefore == null).length, "#" + r.id);
+    } else assert.equal(waits.length, (r.waits || []).length, "#" + r.id);
     assert.deepEqual(unblocks.map(x => +x.id), r.blocks || [], "#" + r.id);
-    for (const x of r.chips || []) { assert.ok(["todo", "agent", "change", "time"].includes(x.kind)); assert.ok(["plain", "warn"].includes(x.tone)); assert.ok(x.text); }
+    for (const x of r.chips || []) { assert.ok(["todo", "agent", "change", "time", "repeat"].includes(x.kind)); assert.ok(["plain", "warn"].includes(x.tone)); assert.ok(x.text); }
   }
   assert.deepEqual(c.todos.expect.rows.find(r => r.id === 21).chips.map(x => [x.text, x.tone]), [
     ["#2 Row 2", "plain"], ["agent Piano build · failed", "warn"], ["MR !1", "plain"], ["MR !3 · closed", "warn"],

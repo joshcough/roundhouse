@@ -23,7 +23,7 @@ import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -319,6 +319,7 @@ type State =
   , fixSending :: Array String -- rows whose message is on its way: no second send
   , fixError :: Maybe FixError -- the row whose Send failed, and why (shown on that row only)
   , wrongAsk :: Maybe String -- docs/plans/2026-12-11-work-reconcile.md: the Work row whose "This is wrong" waits for File it / Cancel
+  , dropAsk :: Maybe Int -- story #324: the recurring row whose Delete waits for its confirm / Cancel
   , stopAsk :: Maybe String -- to-do #832: the orphaned job whose Stop waits for Stop it / Cancel
   , wrongSending :: Array String
   , resumeSending :: Array String -- to-do #925: paused rows whose Resume is on its way: no second send
@@ -540,6 +541,7 @@ initialState i =
   , fixError: Nothing
   , wrongAsk: Nothing
   , stopAsk: Nothing
+  , dropAsk: Nothing
   , wrongSending: []
   , resumeSending: []
   , askSending: []
@@ -1185,7 +1187,7 @@ finishedOf s = case s.finishedCounts of
   Nothing -> s.finished
 
 todosProps :: State -> TodosPanel.Props
-todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, scope: Proj.scopeWords s.project, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds }
+todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, counts: s.todoCounts, scope: Proj.scopeWords s.project, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, dropAsk: s.dropAsk }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -1938,6 +1940,9 @@ handleAction = case _ of
     s <- H.get
     let v = trim (fromMaybe "" (M.lookup ("group:" <> show id) s.stepDrafts))
     for_ (find (\t -> t.id == id) s.todos) \t -> unless (v == "" || Just v == t.group) (setGroup id v)
+  RepeatTodo id "drop-ask" -> H.modify_ _ { dropAsk = Just id }
+  RepeatTodo _ "drop-cancel" -> H.modify_ _ { dropAsk = Nothing }
+  RepeatTodo id what -> H.modify_ (_ { dropAsk = Nothing }) *> repeatRow id what
   SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)
   PriorityTodo id p -> setPriority id p
   SeenAll ids -> markTodosSeen ids seenTodos
@@ -2671,12 +2676,14 @@ tick id done = do
   s0 <- H.get
   unless (elem id s0.ticking) do
     for_ (find (\t -> t.id == id && canTick t) s0.todos) \row -> do -- only a tap the bridge takes (its served `actions`): never an issue, plan, ci or question card row
-      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { done = done } else t) st.todos, tickError = Nothing, undo = Nothing }
+      -- story #324: a recurring row stays where it is (the bridge re-arms it and puts the run in Done), and has no Undo
+      let repeats = isJust row.repeat
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id && not repeats then t { done = done } else t) st.todos, tickError = Nothing, undo = Nothing }
       r <- tickTodo id done
       now <- H.gets _.now
       case r of
         Right _ -> do
-          H.modify_ \st -> st { ticking = delete id st.ticking, undo = Just { id, title: row.title, done, dismissed: false, at: now } }
+          H.modify_ \st -> st { ticking = delete id st.ticking, undo = if repeats then Nothing else Just { id, title: row.title, done, dismissed: false, at: now }, rowNote = if repeats then Just { text: "Done: " <> row.title <> ". This run is saved in Done; it comes back at its next time.", at: now } else st.rowNote }
           round [ PollTodos ]
         Left e -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then t { done = row.done } else t) st.todos, tickError = Just { text: errorText e, at: now } }
@@ -2828,6 +2835,26 @@ setGroup id g = do
           round [ PollTodos ]
         Left e -> do
           H.modify_ \st -> st { todos = map (\t -> if t.id == id then t { group = row.group } else t) st.todos, tickError = Just { text: errorText e, at: now } }
+          failed e
+
+-- | Pause, Resume or Delete on a recurring row (story #324): sent (Delete takes the row off at once), put back as it was
+-- | on a refusal (with the reason). The next poll brings the bridge's own view of it (its chip, its next time).
+repeatRow :: forall o m. MonadAff m => MonadBridge m => Int -> String -> H.HalogenM State Action () o m Unit
+repeatRow id what = do
+  s0 <- H.get
+  unless (elem id s0.ticking) do
+    for_ (find (\t -> t.id == id && elem what (handActions t)) s0.todos) \row -> do
+      let gone = what == "drop"
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = if gone then filter (\t -> t.id /= id) st.todos else st.todos, tickError = Nothing, openTodos = if gone then delete id st.openTodos else st.openTodos }
+      r <- repeatTodo id what
+      now <- H.gets _.now
+      case r of
+        Right _ -> do
+          let note = if what == "pause" then "Paused: " <> row.title <> ". No runs until you resume it." else if what == "resume" then "Resumed: " <> row.title <> ". It comes back at its next time." else "Deleted: " <> row.title <> ". Its finished runs stay in Done."
+          H.modify_ \st -> st { ticking = delete id st.ticking, rowNote = Just { text: note, at: now } } -- story #324 (UI review): say what happened
+          round [ PollTodos ]
+        Left e -> do
+          H.modify_ \st -> st { ticking = delete id st.ticking, todos = if gone then st.todos <> [ row ] else st.todos, tickError = Just { text: errorText e, at: now } }
           failed e
 
 -- | His priority chip: drawn at once (and marked his), sent, put back as it was on a refusal (with the reason). The next

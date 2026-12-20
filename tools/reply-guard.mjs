@@ -1,0 +1,65 @@
+// tools/reply-guard.mjs — the reply guard's reading of a turn (story #356: every reply meant for the user reaches the
+// chat). The Stop hook (tools/bridge-hook.mjs, replyGuard) reads the session's transcript (JSONL, Claude Code's
+// transcript_path) and asks: since the turn's last input (a chat message the watcher printed, GRANT, REPORT, a worker's
+// hand-back, a task notice, or a prompt typed at the terminal), did the session send anything to the chat (--say, --done,
+// --ask, --agent-done, an AskUserQuestion card)? If not and the turn ends with text, that text is the reply the user never
+// saw. Pure functions only: the hook does the reading, the bridge calls and the state.
+import fs from "node:fs";
+
+const TAIL_BYTES = 8 * 1024 * 1024; // a turn longer than this is not read whole: the guard then does nothing
+
+// The transcript's last TAIL_BYTES as parsed entries (bad lines skipped); `whole` is false when the file was cut.
+export function readTail(file, max = TAIL_BYTES) {
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const size = fs.fstatSync(fd).size, n = Math.min(size, max), buf = Buffer.alloc(n);
+    fs.readSync(fd, buf, 0, n, size - n);
+    let lines = buf.toString("utf8").split("\n");
+    if (n < size) lines = lines.slice(1); // the first line was cut in half
+    const entries = [];
+    for (const l of lines) { if (!l.trim()) continue; try { entries.push(JSON.parse(l)); } catch {} }
+    return {entries, whole: n === size};
+  } catch { return null; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+
+const blocks = m => { const c = m && m.message && m.message.content; return typeof c === "string" ? [{type: "text", text: c}] : Array.isArray(c) ? c.filter(b => b && typeof b === "object") : []; };
+const textOf = bs => bs.filter(b => b.type === "text" && typeof b.text === "string").map(b => b.text).join("\n\n");
+const resultText = b => typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.filter(x => x && x.type === "text").map(x => String(x.text || "")).join("\n") : "";
+const main = e => e && !e.isSidechain && (e.type === "user" || e.type === "assistant");
+const hookText = e => e.isMeta || e.hookText || e.isCompactSummary || /^(Stop hook feedback|<system-reminder>)/.test(textOf(blocks(e)).trimStart());
+// A turn's input: a user entry with words of its own (not only tool results, not a hook's feedback or a meta line).
+const isInput = e => main(e) && e.type === "user" && !hookText(e) && blocks(e).some(b => b.type === "text" && String(b.text).trim());
+
+// A Bash command that sends something to the chat through the bridge's CLI.
+export const SEND_RX = /bridge[\w.-]*\.mjs\b[\s\S]*?(?:^|\s)--(?:say|done|ask|agent-done)(?=\s|=|$)/m;
+const WATCH_RX = /term-watch\.sh|nr-watch/;
+const READ_TOOLS = new Set(["Read", "TaskOutput", "BashOutput"]);
+const sends = b => (b.name === "Bash" && SEND_RX.test(String(b.input && b.input.command || ""))) || b.name === "AskUserQuestion";
+const watcherStart = b => (b.name === "Bash" || b.name === "Monitor") && WATCH_RX.test(String(b.input && b.input.command || "") + " " + String(b.input && b.input.description || ""));
+const readOnly = b => READ_TOOLS.has(b.name) || (b.name === "Bash" && /^\s*(cat|tail|head)\s[^;&|<>`$]*$/.test(String(b.input && b.input.command || "")));
+
+// The turn the transcript ends with: {key, input, sent, text, tools, renewOnly}, or null when no input is in reach.
+//   key: the input's uuid (it stays the same across a Stop refusal: the hook's feedback is not an input)
+//   sent: the turn sent something to the chat;  text: the turn's final text (the assistant's words after its last tool)
+//   renewOnly: the turn's only work was restarting the watcher after WATCH RENEW (and reading its output)
+export function lastTurn(entries, extra = "") {
+  let i = entries.length - 1;
+  while (i >= 0 && !isInput(entries[i])) i--;
+  if (i < 0) return null;
+  const input = entries[i], turn = entries.slice(i + 1).filter(main);
+  const tools = turn.filter(e => e.type === "assistant").flatMap(e => blocks(e).filter(b => b.type === "tool_use"));
+  const results = turn.filter(e => e.type === "user").flatMap(e => blocks(e).filter(b => b.type === "tool_result")).map(resultText).join("\n");
+  const parts = [];
+  for (let j = turn.length - 1; j >= 0; j--) {
+    const e = turn[j], bs = blocks(e);
+    if (e.type !== "assistant" || bs.some(b => b.type === "tool_use")) break;
+    const t = textOf(bs); if (t.trim()) parts.unshift(t);
+  }
+  const renew = /WATCH RENEW/.test(textOf(blocks(input)) + "\n" + results + "\n" + extra);
+  return {key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: tools.some(sends), text: parts.join("\n\n").trim(), tools: tools.map(b => b.name),
+    renewOnly: renew && tools.some(watcherStart) && tools.every(b => watcherStart(b) || readOnly(b))};
+}
+
+// The output file a task notice names (<output-file>…</output-file>), so the hook can look for WATCH RENEW in it.
+export const outputFileOf = input => { const m = /<output-file>([^<\n]+)<\/output-file>/.exec(String(input || "")); return m ? m[1].trim() : ""; };

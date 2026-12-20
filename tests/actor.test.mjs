@@ -25,7 +25,7 @@ const WANT = {
   "question-tick": ["person"], "row-seen": ["person"], "rows-seen": ["person"], "question-decide": ["claude"],
   "tap-no-turn": ["person"], "tick-by-him": ["person"], "reply-answers": ["person"], "notices": ["person"],
   "agent-stop": ["person"], "agent-resume": ["person"], "tabs": ["person"], "dismiss-finished": ["person"], "star": ["person"], "transcript": ["person"],
-  "compact": ["person"],
+  "compact": ["person"], "session-reset": ["person"],
 };
 
 test("actorOf: person only with the board's key or a paired app's key; a local program is claude; anything else unknown", () => {
@@ -156,6 +156,7 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
     "star": async c => { const n = await b.req("POST", "/v1/inbox", b.local(), {text: "star me " + (++b.n), app: "chat"}); const id = n.json.id; const r = await c.send("POST", "/v1/board/star", {kind: "note", id, on: true}); const got = (await b.keyed("GET", "/v1/board/thread")).json.rows.find(x => x.kind === "note" && x.id === id); return ok(r.status) && !!(got && got.starred); }, // story #212: a star on a chat message, his tap only
     "transcript": async c => { await b.req("POST", "/v1/inbox", b.local(), {text: "save me " + (++b.n), app: "chat"}); const r = await c.send("GET", "/v1/board/transcript"); return ok(r.status) && r.json.markdown.includes("save me " + b.n); }, // story #152: Save transcript, his tap only
     "compact": async c => (await c.send("POST", "/v1/session/compact", {})).status === 409, // to-do #516/#1492: his tap passes the gate (409: no tmux in the test, so nothing is typed); anyone else is refused
+    "session-reset": async c => (await c.send("POST", "/v1/session/clear", {})).status === 409 && (await c.send("POST", "/v1/session/restart", {})).status === 409, // story #357: his tap passes the gate (409: no tmux in the test, so nothing is typed or restarted); anyone else is refused
     "dismiss-finished": async c => { const id = "jf" + (++b.n); const r = await c.send("POST", "/v1/board/dismissed", {id}); const got = (await b.req("GET", "/v1/watchers", b.local())).json.host.dismissedFinished; return ok(r.status) && got.includes(id); }, // to-do #1039: Dismiss on a Just finished row, his tap only
   };
   for (const [rule, run] of Object.entries(endpoints)) for (const [name, c] of Object.entries(callers)) {

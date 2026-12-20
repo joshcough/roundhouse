@@ -420,7 +420,7 @@ import {runTermBoard} from "./termboard.mjs";
 import {queueLiveWorkers, queueLiveIds, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
-import {compactBlockers, autoCompactDue, sendCompact, findTmux, validTarget} from "./compact.mjs";
+import {compactBlockers, autoCompactDue, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
 import {boardLocalRouteOk, TERMINAL_TEXT_MAX} from "./board.mjs";
 import {FILE_MAX, FILES_PER_MIN, FILE_TYPE, FILE_LINE_RE, keepFile, pathsAsk, dropPaths} from "./files.mjs"; // story #277
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
@@ -2797,13 +2797,13 @@ if (RPC_SECRET) PHONE.on("rpc-part", (b, env, dev) => {
 const TMUX_BIN = () => findTmux(process.env);
 const COMPACT_IDLE_MS = envMs("BRIDGE_COMPACT_IDLE_MS", 10000), COMPACT_AUTO_IDLE_MS = envMs("BRIDGE_COMPACT_AUTO_IDLE_MS", 60000), COMPACT_GAP_MS = envMs("BRIDGE_COMPACT_GAP_MS", 120000), COMPACT_RECENT_MS = envMs("BRIDGE_COMPACT_RECENT_MS", 60000); // tests and drills only
 const compactShown = () => !!(aiSession && aiSession.tmux && TMUX_BIN() && aiStateOf() !== "offline");
-let compactSending = false;
+let sessionBusy = ""; // one lock for everything that types into Claude's pane or restarts it (story #357, plan review 2): "compact", "clear", "restart"
 function compactFacts(auto) {
   let agents = [], todos = [];
   try { agents = agentsLoad(AGENTS_FILE).agents || []; } catch { /* no store: no workers */ }
   try { todos = todosLoad(TODOS_FILE).todos || []; } catch { /* no store: no questions */ }
   const why = compactBlockers({session: aiSession, hook: aiHook, agents, todos, asks: openAsks().length + openCards().length, earOff: earOffOn(), auto, idleMs: auto ? COMPACT_AUTO_IDLE_MS : COMPACT_IDLE_MS});
-  if (compactSending) why.unshift("A compact is being sent.");
+  if (sessionBusy) why.unshift(busyWords());
   else if (aiSession && aiSession.compactAt && Date.now() - aiSession.compactAt < COMPACT_RECENT_MS) why.unshift("Claude was compacted at " + clock(aiSession.compactAt) + "; give it a minute.");
   return {why, agents};
 }
@@ -2816,7 +2816,7 @@ async function compactNow(who, auto = false) { // {status, body}
   if (!compactShown()) return {status: 409, body: {error: {message: "Claude is not running inside tmux, so the bridge cannot compact it (docs/compact.md)."}}};
   const {why} = compactFacts(auto);
   if (why.length) return {status: 409, body: {error: {message: why[0]}, why}};
-  compactSending = true;
+  sessionBusy = "compact";
   try {
     const pid = (aiHook && aiHook.session === aiSession.id && aiHook.pid) || aiSession.pid;
     const r = await sendCompact({tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: pid});
@@ -2824,12 +2824,12 @@ async function compactNow(who, auto = false) { // {status, body}
     aiSession.compactAt = Date.now(); aiSessionSave();
     console.log(`compact (${who}): typed /compact into tmux pane ${aiSession.tmux.pane}`);
     return {status: 200, body: {ok: true, at: aiSession.compactAt}};
-  } finally { compactSending = false; }
+  } finally { if (sessionBusy === "compact") sessionBusy = ""; }
 }
 const COMPACT_TICK_MS = envMs("BRIDGE_COMPACT_TICK_MS", 30000); // tests only
 setInterval(() => {
   try {
-    if (compactSending || !compactShown()) return;
+    if (sessionBusy || !compactShown()) return;
     const on = resolveSettings({flags: SETTING_FLAGS, file: readSettingsFile(SETTINGS_PATH).values, env: process.env}).compactWhenDone.value;
     if (!on) return;
     const {why, agents} = compactFacts(true);
@@ -2837,6 +2837,79 @@ setInterval(() => {
     compactNow("all work finished", true).catch(err => console.error("compact: " + err.message));
   } catch (err) { console.error("compact: " + err.message); }
 }, COMPACT_TICK_MS).unref();
+
+// ---- Clear and Restart (story #357, bridge/compact.mjs, docs/compact.md, docs/plans/2026-12-21-session-buttons.md): beside
+// Compact, the same tmux pane, his tap only (actor rule "session-reset"); the board asks the confirm first. Clear types
+// /clear under Compact's idle rules. Restart runs `respawn-pane -k` on a pane a Roundhouse launcher started (the same
+// command, folder and profile), mid-turn too: a stuck turn is the reason to restart. Afterwards the new session registers
+// from the same pane (POST /v1/ai-session, source clear or startup) and the bridge types the wake line, so it starts its
+// chat watcher; a refused line is tried again every 5 s, for 2 minutes. Memory only: a bridge restart in between loses it.
+const SESSION_WAKE_WAIT_MS = envMs("BRIDGE_SESSION_WAKE_WAIT_MS", 120000), SESSION_WAKE_DELAY_MS = envMs("BRIDGE_SESSION_WAKE_DELAY_MS", 3000), SESSION_WAKE_RETRY_MS = envMs("BRIDGE_SESSION_WAKE_RETRY_MS", 5000); // tests and drills only
+const wakeText = kind => `Roundhouse: the board ${kind === "clear" ? "cleared" : "restarted"} this session. Start the chat watcher now (the command is in your SessionStart note), then wait for messages.`;
+const busyWords = () => ({compact: "A compact is being sent.", clear: "Claude is being cleared.", restart: "Claude is being restarted."}[sessionBusy] || "Claude is busy.");
+const claudePidNow = () => (aiHook && aiSession && aiHook.session === aiSession.id && aiHook.pid) || (aiSession && aiSession.pid) || 0;
+let sessionAfter = null; // {kind, oldId, socket, pane, at, state: "waiting"|"waking"|"back"|"lost", why}
+let restartSeen = {key: "", facts: null, checking: false, at: 0}; // restartFacts per session, pane and pid: a tmux call, so not on every status poll; a "no" is asked again after 30 s (code review 2: a passing tmux or ps hiccup must not hide Restart for a stuck session)
+function restartFactsNow() { // the last answer for this pane, or null while the first check runs
+  const key = [aiSession.id, aiSession.tmux.socket, aiSession.tmux.pane, claudePidNow()].join(" ");
+  if ((restartSeen.key !== key || (restartSeen.facts && !restartSeen.facts.ok && Date.now() - restartSeen.at > 30000)) && !restartSeen.checking) {
+    restartSeen.checking = true;
+    restartFacts({tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: claudePidNow()})
+      .then(f => { restartSeen = {key, facts: f, checking: false, at: Date.now()}; }, err => { restartSeen = {key, facts: {ok: false, why: String(err.message || err)}, checking: false, at: Date.now()}; });
+  }
+  return restartSeen.key === key ? restartSeen.facts : null;
+}
+const notCompactRecent = w => !w.startsWith("Claude was compacted at "); // Compact's own minute does not hold Clear back
+function sessionStatus() { // GET /v1/status `session` (the Mac's board only, until the app's relay passes Clear and Restart: bridge/board.mjs APP_BOARD_MAC_ONLY), or null (no buttons: only beside Compact)
+  if (!compactShown()) return null;
+  const clearWhy = compactFacts(false).why.filter(notCompactRecent);
+  const rf = sessionBusy ? null : restartFactsNow();
+  const restartWhy = sessionBusy ? busyWords() : !rf ? "Still checking that Claude can be restarted." : rf.ok ? "" : rf.why;
+  let workers = 0; try { workers = (agentsLoad(AGENTS_FILE).agents || []).filter(a => !a.task && ["running", "waiting", "queued"].includes(a.state)).length; } catch { /* no store */ }
+  const midTurn = !(aiHook && aiHook.session === aiSession.id && aiHook.event === "Stop");
+  const after = sessionAfter && Date.now() - sessionAfter.at < 5 * 60 * 1000 ? {kind: sessionAfter.kind, at: sessionAfter.at, state: sessionAfter.state, ...(sessionAfter.why ? {why: sessionAfter.why} : {})} : null;
+  return {clear: {ready: !clearWhy.length, why: clearWhy[0] || ""}, restart: {ready: !restartWhy, why: restartWhy, midTurn, workers, cards: openAsks().length + openCards().length}, ...(after ? {after} : {})};
+}
+function wakeLost(a) {
+  if (sessionAfter !== a || !["waiting", "waking"].includes(a.state)) return;
+  a.state = "lost"; a.why = `Claude did not come back after ${a.kind === "clear" ? "Clear" : "Restart"}${a.why ? " (" + a.why + ")" : ""}; look at its terminal.`;
+  if (sessionBusy === a.kind) sessionBusy = "";
+  console.log(`${a.kind}: ${a.why}`);
+}
+async function sessionReset(kind, who) { // {status, body}: Clear or Restart, his tap (the board already asked the confirm)
+  if (!compactShown()) return {status: 409, body: {error: {message: "Claude is not running inside tmux, so the bridge cannot " + kind + " it (docs/compact.md)."}}};
+  if (sessionBusy) return {status: 409, body: {error: {message: busyWords()}, why: [busyWords()]}};
+  if (kind === "clear") { const why = compactFacts(false).why.filter(notCompactRecent); if (why.length) return {status: 409, body: {error: {message: why[0]}, why}}; }
+  sessionBusy = kind;
+  const old = {id: aiSession.id, socket: aiSession.tmux.socket, pane: aiSession.tmux.pane}, o = {tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: claudePidNow()};
+  const before = sessionAfter, a = sessionAfter = {kind, oldId: old.id, socket: old.socket, pane: old.pane, at: Date.now(), state: "waiting", why: ""}; // waiting before the send: a fast registration is not missed (code review 3)
+  let r; try { r = kind === "clear" ? await sendClear(o) : await sendRestart(o); } catch (err) { r = {ok: false, why: String((err && err.message) || err)}; }
+  if (!r.ok) { if (sessionAfter === a) sessionAfter = before; sessionBusy = ""; console.log(`${kind} (${who}): not sent: ${r.why}`); return {status: 409, body: {error: {message: r.why}, why: [r.why]}}; }
+  aiSession.compactAt = a.at; aiSessionSave(); // the auto-compact setting leaves the fresh session alone (plan review 2)
+  setTimeout(() => wakeLost(a), SESSION_WAKE_WAIT_MS).unref();
+  console.log(kind === "clear" ? `clear (${who}): typed /clear into tmux pane ${old.pane}` : `restart (${who}): respawned tmux pane ${old.pane}`);
+  return {status: 200, body: {ok: true, at: a.at}};
+}
+function sessionRegistered(id, tmux, source) { // POST /v1/ai-session: is this the session Clear or Restart is waiting for?
+  const a = sessionAfter;
+  if (!a || !["waiting", "lost"].includes(a.state) || id === a.oldId || !tmux || tmux.pane !== a.pane || tmux.socket !== a.socket) return;
+  if (String(source || "") !== (a.kind === "clear" ? "clear" : "startup")) return; // a compact or resume in the window is not it (plan review 4)
+  a.state = "waking"; a.wakeAt = Date.now(); // a late return gets its own 2 minutes of tries
+  if (a.kind === "restart") { // the old process is gone, maybe without its SessionEnd: its open cards can never be used
+    const gone = [...asks.values()].filter(x => x.status === "open" && x.session === a.oldId).filter(x => askGone(x, "its session was restarted")).length;
+    if (gone) console.log(`restart: closed ${gone} card(s) of the old session`);
+  }
+  const wake = async () => {
+    if (sessionAfter !== a || a.state !== "waking") return;
+    if (Date.now() - a.wakeAt > SESSION_WAKE_WAIT_MS || !aiSession || aiSession.id !== id) return wakeLost(a);
+    if (earOffOn()) { a.state = "back"; if (sessionBusy === a.kind) sessionBusy = ""; console.log(`${a.kind}: back as ${id}; ear.off is set, so no wake line`); return; }
+    let r; try { r = await sendKeys({text: wakeText(a.kind), tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: claudePidNow()}); } catch (err) { r = {ok: false, why: String((err && err.message) || err)}; }
+    if (sessionAfter !== a) return;
+    if (r.ok) { a.state = "back"; a.why = ""; if (sessionBusy === a.kind) sessionBusy = ""; console.log(`${a.kind}: back as ${id}; typed the wake line`); return; }
+    a.why = r.why; setTimeout(wake, SESSION_WAKE_RETRY_MS).unref(); // he typed, copy mode: try again (plan review 5)
+  };
+  setTimeout(wake, SESSION_WAKE_DELAY_MS).unref();
+}
 
 // ---- bridge settings and restart (bridge/settings.mjs, to-do #290). GET /v1/bridge/settings: the keyed board and the
 // app's board (the paired phone's rpc included). Saving and restarting: the Mac's keyed board, or the paired phone with
@@ -5432,6 +5505,13 @@ const server = http.createServer(async (req, res) => {
     const r = await compactNow(req.appBoard ? "app board" : "board");
     return json(res, r.status, r.body);
   }
+  if (url.pathname === "/v1/session/clear" || url.pathname === "/v1/session/restart") { // story #357: Clear and Restart beside Compact, his own tap after the board's confirm
+    const kind = url.pathname.endsWith("/clear") ? "clear" : "restart";
+    if (req.method !== "POST") return json(res, 405, {error: {message: "POST to " + kind}});
+    if (!allows("session-reset", actor(req))) { console.log(`${kind} refused (403): not his tap (${actor(req)})`); return personRefused(res, (kind === "clear" ? "Clear" : "Restart") + " is the user's own tap on the board or in a paired app"); }
+    const r = await sessionReset(kind, req.appBoard ? "app board" : "board");
+    return json(res, r.status, r.body);
+  }
   if (url.pathname === "/v1/bridge/settings" || url.pathname === "/v1/bridge/restart") { // bridge settings (to-do #290)
     if (url.pathname === "/v1/bridge/settings" && req.method === "GET") {
       if (!req.board && !req.appBoard) return json(res, 403, {error: {message: "the bridge's settings are read by the board"}});
@@ -5614,6 +5694,7 @@ const server = http.createServer(async (req, res) => {
     const pid = +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0);
     if (b.agent && aiHook && aiHook.session === id) aiHook.pid = pid || aiHook.pid; // a subagent's hook: the process lives, but the main thread's last hook stays what it was
     else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
+    if (!b.agent && compactShown()) restartFactsNow(); // story #357: cached per pane and pid; a new pid asks tmux once
     return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length, earParked: earParked()}); // earParked: the ear reminder's proof of a live watcher; pending: rows the ear has not handed over for 60 s (B.2)
   }
   if (url.pathname === "/v1/queue-ready" && req.method === "GET") { // the Stop guard's work check (#1421): {live, limit, free, todos, stories, sig, text}
@@ -5676,6 +5757,8 @@ const server = http.createServer(async (req, res) => {
       const compactAt = b && b.source === "compact" ? Date.now() : aiSession && aiSession.compactAt; // a compaction (his, auto or ours) restarts "work since the last compact"
       aiSession = {id, at: aiSession && aiSession.id === id ? aiSession.at : Date.now(), terminal: term || (aiSession && aiSession.id === id ? aiSession.terminal : ""), pid: +(b && b.pid) > 0 ? +b.pid : same && aiSession.pid > 0 ? aiSession.pid : 0, ...(tmux ? {tmux} : {}), ...(compactAt ? {compactAt} : {})};
       aiSessionSave();
+      sessionRegistered(id, tmux, b && b.source); // story #357: the session Clear or Restart waits for gets its wake line
+      if (compactShown()) restartFactsNow(); // story #357: ask tmux now, so Restart is not "still checking" when the menu opens
       if (b && typeof b.projects === "string" && !localCallerError(req)) tokenProfileSave(b.projects); // story #194: only a program on this Mac names the profile's transcripts
       console.log(`ai-session ${id} registered${b && b.takeover ? " (takeover)" : sameTerm ? " (same terminal)" : ""}`);
       return json(res, 200, {ok: true, session: id, registeredAt: aiSession.at});
@@ -5829,7 +5912,7 @@ const server = http.createServer(async (req, res) => {
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), ...(req.board ? {session: sessionStatus()} : {})} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi
         ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});

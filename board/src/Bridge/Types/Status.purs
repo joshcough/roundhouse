@@ -10,6 +10,8 @@ module Bridge.Types.Status
   , Hold
   , Compact
   , decodeCompact
+  , SessionCtl
+  , decodeSessionCtl
   , decodeStatus
   , decodeCard
   , decodeHold
@@ -20,11 +22,11 @@ import Prelude
 
 import Data.Argonaut.Core (Json)
 import Data.Array (length, mapMaybe, null)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe)
 import Bridge.Types.Notice (Notice, decodeNotices)
 import Bridge.Types.Phone (Phone, decodePhone)
 import Bridge.Types.PlanUsage (PlanUsage, decodePlanUsage)
-import Utils.Json (Obj, arr, boolOr, field, num, obj, str, strOr)
+import Utils.Json (Obj, arr, boolOr, field, intOr, num, obj, str, strOr)
 
 type CardQuestion = { question :: String, header :: String, multi :: Boolean, options :: Array { label :: String, description :: String } }
 
@@ -56,6 +58,27 @@ decodeCompact j = do
   o <- obj j
   pure { ready: boolOr false o "ready", why: strOr "" o "why" }
 
+-- | Clear and Restart (story #357, bridge/server.mjs sessionStatus): sent with compact, so only inside tmux. clear: Compact's
+-- | idle rules; restart: ready unless the pane was not started by a Roundhouse launcher (why), plus what stops with it
+-- | (midTurn, workers, cards) for the confirm; after: the last Clear or Restart for 5 minutes, state waiting, waking,
+-- | back or lost (why: look at the terminal).
+type SessionCtl =
+  { clear :: Compact
+  , restart :: { ready :: Boolean, why :: String, midTurn :: Boolean, workers :: Int, cards :: Int }
+  , after :: Maybe { kind :: String, state :: String, why :: String, at :: Number }
+  }
+
+decodeSessionCtl :: Json -> Maybe SessionCtl
+decodeSessionCtl j = do
+  o <- obj j
+  clear <- field o "clear" >>= decodeCompact
+  r <- field o "restart" >>= obj
+  pure
+    { clear
+    , restart: { ready: boolOr false r "ready", why: strOr "" r "why", midTurn: boolOr false r "midTurn", workers: intOr 0 r "workers", cards: intOr 0 r "cards" }
+    , after: field o "after" >>= obj <#> \a -> { kind: strOr "" a "kind", state: strOr "" a "state", why: strOr "" a "why", at: fromMaybe 0.0 (num a "at") }
+    }
+
 type Status =
   { now :: Maybe String
   , nowAt :: Maybe Number
@@ -80,6 +103,7 @@ type Status =
   , compact :: Maybe Compact
   -- | Story #364: how much of the Claude plan is used (Bridge.Types.PlanUsage); Nothing with no reading or an older bridge.
   , plan :: Maybe PlanUsage
+  , session :: Maybe SessionCtl
   }
 
 decodeQuestion :: Json -> Maybe CardQuestion
@@ -153,4 +177,5 @@ decodeStatus j = do
         Nothing -> legacyNotices o
     , compact: field o "compact" >>= decodeCompact
     , plan: field o "plan" >>= decodePlanUsage
+    , session: field o "session" >>= decodeSessionCtl
     }

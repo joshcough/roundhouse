@@ -1407,6 +1407,16 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .graph .node.story.st-blocked rect { stroke: var(--warn); }
 .graph .node.story.st-done, .graph .node.story.st-dropped { opacity: .45; }
 .graph .node.story.st-not-trusted rect { stroke: var(--bad); }
+/* story #363: the Jira tab's graph: each box a link to the ticket; in progress outlined, done faded; a parent
+   or epic joined by a dashed grey arrow; the live work on it in its second line */
+.graph a.jira-link .node { cursor: pointer; }
+.graph a.jira-link:focus { outline: none; }
+.graph a.jira-link:hover .node rect.box { stroke: var(--accent); stroke-width: 2.5; }
+.graph a.jira-link:focus-visible .node rect.box { stroke: var(--text); stroke-width: 3; } /* focus: white, never a status colour */
+.graph .node.jira.cat-done { opacity: .45; }
+.graph text.w { fill: var(--text); font: 600 12px var(--sans); }
+.graph .edge.mention.parent { stroke: var(--dim); opacity: 1; }
+.graph .node.jira.dim { opacity: .7; } .graph .node.jira.dim rect.box { stroke-dasharray: 4 3; } /* a linked ticket not shown: dashed, not faded (faded is done) */
 .plan-row .row-head { display: flex; }
 .plan-rank { flex: none; min-width: 1.6em; color: var(--dim); font-size: calc(13px * var(--ts, 1)); text-align: right; }
 .plan-facts { align-items: center; gap: 6px 10px; font-size: calc(13px * var(--ts, 1)); }

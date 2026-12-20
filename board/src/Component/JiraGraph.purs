@@ -10,6 +10,12 @@ module Component.JiraGraph
   , ticketUrl
   , jiraWork
   , namesKey
+  , leadingKey
+  , briefTicket
+  , agentJiraKey
+  , todoJiraKey
+  , jiraExtHost
+  , dropLeadingKey
   ) where
 
 import Prelude
@@ -19,9 +25,14 @@ import Bridge.Types.Graph (Edge, Graph, Node)
 import Bridge.Types.Jira (JiraLink)
 import Bridge.Types.Todo (Todo)
 import Component.JiraHelpers (Issue, safeLink)
+import Control.Alt ((<|>))
 import Data.Array (any, concatMap, elem, filter, find, foldl, nubByEq, snoc)
+import Data.Array.NonEmpty as NEA
 import Data.Maybe (Maybe(..), maybe)
 import Data.String as S
+import Data.String.Regex (Regex, match, replace)
+import Data.String.Regex.Flags (ignoreCase, multiline, noFlags)
+import Data.String.Regex.Unsafe (unsafeRegex)
 
 -- | What GraphPanel draws on a Jira box besides its node: the ticket's link, its status category (done boxes fade),
 -- | whether the tab shows it (outside: only a link names it) and its live work, one short line each.
@@ -99,3 +110,48 @@ namesKey key' txt' = go 0
         i = from + j
       in
         if (i == 0 || not (isWord (at (i - 1)))) && not (isWord (at (i + n))) then true else go (i + 1)
+
+-- | Story #359: the Jira key a title starts with ("PROJ-126 fix", "[PROJ-126] fix", "PROJ-126: fix"), else Nothing.
+-- | Uppercase only, a project part of 2+ characters and no "-digit" after it, so "a-1 thing" and "CVE-2026-1234" are
+-- | none; a key later in the title is not one (namesKey finds it for the graph; for a card it is too loose). Whatever
+-- | this finds, namesKey finds too.
+leadingKey :: String -> Maybe String
+leadingKey = firstGroup leadingRe
+
+leadingRe :: Regex
+leadingRe = unsafeRegex "^\\s*\\[?([A-Z][A-Z0-9_]+-[1-9][0-9]*)(?![A-Za-z0-9_]|-[0-9])" noFlags
+
+-- | A title without the Jira key it starts with (and the "]", ":" or dash after it): a Jira card's title from its to-do.
+dropLeadingKey :: String -> String
+dropLeadingKey = replace (unsafeRegex "^\\s*\\[?[A-Z][A-Z0-9_]+-[1-9][0-9]*(?![A-Za-z0-9_]|-[0-9])\\]?[\\s:–—-]*" noFlags) ""
+
+-- | Story #359: the first brief line "Ticket: PROJ-126" that holds a key (any case, an optional "- " or "* " before it;
+-- | a Jira link ".../browse/PROJ-126" too; "**Ticket:**" in bold too), the key uppercased. "Ticket: none" is no key.
+briefTicket :: String -> Maybe String
+briefTicket b = S.toUpper <$> firstGroup briefRe b
+
+briefRe :: Regex
+briefRe = unsafeRegex "^[ \\t]*(?:[-*][ \\t]+)?(?:\\*\\*)?ticket:(?:\\*\\*)?[ \\t]*(?:<?https?://[^ \\t\\r\\n/]+(?:/[^ \\t\\r\\n/]+)*/browse/|\\[)?([a-z][a-z0-9_]+-[1-9][0-9]*)(?![a-z0-9_]|-[0-9])" (ignoreCase <> multiline)
+
+firstGroup :: Regex -> String -> Maybe String
+firstGroup re s = match re s >>= \m -> join (NEA.index m 1)
+
+-- | An agent's own Jira key: its brief's Ticket line, else (only when a Jira host is known: `jira`) the key its label
+-- | starts with.
+agentJiraKey :: Boolean -> Agent -> Maybe String
+agentJiraKey jira a = briefTicket a.brief <|> (if jira then leadingKey a.label else Nothing)
+
+-- | A to-do's Jira key: its ext when it is a Jira ticket's row (issue:jira:<host>/KEY, jiraWork's isTicket), else the
+-- | key its title starts with (only when a Jira host is known: `jira`).
+todoJiraKey :: Boolean -> Todo -> Maybe String
+todoJiraKey jira t = (t.ext >>= extKey) <|> (if jira then leadingKey t.title else Nothing)
+  where
+  extKey e = case S.lastIndexOf (S.Pattern "/") e of
+    Just i | S.take 11 e == "issue:jira:", i > 11 -> let k = S.drop (i + 1) e in if leadingKey k == Just k then Just k else Nothing -- a key's shape only (it goes into a URL)
+    _ -> Nothing
+
+-- | The Jira host a Jira ticket's to-do names (issue:jira:<host>/KEY): a link for a card when the poll has no host.
+jiraExtHost :: Todo -> Maybe String
+jiraExtHost t = t.ext >>= \e -> case S.lastIndexOf (S.Pattern "/") e of
+  Just i | S.take 11 e == "issue:jira:", i > 11 -> Just (S.take (i - 11) (S.drop 11 e))
+  _ -> Nothing

@@ -56,6 +56,8 @@ data Action
   -- | #2013: Reply on a chat bubble (his message or Claude's note): the chip over the box, the send carries replyTo
   | ReplyTo Reply
   | ClearAsk
+  -- | Story #361: the reply chip's "Answers the question" box (on: the reply answers its question; off: only a comment)
+  | ReplyAnswers Boolean
   | Jump String
   | FilterInput String
   | FilterKey KeyboardEvent
@@ -79,6 +81,11 @@ data Action
   | StepCommit Int Int String -- Enter in (or leaving) an input step's field: ticks the step with that value when it is not empty
   | DismissTodo Int -- a source's row (to-do #255): hidden until its source reports something new
   | LaterTodo Int Boolean -- story #253: true parks it in Later, false brings it back to its owner's column
+  | LaterGroup (Array Int) Boolean -- story #358: a group's one button: these rows to Later (true) or back (false)
+  | FoldTodoGroup String -- story #358: a to-do group's header folds or unfolds it (its key; board.todoGroupFolds)
+  | GroupDraft Int String -- story #358: the opened row's Group field as he types
+  | GroupTodo Int String -- story #358: put the row in the group with this name ("" takes it out)
+  | GroupKey Int KeyboardEvent -- story #358: Enter in the Group field saves it
   | PriorityTodo Int String -- his priority chip: the row's new level
   | SeenTodo Int
   | SeenAll (Array Int)
@@ -95,6 +102,10 @@ data Action
   | PhoneForget String -- that device's id ("" for an older bridge's one device)
   | PhoneHideQr
   | CompactSession -- the header's Compact (to-do #516): POST /v1/session/compact
+  | SessionMenu Boolean -- story #357: the header's Claude menu (Compact, Clear, Restart) opens or closes
+  | SessionPick String -- a pick in it: "compact" runs at once; "clear" and "restart" ask first
+  | SessionCancel -- the confirm's Cancel: the menu closes, nothing is sent
+  | SessionConfirm String -- the confirm's answer: POST /v1/session/clear or /v1/session/restart
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
   | SaveTranscript Boolean -- story #152: Settings > General > Save transcript (false: only what is new since this device's last save; true: the whole conversation)
   | BridgeLoad -- Settings, Bridge (to-do #290): read GET /v1/bridge/settings

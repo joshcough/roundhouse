@@ -934,6 +934,23 @@ function described(a, ev) {
   a.label = d;
   return true;
 }
+// The main session resumes a worker with new work (issue #353: SendMessage after plan approval): a message with its own
+// numbered list (briefSteps) is a new brief. The row takes its steps (unticked) and brief, and its label: the message's
+// "Label: <text>" line, else a "Plan ..." label becomes "Build ...". A label set by hand stays. A message with no list
+// (an answer, a nudge) changes neither. Answers whether the row changed.
+const LABEL_LINE = /^\s{0,3}(?:\*\*|__)?(?:label|title)(?:\*\*|__)?\s*:\s*(\S.*)$/im;
+function resumeBrief(a, text) {
+  const st = briefSteps(text);
+  if (!st) return false;
+  a.steps = stepsOf(st);
+  a.brief = clipBytes(text.trim(), AGENT_TEXT_MAX);
+  if (a.handLabel) return true;
+  const m = LABEL_LINE.exec(text.slice(0, 8192));
+  const named = m ? cleanText(m[1].replace(/\*\*|__|`/g, ""), 80, true) : "";
+  const label = named || String(a.label || "").replace(/^\s*plan(?:ning)?\b:?/i, "Build");
+  if (label && label !== a.label) a.label = label;
+  return true;
+}
 const ownerEndedAt = (box, id) => box.ownerEnded && typeof box.ownerEnded === "object" && Object.hasOwn(box.ownerEnded, id) ? box.ownerEnded[id] : null;
 // An archived agent that works again (to-do #990: its own tool call or report after a wake): its archived row `row`
 // (agentsArchiveRead's newest with its id) goes back into the hot list, so it keeps its label, report and result instead
@@ -1446,6 +1463,7 @@ function autoEvent(box, ev, now) {
     if (!text) return {changed: false};
     a.messages.push({at: now, from: ev.from === "main" ? "main" : "agent", text});
     a.messages = a.messages.slice(-AGENT_MSGS_MAX);
+    if (ev.from === "main" && !a.task) resumeBrief(a, String(ev.text || ""));
     return touch(a);
   }
   if (event === "handback") { // pre = an attempt; only post (PostToolUse, which fires: capture 049) is a delivery (code review F1)

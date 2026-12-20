@@ -188,6 +188,12 @@ export function seedJiraGraph(port) {
   } finally { rmSync(dir, {recursive: true, force: true}); }
   run("--agent-start", "w9", "--label", "ABC-13 bucket store", "--model", "opus", "--brief", "Build the Redis bucket store (ABC-13).");
   run("--todo-add", "Write the ABC-12 rollout note", "--kind", "for-claude", "--detail", "Why: ABC-12 ships next week.");
+  // story #359: Work cards by Jira key. A worker whose brief says "Ticket: ABC-12" and a worker on a to-do whose title
+  // starts with ABC-12 share one card headed ABC-12 (a link to Jira); w9 above ("ABC-13 bucket store") is card ABC-13.
+  run("--agent-start", "w10", "--label", "Rate limit tests", "--model", "sonnet", "--brief", "Goal: tests for the limiter.\nTicket: ABC-12\nSteps: 1. write them");
+  const out = run("--todo-add", "ABC-12 Ship the limiter behind a flag", "--kind", "for-claude", "--detail", "Why: ABC-12 needs a kill switch.");
+  run("--agent-start", "w11", "--label", "Limiter flag", "--model", "opus", "--brief", "Put the limiter behind a flag.");
+  run("--todo-start", String(+((out.match(/#(\d+)/) || [])[1] || 0)), "--agent", "w11");
 }
 
 export function seedLater(port) {
@@ -196,6 +202,18 @@ export function seedLater(port) {
   const later = out => run("--todo-later", String(+((out.match(/#(\d+)/) || [])[1] || 0)));
   later(run("--todo-add", "Check the EU trader status", "--kind", "for-you", "--detail", "Why: the store listing asks for it.\nSteps: answer the trader question in App Store Connect."));
   later(run("--todo-add", "Tidy the old bridge logs", "--kind", "for-claude", "--detail", "Why: the state dir keeps a year of logs.\nSteps: keep the last 30 days."));
+}
+
+// Story #358: to-do groups. Two rows on one story, three in a hand-made group (one of them in Later), for the panel's groups.
+export function seedGroups(port) {
+  if (+port === 8787 || +port === 8788) throw new Error("seed.mjs never writes to a live bridge");
+  const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };
+  const id = out => String(+((out.match(/#(\d+)/) || [])[1] || 0));
+  run("--todo-add", "Write the release notes", "--kind", "for-you", "--why", "the release needs them.", "--step", "Draft them", "--group", "Release prep");
+  run("--todo-add", "Check the App Store screenshots", "--kind", "for-you", "--why", "the store page shows them.", "--step", "Look at each one", "--group", "Release prep");
+  run("--todo-later", id(run("--todo-add", "Plan the launch post", "--kind", "for-you", "--why", "after the release.", "--step", "Outline it", "--group", "Release prep")));
+  run("--todo-add", "Fix the board's group header", "--kind", "for-claude", "--why", "story work.", "--step", "Fix it", "--story", "acme/app#16");
+  run("--todo-add", "Add tests for the group header", "--kind", "for-claude", "--why", "story work.", "--step", "Write them", "--story", "acme/app#16");
 }
 
 // Story #282 (msg #1482): a worker on a to-do with a 200-character title, for the Work card's one-line header check

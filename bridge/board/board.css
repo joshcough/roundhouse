@@ -797,6 +797,11 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .quote-text { opacity: .85; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .about { padding: 4px 6px 4px 10px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel2); align-items: center; }
 .about-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* story #361: a reply on an open question: "This answers the question" (on by default) and what sending does */
+.about-answers { font-size: calc(12px * var(--ts, 1)); margin: -2px 0 4px; padding: 2px 6px 2px 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.about-answers label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.about-answers input { accent-color: var(--accent); margin: 0; }
+.about-answers-hint { color: var(--dim); }
 /* Reply everywhere (2026-12-12: "the reply lines take up a huge amount of space"): a small icon button that floats
    over the card's top-right edge, outside the padding box, taking no room in the head line (titles never wrap for it).
    Shown while the row is hovered, the cursor's or focused; on touch always, dimmed. Extras that had no place of their own
@@ -1348,6 +1353,23 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-tag { font-size: calc(13px * var(--ts, 1)); color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; }
 @container work-rows (max-width: 480px) { .ticket-head { margin-bottom: 20px; } .ticket-toggle { min-width: 0; } .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); } } /* a phone: the count and state under the name, then Open */ /* a phone: the count and state go under the name */
 @media (pointer: coarse) { .ticket-toggle, .ticket-open { min-height: 44px; } }
+/* story #359: a Jira card's head. The chevron is its own button (a link inside the fold button is invalid HTML), the key is a link to the ticket in Jira, a tap on the title folds as the chevron does */
+.ticket-line { flex: 1 1 0; min-width: 12em; min-height: 36px; display: flex; align-items: center; gap: 6px; }
+.ticket-chev { flex: none; position: relative; width: 1.1em; min-height: 36px; display: inline-flex; align-items: center; justify-content: flex-start; background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; border-radius: 6px; }
+.ticket-chev .chev { font-size: calc(15px * var(--ts, 1)); line-height: 1; }
+.ticket-chev::after { content: ""; position: absolute; inset: 0 -3px 0 -14px; } /* a 33 px wide tap area without pushing the key right of the other cards' names */
+.ticket-chev:focus-visible, .ticket-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.ticket-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; min-height: 36px; display: inline-flex; align-items: center; }
+.ticket-link:hover { text-decoration-thickness: 2px; }
+.ticket-title-tap { cursor: pointer; }
+@container work-rows (max-width: 480px) { .ticket-line { min-width: 0; } }
+.ticket-src { flex: none; font-size: calc(12px * var(--ts, 1)); color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; line-height: calc(18px * var(--ts, 1)); } /* "Jira": what the key is */
+.ticket-link { margin-right: 4px; }
+.ticket-title-tap:hover { color: var(--accent); }
+.ticket-todo { background: none; border: 0; padding: 0; font: inherit; color: var(--dim); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; } /* a Jira card's to-do: opens it in the To do list */
+.ticket-todo:hover { color: var(--text); }
+.ticket-todo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+@media (pointer: coarse) { .ticket-chev { width: 30px; } .ticket-chev::after { inset: 0 -2px 0 -14px; } .ticket-chev, .ticket-link, .ticket-todo { min-height: 44px; } } /* the UI review: a 44 px wide target for the chevron, clear of the link */
 /* story #298: a watcher group's heading under Watchers: chevron, name, count and soonest next due; folded with a
    failing or late watcher inside, a dot and its words */
 .watcher-group { margin-top: 4px; }
@@ -1522,6 +1544,8 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .compose-row textarea, .lane-menu .chip, button.group, .step-input, .watcher-run, .watcher-card-head .send, .watcher-pass-fold > summary { min-height: 44px; }
   .tab, .subtab, .about-clear, .react-opt { min-width: 44px; }
   .about-clear, .react-opt { min-height: 44px; }
+  .about-answers label { min-height: 44px; }
+  .about-answers input { width: 20px; height: 20px; }
   .subtab { text-align: center; }
   button.group { display: inline-flex; align-items: center; }
   .q-option { text-align: left; }
@@ -1704,3 +1728,17 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .diff-main > .chip, .diff-head .chip, .diff-file-bar .chip, .diff-box-actions .chip, .diff-box-actions .destructive, .diff-foot .chip, .diff-foot .send, .diff-foot .destructive { min-height: 44px; }
   .diff-line { min-height: 44px; padding-top: 13px; padding-bottom: 13px; }
 } 
+/* Story #358: to-do groups. A group's rows sit together under a header (fold, kind, name, count, the move button), with a
+   hairline down their left edge so it is clear which rows belong to it; folded, the header is the whole group. */
+.todo-group { margin: 8px 0 12px; border-left: 2px solid var(--grid); padding-left: 8px; }
+.todo-group.folded { margin-bottom: 4px; }
+.todo-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; } /* clears the first row's floating reply button (.row-act, top -13px) */
+button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; min-width: 0; color: var(--text); font-size: calc(13px * var(--ts, 1)); text-transform: none; letter-spacing: 0; font-weight: 600; }
+.todo-group-fold .caret { color: var(--dim); }
+.todo-group-kind { font-size: calc(11px * var(--ts, 1)); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.todo-group-name { min-width: 0; overflow-wrap: anywhere; }
+.todo-group-count { font-family: var(--mono); font-size: calc(11px * var(--ts, 1)); color: var(--gold); border: 1px solid var(--grid); border-radius: 10px; padding: 0 8px; }
+.todo-group-move { font-size: calc(12px * var(--ts, 1)); }
+.group-field .group-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.todo-detail .group-field .group-input { flex: 0 1 220px; width: 220px; max-width: 100%; }
+@media (pointer: coarse) { button.group.todo-group-fold, .todo-group-move, .group-field .chip { min-height: 44px; } }

@@ -202,10 +202,23 @@ Naming `coordinator` installs only that skill. With no names it also installs `n
   left alone. A skill you edited by hand is not overwritten: it shows the difference and stops (`--force` overwrites).
 - `work` copies `profiles/work.yml` to `~/.claude/priorities.yml` if that file is missing.
 - `--config generic` copies `templates/coordinator.generic.md` to `~/.claude/coordinator.md` if that file is missing.
+  If it is there, each `##` heading new in the template is appended with its example lines and named ("added to ...").
   Open it and fill it in: under `## Repos`, your repos with their test and push commands; under `## Dispatch`, what
   kind of work goes to which skill. Set its `bridge_cli:` line to
   `node $SRC/roundhouse/tools/bridge.mjs` (with `--port <port>` if you changed the port).
 - Restart Claude Code. The coordinator skill is then in its skill list; it runs in the one session you talk to.
+
+### The skill and coordinator.md
+
+Two files, two owners:
+
+- **The skill**, `~/.claude/skills/coordinator/SKILL.md`: Roundhouse's instructions for how the coordinator works, the
+  same for everyone. Each update replaces it with the new version (a copy you edited by hand is shown as a diff first).
+- **coordinator.md**, `~/.claude/coordinator.md`: this Mac's settings for that skill (your repos, limits, models, what
+  needs your yes). Made once from `claude/templates/coordinator.generic.md` and never overwritten.
+- A heading missing from coordinator.md means the skill's defaults. When the template gains a new `##` heading, the
+  next install or update appends it with its example lines and says so; your lines are never changed, and a heading
+  you deleted from the original seven does not come back.
 
 ### One command to start it all (optional)
 

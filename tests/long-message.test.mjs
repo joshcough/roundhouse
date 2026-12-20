@@ -15,7 +15,7 @@ import {TERMINAL_TEXT_MAX} from "../bridge/board.mjs";
 
 // 20000 characters over many lines, with a marker at the very end so a cut anywhere shows
 function longText(n) {
-  const para = "Josh writes a long message about the Roundhouse chat, the watchers, the Jira graph and the coordinator file. ";
+  const para = "The user writes a long message about the chat, the watchers, the to-do graph and the coordinator file. ";
   let s = "";
   for (let i = 1; s.length < n; i++) s += (i % 7 === 0 ? "\n\n" : "") + `[${i}] ` + para;
   const end = " END-OF-MESSAGE-1782";

@@ -549,6 +549,9 @@ test("jiraSyncBody: past 3 MB the links are dropped and the lists still go", () 
   assert.ok(out.length < JIRA_SYNC_LINKS_MAX_BYTES);
   assert.equal(JSON.parse(out).lists[19].rows.length, 200);
   assert.equal(JSON.parse(out).lists[0].rows[0].links, undefined);
+  // bytes, not characters: 1.2 M three-byte characters are 3.6 MB
+  const wide = [{name: "W", jql: "x", rows: Array.from({length: 4}, (_, k) => ({...row(k + 1), summary: "界".repeat(300000)}))}];
+  assert.equal(JSON.parse(jiraSyncBody("h", wide)).lists[0].rows[0].links, undefined);
 });
 
 test("readConfig: jira.mineJql is checked and kept", t => {

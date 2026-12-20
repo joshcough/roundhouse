@@ -296,7 +296,7 @@ export async function jiraRound(cfg, opts = {}) {
 export const JIRA_SYNC_LINKS_MAX_BYTES = 3 * 1024 * 1024;
 export function jiraSyncBody(host, lists) {
   const full = JSON.stringify({host, lists});
-  if (full.length <= JIRA_SYNC_LINKS_MAX_BYTES) return full;
+  if (Buffer.byteLength(full) <= JIRA_SYNC_LINKS_MAX_BYTES) return full;
   return JSON.stringify({host, lists: lists.map(l => (l.rows ? {...l, rows: l.rows.map(({links, ...r}) => r)} : l))}); // eslint-disable-line no-unused-vars
 }
 export function jiraSync(bridge, jc, lists) {

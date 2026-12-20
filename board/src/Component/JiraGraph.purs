@@ -78,12 +78,17 @@ jiraWork todos agents key =
     ags = filter (\a -> live a && agentHas a) agents
     viaAgent = concatMap _.todos ags
   in
-    map (\a -> "Agent: " <> a.label) ags <> map (\t -> "To-do #" <> show t.id <> ": " <> t.title) (filter (\t -> not (elem t.id viaAgent)) mine)
-
--- | The key as a whole word in a text ("ABC-12" is in "fix ABC-12." but not in "ABC-123" or "XABC-12").
-namesKey :: String -> String -> Boolean
-namesKey key txt = go 0
+    map (\a -> "Agent: " <> a.label) ags <> map todoWords (filter (\t -> not (elem t.id viaAgent)) mine)
   where
+  -- a ticket's own to-do (Assigned to me: its title is the ticket's summary) by its number only
+  todoWords t = "To-do #" <> show t.id <> (if maybe false (\e -> S.take 11 e == "issue:jira:") t.ext then "" else ": " <> t.title)
+
+-- | The key as a whole word in a text, any case ("ABC-12" is in "fix abc-12." but not in "ABC-123" or "XABC-12").
+namesKey :: String -> String -> Boolean
+namesKey key' txt' = go 0
+  where
+  key = S.toUpper key'
+  txt = S.toUpper txt'
   n = S.length key
   isWord c = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
   at i = S.take 1 (S.drop i txt)

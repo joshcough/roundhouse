@@ -104,6 +104,8 @@ spec = describe "the Jira tab's graph (story #363)" do
     namesKey "ABC-12" "fix ABC-12." `shouldEqual` true
     namesKey "ABC-12" "ABC-123" `shouldEqual` false
     namesKey "ABC-12" "XABC-12 and (ABC-12)" `shouldEqual` true
+    namesKey "ABC-12" "sdpc fix abc-12-limits" `shouldEqual` true -- any case
+    jiraWork (todos <> mapMaybe (\s -> hush (jsonParser s) >>= decodeTodo) [ """{"id": 30, "title": "Webhook retries back off", "kind": "for-you", "created": 1, "done": false, "source": "issue", "ext": "issue:jira:acme.atlassian.net/ABC-15"}""" ]) agents "ABC-15" `shouldEqual` [ "To-do #30" ] -- its own to-do: the number, not the summary again
 
   it "AC1, AC3: a box is a link to the ticket with its key and status, and the work on it" do
     p <- loadPage

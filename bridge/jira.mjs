@@ -63,7 +63,7 @@ function jiraRow(r, where) {
   if (!URL_RX.test(url) || hasUserinfo(url)) throw fail(400, where + "url is not an http(s) link");
   const out = {key, summary, status: text(r.status, JIRA_FIELD_MAX), cat, url};
   for (const k of ["assignee", "type"]) { const v = text(r[k], JIRA_FIELD_MAX); if (v) out[k] = v; }
-  if (r.links != null) { const links = jiraLinksCheck(r.links, where); if (links.length) out.links = links; }
+  if (r.links != null) { const links = jiraLinksCheck(r.links, where).filter(l => l.key !== key); if (links.length) out.links = links; } // a link to itself is dropped
   return out;
 }
 

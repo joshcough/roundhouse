@@ -83,6 +83,9 @@ test("jira links: checked, kept with the row, repeated ones once; none sent, no 
   jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1, {links: [link("ABC-2"), link("OPS-7", "blockedBy", {cat: "done", status: "Done"}), link("ABC-9", "parent", {summary: ""}), link("ABC-2")]}), row(2)]}]), 1);
   assert.deepEqual(box.lists[0].rows[0].links, [link("ABC-2"), link("OPS-7", "blockedBy", {cat: "done", status: "Done"}), link("ABC-9", "parent", {summary: "ABC-9"})], "no summary: the key");
   assert.equal("links" in box.lists[0].rows[1], false);
+  jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1, {links: [link("ABC-1")]})]}]), 1);
+  assert.equal("links" in box.lists[0].rows[0], false, "a link to itself is dropped");
+  jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1, {links: [link("ABC-2")]}), row(2)]}]), 1);
   const last = box.last;
   assert.equal(jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1), row(2)]}]), 2), true, "links gone is a change");
   assert.equal(box.last, last + 1);

@@ -169,7 +169,7 @@ render p = case p.graph of
         Just x | x.type == "change" -> fit 26 (fromMaybe "merge request" x.status)
         Just x | x.type == "story" -> fromMaybe "" x.label <> " · " <> storyWord (fromMaybe "" x.status)
         Just x | x.type == "issue" -> fromMaybe "" x.label <> " · not a story"
-        Just x | x.type == "jira" -> fromMaybe "" x.label <> " · " <> fromMaybe "" x.status
+        Just x | x.type == "jira" -> fit 26 (fromMaybe "" x.label <> " · " <> fromMaybe "" x.status)
         Just x -> x.type
         Nothing -> ""
       lines = wrap 27 2 title
@@ -225,8 +225,7 @@ render p = case p.graph of
           , testId (p.ids <> ".node." <> id)
           ]
             <> (if target == Nothing then [] else [ HP.tabIndex 0, HP.attr (HH.AttrName "role") "button" ]) -- story #177: an outside issue opens nothing
-            <> [ HP.attr (HH.AttrName "aria-label") (if isJiraBox then jiraLabel else (if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem)
-             ]
+            <> (if isJiraBox && isJust jUrl then [] else [ HP.attr (HH.AttrName "aria-label") (if isJiraBox then jiraLabel else (if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem) ]) -- a Jira box's link carries it
             <> case target of
               Just t -> [ HE.onClick \_ -> Jump t, HE.onKeyDown \e -> if KE.key e == "Enter" || KE.key e == " " then Jump t else Tick ]
               Nothing -> []

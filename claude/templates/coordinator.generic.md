@@ -30,6 +30,7 @@ always-ask:
 
 - workers: 3
 - simulators: 1
+- pace by plan: off
 
 ## Locks
 

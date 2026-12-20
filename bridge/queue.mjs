@@ -51,6 +51,19 @@ export function queueLimitOf(text) {
   }
   return null;
 }
+// Story #364: `- pace by plan: on` under `## Limits` turns plan pacing on (the worker cap follows the plan's share left
+// against the time left); `off` (or any other word) turns it off. No such line: null, and the board's switch decides
+// (off by default, so the fixed `workers:` cap applies).
+export function queuePaceOf(text) {
+  let inLimits = false;
+  for (const line of String(text || "").split("\n")) {
+    if (/^##\s/.test(line)) { inLimits = /^##\s+Limits\s*$/i.test(line.trim()); continue; }
+    if (!inLimits) continue;
+    const m = /^\s*[-*]\s*pace by plan\s*:\s*(\w+)/i.exec(line);
+    if (m) return /^(on|yes|true)$/i.test(m[1]);
+  }
+  return null;
+}
 
 // A row whose title starts "Hold:" records an install hold (installs to the iPad and iPhone wait), never work to start (#1092).
 export const queueIsHold = t => /^\s*hold\s*:/i.test(String(t && t.title || ""));

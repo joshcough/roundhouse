@@ -316,8 +316,8 @@
 // with the exact before/after context size. Plan-quota %: every turn (and
 // /compact) also emits a top-level `{"type":"rate_limit_event",
 // "rate_limit_info":{unifiedWindows:{five_hour,seven_day}}}` line — free,
-// no extra call — kept as the bridge's last-seen `lastQuota` and surfaced
-// on GET /v1/status as `quota` (this account's own bridge-wide usage, not
+// no extra call — merged into <state>/plan-usage.json (story #364) and surfaced
+// on GET /v1/status as `quota` and `plan` (this account's own bridge-wide usage, not
 // per-session).
 //
 // GET /v1/usage (#2006, bridge/usage.mjs): tokens per model, newest recorded
@@ -383,6 +383,7 @@ import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
 import {projectsDirOf} from "./tokens.mjs";
 import {readPace, writePace, paceChange, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
+import {fromRateLimitEvent, recordUsage, readUsage, usageView, quotaCompat} from "./plan-usage.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
@@ -415,7 +416,7 @@ const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when e
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {AUTOFIX_FILE, autofixLoad, autofixSave, autofixSet, autofixCovers, autofixPass, autofixServed, autofixOverlay} from "./autofix.mjs"; // story #327
 import {runTermBoard} from "./termboard.mjs";
-import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
+import {queueLiveWorkers, queueLiveIds, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, sendCompact, findTmux, validTarget} from "./compact.mjs";
@@ -1875,12 +1876,28 @@ let deployApp = null;
 // 60 minutes pass (then GET /v1/status reports it released on its own).
 let deployHold = false;
 let deployHoldAt = 0;
-let lastQuota = null; // {fiveHour:{pct,resetsAt}, sevenDay:{pct,resetsAt}, at} | null (never seen one yet)
+// Story #364 (bridge/plan-usage.mjs): the event's windows go into <state>/plan-usage.json, the file the status line
+// (tools/statusline-usage.mjs) writes too; GET /v1/status answers `quota` (the old shape) and `plan` from it, so they
+// survive a restart. Read at most every 30 s.
+let planUsageMemo = {at: 0, v: null};
+function planUsageNow() {
+  const now = Date.now();
+  if (planUsageMemo.v && now - planUsageMemo.at < 30000) return planUsageMemo.v;
+  planUsageMemo = {at: now, v: readUsage(STATE_DIR)};
+  return planUsageMemo.v;
+}
 function recordQuota(info) {
-  const w = info && info.unifiedWindows;
-  if (!w) return;
-  const pct = win => win && typeof win.utilization === "number" ? {pct: Math.round(win.utilization * 100), resetsAt: win.resetsAt || null} : null;
-  lastQuota = {fiveHour: pct(w.five_hour), sevenDay: pct(w.seven_day), at: Date.now()};
+  const now = Date.now(), next = fromRateLimitEvent(info, now);
+  if (!next) return;
+  try { planUsageMemo = {at: now, v: recordUsage(STATE_DIR, next, now)}; } catch (err) { console.error("plan-usage.json: " + err.message); }
+}
+const PLAN_COMMAND = "node " + new URL("../tools/statusline-usage.mjs", import.meta.url).pathname.replace(os.homedir(), "~"); // the status line setting Settings > Tokens shows
+// GET /v1/status `plan`: the windows, and the pace's limit when pacing is on (the Agents panel's line)
+function planStatus() {
+  const now = Date.now(), v = usageView(planUsageNow(), now);
+  if (!v.windows.length) return null;
+  const q = queueLimitNow();
+  return {...v, ...(q.paced ? {limit: q.limit, base: q.base} : {})};
 }
 const WORK_ASK_AGAIN_MS = 15 * 60 * 1000; // story #170: a ❓ on a Work row shows "sent" this long; another one before then sends nothing
 const REACTIONS = ["\u2764\uFE0F", "\u{1F44D}", "\u{1F44E}", "\u203C\uFE0F", "\u2753"]; // ❤️ 👍 👎 ‼️ ❓ (#1814): the tapbacks a note can carry, one at a time
@@ -2277,18 +2294,19 @@ function tokensRead({fresh = false} = {}) {
   let workOn = null; try { workOn = !!watchersConfigLoad(STATE_DIR, watchersCtx()).work.on; } catch { workOn = null; }
   const shown = prof.dir ? prof.dir.replace(os.homedir(), "~") : "";
   const report = rep && rep.dirKey === String(prof.dir || "") ? rep : null;
-  return {report, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn}), pace: pacePlan({pace: readPace(STATE_DIR), report, base: queueBase(), now: Date.now()})};
+  return {report, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn}), pace: pacePlan({pace: readPace(STATE_DIR), report, base: queueBase(), now: Date.now(), auto: planUsageNow(), forced: queueCoordPace()}), plan: usageView(planUsageNow(), Date.now()), planCommand: PLAN_COMMAND}; // the view alone: planStatus asks queueLimitNow, which can ask tokensRead
 }
 // Plan pacing (story #191, bridge/pace.mjs): the queue's limit now. Off (the default): the coordinator's limit. On with a
 // reading: the paced one, from the reading and the token report (read again here, which starts a count when it is 10
 // minutes old). Worked out at most every 30 s.
 let paceMemo = {at: 0, v: null};
 function queueLimitNow() {
-  const base = queueBase(), now = Date.now();
-  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.base === base) return paceMemo.v;
-  const pace = readPace(STATE_DIR);
-  const plan = pace.on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now});
-  const v = {...pacedLimit(plan, base), base};
+  const base = queueBase(), forced = queueCoordPace(), now = Date.now();
+  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.base === base && paceMemo.v.forced === forced) return paceMemo.v;
+  const pace = readPace(STATE_DIR), on = forced == null ? pace.on : forced;
+  // on with a typed reading: the token report moves it forward (tokensRead); on with only Claude Code's reading, or off: no count needed
+  const plan = on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now, auto: planUsageNow(), forced});
+  const v = {...pacedLimit(plan, base), base, forced};
   paceMemo = {at: now, v};
   return v;
 }
@@ -3744,7 +3762,11 @@ queueTick.unref();
 // dir that holds the registered AI session's transcript (the home bridge reads ~/.claude-home's, the work one ~/.claude's),
 // else QUEUE_LIMIT_DEFAULT. The dir is found once per session.
 let queueDir = {session: "", dir: ""};
-function queueBase() {
+// Story #364: the same read gives `- pace by plan: on|off` (queueCoordPace: true/false, null when the file has no such line).
+function queueBase() { return queueCoord().workers; }
+function queueCoordPace() { return queueCoord().pace; }
+let queueCoordMemo = {at: 0, file: "", v: null};
+function queueCoord() {
   let file = process.env.BRIDGE_COORDINATOR_FILE || "";
   if (!file && aiSession && aiSession.id && /^[\w-]{1,80}$/.test(aiSession.id)) {
     if (queueDir.session !== aiSession.id) {
@@ -3756,9 +3778,14 @@ function queueBase() {
     }
     if (queueDir.dir) file = path.join(queueDir.dir, "coordinator.md");
   }
-  if (!file) return QUEUE_LIMIT_DEFAULT;
-  let text = ""; try { text = fs.readFileSync(file, "utf8"); } catch { return QUEUE_LIMIT_DEFAULT; }
-  return queueLimitOf(text) || QUEUE_LIMIT_DEFAULT;
+  const none = {workers: QUEUE_LIMIT_DEFAULT, pace: null};
+  if (!file) return none;
+  const now = Date.now();
+  if (queueCoordMemo.v && queueCoordMemo.file === file && now - queueCoordMemo.at < 5000) return queueCoordMemo.v;
+  let text = ""; try { text = fs.readFileSync(file, "utf8"); } catch { return none; }
+  const v = {workers: queueLimitOf(text) || QUEUE_LIMIT_DEFAULT, pace: queuePaceOf(text)};
+  queueCoordMemo = {at: now, file, v};
+  return v;
 }
 // The swept changes' tombstones (#2012): a change a to-do closes on still counts for 24 h after the filters swept it. Read
 // only when some open row closes on a change.
@@ -5694,6 +5721,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "POST") return json(res, 405, {error: {message: "POST /v1/tokens/pace {on} or {used, reset}"}});
     if (!req.board && localCallerError(req)) return json(res, 403, {error: {message: "plan pacing is changed from the board on this Mac", code: "settings-board"}});
     let b; try { b = JSON.parse(await readBodyCapped(req, PACE_BODY_MAX)); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
+    if (b && typeof b === "object" && "on" in b && queueCoordPace() != null) return json(res, 409, {error: {message: "Pacing is set in coordinator.md (`- pace by plan:` under ## Limits): change it there.", code: "pace-coordinator"}});
     const r = paceChange(readPace(STATE_DIR), b, Date.now());
     if (r.error) return json(res, r.status, {error: {message: r.error, code: "pace"}});
     writePace(STATE_DIR, r.pace); paceMemo = {at: 0, v: null};
@@ -5726,7 +5754,7 @@ const server = http.createServer(async (req, res) => {
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi
         ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});

@@ -56,7 +56,7 @@ there shows what the work account exposes. Unproven until then: we cannot see th
 
 1. `tools/statusline-usage.mjs`: a status line command. It reads the JSON on stdin, writes only the `rate_limits`
    numbers (no session, path or account data) to `<bridge state>/plan-usage.json`, and prints one short line
-   (`plan: 5h 12% · week 41%`). Turning it on is one settings line per profile (not done by this change: settings are
+   (`plan: week 41% · 5h 12%`). Turning it on is one settings line per profile (not done by this change: settings are
    his), with `refreshInterval` unneeded (the numbers only change on an API response).
 2. The bridge's own `rate_limit_event` feeds the same file.
 3. "On a schedule": the bridge re-reads the file at most every 30 seconds when the board or the queue asks; a reading
@@ -69,3 +69,63 @@ there shows what the work account exposes. Unproven until then: we cannot see th
 The math (simple, per window, then the smallest wins): share left divided by time left, against an even share per
 unit of the window (100% / 7 days for the week, 100% / 5 h for the 5-hour window, the period for a spend limit), times
 the base cap, rounded, at least 1, at most the base; 0 when the window is used up (until its reset).
+
+## Build plan
+
+Done-test (proof per criterion):
+
+| AC | Proof |
+|---|---|
+| AC1 | this note |
+| AC2 | `tests/plan-usage.test.mjs`: the status line tool, spawned with a recorded status line JSON and a temp state folder, writes `plan-usage.json`; the bridge's reader turns the recorded `rate_limit_event` into the same reading; `GET /v1/status` and `GET /v1/tokens` carry `plan`; screenshots of the Agents line and Settings > Tokens |
+| AC3 | `tests/queue-ready.test.mjs` / `tests/pace.test.mjs`: `- pace by plan: on` under `## Limits` turns pacing on; off (default) the fixed cap; with an automatic reading the limit follows share left vs time left, smallest window wins, 0 when a window is used up |
+| AC4 | every test reads recorded samples (`tests/fixtures/plan-usage/`); a test checks the tool writes only window numbers (no session, path, account or model data) and that no module fetches anything |
+| AC5 | a recorded gateway `spend_limit` sample shows "Spend limit: 63% used ($314 of $500 a month)"; the note above says what each work account kind exposes |
+
+Pieces:
+
+1. `bridge/plan-usage.mjs` (pure, plus read/write of `<state>/plan-usage.json`, 0600, atomic):
+   `fromStatusLine(json, now)`, `fromRateLimitEvent(info, now)` (any `unifiedWindows` key, utilization x 100),
+   `mergeUsage(cur, next)` (a window in `next` replaces its old value; others kept until their reset),
+   `planUsageView(reading, now)` -> `{windows: [{key, label, used, left, resetsAt, usedUsd?, limitUsd?, period?}], at, old, line}`
+   (a window past its reset is dropped; `old` when the reading is over 6 h old), and `windowMs(key, period)`.
+2. `tools/statusline-usage.mjs`: the status line command. Reads stdin (capped), takes only `rate_limits`, merges into
+   the file of this profile's bridge (`tools/bridge-target.mjs`, need state), prints one short line. Never fails the
+   status line: on any error it prints nothing and exits 0. `--print-only` for a test of the line.
+3. Bridge: `recordQuota` also merges the event into the file. `GET /v1/status` gains `plan` (the view, read at most every
+   30 s), `quota` keeps its shape for older clients (from the same reading). `GET /v1/tokens` gains `plan`.
+4. Pace (`bridge/pace.mjs`): `pacePlan` takes `auto` (the reading). When pacing is on and the automatic seven-day window
+   is there and newer than the typed reading, it is the reading (`source: "auto"`); the limit is the smallest of each
+   window's `round(base x (left% / time left) / (100% / window length))`, clamped to 1..base, 0 when a window is used
+   up. Typed reading and its math stay as they are for accounts that send nothing.
+5. Opt-in (`bridge/queue.mjs`): `queuePaceOf(text)`: `- pace by plan: on` under `## Limits`. `queueLimitNow` treats
+   pacing as on when either the coordinator line or the board switch says so. The template gains the line commented
+   out-of-the-box as `- pace by plan: off`. QUEUE READY already takes its slot count from `queueLimitNow`.
+6. Board: `Bridge.Types.Status` decodes `plan`; the Agents panel shows one line under its tabs ("Plan: 59% left this
+   week, resets Sun 2:00 PM · 5-hour: 88% left"), amber under 20% left, red at 0; Settings > Tokens opens with a
+   "Plan usage" card: each window, its reset, when it was read, and, with no reading, the one settings line that turns
+   it on. The typed-reading form is shown only when there is no automatic weekly reading.
+7. Docs: README token section and docs/setup.md get the settings line; `changelog.d/plan-usage.md`.
+
+Defaults chosen: readings older than 6 h show as old (still used: the plan only moves when Claude is used); status line
+output is the short line only (a user with his own status line keeps his and can call the tool from it); no paid probe
+turn is ever made.
+
+## Changes after the plan review (Fable, approve with changes)
+
+- **Merge**: every session's status line re-sends its own last response, so an idle session can run late with an older,
+  lower figure. Within one window (the same reset, to the minute) the higher figure wins; a later reset is a new window;
+  an earlier one is ignored. The status line's figure wins over the bridge's at equal figures.
+- **No drift up**: the week goes through the existing pace math (`bridge/pace.mjs`) as the reading, so the token report
+  still moves it forward between readings. The 5-hour window and a spend limit, read over 30 minutes ago, are paced as
+  of their reading, so the limit never rises while nothing new is read.
+- **Which windows pace**: only `seven_day`, `five_hour` and `spend_limit` (with a known period; a month counts as 31
+  days). A model's own weekly window (`seven_day_opus`) is shown, never paced. Only those names are stored; any other
+  key (and `usageScopes`) is dropped.
+- **Who turns it on**: a `- pace by plan: on|off` line in coordinator.md wins when present, and the board's switch then
+  shows locked ("set in coordinator.md"); with no line the switch decides. The template ships `- pace by plan: off`.
+- **Feeds**: the status line runs for interactive sessions; headless `claude -p` workers probably do not feed the file
+  (the docs are silent), which the token-report projection covers. The bridge's own `claude -p` turns run on the login
+  the bridge was set up with for this profile (its keychain item), so they are the same account.
+- **Temp files**: one temp name opened exclusively (a cancelled status line run left a per-run name behind); a temp file
+  over a minute old is cleared and that one write skipped.

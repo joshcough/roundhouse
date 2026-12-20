@@ -35,7 +35,7 @@ test("--write merges beside other hooks after a backup; rtk and plugin entries a
   const sb = sandbox(); writeFileSync(sb.settings, THEIRS);
   const r = generic(sb, "--write");
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /added 12 entries/);
+  assert.match(r.stdout, /added 15 entries/);
   const j = JSON.parse(readFileSync(sb.settings, "utf8"));
   assert.equal(j.model, "opus"); assert.deepEqual(j.permissions, {allow: ["Bash(ls:*)"]});
   assert.deepEqual(j.hooks.PreToolUse[0], {matcher: "Bash", hooks: [{type: "command", command: "rtk hook rewrite"}]}, "rtk's entry first and unchanged");
@@ -56,7 +56,7 @@ test("--uninstall removes only bridge-hook.mjs entries and, when nothing else ch
   generic(sb, "--write");
   const r = run(sb, "--uninstall");
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /removed 12 bridge-hook\.mjs entries/);
+  assert.match(r.stdout, /removed 15 bridge-hook\.mjs entries/);
   assert.equal(readFileSync(sb.settings, "utf8"), THEIRS, "byte for byte");
   assert.match(run(sb, "--uninstall").stdout, /no bridge-hook\.mjs entry; nothing changed/);
 });
@@ -117,9 +117,9 @@ test("--write after the checkout moved: every old bridge-hook.mjs entry (any pat
   writeFileSync(sb.settings, JSON.stringify(j, null, 2));
   const r = generic(sb, "--write");
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /added 12 entries .* in place of 4 older bridge-hook\.mjs entries/);
+  assert.match(r.stdout, /added 15 entries .* in place of 4 older bridge-hook\.mjs entries/);
   const after = JSON.parse(readFileSync(sb.settings, "utf8")), cmds = hookCommands(after);
-  assert.equal(cmds.length, 12, "one set");
+  assert.equal(cmds.length, 15, "one set");
   assert.ok(cmds.every(c => !c.includes("/old/place/")), "no old path left");
   assert.deepEqual(after.hooks.Stop[0], {hooks: [{type: "command", command: "omc persist", timeout: 3}]}, "omc kept, the old entry beside it gone");
   assert.deepEqual(after.hooks.PreToolUse[0], {matcher: "Bash", hooks: [{type: "command", command: "rtk hook rewrite"}]});
@@ -141,7 +141,7 @@ test("on the home Mac (com.roundhouse.bridge.home plist): --uninstall, and a --w
   assert.equal(readFileSync(sb.settings, "utf8"), moved, "untouched");
   assert.deepEqual(readdirSync(path.dirname(sb.settings)).filter(n => n.includes(".bak-")).length, 1, "no backup from a refusal");
   assert.equal(run(sb, "--profile", "home", "--write", "--force").status, 0);
-  assert.equal(hookCommands(JSON.parse(readFileSync(sb.settings, "utf8"))).length, 11);
+  assert.equal(hookCommands(JSON.parse(readFileSync(sb.settings, "utf8"))).length, 14); // 11 + StopFailure and the ear guard on Stop and StopFailure (story #362)
   const forced = run(sb, "--uninstall", "--force");
   assert.equal(forced.status, 0, forced.stderr);
   assert.deepEqual(hookCommands(JSON.parse(readFileSync(sb.settings, "utf8"))), []);

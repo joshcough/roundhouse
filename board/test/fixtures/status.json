@@ -29,7 +29,10 @@
   "earOff": false,
   "aiRegistered": false,
   "notListening": false,
-  "notice": null
+  "notice": null,
+  "rewake": null,
+  "restarted": null,
+  "restartedNotice": null
  },
  "notices": [
   {

@@ -85,7 +85,8 @@ export function lastTurn(entries, extra = "") {
   const fromTask = NOTICE_RX.test(textOf(blocks(input))) && !MESSAGE_RX.test(seen) && heads.every(h => QUIET_HEADERS.has(h));
   const queueish = heads.some(h => h === "QUEUE READY" || h === "MERGE QUEUE");
   const restartOnly = tools.every(b => watcherStart(b) || readOnly(b));
-  const quiet = fromTask && (queueish ? !tools.some(b => WORK_TOOLS.has(b.name))
+  const earWake = /EAR GUARD WAKE/.test(seen) && !MESSAGE_RX.test(seen) && restartOnly; // EAR GUARD WAKE (story #362): the ear guard woke the session only to restart its watcher
+  const quiet = earWake || fromTask && (queueish ? !tools.some(b => WORK_TOOLS.has(b.name))
     : heads.length ? restartOnly : restartOnly && tools.some(watcherStart) && (!!String(extra).trim() || tools.some(readOnly)));
   return {quiet, renewOnly: quiet, key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook};
 }

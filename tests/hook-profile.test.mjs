@@ -206,7 +206,7 @@ test("hook-install: writes hook.json into the given state dir, keeps an existing
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(readFileSync(path.join(state, "hook.json"), "utf8")), {profile: "generic", roots: [root], cli});
   const block = JSON.parse(r.stdout.slice(r.stdout.indexOf("{\n  \"hooks\""), r.stdout.lastIndexOf("}") + 1));
-  assert.deepEqual(Object.keys(block.hooks).sort(), ["PermissionDenied", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
+  assert.deepEqual(Object.keys(block.hooks).sort(), ["PermissionDenied", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
   assert.equal(block.hooks.PermissionRequest[0].hooks[0].timeout, 660);
   assert.equal(block.hooks.PreToolUse[0].hooks[0].command, `node "${HOOK}"`);
   writeFileSync(path.join(state, "hook.json"), "{\"profile\":\"generic\",\"roots\":[\"/x\"]}");

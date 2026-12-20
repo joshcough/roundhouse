@@ -47,7 +47,7 @@ test("mergeSettings adds the hook entries beside other hooks and the env block b
   assert.equal(next.hooks.SessionStart[0].hooks[0].command, `node "${HOOK}"`);
   assert.ok(next.hooks.PreToolUse.some(g => g.matcher === "AskUserQuestion"));
   assert.deepEqual(next.env, {FOO: "1", ...envBlock(8789, opts.state)});
-  assert.deepEqual(record.hookCommands, [`node "${HOOK}"`, `node "${HOOK}" --wait`, `node "${HOOK}" --retry-cards`]);
+  assert.deepEqual(record.hookCommands, [`node "${HOOK}"`, `node "${HOOK}" --wait`, `node "${HOOK}" --retry-cards`, `node "${HOOK}" --ear-guard`]);
   assert.deepEqual(record.replaced, []);
   const again = mergeSettings(next, opts, record);
   assert.equal(again.changed, false);
@@ -86,7 +86,7 @@ test("a key changed by hand after the install is kept by the undo, and named", (
 test("older bridge-hook.mjs entries (another path) are replaced, recorded, and put back by the undo", () => {
   const old = {hooks: hookBlock("generic", "/old/bridge-src/tools/bridge-hook.mjs").hooks};
   const {next, record} = mergeSettings(old, opts);
-  assert.equal(record.replaced.length, 12);
+  assert.equal(record.replaced.length, 15); // 12 + StopFailure and the ear guard on Stop and StopFailure (story #362)
   assert.ok(!JSON.stringify(next).includes("/old/"), "one set runs");
   const back = unmergeSettings(next, record).next;
   const cmds = o => JSON.stringify(o).match(/node [^,]*bridge-hook\.mjs[^,]*/g).sort();

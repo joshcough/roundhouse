@@ -77,6 +77,7 @@ import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
 import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper, runningAgents, withSpawnLock, claimSpawn } from "./token-gate.mjs";
 import { helperKind } from "./helper-kind.mjs";
 import { readTail, lastTurn, outputFileOf } from "./reply-guard.mjs";
+import * as EG from "./ear-guard.mjs";
 import { tokenSwitchValues } from "../bridge/token-switches.mjs";
 
 const env = process.env;
@@ -1156,10 +1157,83 @@ function capture(ev) {
   } catch {}
 }
 
+// ---- the ear guard (story #362; the rules: tools/ear-guard.mjs). Its own entries (Stop and StopFailure, async +
+// asyncRewake, timeout 24 h: tools/hook-entries.mjs) run `bridge-hook.mjs --ear-guard` in the background. It waits while
+// the registered session's watcher runs and exits 2 (which wakes the idle session with the restart) once the watcher has
+// been dead 2 min. One guard per state folder (<state>/ear-guard.lock "pid session"): the newest turn end's replaces the
+// older one, but only after it has checked it is the registered AI's. Exit 0 (silent) in every other case.
+const GUARD_LOCK = () => path.join(STATE, "ear-guard.lock"), GUARD_STATE = () => path.join(STATE, "ear-guard.json");
+const envMsOr = (k, d) => +env[k] > 0 ? +env[k] : d;
+const procCommand = pid => { const r = spawnSync("ps", ["-p", String(pid), "-o", "command="], {encoding: "utf8", timeout: 3000}); return r.error ? null : String(r.stdout || ""); };
+const alivePid = pid => { try { process.kill(pid, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); } };
+function guardTake(session) { // write ours (temp file + rename), then stop the older guard (only a live --ear-guard process)
+  let old = 0; try { old = parseInt(fs.readFileSync(GUARD_LOCK(), "utf8").trim().split(/\s+/)[0], 10); } catch {}
+  const tmp = GUARD_LOCK() + "." + process.pid;
+  try { fs.writeFileSync(tmp, `${process.pid} ${session}\n`); fs.renameSync(tmp, GUARD_LOCK()); } catch { try { fs.unlinkSync(tmp); } catch {} return false; }
+  // the old one sees the lock is no longer its own at its next look, before any wake; the kill only saves its wait
+  try { if (old > 0 && old !== process.pid && alivePid(old) && /--ear-guard/.test(procCommand(old) || "")) process.kill(old, "SIGTERM"); } catch {}
+  return true;
+}
+const guardOurs = () => { try { return parseInt(fs.readFileSync(GUARD_LOCK(), "utf8").trim().split(/\s+/)[0], 10) === process.pid; } catch { return false; } };
+const guardLoad = session => { let raw = null; try { raw = JSON.parse(fs.readFileSync(GUARD_STATE(), "utf8")); } catch {} return EG.stateFor(raw, session); };
+const guardSave = st => { try { const tmp = GUARD_STATE() + "." + process.pid; fs.writeFileSync(tmp, JSON.stringify(st)); fs.renameSync(tmp, GUARD_STATE()); } catch {} };
+async function earGuard(ev) {
+  if (!inScope(ev) || ev.agent_id || !ev.session_id || STOP_MODE === "off") return 0;
+  const cfg = {...EG.EAR_GUARD, deadMs: envMsOr("NR_EAR_GUARD_DEAD_MS", EG.EAR_GUARD.deadMs), backoffMs: envMsOr("NR_EAR_GUARD_BACKOFF_MS", EG.EAR_GUARD.backoffMs), resetMs: envMsOr("NR_EAR_GUARD_RESET_MS", EG.EAR_GUARD.resetMs), lifeMs: envMsOr("NR_EAR_GUARD_LIFE_MS", EG.EAR_GUARD.lifeMs)};
+  const POLL = envMsOr("NR_EAR_GUARD_POLL_MS", 15000), session = ev.session_id, claude = process.ppid, end = Date.now() + cfg.lifeMs;
+  // only the registered AI's guard runs (a worker's or another session's turn end must not stop it); a bridge that is
+  // restarting gets a minute to answer
+  let s = null;
+  for (let i = 0; i < 5 && !s; i++) { const r = await bridge("GET", "/v1/ai-session", null, 3000); s = r && r.status === 200 ? r.json : null; if (!s) await sleep(POLL); }
+  if (!s || s.session !== session) return 0;
+  process.on("SIGTERM", () => process.exit(0));
+  if (!guardTake(session)) return 0;
+  let st = EG.settle(guardLoad(session), ev.hook_event_name);
+  guardSave(st);
+  let seenDead = 0;
+  while (Date.now() < end) {
+    await sleep(POLL);
+    if (!guardOurs() || !(claude > 1 && alivePid(claude))) return 0; // a newer guard took over, or this Claude Code is gone
+    const r = await bridge("GET", "/v1/ai-session", null, 3000);
+    s = r && r.status === 200 ? r.json : null;
+    if (!s) continue; // the bridge is restarting or unreachable: nothing to judge
+    if (s.session !== session) return 0;
+    const now = Date.now(), w = s.watcher || {};
+    if (earOffFile() || refusedRecently()) { seenDead = 0; continue; } // he is at the terminal, or a start was refused (the Stop guard's rule)
+    const alive = !!(s.earParked || w.alive || watcherProc(session));
+    if (st.check) { st = EG.look(st, alive); guardSave(st); } // the woken turn ran: did it restart the watcher?
+    if (alive) {
+      seenDead = 0;
+      if ((st.tries || st.fails || st.gaveUp || st.pending) && w.since && now - w.since >= cfg.resetMs) { st = EG.freshState(session); guardSave(st); }
+      continue;
+    }
+    if (!seenDead) seenDead = now;
+    const deadSince = +w.downSince > 0 ? Math.min(+w.downSince, now) : seenDead;
+    const act = EG.decide({st, now, deadSince, idle: EG.idleOf(s.hook, now, cfg, +s.earDeliveredAt || 0), cfg});
+    if (act !== "wait" && !guardOurs()) return 0; // a newer guard took over meanwhile: it decides
+    if (act === "giveup") {
+      st = {...st, gaveUp: true}; guardSave(st);
+      await bridge("POST", "/v1/ai-session/rewake", {session, deadSince, attempt: st.tries, max: cfg.tries, gaveUp: true}, 3000);
+      return 0;
+    }
+    if (act !== "wake") continue;
+    st = EG.woke(st, now); guardSave(st);
+    await bridge("POST", "/v1/ai-session/rewake", {session, deadSince, attempt: st.tries + 1, max: cfg.tries}, 3000);
+    process.stderr.write(EG.wakeText({deadFor: now - deadSince, attempt: st.tries + 1, max: cfg.tries, restart: restartText(ev)}));
+    return 2;
+  }
+  return 0;
+}
+
 const HANDLERS = {SessionStart: sessionStart, PreToolUse: preToolUse, PermissionRequest: permissionRequest, PermissionDenied: permissionDenied, SubagentStop: askerStopped, SessionEnd: askerStopped, PostToolUse: toolTurn, UserPromptSubmit: toolTurn, Stop: stopGuard};
-const HEARTBEAT = new Set(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"]);
+const HEARTBEAT = new Set(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "StopFailure"]); // StopFailure (story #362): a turn that ended on an API error is idle too, so the ear guard may wake it
 process.on("uncaughtException", () => process.exit(0));
 process.on("unhandledRejection", () => process.exit(0));
+if (process.argv.includes("--ear-guard")) { // the background ear guard (story #362): nothing else runs in this entry
+  let code = 0;
+  try { code = await earGuard(JSON.parse(fs.readFileSync(0, "utf8") || "{}")); } catch { code = 0; }
+  process.exit(code);
+}
 if (process.argv.includes("--wait")) { // the long question entry: nothing else (the * entry already beats, captures and posts agent rows)
   try { await questionWait(JSON.parse(fs.readFileSync(0, "utf8") || "{}")); } catch {}
   process.exit(0);

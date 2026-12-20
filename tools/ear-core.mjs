@@ -153,7 +153,9 @@ if (process.argv[1] && import.meta.url === new URL("file://" + path.resolve(proc
   let raw = ""; process.stdin.setEncoding("utf8");
   process.stdin.on("data", c => { raw += c; });
   process.stdin.on("end", () => {
-    let d; try { d = JSON.parse(raw); } catch { process.exit(1); }
+    // exit 4: not JSON at all (a proxy's error page while a VPN reconnects): the watcher counts it as "the bridge did not
+    // answer" and backs off (story #362), never as "nothing new"
+    let d; try { d = JSON.parse(raw); } catch { process.exit(4); }
     let cur = ""; try { cur = fs.readFileSync(process.argv[3], "utf8"); } catch {}
     const r = watchLines(d, cur, {hold: process.argv[4] === "--hold"});
     if (!r) process.exit(1);

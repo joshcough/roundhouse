@@ -202,14 +202,15 @@ if [ -z "$SINGLE" ]; then
 fi
 
 START=$(date +%s)
-DOWN=0   # --stream: how many polls in a row the bridge did not answer (one "down" line at the second miss, one "up" line after it)
+DOWN=0   # how many polls in a row the bridge did not answer (--stream: one "down" line at the second miss, one "up" line after it)
 nodown() { [ $STREAM = true ] && [ $DOWN -gt 1 ] && print -r -- "WATCH bridge up: $BRIDGE answers again"; DOWN=0; }
-down() {   # the bridge didn't answer: classic waits 5 s; --stream says so once and backs off 2, 4, 8, 16, 30 s
-  if [ $STREAM = true ]; then
-    DOWN=$(( DOWN + 1 ))   # one miss is a blip (a restart answers again in a second or two): silent; the second says so
-    [ $DOWN -eq 2 ] && print -r -- "WATCH bridge down: $BRIDGE is not answering; retrying (one line when it is back)"
-    local d=$(( 1 << (DOWN < 5 ? DOWN : 5) )); [ $d -gt 30 ] && d=30; sleep ${WATCH_BACKOFF_S:-$d}
-  else sleep 5; fi
+# The bridge didn't answer (no answer, a cut connection, or an answer that is not its JSON: a VPN drop or a bridge
+# restart, story #362): both forms keep waiting and back off 2, 4, 8, 16, 30 s. Only --stream says so (one line); the
+# classic form stays silent, because any output it printed would wake the session for nothing. It never exits on it.
+down() {
+  DOWN=$(( DOWN + 1 ))   # one miss is a blip (a restart answers again in a second or two): silent; the second says so
+  [ $STREAM = true ] && [ $DOWN -eq 2 ] && print -r -- "WATCH bridge down: $BRIDGE is not answering; retrying (one line when it is back)"
+  local d=$(( 1 << (DOWN < 5 ? DOWN : 5) )); [ $d -gt 30 ] && d=30; sleep ${WATCH_BACKOFF_S:-$d}
 }
 HOLD=(); [ $STREAM = false ] && HOLD=(--hold)   # classic: a batch with no row that wakes is held, not printed (see above)
 POLL=""   # classic, while rows are held: the poll cursor, past them (the cursor file stays at the last row printed)
@@ -231,9 +232,12 @@ while true; do
   if [ -n "$POLL" ] && [[ "$cur" == <-> ]] && (( POLL > cur )); then since=$POLL; else POLL=""; fi   # a hook that handed the held rows over moved the file past them
   out=$(/usr/bin/curl ${AUTH[@]} -s -m 30 "$BRIDGE/v1/terminal?since=$since&app=$APPS&wait=25$EAR" 2>/dev/null)
   if [ -n "$out" ]; then
-    nodown
     res=$(print -r -- "$out" | node ${0:A:h}/ear-core.mjs --format $SEEN ${HOLD[@]} 2>/dev/null)   # the ONE formatter (ear-core.mjs): the hooks print the same lines
-    if [ $? -eq 0 ] && [ -n "$res" ]; then
+    rc=$?
+    if [ $rc -eq 4 ]; then down   # not the bridge's JSON (a proxy's page while a VPN reconnects): as if it did not answer
+    else
+    nodown
+    if [ $rc -eq 0 ] && [ -n "$res" ]; then
       if [[ "$res" == ::HOLD::* ]]; then POLL=${res#::HOLD::}; POLL=${POLL%%$'\n'*}; continue; fi   # notices only: poll on past them
       if [ -n "$POLL" ]; then   # rows were held: print them with this one, all from the cursor file on
         flush; rc=$?
@@ -247,6 +251,7 @@ while true; do
       exit 0
     fi
     sleep 1   # an empty answer (long-poll timeout, or an older bridge that answers at once)
+    fi
   else
     down
   fi

@@ -1,6 +1,7 @@
 -- | Story #248: the board's one project picker (the lane bar's "Project" menu). A project is a repo; the picker narrows
 -- | To do, Work, PRs/MRs and Plan together. "All" (the default) shows every row; "No project" the rows no repo is found
--- | for. The choice is the device's (Utils/Prefs.js DEVICE_KEYS "project").
+-- | for, and To do keeps those under every one project too (todoShown, issue #352). The choice is the device's
+-- | (Utils/Prefs.js DEVICE_KEYS "project").
 -- |
 -- | Why the To do lane's old repo menu listed only two repos: it listed the repos a to-do row names in its own `repo`
 -- | field (or its from.repo), and only the CI watcher's "CI red" rows (and issue / plan rows) carry one; a row added in
@@ -20,6 +21,7 @@ module Component.Projects
   , todoProject
   , textProject
   , inProject
+  , todoShown
   , narrowed
   , Entry
   , entries
@@ -196,6 +198,15 @@ inProject p mr = case p of
   AllProjects -> true
   NoProject -> mr == Nothing
   OneProject r -> maybe false (\x -> toLower x == toLower r) mr
+
+-- | Whether a to-do shows in the To do lane under the picked project (issue #352). A row no repo is found for (a chat
+-- | or CLI row that names no repo, change, story or worker: "Make a UAT ticket for DevOps") belongs to no project, so a
+-- | one-project view keeps it too: it was hidden from every tab while a project was picked, and Needs you looked empty.
+-- | Agents, changes and the plan still narrow by inProject.
+todoShown :: Project -> Maybe String -> Boolean
+todoShown p mr = case p of
+  OneProject _ | mr == Nothing -> true
+  _ -> inProject p mr
 
 narrowed :: Project -> Boolean
 narrowed = (_ /= AllProjects)

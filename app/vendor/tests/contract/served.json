@@ -3122,6 +3122,74 @@
   },
   {
    "input": {
+    "aiState": "deaf",
+    "watcher": {
+     "notListening": true,
+     "downSince": 1799999700000,
+     "rewake": {
+      "at": 1799999880000,
+      "attempt": 1,
+      "max": 3,
+      "gaveUp": false
+     },
+     "notice": "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again. Roundhouse woke Claude at 9:44 PM to restart it (try 1 of 3)."
+    }
+   },
+   "served": {
+    "notices": [
+     {
+      "id": "not-listening",
+      "level": "warning",
+      "text": "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again. Roundhouse woke Claude at 9:44 PM to restart it (try 1 of 3).",
+      "since": 1799999700000
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "not-listening",
+     "level": "warning",
+     "text": "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again. Roundhouse woke Claude at 9:44 PM to restart it (try 1 of 3).",
+     "action": null
+    }
+   ]
+  },
+  {
+   "input": {
+    "aiState": "live",
+    "watcher": {
+     "notListening": false,
+     "alive": true,
+     "restarted": {
+      "at": 1799999940000,
+      "downSince": 1799999700000,
+      "wokeAt": 1799999880000,
+      "attempt": 1
+     },
+     "restartedNotice": "Claude's watcher stopped at 9:41 PM and was restarted automatically at 9:45 PM."
+    }
+   },
+   "served": {
+    "notices": [
+     {
+      "id": "watcher-restarted",
+      "level": "info",
+      "text": "Claude's watcher stopped at 9:41 PM and was restarted automatically at 9:45 PM.",
+      "since": 1799999940000
+     }
+    ]
+   },
+   "expect": [
+    {
+     "id": "watcher-restarted",
+     "level": "info",
+     "text": "Claude's watcher stopped at 9:41 PM and was restarted automatically at 9:45 PM.",
+     "action": null
+    }
+   ]
+  },
+  {
+   "input": {
     "aiState": "busy",
     "usage": {
      "today": 81234,

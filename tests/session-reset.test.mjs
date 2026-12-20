@@ -60,10 +60,10 @@ test("sendClear types /clear and Return; sendRestart respawns the pane only when
   }
 });
 
-test("the routes: on both boards' lists, POST only, the person's tap only", () => {
+test("the routes: on the Mac's board list (not the app's yet), POST only, the person's tap only", () => {
   for (const p of ["/v1/session/clear", "/v1/session/restart"]) {
     assert.equal(boardRouteOk("POST", p), true); assert.equal(boardRouteOk("GET", p), false);
-    assert.equal(appBoardRouteOk("POST", p), true); assert.ok(!APP_BOARD_MAC_ONLY[p]);
+    assert.equal(appBoardRouteOk("POST", p), false); assert.ok(APP_BOARD_MAC_ONLY[p], "the app's relay does not pass it yet: the Mac's board only");
   }
   assert.deepEqual(["person", "claude", "unknown"].map(a => allows("session-reset", a)), [true, false, false]);
 });
@@ -116,6 +116,8 @@ test("Clear: greyed mid-turn, his tap only; types /clear when idle, then the wak
   await b.register(); await b.hook("PreToolUse");
   let s = await until(b.session);
   assert.equal(s.clear.ready, false); assert.match(s.clear.why, /middle of a turn/);
+  const app = (await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat"})).json;
+  assert.ok(app.compact && app.session === undefined, "the app's board: Compact alone until its relay passes Clear and Restart");
   assert.equal((await b.keyed("POST", "/v1/session/clear", {})).status, 409);
   await b.hook("Stop");
   s = await until(async () => { const x = await b.session(); return x.clear.ready && x; });

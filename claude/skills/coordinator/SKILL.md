@@ -21,7 +21,7 @@ At session start and after a compaction read `~/.claude/coordinator.md` (fixed h
 |---|---|---|
 | `## Dispatch` | kind of work -> what the worker runs (skill, script, checklist) | 2 |
 | `## Approvals` | **no-ask**, **ask-first**, **always-ask** | 3, 5 |
-| `## Limits` | max workers, max simulators/devices; `pace by plan: on` makes the bridge's `QUEUE READY ... of N` the worker limit | 2 |
+| `## Limits` | max workers, max simulators/devices | 2 |
 | `## Locks` | name -> what must run one at a time | 2 |
 | `## Models` | mechanical, judgment, planner/reviewer model | 2 |
 | `## Repos` | each repo's path, test command, push command; `bridge_cli:` | 2, 6 |

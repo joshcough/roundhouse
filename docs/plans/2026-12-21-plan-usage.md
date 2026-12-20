@@ -123,7 +123,7 @@ turn is ever made.
   days). A model's own weekly window (`seven_day_opus`) is shown, never paced. Only those names are stored; any other
   key (and `usageScopes`) is dropped.
 - **Who turns it on**: a `- pace by plan: on|off` line in coordinator.md wins when present, and the board's switch then
-  shows locked ("set in coordinator.md"); with no line the switch decides. The template ships `- pace by plan: off`.
+  shows locked ("set in coordinator.md"); with no line the switch decides (off by default). The template has no such line, so a new install keeps the fixed cap (the session-overhead budget has no room for it).
 - **Feeds**: the status line runs for interactive sessions; headless `claude -p` workers probably do not feed the file
   (the docs are silent), which the token-report projection covers. The bridge's own `claude -p` turns run on the login
   the bridge was set up with for this profile (its keychain item), so they are the same account.

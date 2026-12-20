@@ -94,3 +94,7 @@ spec = describe "to-do groups (story #358)" do
     let Tuple _ w = runMock (world [ Tuple "later" (Right (fromObject O.empty)), Tuple "action" (Right (fromObject O.empty)) ]) (laterTodos [ 3, 5 ] true *> laterTodos [ 40 ] false *> groupTodo 7 "Taxes" *> groupTodo 7 "")
     w.calls `shouldEqual` [ "POST ../v1/todos/later", "POST ../v1/todos/later", "POST ../v1/todos/7/action", "POST ../v1/todos/7/action" ]
     map stringify w.posted `shouldEqual` [ """{"ids":[3,5],"later":true}""", """{"ids":[40],"later":false}""", """{"action":"group","group":"Taxes"}""", """{"action":"group","group":""}""" ]
+  it "while he searches the matches are a plain list: no group header, nothing hidden in a folded group" do
+    let f = htmlFacts (TodosPanel.render ((props ForYou rows [ "g:release prep" ] []) { filter = "release" }))
+    elem "testid=ai.todos.group.0" f `shouldEqual` false
+    elem "testid=ai.todos.row.3" f `shouldEqual` true

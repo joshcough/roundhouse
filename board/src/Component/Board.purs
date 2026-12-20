@@ -20,7 +20,7 @@ import Bridge.Api (ApiError(..), errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
 import Component.HandsFree as HF
-import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
+import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
@@ -120,10 +120,11 @@ import Data.Traversable (for, traverse)
 import Data.Either (Either(..), either, isRight)
 import Data.Int (toNumber)
 import Data.Argonaut.Core (fromNumber) as J
+import Data.Argonaut.Core (toNumber) as JN
 import Data.JSDate as JSDate
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Number as Number
-import Data.String (Pattern(..), joinWith, split, stripPrefix, toLower, trim)
+import Data.String (Pattern(..), contains, joinWith, split, stripPrefix, toLower, trim)
 import Data.Int (fromString, round) as Int
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
@@ -2720,29 +2721,30 @@ moveLater ids park batch = do
       putBack bad = H.modify_ \st -> st { todos = map (\t -> maybe t identity (find (\x -> x.id == t.id && elem t.id bad) rows)) st.todos }
     H.modify_ \st -> st { ticking = sent <> st.ticking, todos = map (\t -> if elem t.id sent then moved t else t) st.todos, tickError = Nothing, openTodos = filter (\x -> not (elem x sent)) st.openTodos } -- review: they arrive closed, as their new neighbours are
     r0 <- if batch then laterTodos sent park else laterTodo (fromMaybe 0 (head sent)) park
-    -- the app's board has no batch route yet: one action a row, the first refusal kept
-    r <- case r0 of
-      Left e | batch && refusedRoute e -> foldM (\acc id -> do
+    -- the app's board has no batch route yet: one action a row; the rows refused are put back, the first refusal said
+    res <- case r0 of
+      Left e | batch && routeClosed e -> foldM (\acc id -> do
         x <- laterTodo id park
-        pure (case acc of
-          Left _ -> acc
-          Right _ -> x)) (Right jsonNull) sent
-      _ -> pure r0
+        pure case x of
+          Right _ -> acc { moved = acc.moved <> [ id ] }
+          Left err -> acc { err = if isJust acc.err then acc.err else Just err }) { moved: [], err: Nothing } sent
+      Right j | batch -> pure { moved: movedIds j, err: Nothing } -- the bridge skips a row that cannot move: that one goes back
+      Right _ -> pure { moved: sent, err: Nothing }
+      Left e -> pure { moved: [], err: Just e }
     now <- H.gets _.now
     H.modify_ \st -> st { ticking = filter (\x -> not (elem x sent)) st.ticking }
-    case r of
-      Right _ -> round [ PollTodos ]
-      Left e -> do
-        putBack sent
-        H.modify_ _ { tickError = Just { text: errorText e, at: now } }
-        round [ PollTodos ]
-        failed e
+    putBack (filter (\x -> not (elem x res.moved)) sent)
+    round [ PollTodos ]
+    for_ res.err \e -> do
+      H.modify_ _ { tickError = Just { text: errorText e, at: now } }
+      failed e
   where
-  refusedRoute = case _ of
+  -- the batch route is not open here (the app's board, until its relay lists it)
+  routeClosed = case _ of
     Missing -> true
-    Refused _ -> true
-    Failed n _ -> n == 404 || n == 403
+    Refused m -> contains (Pattern "app's board may not") m
     _ -> false
+  movedIds j = fromMaybe [] (toObject j >>= O.lookup "moved" >>= J1007.toArray <#> A1007.mapMaybe (\x -> JN.toNumber x <#> Int.round))
 
 -- | Story #358: the opened row's Group field: drawn at once, sent, put back as it was on a refusal (with the reason).
 setGroup :: forall o m. MonadAff m => MonadBridge m => Int -> String -> H.HalogenM State Action () o m Unit
@@ -2751,12 +2753,14 @@ setGroup id g = do
   unless (elem id s0.ticking) do
     for_ (find (\t -> t.id == id && not t.done) s0.todos) \row -> do
       let v = if trim g == "" then Nothing else Just (trim g)
-      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { group = v } else t) st.todos, stepDrafts = M.delete ("group:" <> show id) st.stepDrafts, tickError = Nothing }
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { group = v } else t) st.todos, tickError = Nothing }
       r <- groupTodo id (fromMaybe "" v)
       now <- H.gets _.now
       H.modify_ \st -> st { ticking = delete id st.ticking }
       case r of
-        Right _ -> round [ PollTodos ]
+        Right _ -> do
+          H.modify_ \st -> st { stepDrafts = M.delete ("group:" <> show id) st.stepDrafts } -- kept until it is saved: a refusal leaves what he typed
+          round [ PollTodos ]
         Left e -> do
           H.modify_ \st -> st { todos = map (\t -> if t.id == id then t { group = row.group } else t) st.todos, tickError = Just { text: errorText e, at: now } }
           failed e

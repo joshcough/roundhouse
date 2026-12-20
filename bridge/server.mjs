@@ -5002,7 +5002,7 @@ const server = http.createServer(async (req, res) => {
     todoAgentBox = null;
     const now = Date.now(), moved = [], backToClaude = [];
     for (const id of ids) {
-      let r; try { r = todosAct(box, id, park ? "later" : "back", now, {}, todoFindAgent, todoFindChange, allows("tick-by-him", actor(req))); } catch { continue; } // done, a question, a review row, not there: skipped, as its own button would refuse it
+      let r; try { r = todosAct(box, id, park ? "later" : "back", now, {}, todoFindAgent, todoFindChange, allows("tick-by-him", actor(req))); } catch (err) { if (err && err.code) continue; throw err; } // done, a question, a review row, not there (4xx): skipped, as its own button would refuse it
       if (!r.changed) continue;
       moved.push(r.todo.id);
       if (r.back === "claude") backToClaude.push(r.todo);

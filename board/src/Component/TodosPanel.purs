@@ -70,7 +70,8 @@ layout :: Props -> { groups :: Array TodoGroup, ready :: Array Todo, blocked :: 
 layout p =
   let
     r = rowsOf p.tab p.filter (shown p)
-    g = groupsOf p.tab (r.ready <> r.blocked)
+    -- while he searches, the matches are a plain list: a group of only the matches would move or count too few
+    g = if trim p.filter /= "" then { groups: [], rest: r.ready <> r.blocked } else groupsOf p.tab (r.ready <> r.blocked)
     left t = elem t.id (map _.id g.rest)
   in
     { groups: g.groups, ready: filter left r.ready, blocked: filter left r.blocked }
@@ -154,7 +155,7 @@ render p =
             ] <> (if p.folded then [] else map (row true) r.blocked)
         )
   -- story #358: the names in use, offered by every opened row's Group field
-  groupNamesList = [ HH.element (HH.ElemName "datalist") [ HP.id "todo-group-names" ] (map (\n -> HH.option [ HP.value n ] []) (groupNames p.todos)) ]
+  groupNamesList = [ HH.element (HH.ElemName "datalist") [ HP.id "todo-group-names" ] (map (\n -> HH.option [ HP.value n ] []) (groupNames (filter (not <<< _.done) p.todos))) ]
   -- story #358: a group: its header (fold, name, count, the move button) and, unless folded, its rows
   groupHtml i g =
     let

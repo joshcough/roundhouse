@@ -1,6 +1,6 @@
 // tests/todo-groups.test.mjs — to-do groups (story #358): a row's hand-made group (parseGroup, the `group` action,
 // --todo-add --group, --todo-group), the board's group write, and POST /v1/todos/later (a group's "Move all to Later" and
-// "Bring all back") on a real bridge: rows that cannot move are skipped, the board may call it, one rate tick.
+// "Bring all back") on a real bridge: rows that cannot move are skipped, the board may call it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as httpx from "./helpers/http-request.mjs";
@@ -110,8 +110,10 @@ test("on a bridge: the board groups a row; Move all to Later moves the rows that
   assert.equal((await of(x)).group, "Release prep", "the group stays on the row in Later");
   assert.deepEqual(JSON.parse((await b.keyed("POST", "/v1/todos/later", {ids: [x, y], later: true})).text).moved, [], "already there: nothing moves");
 
-  const back = await b.req("POST", "/v1/todos/later", local, {ids: [x, y], later: false});
-  assert.equal(back.status, 200, back.text); assert.deepEqual(JSON.parse(back.text).moved, [x, y]);
+  const open = await add("Maybe some day", "open", {group: "Release prep"}); // born in Later: nothing to bring back to
+  const back = await b.req("POST", "/v1/todos/later", local, {ids: [x, open, y], later: false});
+  assert.equal(back.status, 200, back.text); assert.deepEqual(JSON.parse(back.text).moved, [x, y], "an open row stays in Later");
+  assert.equal((await of(open)).tab, "open");
   assert.equal((await of(x)).tab, "forYou"); assert.equal((await of(y)).tab, "forClaude");
 
   assert.equal((await b.keyed("POST", "/v1/todos/later", {ids: [x], later: "yes"})).status, 400);

@@ -116,6 +116,8 @@ export function noticesOf({aiState = "live", watcher = null, approvalsOffRefusal
   if (watcher && watcher.notListening && watcher.notice) out.push({id: "not-listening", level: "warning", text: watcher.notice, ...(watcher.downSince ? {since: watcher.downSince} : {})});
   else if (aiState === "offline" || aiState === "deaf") out.push({id: "ai-" + aiState, level: "warning", text: aiText(aiState).warning});
   else if (!AI_STATES.includes(aiState)) out.push({id: "ai-unknown", level: "warning", text: AI_TEXT_UNKNOWN.warning});
+  // story #362: the ear guard woke Claude and its watcher runs again (the bridge serves this for 15 min)
+  if (watcher && !watcher.notListening && watcher.restarted && watcher.restartedNotice) out.push({id: "watcher-restarted", level: "info", text: watcher.restartedNotice, ...(watcher.restarted.at ? {since: watcher.restarted.at} : {})});
   return out.sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level]);
 }
 // The server's memory of when each notice was first served: stamp(list, now) gives every notice a `since` (its own, or

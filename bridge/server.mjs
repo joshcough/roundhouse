@@ -2094,7 +2094,7 @@ function aiNotListening() { // the state when no watcher is polling: "busy" | "d
   if (alive === false) return "offline";
   if (!hook) return alive && Date.now() - BRIDGE_STARTED_AT < BUSY_MS ? "deaf" : "offline"; // registered and alive but no hook since the bridge started: deaf for 15 min, then offline (a pid reused after a reboot is not a session)
   const age = Date.now() - hook.at;
-  if (hook.event === "Stop" ? age < STOP_GRACE_MS : age < BUSY_MS) return "busy";
+  if (hook.event === "Stop" || hook.event === "StopFailure" ? age < STOP_GRACE_MS : age < BUSY_MS) return "busy"; // StopFailure (story #362): a turn that ended on an API error has ended too
   return alive || age < BUSY_MS ? "deaf" : "offline";
 }
 const envMs = (k, d) => +process.env[k] > 0 ? +process.env[k] : d; // BRIDGE_OWED_*, BRIDGE_ALARM_*, BRIDGE_EAR_SWEEP_MS, BRIDGE_WATCH_ALIVE_MS, BRIDGE_NOT_LISTENING_MS: tests and drills only
@@ -2111,12 +2111,32 @@ const WATCH_ALIVE_MS = envMs("BRIDGE_WATCH_ALIVE_MS", 30000), NOT_LISTENING_MS =
 let earSince = 0;
 const watcherAlive = (now = Date.now()) => earParked() || (!!aiSeenAt && now - aiSeenAt < WATCH_ALIVE_MS);
 const earOffOn = () => { try { fs.statSync(path.join(STATE_DIR, "ear.off")); return true; } catch { return false; } };
+// The ear guard (story #362, docs/plans/2026-12-20-watcher-restart.md): the session's `bridge-hook.mjs --ear-guard` wakes
+// it when its watcher has been dead 2 min and says so here (POST /v1/ai-session/rewake). earRewake {at, deadSince, attempt,
+// max, gaveUp, session}: the last wake (or the guard giving up) while the ear is down; when the ear comes back it becomes
+// earRestarted {at, downSince, wokeAt, attempt}, served for RESTARTED_SHOW_MS so the board can say it restarted by itself.
+const RESTARTED_SHOW_MS = envMs("BRIDGE_RESTARTED_SHOW_MS", 15 * 60000), REWAKE_CLAIM_MS = 10 * 60000; // a watcher back within 10 min of a wake counts as restarted by it
+let earRewake = null, earRestarted = null;
+function earBack(now) { // the ear just came alive again (stampPoll)
+  if (!earRewake) return;
+  if (earRewake.gaveUp || now - earRewake.at > REWAKE_CLAIM_MS) { earRewake = null; return; } // started by hand after the guard gave up, or long after its wake: not "automatically"
+  earRestarted = {at: now, downSince: earRewake.deadSince || earRewake.at, wokeAt: earRewake.at, attempt: earRewake.attempt};
+  console.log(`ear guard: the watcher is back (${clock(now)}) after the wake at ${clock(earRewake.at)} (try ${earRewake.attempt})`);
+  earRewake = null;
+}
+function rewakeText(r) {
+  if (r.gaveUp) return ` Roundhouse woke Claude ${r.attempt} time${r.attempt === 1 ? "" : "s"} and it did not restart: start it again at the Mac.`;
+  return ` Roundhouse woke Claude at ${clock(r.at)} to restart it (try ${r.attempt} of ${r.max}).`;
+}
 function watcherInfo(now = Date.now()) {
   const alive = watcherAlive(now), earOff = earOffOn();
   const downSince = alive ? null : aiSeenAt || Math.max(BRIDGE_STARTED_AT, aiSession ? aiSession.at : 0);
   const notListening = !alive && !earOff && !!aiSession && aiStateOf() !== "offline" && now - downSince > NOT_LISTENING_MS;
-  const notice = notListening ? `Claude isn't listening: no watcher has run since ${clock(downSince)}. Your messages are saved and wait until it starts again.` : null; // the board's notice, in the bridge's words
-  return {alive, since: alive ? earSince || aiSeenAt || null : null, lastPoll: aiSeenAt || null, downSince, earOff, aiRegistered: !!aiSession, notListening, notice};
+  const rewake = !alive && earRewake && aiSession && earRewake.session === aiSession.id ? {at: earRewake.at, attempt: earRewake.attempt, max: earRewake.max, gaveUp: !!earRewake.gaveUp} : null;
+  const notice = notListening ? `Claude isn't listening: no watcher has run since ${clock(downSince)}. Your messages are saved and wait until it starts again.${rewake ? rewakeText(rewake) : ""}` : null; // the board's notice, in the bridge's words
+  const restarted = alive && earRestarted && now - earRestarted.at < RESTARTED_SHOW_MS ? {...earRestarted} : null;
+  const restartedNotice = restarted ? `Claude's watcher stopped at ${clock(restarted.downSince)} and was restarted automatically at ${clock(restarted.at)}.` : null;
+  return {alive, since: alive ? earSince || aiSeenAt || null : null, lastPoll: aiSeenAt || null, downSince, earOff, aiRegistered: !!aiSession, notListening, notice, rewake, restarted, restartedNotice};
 }
 const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait=N: {apps, since, res, timer}
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
@@ -2140,7 +2160,7 @@ const tickRows = (app, device) => terminalAll().msgs.filter(m => m.acked && m.re
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
-function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); if (ear) { if (!watcherAlive(now)) earSince = now; aiSeenAt = now; } } // ear: term-watch.sh's default form (ear=1); a health check or an --app watcher marks only its apps
+function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); if (ear) { if (!watcherAlive(now)) { earSince = now; earBack(now); } aiSeenAt = now; } } // ear: term-watch.sh's default form (ear=1); a health check or an --app watcher marks only its apps
 // The canned replies. Live: the AI's watcher polled this app in the last 90 s. Offline: say so, say when it was last seen, and promise the quick answer only if the bridge can really give one.
 function ackText(id, state, quickComing) {
   if (state === "live") return `Got it (#${id}).`; // routine: marked routine:true, the app shows ticks instead
@@ -5522,6 +5542,17 @@ const server = http.createServer(async (req, res) => {
     else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
     return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length, earParked: earParked()}); // earParked: the ear reminder's proof of a live watcher; pending: rows the ear has not handed over for 60 s (B.2)
   }
+  if (url.pathname === "/v1/ai-session/rewake" && req.method === "POST") { // the ear guard (story #362): {session, deadSince, attempt, max, gaveUp}: it woke the session to restart its watcher, or gave up
+    const why = localCallerError(req);
+    if (why) return json(res, why[0], {error: {message: why[1]}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const id = String(b && b.session || "");
+    if (!aiSession || aiSession.id !== id) return json(res, 200, {ok: false});
+    const n = (v, d, hi) => Number.isFinite(+v) && +v >= 0 ? Math.min(hi, Math.floor(+v)) : d, now = Date.now();
+    earRewake = {at: now, session: id, deadSince: n(b.deadSince, 0, now) || null, attempt: n(b.attempt, 1, 99) || 1, max: n(b.max, 5, 99) || 5, gaveUp: !!b.gaveUp};
+    console.log(`ear guard: ${earRewake.gaveUp ? "gave up after " + earRewake.attempt + " wakes" : "woke the session to restart its watcher (try " + earRewake.attempt + " of " + earRewake.max + ")"}${earRewake.deadSince ? "; dead since " + clock(earRewake.deadSince) : ""}`);
+    return json(res, 200, {ok: true});
+  }
   if (url.pathname === "/v1/queue-ready" && req.method === "GET") { // the Stop guard's work check (#1421): {live, limit, free, todos, stories, sig, text}
     const why = localCallerError(req);
     if (why) return json(res, why[0], {error: {message: why[1]}});
@@ -5565,7 +5596,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(person ? {noReply: true} : {})});
   }
   if (url.pathname === "/v1/ai-session") { // the one AI registers itself; a second session is refused (409) while the first polled in the last 90 s, unless it says takeover or comes from the same terminal (a /clear: same tab, new id)
-    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), watcher: watcherInfo(), owed: owedRows().filter(m => !m.owedShown).length});
+    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), watcher: watcherInfo(), owed: owedRows().filter(m => !m.owedShown).length, hook: aiHook && aiSession && aiHook.session === aiSession.id ? {event: aiHook.event, at: aiHook.at} : null}); // hook: the main thread's last hook (the ear guard wakes only an idle session: Stop or StopFailure)
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       const id = String(b && b.session || "").replace(/[^\w.:-]/g, "").slice(0, 80), term = String(b && b.terminal || "").slice(0, 120);

@@ -240,6 +240,41 @@ test("watcher --stream: a bridge that stops answering gives ONE 'WATCH bridge do
   assert.equal(c.exitCode, null);
 });
 
+test("watcher (classic, story #362 AC2): a VPN drop mid-wait (the parked long-poll cut, then refused, then a proxy's error page) keeps it waiting silently; the row after it prints and ends it", {skip}, async t => {
+  const dir = tempDir(t, "nr-watch-vpn-");
+  const rows = [], state = {mode: "park"}, parked = [];
+  const srv = await startServer((req, res, rec) => {
+    if (rec.path !== "/v1/terminal") return sendJson(res, 404, {});
+    if (state.mode === "refuse") return req.socket.destroy();
+    if (state.mode === "proxy") { res.writeHead(502, {"content-type": "text/html"}); return res.end("<html><body>502 Bad Gateway (VPN reconnecting)</body></html>"); }
+    const since = +rec.query.get("since") || 0, msgs = rows.filter(m => m.id > since);
+    if (!msgs.length && state.mode === "park" && rec.query.get("wait")) { parked.push(req); return; } // the long-poll waits, as the real bridge's does
+    sendJson(res, 200, {last: rows.length ? rows[rows.length - 1].id : 0, msgs});
+  });
+  writeFileSync(path.join(dir, "seen"), "0");
+  const c = spawnWatcher([], {env: {...profileFree(), HOME: dir, BRIDGE_URL: srv.url, TERM_SEEN: path.join(dir, "seen"), CLAUDE_CODE_SESSION_ID: "", TMUX_PANE: "", ITERM_SESSION_ID: "", TERM_SESSION_ID: "", WATCH_BACKOFF_S: "0.1"}, stdio: ["ignore", "pipe", "pipe"]});
+  stopFirst(t, async () => { killWatcher(c); for (const r of parked) r.socket.destroy(); await srv.close(); });
+  let out = ""; c.stdout.on("data", d => { out += d; }); c.stderr.on("data", d => { out += d; });
+  assert.ok(await waitFor(() => parked.length >= 1), "the watcher's long-poll is parked");
+  // the VPN drops: the parked connection is cut, new ones are refused for a while
+  state.mode = "refuse";
+  for (const r of parked.splice(0)) r.socket.destroy();
+  let at = terminalPolls(srv);
+  assert.ok(await waitFor(() => terminalPolls(srv) > at + 4), "keeps retrying while the connection is refused");
+  // reconnecting: a proxy answers with its own error page instead of the bridge's JSON
+  state.mode = "proxy"; at = terminalPolls(srv);
+  assert.ok(await waitFor(() => terminalPolls(srv) > at + 3), "keeps retrying on a page that is not the bridge's");
+  assert.equal(c.exitCode, null, "still running through the drop: " + out);
+  assert.equal(out, "", "silent through the drop (any output would wake the session for nothing)");
+  // the VPN is back and a message comes in
+  state.mode = "park";
+  rows.push({id: 1, app: "chat", text: "back online"});
+  await exited(c);
+  assert.equal(c.exitCode, 0, out);
+  assert.match(out, /^TERMINAL MSG #1 \[chat\]: back online$/m);
+  assert.equal(readFileSync(path.join(dir, "seen"), "utf8").trim(), "1");
+});
+
 test("watcher --stream: a 409 still refuses (exit 3, WATCH REFUSED) and leaves watch-refused for the Stop hook; a second copy of this session's is WATCH DUPLICATE", {skip}, async t => {
   const dir = tempDir(t, "nr-watch-stream-");
   const busy = await fakeBridge([], {register: 409});

@@ -71,7 +71,7 @@ export function lastTurn(entries, extra = "") {
   }
   const seen = textOf(blocks(input)) + "\n" + results + "\n" + extra;
   return {key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook,
-    renewOnly: /WATCH RENEW/.test(seen) && !MESSAGE_RX.test(seen) && tools.every(b => watcherStart(b) || readOnly(b))};
+    renewOnly: /WATCH RENEW|EAR GUARD WAKE/.test(seen) && !MESSAGE_RX.test(seen) && tools.every(b => watcherStart(b) || readOnly(b))}; // EAR GUARD WAKE (story #362): the ear guard woke the session only to restart its watcher
 }
 
 // The output file a task notice names (<output-file>…</output-file>), so the hook can look for WATCH RENEW in it.

@@ -168,6 +168,9 @@ export const NOTICE_CASES = [
   {aiState: "offline"},
   {aiState: "deaf"},
   {aiState: "deaf", watcher: {notListening: true, downSince: NOW - 5 * MIN, notice: "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again."}},
+  // story #362: the ear guard woke Claude (one more sentence in the same notice), then the watcher came back by itself
+  {aiState: "deaf", watcher: {notListening: true, downSince: NOW - 5 * MIN, rewake: {at: NOW - 2 * MIN, attempt: 1, max: 3, gaveUp: false}, notice: "Claude isn't listening: no watcher has run since 9:41 PM. Your messages are saved and wait until it starts again. Roundhouse woke Claude at 9:44 PM to restart it (try 1 of 3)."}},
+  {aiState: "live", watcher: {notListening: false, alive: true, restarted: {at: NOW - MIN, downSince: NOW - 5 * MIN, wokeAt: NOW - 2 * MIN, attempt: 1}, restartedNotice: "Claude's watcher stopped at 9:41 PM and was restarted automatically at 9:45 PM."}},
   {aiState: "busy", usage: {today: 81234, limit: 100000, pct: 81.2, level: "warn", source: "cloudflare", durableObjects: 3100}},
   {aiState: "offline", approvalsOffRefusal: true, usage: {today: 40000, limit: 100000, pct: 40, level: "error", source: "cloudflare", durableObjects: 96150}},
   {aiState: "live", usage: {today: 50000, limit: 100000, pct: 50, level: "ok", source: "relay"}},

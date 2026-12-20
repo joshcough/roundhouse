@@ -58,7 +58,7 @@ const allHooks = json => Object.entries(json.hooks || {}).flatMap(([ev, list]) =
 // Returns {next, record, changed}: record = {hookCommands, replaced, env: {K: {had, before, value}}}.
 export function mergeSettings(json, {hook, port, state, token = ""}, prev = null) {
   const block = hookBlock("generic", hook), env = envBlock(port, state, token), cmd = hookCommand(hook);
-  const ourCmds = [cmd, cmd + " --wait", cmd + " --retry-cards"];
+  const ourCmds = [cmd, cmd + " --wait", cmd + " --retry-cards", cmd + " --ear-guard"];
   const wanted = Object.entries(block.hooks).flatMap(([ev, groups]) => groups.map(g => [ev, g]));
   const present = ([ev, g]) => ((json.hooks || {})[ev] || []).some(x => x && (x.matcher || "") === (g.matcher || "") && Array.isArray(x.hooks) && x.hooks.some(h => h && same(h, g.hooks[0])));
   const foreign = allHooks(json).filter(({hook: h}) => /bridge-hook\.mjs/.test(String(h.command || "")));

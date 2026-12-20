@@ -1111,7 +1111,7 @@ projCtx :: State -> Proj.Ctx
 projCtx s = Proj.ctxOf s.todos s.agents.agents s.changes s.plan.page (storyTags s.plan.page)
 
 projTodos :: State -> Array Todo
-projTodos s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.inProject s.project <<< Proj.todoProject c) s.todos else s.todos
+projTodos s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.todoShown s.project <<< Proj.todoProject c) s.todos else s.todos
 
 projAgents :: State -> Array Agent
 projAgents s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.inProject s.project <<< Proj.agentProject c) s.agents.agents else s.agents.agents
@@ -3475,7 +3475,7 @@ jumpRow t = do
   s <- H.get
   case stripPrefix (Pattern "todo:") t of
     Just n -> do
-      for_ (find (\x -> show x.id == n) s.todos) \row -> H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.inProject st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row
+      for_ (find (\x -> show x.id == n) s.todos) \row -> H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.todoShown st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row
       selectPane Todos
     Nothing -> case stripPrefix (Pattern "agent:") t of
       Just a -> do

@@ -8,8 +8,8 @@ import Prelude
 import Bridge.Types.Agent (Agent, decodeAgent)
 import Bridge.Types.Change (Change, decodeChange)
 import Bridge.Types.Todo (Todo, decodeTodo)
-import Component.Projects (Ctx, Project(..), scopeWords, agentProject, changeProject, ctxOf, entries, inProject, parseProject, projectPref, storyProject, textProject, todoProject)
-import Data.Array (filter, mapMaybe)
+import Component.Projects (Ctx, Project(..), scopeWords, agentProject, changeProject, ctxOf, entries, inProject, parseProject, projectPref, storyProject, textProject, todoProject, todoShown)
+import Data.Array (any, filter, mapMaybe)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
 import Data.Tuple (Tuple(..))
@@ -89,6 +89,16 @@ spec = describe "the project picker (story #248)" do
     map _.id (filter (inProject NoProject <<< agentProject ctx) agents) `shouldEqual` [ "a4" ]
     map _.id (filter (inProject (OneProject "acme/board") <<< changeProject) changes) `shouldEqual` [ "acme/board#256" ]
     filter (inProject (OneProject "acme/board") <<< storyProject) stories `shouldEqual` [ { ref: "acme/board#248" } ]
+  it "issue #352: a to-do no repo is found for stays in every project's To do list, so no row is in no tab" do
+    let
+      ids p = map _.id (filter (todoShown p <<< todoProject ctx) todos)
+    ids AllProjects `shouldEqual` [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+    ids (OneProject "acme/board") `shouldEqual` [ 1, 5, 6, 8 ]
+    ids (OneProject "Lark-Org/sky-lark") `shouldEqual` [ 2, 4, 6 ]
+    ids NoProject `shouldEqual` [ 6 ]
+    -- and no row is left out of every narrowed view
+    let projects = [ AllProjects, NoProject, OneProject "acme/board", OneProject "Lark-Org/sky-lark", OneProject "Lark-Org/tide-pool", OneProject "Lark-Org/sky-lark-ipad" ]
+    map _.id (filter (\t -> not (any (\p -> p /= AllProjects && todoShown p (todoProject ctx t)) projects)) todos) `shouldEqual` []
   it "AC2: the menu lists every repo with work by name, then No project; the chosen repo stays listed" do
     let
       found = map (todoProject ctx) todos <> map (agentProject ctx) agents <> map changeProject changes <> map storyProject stories

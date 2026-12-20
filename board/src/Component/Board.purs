@@ -84,7 +84,7 @@ import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab,
 import Component.Lanes as Lanes
 import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
 import Component.Dock as Dock
-import Component.DockAuto (Autos, autoDock, autoOn, bucket, decodeAutos, encodeAutos, fits, floored)
+import Component.DockAuto (Autos, autoOn, bucket, decodeAutos, drawnDock, encodeAutos, fits)
 import Data.Number.Format (fixed, toStringWith)
 import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, installDevice, installRequest, parseKept, showKept)
 import Utils.Meta (nativeShell)
@@ -1014,11 +1014,7 @@ viewOf s =
 
 -- | The dock on screen: his saved tree, or (too narrow for it) the automatic arrangement (DockAuto).
 drawn :: State -> Dock
-drawn s =
-  let
-    d = if s.dockMode && s.auto then autoDock s.width s.autos s.dock else s.dock
-  in
-    if s.dockMode then d { tree = floored s.width <$> d.tree } else d
+drawn s = drawnDock s.dockMode s.width (wantOpen s) s.autos s.dock
 
 -- | A dock change is kept only when its shape still fits the window (a side-by-side drop with no room is refused,
 -- | and shows no drop hint): what is saved is always something he can see.
@@ -3991,7 +3987,9 @@ applyHost h = for_ h \x -> do
   s <- H.get
   when (not x.plan && s.tab == Plan) (H.modify_ _ { tab = Todos })
   -- to-do #1007: a tab hidden here or on another device: off the bar and the screen; the tab it held goes to the first lane on screen
-  when (tabsOff s /= tabsOff s0) do
+  -- to-do #1905: likewise Plan leaving (a code host that has none): laid out again, or its saved place in the dock
+  -- stayed on screen as an empty column between the panels
+  when (lanesHere s /= lanesHere s0) do
     laidOut s0
     s1 <- H.get
     let t = tabAfterHide (viewIn s1) s1.tab

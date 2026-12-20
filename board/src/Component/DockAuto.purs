@@ -13,6 +13,7 @@ module Component.DockAuto
   , bucket
   , arrange
   , autoDock
+  , drawnDock
   , Autos
   , encodeAutos
   , decodeAutos
@@ -114,6 +115,18 @@ autoDock :: Number -> Autos -> Dock -> Dock
 autoDock width autos saved = case M.lookup (bucket width) autos of
   Just d | Just t <- d.tree, fits width t -> d -- one that no longer fits (a panel opened, a narrower window): the automatic one
   _ -> { tree: arrange width (maybe [] lanesOf saved.tree), homes: M.empty }
+
+-- | To-do #1905: the dock the board draws on a board `width` px wide, from his saved dock and arrangements, always in
+-- | line with `want` (the lanes that should be open, Board.wantOpen). Kept pure of when the caller last synced: a lane
+-- | that is in the saved tree but no longer on this bridge (Plan once the bridge says its code host has none, a tab he
+-- | hid) is never drawn, so it can never hold a column that renders nothing beside panels the tab bar shows as on.
+drawnDock :: Boolean -> Number -> Array Lane -> Autos -> Dock -> Dock
+drawnDock dockMode width want autos saved =
+  let
+    synced = Dock.sync want saved
+    d = if dockMode && autoOn width synced.tree then autoDock width (map (Dock.sync want) autos) synced else synced
+  in
+    if dockMode then d { tree = floored width <$> d.tree } else d
 
 -- | board.dockAuto: { "<bucket>": <a board.dock value>, ... }.
 encodeAutos :: Autos -> String

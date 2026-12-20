@@ -32,6 +32,14 @@ private final class TranscribeStub: ChatTransport, @unchecked Sendable {
     }
 }
 
+/// The timer lengths a refiner asked for.
+private final class SleepLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _values: [Double] = []
+    var values: [Double] { lock.lock(); defer { lock.unlock() }; return _values }
+    func add(_ v: Double) { lock.lock(); _values.append(v); lock.unlock() }
+}
+
 final class DictationRefineTests: XCTestCase {
     // MARK: the replace rules (review change 10)
 
@@ -147,9 +155,10 @@ final class DictationRefineTests: XCTestCase {
         d.set(true, forKey: DictationRefine.useMacKey); d.set(true, forKey: DictationRefine.offeredKey)
         return d
     }
-    @MainActor private func refiner(_ t: TranscribeStub, _ d: UserDefaults = DictationRefineTests.macPicked(), onMac: Bool = false) -> DictationRefiner {
+    @MainActor private func refiner(_ t: TranscribeStub, _ d: UserDefaults = DictationRefineTests.macPicked(), onMac: Bool = false,
+                                   sleep: @escaping @Sendable (Double) async -> Void = DictationRefine.realSleep) -> DictationRefiner {
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k")
-        return DictationRefiner(makeClient: { BridgeClient(config: c, transport: t) }, defaults: d, onMac: onMac)
+        return DictationRefiner(makeClient: { BridgeClient(config: c, transport: t) }, defaults: d, onMac: onMac, sleep: sleep)
     }
     private let clip = DictationClip(samples: [Int16](repeating: 0, count: 32_000))   // 2 s
 
@@ -180,17 +189,19 @@ final class DictationRefineTests: XCTestCase {
     /// #723: a Mac that hangs (asleep, off the network) leaves Apple's text and says nothing.
     @MainActor func testAHungMacFallsBackSilently() async {
         let t = TranscribeStub(); t.hang = true
-        let r = refiner(t)
+        // A fake timer: the nightly run once slept the Mac 1061 s mid-test and the wall clock failed it. The timer asked for is
+        // recorded and fires at once, so the test checks the wait that was chosen, not how long the machine took.
+        let asked = SleepLog()
+        let r = refiner(t, sleep: { asked.add($0) })
         var got: String?
         r.onText = { _, s in got = s }
         r.begin(allowed: true)
         let short = DictationClip(samples: [Int16](repeating: 0, count: 8_000))   // 0.5 s: wait = 5.075 s
-        let t0 = Date()
         r.submit(clip: short, apple: "x", words: [], app: "chat")
         for _ in 0..<800 where r.phase == .refining { try? await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(r.phase, .idle, "no 'didn't answer' line")
         XCTAssertNil(got, "Apple's text stays")
-        XCTAssertLessThan(Date().timeIntervalSince(t0), DictationRefine.wait(seconds: 0.5) + 1.5)
+        XCTAssertTrue(asked.values.contains(DictationRefine.wait(seconds: 0.5)), "the hang is cut at the clip's wait, not left for the 60 s the Mac takes")
     }
 
     /// #723: an unreachable Mac (connection refused) is the same: Apple's text, no line, and the next Speak still tries.

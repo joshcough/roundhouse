@@ -1630,7 +1630,8 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .tokens-plan-label { font-weight: 600; min-width: 7em; }
 .tokens-pace .settings-note, .tokens-plan .settings-fact { overflow-wrap: anywhere; }
 .tokens-plan-snippet { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; }
-.tokens-plan-snippet .copy-btn { min-height: 36px; }
+.tokens-plan-snippet .copy-btn { min-height: 36px; border-radius: 10px; }
+@media (pointer: coarse) { .tokens-plan-snippet .copy-btn { min-height: 44px; } }
 .tokens-plan-setup { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; background: var(--panel2); border: 1px solid var(--grid); border-radius: 6px; padding: 8px; font-size: 12px; }
 @media (pointer: coarse) { .tokens-pace-form input, .tokens-pace .settings-actions .send { min-height: 44px; } }
 /* the pairing code while a pairing waits: big and spaced, to read across the desk and type at the Mac */

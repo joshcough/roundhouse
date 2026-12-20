@@ -268,7 +268,7 @@ planCard now plan command settingsFile =
                 [ HH.text (maybe "" (\a -> "Read from Claude Code " <> ago (now - a) <> (if pl.old then ": it updates the next time Claude runs on this Mac." else ".")) pl.at <> " Usage on other computers and on claude.ai is included.") ]
             ]
           Nothing ->
-            [ HH.p [ cls [ "settings-fact" ], HP.attr (HH.AttrName "role") "status", testId "board.tokensPlanNone" ] [ HH.text ("No reading yet. Claude Code knows how much of your plan is used; Roundhouse can keep a copy each time Claude answers, at no extra cost. To turn it on, add this line to " <> settingsFile <> " (inside its outer { }), then use Claude once:") ]
+            [ HH.p [ cls [ "settings-fact" ], HP.attr (HH.AttrName "role") "status", testId "board.tokensPlanNone" ] [ HH.text ("No reading yet. Claude Code knows how much of your plan is used; Roundhouse can keep a copy each time Claude answers, at no extra cost. To turn it on, add this line to " <> settingsFile <> ", as the first line inside its outer { }, then use Claude once:") ]
             , snippet "board.tokensPlanSetup" "Copy the settings line" ("\"statusLine\": {\"type\": \"command\", \"command\": \"" <> command <> "\"},")
             , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Already have a status line script? Keep it, and add this line to it, after the line that reads its input into $input:" ]
             , snippet "board.tokensPlanQuiet" "Copy the script line" ("echo \"$input\" | " <> command <> " --quiet")

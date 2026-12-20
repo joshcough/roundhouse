@@ -40,6 +40,8 @@ module Component.ChatHelpers
   , replyOf
   , replyChip
   , replyBody
+  , replyQuestion
+  , questionWords
   , agentReply
   , changeReply
   , quoteWho
@@ -60,6 +62,7 @@ import Bridge.Types.Thread (Quote, Star, ThreadRow(..), rowKey, rowStarred, rowT
 import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
+import Bridge.Types.Status (QuestionCard)
 import Component.AgentsHelpers (kindOf)
 import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString)
 import Data.Int (toNumber)
@@ -323,6 +326,30 @@ replyBody r = fromObject $ O.fromFoldable case r.kind of
   "agent" -> [ Tuple "kind" (fromString "agent"), Tuple "agent" (fromString r.ref), Tuple "snippet" (fromString r.snippet) ]
   "change" -> [ Tuple "kind" (fromString "change"), Tuple "change" (fromString r.ref) ]
   k -> [ Tuple "kind" (fromString k), Tuple "id" (fromNumber (toNumber r.id)) ]
+
+-- | Story #361: the open question a reply answers, if any: the row replied on when it is an open question (a card's row
+-- | only while its card is open with one question), or the one open question of the note replied to. Nothing: no
+-- | question, or a note with more than one open (then only an option's words answer one, the bridge's rule).
+replyQuestion :: Array Todo -> Array QuestionCard -> Reply -> Maybe Todo
+replyQuestion todos cards r = case r.kind of
+  "todo" -> find (\t -> t.id == r.id) todos >>= \t -> if openQ t && answerable t then Just t else Nothing
+  "note" | r.id > 0 -> case filter (\t -> openQ t && t.ask == Nothing && t.note == Just r.id) todos of
+    [ t ] -> Just t
+    _ -> Nothing
+  _ -> Nothing
+  where
+  openQ t = t.source == "question" && not t.done
+  answerable t = case t.ask of
+    Nothing -> true
+    Just a -> maybe false (\c -> length c.questions == 1) (find (\c -> c.id == a) cards)
+
+-- | A question row's words for the reply box: its title without the " Options: …" tail, at most 80 characters.
+questionWords :: String -> String
+questionWords t =
+  let
+    bare = trim (fromMaybe t (head (S.split (Pattern " Options:") t)))
+  in
+    if S.length bare > 80 then trim (S.take 79 bare) <> "…" else bare
 
 -- | Who a bubble's quote strip names: the bridge's `who`; a quote stored by an older bridge, the board's own words (a
 -- | kind it does not know: "Unknown", never "Claude").

@@ -18,6 +18,7 @@ module Bridge.MonadBridge
   , sendAbout
   , sendReply
   , sendReplyTo
+  , sendReplyAnswers
   , tickTodo
   , stepTodo
   , passBackTodo
@@ -138,6 +139,11 @@ sendReply text kind id = postJson "../v1/terminal" (fromObject (O.fromFoldable [
 -- | POST /v1/terminal {text, replyTo} for any row a Reply names (reply everywhere): ChatHelpers.replyBody.
 sendReplyTo :: forall m. MonadBridge m => String -> Json -> m (Either ApiError Json)
 sendReplyTo text replyTo = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text), Tuple "replyTo" replyTo ]))
+
+-- | Story #361: sendReplyTo for a reply on an open question, with his choice: answers true (it answers the question, which
+-- | closes) or false (only a comment; it stays open).
+sendReplyAnswers :: forall m. MonadBridge m => String -> Json -> Boolean -> m (Either ApiError Json)
+sendReplyAnswers text replyTo answers = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text), Tuple "replyTo" replyTo, Tuple "answers" (fromBoolean answers) ]))
 
 -- | A message about one to-do (#1999, "Reply" on the row): sendReply with kind "todo".
 sendAbout :: forall m. MonadBridge m => String -> Int -> m (Either ApiError Json)

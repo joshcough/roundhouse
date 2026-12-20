@@ -85,7 +85,8 @@
 //   delete / foryou are refused: a tick must never stand in for an answer, which goes through the card (POST /v1/asks/<id>).
 //   A note row (ext question:note:<note id>:<k>, note) is a `QUESTION:` line of a note Claude sent (--say, --done):
 //   todosNoteQuestions adds them; todosQuestionsAnswered ticks one when his own message on the note or the row picks one of
-//   its options (any other reply only links to it, to-do #683). He may tick or delete one by hand (answered out loud);
+//   its options (any other reply only links to it, to-do #683), or, story #361, when the board's reply says it answers
+//   (answers: true: his words are the answer, option or not; answers: false: a comment, it stays open). He may tick or delete one by hand (answered out loud);
 //   the coordinator may --todo-undo one that something other than his pick or tick closed (questionReopenable).
 //   Follow-up (to-do #1052): his pick never just makes the question disappear while its work is still to do. It makes a
 //   linked row "Doing: <answer>" (questionFollowUp): for Claude, or for him when Claude marked that answer as his step
@@ -2058,19 +2059,31 @@ export function todosNoteImages(box, findNote) {
 }
 // His own message picked an option (to-do #683): a reply on the note question row `todo`, or to its note `note`, whose
 // words are one of that row's options (case, spacing and a trailing " (recommended)" aside: the board's option tap sends
-// the option itself). Any other reply only links to the row (it is shown as a reply on it); the row stays open until an
-// option pick, his tick, --question-close or its expiry. A card row is never ticked here (only its card's answer closes
-// it). The ticked row keeps `picked` (the option), so the coordinator's --todo-undo can tell his pick (refused) from any
+// the option itself). Any other reply (with no `answers` below) only links to the row (it is shown as a reply on it); the
+// row stays open until an option pick, an answer the board marks (story #361), his tick, --question-close or its expiry. A card row is never ticked here (only its card's answer closes
+// it; story #361: the server answers the card itself, server.mjs questionReplied). The ticked row keeps `picked` (the option), so the coordinator's --todo-undo can tell his pick (refused) from any
 // other close (allowed: questionReopenable). Pure. Answers the ticked ids.
+// Story #361: `answers` is the board's explicit choice on a reply. true: his words answer it even when they name no option
+// (the row he replied on, or the one open question of the note he replied to; a note with more open questions than one
+// takes only an option pick, as before; a row already closed, timed out or decided by Claude, takes only an option pick
+// too). The answered row keeps his words as `picked`, so --todo-undo refuses it like an option pick. false: a comment, nothing closes (not even an option's word). Absent (an older
+// client): the option rule above. A free answer is his words on one line, at most QUESTION_FREE_ANSWER_MAX characters.
+export const QUESTION_FREE_ANSWER_MAX = 200;
 const optionKey = s => String(s || "").replace(/\s+/g, " ").trim().replace(/\s*\(recommended\)$/i, "").toLowerCase();
 export const questionPick = (t, text) => { const k = optionKey(text); return k ? (t.options || []).find(o => optionKey(o) === k) || "" : ""; };
-export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Date.now(), text = "") {
+const freeAnswer = text => { const s = String(text || "").replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); /* his words only: the lines that carry his pictures and files are not the answer */ return s.length > QUESTION_FREE_ANSWER_MAX ? s.slice(0, QUESTION_FREE_ANSWER_MAX - 1).trimEnd() + "…" : s; };
+export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Date.now(), text = "", {answers} = {}) {
   const out = [];
-  for (const t of [...box.todos]) {
-    const late = t.done && QUESTION_LATE_OUTCOMES.includes(t.outcome); // his pick after it timed out or Claude closed it: it is his answer now
-    if ((t.done && !late) || t.source !== "question" || t.ask || !box.todos.includes(t)) continue;
-    if (!((note > 0 && t.note === note) || (todo > 0 && t.id === todo))) continue;
-    const pick = questionPick(t, text);
+  if (answers === false) return out; // story #361: he said it is only a comment
+  const isLate = t => t.done && QUESTION_LATE_OUTCOMES.includes(t.outcome); // his pick after it timed out or Claude closed it: it is his answer now
+  const named = box.todos.filter(t => (!t.done || isLate(t)) && t.source === "question" && !t.ask && ((note > 0 && t.note === note) || (todo > 0 && t.id === todo)));
+  const open = named.filter(t => !t.done);
+  const free = answers === true && open.length === 1 ? freeAnswer(text) : ""; // one open question he plainly answered
+  for (const t of named) {
+    const late = isLate(t);
+    if (!box.todos.includes(t)) continue;
+    if (late && free) continue; // his marked answer is for the one open question, never a closed one beside it
+    const pick = questionPick(t, text) || (late ? "" : free); // a closed (late) row takes only an option pick
     if (!pick) continue; // a reply, not a pick: linked only
     todoTick(box, t, now, {doneBy: "source", outcome: "answered", doneNote: clip("Answered: " + pick + (late ? " (after: " + (t.doneNote || t.outcome) + ")" : ""), TODO_TITLE_MAX)});
     t.picked = pick;
@@ -2078,6 +2091,15 @@ export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Dat
     out.push(t.id);
   }
   return out;
+}
+// Story #361: a plain message (no reply) answers a question only when exactly one question row is open in its app
+// (a note question or a card's) and his words are one of its options. Only rows of the message's `app` (and rows with no
+// app) count, and a row past its expiry that the sweep has not ticked yet does not. Answers {row, pick} or null. Pure.
+export function todosLoneQuestion(box, text, {app = "", now = Date.now()} = {}) {
+  const open = box.todos.filter(t => !t.done && t.source === "question" && !(t.expiresAt > 0 && now >= t.expiresAt) && (!app || (t.app || "") === app || !t.app));
+  if (open.length !== 1) return null;
+  const pick = questionPick(open[0], text);
+  return pick ? {row: open[0], pick} : null;
 }
 // To-do #1052: an answered question never just disappears while its work is still to do. His pick makes a follow-up row
 // linked both ways (question.followUp = row id, row.followUpOf = question id): "Doing: <answer>", for Claude (for-claude),

@@ -35,7 +35,7 @@ export const RULES = Object.freeze({
   "question-decide": ["claude"],   // POST /v1/todos/:id/action decide: the asking Claude's --question-close on this Mac, never his tap
   "tap-no-turn": ["person"],       // his own done/delete: rows that waited on it get no "Your turn" (he is looking at them)
   "tick-by-him": ["person"],       // todosAct's `his`: the tick is recorded as his
-  "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply that picks an option answers that question row (to-do #683)
+  "reply-answers": ["person"],     // POST /v1/terminal with replyTo: his reply that picks an option (to-do #683) or that the board marks as an answer (story #361) answers that question; a plain message, the lone open question
   "notices": ["person"],           // GET /v1/board/notices: only his board or his app takes (and acks) notices
   "agent-stop": ["person"],        // POST /v1/agents/:id/wrong {stop: true} on an agent row (story #151): only his tap asks the main session to stop one
   "dismiss-finished": ["person"],  // POST /v1/board/dismissed (to-do #1039): sending a Just finished row away on every board of this bridge

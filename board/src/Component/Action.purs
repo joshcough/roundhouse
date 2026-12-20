@@ -56,6 +56,8 @@ data Action
   -- | #2013: Reply on a chat bubble (his message or Claude's note): the chip over the box, the send carries replyTo
   | ReplyTo Reply
   | ClearAsk
+  -- | Story #361: the reply chip's "Answers the question" box (on: the reply answers its question; off: only a comment)
+  | ReplyAnswers Boolean
   | Jump String
   | FilterInput String
   | FilterKey KeyboardEvent

@@ -23,7 +23,7 @@ import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
@@ -92,7 +92,7 @@ import Component.ConnHelpers (connState, liveRoad, offline, roadWord)
 import Component.Reconnect (refetchAfter)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, agentReply, changeReply, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, returnKey, setReaction, unseen)
+import Component.ChatHelpers (Reply, agentReply, changeReply, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -270,6 +270,7 @@ type State =
   , openAgents :: Array String
   , openTodos :: Array Int
   , replying :: Maybe Reply -- #1999 / #2013: the to-do or message the next send answers (the chip over the box)
+  , replyComment :: Boolean -- story #361: he unticked "This answers the question": the reply is only a comment
   , picks :: Map String Pick
   -- | docs/plans/2026-12-11-question-expiry.md: the option selected on a question row (sent only by its Submit), the rows
   -- | being sent, and a refused one's reason. While one is selected the To do rows are not replaced (no reordering).
@@ -495,6 +496,7 @@ initialState i =
   , openAgents: []
   , openTodos: []
   , replying: Nothing
+  , replyComment: false
   , picks: M.empty
   , qPick: Nothing
   , qPicking: []
@@ -968,7 +970,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -1170,6 +1172,12 @@ cursorReply s = s.cursor >>= \c ->
   ((stripPrefix (Pattern "todo:") c >>= \n -> find (\t -> show t.id == n) s.todos) >>= todoReply)
     <|> ((stripPrefix (Pattern "agent:") c >>= \a -> find (\x -> x.id == a) s.agents.agents) <#> agentReply)
     <|> ((stripPrefix (Pattern "change:") c >>= \x -> find (\y -> y.id == x) s.changes) <#> changeReply)
+
+-- | Story #361: the reply chip is on an open question: Just (does it answer it?); else Nothing (no box, no field sent).
+replyAnswers :: State -> Maybe { on :: Boolean, question :: String }
+replyAnswers s = case s.replying of
+  Just r | isJust (replyingChip s) -> (\t -> { on: not s.replyComment, question: questionWords t.title }) <$> replyQuestion s.todos (openCards s) r
+  _ -> Nothing
 
 replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
@@ -1404,7 +1412,7 @@ handleAction = case _ of
     fb <- chatFromBottom
     liftEffect do
       Prefs.set "draft" s.draft
-      sessionSet "board.kept" (showKept { draft: s.draft, replying: s.replying, tab: paneSlug s.tab, chatFromBottom: if s.atBottom then Nothing else fb })
+      sessionSet "board.kept" (showKept { draft: s.draft, replying: s.replying, replyComment: s.replyComment, tab: paneSlug s.tab, chatFromBottom: if s.atBottom then Nothing else fb })
       window >>= Window.location >>= reload
   UpdateSheet on -> H.modify_ _ { updateOpen = on, noticesOpen = false }
   UpdateLater -> do
@@ -1714,10 +1722,11 @@ handleAction = case _ of
     loadImages -- to-do #212: an open row's pictures
   AskTodo id -> handleAction (ReplyTo { kind: "todo", id, ref: "", snippet: "" }) -- Reply on a to-do (#1999, #2013)
   ReplyTo r -> do -- the composer with the chip; the send carries replyTo {kind, id}
-    H.modify_ _ { replying = Just r, reactOpen = Nothing }
+    H.modify_ _ { replying = Just r, replyComment = false, reactOpen = Nothing }
     showChat
     liftEffect (focusById "composer")
-  ClearAsk -> H.modify_ _ { replying = Nothing }
+  ClearAsk -> H.modify_ _ { replying = Nothing, replyComment = false }
+  ReplyAnswers on -> H.modify_ _ { replyComment = not on }
   PickOption id o -> H.modify_ \st -> st { qPickAt = st.now, qPick = if st.qPick == Just { id, option: o } then Nothing else Just { id, option: o }, qPickError = Nothing }
   CancelPick -> H.modify_ _ { qPick = Nothing, qPickError = Nothing }
   SendPick -> do
@@ -1783,13 +1792,15 @@ handleAction = case _ of
       H.modify_ _ { sending = true, sendError = Nothing }
       let text = outgoingAll (trim s.draft) (ready s.shots) (fileLines s.shots) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
       r <- case s.replying of
-        Just q | isJust (replyingChip s) -> sendReplyTo text (replyBody q)
+        Just q | isJust (replyingChip s) -> case replyAnswers s of
+          Just a -> sendReplyAnswers text (replyBody q) a.on -- story #361: his explicit answer-or-comment
+          Nothing -> sendReplyTo text (replyBody q)
         _ -> sendMessage text
       case r of
         Right _ -> do
           for_ s.shots \sh -> when (sh.url /= "") (dropImageUrl sh.url)
           -- msg #660: only what went leaves the box; words typed while it was on its way stay
-          st' <- H.modify \st -> st { sending = false, draft = afterSent s.draft st.draft, sendError = Nothing, atBottom = true, replying = Nothing, shots = filter (\x -> not (elem x.n (map _.n s.shots))) st.shots, shotNote = Nothing }
+          st' <- H.modify \st -> st { sending = false, draft = afterSent s.draft st.draft, sendError = Nothing, atBottom = true, replying = Nothing, replyComment = false, shots = filter (\x -> not (elem x.n (map _.n s.shots))) st.shots, shotNote = Nothing }
           liftEffect (Prefs.set "draft" st'.draft)
           round [ PollThread ]
           toBottom
@@ -3533,7 +3544,7 @@ restoreKept = do
     when (k.draft /= "") do
       H.modify_ _ { draft = k.draft }
       liftEffect (Prefs.set "draft" k.draft)
-    H.modify_ _ { replying = k.replying, restoreFromBottom = k.chatFromBottom, atBottom = isNothing k.chatFromBottom }
+    H.modify_ _ { replying = k.replying, replyComment = k.replyComment, restoreFromBottom = k.chatFromBottom, atBottom = isNothing k.chatFromBottom }
     s <- H.get
     for_ (parsePane k.tab) \p -> when (p /= s.tab) do
       liftEffect (setHash ("/" <> paneSlug p))

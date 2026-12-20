@@ -93,6 +93,8 @@ type Props =
   , zoomed :: Array String
   -- | Reply on a to-do (#1999) or a bubble (#2013): "Re: to-do #3 Sign in", shown over the box with a ✕.
   , about :: Maybe String
+  -- | Story #361: the reply is on an open question: Just answers (the box under the chip; true: it answers, false: a comment)
+  , aboutAnswers :: Maybe { on :: Boolean, question :: String }
   -- | #2002: the note whose tapback bar is open, and the notes whose tapback is on its way
   , reactOpen :: Maybe Int
   , reacting :: Array Int
@@ -181,6 +183,17 @@ render p =
         , case p.about of
             Just a -> HH.div [ cls [ "about" ], testId "ai.chat.about" ] [ HH.span [ cls [ "about-text" ] ] [ HH.text a ], HH.text " ", HH.button [ cls [ "about-clear" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ClearAsk, HP.title "Cancel the reply", HP.attr (HH.AttrName "aria-label") "Cancel the reply", testId "ai.chat.about.clear" ] [ HH.text "✕" ] ]
             Nothing -> HH.text ""
+        , case p.about, p.aboutAnswers of -- story #361: a reply on an open question answers it unless he unticks the box
+            Just _, Just { on, question } ->
+              HH.div [ cls [ "about-answers" ], testId "ai.chat.about.answers" ]
+                [ HH.label []
+                    [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HE.onChecked ReplyAnswers, testId "ai.chat.about.answers.box" ]
+                    , HH.text (" This answers \"" <> question <> "\"")
+                    ]
+                , HH.span [ cls [ "about-answers-hint" ], testId "ai.chat.about.answers.hint" ]
+                    [ HH.text (if on then "Sending closes it in Questions and To-do." else "Sent as a comment: the question stays open.") ]
+                ]
+            _, _ -> HH.text ""
         , case p.shotNote of
             Just t -> HH.div [ cls [ "shot-note" ], testId "ai.chat.shots.note" ] (map noteLine (Str.split (Str.Pattern "\n") t)) -- story #277 UI review: one line per outcome
             Nothing -> HH.text ""

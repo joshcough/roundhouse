@@ -87,6 +87,12 @@ export function formatRows(msgs, {again = false} = {}) {
       if (Array.isArray(f.waits) && f.waits.length) parts.push(`waits on ${f.waits.map(w => flat(w)).join(", ")}`);
       out.push(`  to-do #${flat(r.id)} facts (as of this message): ${parts.join("; ")}`);
     }
+    // story #361: this message answered a question (his reply, or a plain message naming the lone open question's option):
+    // it is closed with his words; a card's answer already went to the Claude that asked it
+    for (const an of Array.isArray(r.answered) ? r.answered.slice(0, 5) : []) {
+      if (!an || !(+an.todo > 0)) continue;
+      out.push(`  answered: question to-do #${flat(Math.floor(+an.todo))} closed with "${q(an.answer)}"` + (an.card ? " (a card: the answer already went to the session that asked it; do not act on it twice)" : ""));
+    }
     // to-do #1052: his pick answered a question, and the bridge made (or linked) its follow-up row: name it and how it closes
     for (const fu of Array.isArray(r.followUps) ? r.followUps.slice(0, 5) : []) {
       if (!fu || !(+fu.todo > 0)) continue;

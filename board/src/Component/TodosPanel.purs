@@ -256,7 +256,7 @@ render p =
         , case t.readyAt of
             Just at | opened && p.now - at < 3600000.0 -> HH.div [ cls [ "ready-since" ], testId ("ai.todos.ready." <> show t.id) ] [ HH.text ("ready since " <> atText p.tz p.now at) ]
             _ -> HH.text ""
-        , if not opened then HH.text ""
+        , if not opened && not (t.done && t.source == "question") then HH.text "" -- story #361: a closed question shows the answer it got without opening it
           else if not t.done && not (null t.closesOn) then HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] [ HH.text ("closes when " <> joinWith " or " t.closesOn) ]
           else case t.doneNote of
             Just n | t.done -> HH.div [ cls [ "closes-on", "dim" ], testId ("ai.todos.closes." <> show t.id) ] (refsHtml p.refs n)

@@ -24,7 +24,7 @@
 //                      user already allowed that is refused again gets no second card: a note instead (to-do #704)
 //   SubagentStop, SessionEnd   tell the bridge that asker stopped: a stopped subagent's open `permission` cards close
 //                      as "gone" (a `blocked` card stays for the user's Allow); SessionEnd closes the session's, none on /clear
-//   PostToolUse, UserPromptSubmit   hand-over check; Stop: the stop guard, then the work guard (workGuard, #1421). (The old status-line refresh is gone: the
+//   PostToolUse, UserPromptSubmit   hand-over check; Stop: the stop guard, the reply guard (replyGuard, story #356), then the work guard (workGuard, #1421). (The old status-line refresh is gone: the
 //                      Agents panel shows running work.)
 //   Agents panel rows (#1610, agentRows): subagent events (Agent/Task spawn and launch, SubagentStart/Stop, a
 //                      subagent's tool calls, SendMessage, SubagentHandback, background work (any session's Bash,
@@ -45,7 +45,7 @@
 // but still refuses a stop while the ear is off, unless stopGuard is set to remind or off: to-do #277), and messages
 // name the device ("Roundhouse"), never a person or a home device. Fields: profile, roots, cli, brief (home | generic | a
 // path | none), owner, device, askUserQuestion (deny | card | terminal; card needs the --wait entry, else it is terminal),
-// stopGuard (block | remind | off), guards {daytimeTests, releaseInstall, slowForeground}, apps (folder -> app, "*" for the
+// stopGuard (block | remind | off), guards {daytimeTests, releaseInstall, slowForeground, replyToChat}, apps (folder -> app, "*" for the
 // rest; a key written "/regex/" is matched against the folder's name), watch (the command that starts the watcher; default:
 // the term-watch.sh beside this hook), uiBrief (a UI brief must name the style guide and a reviewer: tools/ui-brief.mjs), maxRunning (agents running at once on this machine, workers and helpers: 8 by default, 0 = no cap; tools/token-gate.mjs). Where a Mac's checkouts are, what its folders are called and which CLI answers are
 // that Mac's own: they live in its hook.json, never here.
@@ -76,6 +76,7 @@ import { slowForeground, SLOW_FG_TEXT, subagentWait, subagentWaitText } from "./
 import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
 import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper, runningAgents, withSpawnLock, claimSpawn } from "./token-gate.mjs";
 import { helperKind } from "./helper-kind.mjs";
+import { readTail, lastTurn, outputFileOf } from "./reply-guard.mjs";
 import { tokenSwitchValues } from "../bridge/token-switches.mjs";
 
 const env = process.env;
@@ -343,16 +344,64 @@ async function workGuard(ev) {
   try { fs.writeFileSync(WORK_FILE(), JSON.stringify({session: ev.session_id, sig: j.sig, at: nowMs()})); } catch { return ""; } // cannot remember it: never refuse (it would repeat)
   return `WORK AVAILABLE: no worker is running and ready work waits. ${String(j.text).slice(0, 1500)}\nStart a worker on each, top first, up to the free slots (every story named has a criterion Claude can meet). If one truly cannot start, give its to-do a not-before or a wait (or say why in chat) and end the turn again; this list is not refused twice.`;
 }
+// The reply guard (story #356: the user saw replies in the terminal that never reached the chat). While the ear is on, the
+// registered AI's turn that ends with text but sent nothing to the chat since its last input (a chat message, GRANT,
+// REPORT, a worker's hand-back, a task notice: tools/reply-guard.mjs) is refused ONCE, naming the --say fix; if the next
+// stop of that same turn still sent nothing, the hook posts the text itself (POST /v1/inbox, as --say does), line breaks
+// and all. A turn whose only work was restarting the watcher after WATCH RENEW stays silent. stopGuard "remind" in hook.json
+// never refuses: it posts at once. hook.json guards.replyToChat: false
+// turns it off. <state>/reply-guard.json {session, turn, step: "refused"|"posted", text} keeps it to once per turn; a refused turn
+// overtaken by a new input (a task notice) before its second stop gets its post then. A failed post refuses once with the --say fix.
+const REPLY_FILE = () => path.join(STATE, "reply-guard.json");
+const REPLY_MAX = 3900; // the bridge keeps 4000 characters of a note
+async function postReply(ev, text) {
+  const t = text.length > REPLY_MAX ? text.slice(0, REPLY_MAX) + "\n…(cut: the rest is in the terminal)" : text;
+  const r = await bridge("POST", "/v1/inbox", {text: t, from: "terminal", app: appFor(ev.cwd)}, left(1200));
+  return r && r.status === 200 ? "" : "REPLY NOT POSTED: the Stop hook could not post this turn's reply to the chat (" + (r ? (r.json && r.json.error && r.json.error.message) || "HTTP " + r.status : "the bridge did not answer") + "). Send it yourself now: `node " + CLI + " --say \"...\" --app " + appFor(ev.cwd) + "`.";
+}
+// pendingOnly: the stop guard's loop guard lets this stop through, so only a turn already refused gets its post.
+async function replyGuard(ev, {pendingOnly = false} = {}) {
+  if (GUARDS.replyToChat === false || typeof ev.transcript_path !== "string" || !ev.transcript_path || DEADLINE - Date.now() < 1200) return null;
+  let was = null; try { was = JSON.parse(fs.readFileSync(REPLY_FILE(), "utf8")); } catch {}
+  if (!was || was.session !== ev.session_id) was = null;
+  if (pendingOnly && !(was && was.step === "refused")) return null;
+  const tail = readTail(ev.transcript_path); if (!tail) return null;
+  const t0 = lastTurn(tail.entries); if (!t0 || !t0.key) return null;
+  let extra = ""; const of = outputFileOf(t0.input);
+  if (of) try { if (fs.statSync(of).size < 1e6) extra = fs.readFileSync(of, "utf8"); } catch {}
+  const turn = extra ? lastTurn(tail.entries, extra) : t0;
+  const save = (key, step, text) => { try { fs.writeFileSync(REPLY_FILE(), JSON.stringify({session: ev.session_id, turn: key, step, text})); return true; } catch { return false; } };
+  // Posted at most once (the mark goes first); a post that fails refuses the stop once, naming the --say fix.
+  const post = async (key, text) => { if (!save(key, "posted", text)) return null; const fail = await postReply(ev, text); return fail ? {decision: "block", reason: fail} : null; };
+  // A refused turn overtaken by a new input (a task notice) before its second stop, and nothing sent since: its reply goes now.
+  if (was && was.step === "refused" && was.turn !== turn.key) {
+    const old = was; was = null;
+    if (!turn.sent && old.text) { const r = await post(old.turn, old.text); if (r || pendingOnly) return r; }
+  }
+  if (turn.sent || turn.renewOnly) return null;
+  const mine = was && was.turn === turn.key ? was : null;
+  if (pendingOnly && !mine) return null;
+  if (mine && mine.step !== "refused") return null; // once per turn
+  // after a refusal: the text it named, unless the session went on working and wrote a new final text
+  const text = (mine && mine.text && !(turn.toolsAfterHook && turn.text) ? mine.text : turn.text) || (typeof ev.last_assistant_message === "string" ? ev.last_assistant_message.trim() : "");
+  if (!text) return null;
+  if (!mine && EAR_STOP === "block") {
+    if (!save(turn.key, "refused", text)) return null; // cannot remember the refusal: never refuse (it would repeat)
+    return {decision: "block", reason: `REPLY NOT SENT: this turn sent nothing to chat; send your reply with \`node ${CLI} --say "..." --app ${appFor(ev.cwd)}\` (keep its line breaks and lists), then end the turn. If you end it again without sending, this hook posts your last text to the chat as it is.`};
+  }
+  return post(turn.key, text);
+}
 async function stopGuard(ev) {
   if (!inScope(ev) || ev.agent_id) return;
   if (STOP_MODE === "off" || earOffFile()) return; // off, or the person is at the terminal on purpose
   const again = !!ev.stop_hook_active, n = again ? blocksOf(ev.session_id) : 0;
-  if (again && (EAR_STOP !== "block" || n >= STOP_BLOCK_MAX || refusedRecently())) return; // the loop guard: the bridge's ladder takes it from there
+  if (again && (EAR_STOP !== "block" || n >= STOP_BLOCK_MAX || refusedRecently())) { const r = await replyGuard(ev, {pendingOnly: true}); return r ? emit(r) : undefined; } // the loop guard: the bridge's ladder takes it from there (a reply already refused still gets its post)
   const s = await bridge("GET", "/v1/ai-session", null, left(800));
   if (!s || s.status !== 200 || !s.json || s.json.session !== ev.session_id || !("earParked" in s.json)) return;
   let on = watcherTask(ev) || earAlive(s.json);
   for (let waited = 0; !on && waited < 1500 && DEADLINE - Date.now() > 1600; waited += 500) { await sleep(500); const a = await bridge("GET", "/v1/ai-session", null, left(400)); on = earAlive(a && a.json); } // an ear started in this same turn
   if (on) blocksSet(ev.session_id, 0);
+  if (on) { const r = await replyGuard(ev); if (r) return emit(r); }
   if (on && again) return;
   const owed = !again && s.json.owed > 0 && DEADLINE - Date.now() > 300 ? await owedText(CONTEXT_MAX - 400) : "";
   if (on && !owed && DEADLINE - Date.now() > 900) { const w = await workGuard(ev); if (w) return emit({decision: "block", reason: w}); }

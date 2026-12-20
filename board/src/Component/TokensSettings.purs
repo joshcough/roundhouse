@@ -9,7 +9,7 @@ module Component.TokensSettings
 
 import Prelude
 
-import Bridge.Types.PlanUsage (PlanUsage, PlanWindow)
+import Bridge.Types.PlanUsage (PlanUsage, PlanWindow, dollarsText, leftPct, nbLabel, usedPct)
 import Bridge.Types.Tokens (Pace, TokenItem, TokenPart, TokenReport, TokenSource, TokenSwitch, TokensPage, moneyFine, moneyText, pctText, tokensText)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -38,17 +38,17 @@ type PaceDraft = { used :: Maybe String, reset :: Maybe String, error :: Maybe S
 -- | Plan pace (story #191): the switch (off by default), then, when on, the pace line with its suggested worker limit,
 -- | the facts under it and the reading he types from Claude's usage page (percent used, reset time). On the app's board
 -- | it is read-only like the switches.
-paceCard :: forall w. Boolean -> PaceDraft -> Pace -> HH.HTML w Action
-paceCard editable draft p =
+paceCard :: forall w. Boolean -> String -> PaceDraft -> Pace -> HH.HTML w Action
+paceCard editable coordFile draft p =
   HH.div [ cls [ "settings-card", "tokens-pace" ], testId "board.tokensPace" ]
     ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Plan pace" ]
       , HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
           [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked p.on, HP.disabled (not editable || byFile), HE.onChecked (\v -> PaceSet (fromObject (O.singleton "on" (fromBoolean v)))), testId "board.tokensPaceToggle" ]
           , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Pace workers by my plan" ]
-          , HH.span [ cls [ "dim", "bridge-note" ] ] [ HH.text ("On: Claude starts no more workers at once than the plan allows, from the share left against the time left to its reset. Off: up to " <> show p.base <> " at once.") ]
+          , HH.span [ cls [ "dim", "bridge-note" ] ] [ HH.text ("On: when your plan is being used faster than it refills, Claude runs fewer workers at once. Off: always up to " <> show p.base <> " at once.") ]
           ]
       ]
-        <> (if byFile then [ HH.p [ cls [ "dim", "settings-note" ], testId "board.tokensPaceByFile" ] [ HH.text ("Set in coordinator.md (\"- pace by plan: " <> (if p.on then "on" else "off") <> "\" under ## Limits): change it there.") ] ] else [])
+        <> (if byFile then [ HH.p [ cls [ "dim", "settings-note" ], testId "board.tokensPaceByFile" ] [ HH.text ("This switch is locked: " <> coordFile <> " sets it (the line \"- pace by plan: " <> (if p.on then "on" else "off") <> "\" under ## Limits). Change that line to turn it " <> (if p.on then "off" else "on") <> ".") ] ] else [])
         <>
           if not p.on then errorLine
           else
@@ -92,8 +92,8 @@ tokensPage :: forall w. Boolean -> Number -> Maybe TokensPage -> PaceDraft -> Ar
 tokensPage editable now page draft errLine = case page of
   Nothing -> [ HH.p [ cls [ "dim" ], testId "board.tokensNone" ] [ HH.text "Reading the token report…" ] ] <> errLine
   Just p ->
-    [ planCard now p.plan p.planCommand ]
-      <> maybe [] (\pc -> [ paceCard editable draft pc ]) p.pace
+    [ planCard now p.plan p.planCommand p.planSettings ]
+      <> maybe [] (\pc -> [ paceCard editable p.coordFile draft pc ]) p.pace
       <> [ HH.p [ cls [ "settings-intro" ] ] [ HH.text "Where this Mac's Claude tokens went in the last 7 days, and how much of that Roundhouse adds on top of plain Claude Code. Each switch turns off a part you may not want to pay for; it applies to the next job, with no restart." ] ]
       <> errLine
       <> case p.report of
@@ -256,35 +256,31 @@ tokensPage editable now page draft errLine = case page of
 -- | Story #364: how much of the plan is used, as Claude Code itself reports it (its status line, or the bridge's own
 -- | turns): each window with what is left and when it resets; a gateway's spend limit with its dollars. With no
 -- | reading: how to turn it on (one settings line; nothing is fetched, no login is read).
-planCard :: forall w. Number -> Maybe PlanUsage -> String -> HH.HTML w Action
-planCard now plan command =
+planCard :: forall w. Number -> Maybe PlanUsage -> String -> String -> HH.HTML w Action
+planCard now plan command settingsFile =
   HH.div [ cls [ "settings-card", "tokens-plan" ], testId "board.tokensPlan" ]
     ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Plan usage" ] ]
         <> case plan of
           Just pl ->
             [ HH.ul [ cls [ "tokens-plan-windows" ], testId "board.tokensPlanWindows" ] (map windowRow pl.windows)
             , HH.p [ cls [ "dim", "settings-note" ], testId "board.tokensPlanRead" ]
-                [ HH.text (maybe "" (\a -> (if pl.old then "Read " <> ago (now - a) <> ": it updates the next time Claude runs on this Mac." else "Read " <> ago (now - a) <> " from Claude Code.")) pl.at <> " Use on other computers and on claude.ai counts too.") ]
+                [ HH.text (maybe "" (\a -> "Read from Claude Code " <> ago (now - a) <> (if pl.old then ": it updates the next time Claude runs on this Mac." else ".")) pl.at <> " Usage on other computers and on claude.ai is included.") ]
             ]
           Nothing ->
-            [ HH.p [ cls [ "settings-fact" ], HP.attr (HH.AttrName "role") "status", testId "board.tokensPlanNone" ] [ HH.text "No reading yet. Claude Code knows how much of your plan is used; Roundhouse can keep a copy each time Claude answers, with no extra cost. To turn it on, add this to this profile's settings.json, then use Claude once:" ]
+            [ HH.p [ cls [ "settings-fact" ], HP.attr (HH.AttrName "role") "status", testId "board.tokensPlanNone" ] [ HH.text ("No reading yet. Claude Code knows how much of your plan is used; Roundhouse can keep a copy each time Claude answers, at no extra cost. To turn it on, add this line to " <> settingsFile <> " (inside its outer { }), then use Claude once:") ]
             , HH.pre [ cls [ "tokens-plan-setup" ], testId "board.tokensPlanSetup" ] [ HH.code_ [ HH.text ("\"statusLine\": {\"type\": \"command\", \"command\": \"" <> command <> "\"}") ] ]
-            , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "It shows the 5-hour and weekly limits of a Pro or Max plan, or the spend limit of a work account behind a Claude apps gateway. An account with no limits shows nothing here." ]
+            , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Already have a status line? Keep it, and send the same input on to this command with --quiet added." ]
+            , HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "It shows the 5-hour and weekly limits of a Pro or Max plan, or the spend limit an admin set on a work account. An account with no limits shows nothing here." ]
             ]
     )
   where
   windowRow :: PlanWindow -> HH.HTML w Action
   windowRow w =
-    HH.li [ cls [ "tokens-plan-window", clsIf (w.left <= 0.0) "plan-bad", clsIf (w.left > 0.0 && w.left < 20.0) "plan-warn" ], testId ("board.tokensPlan." <> w.key) ]
-      [ HH.span [ cls [ "tokens-plan-label" ] ] [ HH.text w.label ]
-      , HH.span [ cls [ "tokens-plan-nums" ] ] [ HH.text (pct w.left <> " left (" <> pct w.used <> " used)" <> dollars w) ]
-      , HH.span [ cls [ "dim", "tokens-plan-reset" ] ] [ HH.text ("resets in " <> span (w.resetsAt - now)) ]
-      ]
-  pct n = show (round n) <> "%"
-  dollars w = case w.usedUsd, w.limitUsd of
-    Just u, Just l -> ", $" <> show (round u) <> " of $" <> show (round l) <> maybe "" (\x -> case x of
-        "daily" -> " a day"
-        "weekly" -> " a week"
-        "monthly" -> " a month"
-        _ -> "") w.period
-    _, _ -> ""
+    HH.li [ cls [ "tokens-plan-window", clsIf (w.used >= 100.0) "usage-bad", clsIf (w.used < 100.0 && w.used > 80.0) "usage-warn" ], testId ("board.tokensPlan." <> w.key) ]
+      ( [ HH.span [ cls [ "tokens-plan-label" ] ] [ HH.text (nbLabel w.label) ] ]
+          <> (if w.used >= 100.0 then [ HH.span [ cls [ "tokens-plan-state" ] ] [ HH.text "Used up:" ] ] else if w.used > 80.0 then [ HH.span [ cls [ "tokens-plan-state" ] ] [ HH.text "Low:" ] ] else [])
+          <>
+            [ HH.span [ cls [ "tokens-plan-nums" ] ] [ HH.text (leftPct w <> " left (" <> usedPct w <> " used)" <> (let d = dollarsText w in if d == "" then "" else ", " <> d)) ]
+            , HH.span [ cls [ "dim", "tokens-plan-reset" ] ] [ HH.text ("resets in " <> span (w.resetsAt - now)) ]
+            ]
+      )

@@ -145,8 +145,8 @@ test("AC3: the pace uses Claude Code's weekly figure when it is newer than the t
   assert.equal(p.on, false); assert.deepEqual(pacedLimit(p, 3), {limit: 3, paced: false}, "off: the fixed cap");
   p = pacePlan({pace: {on: false, reading: typed}, base: 3, now: NOW, auto, forced: true});
   assert.equal(p.set, "coordinator"); assert.equal(p.source, "auto"); assert.equal(p.status, "ahead"); assert.equal(p.limit, 2);
-  assert.match(p.line, /^Ahead of pace, using it fast: about 70% used/);
-  assert.ok(p.facts.some(f => /^This week: 70% used, resets in 3 d 12 h \(read from Claude Code just now\)\.$/.test(f)), p.facts.join(" | "));
+  assert.match(p.line, /^Using it faster than an even pace: about 70% used/);
+  assert.ok(p.facts.includes("From Claude Code's own figures: see Plan usage above."), p.facts.join(" | "));
   assert.equal(p.reading, typed, "the typed reading stays for the board's form");
   p = pacePlan({pace: {on: true, reading: typed}, base: 3, now: NOW, auto, forced: false});
   assert.equal(p.on, false, "the coordinator line wins over the board's switch");
@@ -156,10 +156,10 @@ test("AC3: the pace uses Claude Code's weekly figure when it is newer than the t
   // the 5-hour window nearly used up: it sets the limit
   const tight = {windows: {...win(40, 3.5 * DAY_MS).windows, ...win(97, 4 * HOUR_MS, "five_hour").windows}};
   p = pacePlan({pace: {on: true, reading: null}, base: 3, now: NOW, auto: tight});
-  assert.equal(p.limit, 1); assert.equal(p.by, "five_hour"); assert.match(p.line, /The 5-hour window has 3% left/);
+  assert.equal(p.limit, 1); assert.equal(p.by, "five_hour"); assert.match(p.line, /The 5-hour limit has 3% left \(resets in 4h 00m\): 1 worker at once\./);
   // only a 5-hour window came (windows arrive alone): pace on it, never ask for a typed reading
   p = pacePlan({pace: {on: true, reading: null}, base: 3, now: NOW, auto: win(100, 2 * HOUR_MS, "five_hour")});
-  assert.equal(p.status, "spent"); assert.equal(p.limit, 0); assert.match(p.line, /^5-hour: 0% left, resets in 2 h\. Limit now: no new workers until the reset\.$/);
+  assert.equal(p.status, "spent"); assert.equal(p.limit, 0); assert.match(p.line, /^5-hour: 0% left, resets in 2h 00m\. Limit now: no new workers until the reset\.$/);
 });
 
 test("AC2/AC4: the status line tool records into the state folder it is given and prints one short line", t => {

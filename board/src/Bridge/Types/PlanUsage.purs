@@ -7,6 +7,11 @@ module Bridge.Types.PlanUsage
   , PlanWindow
   , decodePlanUsage
   , planLine
+  , planParts
+  , leftPct
+  , usedPct
+  , dollarsText
+  , nbLabel
   , planTone
   , resetText
   ) where
@@ -18,9 +23,9 @@ import Data.Array (filter, find, mapMaybe, null)
 import Data.Foldable (minimum)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
-import Data.String (joinWith, toLower)
+import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, toLower)
 import Utils.Json (arr, boolOr, num, obj, str, strOr)
-import Utils.Time (clock, dayText)
+import Utils.Time (clock, dayText, span)
 
 type PlanWindow =
   { key :: String
@@ -50,8 +55,6 @@ decodePlanUsage j = do
     resetsAt <- num w "resetsAt"
     pure { key, label: strOr key w "label", used, left: fromMaybe (max 0.0 (100.0 - used)) (num w "left"), resetsAt, at: fromMaybe 0.0 (num w "at"), usedUsd: num w "usedUsd", limitUsd: num w "limitUsd", period: str w "period" }
 
-pct :: Number -> String
-pct n = show (round n) <> "%"
 
 -- | "today 9:20 PM", "tomorrow 2:00 PM", "Sun Dec 27, 9:20 AM" style: when a window resets, in the Mac's time zone.
 resetText :: Number -> Number -> Number -> String
@@ -65,32 +68,52 @@ resetText tz now ms =
 -- | The Agents panel's line: "Plan: 59% left this week, resets Dec 27 9:20 AM · 5-hour: 88% left · pacing: up to 2
 -- | workers (normally 3)". The week (else the first window) leads; the 5-hour window and a spend limit follow.
 planLine :: Number -> Number -> PlanUsage -> String
-planLine tz now p =
+planLine tz now p = joinWith " · " (planParts tz now p)
+
+-- | The line's parts (drawn each unbroken, so "5-hour" or "(normally 3)" never wraps alone).
+planParts :: Number -> Number -> PlanUsage -> Array String
+planParts tz now p =
   let
     lead = case find (\w -> w.key == "seven_day") p.windows of
       Just w -> Just w
       Nothing -> find (const true) p.windows
     rest = filter (\w -> Just w.key /= map _.key lead && (w.key == "five_hour" || w.key == "spend_limit")) p.windows
     head = case lead of
-      Just w -> "Plan: " <> pct w.left <> " left " <> (if w.key == "seven_day" then "this week" else "of the " <> toLower w.label <> (if w.key == "five_hour" then " window" else "")) <> ", resets " <> resetText tz now w.resetsAt <> dollars w
+      Just w -> "Plan: " <> leftPct w <> " left " <> (if w.key == "seven_day" then "this week" else "of the " <> toLower (nbLabel w.label) <> (if w.key == "five_hour" then " window" else "")) <> ", resets " <> resetText tz now w.resetsAt <> paren (dollarsText w)
       Nothing -> "Plan"
-    tail = map (\w -> w.label <> ": " <> pct w.left <> " left" <> dollars w) rest
+    tail = map (\w -> nbLabel w.label <> ": " <> leftPct w <> " left, resets in " <> span (w.resetsAt - now) <> paren (dollarsText w)) rest
     pace = case p.limit, p.base of
       Just 0, _ -> [ "pacing: no new workers until the reset" ]
       Just l, Just b -> [ "pacing: up to " <> show l <> " worker" <> (if l == 1 then "" else "s") <> (if l == b then "" else " (normally " <> show b <> ")") ]
       _, _ -> []
     old = if p.old then [ "read over 6 h ago" ] else []
   in
-    joinWith " · " ([ head ] <> tail <> pace <> old)
+    [ head ] <> tail <> pace <> old
   where
-  dollars w = case w.usedUsd, w.limitUsd of
-    Just u, Just l -> " ($" <> show (round u) <> " of $" <> show (round l) <> maybe "" (\x -> " " <> periodWord x) w.period <> ")"
-    _, _ -> ""
+  paren t = if t == "" then "" else " (" <> t <> ")"
+
+-- | "$314 of $500 a month used" ("" when the gateway sent no dollars).
+dollarsText :: PlanWindow -> String
+dollarsText w = case w.usedUsd, w.limitUsd of
+  Just u, Just l -> "$" <> show (round u) <> " of $" <> show (round l) <> maybe "" periodWord w.period <> " used"
+  _, _ -> ""
+  where
   periodWord = case _ of
-    "daily" -> "a day"
-    "weekly" -> "a week"
-    "monthly" -> "a month"
-    x -> x
+    "daily" -> " a day"
+    "weekly" -> " a week"
+    "monthly" -> " a month"
+    _ -> ""
+
+-- | Used and left as whole percents that add up to 100 (left = 100 - used, never below 0).
+usedPct :: PlanWindow -> String
+usedPct w = show (round w.used) <> "%"
+
+leftPct :: PlanWindow -> String
+leftPct w = show (max 0 (100 - round w.used)) <> "%"
+
+-- | "5-hour" with a non-breaking hyphen.
+nbLabel :: String -> String
+nbLabel = replaceAll (Pattern "-") (Replacement "\x2011")
 
 -- | "bad" when a paced window is used up (or pacing allows no new worker), "warn" under 20% left, else "".
 planTone :: PlanUsage -> String

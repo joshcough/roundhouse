@@ -119,7 +119,7 @@ type Pace =
   , set :: String -- board (the switch decides) | coordinator (a `- pace by plan:` line in coordinator.md does)
   }
 
-type TokensPage = { report :: Maybe TokenReport, scanning :: Boolean, from :: String, dir :: String, switches :: Array TokenSwitch, pace :: Maybe Pace, plan :: Maybe PlanUsage, planCommand :: String }
+type TokensPage = { report :: Maybe TokenReport, scanning :: Boolean, from :: String, dir :: String, switches :: Array TokenSwitch, pace :: Maybe Pace, plan :: Maybe PlanUsage, planCommand :: String, planSettings :: String, coordFile :: String }
 
 decodePace :: Json -> Maybe Pace
 decodePace j = do
@@ -241,6 +241,8 @@ decodeTokensPage j = do
     , pace: field o "pace" >>= decodePace
     , plan: field o "plan" >>= decodePlanUsage
     , planCommand: strOr "node <roundhouse>/tools/statusline-usage.mjs" o "planCommand"
+    , planSettings: strOr "settings.json in this profile's Claude folder" o "planSettings"
+    , coordFile: strOr "coordinator.md" o "coordFile"
     }
 
 -- | $3.65; under a cent but not nothing: <$0.01

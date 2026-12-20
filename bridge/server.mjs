@@ -2295,7 +2295,7 @@ function tokensRead({fresh = false} = {}) {
   let workOn = null; try { workOn = !!watchersConfigLoad(STATE_DIR, watchersCtx()).work.on; } catch { workOn = null; }
   const shown = prof.dir ? prof.dir.replace(os.homedir(), "~") : "";
   const report = rep && rep.dirKey === String(prof.dir || "") ? rep : null;
-  return {report, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn}), pace: pacePlan({pace: readPace(STATE_DIR), report, base: queueBase(), now: Date.now(), auto: planUsageNow(), forced: queueCoordPace()}), plan: usageView(planUsageNow(), Date.now()), planCommand: PLAN_COMMAND}; // the view alone: planStatus asks queueLimitNow, which can ask tokensRead
+  return {report, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn}), pace: pacePlan({pace: readPace(STATE_DIR), report, base: queueBase(), now: Date.now(), auto: planUsageNow(), forced: queueCoordPace()}), plan: usageView(planUsageNow(), Date.now()), planCommand: PLAN_COMMAND, planSettings: path.join(configDir(), "settings.json").replace(os.homedir(), "~"), coordFile: String(queueCoord().file || "").replace(os.homedir(), "~")}; // the view alone: planStatus asks queueLimitNow, which can ask tokensRead
 }
 // Plan pacing (story #191, bridge/pace.mjs): the queue's limit now. Off (the default): the coordinator's limit. On with a
 // reading: the paced one, from the reading and the token report (read again here, which starts a count when it is 10
@@ -3784,7 +3784,7 @@ function queueCoord() {
   const now = Date.now();
   if (queueCoordMemo.v && queueCoordMemo.file === file && now - queueCoordMemo.at < 5000) return queueCoordMemo.v;
   let text = ""; try { text = fs.readFileSync(file, "utf8"); } catch { return none; }
-  const v = {workers: queueLimitOf(text) || QUEUE_LIMIT_DEFAULT, pace: queuePaceOf(text)};
+  const v = {workers: queueLimitOf(text) || QUEUE_LIMIT_DEFAULT, pace: queuePaceOf(text), file};
   queueCoordMemo = {at: now, file, v};
   return v;
 }

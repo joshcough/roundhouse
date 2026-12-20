@@ -20,7 +20,7 @@ import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Story (Story)
 import Bridge.Types.Watcher (Watcher)
-import Bridge.Types.PlanUsage (PlanUsage, planLine, planTone)
+import Bridge.Types.PlanUsage (PlanUsage, planParts, planTone)
 import Component.SettingsTab as SettingsTab
 import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
@@ -223,8 +223,8 @@ renderWith folds ws p =
       let
         tone = planTone pl
       in
-        HH.div [ cls [ "plan-line", clsIf (tone /= "") ("plan-" <> tone) ], HP.attr (HH.AttrName "role") "status", testId "ai.agents.plan" ]
-          [ HH.span [ cls [ "plan-text" ], testId "ai.agents.plan.text" ] [ HH.text (planLine p.tz p.now pl) ]
+        HH.div [ cls [ "usage-line", clsIf (tone /= "") ("usage-" <> tone) ], HP.attr (HH.AttrName "role") "status", testId "ai.agents.plan" ]
+          [ HH.span [ cls [ "usage-text" ], testId "ai.agents.plan.text" ] (A.intercalate [ HH.text " · " ] (map (\t -> [ HH.span [ cls [ "usage-part" ] ] [ HH.text t ] ]) (planParts p.tz p.now pl)))
           , HH.text " "
           , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SettingsShow SettingsTab.Tokens, testId "ai.agents.plan.details" ] [ HH.text "Details" ]
           ]

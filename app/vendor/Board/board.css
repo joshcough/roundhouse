@@ -1353,6 +1353,23 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-tag { font-size: calc(13px * var(--ts, 1)); color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; }
 @container work-rows (max-width: 480px) { .ticket-head { margin-bottom: 20px; } .ticket-toggle { min-width: 0; } .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); } } /* a phone: the count and state under the name, then Open */ /* a phone: the count and state go under the name */
 @media (pointer: coarse) { .ticket-toggle, .ticket-open { min-height: 44px; } }
+/* story #359: a Jira card's head. The chevron is its own button (a link inside the fold button is invalid HTML), the key is a link to the ticket in Jira, a tap on the title folds as the chevron does */
+.ticket-line { flex: 1 1 0; min-width: 12em; min-height: 36px; display: flex; align-items: center; gap: 6px; }
+.ticket-chev { flex: none; position: relative; width: 1.1em; min-height: 36px; display: inline-flex; align-items: center; justify-content: flex-start; background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; border-radius: 6px; }
+.ticket-chev .chev { font-size: calc(15px * var(--ts, 1)); line-height: 1; }
+.ticket-chev::after { content: ""; position: absolute; inset: 0 -3px 0 -14px; } /* a 33 px wide tap area without pushing the key right of the other cards' names */
+.ticket-chev:focus-visible, .ticket-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.ticket-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; min-height: 36px; display: inline-flex; align-items: center; }
+.ticket-link:hover { text-decoration-thickness: 2px; }
+.ticket-title-tap { cursor: pointer; }
+@container work-rows (max-width: 480px) { .ticket-line { min-width: 0; } }
+.ticket-src { flex: none; font-size: calc(12px * var(--ts, 1)); color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; line-height: calc(18px * var(--ts, 1)); } /* "Jira": what the key is */
+.ticket-link { margin-right: 4px; }
+.ticket-title-tap:hover { color: var(--accent); }
+.ticket-todo { background: none; border: 0; padding: 0; font: inherit; color: var(--dim); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; } /* a Jira card's to-do: opens it in the To do list */
+.ticket-todo:hover { color: var(--text); }
+.ticket-todo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+@media (pointer: coarse) { .ticket-chev { width: 30px; } .ticket-chev::after { inset: 0 -2px 0 -14px; } .ticket-chev, .ticket-link, .ticket-todo { min-height: 44px; } } /* the UI review: a 44 px wide target for the chevron, clear of the link */
 /* story #298: a watcher group's heading under Watchers: chevron, name, count and soonest next due; folded with a
    failing or late watcher inside, a dot and its words */
 .watcher-group { margin-top: 4px; }

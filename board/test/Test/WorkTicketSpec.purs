@@ -90,7 +90,7 @@ fin id worker extra t = ag ("{\"id\": \"" <> id <> "\", \"label\": \"Row " <> id
 par :: String -> String
 par p = "\"parent\": \"" <> p <> "\","
 
--- Josh #1824 (newest first): a worker on to-do #41 and its helpers, finished between other agents; an agent on to-do
+-- msg #1824 (newest first): a worker on to-do #41 and its helpers, finished between other agents; an agent on to-do
 -- 77; an agent on no ticket with its helper and its job; a lone agent
 finishedRows' :: Array Agent
 finishedRows' =
@@ -106,7 +106,7 @@ finishedRows' =
   ]
 
 finishedSpec :: Spec Unit
-finishedSpec = describe "Work › Finished grouped as Now (Josh #1824)" do
+finishedSpec = describe "Work › Finished grouped as Now (msg #1824)" do
   it "Now's cards, newest first; a worker's helpers under it; no-ticket rows grouped by the agent that started them" do
     let
       rows = finishedRows'

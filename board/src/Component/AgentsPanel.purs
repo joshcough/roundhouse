@@ -191,7 +191,7 @@ shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) 
 finishedShown :: Props -> Array Agent
 finishedShown p = filter (\a -> finishedMatch p.changes p.search a || onCard a) (shown p (finishedRows (vis p)))
   where
-  -- Josh #1824 (UI review): the card a row sits in is searched too: "To-do #41" and the to-do's or story's title
+  -- msg #1824 (UI review): the card a row sits in is searched too: "To-do #41" and the to-do's or story's title
   q = toLower (trim p.search)
   onCard a = q /= "" && maybe false (\t -> contains (Pattern q) (toLower (ticketName t <> "\n" <> fromMaybe "" (ticketTitle p.todos p.storyList p.jira.rows t)))) (ticketsOf p a)
 
@@ -215,7 +215,7 @@ render = renderWith []
 renderWith :: forall w. Array String -> Array Watcher -> Props -> HH.HTML w Action
 renderWith folds ws p0 = renderOpen folds ws (searchOpen p0)
 
--- | Josh #1824 (UI review): while Finished's search box has words every card is open, so a match is never folded away
+-- | msg #1824 (UI review): while Finished's search box has words every card is open, so a match is never folded away
 -- | (as the watcher groups do).
 searchOpen :: Props -> Props
 searchOpen p = if p.tab == "finished" && trim p.search /= "" then p { work = p.work { ticketFolds = [] } } else p
@@ -316,7 +316,7 @@ renderOpen folds ws p =
   tk = ticketsOf p
   card :: String -> Array Card -> Card -> Array (HH.HTML w Action)
   card g cards c = case c.ticket of
-    -- Finished (Josh #1824): an agent on no ticket and the helpers it started, one group under it, where its newest row is
+    -- Finished (msg #1824): an agent on no ticket and the helpers it started, one group under it, where its newest row is
     Nothing | g == "finished" ->
       if length c.entries < 2 then concatMap entry c.entries
       else [ HH.div [ cls [ "agent-group" ], testId ("ai.agents.ticket." <> g <> "." <> c.key), HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (maybe "" (\x -> x.head.fold.lead.label <> " and its helpers") (A.uncons c.entries)) ] (helperRows c c.entries) ]
@@ -329,7 +329,7 @@ renderOpen folds ws p =
         [ HH.div [ cls [ "ticket", clsIf shut "shut" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (ticketName t) ]
             ([ ticketHead g tid t c shut ] <> helperRows c (cardEntries p.work c))
         ]
-  -- a card's rows, each helper indented under the agent that started it (also on no ticket: Josh #1824)
+  -- a card's rows, each helper indented under the agent that started it (also on no ticket: msg #1824)
   helperRows c = concatMap (\e -> if isHelper c e then [ HH.div [ cls [ "ticket-helper" ], testId ("ai.agents.helper." <> e.fold.lead.id) ] (entry e) ] else entry e)
   ticketHead :: String -> String -> Ticket -> Card -> Boolean -> HH.HTML w Action
   ticketHead g tid t c shut =
@@ -441,7 +441,7 @@ renderOpen folds ws p =
               , testId "ai.agents.search"
               ]
           ]
-            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else maybe "Nothing finished yet." (\w -> "Nothing finished " <> w <> ".") p.scope) ] else let cs = finishedCards tk (tree rows "finished") in concatMap (card "finished" cs) cs) -- Josh #1824: grouped as Now is
+            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else maybe "Nothing finished yet." (\w -> "Nothing finished " <> w <> ".") p.scope) ] else let cs = finishedCards tk (tree rows "finished") in concatMap (card "finished" cs) cs) -- msg #1824: grouped as Now is
             <> (if olderShown p.olderMore p.finished (length (finishedRows p.agents)) then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
         )
   rowF = rowFJ Nothing

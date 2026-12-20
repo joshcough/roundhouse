@@ -752,7 +752,7 @@ folds = foldl add []
 -- | filters leave, in order.
 type Entry = { fold :: Fold, kids :: Array Fold }
 
--- | Josh #1824: Finished is drawn the same way, as group "finished" (its jobs under their finished agent).
+-- | msg #1824: Finished is drawn the same way, as group "finished" (its jobs under their finished agent).
 tree :: Array Agent -> String -> Array Entry
 tree rows g = map (\f -> { fold: f, kids: if isJob f.lead then [] else filter (\k -> map _.id (owner k) == Just f.lead.id) all }) (filter (\f -> owner f == Nothing) (byGroup g))
   where
@@ -891,7 +891,7 @@ ticketCards tk es = otherLast (cardsBy tk (const "") es)
   otherLast cs = filter (not <<< plainOther) cs <> filter plainOther cs
   plainOther c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
 
--- | Work › Finished's cards (Josh #1824: "the Work>Finished column is not organized by story the same way it is in Now.
+-- | Work › Finished's cards (msg #1824: "the Work>Finished column is not organized by story the same way it is in Now.
 -- | It's just a mess of agents/jobs/etc"): Now's ticket cards, in the order of their newest row (the rows come newest
 -- | finish first), so the newest work is on top. Rows on no ticket are not one Other card at the end (a history would
 -- | bury today's under last week's): each agent and the helpers it started (by id or aka, at most 4 deep) are one group,

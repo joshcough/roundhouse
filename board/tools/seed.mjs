@@ -188,6 +188,12 @@ export function seedJiraGraph(port) {
   } finally { rmSync(dir, {recursive: true, force: true}); }
   run("--agent-start", "w9", "--label", "ABC-13 bucket store", "--model", "opus", "--brief", "Build the Redis bucket store (ABC-13).");
   run("--todo-add", "Write the ABC-12 rollout note", "--kind", "for-claude", "--detail", "Why: ABC-12 ships next week.");
+  // story #359: Work cards by Jira key. A worker whose brief says "Ticket: ABC-12" and a worker on a to-do whose title
+  // starts with ABC-12 share one card headed ABC-12 (a link to Jira); w9 above ("ABC-13 bucket store") is card ABC-13.
+  run("--agent-start", "w10", "--label", "Rate limit tests", "--model", "sonnet", "--brief", "Goal: tests for the limiter.\nTicket: ABC-12\nSteps: 1. write them");
+  const out = run("--todo-add", "ABC-12 Ship the limiter behind a flag", "--kind", "for-claude", "--detail", "Why: ABC-12 needs a kill switch.");
+  run("--agent-start", "w11", "--label", "Limiter flag", "--model", "opus", "--brief", "Put the limiter behind a flag.");
+  run("--todo-start", String(+((out.match(/#(\d+)/) || [])[1] || 0)), "--agent", "w11");
 }
 
 export function seedLater(port) {

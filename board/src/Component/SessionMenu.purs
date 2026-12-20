@@ -100,9 +100,9 @@ askText k ctl =
 
 -- | The status words while a Clear or Restart comes back, and when it did not (then: look at its terminal).
 -- | until: when the words go (0: while the state lasts); "back" is said for a minute after the press.
-afterWords :: SessionCtl -> Maybe { text :: String, bad :: Boolean, until :: Number }
+afterWords :: SessionCtl -> Maybe { text :: String, bad :: Boolean, until :: Number, at :: Number, done :: Boolean }
 afterWords ctl = case ctl.after of
-  Just a | a.state == "lost" -> Just { text: a.why, bad: true, until: 0.0 }
-  Just a | a.state == "waiting" || a.state == "waking" -> Just { text: (if a.kind == "restart" then "Restarting Claude..." else "Clearing Claude's conversation..."), bad: false, until: 0.0 }
-  Just a | a.state == "back" -> Just { text: (if a.kind == "restart" then "Claude restarted." else "Conversation cleared."), bad: false, until: a.at + 60000.0 }
+  Just a | a.state == "lost" -> Just { text: a.why, bad: true, until: 0.0, at: a.at, done: true }
+  Just a | a.state == "waiting" || a.state == "waking" -> Just { text: (if a.kind == "restart" then "Restarting Claude..." else "Clearing Claude's conversation..."), bad: false, until: 0.0, at: a.at, done: false }
+  Just a | a.state == "back" -> Just { text: (if a.kind == "restart" then "Claude restarted." else "Conversation cleared."), bad: false, until: a.at + 60000.0, at: a.at, done: true }
   _ -> Nothing

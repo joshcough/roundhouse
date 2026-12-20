@@ -296,6 +296,7 @@ type State =
   , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s; Clear's and Restart's too (story #357)
   , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
   , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"
+  , sessionAfterSeen :: Number -- story #357: the last Clear or Restart whose result line he has seen (the menu opened since)
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   , settingsTab :: SettingsTab.Tab -- its open tab (to-do #761); the gear opens it on the one picked last
   -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
@@ -519,6 +520,7 @@ initialState i =
   , compactNote: Nothing
   , sessionMenu: false
   , sessionAsk: Nothing
+  , sessionAfterSeen: 0.0
   , settingsOpen: false
   , settingsTab: SettingsTab.General
   , shell: browserShell
@@ -674,11 +676,15 @@ compactWords s = case s.status >>= _.compact of
   Nothing -> HH.text ""
   Just _ ->
     let
+      afterW = case s.status >>= _.session >>= SessionMenu.afterWords of
+        Just a | (a.until == 0.0 || s.now < a.until) && not (a.done && a.at <= s.sessionAfterSeen) -> Just a -- a result line he has seen (he opened the menu since) goes
+        _ -> Nothing
+      pending n = n.text == "Restarting Claude..." || n.text == "Clearing Claude's conversation..." -- the board's own words until the bridge's come (UI review round 2)
       note = case s.compactNote of
-        Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+        Just n | s.now - n.at < 20000.0 && not (pending n && isJust afterW) -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
         _ -> []
-      after = case s.status >>= _.session >>= SessionMenu.afterWords of
-        Just a | null note && (a.until == 0.0 || s.now < a.until) -> [ HH.span [ cls [ "compact-note", if a.bad then "bad" else "dim" ], testId "board.sessionAfter", HP.attr (HH.AttrName "role") "status" ] [ HH.text a.text ] ]
+      after = case afterW of
+        Just a | null note -> [ HH.span [ cls [ "compact-note", if a.bad then "bad" else "dim" ], testId "board.sessionAfter", HP.attr (HH.AttrName "role") "status" ] [ HH.text a.text ] ]
         _ -> []
     in
       if null note && null after then HH.text "" else HH.span [ cls [ "compact" ] ] (note <> after)
@@ -2451,7 +2457,7 @@ handleAction = case _ of
             Left e -> errorText e
         H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
   SessionMenu open -> do
-    H.modify_ _ { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing } -- a stale answer never sits beside the menu (UI review 3)
+    H.modify_ \st -> st { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing, sessionAfterSeen = if open then maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) else st.sessionAfterSeen } -- a stale answer or result never sits beside the menu (UI review 3)
     liftEffect (focusById (if open then "session-item-compact" else "session-btn"))
   SessionPick k -> do
     s <- H.get
@@ -2460,7 +2466,8 @@ handleAction = case _ of
         "clear", Just ctl -> if ctl.clear.ready then Nothing else Just ("Can't clear yet: " <> ctl.clear.why)
         "restart", Just ctl -> if ctl.restart.ready then Nothing else Just ("Can't restart yet: " <> ctl.restart.why)
         _, _ -> Nothing
-    if k == "compact" then do
+    if k == "compact" && maybe false (not <<< _.ready) (s.status >>= _.compact) then pure unit -- greyed: the item says why (UI review round 2)
+    else if k == "compact" then do
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")
       handleAction CompactSession
@@ -2477,7 +2484,7 @@ handleAction = case _ of
     liftEffect (focusById "session-btn")
     r <- resetSession k
     case r of
-      Right _ -> H.modify_ \st -> st { compactNote = Nothing } -- the bridge's after words say Clearing..., then the result (UI review 3)
+      Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
       Left e -> H.modify_ \st -> st { compactNote = Just { text: errorText e, at: st.now } }
   BridgeRestart -> do
     nat <- H.gets _.native

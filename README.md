@@ -206,6 +206,24 @@ quoted as a measurement.
 
 The switches are per bridge, saved in its state folder, and apply to the next job with no restart.
 
+### How much of the plan is left
+
+Claude Code knows how much of a Pro or Max plan's 5-hour and weekly limits is used (and, behind a Claude apps gateway,
+a work account's spend limit). Roundhouse keeps a copy each time Claude answers, at no cost: add this to the profile's
+`settings.json` (the board's Settings > Tokens shows the line with this Mac's path):
+
+```json
+"statusLine": {"type": "command", "command": "node ~/roundhouse/tools/statusline-usage.mjs"}
+```
+
+The Work tab then says what is left and when it resets; Settings > Tokens lists every window. Nothing is fetched and no
+login is read: the status line hands over the numbers from Claude's own last answer, and the bridge keeps only those
+(`<state>/plan-usage.json`). Already have a status line? Pipe the same input to `statusline-usage.mjs --quiet` from it.
+To size the worker count from it, add `- pace by plan: on` under `## Limits` in coordinator.md: the number of workers
+at once then follows the share left against the time left to each reset (never above `workers:`, none when a limit is
+used up). Without that line the fixed `workers:` count applies. Sources and reliability:
+[docs/plans/2026-12-21-plan-usage.md](docs/plans/2026-12-21-plan-usage.md).
+
 ## Trust model
 
 - The bridge listens on `127.0.0.1` only and refuses requests from other web pages. It never starts Claude by itself.

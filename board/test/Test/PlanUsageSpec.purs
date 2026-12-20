@@ -1,0 +1,63 @@
+-- | Story #364: how much of the Claude plan is used. GET /v1/status `plan` and GET /v1/tokens `plan` decode (the
+-- | bridge's usageView, from the recorded status line sample in tests/fixtures/plan-usage); the Work tab's line says what
+-- | is left, when it resets and the paced worker limit, coloured only alongside the words; Settings > Tokens shows each
+-- | window, a gateway's spend limit with its dollars, and with no reading the one settings line that turns it on.
+module Test.PlanUsageSpec where
+
+import Prelude
+
+import Bridge.Types.PlanUsage (decodePlanUsage, planLine, planTone)
+import Bridge.Types.Status (decodeStatus)
+import Bridge.Types.Tokens (decodeTokensPage)
+import Component.TokensSettings (tokensBody)
+import Data.Array (elem)
+import Data.Maybe (Maybe(..), isNothing)
+import Halogen.HTML as HH
+import Test.Spec (Spec, describe, it)
+import Test.Spec.Assertions (shouldEqual)
+import Test.TodoPicturesSpec (htmlFacts)
+import Utils.Json (parse)
+
+-- 2026-12-21 12:00 UTC; the week resets 2026-12-27 09:20 UTC, the 5-hour window 2026-12-21 14:00 UTC
+now :: Number
+now = 1797854400000.0
+
+planJson :: String
+planJson = """{"windows":[{"key":"seven_day","label":"This week","used":41.2,"left":58.8,"resetsAt":1798361200000,"at":1797854340000,"from":"statusline"},{"key":"five_hour","label":"5-hour","used":88,"left":12,"resetsAt":1797861600000,"at":1797854340000,"from":"statusline"}],"at":1797854340000,"old":false,"limit":2,"base":3}"""
+
+spendJson :: String
+spendJson = """{"windows":[{"key":"spend_limit","label":"Spend limit","used":62.8,"left":37.2,"resetsAt":1798761600000,"at":1797854340000,"from":"statusline","usedUsd":314.12,"limitUsd":500,"period":"monthly"}],"at":1797854340000,"old":false}"""
+
+spec :: Spec Unit
+spec = describe "Plan usage (story #364)" do
+  it "GET /v1/status `plan` decodes; an older bridge or no reading: Nothing" do
+    let st = parse ("{\"plan\": " <> planJson <> "}") >>= decodeStatus
+    (map (map _.key) (st >>= _.plan <#> _.windows)) `shouldEqual` Just [ "seven_day", "five_hour" ]
+    (st >>= _.plan >>= _.limit) `shouldEqual` Just 2
+    isNothing (parse "{}" >>= decodeStatus >>= _.plan) `shouldEqual` true
+    isNothing (parse "{\"windows\": []}" >>= decodePlanUsage) `shouldEqual` true
+  it "the Work tab's line: week first with its reset, then the 5-hour window, then the paced limit; warn under 20% left" do
+    case parse planJson >>= decodePlanUsage of
+      Just p -> do
+        planLine 0.0 now p `shouldEqual` "Plan: 59% left this week · resets Dec 27 8:46 AM · 5\x2011hour: 12% left, resets in 2h 00m · pacing: up to 2 workers (normally 3)"
+        planTone p `shouldEqual` "warn"
+      Nothing -> false `shouldEqual` true
+  it "a work account behind a gateway: the spend limit leads, with its dollars and period" do
+    case parse spendJson >>= decodePlanUsage of
+      Just p -> do
+        planLine 0.0 now p `shouldEqual` "Plan: 37% left of the spend limit · resets Jan 1 2027 12:00 AM · $314 of $500 a month used"
+        planTone p `shouldEqual` ""
+      Nothing -> false `shouldEqual` true
+  it "Settings > Tokens: each window with what is left; with no reading, the settings line that turns it on" do
+    let
+      facts j = htmlFacts (HH.div_ (tokensBody true now (parse j >>= decodeTokensPage) Nothing { used: Nothing, reset: Nothing, error: Nothing }))
+      with = facts ("{\"switches\": [], \"plan\": " <> planJson <> "}")
+      none = facts "{\"switches\": [], \"planCommand\": \"node ~/rh/tools/statusline-usage.mjs\"}"
+      spend = facts ("{\"switches\": [], \"plan\": " <> spendJson <> "}")
+    elem "testid=board.tokensPlan.seven_day" with `shouldEqual` true
+    elem "text=59% left (41% used)" with `shouldEqual` true
+    elem "text=12% left (88% used)" with `shouldEqual` true
+    elem "testid=board.tokensPlanNone" with `shouldEqual` false
+    elem "testid=board.tokensPlanNone" none `shouldEqual` true
+    elem "text=\"statusLine\": {\"type\": \"command\", \"command\": \"node ~/rh/tools/statusline-usage.mjs\"}," none `shouldEqual` true
+    elem "text=37% left (63% used), $314 of $500 a month used" spend `shouldEqual` true

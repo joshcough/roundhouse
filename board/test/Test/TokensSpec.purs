@@ -103,7 +103,7 @@ spec = describe "Settings, Tokens (story #194)" do
     (p >>= _.pace <#> _.resetField) `shouldEqual` Just "2026-12-19T14:00"
     let f = settingsFacts (sheet (view false p))
     for_ [ "board.tokensPace", "board.tokensPaceToggle", "board.tokensPaceLine", "board.tokensPaceFacts", "board.tokensPaceUsed", "board.tokensPaceReset", "board.tokensPaceSave" ] \k -> has ("testid=" <> k) f `shouldEqual` true
-    has "text=Ahead of pace, using it fast: about 70% used, an even pace is 50% by now. Limit now: 2 workers at once (normally 3)." f `shouldEqual` true
+    has "text=Using it faster than an even pace: about 70% used, an even pace is 50% by now. Limit now: 2 workers at once (normally 3)." f `shouldEqual` true
     has "text=Plan pace" f `shouldEqual` true
     let off = settingsFacts (sheet (view false (p <#> \pg -> pg { pace = pg.pace <#> _ { on = false, status = "off" } })))
     has "testid=board.tokensPaceToggle" off `shouldEqual` true

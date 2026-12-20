@@ -28,6 +28,7 @@ import Data.Int (round)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Number (abs)
 import Data.Number.Format (fixed, toStringWith)
+import Bridge.Types.PlanUsage (PlanUsage, decodePlanUsage)
 import Utils.Json (Obj, arr, bool, boolOr, field, num, obj, str, strOr, strs)
 
 type Cost = { tokens :: Number, usd :: Number }
@@ -114,9 +115,11 @@ type Pace =
   , base :: Int
   , used :: Maybe Number
   , resetField :: String
+  , source :: String -- story #364: typed (his reading) | auto (Claude Code's own figure)
+  , set :: String -- board (the switch decides) | coordinator (a `- pace by plan:` line in coordinator.md does)
   }
 
-type TokensPage = { report :: Maybe TokenReport, scanning :: Boolean, from :: String, dir :: String, switches :: Array TokenSwitch, pace :: Maybe Pace }
+type TokensPage = { report :: Maybe TokenReport, scanning :: Boolean, from :: String, dir :: String, switches :: Array TokenSwitch, pace :: Maybe Pace, plan :: Maybe PlanUsage, planCommand :: String, planSettings :: String, coordFile :: String }
 
 decodePace :: Json -> Maybe Pace
 decodePace j = do
@@ -130,6 +133,8 @@ decodePace j = do
     , base: round (fromMaybe 3.0 (num o "base"))
     , used: field o "reading" >>= obj >>= \r -> num r "used"
     , resetField: strOr "" o "resetField"
+    , source: strOr "typed" o "source"
+    , set: strOr "board" o "set"
     }
 
 cost :: Obj -> String -> Cost
@@ -234,6 +239,10 @@ decodeTokensPage j = do
     , dir: fromMaybe "" (p >>= \x -> str x "dir")
     , switches: mapMaybe decodeSwitch (arr o "switches")
     , pace: field o "pace" >>= decodePace
+    , plan: field o "plan" >>= decodePlanUsage
+    , planCommand: strOr "node <roundhouse>/tools/statusline-usage.mjs" o "planCommand"
+    , planSettings: strOr "settings.json in this profile's Claude folder" o "planSettings"
+    , coordFile: strOr "coordinator.md" o "coordFile"
     }
 
 -- | $3.65; under a cent but not nothing: <$0.01

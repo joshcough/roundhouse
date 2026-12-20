@@ -75,6 +75,45 @@ test("jiraParse: bounds and refusals name the list and row; nothing is half-appl
   assert.equal(jiraParse(snap([{name: "A", jql: "x", error: "e".repeat(500)}])).lists[0].error.length, 200);
 });
 
+// ---- story #363 (docs/plans/2026-12-21-jira-graph.md): a row's blocks links and parent, for the Jira tab's graph
+const link = (key, rel = "blocks", extra = {}) => ({key, rel, summary: "Linked " + key, status: "To Do", cat: "new", ...extra});
+
+test("jira links: checked, kept with the row, repeated ones once; none sent, no links key; a links change moves last", () => {
+  const box = {last: 0, lists: []};
+  jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1, {links: [link("ABC-2"), link("OPS-7", "blockedBy", {cat: "done", status: "Done"}), link("ABC-9", "parent", {summary: ""}), link("ABC-2")]}), row(2)]}]), 1);
+  assert.deepEqual(box.lists[0].rows[0].links, [link("ABC-2"), link("OPS-7", "blockedBy", {cat: "done", status: "Done"}), link("ABC-9", "parent", {summary: "ABC-9"})], "no summary: the key");
+  assert.equal("links" in box.lists[0].rows[1], false);
+  jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1, {links: [link("ABC-1")]})]}]), 1);
+  assert.equal("links" in box.lists[0].rows[0], false, "a link to itself is dropped");
+  jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1, {links: [link("ABC-2")]}), row(2)]}]), 1);
+  const last = box.last;
+  assert.equal(jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1), row(2)]}]), 2), true, "links gone is a change");
+  assert.equal(box.last, last + 1);
+});
+
+test("jira links: a bad link refuses the post, naming the list, row and link", () => {
+  const box = {last: 0, lists: []};
+  const bad = [
+    [{links: [link("nope")]}, /list 1: row 1: link 1: key is like ABC-123/],
+    [{links: [link("ABC-2", "relates")]}, /rel is blocks, blockedBy or parent/],
+    [{links: [link("ABC-2", "blocks", {cat: "weird"})]}, /link 1: cat is/],
+    [{links: Array.from({length: 11}, (_, i) => link("ABC-" + (i + 10)))}, /links is a list of at most 10/],
+    [{links: "ABC-2"}, /links is a list/],
+  ];
+  for (const [extra, rx] of bad) assert.throws(() => jiraSync(box, snap([{name: "A", jql: "x", rows: [row(1, extra)]}]), 1), rx, JSON.stringify(extra).slice(0, 60));
+  assert.equal(box.last, 0);
+});
+
+test("jira links: the board's fixture is what the bridge serves for the hand-written Jira answer (poll → bridge → board)", async () => {
+  const {jiraIssue} = await import("../tools/todo-sources-poll.mjs");
+  const fx = JSON.parse(readFileSync(new URL("./fixtures/jira-graph/search.json", import.meta.url), "utf8"));
+  const rows = fx.issues.map(x => jiraIssue({host: "acme.atlassian.net"}, x));
+  const box = {last: 0, lists: []};
+  jiraSync(box, {host: "acme.atlassian.net", lists: [{name: "Rate limiting", jql: "project = ABC AND statusCategory != Done", rows: rows.slice(0, 3)}, {name: "Epics and bugs", jql: "project = ABC AND type in (Epic, Bug)", rows: rows.slice(3)}]}, 1796855055315);
+  const board = JSON.parse(readFileSync(new URL("../board/test/fixtures/jira-graph.json", import.meta.url), "utf8"));
+  assert.deepEqual(JSON.parse(JSON.stringify(jiraView(box))), board, "board/test/fixtures/jira-graph.json is out of date: rebuild it from tests/fixtures/jira-graph/search.json");
+});
+
 test("jira.mjs is pure: node:fs and node:path only", () => {
   const src = readFileSync(new URL("../bridge/jira.mjs", import.meta.url), "utf8");
   assert.deepEqual(src.split("\n").filter(l => /^import /.test(l)), ['import fs from "node:fs";', 'import path from "node:path";']);

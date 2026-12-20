@@ -389,7 +389,7 @@ import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettings
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, parseGroup} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -421,14 +421,14 @@ import {queueLiveWorkers, queueLiveIds, queueLimitOf, queuePaceOf, queueReadyRow
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, sendCompact, findTmux, validTarget} from "./compact.mjs";
-import {boardLocalRouteOk} from "./board.mjs";
+import {boardLocalRouteOk, TERMINAL_TEXT_MAX} from "./board.mjs";
 import {FILE_MAX, FILES_PER_MIN, FILE_TYPE, FILE_LINE_RE, keepFile, pathsAsk, dropPaths} from "./files.mjs"; // story #277
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
-import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
+import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, commitsOffRemote, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
 import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 import {agentOutput, OUTPUT_FAIL} from "./agent-output.mjs"; // story #306: Show output on an agent row
@@ -646,6 +646,9 @@ export function watcherArgs(argv, cmd) {
 //                                                 checked, the bridge never calls the forge. GET /v1/stories names the
 //                                                 open to-dos and live agents on each story
 //   --todo-story <id> <owner/repo#n>|none         set or clear a row's story (this Mac only)
+//   --todo-group <id> <name>|none                 set or clear a row's hand-made group (story #358): the To-do panel
+//                                                 draws a group's rows under one header (a story's rows group by
+//                                                 themselves); --group <name> on --todo-add too
 //   --todo-priority <id> high|normal|low [--force] set its priority; one the user set on the board or an app is refused
 //                                                 unless --force (his choice wins)
 //   --closes-on <list> (on --todo-add and --todo-block; #2012)  what finishes the row: change:<id>:merged,
@@ -721,6 +724,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (has("--attention")) body.attention = attentionArg(flag("--attention", ""));
     if (has("--not-before")) body.notBefore = notBeforeArg(flag("--not-before", ""), "--not-before");
     if (has("--story")) body.story = storyArg(flag("--story", ""), "--story");
+    if (has("--group")) body.group = groupArg(flag("--group", ""), "--group");
     const kind = String(body.kind || "for-you");
     if (!String(detail || "").trim() && !body.why && !body.steps && !body.doneWhen && ["for-you", "for-me", "for-claude", "for-ai"].includes(kind)) {
       if (!has("--no-detail")) throw new Error("--todo-add: a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
@@ -778,6 +782,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "closes", closesOn: v.toLowerCase() === "none" ? "none" : v.split(",").map(x => x.trim()).filter(Boolean)}};
   }
   if (action === "story") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, story: storyArg(P.list[1], "--todo-story " + id) || "none"}}; // docs/stories.md
+  if (action === "group") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, group: groupArg(P.list[1], "--todo-group " + id) || "none"}}; // story #358
   if (action === "not-before") { // to-do #211: the server parses it again with its own clock
     const v = notBeforeArg(P.list[1], "--todo-not-before " + id);
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "notbefore", notBefore: v === "" ? "none" : v}};
@@ -794,6 +799,10 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
 // --attention (bridge/catchup.mjs): why a row Claude closes is worth the user's look; anything else throws naming the flag.
 function attentionArg(v) {
   try { return parseAttention(v) || (() => { throw new Error(""); })(); } catch (err) { throw new Error("--attention takes " + CATCH_UP_REASONS.join(", ")); }
+}
+// --group / --todo-group (story #358): the name is checked here (todos.mjs parseGroup), so a bad one never reaches the bridge.
+function groupArg(v, what) {
+  try { return parseGroup(String(v == null ? "" : v)); } catch (err) { throw new Error(what + ": " + err.message); }
 }
 // --story / --todo-story (docs/stories.md): the shape is checked here (todos.mjs parseStory), so a typo never reaches the bridge.
 function storyArg(v, what) {
@@ -1210,6 +1219,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
         else if (todoCmd === "--todo-step") { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
         else if (todoCmd === "--todo-pass") { const t = j.todo || {}, y = t.yourStep; console.log("to-do #" + r.path.split("/")[3] + ": " + (t.turn === "you" ? "his move" + (y ? " (his step " + y.n + " of " + y.of + ": " + y.text + ")" : "") : "still " + (t.turn || "open"))); }
+        else if (todoCmd === "--todo-group") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.group ? "in group \"" + j.todo.group + "\"" : "in no group"));
         else if (todoCmd === "--todo-story") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.story ? "story " + j.todo.story : "no story"));
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
@@ -2140,7 +2150,13 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.story ? {story: e.story} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.slots ? {slots: {free: +e.slots.free || 0, limit: +e.slots.limit || 0, ...(e.slots.paced ? {paced: true} : {})}} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+// A row's text, whole up to TERMINAL_TEXT_MAX (it was cut at 8000 in silence: to-do #1782). POST /v1/terminal refuses a
+// longer message first, so only a bridge-written row can reach the cut here, and then the cut says so.
+function rowText(text) {
+  const s = String(text || "");
+  return s.length <= TERMINAL_TEXT_MAX ? s : s.slice(0, TERMINAL_TEXT_MAX) + ` [cut: ${s.length - TERMINAL_TEXT_MAX} more characters not kept]`;
+}
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.story ? {story: e.story} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.slots ? {slots: {free: +e.slots.free || 0, limit: +e.slots.limit || 0, ...(e.slots.paced ? {paced: true} : {})}} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: rowText(text), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -3083,12 +3099,9 @@ async function reportHandle(a) {
     const entry = ch ? queueEntryOf(entries, ch.ref) : null;
     const why = reportTriage(snap, {reviewer: uiReviewer(), entry});
     if (why.length) return reportWake(snap, why);
-    if (!ch) { // no PR: the commits it names must be on a remote (its worktree's git), else nothing to check
-      const hashes = resultHashes(snap.result);
-      if (hashes.length) {
-        if (!snap.worktree) return reportWake(snap, ["it names commits but no PR, and the bridge knows no worktree to check them in"]);
-        for (const h of hashes) { const r = await reportGit(["-C", snap.worktree, "branch", "-r", "--contains", h]); if (!r.ok || !r.out.trim()) return reportWake(snap, [`its commit ${h} is on no remote branch`]); }
-      }
+    if (!ch) { // no PR: the commits it names must be on a remote of the repo each was made in (issue #354), else nothing to check
+      const off = await commitsOffRemote(snap.result, snap.worktree, {git: reportGit, isDir: d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } }, home: os.homedir()});
+      if (off) return reportWake(snap, [off]);
       return reportFinish(snap, {});
     }
     const pr = await reportPr(ch.ref);
@@ -3403,6 +3416,20 @@ function questionLate(a) { // nobody is waiting for this answer any more: an ANS
   console.log(`ask ${a.id} answered after its hook left: terminal #${row.id}`);
   terminalNotify();
 }
+// A question card answered (his tap on it, or story #361: his chat reply on its row). `app` gets the "Answered:" note
+// (none for a chat answer: his own message already shows it); the asking hook takes the answer on its next poll, else an
+// ANSWER row wakes its session.
+function cardAnswered(a, answers, app, {note = true} = {}) {
+  a.status = "answered"; a.answers = answers;
+  if (note) inboxAdd(`Answered: ${answerText(a).slice(0, 400)}`, "terminal", app, {auto: true, routine: true});
+  asksLog({ev: "answer", id: a.id, kind: a.kind, app, answers: answerText(a).slice(0, 300), ...(note ? {} : {via: "chat"})});
+  console.log(`ask ${a.id} answered`);
+  const waiting = [...asksWaiters].some(w => w.id === a.id);
+  asksNotify(a);
+  if (waiting) a.delivered = Date.now();
+  else if (!a.hookLeft && Date.now() - a.polledAt < QUESTION_GRACE_MS) setTimeout(() => questionLate(a), QUESTION_GRACE_MS).unref(); // between two polls: its next poll takes it, else a row
+  else questionLate(a);
+}
 function asksNotify(a) { phoneClosed(a); for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } if (a.status !== "open") { badgeChanged(); if (a.kind === "question") questionRowsNow(); } } // every caller just closed the card (decided, answered, gone); a question card's To do row is ticked with it
 // ---- questions in the To do list (docs/plans/2026-12-11-todo-questions.md)
 // The card rows follow the open question cards: a row for each, ticked when its card closes (answered, expired, gone, or
@@ -3447,17 +3474,44 @@ function noteQuestionRows(note) {
 // message picks one of its options (to-do #683); any other reply just links to the row.
 // To-do #1052: each answered question's follow-up row comes back as {todo, for: "claude"|"you", title}, so the message
 // that carries his pick names it to Claude (the watcher prints it) before anything else reads the row.
-function questionReplied(replyTo, text = "") {
-  if (!replyTo || !(replyTo.id > 0) || (replyTo.kind !== "note" && replyTo.kind !== "todo") || !todosReadable(TODOS_FILE)) return [];
+// Story #361: `answers` is the board's explicit choice on a reply to an open question (true: his words answer it, an
+// option or not; false: only a comment; absent: the option rule). A reply on a card's row answers the card itself (one
+// question cards only), as his tap on it would (with no `answers`, an older client: only an option's words, as on a note
+// row). A plain message (no reply) answers only the one open question of its app (rows with no app count too), and only
+// with one of its options; the message then quotes that row. Answers {re, followUps, answered: [{todo,
+// answer}]}: `re` is the reply the message carries (the row it answered, for a plain message).
+function questionReplied(replyTo, text = "", answers, app = "") {
+  const none = {re: replyTo, followUps: [], answered: []};
+  if (replyTo && (!(replyTo.id > 0) || (replyTo.kind !== "note" && replyTo.kind !== "todo"))) return none;
+  if (answers === false || !todosReadable(TODOS_FILE)) return none;
   try {
-    const box = todosLoad(TODOS_FILE), ids = todosQuestionsAnswered(box, replyTo.kind === "note" ? {note: replyTo.id} : {todo: replyTo.id}, Date.now(), text);
-    if (!ids.length) return [];
+    const box = todosLoad(TODOS_FILE), now = Date.now();
+    let ref = replyTo, row = replyTo && replyTo.kind === "todo" ? box.todos.find(t => t.id === replyTo.id) : null, pick = "";
+    if (!replyTo) { // a plain message: the lone open question, and only an option's words
+      const lone = todosLoneQuestion(box, text, {app, now});
+      if (!lone) return none;
+      row = lone.row; pick = lone.pick;
+      ref = replyRef({kind: "todo", id: row.id});
+      if (!ref) return none;
+    }
+    if (row && todoIsCardQuestion(row)) { // a card's row: the card is answered (its row closes with it)
+      const a = asks.get(row.ask);
+      if (row.done || !a || a.kind !== "question" || a.status !== "open" || Date.now() >= a.expiresAt || a.questions.length !== 1) return none;
+      const q = a.questions[0], label = pick || questionPick(row, text) || (answers === true ? String(text).replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim().slice(0, 1000) : "");
+      if (!label) return none;
+      cardAnswered(a, {[q.question]: label}, a.app, {note: false});
+      console.log(`to-do #${row.id} [question] card ${a.id} answered in the chat`);
+      return {re: ref, followUps: [], answered: [{todo: row.id, answer: label.slice(0, 200), card: true}]};
+    }
+    const ids = todosQuestionsAnswered(box, ref.kind === "note" ? {note: ref.id} : {todo: ref.id}, now, text, {answers});
+    if (!ids.length) return none;
     todosSave(TODOS_FILE, box);
-    const fus = ids.map(id => box.todos.find(t => t.id === id)).map(q => q && q.followUp && box.todos.find(t => t.id === q.followUp)).filter(Boolean)
+    const qs = ids.map(id => box.todos.find(t => t.id === id)).filter(Boolean);
+    const fus = qs.map(q => q.followUp && box.todos.find(t => t.id === q.followUp)).filter(Boolean)
       .map(f => ({todo: f.id, for: f.kind === "for-you" ? "you" : "claude", title: f.title}));
-    console.log(`to-do #${ids.join(", #")} [question] answered: an option picked` + (fus.length ? `; follow-up #${fus.map(f => f.todo).join(", #")}` : ""));
-    return fus;
-  } catch (err) { console.error("question rows: " + err.message); return []; }
+    console.log(`to-do #${ids.join(", #")} [question] answered in the chat` + (fus.length ? `; follow-up #${fus.map(f => f.todo).join(", #")}` : ""));
+    return {re: ref, followUps: fus, answered: qs.map(q => ({todo: q.id, answer: String(q.picked || "").slice(0, 200)}))};
+  } catch (err) { console.error("question rows: " + err.message); return none; }
 }
 // One sweep at startup: a result row an older bridge left open is ticked (results are records, born done), and the question
 // rows settle (a card lost to the restart, a note question past its expiry). Never on a todos.json that does not parse.
@@ -4916,7 +4970,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`jira sync refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
-      let b; try { b = JSON.parse(await readBodyCapped(req, JIRA_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (1 MB at most)" : "bad JSON"}}); }
+      let b; try { b = JSON.parse(await readBodyCapped(req, JIRA_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (4 MB at most)" : "bad JSON"}}); }
       const old = jiraLoad(JIRA_FILE);
       if (b && b.clear === true) { const tomb = {cleared: true, last: ((old && old.last) || 0) + 1, lists: []}; try { jiraSave(JIRA_FILE, tomb); } catch (err) { return json(res, 500, {error: {message: err.message}}); } console.log("jira: cleared"); return json(res, 200, jiraView(tomb)); }
       // a new box (no file, a tombstone, or a file that does not parse) starts its last from the clock, so it never repeats one a board holds
@@ -4963,6 +5017,33 @@ const server = http.createServer(async (req, res) => {
     if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-dos seen: ${ids.map(n => "#" + n).join(" ")}`); }
     return json(res, 200, {last: box.last, seen: ids});
   }
+  if (url.pathname === "/v1/todos/later" && req.method === "POST") { // story #358: a group's "Move all to Later" / "Bring all back" {ids, later: true|false}; the same rule as each row's own Later
+    let raw; try { raw = await readBodyCapped(req, 8 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(raw || "{}"); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    let ids, park; try { ({ids, park} = todosLaterBody(b)); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (boardish(req) && !boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
+    const box = todosLoad(TODOS_FILE);
+    todoAgentBox = null;
+    const now = Date.now(), moved = [], backToClaude = [];
+    for (const id of ids) {
+      let r; try { r = todosAct(box, id, park ? "later" : "back", now, {}, todoFindAgent, todoFindChange, allows("tick-by-him", actor(req))); } catch (err) { if (err && err.code) continue; throw err; } // done, a question, a review row, not there (4xx): skipped, as its own button would refuse it
+      if (!r.changed) continue;
+      moved.push(r.todo.id);
+      if (r.back === "claude") backToClaude.push(r.todo);
+    }
+    const settled = todosSettle(box, todoAgents(box, null), now, todoChanges(box, null), todoSwept(box));
+    if (moved.length || settled.changed) {
+      todosSave(TODOS_FILE, box);
+      if (moved.length) console.log(`to-dos ${park ? "to Later" : "back"}: ${moved.map(n => "#" + n).join(" ")}`);
+      todosClosedRows(box, settled.closed);
+      const back = backToClaude.filter(t => todoReady(box, t, null, now)).map(t => t.id);
+      const ready = [...new Set([...(settled.ready || []), ...back])];
+      if (ready.length) todosReadyRows(box, ready); // one wake-up for every row that came back to Claude ready, not one each
+    }
+    if (moved.length) badgeChanged();
+    return json(res, 200, {last: box.last, moved});
+  }
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
     let b;
@@ -4971,7 +5052,7 @@ const server = http.createServer(async (req, res) => {
       const r = boardTodoAction(req.headers["content-type"], raw);
       if (r.error) { refusedLog(`board to-do refused (${r.error[0]}): #${todoAct[1]}: ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
       if (!boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
-      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "pass" ? {to: r.to, ...(r.text ? {text: r.text} : {})} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {}), ...(r.action === "stale" ? {row: r.row, do: r.do, ...(r.notBefore ? {notBefore: r.notBefore} : {})} : {})};
+      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "pass" ? {to: r.to, ...(r.text ? {text: r.text} : {})} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {}), ...(r.action === "stale" ? {row: r.row, do: r.do, ...(r.notBefore ? {notBefore: r.notBefore} : {})} : {}), ...(r.action === "group" ? {group: r.group} : {})};
     } else { try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
     { // block / order: only this Mac (the coordinator); unblock: this Mac, or the apps on a tailnet bridge (todoActionError)
       const why = todoActionError(req, b && b.action);
@@ -5486,19 +5567,10 @@ const server = http.createServer(async (req, res) => {
       if (b && b.decision !== undefined && b.answers === undefined) return json(res, 400, {error: {message: "a question is answered with {answers}, not a decision"}});
       const answers = cleanAnswers(a, b);
       if (!answers) return json(res, 400, {error: {message: "answers must name at least one of the card's questions: {answers: {<question>: <label>}}"}});
-      a.status = "answered"; a.answers = answers;
       // The board shows every app's cards, so its answer's note goes to the card's own app (where the asking session and
       // its app read it), never the board's conversation. Safe: the note is bridge-written display text (auto, routine),
       // never a row an AI acts on, and a.app came from the hook that made the card. Other clients keep their app.
-      const tapped = appIdOf(req.board ? a.app : (b && b.app || a.app));
-      inboxAdd(`Answered: ${answerText(a).slice(0, 400)}`, "terminal", tapped, {auto: true, routine: true});
-      asksLog({ev: "answer", id, kind: a.kind, app: tapped, answers: answerText(a).slice(0, 300)});
-      console.log(`ask ${id} answered`);
-      const waiting = [...asksWaiters].some(w => w.id === id);
-      asksNotify(a);
-      if (waiting) a.delivered = Date.now();
-      else if (!a.hookLeft && Date.now() - a.polledAt < QUESTION_GRACE_MS) setTimeout(() => questionLate(a), QUESTION_GRACE_MS).unref(); // between two polls: its next poll takes it, else a row
-      else questionLate(a);
+      cardAnswered(a, answers, appIdOf(req.board ? a.app : (b && b.app || a.app)));
       return json(res, 200, askReply(a));
     }
     if (id && !id.includes("/") && req.method === "POST") { // {decision: "allow"|"deny", app?}: only the approver's device. First decision wins, a late one gets 409 and creates nothing
@@ -5633,9 +5705,10 @@ const server = http.createServer(async (req, res) => {
         const r = boardMessage(req.headers["content-type"], raw);
         if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
         if (!boardSendOk()) { refusedLog("board send refused (429): more than 30 a minute"); return json(res, 429, {error: {message: "slow down: at most 30 messages a minute from the board"}}); }
-        b = {text: r.text, replyTo: r.replyTo, app: boardAppFor(req)}; if (r.shell) req.boardShell = r.shell;
+        b = {text: r.text, replyTo: r.replyTo, app: boardAppFor(req), ...(r.answers !== undefined ? {answers: r.answers} : {})}; if (r.shell) req.boardShell = r.shell;
       } else { try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); } }
       if (!b || (!String(b.text || "").trim() && !b.shot)) return json(res, 400, {error: {message: "a message needs text"}});
+      if (String(b.text || "").length > TERMINAL_TEXT_MAX) return json(res, 413, {error: {message: `a message is at most ${TERMINAL_TEXT_MAX} characters (this one is ${String(b.text).length}): send it in parts`}}); // to-do #1782: refused out loud, never cut
       if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
       const to = boardish(req) ? boardAppFor(req) : appIdOf(b.app || url.searchParams.get("app") || req.headers["x-nr-app"]), fromDesk = b.fwd != null && appIdOf(b.fwd) === FRONT_DESK;
       if (to === "all") { // a broadcast: one row per Worker (never the Front Desk itself, never a row for "all" that nothing would read)
@@ -5650,8 +5723,9 @@ const server = http.createServer(async (req, res) => {
       const state = quiet ? (terminalReachable(null) ? "live" : aiStateOf()) : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : aiListening(state); // busy routes like live, deaf like offline // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
-      const re = replyRef(b.replyTo), followUps = fromApp && re && allows("reply-answers", actor(req)) ? questionReplied(re, String(b.text || "")) : []; // his own reply to a note's question (or to its To do row) answers that row only when it picks an option (to-do #683); its follow-up rows (to-do #1052) ride on the message
-      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, replyTo: withTodoFacts(re && followUps.length ? {...re, followUps} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
+      const qa = fromApp && allows("reply-answers", actor(req)) ? questionReplied(replyRef(b.replyTo), String(b.text || ""), typeof b.answers === "boolean" ? b.answers : undefined, to) : {re: replyRef(b.replyTo), followUps: [], answered: []}; // his own reply to a note's question (or to its To do row) answers that row when it picks an option (to-do #683) or the board says it answers (story #361); a plain message answers the lone open question with an option's words; its follow-up rows (to-do #1052) and the rows it answered ride on the message
+      const re = qa.re, followUps = qa.followUps, extra = {...(followUps.length ? {followUps} : {}), ...(qa.answered.length ? {answered: qa.answered} : {})};
+      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
       if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab

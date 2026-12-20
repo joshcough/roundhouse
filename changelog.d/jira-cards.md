@@ -1,0 +1,1 @@
+- Work column: an agent or to-do on a Jira ticket gets a card headed by the Jira key, linked to the ticket in Jira. A brief line "Ticket: PROJ-126", or a key at the start of the agent's or to-do's title (when the bridge knows a Jira host), sets it; agents and to-dos with one key share one card (story #359).

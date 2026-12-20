@@ -40,7 +40,7 @@ agentFacts :: Array Agent -> Array String -> Array String
 agentFacts = agentFactsD M.empty
 
 agentFactsD :: M.Map String Int -> Array Agent -> Array String -> Array String
-agentFactsD drafts agents open = htmlFacts (AgentsPanel.render [] { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], askNote: Nothing, outputs: M.empty, diffDrafts: drafts, plan: Nothing })
+agentFactsD drafts agents open = htmlFacts (AgentsPanel.render [] { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], jira: { host: Nothing, rows: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: drafts, plan: Nothing })
 
 changes :: Array Change
 changes = fromMaybe [] (parse """{"last": 1, "changes": [

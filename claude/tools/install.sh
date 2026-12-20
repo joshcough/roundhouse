@@ -8,7 +8,8 @@
 # install.sh) counts as possibly edited, once.
 # With home or work it also copies profiles/<that>.yml to ~/.claude/priorities.yml, only if that file is missing.
 # With --config home|generic it copies templates/coordinator.<that>.md to ~/.claude/coordinator.md (the coordinator
-# skill's per-machine config), only if that file is missing; it never overwrites one.
+# skill's per-machine config), only if that file is missing; it never overwrites one. An existing one gets each ## heading
+# new in the template appended (tools/coordinator-config.mjs; its lines are left as they are) and the run names them.
 # The dev skills (build-loop, review-loop and their shared _loop folder) come with two agents, agents/*.md, copied to
 # ~/.claude/agents/ under the same hand-edit rule (checksums in agents/.roundhouse-installed). --no-dev-skills leaves the
 # dev skills and the agents out. _loop/.installed-from records this checkout's path, so the skills find tools/loop-ledger.mjs;
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
     --config=*) config="${1#--config=}" ;;
     --force) force=1 ;;
     --no-dev-skills) nodev=1 ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     -*) echo "unknown flag $1" >&2; exit 2 ;;
     *) names+=("$1") ;;
   esac
@@ -152,7 +153,13 @@ fi
 # 4. the coordinator's per-machine config, only when missing (never overwritten)
 if [ -n "$config" ]; then
   if [ -e "$CONFIG_DEST" ]; then
-    echo "kept: $CONFIG_DEST (already there; edit it by hand)"
+    # never overwritten; a ## heading new in the template is appended (story #360) and named
+    added=""
+    if [ -f "$REPO/tools/coordinator-config.mjs" ] && command -v node >/dev/null 2>&1; then
+      added="$(node "$REPO/tools/coordinator-config.mjs" --merge "$REPO/templates/coordinator.$config.md" "$CONFIG_DEST")" ||
+        { echo "could not add the template's new headings to $CONFIG_DEST (it is unchanged)" >&2; added=""; }
+    fi
+    if [ -n "$added" ]; then echo "$added"; else echo "kept: $CONFIG_DEST (already there; edit it by hand)"; fi
   else
     mkdir -p "$(dirname "$CONFIG_DEST")"
     cp "$REPO/templates/coordinator.$config.md" "$CONFIG_DEST"

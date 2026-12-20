@@ -54,7 +54,7 @@ gprops ss =
   let
     sg = storyGraph noPlanFilter ss
   in
-    { graph: Just sg.graph, missing: false, room: 400.0, flash: Nothing, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: Nothing, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing }
+    { graph: Just sg.graph, missing: false, room: 400.0, flash: Nothing, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: Nothing, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [] }
 
 spec :: Spec Unit
 spec = describe "Plan live (story #177)" do
@@ -163,7 +163,7 @@ spec = describe "Plan live (story #177)" do
         length is `shouldEqual` length (issues st.lists) -- one item per key
         map (\i -> i.row.cat) g.inProgress `shouldEqual` map (const "indeterminate") g.inProgress
         map (\i -> i.row.cat) g.done `shouldEqual` map (const "done") g.done
-        let jdraw open doneOpen j = htmlFacts (JiraPanel.render { jira: j, pick: Nothing, filter: "", now, open, doneOpen })
+        let jdraw open doneOpen j = htmlFacts (JiraPanel.render { jira: j, pick: Nothing, filter: "", now, open, doneOpen, graph: Nothing })
         let f = jdraw Nothing false st
         has "testid=ai.jira.group.upNext" f `shouldEqual` true
         has "testid=ai.jira.group.inProgress" f `shouldEqual` true

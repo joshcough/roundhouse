@@ -302,7 +302,7 @@ function fitRows(msgs, room, opts) {
   for (const m of msgs) { const text = formatRows([...kept, m], opts).join("\n"); if (text.length > room) break; kept.push(m); }
   if (!kept.length && msgs.length) { // one row bigger than the room: hand it over cut, or it would block every row after it
     const m = msgs[0], over = formatRows([m], opts).join("\n").length - room, keep = Math.max(0, String(m.text || "").length - over - 200);
-    kept.push({...m, shot: m.shot ? String(m.shot).slice(0, 200) : m.shot, text: String(m.text || "").slice(0, keep) + " [cut: the full text is row #" + m.id + " in GET " + HOSTPORT + "/v1/terminal]"});
+    kept.push({...m, shot: m.shot ? String(m.shot).slice(0, 200) : m.shot, text: String(m.text || "").slice(0, keep) + " [cut: the full text is row #" + m.id + "; print it with: curl -s \"http://" + HOSTPORT + "/v1/terminal?since=" + (m.id - 1) + "&app=" + encodeURIComponent(String(m.app || "")) + "&by=hook\"]"}); // to-do #1782: a command, not a vague pointer
   }
   return {lines: kept.length ? formatRows(kept, opts) : [], ids: kept.map(m => m.id), last: kept.length ? kept[kept.length - 1].id : null, left: msgs.length - kept.length};
 }

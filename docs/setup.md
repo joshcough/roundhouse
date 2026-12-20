@@ -91,7 +91,7 @@ Nothing outside this list. Each item is shown, as a command or a diff, before it
      bridge, requests from other web pages refused (the board still works).
    - The state folder (the chat, the To do list, the board key) is made on first start.
 3. **The coordinator skill** in `<config-dir>/skills/coordinator/`, the stories skill beside it ([stories.md](stories.md)), and `<config-dir>/coordinator.md` if you have
-   none (it is never overwritten). Skills of your own are left alone; a skill you edited by hand is not overwritten.
+   none (it is never overwritten; an update only appends `##` headings new in the template and names them). Skills of your own are left alone; a skill you edited by hand is not overwritten.
 4. **The hook's profile**, `<state>/hook.json`: which code folders count and where the bridge's command line is.
    Optional fields for a Mac with several apps: `apps` (the first folder under a root → the app its cards belong to;
    `"*"` is the rest, and a key written `"/regex/"` is matched against the folder's name) and `watch` (the command that
@@ -489,7 +489,8 @@ Run the installer again:
 
 It pulls the repo (fast-forward only; a clone with local changes is left for you), restarts the bridge so it serves the
 new code, and updates the coordinator skill if it changed (a skill you edited by hand is shown as a diff, not
-overwritten).
+overwritten). `coordinator.md` keeps every line you wrote; a `##` heading new in the template is appended to it and
+named. See [install.md](install.md), "The skill and coordinator.md".
 
 By hand, the same is:
 

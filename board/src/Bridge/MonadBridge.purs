@@ -18,12 +18,15 @@ module Bridge.MonadBridge
   , sendAbout
   , sendReply
   , sendReplyTo
+  , sendReplyAnswers
   , tickTodo
   , stepTodo
   , passBackTodo
   , staleTodo
   , dismissTodo
   , laterTodo
+  , laterTodos
+  , groupTodo
   , priorityTodo
   , seenTodo
   , seenTodos
@@ -139,6 +142,11 @@ sendReply text kind id = postJson "../v1/terminal" (fromObject (O.fromFoldable [
 sendReplyTo :: forall m. MonadBridge m => String -> Json -> m (Either ApiError Json)
 sendReplyTo text replyTo = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text), Tuple "replyTo" replyTo ]))
 
+-- | Story #361: sendReplyTo for a reply on an open question, with his choice: answers true (it answers the question, which
+-- | closes) or false (only a comment; it stays open).
+sendReplyAnswers :: forall m. MonadBridge m => String -> Json -> Boolean -> m (Either ApiError Json)
+sendReplyAnswers text replyTo answers = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text), Tuple "replyTo" replyTo, Tuple "answers" (fromBoolean answers) ]))
+
 -- | A message about one to-do (#1999, "Reply" on the row): sendReply with kind "todo".
 sendAbout :: forall m. MonadBridge m => String -> Int -> m (Either ApiError Json)
 sendAbout text id = sendReply text "todo" id
@@ -171,6 +179,15 @@ dismissTodo id = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (
 -- | back to its owner's column.
 laterTodo :: forall m. MonadBridge m => Int -> Boolean -> m (Either ApiError Json)
 laterTodo id park = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString (if park then "later" else "back")) ]))
+
+-- | POST /v1/todos/later {ids, later} (story #358): a group's rows to Later (true) or back (false) in one call; the
+-- | bridge skips a row that cannot move and answers the ones that moved.
+laterTodos :: forall m. MonadBridge m => Array Int -> Boolean -> m (Either ApiError Json)
+laterTodos ids park = postJson "../v1/todos/later" (fromObject (O.fromFoldable [ Tuple "ids" (fromArray (map (fromNumber <<< toNumber) ids)), Tuple "later" (fromBoolean park) ]))
+
+-- | POST /v1/todos/<id>/action {action: group, group} (story #358): put the row in a group by name ("" takes it out).
+groupTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)
+groupTodo id g = postJson ("../v1/todos/" <> show id <> "/action") (fromObject (O.fromFoldable [ Tuple "action" (fromString "group"), Tuple "group" (fromString g) ]))
 
 -- | POST /v1/todos/<id>/action {action: priority, priority}: his priority chip (high | normal | low; the bridge marks it his).
 priorityTodo :: forall m. MonadBridge m => Int -> String -> m (Either ApiError Json)

@@ -1,0 +1,60 @@
+{
+ "_about": "Hand-written to the documented shape of a Jira Cloud answer (this Mac has no Jira; AC5 checks a real one) to POST /rest/api/3/search/jql {jql: 'project = \"ABC\" AND statusCategory != Done ORDER BY created DESC', fields: [summary, status, issuetype, assignee, issuelinks, parent]}, names and text replaced. Story #363 (docs/plans/2026-12-21-jira-graph.md): blocks links seen from both ends, an epic parent, a link to a ticket outside the query (OPS-7, done), a non-blocks link (Relates) and a ticket with no links.",
+ "isLast": true,
+ "issues": [
+  {"expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations", "id": "10412", "self": "https://acme.atlassian.net/rest/api/3/issue/10412", "key": "ABC-12",
+   "fields": {
+    "summary": "Rate limiter: per-tenant buckets",
+    "status": {"self": "https://acme.atlassian.net/rest/api/3/status/3", "description": "", "name": "In Progress", "id": "3", "statusCategory": {"self": "https://acme.atlassian.net/rest/api/3/statuscategory/4", "id": 4, "key": "indeterminate", "colorName": "yellow", "name": "In Progress"}},
+    "issuetype": {"self": "https://acme.atlassian.net/rest/api/3/issuetype/10001", "id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0},
+    "assignee": {"accountId": "557058:aa", "displayName": "Pat Kim", "active": true},
+    "parent": {"id": "10400", "key": "ABC-10", "self": "https://acme.atlassian.net/rest/api/3/issue/10400",
+     "fields": {"summary": "Rate limiting for the public API", "status": {"name": "In Progress", "id": "3", "statusCategory": {"id": 4, "key": "indeterminate", "name": "In Progress"}}, "priority": {"name": "Medium", "id": "3"}, "issuetype": {"id": "10000", "name": "Epic", "subtask": false, "hierarchyLevel": 1}}},
+    "issuelinks": [
+     {"id": "20001", "self": "https://acme.atlassian.net/rest/api/3/issueLink/20001", "type": {"id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks", "self": "https://acme.atlassian.net/rest/api/3/issueLinkType/10000"},
+      "outwardIssue": {"id": "10414", "key": "ABC-14", "self": "https://acme.atlassian.net/rest/api/3/issue/10414", "fields": {"summary": "Per-tenant limits in the admin page", "status": {"name": "To Do", "id": "10000", "statusCategory": {"id": 2, "key": "new", "name": "To Do"}}, "priority": {"name": "Medium", "id": "3"}, "issuetype": {"id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0}}}},
+     {"id": "20002", "self": "https://acme.atlassian.net/rest/api/3/issueLink/20002", "type": {"id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks", "self": "https://acme.atlassian.net/rest/api/3/issueLinkType/10000"},
+      "inwardIssue": {"id": "10413", "key": "ABC-13", "self": "https://acme.atlassian.net/rest/api/3/issue/10413", "fields": {"summary": "Bucket store on Redis", "status": {"name": "In Review", "id": "10002", "statusCategory": {"id": 4, "key": "indeterminate", "name": "In Progress"}}, "priority": {"name": "High", "id": "2"}, "issuetype": {"id": "10002", "name": "Task", "subtask": false, "hierarchyLevel": 0}}}}
+    ]}},
+  {"expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations", "id": "10413", "self": "https://acme.atlassian.net/rest/api/3/issue/10413", "key": "ABC-13",
+   "fields": {
+    "summary": "Bucket store on Redis",
+    "status": {"name": "In Review", "id": "10002", "statusCategory": {"id": 4, "key": "indeterminate", "colorName": "yellow", "name": "In Progress"}},
+    "issuetype": {"id": "10002", "name": "Task", "subtask": false, "hierarchyLevel": 0},
+    "assignee": null,
+    "parent": {"id": "10400", "key": "ABC-10", "self": "https://acme.atlassian.net/rest/api/3/issue/10400",
+     "fields": {"summary": "Rate limiting for the public API", "status": {"name": "In Progress", "id": "3", "statusCategory": {"id": 4, "key": "indeterminate", "name": "In Progress"}}, "priority": {"name": "Medium", "id": "3"}, "issuetype": {"id": "10000", "name": "Epic", "subtask": false, "hierarchyLevel": 1}}},
+    "issuelinks": [
+     {"id": "20002", "self": "https://acme.atlassian.net/rest/api/3/issueLink/20002", "type": {"id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks", "self": "https://acme.atlassian.net/rest/api/3/issueLinkType/10000"},
+      "outwardIssue": {"id": "10412", "key": "ABC-12", "self": "https://acme.atlassian.net/rest/api/3/issue/10412", "fields": {"summary": "Rate limiter: per-tenant buckets", "status": {"name": "In Progress", "id": "3", "statusCategory": {"id": 4, "key": "indeterminate", "name": "In Progress"}}, "priority": {"name": "Medium", "id": "3"}, "issuetype": {"id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0}}}},
+     {"id": "20003", "self": "https://acme.atlassian.net/rest/api/3/issueLink/20003", "type": {"id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks", "self": "https://acme.atlassian.net/rest/api/3/issueLinkType/10000"},
+      "inwardIssue": {"id": "30007", "key": "OPS-7", "self": "https://acme.atlassian.net/rest/api/3/issue/30007", "fields": {"summary": "Redis cluster for the API tier", "status": {"name": "Done", "id": "10001", "statusCategory": {"id": 3, "key": "done", "name": "Done"}}, "priority": {"name": "Medium", "id": "3"}, "issuetype": {"id": "10002", "name": "Task", "subtask": false, "hierarchyLevel": 0}}}}
+    ]}},
+  {"expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations", "id": "10414", "self": "https://acme.atlassian.net/rest/api/3/issue/10414", "key": "ABC-14",
+   "fields": {
+    "summary": "Per-tenant limits in the admin page",
+    "status": {"name": "To Do", "id": "10000", "statusCategory": {"id": 2, "key": "new", "colorName": "blue-gray", "name": "To Do"}},
+    "issuetype": {"id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0},
+    "assignee": {"accountId": "557058:bb", "displayName": "Sam Ortiz", "active": true},
+    "issuelinks": [
+     {"id": "20001", "self": "https://acme.atlassian.net/rest/api/3/issueLink/20001", "type": {"id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks", "self": "https://acme.atlassian.net/rest/api/3/issueLinkType/10000"},
+      "inwardIssue": {"id": "10412", "key": "ABC-12", "self": "https://acme.atlassian.net/rest/api/3/issue/10412", "fields": {"summary": "Rate limiter: per-tenant buckets", "status": {"name": "In Progress", "id": "3", "statusCategory": {"id": 4, "key": "indeterminate", "name": "In Progress"}}, "priority": {"name": "Medium", "id": "3"}, "issuetype": {"id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0}}}},
+     {"id": "20004", "self": "https://acme.atlassian.net/rest/api/3/issueLink/20004", "type": {"id": "10003", "name": "Relates", "inward": "relates to", "outward": "relates to", "self": "https://acme.atlassian.net/rest/api/3/issueLinkType/10003"},
+      "outwardIssue": {"id": "10416", "key": "ABC-16", "self": "https://acme.atlassian.net/rest/api/3/issue/10416", "fields": {"summary": "Login page copy", "status": {"name": "To Do", "id": "10000", "statusCategory": {"id": 2, "key": "new", "name": "To Do"}}, "priority": {"name": "Low", "id": "4"}, "issuetype": {"id": "10001", "name": "Story", "subtask": false, "hierarchyLevel": 0}}}}
+    ]}},
+  {"expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations", "id": "10400", "self": "https://acme.atlassian.net/rest/api/3/issue/10400", "key": "ABC-10",
+   "fields": {
+    "summary": "Rate limiting for the public API",
+    "status": {"name": "In Progress", "id": "3", "statusCategory": {"id": 4, "key": "indeterminate", "colorName": "yellow", "name": "In Progress"}},
+    "issuetype": {"id": "10000", "name": "Epic", "subtask": false, "hierarchyLevel": 1},
+    "assignee": {"accountId": "557058:aa", "displayName": "Pat Kim", "active": true},
+    "issuelinks": []}},
+  {"expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations", "id": "10415", "self": "https://acme.atlassian.net/rest/api/3/issue/10415", "key": "ABC-15",
+   "fields": {
+    "summary": "Webhook retries back off",
+    "status": {"name": "To Do", "id": "10000", "statusCategory": {"id": 2, "key": "new", "colorName": "blue-gray", "name": "To Do"}},
+    "issuetype": {"id": "10004", "name": "Bug", "subtask": false, "hierarchyLevel": 0},
+    "assignee": null,
+    "issuelinks": []}}
+ ]
+}

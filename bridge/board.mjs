@@ -14,6 +14,7 @@ import nodePath from "node:path";
 import {DEFAULT_APP, currentApp} from "../tools/apps.mjs";
 import {shownText, replyWho} from "./served.mjs";
 import {WATCHER_TABLE} from "./watchers.mjs";
+import {parseGroup} from "./todos.mjs";
 // A quote as served: `who` filled for one stored before the bridge named it (to-do #195: the clients name none themselves).
 export const servedQuote = q => q && typeof q === "object" && !q.who ? {...q, who: replyWho(q)} : q;
 
@@ -132,7 +133,7 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 // board's own thread).
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "GET /v1/board/search", // story #326: search everything (bridge/search.mjs); the chat part only in the caller's own thread
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
@@ -184,8 +185,10 @@ export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method
 // notices) and adds exactly the two board-only routes, GET /v1/board/thread and POST /v1/agents/<id>/wrong. What keeps a
 // browser out is appBoardHeaderError below. No key, never req.board.
 export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
-// Written out, not derived: BOARD_ROUTES without GET /v1/board/notices (a test pins the equality, so a route added to the
-// board later is a choice made here). The id routes are BOARD_ID_ROUTES, all eight.
+// Written out, not derived: BOARD_ROUTES without GET /v1/board/notices and POST /v1/todos/later (a test pins the
+// equality, so a route added to the board later is a choice made here). POST /v1/todos/later (story #358, a group's one
+// Later action) waits for the app's own relay list (swift BoardRelay); until then the app's board sends each row's own
+// later / back instead. The id routes are BOARD_ID_ROUTES, all eight.
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
@@ -202,6 +205,7 @@ export const APP_BOARD_ROUTES = new Set([
 // "reachable on the app's board (so through the relay)" or "named here". A path the board starts to fetch is a choice made
 // here or in APP_BOARD_ROUTES, never a picture or button that silently fails on the iPad.
 export const APP_BOARD_MAC_ONLY = Object.freeze({
+  "/v1/todos/later": "a group's Move all to Later / Bring all back in one call (story #358); the app's relay list (swift BoardRelay) does not name it yet, so the app's board sends each row's own later / back instead (Board.purs moveLater)",
   "/v1/board/paths": "a file dropped from Finder is already on the Mac: only the Mac's own board asks for its path (story #277); the app uploads the file instead (POST /v1/file)",
   "/v1/phone/pair": "pairing shows its QR code on the Mac's own board: the phone scans it, it never pairs itself",
   "/v1/phone/forget": "forgetting a device is the Mac's board's, or the app's with Face ID (an admin envelope, op forget: bridge/phonerelay.mjs adminCheck), never a board call",
@@ -292,6 +296,10 @@ export function boardAppOf(raw) {
 }
 
 export const BOARD_BODY_MAX = 64 * 1024, BOARD_TEXT_MAX = 20000, BOARD_SENDS_PER_MIN = 30;
+// A Terminal row's text (bridge/server.mjs terminalAdd, POST /v1/terminal): his messages were cut at 8000 in silence
+// (to-do #1782, msg #1763). Now any message up to this is kept whole and a longer POST is refused (413), never cut;
+// it sits above BOARD_TEXT_MAX (the composer's limit) so a message the board accepts always fits.
+export const TERMINAL_TEXT_MAX = 50000;
 // Batch 2's writes have their own caps (code review of batch 2): a page stuck in a loop cannot rewrite todos.json or
 // flood the AI with answers. A refused write is not counted.
 export const BOARD_TICKS_PER_MIN = 60, BOARD_ANSWERS_PER_MIN = 30, BOARD_REACTS_PER_MIN = 20;
@@ -307,17 +315,18 @@ export function boardMessage(contentType, raw) {
   const text = typeof b.text === "string" ? b.text.trim() : "";
   if (!text) return {error: [400, "a message needs text"]};
   if (text.length > BOARD_TEXT_MAX) return {error: [400, `a message is at most ${BOARD_TEXT_MAX} characters (this one is ${text.length})`]};
-  return {text, replyTo: b.replyTo, ...(b.shell === "mac" ? {shell: "mac"} : {})}; // shell (to-do #340): the Mac app's window, a label only
+  return {text, replyTo: b.replyTo, ...(b.shell === "mac" ? {shell: "mac"} : {}), ...(typeof b.answers === "boolean" ? {answers: b.answers} : {})}; // shell (to-do #340): the Mac app's window, a label only; answers (story #361): his reply answers its question (true) or only comments (false)
 }
 // The board's to-do write (batch 2, plan step 13): {action: "done" | "undo" | "seen"}, or {action: "priority", priority}
 // (his priority chip: high | normal | low, checked here), and nothing else is read (no force: his tap is his choice).
 // Delete, block, unblock, order (and anything new) are 403: the board never removes a row or changes what waits on what.
-export const BOARD_TODO_ACTIONS = ["done", "undo", "seen", "priority", "dismiss", "step", "pass", "stale", "later", "back"]; // later / back: Later and Bring back (story #253) // stale: his answer for one row a "Still want these?" row lists (bridge/todos.mjs staleSet) // pass: only "Back to Claude" (to: "claude") // step: a step's checkbox (to-do #295) // seen: Catch up (docs/plans/2026-12-11-todo-catch-up.md)
+export const BOARD_TODO_ACTIONS = ["done", "undo", "seen", "priority", "dismiss", "step", "pass", "stale", "later", "back", "group"]; // group: his hand-made group (story #358) // later / back: Later and Bring back (story #253) // stale: his answer for one row a "Still want these?" row lists (bridge/todos.mjs staleSet) // pass: only "Back to Claude" (to: "claude") // step: a step's checkbox (to-do #295) // seen: Catch up (docs/plans/2026-12-11-todo-catch-up.md)
 export function boardTodoAction(contentType, raw) {
   if (!/^application\/json\s*(;|$)/i.test(String(contentType || "").trim())) return {error: [415, "the board sends application/json"]};
   let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }
   if (!b || typeof b !== "object" || Array.isArray(b)) return {error: [400, "bad JSON"]};
-  if (!BOARD_TODO_ACTIONS.includes(b.action)) return {error: [403, "the board only ticks, un-ticks, dismisses, marks seen, ticks a step, moves a row to Later and back and sets the priority of a to-do"]};
+  if (!BOARD_TODO_ACTIONS.includes(b.action)) return {error: [403, "the board only ticks, un-ticks, dismisses, marks seen, ticks a step, moves a row to Later and back, groups it and sets the priority of a to-do"]};
+  if (b.action === "group") { if (typeof b.group !== "string") return {error: [400, "group is {group: \"name\"} (\"\" takes it out of its group)"]}; try { return {action: "group", group: parseGroup(b.group) || "none"}; } catch (err) { return {error: [400, err.message]}; } }
   if (b.action === "priority") return ["high", "normal", "low"].includes(b.priority) ? {action: "priority", priority: b.priority} : {error: [400, "priority is high, normal or low"]};
   if (b.action === "pass") return b.to === "claude" ? {action: "pass", to: "claude", ...(typeof b.text === "string" && b.text.trim() ? {text: b.text.slice(0, 300)} : {})} : {error: [403, "the board only sends a row back to Claude"]};
   if (b.action === "stale") return Number.isInteger(b.row) && ["now", "notbefore", "drop"].includes(b.do) ? {action: "stale", row: b.row, do: b.do, ...(typeof b.notBefore === "string" ? {notBefore: b.notBefore.slice(0, 40)} : {})} : {error: [400, "stale is {row: n, do: now|notbefore|drop, notBefore?}"]};

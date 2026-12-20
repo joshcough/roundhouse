@@ -192,7 +192,7 @@ render p =
                   , HP.type_ HP.ButtonButton
                   , HP.disabled busy
                   , HE.onClick \_ -> LaterGroup movable (not back)
-                  , HP.title (if back then "Every to-do of this group in Later goes back to its own column: Needs you or Claude's work" else "Out of this list until you bring them back; each stays whose it is. The group waits on the Later tab")
+                  , HP.title (if back then "Every to-do of this group in Later goes back to its own column: Needs you or Claude's work" else if m == 1 then "Out of this list until you bring it back; it stays whose it is. The group waits on the Later tab" else "Out of this list until you bring them back; each stays whose it is. The group waits on the Later tab")
                   , testId (tid <> ".move")
                   ]
                   [ HH.text (if back then (if m == 1 then "Bring it back" else "Bring " <> (if m == n then "all " else "") <> show m <> " back") else if m == 1 then "Move it to Later" else "Move " <> (if m == n then "all " else "") <> show m <> " to Later") ]

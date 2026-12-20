@@ -53,7 +53,7 @@ render p =
         else if null picked then [ empty "ai.jira.empty" "No tickets." ]
         else case p.graph of
           Just gp | not sample ->
-            [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.jira.graph.legend" ] [ HH.text "Each box is a ticket shown above; a box with a dashed border is a ticket they link to that is not shown, and done tickets are faded. A solid arrow goes from the ticket that blocks to the one that waits; a dashed arrow from a ticket to its parent or epic. Tap a box to open the ticket in Jira." ]
+            [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.jira.graph.legend" ] [ HH.text "Solid arrow: blocks. Dashed arrow: parent or epic. Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira." ]
             , GraphPanel.render gp
             ]
           _ ->

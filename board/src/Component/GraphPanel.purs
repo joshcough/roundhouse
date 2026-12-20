@@ -202,7 +202,7 @@ render p = case p.graph of
         | not (null jWork) =
             -- story #363 AC3: one title line, then who works on it ("+2" for more)
             mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 22.0 + 17.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) (wrap 27 1 title)
-              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 39.0), SA.classes [ HH.ClassName "w" ], testId (p.ids <> ".work." <> id) ] [ HH.text (fit (if A.length jWork > 1 then 23 else 27) (fromMaybe "" (A.head jWork)) <> (if A.length jWork > 1 then " +" <> show (A.length jWork - 1) else "")) ]
+              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 39.0), SA.classes [ HH.ClassName "w" ], testId (p.ids <> ".work." <> id) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text (A.intercalate "; " jWork) ], HH.text (fit (if A.length jWork > 1 then 23 else 27) (fromMaybe "" (A.head jWork)) <> (if A.length jWork > 1 then " +" <> show (A.length jWork - 1) else "")) ]
                  , SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text (fit 28 sub) ]
                  ]
         | otherwise =

@@ -1411,8 +1411,8 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
    or epic joined by a dashed grey arrow; the live work on it in its second line */
 .graph a.jira-link .node { cursor: pointer; }
 .graph a.jira-link:focus { outline: none; }
-.graph a.jira-link:focus-visible .node rect.box, .graph a.jira-link:hover .node rect.box { stroke: var(--accent); stroke-width: 2.5; }
-.graph .node.jira.cat-indeterminate rect.box { stroke: var(--accent); }
+.graph a.jira-link:hover .node rect.box { stroke: var(--accent); stroke-width: 2.5; }
+.graph a.jira-link:focus-visible .node rect.box { stroke: var(--text); stroke-width: 3; } /* focus: white, never a status colour */
 .graph .node.jira.cat-done { opacity: .45; }
 .graph text.w { fill: var(--text); font: 600 12px var(--sans); }
 .graph .edge.mention.parent { stroke: var(--dim); opacity: 1; }

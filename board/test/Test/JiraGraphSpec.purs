@@ -127,7 +127,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     has "testid=ai.jira.graph.legend" g `shouldEqual` true
     has "testid=ai.jira.graph.link.ABC-13" g `shouldEqual` true
     has "testid=ai.jira.group.upNext" g `shouldEqual` false
-    hasText "Tap a box to open the ticket in Jira" g `shouldEqual` true
+    hasText "Tap a box to open it in Jira" g `shouldEqual` true
     has "testid=ai.jira.issue" (draw (Just "ABC-13") (Just (props tg)) st) `shouldEqual` true
     has "testid=ai.jira.group.upNext" (draw Nothing Nothing st) `shouldEqual` true
     let sample = draw Nothing (Just (props tg)) (noJira { loaded = true })

@@ -194,31 +194,31 @@ oldSpec = describe "Work by ticket (story #282)" do
     for_ [ "testid=ai.agents.justFinished.ticket.f1", "text=To-do #41" ] \x -> has f x `shouldEqual` { x, has: true }
     length (filter (_ == "text=To-do #41") f) `shouldEqual` 1
 
--- story #359: work Macs whose agents are on Jira tickets
+-- story #359: agents on Jira tickets
 jTodos :: Array Todo
 jTodos =
   todos <>
-    [ todo """{"id": 433, "title": "SDPC-126 Fix the cache", "kind": "for-claude"}"""
-    , todo """{"id": 434, "title": "Assigned ticket", "kind": "for-claude", "ext": "issue:jira:acme.atlassian.net/SDPC-300", "work": {"agent": "wx", "label": "X"}}"""
+    [ todo """{"id": 433, "title": "PROJ-126 Fix the cache", "kind": "for-claude"}"""
+    , todo """{"id": 434, "title": "Assigned ticket", "kind": "for-claude", "ext": "issue:jira:acme.atlassian.net/PROJ-300", "work": {"agent": "wx", "label": "X"}}"""
     ]
 
 jOnTodo :: Agent
 jOnTodo = ag ("""{"id": "wj", "label": "Fix the cache", "worker": "agent", "todos": [433], """ <> running <> "}")
 
 jByBrief :: Agent
-jByBrief = ag ("""{"id": "wb", "label": "Cache tests", "worker": "agent", "brief": "Goal: more tests.\nTicket: SDPC-126\nSteps: 1. write them", """ <> running <> "}")
+jByBrief = ag ("""{"id": "wb", "label": "Cache tests", "worker": "agent", "brief": "Goal: more tests.\nTicket: PROJ-126\nSteps: 1. write them", """ <> running <> "}")
 
 jReviewer :: Agent
 jReviewer = ag ("""{"id": "rv", "label": "Review the cache", "worker": "agent", "parent": "wb", """ <> running <> "}")
 
 jByLabel :: Agent
-jByLabel = ag ("""{"id": "wl", "label": "SDPC-200 bucket store", "worker": "agent", """ <> running <> "}")
+jByLabel = ag ("""{"id": "wl", "label": "PROJ-200 bucket store", "worker": "agent", """ <> running <> "}")
 
 jByExt :: Agent
 jByExt = ag ("""{"id": "wx", "label": "Assigned work", "worker": "agent", """ <> running <> "}")
 
 jRow :: JiraRow
-jRow = { key: "SDPC-126", summary: "Cache misses on the trader page", status: "In Progress", cat: "indeterminate", assignee: Nothing, kind: Nothing, url: Just "https://acme.atlassian.net/browse/SDPC-126", links: [] }
+jRow = { key: "PROJ-126", summary: "Cache misses on the trader page", status: "In Progress", cat: "indeterminate", assignee: Nothing, kind: Nothing, url: Just "https://acme.atlassian.net/browse/PROJ-126", links: [] }
 
 jProps :: Array Agent -> AgentsPanel.Props
 jProps agents = (props agents) { todos = jTodos, jira = { host: Just "acme.atlassian.net", rows: [] } }
@@ -226,22 +226,22 @@ jProps agents = (props agents) { todos = jTodos, jira = { host: Just "acme.atlas
 jiraSpec :: Spec Unit
 jiraSpec = describe "Work cards by Jira key (story #359)" do
   it "AC1: a title's leading key; a brief's Ticket line" do
-    map leadingKey [ "SDPC-126 fix", "[SDPC-126] fix", "SDPC-126: fix", "  SDPC-126", "Fix SDPC-126", "a-1 thing", "S-1 thing", "CVE-2026-1234 patch", "SDPC-126x", "sdpc-126 fix" ]
-      `shouldEqual` [ Just "SDPC-126", Just "SDPC-126", Just "SDPC-126", Just "SDPC-126", Nothing, Nothing, Nothing, Nothing, Nothing, Nothing ]
-    map briefTicket [ "Goal: x\nTicket: SDPC-126\nmore", "- ticket: sdpc-126", "Ticket: none\nTicket: AB-2", "Ticket: https://acme.atlassian.net/browse/SDPC-9", "Ticketing: AB-1", "See Ticket: AB-1", "Ticket: [AB-3]" ]
-      `shouldEqual` [ Just "SDPC-126", Just "SDPC-126", Just "AB-2", Just "SDPC-9", Nothing, Nothing, Just "AB-3" ]
+    map leadingKey [ "PROJ-126 fix", "[PROJ-126] fix", "PROJ-126: fix", "  PROJ-126", "Fix PROJ-126", "a-1 thing", "S-1 thing", "CVE-2026-1234 patch", "PROJ-126x", "proj-126 fix" ]
+      `shouldEqual` [ Just "PROJ-126", Just "PROJ-126", Just "PROJ-126", Just "PROJ-126", Nothing, Nothing, Nothing, Nothing, Nothing, Nothing ]
+    map briefTicket [ "Goal: x\nTicket: PROJ-126\nmore", "- ticket: proj-126", "Ticket: none\nTicket: AB-2", "Ticket: https://acme.atlassian.net/browse/PROJ-9", "Ticketing: AB-1", "See Ticket: AB-1", "Ticket: [AB-3]" ]
+      `shouldEqual` [ Just "PROJ-126", Just "PROJ-126", Just "AB-2", Just "PROJ-9", Nothing, Nothing, Just "AB-3" ]
     map briefTicket [ "**Ticket:** AB-4", "Ticket: https://x\n/browse/AB-5" ] `shouldEqual` [ Just "AB-4", Nothing ]
     -- a Jira ext whose key is not a key's shape is none (it would go into a URL)
     todoJiraKey false (todo """{"id": 9, "title": "x", "ext": "issue:jira:h.example/not a key"}""") `shouldEqual` Nothing
     map (\x -> jiraKnown x.h x.t) [ { h: Nothing, t: todos }, { h: Just "acme.atlassian.net", t: [] }, { h: Nothing, t: jTodos } ] `shouldEqual` [ false, true, true ]
-    map dropLeadingKey [ "[SDPC-126] — Fix the cache", "SDPC-126: Fix", "SDPC-126" ] `shouldEqual` [ "Fix the cache", "Fix", "" ]
+    map dropLeadingKey [ "[PROJ-126] — Fix the cache", "PROJ-126: Fix", "PROJ-126" ] `shouldEqual` [ "Fix the cache", "Fix", "" ]
   it "AC1: which ticket: brief line, a to-do's leading key or Jira ext, a label's key (only with a Jira host), a story still first" do
     let
       rows = [ jOnTodo, jByBrief, jReviewer, jByLabel, jByExt ]
       k on a = _.key <$> ticketIn on rows jTodos a
-    map (k true) rows `shouldEqual` [ Just "jira:SDPC-126", Just "jira:SDPC-126", Just "jira:SDPC-126", Just "jira:SDPC-200", Just "jira:SDPC-300" ]
+    map (k true) rows `shouldEqual` [ Just "jira:PROJ-126", Just "jira:PROJ-126", Just "jira:PROJ-126", Just "jira:PROJ-200", Just "jira:PROJ-300" ]
     -- no Jira host known: a title's key is not read; the brief line and a Jira ticket's own to-do still are
-    map (k false) rows `shouldEqual` [ Just "todo:433", Just "jira:SDPC-126", Just "jira:SDPC-126", Nothing, Just "jira:SDPC-300" ]
+    map (k false) rows `shouldEqual` [ Just "todo:433", Just "jira:PROJ-126", Just "jira:PROJ-126", Nothing, Just "jira:PROJ-300" ]
     -- a story (its own, or its to-do's) beats a Jira key, so one to-do never splits across a story card and a Jira card
     let both = ag ("""{"id": "bs", "label": "AB-1 story work", "worker": "agent", "brief": "Ticket: AB-1", "todos": [51], """ <> running <> "}")
     k true both `shouldEqual` Just "story:acme/app#282"
@@ -251,35 +251,35 @@ jiraSpec = describe "Work cards by Jira key (story #359)" do
     -- that unrelated to-do never titles the card
     (ticketIn true [ withTodo ] jTodos withTodo >>= ticketTitle jTodos stories []) `shouldEqual` Nothing
     -- a helper's own label key never splits it from its worker's card
-    let helper = ag ("""{"id": "hl", "label": "SDPC-999 review", "worker": "agent", "parent": "wj", """ <> running <> "}")
-    (_.key <$> ticketIn true [ jOnTodo, helper ] jTodos helper) `shouldEqual` Just "jira:SDPC-126"
+    let helper = ag ("""{"id": "hl", "label": "PROJ-999 review", "worker": "agent", "parent": "wj", """ <> running <> "}")
+    (_.key <$> ticketIn true [ jOnTodo, helper ] jTodos helper) `shouldEqual` Just "jira:PROJ-126"
   it "AC3: agents and to-dos with one key share one card; the graph names the same work under that key" do
     let
       rows = [ jOnTodo, jByBrief, jReviewer ]
       cards = ticketCards (ticketIn true rows jTodos) (tree rows "working")
-    map (map _.key <<< _.ticket) cards `shouldEqual` [ Just "jira:SDPC-126" ]
+    map (map _.key <<< _.ticket) cards `shouldEqual` [ Just "jira:PROJ-126" ]
     map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "wj", "wb", "rv" ] ]
     map cardExtra cards `shouldEqual` [ Just "To-do #433" ]
     -- the Jira tab's graph lists the agents whose own key or to-do put them here (a helper is drawn under its worker)
-    jiraWork jTodos rows "SDPC-126" `shouldEqual` [ "Agent: Fix the cache", "Agent: Cache tests" ]
+    jiraWork jTodos rows "PROJ-126" `shouldEqual` [ "Agent: Fix the cache", "Agent: Cache tests" ]
   it "AC2: the heading is the key, its title the ticket's, linked to Jira" do
     let t = ticketIn true [ jOnTodo ] jTodos jOnTodo
-    (ticketName <$> t) `shouldEqual` Just "SDPC-126"
+    (ticketName <$> t) `shouldEqual` Just "PROJ-126"
     (t >>= ticketTitle jTodos stories []) `shouldEqual` Just "Fix the cache"
     (t >>= ticketTitle jTodos stories [ jRow ]) `shouldEqual` Just "Cache misses on the trader page"
-    (t >>= ticketLink (Just "acme.atlassian.net") [] jTodos) `shouldEqual` Just "https://acme.atlassian.net/browse/SDPC-126"
-    (t >>= ticketLink Nothing [ jRow { url = Just "https://other.example/browse/SDPC-126" } ] jTodos) `shouldEqual` Just "https://other.example/browse/SDPC-126"
-    (t >>= ticketLink Nothing [] jTodos) `shouldEqual` Just "https://acme.atlassian.net/browse/SDPC-126" -- the host a Jira to-do names
+    (t >>= ticketLink (Just "acme.atlassian.net") [] jTodos) `shouldEqual` Just "https://acme.atlassian.net/browse/PROJ-126"
+    (t >>= ticketLink Nothing [ jRow { url = Just "https://other.example/browse/PROJ-126" } ] jTodos) `shouldEqual` Just "https://other.example/browse/PROJ-126"
+    (t >>= ticketLink Nothing [] jTodos) `shouldEqual` Just "https://acme.atlassian.net/browse/PROJ-126" -- the host a Jira to-do names
     (t >>= ticketLink Nothing [] todos) `shouldEqual` Nothing
-    (t >>= ticketLink (Just "acme.atlassian.net") [ jRow { url = Just "javascript:alert(1)" } ] todos) `shouldEqual` Just "https://acme.atlassian.net/browse/SDPC-126" -- never a non-http link
+    (t >>= ticketLink (Just "acme.atlassian.net") [ jRow { url = Just "javascript:alert(1)" } ] todos) `shouldEqual` Just "https://acme.atlassian.net/browse/PROJ-126" -- never a non-http link
     (ticketOf [ worker ] todos worker >>= ticketLink (Just "acme.atlassian.net") [] todos) `shouldEqual` Nothing
   it "AC2: the panel draws the Jira card headed by the linked key, no to-do heading, Other says No ticket" do
     let
       f = htmlFacts (AgentsPanel.render [] (jProps [ jOnTodo, jByBrief, jReviewer, loose ]))
-      card = "testid=ai.agents.ticket.working.jira:SDPC-126"
-    for_ [ card, card <> ".toggle", card <> ".link", "href=https://acme.atlassian.net/browse/SDPC-126", "text=SDPC-126 ↗", "text=Fix the cache", "text=To-do #433", card <> ".todo.433", card <> ".src", "text=Jira", "text=No ticket", "aria-expanded=true" ] \x -> has f x `shouldEqual` { x, has: true }
+      card = "testid=ai.agents.ticket.working.jira:PROJ-126"
+    for_ [ card, card <> ".toggle", card <> ".link", "href=https://acme.atlassian.net/browse/PROJ-126", "text=PROJ-126 ↗", "text=Fix the cache", "text=To-do #433", card <> ".todo.433", card <> ".src", "text=Jira", "text=No ticket", "aria-expanded=true" ] \x -> has f x `shouldEqual` { x, has: true }
     for_ [ card <> ".open", card <> ".extra", "text=Open to-do", "text=To-do #0", "testid=ai.agents.ticket.working.todo:433" ] \x -> has f x `shouldEqual` { x, has: false }
     -- no host anywhere: the key is plain text
     let g = htmlFacts (AgentsPanel.render [] ((props [ jByBrief ]) { todos = todos }))
-    for_ [ "testid=ai.agents.ticket.working.jira:SDPC-126.name", "text=SDPC-126" ] \x -> has g x `shouldEqual` { x, has: true }
-    has g "testid=ai.agents.ticket.working.jira:SDPC-126.link" `shouldEqual` { x: "testid=ai.agents.ticket.working.jira:SDPC-126.link", has: false }
+    for_ [ "testid=ai.agents.ticket.working.jira:PROJ-126.name", "text=PROJ-126" ] \x -> has g x `shouldEqual` { x, has: true }
+    has g "testid=ai.agents.ticket.working.jira:PROJ-126.link" `shouldEqual` { x: "testid=ai.agents.ticket.working.jira:PROJ-126.link", has: false }

@@ -111,7 +111,7 @@ namesKey key' txt' = go 0
       in
         if (i == 0 || not (isWord (at (i - 1)))) && not (isWord (at (i + n))) then true else go (i + 1)
 
--- | Story #359: the Jira key a title starts with ("SDPC-126 fix", "[SDPC-126] fix", "SDPC-126: fix"), else Nothing.
+-- | Story #359: the Jira key a title starts with ("PROJ-126 fix", "[PROJ-126] fix", "PROJ-126: fix"), else Nothing.
 -- | Uppercase only, a project part of 2+ characters and no "-digit" after it, so "a-1 thing" and "CVE-2026-1234" are
 -- | none; a key later in the title is not one (namesKey finds it for the graph; for a card it is too loose). Whatever
 -- | this finds, namesKey finds too.
@@ -125,8 +125,8 @@ leadingRe = unsafeRegex "^\\s*\\[?([A-Z][A-Z0-9_]+-[1-9][0-9]*)(?![A-Za-z0-9_]|-
 dropLeadingKey :: String -> String
 dropLeadingKey = replace (unsafeRegex "^\\s*\\[?[A-Z][A-Z0-9_]+-[1-9][0-9]*(?![A-Za-z0-9_]|-[0-9])\\]?[\\s:–—-]*" noFlags) ""
 
--- | Story #359: the first brief line "Ticket: SDPC-126" that holds a key (any case, an optional "- " or "* " before it;
--- | a Jira link ".../browse/SDPC-126" too; "**Ticket:**" in bold too), the key uppercased. "Ticket: none" is no key.
+-- | Story #359: the first brief line "Ticket: PROJ-126" that holds a key (any case, an optional "- " or "* " before it;
+-- | a Jira link ".../browse/PROJ-126" too; "**Ticket:**" in bold too), the key uppercased. "Ticket: none" is no key.
 briefTicket :: String -> Maybe String
 briefTicket b = S.toUpper <$> firstGroup briefRe b
 

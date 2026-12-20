@@ -782,7 +782,7 @@ foldTitle f
 -- | and then jobs would live under the agents still"): the to-do or story a row works on. `key` ("todo:41",
 -- | "story:o/r#282", lowercased) is the card and its fold; `num` the to-do's or story's number; `todos` the to-do numbers
 -- | the card lists (a to-do ticket: its first and the rest its brief named; a story: the to-dos lifted into it).
--- | Story #359: kind "jira" ("jira:SDPC-126", ref the key, num 0) for work Macs whose agents are on Jira tickets.
+-- | Story #359: kind "jira" ("jira:PROJ-126", ref the key, num 0) for agents on Jira tickets.
 type Ticket = { key :: String, kind :: String, ref :: String, num :: Int, todos :: Array Int }
 
 todoTicket :: Int -> Array Int -> Ticket

@@ -1711,3 +1711,18 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .diff-main > .chip, .diff-head .chip, .diff-file-bar .chip, .diff-box-actions .chip, .diff-box-actions .destructive, .diff-foot .chip, .diff-foot .send, .diff-foot .destructive { min-height: 44px; }
   .diff-line { min-height: 44px; padding-top: 13px; padding-bottom: 13px; }
 } 
+/* Story #358: to-do groups. A group's rows sit together under a header (fold, kind, name, count, the move button), with a
+   hairline down their left edge so it is clear which rows belong to it; folded, the header is the whole group. */
+.todo-group { margin: 8px 0 12px; border-left: 2px solid var(--grid); padding-left: 8px; }
+.todo-group.folded { margin-bottom: 4px; }
+.todo-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; min-width: 0; color: var(--text); font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 600; }
+button.group.todo-group-fold:hover .todo-group-name { text-decoration: underline; }
+.todo-group-fold .caret { color: var(--dim); }
+.todo-group-kind { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.todo-group-name { min-width: 0; overflow-wrap: anywhere; }
+.todo-group-count { font-family: var(--mono); font-size: 11px; color: var(--gold); border: 1px solid var(--grid); border-radius: 10px; padding: 0 8px; }
+.todo-group-move { font-size: 12px; }
+.group-field .group-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.todo-detail .group-field .group-input { flex: 0 1 220px; width: 220px; max-width: 100%; }
+@media (pointer: coarse) { button.group.todo-group-fold, .todo-group-move, .group-field .chip { min-height: 44px; } }

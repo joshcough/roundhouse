@@ -123,6 +123,9 @@ type Todo =
   -- | The story this row works on (docs/stories.md; "owner/repo#12", set with --todo-story). Story #282: the Work column
   -- | draws a to-do's card as its story's card. Nothing: none.
   , story :: Maybe String
+  -- | Story #358: his hand-made group (--todo-group, or the opened row's Group field). The panel draws the rows of one
+  -- | group (or, with none, of one story) under one header. Nothing: none.
+  , group :: Maybe String
   , started :: Boolean
   -- Issue #52 (bridge/todos.mjs `ended`): a change the row names merged or closed and no rule closes the row. Nothing:
   -- no flag (an older bridge, or a done row).
@@ -339,6 +342,7 @@ decodeTodo j = do
     , prioMine: str o "prioBy" == Just "user" || str o "prioBy" == Just "josh" -- "josh": rows stored before the rename
     , work: field o "work" >>= decodeWork
     , story: nonEmpty (str o "story")
+    , group: nonEmpty (str o "group")
     , started: str o "stage" == Just "started" && not (boolOr false o "done")
     , ended: if boolOr false o "done" then Nothing else field o "ended" >>= decodeEnded
     , tag: nonEmpty (str o "tag")

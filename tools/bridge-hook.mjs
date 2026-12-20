@@ -350,41 +350,52 @@ async function workGuard(ev) {
 // stop of that same turn still sent nothing, the hook posts the text itself (POST /v1/inbox, as --say does), line breaks
 // and all. A turn whose only work was restarting the watcher after WATCH RENEW stays silent. stopGuard "remind" in hook.json
 // never refuses: it posts at once. hook.json guards.replyToChat: false
-// turns it off. <state>/reply-guard.json {session, turn, step: "refused"|"posted", text} keeps it to once per turn.
+// turns it off. <state>/reply-guard.json {session, turn, step: "refused"|"posted", text} keeps it to once per turn; a refused turn
+// overtaken by a new input (a task notice) before its second stop gets its post then. A failed post refuses once with the --say fix.
 const REPLY_FILE = () => path.join(STATE, "reply-guard.json");
 const REPLY_MAX = 3900; // the bridge keeps 4000 characters of a note
 async function postReply(ev, text) {
   const t = text.length > REPLY_MAX ? text.slice(0, REPLY_MAX) + "\n…(cut: the rest is in the terminal)" : text;
   const r = await bridge("POST", "/v1/inbox", {text: t, from: "terminal", app: appFor(ev.cwd)}, left(1200));
-  return r && r.status === 200 ? "" : "The reply guard could not post this turn's reply to the chat (" + (r ? (r.json && r.json.error && r.json.error.message) || "HTTP " + r.status : "the bridge did not answer") + "). Send it with --say.";
+  return r && r.status === 200 ? "" : "REPLY NOT POSTED: the Stop hook could not post this turn's reply to the chat (" + (r ? (r.json && r.json.error && r.json.error.message) || "HTTP " + r.status : "the bridge did not answer") + "). Send it yourself now: `node " + CLI + " --say \"...\" --app " + appFor(ev.cwd) + "`.";
 }
-async function replyGuard(ev) {
-  if (GUARDS.replyToChat === false || typeof ev.transcript_path !== "string" || !ev.transcript_path) return null;
-  const tail = readTail(ev.transcript_path); if (!tail) return null;
-  let extra = ""; const t0 = lastTurn(tail.entries); if (!t0) return null;
-  const of = outputFileOf(t0.input);
-  if (of) try { const st = fs.statSync(of); if (st.size < 1e6) extra = fs.readFileSync(of, "utf8"); } catch {}
-  const turn = extra ? lastTurn(tail.entries, extra) : t0;
-  if (!turn.key || turn.sent || turn.renewOnly) return null;
+// pendingOnly: the stop guard's loop guard lets this stop through, so only a turn already refused gets its post.
+async function replyGuard(ev, {pendingOnly = false} = {}) {
+  if (GUARDS.replyToChat === false || typeof ev.transcript_path !== "string" || !ev.transcript_path || DEADLINE - Date.now() < 1200) return null;
   let was = null; try { was = JSON.parse(fs.readFileSync(REPLY_FILE(), "utf8")); } catch {}
-  const mine = was && was.session === ev.session_id && was.turn === turn.key ? was : null;
-  if (mine && mine.step === "posted") return null; // once per turn
-  const text = (mine && mine.text) || turn.text || (typeof ev.last_assistant_message === "string" ? ev.last_assistant_message.trim() : "");
+  if (!was || was.session !== ev.session_id) was = null;
+  if (pendingOnly && !(was && was.step === "refused")) return null;
+  const tail = readTail(ev.transcript_path); if (!tail) return null;
+  const t0 = lastTurn(tail.entries); if (!t0 || !t0.key) return null;
+  let extra = ""; const of = outputFileOf(t0.input);
+  if (of) try { if (fs.statSync(of).size < 1e6) extra = fs.readFileSync(of, "utf8"); } catch {}
+  const turn = extra ? lastTurn(tail.entries, extra) : t0;
+  const save = (key, step, text) => { try { fs.writeFileSync(REPLY_FILE(), JSON.stringify({session: ev.session_id, turn: key, step, text})); return true; } catch { return false; } };
+  // Posted at most once (the mark goes first); a post that fails refuses the stop once, naming the --say fix.
+  const post = async (key, text) => { if (!save(key, "posted", text)) return null; const fail = await postReply(ev, text); return fail ? {decision: "block", reason: fail} : null; };
+  // A refused turn overtaken by a new input (a task notice) before its second stop, and nothing sent since: its reply goes now.
+  if (was && was.step === "refused" && was.turn !== turn.key) {
+    const old = was; was = null;
+    if (!turn.sent && old.text) { const r = await post(old.turn, old.text); if (r || pendingOnly) return r; }
+  }
+  if (turn.sent || turn.renewOnly) return null;
+  const mine = was && was.turn === turn.key ? was : null;
+  if (pendingOnly && !mine) return null;
+  if (mine && mine.step !== "refused") return null; // once per turn
+  // after a refusal: the text it named, unless the session went on working and wrote a new final text
+  const text = (mine && mine.text && !(turn.toolsAfterHook && turn.text) ? mine.text : turn.text) || (typeof ev.last_assistant_message === "string" ? ev.last_assistant_message.trim() : "");
   if (!text) return null;
-  const save = step => { try { fs.writeFileSync(REPLY_FILE(), JSON.stringify({session: ev.session_id, turn: turn.key, step, text})); return true; } catch { return false; } };
   if (!mine && EAR_STOP === "block") {
-    if (!save("refused")) return null; // cannot remember the refusal: never refuse (it would repeat)
+    if (!save(turn.key, "refused", text)) return null; // cannot remember the refusal: never refuse (it would repeat)
     return {decision: "block", reason: `REPLY NOT SENT: this turn sent nothing to chat; send your reply with \`node ${CLI} --say "..." --app ${appFor(ev.cwd)}\` (keep its line breaks and lists), then end the turn. If you end it again without sending, this hook posts your last text to the chat as it is.`};
   }
-  if (!save("posted")) return null; // never post twice
-  const fail = await postReply(ev, text);
-  return fail ? {systemMessage: fail} : null;
+  return post(turn.key, text);
 }
 async function stopGuard(ev) {
   if (!inScope(ev) || ev.agent_id) return;
   if (STOP_MODE === "off" || earOffFile()) return; // off, or the person is at the terminal on purpose
   const again = !!ev.stop_hook_active, n = again ? blocksOf(ev.session_id) : 0;
-  if (again && (EAR_STOP !== "block" || n >= STOP_BLOCK_MAX || refusedRecently())) return; // the loop guard: the bridge's ladder takes it from there
+  if (again && (EAR_STOP !== "block" || n >= STOP_BLOCK_MAX || refusedRecently())) { const r = await replyGuard(ev, {pendingOnly: true}); return r ? emit(r) : undefined; } // the loop guard: the bridge's ladder takes it from there (a reply already refused still gets its post)
   const s = await bridge("GET", "/v1/ai-session", null, left(800));
   if (!s || s.status !== 200 || !s.json || s.json.session !== ev.session_id || !("earParked" in s.json)) return;
   let on = watcherTask(ev) || earAlive(s.json);

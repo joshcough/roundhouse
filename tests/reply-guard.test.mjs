@@ -9,7 +9,7 @@ import path from "node:path";
 import {startServer, sendJson} from "./helpers/fake-server.mjs";
 import {sandbox, fixture, run, hookEnv, WATCH_CMD} from "./helpers/hook-runner.mjs";
 import {tempDir} from "./helpers/temp.mjs";
-import {lastTurn, outputFileOf} from "../tools/reply-guard.mjs";
+import {lastTurn, outputFileOf, sendsToChat} from "../tools/reply-guard.mjs";
 
 const CLI_CMD = "node ~/dev/joshcough/home-bridge/roundhouse/tools/bridge.mjs";
 let n = 0;
@@ -17,7 +17,7 @@ const id = () => "u" + (++n);
 const input = text => ({type: "user", uuid: id(), isSidechain: false, message: {role: "user", content: text}});
 const say = (text, tid = "t" + n) => ({type: "assistant", uuid: id(), message: {role: "assistant", content: [{type: "text", text}]}, _tid: tid});
 const tool = (name, inputObj, tid = "tool" + (++n)) => ({type: "assistant", uuid: id(), message: {role: "assistant", content: [{type: "tool_use", id: tid, name, input: inputObj}]}});
-const result = (text, tid = "x") => ({type: "user", uuid: id(), message: {role: "user", content: [{type: "tool_result", tool_use_id: tid, content: text}]}});
+const result = (text, tid = "x", isError = false) => ({type: "user", uuid: id(), message: {role: "user", content: [{type: "tool_result", tool_use_id: tid, content: text, ...(isError ? {is_error: true} : {})}]}});
 const feedback = text => ({type: "user", uuid: id(), isMeta: true, message: {role: "user", content: "Stop hook feedback:\n" + text}});
 const bash = command => tool("Bash", {command, description: "run it"});
 
@@ -118,15 +118,63 @@ test("silent: ear.off, another session, a subagent, no final text, or guards.rep
   assert.deepEqual(b.posts(), []);
 });
 
-test("a post the bridge refuses is reported as a note, never refused again", async t => {
+test("a post the bridge refuses refuses the stop once more, naming the --say fix; never a third time", async t => {
   const b = await fakeBridge(t, {inboxStatus: 400});
   const x = setup(t, [input("TERMINAL MSG #1594 [chat · Web]: hi"), say(REPLY)]);
   assert.equal((await stop(x, b)).json.decision, "block");
   const r = await stop(x, b, {stop_hook_active: true});
-  assert.equal(r.json.decision, undefined);
-  assert.match(r.json.systemMessage, /could not post .*note refused: test/);
+  assert.equal(r.json.decision, "block");
+  assert.match(r.json.reason, /REPLY NOT POSTED: .*note refused: test.*--say/);
   assert.equal(b.posts().length, 1);
   assert.equal((await stop(x, b, {stop_hook_active: true})).out, "");
+  assert.equal(b.posts().length, 1);
+});
+
+test("a --say that failed or was denied did not send: the turn is caught", async t => {
+  const b = await fakeBridge(t);
+  const x = setup(t, [input("TERMINAL MSG #1595 [chat · Web]: hi"), tool("Bash", {command: `${CLI_CMD} --say "hi"`}, "tS"), result("could not reach the bridge", "tS", true), say(REPLY)]);
+  assert.equal((await stop(x, b)).json.decision, "block");
+});
+
+test("WATCH RENEW printed with a message in the same output is not a renew-only turn: caught", async t => {
+  const b = await fakeBridge(t);
+  const x = setup(t, []);
+  const out = path.join(x.dir, "b1.output"); writeFileSync(out, "TERMINAL MSG #1596 [chat · Web]: you there?\nWATCH RENEW (no messages; relaunch me)\n");
+  x.add(input(NOTICE(out)), tool("Read", {file_path: out}), result("TERMINAL MSG #1596 ...\nWATCH RENEW"), bash(WATCH_CMD), result("running"), say(REPLY));
+  assert.equal((await stop(x, b)).json.decision, "block");
+});
+
+test("after a refusal: new work and a new final text post the new text; a task notice that overtakes the turn posts the old one", async t => {
+  const b = await fakeBridge(t);
+  const x = setup(t, [input("TERMINAL MSG #1597 [chat · Web]: hi"), say("draft")]);
+  assert.equal((await stop(x, b)).json.decision, "block");
+  x.add(feedback("REPLY NOT SENT"), bash("git -C /tmp/x log -1"), result("abc"), say(REPLY));
+  assert.equal((await stop(x, b, {stop_hook_active: true})).out, "");
+  assert.deepEqual(b.posts().map(p => p.text), [REPLY]);
+  const y = setup(t, [input("TERMINAL MSG #1598 [chat · Web]: hey"), say(REPLY)]);
+  assert.equal((await stop(y, b)).json.decision, "block");
+  y.add(feedback("REPLY NOT SENT"), input("<task-notification>\n<task-id>z</task-id>\n<status>completed</status>\n</task-notification>"), say("noted"));
+  const r = await stop(y, b);
+  assert.equal(b.posts().length, 2, "the overtaken reply went: " + r.out);
+  assert.equal(b.posts()[1].text, REPLY);
+  assert.equal(r.json.decision, "block", "the new turn is judged on its own");
+});
+
+test("the stop guard's loop guard (a watcher start refused) still gives a refused reply its post", async t => {
+  const b = await fakeBridge(t);
+  const x = setup(t, [input("TERMINAL MSG #1599 [chat · Web]: hi"), say(REPLY)]);
+  assert.equal((await stop(x, b)).json.decision, "block");
+  writeFileSync(path.join(x.sb.state, "watch-refused"), Math.floor(Date.now() / 1000) + " duplicate\n");
+  assert.equal((await stop(x, b, {stop_hook_active: true})).out, "");
+  assert.deepEqual(b.posts().map(p => p.text), [REPLY]);
+});
+
+test("sendsToChat: the CLI run with a send flag counts; a command that only names it does not", () => {
+  for (const c of [`${CLI_CMD} --say "x"`, 'node "$CLI" --done 12 "x"', '"$CLI" --say x', 'cd /tmp && node tools/bridge.mjs --agent-done w1 --report x', `${CLI_CMD} --read 12 --no-reply`,
+    'node ~/x/tools/stories.mjs close joshcough/roundhouse#3 --note "done"', `nice -n 15 ${CLI_CMD} --say "x"`, `${CLI_CMD} --say "$(cat <<'EOF'\nline\nEOF\n)"`])
+    assert.ok(sendsToChat(c), c);
+  for (const c of ['git commit -m "bridge.mjs: fix --say"', 'grep -n -- "--say" tools/bridge.mjs', 'node tools/bridge-hook.mjs --done', `${CLI_CMD} --status "x"`, 'echo node tools/bridge.mjs --say'])
+    assert.ok(!sendsToChat(c), c);
 });
 
 test("lastTurn: the input is the last user entry with words (hook feedback and tool results are not); the final text joins the words after the last tool", () => {

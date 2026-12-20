@@ -25,10 +25,16 @@ public enum DictationRefine {
 
     /// `op` against a timer (review change 5: URLSession has no connect timeout, only an idle one). nil when the timer wins or
     /// `op` throws; the loser is cancelled.
-    public static func race<T: Sendable>(_ seconds: Double, _ op: @escaping @Sendable () async throws -> T) async -> T? {
+    /// `sleep` is the timer; tests pass a fake so a Mac that sleeps mid-run cannot change the outcome.
+    public static func race<T: Sendable>(_ seconds: Double, sleep: (@Sendable (Double) async -> Void)? = nil,
+                                         _ op: @escaping @Sendable () async throws -> T) async -> T? {
         await withTaskGroup(of: T?.self) { g in
             g.addTask { try? await op() }
-            g.addTask { try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000)); return nil }
+            if let sleep {
+                g.addTask { await sleep(seconds); return nil }
+            } else {
+                g.addTask { try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000)); return nil }
+            }
             let first = await g.next() ?? nil
             g.cancelAll()
             return first
@@ -144,8 +150,12 @@ public enum TranscribeOutcome: Equatable, Sendable {
     /// The Mac's raw text for this generation landed (the window cleans and applies it).
     @ObservationIgnored public var onText: ((Int, String) -> Void)?
 
-    public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard, onMac: Bool = DictationRefine.runsOnMac) {
-        self.makeClient = makeClient; self.defaults = defaults; self.onMac = onMac
+    /// The race timer (tests pass a fake; the real one by default).
+    @ObservationIgnored private let sleep: (@Sendable (Double) async -> Void)?
+
+    public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard, onMac: Bool = DictationRefine.runsOnMac,
+                sleep: (@Sendable (Double) async -> Void)? = nil) {
+        self.makeClient = makeClient; self.defaults = defaults; self.onMac = onMac; self.sleep = sleep
     }
 
     /// Speak tapped. true: record a clip (not on a Mac, the host and the setting allow it, and the Mac has not said no). Probes the
@@ -169,11 +179,11 @@ public enum TranscribeOutcome: Equatable, Sendable {
         let gen = generation
         guard !onMac, let clip, clip.seconds >= DictationRefine.minClipSeconds, offered != false else { return }
         phase = .refining
-        let c = makeClient(), wait = DictationRefine.wait(seconds: clip.seconds, relay: NativeRelay.shared.isOn)
+        let c = makeClient(), wait = DictationRefine.wait(seconds: clip.seconds, relay: NativeRelay.shared.isOn), sleep = self.sleep
         let meta = TranscribeMeta(words: words, apple: apple, app: app, seconds: clip.seconds)
         let t = Task<TranscribeOutcome, Never> {
             let audio = await Task.detached { (try? clip.aac()) ?? clip.wav() }.value
-            return await DictationRefine.race(wait) { try await c.transcribe(audio: audio, meta: meta, timeout: wait + 1) } ?? .failed
+            return await DictationRefine.race(wait, sleep: sleep) { try await c.transcribe(audio: audio, meta: meta, timeout: wait + 1) } ?? .failed
         }
         task = t
         Task { [weak self] in

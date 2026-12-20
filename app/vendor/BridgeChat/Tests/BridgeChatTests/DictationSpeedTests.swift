@@ -8,6 +8,14 @@ final class DictationSpeedTests: XCTestCase {
     static let fix: [DictationText.FixUp] = [("Fred works", "Kubernetes"), ("Fredworks", "Kubernetes"), ("cooper netties", "Kubernetes"),
         ("blue moan", "Blue Moon"), ("and are chat", "NR Chat"), ("NR chat", "NR Chat"), ("agent's panel", "Agents panel")]
 
+    /// This process's CPU time, not the wall clock: a Mac that sleeps mid-run (the nightly once stalled 726 s) adds no CPU time,
+    /// and work that grows with the text still does.
+    static func cpuSeconds() -> Double {
+        var ts = timespec()
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts)
+        return Double(ts.tv_sec) + Double(ts.tv_nsec) / 1e9
+    }
+
     func testPerPartialWorkStaysSmallOverTenMinutes() {
         let vocab = ["open", "Kubernetes", "and", "the", "night", "role", "app", "then", "push", "it", "to", "test", "flight", "please", "because",
                      "the", "bar", "lines", "are", "wrong", "in", "waltz", "again"]
@@ -22,11 +30,11 @@ final class DictationSpeedTests: XCTestCase {
                 for _ in 0..<Int((wordsPerSecond * partialEvery).rounded(.up)) {
                     text += (text.isEmpty ? "" : " ") + vocab[word % vocab.count]; word += 1
                 }
-                let t0 = CFAbsoluteTimeGetCurrent()
+                let t0 = Self.cpuSeconds()
                 DictationText.place(text, segment: seg, segments: &segments, slots: &slots)
                 let partial = DictationText.join(segments)
                 let shown = DictationText.merge(base: "", partial: DictationText.fixUp(partial, extra: Self.fix))
-                let dt = CFAbsoluteTimeGetCurrent() - t0
+                let dt = Self.cpuSeconds() - t0
                 XCTAssertFalse(shown.isEmpty)
                 times.append(dt); total += dt; n += 1
             }

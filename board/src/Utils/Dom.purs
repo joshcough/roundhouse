@@ -21,6 +21,7 @@ module Utils.Dom
   , pointerButton
   , pointerButtons
   , inLaneMenu
+  , keyboardFocused
   , copyText
   , growComposer
   , watchUserScroll
@@ -100,6 +101,8 @@ foreign import onControl :: Event -> Boolean
 foreign import pointerButton :: Event -> Int
 foreign import pointerButtons :: Event -> Int
 foreign import inLaneMenu :: Event -> Boolean
+-- | Story #1798: the key went to a button or link the keyboard focused (:focus-visible), not one a click left focused.
+foreign import keyboardFocused :: Event -> Boolean
 
 -- | A Copy button's click: the text on the clipboard (navigator.clipboard, else a hidden textarea and execCommand for
 -- | WKWebView pages that have no clipboard API), and the clicked .copy-btn marked data-copied for 1.5 s ("Copied").

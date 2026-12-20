@@ -144,7 +144,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -2567,13 +2567,14 @@ handleAction = case _ of
       let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
       let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
       -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open
+      -- story #1798: also on any button or link the keyboard focused (the gear, Details); one a click left focused is not that
       -- (only in a lane's ⋯ menu or on the ⋯: a button elsewhere keeps the focus a click left, and Enter stays Open)
       -- Enter on a fold's own row (a <summary>: a watcher card's pass, msg #890) opens or folds it, as the browser does
       -- to-do #1272: Enter on a focused to-do title (or its "+N") opens and closes that row, not the cursor's
       klass <- liftEffect (maybe (pure "") Element.className (target (KE.toEvent e) >>= Element.fromEventTarget))
       let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
       let sessionBtn = tagOf == Just "BUTTON" && (st0.sessionMenu || elem "session-chip" (split (Pattern " ") klass)) -- story #357: Enter presses the Claude chip and its menu's buttons
-      let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener || sessionBtn)
+      let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && (inLaneMenu (KE.toEvent e) || keyboardFocused (KE.toEvent e))) || tagOf == Just "SUMMARY" || rowOpener || sessionBtn)
       for_ (if pressing || (st0.search.open && KE.key e /= "Escape") then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
         s <- H.get
         unless (s.problem /= Nothing && a /= Help && a /= Escape) do

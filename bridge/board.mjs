@@ -292,6 +292,10 @@ export function boardAppOf(raw) {
 }
 
 export const BOARD_BODY_MAX = 64 * 1024, BOARD_TEXT_MAX = 20000, BOARD_SENDS_PER_MIN = 30;
+// A Terminal row's text (bridge/server.mjs terminalAdd, POST /v1/terminal): his messages were cut at 8000 in silence
+// (to-do #1782, msg #1763). Now any message up to this is kept whole and a longer POST is refused (413), never cut;
+// it sits above BOARD_TEXT_MAX (the composer's limit) so a message the board accepts always fits.
+export const TERMINAL_TEXT_MAX = 50000;
 // Batch 2's writes have their own caps (code review of batch 2): a page stuck in a loop cannot rewrite todos.json or
 // flood the AI with answers. A refused write is not counted.
 export const BOARD_TICKS_PER_MIN = 60, BOARD_ANSWERS_PER_MIN = 30, BOARD_REACTS_PER_MIN = 20;

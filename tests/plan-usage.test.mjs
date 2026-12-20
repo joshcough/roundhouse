@@ -57,7 +57,7 @@ test("AC2: the recorded rate_limit_event (utilization 0-1, only the week sent) g
 test("AC2: within one window the higher figure wins (an idle session re-sends an old one); a new reset replaces it", () => {
   const fresh = win(60, 3 * DAY_MS, "seven_day", NOW), stale = win(30, 3 * DAY_MS, "seven_day", NOW + 5000);
   assert.equal(mergeUsage(fresh, stale).windows.seven_day.used, 60, "stale after fresh: the fresh 60% stays");
-  assert.equal(mergeUsage(fresh, stale).windows.seven_day.at, NOW + 5000);
+  assert.equal(mergeUsage(fresh, stale).windows.seven_day.at, NOW, "the losing re-send does not move the read time");
   assert.equal(mergeUsage(stale, fresh).windows.seven_day.used, 60);
   const next = win(2, 10 * DAY_MS, "seven_day", NOW + 9000);
   assert.equal(mergeUsage(fresh, next).windows.seven_day.used, 2, "a later reset is a new week");
@@ -217,4 +217,53 @@ test("AC2/AC3 bridge: GET /v1/status and /v1/tokens carry the reading; coordinat
   assert.equal(tok.plan.windows.length, 2);
   const r = await b.keyed("POST", "/v1/tokens/pace", {on: false});
   assert.equal(r.status, 409, "set in coordinator.md: the board's switch cannot change it");
+});
+
+test("review: a lower re-send never makes the reading look fresh, and is not written again", t => {
+  const old = win(50, 3 * DAY_MS, "seven_day", NOW - 5 * HOUR_MS), stale = win(30, 3 * DAY_MS, "seven_day", NOW);
+  const m = mergeUsage(old, stale).windows.seven_day;
+  assert.deepEqual([m.used, m.at], [50, NOW - 5 * HOUR_MS]);
+  const dir = tempDir(t, "rh-plan-usage-stale-");
+  writeUsage(dir, old, NOW);
+  const before = fs.statSync(path.join(dir, USAGE_FILE)).mtimeMs;
+  recordUsage(dir, stale, NOW);
+  assert.equal(fs.statSync(path.join(dir, USAGE_FILE)).mtimeMs, before, "nothing changed: no write");
+});
+
+test("review: Claude Code's weekly figure is not projected with the token report (the queue and Settings agree), and never drifts up", () => {
+  const auto = win(50, 3.5 * DAY_MS, "seven_day", NOW - 2 * HOUR_MS);
+  const byHour = [{at: NOW - 3 * HOUR_MS, tokens: 1e6, usd: 50}, {at: NOW - HOUR_MS, tokens: 5e6, usd: 300}];
+  const a = pacePlan({pace: {on: true, reading: null}, base: 3, now: NOW, auto});
+  const b = pacePlan({pace: {on: true, reading: null}, report: {byHour}, base: 3, now: NOW, auto});
+  assert.equal(a.limit, b.limit); assert.equal(a.usedNow, 50); assert.equal(b.usedNow, 50);
+  assert.ok(!b.facts.some(f => /tokens/.test(f)), b.facts.join(" | "));
+  let last = Infinity;
+  for (let dt = 0; dt < 3 * DAY_MS; dt += 6 * HOUR_MS) { const l = pacePlan({pace: {on: true, reading: null}, base: 4, now: NOW + dt, auto: win(70, 3.5 * DAY_MS, "seven_day", NOW)}).limit; assert.ok(l <= last, `+${dt / HOUR_MS} h: ${l} > ${last}`); last = l; }
+});
+
+test("review: only a 5-hour window keeps the weekly form (source typed); quota goes null once both windows reset", () => {
+  const p = pacePlan({pace: {on: true, reading: null}, base: 3, now: NOW, auto: win(50, 2 * HOUR_MS, "five_hour")});
+  assert.equal(p.source, "typed"); assert.equal(p.by, "five_hour");
+  assert.equal(quotaCompat(fromStatusLine(json("statusline-max.json"), NOW), WEEK_RESET + 1), null);
+});
+
+test("review: an unwritable state folder still prints the line and exits 0", t => {
+  const dir = tempDir(t, "rh-plan-usage-ro-"), file = path.join(dir, "not-a-dir");
+  fs.writeFileSync(file, "x");
+  const s = json("statusline-max.json"), secNow = Math.floor(Date.now() / 1000);
+  s.rate_limits.five_hour.resets_at = secNow + 3600; s.rate_limits.seven_day.resets_at = secNow + 3 * 86400;
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "statusline-usage.mjs"), "--state", file], {input: JSON.stringify(s), encoding: "utf8", env: {...process.env, HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, "cfg")}});
+  assert.equal(r.status, 0); assert.equal(r.stdout.trim(), "plan: week 41% · 5h 24%"); assert.equal(r.stderr, "");
+});
+
+test("review bridge: pacing off (no coordinator line): `plan` has no limit and the board's switch still works", async t => {
+  const {addonsBridge} = await import("./helpers/addons-bridge.mjs");
+  const dir = tempDir(t, "rh-plan-usage-off-"), coord = path.join(dir, "coordinator.md");
+  fs.writeFileSync(coord, "# c\n\n## Limits\n\n- workers: 3\n");
+  const now = Date.now();
+  const b = await addonsBridge(t, {dir, env: {CLAUDE_CONFIG_DIR: "", BRIDGE_COORDINATOR_FILE: coord}, before: state => writeUsage(state, {windows: {seven_day: {used: 80, resetsAt: now + 3.5 * DAY_MS, at: now, from: "statusline"}}}, now)});
+  const st = (await b.keyed("GET", "/v1/status")).json;
+  assert.equal(st.plan.windows.length, 1); assert.equal(st.plan.limit, undefined);
+  const r = await b.keyed("POST", "/v1/tokens/pace", {on: true});
+  assert.equal(r.status, 200, r.text); assert.equal(r.json.pace.on, true); assert.equal(r.json.pace.set, "board"); assert.equal(r.json.pace.limit, 1);
 });

@@ -23,7 +23,7 @@
 // Pure but for readPace / writePace (no clock: callers pass now).
 import fs from "node:fs";
 import path from "node:path";
-import {liveWindows, usageLimit, windowLabel} from "./plan-usage.mjs";
+import {liveWindows, usageLimit, windowLabel, STILL_MS} from "./plan-usage.mjs";
 
 export const PACE_FILE = "pace.json";
 export const PACE_BODY_MAX = 1024;
@@ -124,7 +124,7 @@ export function pacePlan({pace, report = null, base = 3, now, auto = null, force
     out.status = r ? "stale" : "none";
     if (other) { // no weekly figure, but a 5-hour window or a spend limit came: pace on that alone
       const w = live[other.by];
-      out.status = other.limit === 0 ? "spent" : "on track"; out.source = "auto"; out.limit = other.limit; out.by = other.by;
+      out.status = other.limit === 0 ? "spent" : "on track"; out.limit = other.limit; out.by = other.by; // source stays "typed": the weekly form is still wanted
       out.line = `${windowLabel(other.by)}: ${pct1(other.left)}% left, resets in ${daysText(w.resetsAt - now)}. Limit now: ${other.limit === 0 ? "no new workers until the reset" : workers(other.limit) + " at once"}${other.limit === base || other.limit === 0 ? "" : ` (normally ${base})`}.`;
       autoFact(); return out;
     }
@@ -132,8 +132,10 @@ export function pacePlan({pace, report = null, base = 3, now, auto = null, force
     return out;
   }
   if (!useAuto) { out.reading = r; out.resetField = localField(r.resetAt); } // `reading` stays the typed one: the board's form shows it
-  const left = r.resetAt - now;
-  const byHour = report && Array.isArray(report.byHour) ? report.byHour : null;
+  // Claude Code's figure already holds this Mac's use: no token-report projection on top. Read over 30 min ago, it is
+  // paced as of its reading (time left from then), so the limit never rises while nothing new is read.
+  const left = useAuto && now - r.at > STILL_MS ? r.resetAt - r.at : r.resetAt - now;
+  const byHour = !useAuto && report && Array.isArray(report.byHour) ? report.byHour : null;
   const since = byHour ? spent(byHour, r.at, now) : null;
   const before = byHour ? spent(byHour, r.resetAt - WEEK_MS, r.at - HOUR_MS + 1) : null;
   const rate = before && r.used >= 1 && before.usd > 0 ? r.used / before.usd : null; // percent per dollar of list price, this week so far
@@ -150,7 +152,8 @@ export function pacePlan({pace, report = null, base = 3, now, auto = null, force
   out.line = `${head}: about ${pct1(usedNow)}% used, an even pace is ${pct1(evenNow)}% by now. Limit now: ${out.limit === 0 ? "no new workers until the reset" : workers(out.limit) + " at once"}${out.limit === base ? "" : ` (normally ${base})`}.`;
   if (useAuto) autoFact();
   else out.facts.push(`Your reading: ${pct1(r.used)}% used, entered ${now - r.at < HOUR_MS ? "just now" : daysText(now - r.at) + " ago"}. Resets in ${daysText(left)}.`);
-  if (since && since.tokens <= 0) out.facts.push("No use on this Mac since the reading.");
+  if (useAuto) { /* no token count on top of Claude Code's own figure */ }
+  else if (since && since.tokens <= 0) out.facts.push("No use on this Mac since the reading.");
   else if (since) out.facts.push(`Since the reading this Mac used ${tokenWords(since.tokens)} tokens${rate ? `, about ${Math.round(add * 10) / 10}% more of the plan` : ""}.`);
   else out.facts.push("Tokens since the reading are counted once the token report has run.");
   if (since && since.tokens > 0 && !rate) out.facts.push("Not enough use counted before the reading to turn tokens into a percent: the reading is used as it is.");

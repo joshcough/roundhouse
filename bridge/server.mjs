@@ -360,6 +360,7 @@
 import http from "node:http";
 import {spawn, spawnSync, execFile} from "node:child_process";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 import fs from "node:fs";
 import os from "node:os";
 import crypto from "node:crypto";
@@ -1891,12 +1892,12 @@ function recordQuota(info) {
   if (!next) return;
   try { planUsageMemo = {at: now, v: recordUsage(STATE_DIR, next, now)}; } catch (err) { console.error("plan-usage.json: " + err.message); }
 }
-const PLAN_COMMAND = "node " + new URL("../tools/statusline-usage.mjs", import.meta.url).pathname.replace(os.homedir(), "~"); // the status line setting Settings > Tokens shows
+const PLAN_COMMAND = (() => { const p = fileURLToPath(new URL("../tools/statusline-usage.mjs", import.meta.url)); return /\s/.test(p) ? `node "${p}"` : "node " + p.replace(os.homedir(), "~"); })(); // the status line setting Settings > Tokens shows
 // GET /v1/status `plan`: the windows, and the pace's limit when pacing is on (the Agents panel's line)
 function planStatus() {
   const now = Date.now(), v = usageView(planUsageNow(), now);
   if (!v.windows.length) return null;
-  const q = queueLimitNow();
+  const q = paceMemo.v || queueLimitNow(); // the queue's last answer when there is one: a status poll never starts a token count
   return {...v, ...(q.paced ? {limit: q.limit, base: q.base} : {})};
 }
 const WORK_ASK_AGAIN_MS = 15 * 60 * 1000; // story #170: a ❓ on a Work row shows "sent" this long; another one before then sends nothing

@@ -78,7 +78,7 @@ export function mergeOne(cur, next) {
   if (next.resetsAt > cur.resetsAt + SAME_RESET_MS) return next;
   if (next.resetsAt < cur.resetsAt - SAME_RESET_MS) return cur;
   const hi = next.used > cur.used ? next : next.used < cur.used ? cur : (cur.from === "statusline" && next.from !== "statusline" ? cur : next);
-  const out = {...hi, at: Math.max(cur.at, next.at)};
+  const out = {...hi, at: next.used >= cur.used ? Math.max(cur.at, next.at) : cur.at}; // a lower re-send is an old figure: it never makes the reading look fresh
   if (out.usedUsd == null && (next.usedUsd != null || cur.usedUsd != null)) { const d = next.usedUsd != null ? next : cur; out.usedUsd = d.usedUsd; if (d.limitUsd != null) out.limitUsd = d.limitUsd; if (d.period) out.period = d.period; }
   return out;
 }
@@ -106,7 +106,8 @@ export function readUsage(stateDir) {
   return {windows};
 }
 /**
- * Atomic, through ONE temp name opened exclusively: Claude Code cancels a status line script that is still running
+ * Atomic, through ONE temp name opened exclusively (read-merge-write with no lock: two writers at the same moment can
+ * drop one window's update; the next response brings it again, and the higher figure always wins the merge): Claude Code cancels a status line script that is still running
  * when the next update comes, so a per-run temp name would pile up. A temp file left by a cancelled run is removed
  * once it is a minute old; while another writer holds it this write is skipped (the next response brings it again).
  * Answers true when written.
@@ -132,7 +133,8 @@ export function recordUsage(stateDir, next, now) {
   const cur = readUsage(stateDir);
   if (!next) return cur;
   const merged = {windows: liveWindows(mergeUsage(cur, next), now)};
-  if (sig(merged) === sig(cur) && Object.values(cur.windows).every(w => now - w.at < 60000)) return cur;
+  const ats = r => JSON.stringify(Object.entries(r.windows).sort().map(([k, w]) => [k, w.at]));
+  if (sig(merged) === sig(cur) && (ats(merged) === ats(cur) || Object.values(cur.windows).every(w => now - w.at < 60000))) return cur;
   writeUsage(stateDir, merged, now);
   return merged;
 }

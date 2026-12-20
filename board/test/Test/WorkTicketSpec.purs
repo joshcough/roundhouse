@@ -10,7 +10,7 @@ import Bridge.Types.Agent (Agent, decodeAgent)
 import Bridge.Types.Story (Story, decodeStory)
 import Bridge.Types.Todo (Todo, decodeTodo)
 import Bridge.Types.Jira (JiraRow)
-import Component.AgentsHelpers (WorkView, jiraKnown, cardCount, cardExtra, cardState, ticketCards, ticketFolded, ticketIn, ticketLink, ticketName, ticketOf, ticketTitle, toggleTicketFold, tree, workIds, treeIds, visibleRows)
+import Component.AgentsHelpers (WorkView, jiraKnown, cardCount, cardExtra, cardState, ticketCards, finishedCards, finishedIds, ticketFolded, ticketIn, ticketLink, ticketName, ticketOf, ticketTitle, toggleTicketFold, tree, workIds, treeIds, visibleRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.JiraGraph (briefTicket, dropLeadingKey, jiraWork, leadingKey, todoJiraKey)
 import Component.Refs (refCtx)
@@ -81,6 +81,64 @@ spec :: Spec Unit
 spec = do
   jiraSpec
   oldSpec
+  finishedSpec
+
+-- a finished row: its id, worker kind, extra JSON fields (each ending in a comma) and finish time
+fin :: String -> String -> String -> String -> Agent
+fin id worker extra t = ag ("{\"id\": \"" <> id <> "\", \"label\": \"Row " <> id <> "\", \"worker\": \"" <> worker <> "\", " <> extra <> " \"state\": \"done\", \"startedAt\": 1796980000000, \"finishedAt\": " <> t <> ", \"show\": {\"group\": \"finished\", \"kind\": \"done\", \"tone\": \"grey\", \"line\": \"Done · {when}\", \"step\": false}}")
+
+par :: String -> String
+par p = "\"parent\": \"" <> p <> "\","
+
+-- Josh #1824 (newest first): a worker on to-do #41 and its helpers, finished between other agents; an agent on to-do
+-- 77; an agent on no ticket with its helper and its job; a lone agent
+finishedRows' :: Array Agent
+finishedRows' =
+  [ fin "a1" "agent" "\"todos\": [77]," "1796985700000"
+  , fin "w1" "agent" "\"todos\": [41]," "1796985600000"
+  , fin "h4" "agent" (par "w1") "1796985500000"
+  , fin "n1" "agent" "" "1796985400000"
+  , fin "h3" "agent" (par "w1") "1796985300000"
+  , fin "nj" "job" (par "n1") "1796985250000"
+  , fin "h5" "agent" (par "n1") "1796985200000"
+  , fin "h2" "agent" (par "w1") "1796985100000"
+  , fin "z1" "agent" "" "1796985000000"
+  ]
+
+finishedSpec :: Spec Unit
+finishedSpec = describe "Work › Finished grouped as Now (Josh #1824)" do
+  it "Now's cards, newest first; a worker's helpers under it; no-ticket rows grouped by the agent that started them" do
+    let
+      rows = finishedRows'
+      tk = ticketOf rows todos
+      cards = finishedCards tk (tree rows "finished")
+    map _.key cards `shouldEqual` [ "todo:77", "todo:41", "agent:n1", "agent:z1" ]
+    map (map (_.fold.lead.id) <<< _.entries) cards `shouldEqual` [ [ "a1" ], [ "w1", "h4", "h3", "h2" ], [ "n1", "h5" ], [ "z1" ] ]
+    map (map (\e -> map (_.lead.id) e.kids) <<< _.entries) cards `shouldEqual` [ [ [] ], [ [], [], [], [] ], [ [ "nj" ], [] ], [ [] ] ] -- the job under its agent
+    map cardCount cards `shouldEqual` [ Nothing, Just "1 agent · 3 helpers", Just "1 agent · 1 helper · 1 job", Nothing ]
+    finishedIds work tk rows `shouldEqual` [ "a1", "w1", "h4", "h3", "h2", "n1", "nj", "h5", "z1" ]
+    -- Now keeps its one Other card at the end
+    map _.key (ticketCards tk (tree (map (_ { show { group = "working" } }) rows) "working")) `shouldEqual` [ "todo:77", "todo:41", "" ]
+  it "the panel: ticket cards and agent groups in Finished, helpers indented, no Other line; search still narrows" do
+    let
+      p = (props finishedRows') { tab = "finished" }
+      f = htmlFacts (AgentsPanel.render [] p)
+      flat = joinWith "|" f
+    for_ [ "testid=ai.agents.ticket.finished.todo:41", "testid=ai.agents.ticket.finished.todo:77", "text=To-do #41", "text=Fix the tick", "text=1 agent · 3 helpers", "testid=ai.agents.helper.h4", "testid=ai.agents.helper.h2", "testid=ai.agents.ticket.finished.agent:n1", "testid=ai.agents.helper.h5", "testid=ai.agents.row.nj", "testid=ai.agents.row.z1", "testid=ai.agents.search" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.ticket.finished.other", "text=No to-do or story", "testid=ai.agents.ticket.finished.agent:z1" ] \x -> has f x `shouldEqual` { x, has: false }
+    (indexOf (Pattern "ticket.finished.todo:77") flat < indexOf (Pattern "ticket.finished.todo:41") flat && indexOf (Pattern "ticket.finished.todo:41") flat < indexOf (Pattern "ticket.finished.agent:n1") flat) `shouldEqual` true
+    AgentsPanel.rowIds p `shouldEqual` map ("agent:" <> _) [ "a1", "w1", "h4", "h3", "h2", "n1", "nj", "h5", "z1" ]
+    -- the search box: only the matching rows, still in their card
+    let s = htmlFacts (AgentsPanel.render [] (p { search = "Row h3" }))
+    for_ [ "testid=ai.agents.ticket.finished.todo:41", "testid=ai.agents.row.h3" ] \x -> has s x `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.row.w1", "testid=ai.agents.row.h4", "testid=ai.agents.row.n1" ] \x -> has s x `shouldEqual` { x, has: false }
+    -- the UI review: a folded card opens while searching; the card's to-do name and title are searched; the model too
+    let folded = p { work = work { ticketFolds = [ "-todo:41" ] } }
+    has (htmlFacts (AgentsPanel.render [] folded)) "testid=ai.agents.row.h3" `shouldEqual` { x: "testid=ai.agents.row.h3", has: false }
+    has (htmlFacts (AgentsPanel.render [] (folded { search = "Row h3" }))) "testid=ai.agents.row.h3" `shouldEqual` { x: "testid=ai.agents.row.h3", has: true }
+    AgentsPanel.rowIds (folded { search = "Row h3" }) `shouldEqual` [ "agent:h3" ]
+    map (\q -> map _.id (AgentsPanel.finishedShown (p { search = q }))) [ "fix the TICK", "to-do #77" ] `shouldEqual` [ [ "w1", "h4", "h3", "h2" ], [ "a1" ] ]
+    map _.id (AgentsPanel.finishedShown ((props [ (fin "m1" "agent" "\"model\": \"fable-5-2\"," "1796985000000"), fin "m2" "agent" "" "1796984000000" ]) { tab = "finished", search = "fable" })) `shouldEqual` [ "m1" ]
 
 oldSpec :: Spec Unit
 oldSpec = describe "Work by ticket (story #282)" do

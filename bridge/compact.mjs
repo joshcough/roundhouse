@@ -130,6 +130,12 @@ export function shellWords(s) {
   if (w !== null) out.push(w);
   return out;
 }
+// claude's flags that take a value (its --help). One not listed here makes the word after it count as a start prompt,
+// so an unknown flag only ever makes Restart refuse, never rerun a prompt.
+const VALUE_FLAGS = new Set(["--model", "--fallback-model", "--settings", "--setting-sources", "--add-dir", "--permission-mode", "--permission-prompt-tool",
+  "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--tools", "--mcp-config", "--append-system-prompt", "--system-prompt",
+  "--append-system-prompt-file", "--system-prompt-file", "--output-format", "--input-format", "--agents", "--agent", "--plugin-dir", "--betas", "--max-turns",
+  "--max-budget-usd", "--json-schema", "--name"]);
 export function launcherCommand(cmd) {
   const c = String(cmd || "").trim().replace(/^"(.*)"$/s, "$1");
   if (!/^exec env /.test(c)) return {ok: false, why: "Claude was not started by a Roundhouse launcher (bin/agent-console or bin/roundhouse-claude), so the bridge will not restart it."};
@@ -138,9 +144,10 @@ export function launcherCommand(cmd) {
   // The launch's own arguments come back on a restart (plan review 1): --continue or --resume would bring the old
   // conversation back, -p would run once and quit, and a start prompt would run again. Any of them: no Restart.
   const args = words.slice(at + 1);
-  const bad = args.find(a => /^(-c|--continue|-r|--resume|-p|--print)(=|$)/.test(a));
+  const bad = args.find(a => /^(-c|--continue|-r|--resume|-p|--print|--session-id|--fork-session|--from-pr|--teleport)(=|$)/.test(a));
   if (bad) return {ok: false, why: `Claude was started with ${bad.replace(/=.*/, "")}, so a restart would not start it fresh.`};
-  const prompt = args.findIndex((a, i) => !a.startsWith("-") && (i === 0 || !args[i - 1].startsWith("--") || args[i - 1].includes("=")));
+  // a word that is not a flag is a value only right after a flag known to take one (code review 1); any other is a prompt
+  const prompt = args.findIndex((a, i) => !a.startsWith("-") && !(i > 0 && VALUE_FLAGS.has(args[i - 1])));
   if (prompt >= 0) return {ok: false, why: "Claude was started with a prompt, so a restart would run that prompt again."};
   return {ok: true};
 }

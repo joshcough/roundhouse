@@ -2820,13 +2820,13 @@ const wakeText = kind => `Roundhouse: the board ${kind === "clear" ? "cleared" :
 const busyWords = () => ({compact: "A compact is being sent.", clear: "Claude is being cleared.", restart: "Claude is being restarted."}[sessionBusy] || "Claude is busy.");
 const claudePidNow = () => (aiHook && aiSession && aiHook.session === aiSession.id && aiHook.pid) || (aiSession && aiSession.pid) || 0;
 let sessionAfter = null; // {kind, oldId, socket, pane, at, state: "waiting"|"waking"|"back"|"lost", why}
-let restartSeen = {key: "", facts: null, checking: false}; // restartFacts per session, pane and pid: a tmux call, so not on every status poll
+let restartSeen = {key: "", facts: null, checking: false, at: 0}; // restartFacts per session, pane and pid: a tmux call, so not on every status poll; a "no" is asked again after 30 s (code review 2: a passing tmux or ps hiccup must not hide Restart for a stuck session)
 function restartFactsNow() { // the last answer for this pane, or null while the first check runs
   const key = [aiSession.id, aiSession.tmux.socket, aiSession.tmux.pane, claudePidNow()].join(" ");
-  if (restartSeen.key !== key && !restartSeen.checking) {
+  if ((restartSeen.key !== key || (restartSeen.facts && !restartSeen.facts.ok && Date.now() - restartSeen.at > 30000)) && !restartSeen.checking) {
     restartSeen.checking = true;
     restartFacts({tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: claudePidNow()})
-      .then(f => { restartSeen = {key, facts: f, checking: false}; }, err => { restartSeen = {key, facts: {ok: false, why: String(err.message || err)}, checking: false}; });
+      .then(f => { restartSeen = {key, facts: f, checking: false, at: Date.now()}; }, err => { restartSeen = {key, facts: {ok: false, why: String(err.message || err)}, checking: false, at: Date.now()}; });
   }
   return restartSeen.key === key ? restartSeen.facts : null;
 }
@@ -2853,9 +2853,9 @@ async function sessionReset(kind, who) { // {status, body}: Clear or Restart, hi
   if (kind === "clear") { const why = compactFacts(false).why.filter(notCompactRecent); if (why.length) return {status: 409, body: {error: {message: why[0]}, why}}; }
   sessionBusy = kind;
   const old = {id: aiSession.id, socket: aiSession.tmux.socket, pane: aiSession.tmux.pane}, o = {tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: claudePidNow()};
+  const before = sessionAfter, a = sessionAfter = {kind, oldId: old.id, socket: old.socket, pane: old.pane, at: Date.now(), state: "waiting", why: ""}; // waiting before the send: a fast registration is not missed (code review 3)
   let r; try { r = kind === "clear" ? await sendClear(o) : await sendRestart(o); } catch (err) { r = {ok: false, why: String((err && err.message) || err)}; }
-  if (!r.ok) { sessionBusy = ""; console.log(`${kind} (${who}): not sent: ${r.why}`); return {status: 409, body: {error: {message: r.why}, why: [r.why]}}; }
-  const a = sessionAfter = {kind, oldId: old.id, socket: old.socket, pane: old.pane, at: Date.now(), state: "waiting", why: ""};
+  if (!r.ok) { if (sessionAfter === a) sessionAfter = before; sessionBusy = ""; console.log(`${kind} (${who}): not sent: ${r.why}`); return {status: 409, body: {error: {message: r.why}, why: [r.why]}}; }
   aiSession.compactAt = a.at; aiSessionSave(); // the auto-compact setting leaves the fresh session alone (plan review 2)
   setTimeout(() => wakeLost(a), SESSION_WAKE_WAIT_MS).unref();
   console.log(kind === "clear" ? `clear (${who}): typed /clear into tmux pane ${old.pane}` : `restart (${who}): respawned tmux pane ${old.pane}`);
@@ -2863,16 +2863,16 @@ async function sessionReset(kind, who) { // {status, body}: Clear or Restart, hi
 }
 function sessionRegistered(id, tmux, source) { // POST /v1/ai-session: is this the session Clear or Restart is waiting for?
   const a = sessionAfter;
-  if (!a || a.state !== "waiting" || id === a.oldId || !tmux || tmux.pane !== a.pane || tmux.socket !== a.socket) return;
+  if (!a || !["waiting", "lost"].includes(a.state) || id === a.oldId || !tmux || tmux.pane !== a.pane || tmux.socket !== a.socket) return;
   if (String(source || "") !== (a.kind === "clear" ? "clear" : "startup")) return; // a compact or resume in the window is not it (plan review 4)
-  a.state = "waking";
+  a.state = "waking"; a.wakeAt = Date.now(); // a late return gets its own 2 minutes of tries
   if (a.kind === "restart") { // the old process is gone, maybe without its SessionEnd: its open cards can never be used
     const gone = [...asks.values()].filter(x => x.status === "open" && x.session === a.oldId).filter(x => askGone(x, "its session was restarted")).length;
     if (gone) console.log(`restart: closed ${gone} card(s) of the old session`);
   }
   const wake = async () => {
     if (sessionAfter !== a || a.state !== "waking") return;
-    if (Date.now() - a.at > SESSION_WAKE_WAIT_MS || !aiSession || aiSession.id !== id) return wakeLost(a);
+    if (Date.now() - a.wakeAt > SESSION_WAKE_WAIT_MS || !aiSession || aiSession.id !== id) return wakeLost(a);
     if (earOffOn()) { a.state = "back"; if (sessionBusy === a.kind) sessionBusy = ""; console.log(`${a.kind}: back as ${id}; ear.off is set, so no wake line`); return; }
     let r; try { r = await sendKeys({text: wakeText(a.kind), tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: claudePidNow()}); } catch (err) { r = {ok: false, why: String((err && err.message) || err)}; }
     if (sessionAfter !== a) return;

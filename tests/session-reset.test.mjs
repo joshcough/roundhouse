@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as httpx from "./helpers/http-request.mjs";
 import {spawn} from "node:child_process";
-import {writeFileSync, readFileSync, chmodSync, existsSync} from "node:fs";
+import {writeFileSync, readFileSync, chmodSync, existsSync, rmSync} from "node:fs";
 import path from "node:path";
 import * as C from "../bridge/compact.mjs";
 import {launchPlan} from "../tools/tmux-launch.mjs";
@@ -26,7 +26,7 @@ test("launcherCommand: only a Roundhouse launch that starts fresh may be rerun",
   assert.deepEqual(C.launcherCommand(LAUNCH([])), {ok: true});
   assert.deepEqual(C.launcherCommand(LAUNCH(["--model", "opus 4", "--dangerously-skip-permissions"])), {ok: true});
   assert.deepEqual(C.launcherCommand(LAUNCH(["--model=opus"])), {ok: true});
-  for (const [args, why] of [[["--continue"], /--continue/], [["-c"], /-c,/], [["--resume", "abc"], /--resume/], [["-r"], /-r,/], [["-p", "hi"], /-p,/], [["fix it's bug"], /a prompt/], [["--model", "x", "do it"], /a prompt/]])
+  for (const [args, why] of [[["--continue"], /--continue/], [["-c"], /-c,/], [["--resume", "abc"], /--resume/], [["-r"], /-r,/], [["-p", "hi"], /-p,/], [["fix it's bug"], /a prompt/], [["--model", "x", "do it"], /a prompt/], [["--dangerously-skip-permissions", "do it"], /a prompt/], [["--some-new-flag", "x"], /a prompt/], [["--session-id", "abc"], /--session-id/], [["--fork-session"], /--fork-session/]])
     assert.match(C.launcherCommand(LAUNCH(args)).why, why, JSON.stringify(args));
   for (const cmd of ["", "-zsh", "\"claude\"", "\"exec env sh\""]) assert.match(C.launcherCommand(cmd).why, /not started by a Roundhouse launcher/, cmd);
   assert.deepEqual(C.shellWords("exec env A=1 claude --model 'opus 4' 'it'\\''s'"), ["exec", "env", "A=1", "claude", "--model", "opus 4", "it's"]);
@@ -75,10 +75,10 @@ function fakeTmux(dir, start) { // logs each call; display-message answers this 
   writeFileSync(bin, `#!${process.execPath}
 const fs = require("fs"); const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + "\\n");
-if (a[2] === "display-message") process.stdout.write(${JSON.stringify(String(process.pid) + " 0 0 " + start)} + "\\n");
+if (a[2] === "display-message") process.stdout.write(${JSON.stringify(String(process.pid) + " ")} + (fs.existsSync(${JSON.stringify(path.join(dir, "inmode"))}) ? "1" : "0") + ${JSON.stringify(" 0 " + start)} + "\\n");
 `);
   chmodSync(bin, 0o755);
-  return {bin, calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []};
+  return {bin, inMode: on => on ? writeFileSync(path.join(dir, "inmode"), "") : rmSync(path.join(dir, "inmode"), {force: true}), calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []};
 }
 async function bridge(t, {start = LAUNCH([]), env = {}} = {}) {
   const dir = tempDir(t, "nr-reset-");
@@ -130,7 +130,11 @@ test("Clear: greyed mid-turn, his tap only; types /clear when idle, then the wak
   assert.deepEqual(b.typed(), ["/clear"], "a compact registration in the window is not the cleared session");
   await b.register("sess-2", "clear", "%9"); await sleep(400);
   assert.deepEqual(b.typed(), ["/clear"], "another pane is not it");
-  await b.register("sess-2", "clear");
+  b.tm.inMode(true); // the pane in copy mode: the wake line waits and is tried again (code review 5)
+  await b.register("sess-2", "clear"); await sleep(500);
+  assert.deepEqual(b.typed(), ["/clear"], "never typed into copy mode");
+  assert.match((await b.session()).after.state, /waking/);
+  b.tm.inMode(false);
   await until(() => b.typed().length === 2);
   assert.match(b.typed()[1], /^Roundhouse: the board cleared this session\. Start the chat watcher now/);
   s = await until(async () => { const x = await b.session(); return x.after.state === "back" && x; });
@@ -174,4 +178,8 @@ test("Restart refused for a pane no launcher started; no wake comes back: the st
   assert.equal((await b.keyed("POST", "/v1/session/clear", {})).status, 200);
   const lost = await until(async () => { const x = await b.session(); return x.after.state === "lost" && x; }, 6000);
   assert.match(lost.after.why, /did not come back after Clear; look at its terminal/);
+  await until(async () => (await b.session()).clear.ready, 3000); // the lock is let go
+  await b.register("sess-late", "clear"); // it comes back late after all: woken, no longer "lost" (code review 4)
+  await until(() => b.typed().length === 2);
+  await until(async () => (await b.session()).after.state === "back");
 });

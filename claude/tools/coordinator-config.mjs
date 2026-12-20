@@ -11,6 +11,7 @@ import {fileURLToPath} from "node:url";
 // the template's headings when this tool was written; never add to this list: a heading added to the template later is new
 export const BASELINE = ["Dispatch", "Approvals", "Limits", "Locks", "Models", "Changes", "Repos"];
 const norm = h => h.trim().replace(/\s+/g, " ");
+const same = h => norm(h).toLowerCase();
 
 // [{heading, body}] for each `## ` heading outside ``` fences; body runs to the next such heading
 export function sections(text) {
@@ -25,10 +26,22 @@ export function sections(text) {
   return out.map(s => ({heading: s.heading, body: s.lines.join("\n").replace(/^\n+|\s+$/g, "")}));
 }
 
+// a `## ` line anywhere in the user's file counts as present, even inside a fence: an unclosed fence must not make
+// the same heading get appended on every install
 export function missingSections(userText, templateText) {
-  const have = new Set(sections(userText).map(s => s.heading));
-  return sections(templateText).filter(s => !have.has(s.heading) && !BASELINE.includes(s.heading));
+  const have = new Set([...userText.replace(/\r\n/g, "\n").matchAll(/^##\s+(.+?)\s*$/gm)].map(m => same(m[1])));
+  return sections(templateText).filter(s => !have.has(same(s.heading)) && !BASELINE.includes(s.heading));
 }
+
+// the headings an install would append to the config at coordPath; [] when either file is missing
+export function newTemplateHeadings(coordPath, templatePath) {
+  if (!fs.existsSync(coordPath) || !fs.existsSync(templatePath)) return [];
+  return missingSections(fs.readFileSync(coordPath, "utf8"), fs.readFileSync(templatePath, "utf8")).map(s => s.heading);
+}
+
+// the uninstall manifest's sum for a coordinator.md the installer created: when it was untouched before the merge
+// (recorded === before), the merged file is still the installer's own, so its new sum is recorded
+export const manifestSum = (recorded, before, after) => recorded === before ? after : recorded;
 
 // {text, added}: text is userText unchanged plus the missing sections; added names their headings
 export function mergeConfig(userText, templateText) {
@@ -47,6 +60,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   if (args[0] !== "--merge" || args.length !== 3) { console.error("usage: coordinator-config.mjs --merge <template> <config>"); process.exit(2); }
   const [, template, config] = args;
   const {text, added} = mergeConfig(fs.readFileSync(config, "utf8"), fs.readFileSync(template, "utf8"));
-  if (added.length) fs.writeFileSync(config, text);
+  // temp file + rename, so an interrupted run never leaves the user's file cut short; the real path keeps a symlink a symlink
+  if (added.length) { const real = fs.realpathSync(config), tmp = `${real}.rh-merge-${process.pid}`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, real); }
   for (const h of added) console.log(`added to ${config}: ## ${h} (new in the template; its example lines are yours to change)`);
 }

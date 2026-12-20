@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { currentOf, migrateState, HOME_LABELS, isHomeLabel, currentLabel } from "./legacy.mjs";
 import { DEFAULT_LABEL, HOME_LABEL, pickPort, pickLabel, pickState, portsIn, mergeSettings, unmergeSettings, settingsProblem, lineDiff, pretty } from "./install-lib.mjs";
 import { configDir } from "./bridge-target.mjs";
-import { missingSections } from "../claude/tools/coordinator-config.mjs";
+import { newTemplateHeadings, manifestSum } from "../claude/tools/coordinator-config.mjs";
 
 const argv = process.argv.slice(2);
 const flag = name => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined && !argv[i + 1].startsWith("--") ? argv[i + 1] : undefined; };
@@ -414,8 +414,7 @@ if (!stopped) {
   const sameAgent = f => { const d = path.join(CONFIG, "agents", f); return exists(d) && fileSha(d) === fileSha(path.join(skillsRepo, "agents", f)); };
   const differing = names.filter(n => exists(path.join(CONFIG, "skills", n)) && !sameDir(n));
   // headings new in the template that an existing coordinator.md lacks: install.sh appends them (story #360)
-  const tmpl = path.join(skillsRepo, "templates/coordinator.generic.md");
-  const newHeadings = exists(coord) && exists(tmpl) ? missingSections(fs.readFileSync(coord, "utf8"), fs.readFileSync(tmpl, "utf8")).map(s => s.heading) : [];
+  const newHeadings = newTemplateHeadings(coord, path.join(skillsRepo, "templates/coordinator.generic.md"));
   if (names.every(sameDir) && agentFiles.every(sameAgent) && exists(coord) && !newHeadings.length) done(`${names.filter(n => !n.startsWith("_")).join(", ")} ${names.length > 1 ? "skills" : "skill"}${agentFiles.length ? ", their agents" : ""} and coordinator.md are in ${CONFIG}`);
   else {
     const args = ["--config", "generic", ...(NODEV ? ["--no-dev-skills"] : []), ...names];
@@ -452,7 +451,7 @@ if (!stopped) {
       if (!before.coord && exists(coord)) manifest.created.coordinatorMd = {path: coord, sum: fileSha(coord)};
       // the merge changed a coordinator.md this install created and the user never edited: it is still ours to remove
       const made = manifest.created.coordinatorMd;
-      if (before.coord && made && made.path === coord && made.sum === coordSum && exists(coord)) made.sum = fileSha(coord);
+      if (before.coord && made && made.path === coord && exists(coord)) made.sum = manifestSum(made.sum, coordSum, fileSha(coord));
       saveManifest();
     });
   }

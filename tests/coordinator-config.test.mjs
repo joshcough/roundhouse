@@ -1,13 +1,13 @@
 // tests/coordinator-config.test.mjs: claude/tools/coordinator-config.mjs (story #360) on fixtures, never a real profile.
 // A heading new in the template is appended with its body; the user's lines stay byte for byte; a second run adds
-// nothing; a baseline heading the user deleted is not brought back; headings in code fences do not count.
+// nothing; a baseline heading the user deleted is not brought back; an unclosed fence never makes it repeat.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {BASELINE, mergeConfig, sections} from "../claude/tools/coordinator-config.mjs";
+import {BASELINE, manifestSum, mergeConfig, newTemplateHeadings, sections} from "../claude/tools/coordinator-config.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -72,11 +72,32 @@ test("no final newline gets a blank line before the new heading; CRLF files get 
   assert.equal(mergeConfig("", TEMPLATE).text, "## Opening files\n\n- editor: code\n");
 });
 
-test("a heading inside a code fence does not count as present", () => {
-  const user = "## Dispatch\n\n```\n## Opening files\n```\n";
-  const {text, added} = mergeConfig(user, TEMPLATE);
-  assert.deepEqual(added, ["Opening files"]);
-  assert.equal(sections(text).filter(s => s.heading === "Opening files").length, 1);
+test("an unclosed fence in the user's file: the heading is added once, and three merges in a row add it only the first time", () => {
+  let text = "## Dispatch\n\n```\n- an example never closed\n";
+  const first = mergeConfig(text, TEMPLATE);
+  assert.deepEqual(first.added, ["Opening files"]);
+  text = first.text;
+  for (let i = 0; i < 2; i++) { const r = mergeConfig(text, TEMPLATE); assert.deepEqual(r.added, []); assert.equal(r.text, text); }
+});
+
+test("a heading in the user's file counts whatever its case or spacing; a template heading inside a fence is not a section", () => {
+  assert.deepEqual(mergeConfig("##   opening   FILES\n", TEMPLATE).added, []);
+  assert.deepEqual(sections("## A\n```\n## Not one\n```\n## B\n").map(s => s.heading), ["A", "B"]);
+});
+
+test("newTemplateHeadings: [] when the config or the template is missing; names the new ones otherwise", t => {
+  const dir = tempDir(t, "coord-config-");
+  const tpl = path.join(dir, "t.md"), cfg = path.join(dir, "c.md");
+  assert.deepEqual(newTemplateHeadings(cfg, tpl), []);
+  fs.writeFileSync(tpl, TEMPLATE);
+  assert.deepEqual(newTemplateHeadings(cfg, tpl), []);
+  fs.writeFileSync(cfg, USER);
+  assert.deepEqual(newTemplateHeadings(cfg, tpl), ["Opening files"]);
+});
+
+test("manifestSum: an untouched installed file takes the merged sum (uninstall still removes it); an edited one keeps the old sum (kept)", () => {
+  assert.equal(manifestSum("aaa", "aaa", "bbb"), "bbb");
+  assert.equal(manifestSum("aaa", "edited", "bbb"), "aaa");
 });
 
 test("today's template has exactly the baseline headings, so today's configs get nothing added", () => {

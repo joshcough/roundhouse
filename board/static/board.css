@@ -454,6 +454,7 @@ button.chip:hover { border-color: var(--accent); }
 .fix { margin-top: 6px; } /* #2006: "Fix it" on a change row, and its question in the row */
 .fix-ask { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--grid); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fix-ask > div { flex-basis: 100%; font-size: 12px; }
+.drop-ask { scroll-margin-bottom: 56px; } /* UI review of #337: the question scrolls into view clear of the fixed notify pill */
 .fix-ask .chip, .fix-ask .send { min-height: 36px; font-size: 14px; border-radius: 10px; padding: 0 14px; } /* story #151: the question's two answers match */
 @media (pointer: coarse) { .fix-ask .chip, .fix-ask .send { min-height: 44px; } } /* a finger: Cancel and Stop it on every running agent row of a phone */
 /* msg #1067: a Work row's Resume, Stop and Ask Claude are one small line, never stacked: each action group flows inline */

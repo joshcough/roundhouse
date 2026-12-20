@@ -1940,7 +1940,11 @@ handleAction = case _ of
     s <- H.get
     let v = trim (fromMaybe "" (M.lookup ("group:" <> show id) s.stepDrafts))
     for_ (find (\t -> t.id == id) s.todos) \t -> unless (v == "" || Just v == t.group) (setGroup id v)
-  RepeatTodo id "drop-ask" -> H.modify_ _ { dropAsk = Just id }
+  RepeatTodo id "drop-ask" -> do
+    H.modify_ _ { dropAsk = Just id }
+    -- UI review of #337: a Delete… near the bottom of a phone opened its question below the fold, and focus fell to the page
+    liftEffect (scrollIntoViewById ("drop-ask-" <> show id))
+    liftEffect (focusById ("drop-cancel-" <> show id))
   RepeatTodo _ "drop-cancel" -> H.modify_ _ { dropAsk = Nothing }
   RepeatTodo id what -> H.modify_ (_ { dropAsk = Nothing }) *> repeatRow id what
   SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)

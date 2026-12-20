@@ -624,9 +624,9 @@ render p =
         <> (if elem "drop" acts && p.dropAsk /= Just t.id then [ btn "drop-ask" "Delete…" "Stop repeating and delete this row (asks first)" [ "ask" ] ] else [])
         <>
           ( if elem "drop" acts && p.dropAsk == Just t.id then
-              [ HH.div [ cls [ "fix-ask", "drop-ask" ], testId ("ai.todos.drop.ask." <> show t.id) ]
+              [ HH.div [ cls [ "fix-ask", "drop-ask" ], HP.id ("drop-ask-" <> show t.id), testId ("ai.todos.drop.ask." <> show t.id) ]
                   [ HH.div [] [ HH.text "Delete this repeating to-do? It stops coming back. Its finished runs stay in Done." ]
-                  , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> RepeatTodo t.id "drop-cancel", testId ("ai.todos.drop.cancel." <> show t.id) ] [ HH.text "Cancel" ]
+                  , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.id ("drop-cancel-" <> show t.id), HE.onClick \_ -> RepeatTodo t.id "drop-cancel", testId ("ai.todos.drop.cancel." <> show t.id) ] [ HH.text "Cancel" ]
                   , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> RepeatTodo t.id "drop", testId ("ai.todos.drop.confirm." <> show t.id) ] [ HH.text "Delete" ] -- the style guide's Destructive button, only as the confirming answer
                   ]
               ]

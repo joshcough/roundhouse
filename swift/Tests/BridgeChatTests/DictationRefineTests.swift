@@ -156,7 +156,7 @@ final class DictationRefineTests: XCTestCase {
         return d
     }
     @MainActor private func refiner(_ t: TranscribeStub, _ d: UserDefaults = DictationRefineTests.macPicked(), onMac: Bool = false,
-                                   sleep: @escaping @Sendable (Double) async -> Void = DictationRefine.realSleep) -> DictationRefiner {
+                                   sleep: (@Sendable (Double) async -> Void)? = nil) -> DictationRefiner {
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k")
         return DictationRefiner(makeClient: { BridgeClient(config: c, transport: t) }, defaults: d, onMac: onMac, sleep: sleep)
     }

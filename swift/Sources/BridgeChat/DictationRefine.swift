@@ -23,17 +23,18 @@ public enum DictationRefine {
     /// Shorter clips are not worth a round trip.
     public static let minClipSeconds = 0.5
 
-    /// The real timer: stops early (no throw) when the task is cancelled.
-    @Sendable public static func realSleep(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000)) }
-
     /// `op` against a timer (review change 5: URLSession has no connect timeout, only an idle one). nil when the timer wins or
     /// `op` throws; the loser is cancelled.
     /// `sleep` is the timer; tests pass a fake so a Mac that sleeps mid-run cannot change the outcome.
-    public static func race<T: Sendable>(_ seconds: Double, sleep: @escaping @Sendable (Double) async -> Void = DictationRefine.realSleep,
+    public static func race<T: Sendable>(_ seconds: Double, sleep: (@Sendable (Double) async -> Void)? = nil,
                                          _ op: @escaping @Sendable () async throws -> T) async -> T? {
         await withTaskGroup(of: T?.self) { g in
             g.addTask { try? await op() }
-            g.addTask { await sleep(seconds); return nil }
+            if let sleep {
+                g.addTask { await sleep(seconds); return nil }
+            } else {
+                g.addTask { try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000)); return nil }
+            }
             let first = await g.next() ?? nil
             g.cancelAll()
             return first
@@ -150,10 +151,10 @@ public enum TranscribeOutcome: Equatable, Sendable {
     @ObservationIgnored public var onText: ((Int, String) -> Void)?
 
     /// The race timer (tests pass a fake; the real one by default).
-    @ObservationIgnored private let sleep: @Sendable (Double) async -> Void
+    @ObservationIgnored private let sleep: (@Sendable (Double) async -> Void)?
 
     public init(makeClient: @escaping () -> BridgeClient, defaults: UserDefaults = .standard, onMac: Bool = DictationRefine.runsOnMac,
-                sleep: @escaping @Sendable (Double) async -> Void = DictationRefine.realSleep) {
+                sleep: (@Sendable (Double) async -> Void)? = nil) {
         self.makeClient = makeClient; self.defaults = defaults; self.onMac = onMac; self.sleep = sleep
     }
 

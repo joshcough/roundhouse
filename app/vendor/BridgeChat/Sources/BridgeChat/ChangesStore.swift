@@ -42,6 +42,46 @@ public struct ChangeApprovals: Codable, Equatable, Sendable {
     public init(have: Int, need: Int? = nil) { self.have = have; self.need = need }
 }
 
+/// Auto-fix on one of his own rows (story #327, bridge/autofix.mjs autofixServed): served only while a fix to-do is queued
+/// or running, or auto-fix gave up. `todo` is the fix row (the For you row after a give-up); `n` the try, `max` the cap.
+public struct ChangeAutofix: Codable, Equatable, Sendable {
+    /// queued | running | gave-up (an unknown word is drawn as queued: a fix to-do exists)
+    public var state: String
+    public var n: Int
+    public var max: Int
+    public var todo: Int
+    public init(state: String, n: Int, max: Int = 3, todo: Int) { self.state = state; self.n = n; self.max = max; self.todo = todo }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        state = ((try? c.decodeIfPresent(String.self, forKey: .state)) ?? nil) ?? "queued"
+        n = ((try? c.decodeIfPresent(Int.self, forKey: .n)) ?? nil) ?? 0
+        max = ((try? c.decodeIfPresent(Int.self, forKey: .max)) ?? nil) ?? 3
+        todo = try c.decode(Int.self, forKey: .todo)   // no to-do: no chip (the whole field is dropped)
+    }
+    public var gaveUp: Bool { state == "gave-up" }
+    /// The chip's words, the web board's (ChangesAutofix.chipText): the state always in words, never colour alone.
+    public var text: String {
+        switch state {
+        case "running": return "Auto-fix: Claude is fixing it (to-do #\(todo), try \(n) of \(max))"
+        case "gave-up": return "Auto-fix gave up after \(max) tries: to-do #\(todo) is yours"
+        default: return "Auto-fix: to-do #\(todo) waits for Claude (try \(n) of \(max))"
+        }
+    }
+}
+
+/// The top-level `autofix` of GET /v1/changes (story #327): the cap and the repos (owner/name) it is on for. Served once a
+/// row of his or a switch exists; an older bridge serves none. The app only shows it: the switch is the Mac's board's.
+public struct ChangesAutofix: Codable, Equatable, Sendable {
+    public var max: Int
+    public var repos: [String]
+    public init(max: Int = 3, repos: [String] = []) { self.max = max; self.repos = repos }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        max = ((try? c.decodeIfPresent(Int.self, forKey: .max)) ?? nil) ?? 3
+        repos = ((try? c.decodeIfPresent([String].self, forKey: .repos)) ?? nil) ?? []
+    }
+}
+
 /// One merge request / pull request row as the bridge serves it (changesView): the stored row plus where it sits in the
 /// tree (`depth`, `kids`, `orphan`, `then`) and why it needs a look. Every field but `id` may be missing (a newer or older
 /// bridge); an unknown state is kept as its word and drawn as open.
@@ -88,6 +128,9 @@ public struct ChangeItem: Codable, Equatable, Identifiable, Sendable {
     /// "Fix it" (#2006; to-do #195): the one chat message the bridge decided for this row (bridge/changes.mjs changeFix).
     /// Nil: no button. The app builds no message of its own.
     public var fix: String?
+    /// Story #327: the repo key auto-fix's switch takes (owner/name), on his own live rows; and the chip's state.
+    public var autofixRepo: String?
+    public var autofix: ChangeAutofix?
 
     public var isReview: Bool { role == "review" }
     public var isWatch: Bool { role == "watch" }
@@ -102,13 +145,13 @@ public struct ChangeItem: Codable, Equatable, Identifiable, Sendable {
                 approvals: ChangeApprovals? = nil, comments: ChangeComments? = nil, agent: String? = nil, agentLabel: String? = nil,
                 updated: Double? = nil, endedAt: Double? = nil, depth: Int = 0, kids: [String] = [], orphan: String? = nil,
                 then: String? = nil, retarget: Bool = false, retargetTo: String? = nil, look: [String] = [], role: String = "mine",
-                pin: String? = nil, filtered: String? = nil, fix: String? = nil) {
+                pin: String? = nil, filtered: String? = nil, fix: String? = nil, autofixRepo: String? = nil, autofix: ChangeAutofix? = nil) {
         self.id = id; self.title = title; self.state = state; self.ref = ref ?? Self.defaultRef(id); self.repo = repo; self.url = url
         self.source = source; self.target = target; self.parent = parent; self.pipeline = pipeline; self.conflicts = conflicts
         self.approvals = approvals; self.comments = comments; self.agent = agent; self.agentLabel = agentLabel
         self.updated = updated; self.endedAt = endedAt; self.depth = depth; self.kids = kids; self.orphan = orphan
         self.then = then; self.retarget = retarget; self.retargetTo = retargetTo; self.look = look; self.role = role
-        self.pin = pin; self.filtered = filtered; self.fix = fix
+        self.pin = pin; self.filtered = filtered; self.fix = fix; self.autofixRepo = autofixRepo; self.autofix = autofix
     }
 
     /// The id's trailing "!41" or "#18", else the id (the bridge's own default).
@@ -120,6 +163,7 @@ public struct ChangeItem: Codable, Equatable, Identifiable, Sendable {
     private enum Keys: String, CodingKey {
         case id, ref, repo, title, url, source, target, parent, base, state, pipeline, conflicts, approvals, comments, agent, agentLabel
         case author, updated, created, endedAt, depth, kids, orphan, then, retarget, look, role, pin, filtered, fix
+        case autofixRepo, autofix
     }
     private struct Retarget: Decodable { var to: String? }
     private struct Fix: Codable { var text: String }
@@ -147,6 +191,8 @@ public struct ChangeItem: Codable, Equatable, Identifiable, Sendable {
         role = s(.role) ?? "unknown"   // the bridge always sends it; none: unknown, nobody's (no Fix it)
         pin = s(.pin); filtered = s(.filtered)
         fix = ((try? c.decodeIfPresent(Fix.self, forKey: .fix)) ?? nil)?.text
+        autofixRepo = s(.autofixRepo)
+        autofix = (try? c.decodeIfPresent(ChangeAutofix.self, forKey: .autofix)) ?? nil
     }
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: Keys.self)
@@ -165,6 +211,7 @@ public struct ChangeItem: Codable, Equatable, Identifiable, Sendable {
         try c.encode(role, forKey: .role)   // always: a saved row read back without one would be unknown
         try c.encodeIfPresent(pin, forKey: .pin); try c.encodeIfPresent(filtered, forKey: .filtered)
         try c.encodeIfPresent(fix.map { Fix(text: $0) }, forKey: .fix)
+        try c.encodeIfPresent(autofixRepo, forKey: .autofixRepo); try c.encodeIfPresent(autofix, forKey: .autofix)
     }
 }
 
@@ -236,10 +283,24 @@ public struct ChangesPage: Decodable, Equatable, Sendable {
     public var names: ChangeNames?
     public var filters: ChangeFilters?
     public var hidden: ChangeHidden?
+    /// Story #327: the cap and the repos auto-fix is on for (nil: an older bridge, or nothing of his yet).
+    public var autofix: ChangesAutofix?
     public init(last: Int, changes: [ChangeItem]? = nil, unchanged: Bool? = nil, checkedAt: Double? = nil, names: ChangeNames? = nil,
-                filters: ChangeFilters? = nil, hidden: ChangeHidden? = nil) {
+                filters: ChangeFilters? = nil, hidden: ChangeHidden? = nil, autofix: ChangesAutofix? = nil) {
         self.last = last; self.changes = changes; self.unchanged = unchanged; self.checkedAt = checkedAt; self.names = names
-        self.filters = filters; self.hidden = hidden
+        self.filters = filters; self.hidden = hidden; self.autofix = autofix
+    }
+    private enum CodingKeys: String, CodingKey { case last, changes, unchanged, checkedAt, names, filters, hidden, autofix }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        last = try c.decode(Int.self, forKey: .last)
+        changes = try c.decodeIfPresent([ChangeItem].self, forKey: .changes)
+        unchanged = try c.decodeIfPresent(Bool.self, forKey: .unchanged)
+        checkedAt = try c.decodeIfPresent(Double.self, forKey: .checkedAt)
+        names = try c.decodeIfPresent(ChangeNames.self, forKey: .names)
+        filters = try c.decodeIfPresent(ChangeFilters.self, forKey: .filters)
+        hidden = try c.decodeIfPresent(ChangeHidden.self, forKey: .hidden)
+        autofix = (try? c.decodeIfPresent(ChangesAutofix.self, forKey: .autofix)) ?? nil   // a bad one never loses the page
     }
 }
 
@@ -324,6 +385,8 @@ public final class ChangesStore {
     /// #1998: the bridge's filters (nil until a full answer carries them: an older bridge) and what they keep out.
     public private(set) var filters: ChangeFilters?
     public private(set) var hidden = ChangeHidden()
+    /// Story #327: the repos auto-fix is on for, as the bridge serves them (nil: an older bridge, or nothing of his yet).
+    public private(set) var autofix: ChangesAutofix?
     /// A filters write that failed (the control is put back): the usual unreachable words.
     public private(set) var filtersError: String?
     public private(set) var filtersSaving = false
@@ -379,7 +442,7 @@ public final class ChangesStore {
     }
 
     private func clear() {
-        changes = []; last = 0; loaded = false; checkedAt = nil; filters = nil; hidden = ChangeHidden()
+        changes = []; last = 0; loaded = false; checkedAt = nil; filters = nil; hidden = ChangeHidden(); autofix = nil
         if lower == .changes { lower = .todos }
         isOpen = false
     }
@@ -468,6 +531,7 @@ public final class ChangesStore {
             names = page.names
             filters = page.filters
             hidden = page.hidden ?? ChangeHidden()
+            autofix = page.autofix
         }
         if let c = page.checkedAt { checkedAt = c }
         last = page.last
@@ -503,6 +567,31 @@ public final class ChangesStore {
         let why = await tell(m)
         if let why { fixError[id] = why } else { fixSent[id] = m; fixError[id] = nil }
         return why == nil
+    }
+
+    // MARK: auto-fix (story #327; read-only here)
+
+    /// Opens a to-do in the To-do panel (the window model sets it: TodosStore.show). Nil: the chip is plain words.
+    @ObservationIgnored public var openTodo: (@MainActor (Int) -> Void)?
+
+    /// The repos to list, as the web board lists them (ChangesAutofix.repos): his own live rows' repos, then the ones that
+    /// are on, once each (case ignored), sorted.
+    public var autofixRepos: [String] {
+        var seen = Set<String>(), out: [String] = []
+        for r in changes.compactMap(\.autofixRepo) + (autofix?.repos ?? []) where seen.insert(r.lowercased()).inserted { out.append(r) }
+        return out.sorted { $0.lowercased() < $1.lowercased() }
+    }
+    public func autofixOn(_ repo: String) -> Bool { autofix?.repos.contains { $0.lowercased() == repo.lowercased() } ?? false }
+    /// "Auto-fix: on for o/r" / "Auto-fix: off for every repo", the panel's line (nil: an older bridge).
+    public var autofixSummary: String? {
+        guard let a = autofix else { return nil }
+        return "Auto-fix: " + (a.repos.isEmpty ? "off for every repo" : "on for " + a.repos.joined(separator: ", "))
+    }
+
+    /// The chip's tap: its to-do in the To-do panel.
+    public func openAutofixTodo(_ c: ChangeItem) {
+        guard let a = c.autofix, let openTodo else { return }
+        openTodo(a.todo)
     }
 
     // MARK: filters (#1998)

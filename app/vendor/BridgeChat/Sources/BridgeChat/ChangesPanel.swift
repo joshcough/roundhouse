@@ -64,6 +64,14 @@ public enum ChangesID {
     /// A failed send's reason in that row, and its Retry (should-fix 4: the composer's draft is never touched).
     public static func fixError(_ id: String) -> String { "ai.changes.fix.error.\(id)" }
     public static func fixRetry(_ id: String) -> String { "ai.changes.fix.retry.\(id)" }
+    /// Auto-fix (story #327), the web board's ids: a row's chip, the list's "Auto-fix: on for o/r" line, the filters
+    /// sheet's read-only section, a repo's state in it, its "No open PRs of yours yet." and where it is changed.
+    public static func autofixChip(_ id: String) -> String { "ai.changes.autofix.chip.\(id)" }
+    public static let autofixLine = "ai.changes.filtersLine"
+    public static let autofixSection = "ai.changes.autofix"
+    public static func autofixRepo(_ repo: String) -> String { "ai.changes.autofix.\(repo)" }
+    public static let autofixNone = "ai.changes.autofix.none"
+    public static let autofixReadOnly = "ai.changes.autofix.readOnly"
 }
 
 /// The ⋯ menu's Changes item (#1977), only while the bridge holds changes: the lower slot switched to Changes on a wide
@@ -146,6 +154,8 @@ struct ChangesPanel: View {
     @Environment(\.bridgeChatTheme) private var theme
     @Environment(\.openURL) private var openURL
     @State private var showFilters = false
+    /// Story #327: the read-only auto-fix sheet, from the list's "Auto-fix: … · Details" line.
+    @State private var showAutofix = false
     /// The opened row whose "Ignore <repo>" waits for the confirmation (#1998): drawn in that row, never a system dialog.
     @State private var ignoring: ChangeItem?
     /// The row whose "Fix it" waits for the confirmation (#2006): drawn in that row, never a system dialog.
@@ -174,6 +184,7 @@ struct ChangesPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(ChangesID.panel)
         .sheet(isPresented: $showFilters) { ChangesFiltersSheet(store: store) }
+        .sheet(isPresented: $showAutofix) { ChangesAutofixSheet(store: store) }
     }
 
     private var lookText: some View {
@@ -288,6 +299,7 @@ struct ChangesPanel: View {
                 Text(emptyText).font(.footnote).foregroundStyle(dim).padding(14)
                     .accessibilityIdentifier(ChangesID.empty)
             }
+            autofixLine
             ForEach(store.groups, id: \.role) { g in
                 if let h = store.header(g.role) { groupHeader(h, role: g.role, count: g.rows.filter { $0.depth == 0 }.count) }
                 ForEach(g.rows) { c in row(c).id(c.id); Rectangle().fill(line.opacity(0.6)).frame(height: 1) }
@@ -389,6 +401,7 @@ struct ChangesPanel: View {
             .accessibilityIdentifier(ChangesID.row(c.id))
             .accessibilityValue(open ? "expanded" : "collapsed")
             .accessibilityAddTraits(.isButton)
+            autofixChip(c)
             fixLine(c)
             if open { detail(c) }
         }
@@ -514,6 +527,58 @@ struct ChangesPanel: View {
 }
 
 extension ChangesPanel {
+    #if os(iOS)
+    static let touchHeight: CGFloat = 44   // the style guide's touch target
+    #else
+    static let touchHeight: CGFloat = 36
+    #endif
+
+    /// "Auto-fix: on for o/r · Details" (story #327), first in the list while the bridge serves auto-fix: a tap opens the
+    /// read-only auto-fix sheet (each repo's state in words). The switch itself is the Mac's board's.
+    @ViewBuilder var autofixLine: some View {
+        if let t = store.autofixSummary {
+            Button { showAutofix = true } label: {
+                (Text(t) + Text(" \u{b7} ") + Text(store.autofix?.repos.isEmpty == false ? "Details" : "What is this?").foregroundColor(.accentColor))
+                    .font(.footnote).foregroundStyle(theme.dim ?? .secondary).multilineTextAlignment(.leading)
+                    .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: Self.touchHeight, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(ChangesID.autofixLine)
+            .accessibilityHint("Shows which repos auto-fix is on for")
+        }
+    }
+
+    /// The auto-fix chip (story #327): a Secondary button, words that carry the state (queued, running, gave up) with a
+    /// symbol; gave-up in warn. A tap opens its to-do in To do.
+    @ViewBuilder func autofixChip(_ c: ChangeItem) -> some View {
+        if let a = c.autofix {
+            let warn = Color(red: 0xE8 / 255, green: 0x9A / 255, blue: 0x4B / 255)   // tokens.json `warn`
+            let icon = a.gaveUp ? "exclamationmark.triangle" : a.state == "running" ? "hammer" : "clock"
+            Button { store.openAutofixTodo(c) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: icon).accessibilityHidden(true)
+                    Text(a.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    if store.openTodo != nil {   // a tap opens the to-do (review round 1: say it can be tapped)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                    }
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(a.gaveUp ? warn : (theme.text ?? .primary))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: Self.touchHeight, alignment: .leading)
+                .background(theme.button ?? Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(a.gaveUp ? warn.opacity(0.8) : (theme.border ?? Color.secondary.opacity(0.35)), lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            .disabled(store.openTodo == nil)
+            .accessibilityIdentifier(ChangesID.autofixChip(c.id))
+            .accessibilityHint(store.openTodo == nil ? "" : "Opens to-do \(a.todo)")
+        }
+    }
+
     /// "Fix it" (#2006): one chat message to the coordinator naming the change and why ("Fix change shop/api!41: pipeline
     /// failed"). A tap asks in the row first (Cancel first, so a second tap in the same place cannot send); nothing starts
     /// by itself. After the send: "Sent to Claude" until the reason changes.

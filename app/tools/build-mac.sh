@@ -18,7 +18,7 @@ if [ -f "$HOME/.appstoreconnect/upload.env" ]; then
 fi
 ../tools/bridgechat-sync.sh --ensure   # a branch's swift/ or board changes are vendored by main's CI only after the merge
 trap '../tools/bridgechat-sync.sh --release' EXIT   # a test or build run leaves app/vendor as HEAD has it (to-do #1238)
-xcodegen generate
+xcodegen generate --spec project-mac.yml   # no widget extension, no App Group on the Mac (project-mac.yml)
 # a no-change build keeps the old bundle (and its old signing): drop it so every build re-signs, as build-ipad.sh does
 rm -rf "build/Build/Products/$CONFIG-iphoneos/RoundhouseChat.app"
 # The Mac is a registered device in the team (first build registered it); the profile then covers it.

@@ -344,7 +344,7 @@ async function workGuard(ev) {
   try { fs.writeFileSync(WORK_FILE(), JSON.stringify({session: ev.session_id, sig: j.sig, at: nowMs()})); } catch { return ""; } // cannot remember it: never refuse (it would repeat)
   return `WORK AVAILABLE: no worker is running and ready work waits. ${String(j.text).slice(0, 1500)}\nStart a worker on each, top first, up to the free slots (every story named has a criterion Claude can meet). If one truly cannot start, give its to-do a not-before or a wait (or say why in chat) and end the turn again; this list is not refused twice.`;
 }
-// The reply guard (story #356: Josh saw replies in the terminal that never reached the chat). While the ear is on, the
+// The reply guard (story #356: the user saw replies in the terminal that never reached the chat). While the ear is on, the
 // registered AI's turn that ends with text but sent nothing to the chat since its last input (a chat message, GRANT,
 // REPORT, a worker's hand-back, a task notice: tools/reply-guard.mjs) is refused ONCE, naming the --say fix; if the next
 // stop of that same turn still sent nothing, the hook posts the text itself (POST /v1/inbox, as --say does), line breaks

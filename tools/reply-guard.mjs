@@ -32,7 +32,7 @@ const hookText = e => e.isMeta || e.hookText || e.isCompactSummary || /^(Stop ho
 const isInput = e => main(e) && e.type === "user" && !hookText(e) && blocks(e).some(b => b.type === "text" && String(b.text).trim());
 
 // A Bash command that sends something to the chat: one of its commands (split at newlines, ;, && and ||) RUNS the bridge's
-// CLI (bridge.mjs or claude-bridge.mjs, by node, a $CLI-style variable or its own path) with --say, --done, --ask or
+// CLI (bridge.mjs or its older name, by node, a $CLI-style variable or its own path) with --say, --done, --ask or
 // --agent-done (or --no-reply: no reply was meant), or closes a story with a note (stories.mjs close --note echoes to the
 // chat). A commit message or a grep that only names "bridge.mjs --say" runs nothing.
 const RUNS_CLI = /^\s*(?:\w+=\S*\s+)*(?:(?:nice|nohup|time)(?:\s+-n\s*-?\d+)?\s+)*(?:node\s+)?["']?(?:[^\s"']*\/)?(?:(?:claude-)?bridge\.mjs|\$\{?\w*CLI\w*\}?)["']?(?=\s)/;

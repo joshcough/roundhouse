@@ -11,7 +11,7 @@ import {sandbox, fixture, run, hookEnv, WATCH_CMD} from "./helpers/hook-runner.m
 import {tempDir} from "./helpers/temp.mjs";
 import {lastTurn, outputFileOf, sendsToChat} from "../tools/reply-guard.mjs";
 
-const CLI_CMD = "node ~/dev/joshcough/home-bridge/roundhouse/tools/bridge.mjs";
+const CLI_CMD = "node ~/code/roundhouse/tools/bridge.mjs";
 let n = 0;
 const id = () => "u" + (++n);
 const input = text => ({type: "user", uuid: id(), isSidechain: false, message: {role: "user", content: text}});
@@ -171,7 +171,7 @@ test("the stop guard's loop guard (a watcher start refused) still gives a refuse
 
 test("sendsToChat: the CLI run with a send flag counts; a command that only names it does not", () => {
   for (const c of [`${CLI_CMD} --say "x"`, 'node "$CLI" --done 12 "x"', '"$CLI" --say x', 'cd /tmp && node tools/bridge.mjs --agent-done w1 --report x', `${CLI_CMD} --read 12 --no-reply`,
-    'node ~/x/tools/stories.mjs close joshcough/roundhouse#3 --note "done"', `nice -n 15 ${CLI_CMD} --say "x"`, `${CLI_CMD} --say "$(cat <<'EOF'\nline\nEOF\n)"`])
+    'node ~/x/tools/stories.mjs close owner/roundhouse#3 --note "done"', `nice -n 15 ${CLI_CMD} --say "x"`, `${CLI_CMD} --say "$(cat <<'EOF'\nline\nEOF\n)"`])
     assert.ok(sendsToChat(c), c);
   for (const c of ['git commit -m "bridge.mjs: fix --say"', 'grep -n -- "--say" tools/bridge.mjs', 'node tools/bridge-hook.mjs --done', `${CLI_CMD} --status "x"`, 'echo node tools/bridge.mjs --say'])
     assert.ok(!sendsToChat(c), c);

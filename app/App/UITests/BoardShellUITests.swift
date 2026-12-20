@@ -82,7 +82,10 @@ final class BoardShellUITests: XCTestCase {
             }
             // the web view's title is not one element XCUITest can find: the label sits to its right, near the top
             XCTAssertLessThan(conn.frame.maxY, app.frame.minY + 140, "the label is in the header's first row")
-            XCTAssertGreaterThan(conn.frame.minX, app.frame.width * 0.4, "beside the gear, right of the title")
+            // Right of the title: a third of the width, not 0.4. The header's right side keeps gaining buttons (search,
+            // story #326), and on an iPhone 17 Pro (402 pt) the label now starts at 159 pt, still clear of the title.
+            XCTAssertGreaterThan(conn.frame.minX, app.frame.width / 3, "right of the title")
+            XCTAssertLessThanOrEqual(conn.frame.maxX, gear.frame.minX, "beside the gear, on its left")
             XCTAssertLessThanOrEqual(conn.frame.maxX, app.frame.maxX, "the label fits on screen")
             XCTAssertLessThanOrEqual(help.frame.maxX, app.frame.maxX, "? fits on screen")
         }

@@ -172,7 +172,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story", "group"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
 export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
@@ -692,6 +692,18 @@ export function parseStory(v) {
   if (!ref) throw fail(400, "story is a story's reference (owner/repo#12) or none; not " + JSON.stringify(String(v).slice(0, 60)));
   return ref;
 }
+// A row's hand-made group (story #358): a short name the To-do panel draws its rows under, one header a group. Spaces
+// squeezed, at most TODO_GROUP_MAX characters, no control characters. "" / null / "none" → "" (no group).
+export const TODO_GROUP_MAX = 40;
+export function parseGroup(v) {
+  if (v == null) return "";
+  if (typeof v !== "string") throw fail(400, "group is a short name or none");
+  const g = v.replace(/\s+/g, " ").trim();
+  if (g === "" || g.toLowerCase() === "none") return "";
+  if (/[\u0000-\u001f\u007f]/.test(g)) throw fail(400, "a group's name has no control characters");
+  if (g.length > TODO_GROUP_MAX) throw fail(400, "a group's name is at most " + TODO_GROUP_MAX + " characters");
+  return g;
+}
 export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findChange = () => null, opts = {}) {
   if (!b || typeof b !== "object") throw fail(400, "a to-do needs a title");
   const title = String(b.title == null ? "" : b.title).replace(/\s+/g, " ").trim();
@@ -712,6 +724,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   const notBefore = kind === "result" ? 0 : parseNotBefore(b.notBefore, now);
   const images = todoImages(b.images);
   const story = parseStory(b.story);
+  const group = parseGroup(b.group);
   if (opts.posted) { // a retry or a second add of the same row (item 4): the first one answers
     const dup = todoDup(box, kind, title, b.from, now, findAgent);
     if (dup) { opts.dup = dup.id; return dup; }
@@ -735,6 +748,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   if (waits.length) { t.blockedBy = waits; t.blk = true; }
   if (notBefore) { t.notBefore = notBefore; t.blk = true; }
   if (story) t.story = story;
+  if (group) t.group = group;
   if (closes.length) t.closesOn = closes;
   if (from) t.from = from;
   if (Array.isArray(opts.changes) && kind !== "result") { // issue #52: the changes it names, and the ones it closes on
@@ -910,6 +924,13 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
     const v = parseStory(body ? body.story : null);
     if ((t.story || "") === v) return {todo: t, changed: false};
     if (v) t.story = v; else delete t.story;
+    t.rev = ++box.last;
+    return {todo: t, changed: true};
+  }
+  if (action === "group") { // story #358: the hand-made group the panel draws it under (body.group a name, or "none")
+    const v = parseGroup(body ? body.group : null);
+    if ((t.group || "") === v) return {todo: t, changed: false};
+    if (v) t.group = v; else delete t.group;
     t.rev = ++box.last;
     return {todo: t, changed: true};
   }
@@ -1318,6 +1339,14 @@ export function todoFacts(row) {
 }
 // Mark all seen (Catch up): the done rows among `ids` (the ones the board shows, so a row that arrived since stays
 // unseen). Throws {code: 400} on a bad list. Answers the ids it changed.
+// POST /v1/todos/later (story #358, a group's one action): {ids: [n, ...], later: true|false} → {ids, park}; throws {code: 400}.
+export const TODO_LATER_MAX = 200;
+export function todosLaterBody(b) {
+  const ids = b && b.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > TODO_LATER_MAX || !ids.every(n => Number.isInteger(n) && n > 0)) throw fail(400, "ids is a list of 1 to " + TODO_LATER_MAX + " to-do numbers");
+  if (typeof b.later !== "boolean") throw fail(400, "later is true (move them to Later) or false (bring them back)");
+  return {ids: [...new Set(ids)], park: b.later};
+}
 export function todosSeen(box, ids) {
   if (!Array.isArray(ids) || ids.length > TODO_SEEN_MAX || !ids.every(n => Number.isInteger(n) && n > 0)) throw fail(400, "ids is a list of at most " + TODO_SEEN_MAX + " to-do numbers");
   const want = new Set(ids), out = [];

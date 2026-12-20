@@ -387,7 +387,7 @@ import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettings
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, parseGroup} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -644,6 +644,9 @@ export function watcherArgs(argv, cmd) {
 //                                                 checked, the bridge never calls the forge. GET /v1/stories names the
 //                                                 open to-dos and live agents on each story
 //   --todo-story <id> <owner/repo#n>|none         set or clear a row's story (this Mac only)
+//   --todo-group <id> <name>|none                 set or clear a row's hand-made group (story #358): the To-do panel
+//                                                 draws a group's rows under one header (a story's rows group by
+//                                                 themselves); --group <name> on --todo-add too
 //   --todo-priority <id> high|normal|low [--force] set its priority; one the user set on the board or an app is refused
 //                                                 unless --force (his choice wins)
 //   --closes-on <list> (on --todo-add and --todo-block; #2012)  what finishes the row: change:<id>:merged,
@@ -719,6 +722,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (has("--attention")) body.attention = attentionArg(flag("--attention", ""));
     if (has("--not-before")) body.notBefore = notBeforeArg(flag("--not-before", ""), "--not-before");
     if (has("--story")) body.story = storyArg(flag("--story", ""), "--story");
+    if (has("--group")) body.group = groupArg(flag("--group", ""), "--group");
     const kind = String(body.kind || "for-you");
     if (!String(detail || "").trim() && !body.why && !body.steps && !body.doneWhen && ["for-you", "for-me", "for-claude", "for-ai"].includes(kind)) {
       if (!has("--no-detail")) throw new Error("--todo-add: a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
@@ -776,6 +780,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "closes", closesOn: v.toLowerCase() === "none" ? "none" : v.split(",").map(x => x.trim()).filter(Boolean)}};
   }
   if (action === "story") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, story: storyArg(P.list[1], "--todo-story " + id) || "none"}}; // docs/stories.md
+  if (action === "group") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, group: groupArg(P.list[1], "--todo-group " + id) || "none"}}; // story #358
   if (action === "not-before") { // to-do #211: the server parses it again with its own clock
     const v = notBeforeArg(P.list[1], "--todo-not-before " + id);
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "notbefore", notBefore: v === "" ? "none" : v}};
@@ -792,6 +797,10 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
 // --attention (bridge/catchup.mjs): why a row Claude closes is worth the user's look; anything else throws naming the flag.
 function attentionArg(v) {
   try { return parseAttention(v) || (() => { throw new Error(""); })(); } catch (err) { throw new Error("--attention takes " + CATCH_UP_REASONS.join(", ")); }
+}
+// --group / --todo-group (story #358): the name is checked here (todos.mjs parseGroup), so a bad one never reaches the bridge.
+function groupArg(v, what) {
+  try { return parseGroup(String(v == null ? "" : v)); } catch (err) { throw new Error(what + ": " + err.message); }
 }
 // --story / --todo-story (docs/stories.md): the shape is checked here (todos.mjs parseStory), so a typo never reaches the bridge.
 function storyArg(v, what) {
@@ -1208,6 +1217,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
         else if (todoCmd === "--todo-step") { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
         else if (todoCmd === "--todo-pass") { const t = j.todo || {}, y = t.yourStep; console.log("to-do #" + r.path.split("/")[3] + ": " + (t.turn === "you" ? "his move" + (y ? " (his step " + y.n + " of " + y.of + ": " + y.text + ")" : "") : "still " + (t.turn || "open"))); }
+        else if (todoCmd === "--todo-group") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.group ? "in group \"" + j.todo.group + "\"" : "in no group"));
         else if (todoCmd === "--todo-story") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.story ? "story " + j.todo.story : "no story"));
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
@@ -4982,6 +4992,33 @@ const server = http.createServer(async (req, res) => {
     if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-dos seen: ${ids.map(n => "#" + n).join(" ")}`); }
     return json(res, 200, {last: box.last, seen: ids});
   }
+  if (url.pathname === "/v1/todos/later" && req.method === "POST") { // story #358: a group's "Move all to Later" / "Bring all back" {ids, later: true|false}; the same rule as each row's own Later
+    let raw; try { raw = await readBodyCapped(req, 8 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(raw || "{}"); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    let ids, park; try { ({ids, park} = todosLaterBody(b)); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (boardish(req) && !boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
+    const box = todosLoad(TODOS_FILE);
+    todoAgentBox = null;
+    const now = Date.now(), moved = [], backToClaude = [];
+    for (const id of ids) {
+      let r; try { r = todosAct(box, id, park ? "later" : "back", now, {}, todoFindAgent, todoFindChange, allows("tick-by-him", actor(req))); } catch (err) { if (err && err.code) continue; throw err; } // done, a question, a review row, not there (4xx): skipped, as its own button would refuse it
+      if (!r.changed) continue;
+      moved.push(r.todo.id);
+      if (r.back === "claude") backToClaude.push(r.todo);
+    }
+    const settled = todosSettle(box, todoAgents(box, null), now, todoChanges(box, null), todoSwept(box));
+    if (moved.length || settled.changed) {
+      todosSave(TODOS_FILE, box);
+      if (moved.length) console.log(`to-dos ${park ? "to Later" : "back"}: ${moved.map(n => "#" + n).join(" ")}`);
+      todosClosedRows(box, settled.closed);
+      const back = backToClaude.filter(t => todoReady(box, t, null, now)).map(t => t.id);
+      const ready = [...new Set([...(settled.ready || []), ...back])];
+      if (ready.length) todosReadyRows(box, ready); // one wake-up for every row that came back to Claude ready, not one each
+    }
+    if (moved.length) badgeChanged();
+    return json(res, 200, {last: box.last, moved});
+  }
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
     let b;
@@ -4990,7 +5027,7 @@ const server = http.createServer(async (req, res) => {
       const r = boardTodoAction(req.headers["content-type"], raw);
       if (r.error) { refusedLog(`board to-do refused (${r.error[0]}): #${todoAct[1]}: ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
       if (!boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
-      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "pass" ? {to: r.to, ...(r.text ? {text: r.text} : {})} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {}), ...(r.action === "stale" ? {row: r.row, do: r.do, ...(r.notBefore ? {notBefore: r.notBefore} : {})} : {})};
+      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {}), ...(r.action === "pass" ? {to: r.to, ...(r.text ? {text: r.text} : {})} : {}), ...(r.action === "step" ? {step: r.step, done: r.done, ...(r.value != null ? {value: r.value} : {})} : {}), ...(r.action === "stale" ? {row: r.row, do: r.do, ...(r.notBefore ? {notBefore: r.notBefore} : {})} : {}), ...(r.action === "group" ? {group: r.group} : {})};
     } else { try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
     { // block / order: only this Mac (the coordinator); unblock: this Mac, or the apps on a tailnet bridge (todoActionError)
       const why = todoActionError(req, b && b.action);

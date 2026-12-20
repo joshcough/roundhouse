@@ -41,34 +41,33 @@ export const commitDir = (entry, home) => {
   return r.startsWith("/") ? path.resolve(r) : "";
 };
 // A bare name ("roundhouse", "OWNER/roundhouse", with or without a trailing "(note)") names a known repo: the checkout of
-// that name under ~/dev/joshcough, a configured repo dir (`repoDirs`) of that folder name or whose origin is that
+// that name beside the worktree's main checkout (the folder the repos live in), a configured repo dir (`repoDirs`) or folder of repos (`roots`) of that folder name or whose origin is that
 // owner/repo, or the worktree's own repo (its origin, and the main checkout its worktree belongs to).
 export const bareName = entry => String(entry == null ? "" : entry).trim().split(/\s+/)[1]?.replace(/\(.*$/, "").replace(/[,;]+$/, "").toLowerCase() || "";
 const originRepo = async (git, d) => { const r = await git(["-C", d, "remote", "get-url", "origin"]); const m = r && r.ok ? /([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?\s*$/.exec(String(r.out || "").trim()) : null; return m ? m[1].toLowerCase() : ""; };
-async function namedRepoDirs(name, worktree, {git, isDir, home, repoDirs}) {
+async function namedRepoDirs(name, worktree, {git, isDir, repoDirs, roots}) {
   if (!name || name.startsWith("/") || name.startsWith("~") || name.includes("..")) return [];
   const base = name.split("/").pop(), out = [];
-  if (!name.includes("/") && home && /^[\w][\w.-]*$/.test(name)) out.push(path.join(home, "dev", "joshcough", name));
-  for (const d of repoDirs) if (path.basename(d).toLowerCase() === base && (!name.includes("/") || (await originRepo(git, d)) === name)) out.push(d);
+  let own = "", common = "";
   if (worktree) {
-    const own = await originRepo(git, worktree);
-    if (own && (own === name || own.split("/")[1] === name)) {
-      out.push(worktree);
-      const c = await git(["-C", worktree, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
-      const cd = c && c.ok ? String(c.out || "").trim() : "";
-      if (cd.endsWith("/.git")) out.push(path.dirname(cd));
-    }
+    own = await originRepo(git, worktree);
+    const c = await git(["-C", worktree, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    const cd = c && c.ok ? String(c.out || "").trim() : "";
+    if (cd.endsWith("/.git")) common = path.dirname(cd);
   }
+  if (!name.includes("/") && /^[\w][\w.-]*$/.test(name)) for (const root of [common && path.dirname(common), ...roots]) if (root) out.push(path.join(root, name));
+  for (const d of repoDirs) if (path.basename(d).toLowerCase() === base && (!name.includes("/") || (await originRepo(git, d)) === name)) out.push(d);
+  if (worktree && own && (own === name || own.split("/")[1] === name)) out.push(worktree, ...(common ? [common] : []));
   return out.filter(d => isDir(d));
 }
-export async function commitsOffRemote(result, worktree, {git, isDir = () => true, home = "", repoDirs = []} = {}) {
+export async function commitsOffRemote(result, worktree, {git, isDir = () => true, home = "", repoDirs = [], roots = []} = {}) {
   const entries = (isObj(result) && Array.isArray(result.commits) ? result.commits : []);
   const hashes = resultHashes(result);
   if (!hashes.length) return "";
   const dirsOf = async h => {
     const mine = entries.filter(c => String(c).trim().split(/\s+/)[0].toLowerCase() === h);
     const named = mine.map(c => commitDir(c, home)).filter(d => d && isDir(d));
-    for (const c of mine) if (!commitDir(c, home)) named.push(...await namedRepoDirs(bareName(c), worktree, {git, isDir, home, repoDirs}));
+    for (const c of mine) if (!commitDir(c, home)) named.push(...await namedRepoDirs(bareName(c), worktree, {git, isDir, repoDirs, roots}));
     return [...new Set([...named, ...(worktree ? [worktree] : [])])];
   };
   for (const h of hashes) {

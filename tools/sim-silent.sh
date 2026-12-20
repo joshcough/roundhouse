@@ -30,7 +30,13 @@
 #                       and audio bridge after `simctl bootstatus -b` returns, so a 0 posted then is lost or the
 #                       settings file is not there yet, and 20 s was not always enough (2026-12-16: a fresh tools/test.sh
 #                       simulator was refused at volume 60). Nothing is installed or launched while it waits.
-#   SIM_SILENT_BOOT     seconds after a simulator is first silent in which a returning volume is its boot (default 30)
+#   SIM_SILENT_BOOT     seconds after a simulator has finished booting (`simctl bootstatus`) and been silent in which a
+#                       returning volume is still its boot (default 30). While its boot is still going, a returning
+#                       volume is always its boot: SpringBoard publishes its default 60 late in a boot, and on a busy Mac
+#                       that came more than 30 s after the watch first silenced a simulator another run had just booted
+#                       (to-do #1744: a Roundhouse UI test booted an iPhone while another app's run's watch was up; nothing
+#                       was launched on it yet, but the run failed as "came back"). A boot that has not finished within
+#                       SIM_SILENT_READY seconds of the watch first seeing the simulator counts as finished then.
 #   SIM_SILENT_DEVICES  the simulators' folder (default ~/Library/Developer/CoreSimulator/Devices)
 # Inside `run` the command sees SIM_SILENT=1.
 set -u
@@ -106,18 +112,39 @@ cmd_check() {
   return "$bad"
 }
 
-# The watch: one pass over the booted simulators. $1 = the folder with its notes (seen/<udid> holds the time it was
-# first silent; passes, failed, back). A volume that returns in a simulator's first SIM_SILENT_BOOT seconds is its boot
-# (SpringBoard publishes its volume once it is up, perhaps after our first 0) and is only set to 0 again; later it
-# counts as "came back" and fails the run.
+# When a simulator's boot counts as finished, for the watch: the time `simctl bootstatus` returned for it (up/<udid>,
+# written by a waiter started the first time the watch sees it), or SIM_SILENT_READY seconds after that first sighting
+# (found/<udid>) when it has not returned by then. Empty while the boot is still going.
+boot_done_at() {
+  local dir="$1" u="$2" found
+  if [ -s "$dir/up/$u" ]; then cat "$dir/up/$u"; return; fi
+  found="$(cat "$dir/found/$u" 2>/dev/null)" || return 0
+  [ -n "$found" ] && [ $(($(date +%s) - found)) -ge "$READY" ] && echo $((found + READY))
+  return 0
+}
+# The watch: one pass over the booted simulators. $1 = the folder with its notes (found/<udid> holds the time the watch
+# first saw it, up/<udid> when its boot finished, seen/<udid> when it was first silent; passes, failed, back, waiters).
+# A volume that returns while a simulator is still booting, or in the first SIM_SILENT_BOOT seconds after it has both
+# finished booting and been silent, is its boot (SpringBoard publishes its volume late in the boot, perhaps after our
+# first 0) and is only set to 0 again; later it counts as "came back" and fails the run.
 watch_pass() {
-  local dir="$1" u v now first
+  local dir="$1" u v now first fin
   for u in $(booted); do
+    if [ ! -e "$dir/found/$u" ]; then
+      date +%s > "$dir/found/$u"
+      # bootstatus (no -b) waits for a booting simulator to finish and returns at once for a booted one. No output:
+      # the run's folder may be gone by the time it returns.
+      ( xcrun simctl bootstatus "$u" >/dev/null 2>&1 & echo "$!" >> "$dir/waiters"; wait "$!"; date +%s > "$dir/up/$u" ) >/dev/null 2>&1 &
+    fi
     v="$(volume "$u")"
     if [ "$v" != 0 ]; then
-      if [ -e "$dir/seen/$u" ]; then
+      fin="$(boot_done_at "$dir" "$u")"
+      if [ -e "$dir/seen/$u" ] && [ -n "$fin" ]; then
         now="$(date +%s)"; first="$(cat "$dir/seen/$u")"
+        [ "$fin" -gt "$first" ] && first="$fin"
         if [ $((now - first)) -gt "$BOOT" ]; then echo "$u $v" >> "$dir/back"; say "simulator $u: volume came back ($v); setting 0 again"; fi
+      elif [ -e "$dir/seen/$u" ]; then
+        say "simulator $u is still booting: its boot set volume $v; setting 0 again"
       fi
       if ! silence "$u"; then echo "$u" >> "$dir/failed"; refuse "$u"; continue; fi
     fi
@@ -130,7 +157,7 @@ cmd_run() {
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || { echo "usage: sim-silent.sh run -- <command...>" >&2; exit 2; }
   local dir; dir="$(mktemp -d "${TMPDIR:-/tmp}/sim-silent.XXXXXX")"
-  mkdir "$dir/seen"; : > "$dir/passes"; : > "$dir/failed"; : > "$dir/back"
+  mkdir "$dir/seen" "$dir/found" "$dir/up"; : > "$dir/passes"; : > "$dir/failed"; : > "$dir/back"; : > "$dir/waiters"
   ( trap 'exit 0' TERM INT; while :; do watch_pass "$dir"; sleep "$EVERY"; done ) &
   local watch=$!
   SIM_SILENT=1 "$@" &
@@ -145,6 +172,7 @@ cmd_run() {
   local passes seen failed back
   passes="$(wc -l < "$dir/passes" | tr -d ' ')"; seen="$(ls "$dir/seen" | wc -l | tr -d ' ')"
   failed="$(sort -u "$dir/failed" | wc -l | tr -d ' ')"; back="$(wc -l < "$dir/back" | tr -d ' ')"
+  local w; for w in $(cat "$dir/waiters"); do kill "$w" 2>/dev/null; done   # bootstatus waiters still going
   rm -rf "$dir"
   if [ "$failed" -gt 0 ] || [ "$back" -gt 0 ]; then
     say "NOT SILENT: $failed simulator(s) could not be set to volume 0 (shut down), volume came back $back time(s); $passes checks"

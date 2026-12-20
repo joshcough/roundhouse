@@ -1914,6 +1914,10 @@ handleAction = case _ of
   LaterGroup ids park -> moveLater ids park true
   GroupDraft id v -> H.modify_ \st -> st { stepDrafts = M.insert ("group:" <> show id) v st.stepDrafts }
   GroupTodo id g -> setGroup id g
+  GroupKey id e -> when (KE.key e == "Enter") do
+    s <- H.get
+    let v = trim (fromMaybe "" (M.lookup ("group:" <> show id) s.stepDrafts))
+    for_ (find (\t -> t.id == id) s.todos) \t -> unless (v == "" || Just v == t.group) (setGroup id v)
   SeenTodo id -> markTodosSeen [ id ] (\_ -> seenTodo id)
   PriorityTodo id p -> setPriority id p
   SeenAll ids -> markTodosSeen ids seenTodos
@@ -2752,7 +2756,9 @@ setGroup id g = do
   s0 <- H.get
   unless (elem id s0.ticking) do
     for_ (find (\t -> t.id == id && not t.done) s0.todos) \row -> do
-      let v = if trim g == "" then Nothing else Just (trim g)
+      -- a name that matches a group in use (any case or spacing) takes that group's spelling
+      let same = TH.groupKeyOf (row { group = Just (trim g) })
+      let v = if trim g == "" then Nothing else Just (fromMaybe (trim g) (find (\n -> map _.key (TH.groupKeyOf (row { group = Just n })) == map _.key same) (TH.groupNames (filter (not <<< _.done) s0.todos))))
       H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { group = v } else t) st.todos, tickError = Nothing }
       r <- groupTodo id (fromMaybe "" v)
       now <- H.gets _.now

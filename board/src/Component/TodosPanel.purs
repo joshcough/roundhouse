@@ -192,10 +192,10 @@ render p =
                   , HP.type_ HP.ButtonButton
                   , HP.disabled busy
                   , HE.onClick \_ -> LaterGroup movable (not back)
-                  , HP.title (if back then "Each goes back to its own column: Needs you or Claude's work" else "Out of this list until you bring them back; each stays whose it is")
+                  , HP.title (if back then "Every to-do of this group in Later goes back to its own column: Needs you or Claude's work" else "Out of this list until you bring them back; each stays whose it is. The group waits on the Later tab")
                   , testId (tid <> ".move")
                   ]
-                  [ HH.text (if back then "Bring " <> (if m == n then "all " else "") <> show m <> " back" else "Move " <> (if m == n then "all " else "") <> show m <> " to Later") ]
+                  [ HH.text (if back then (if m == 1 then "Bring it back" else "Bring " <> (if m == n then "all " else "") <> show m <> " back") else if m == 1 then "Move it to Later" else "Move " <> (if m == n then "all " else "") <> show m <> " to Later") ]
               ]
           ]
             <> (if folded then [] else map (\t -> row (isBlockedRow t) t) g.rows)
@@ -446,9 +446,10 @@ render p =
                   , HP.attr (HH.AttrName "autocomplete") "off"
                   , HP.disabled busy
                   , HE.onValueInput (GroupDraft t.id)
+                  , HE.onKeyDown (GroupKey t.id)
                   , testId ("ai.todos.group.input." <> show t.id)
                   ]
-              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (busy || trim draft == "" || same), HE.onClick \_ -> GroupTodo t.id (trim draft), HP.title "Put this to-do in the group with this name (a new name makes a new group)", testId ("ai.todos.group.set." <> show t.id) ] [ HH.text (if cur == "" then "Put in group" else "Move to group") ]
+              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (busy || trim draft == "" || same), HE.onClick \_ -> GroupTodo t.id (trim draft), HP.title "Put this to-do in the group with this name (Enter does it too; a new name makes a new group)", testId ("ai.todos.group.set." <> show t.id) ] [ HH.text (if cur == "" then "Put in group" else "Move to group") ]
               , if cur == "" then HH.text ""
                 else HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> GroupTodo t.id "", HP.title ("Take it out of " <> cur), testId ("ai.todos.group.clear." <> show t.id) ] [ HH.text "Take out" ]
               ]

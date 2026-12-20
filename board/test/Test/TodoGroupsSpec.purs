@@ -81,7 +81,7 @@ spec = describe "to-do groups (story #358)" do
   it "AC3: the button counts the rows that can move ('Move all 2' / 'Move 1' when one cannot); on Later it brings them all back" do
     let f = facts ForYou rows [] []
     elem "text=Move all 2 to Later" f `shouldEqual` true
-    elem "text=Move 1 to Later" f `shouldEqual` true
+    elem "text=Move it to Later" f `shouldEqual` true
     elem "text=Bring all 2 back" (facts Open parked [] []) `shouldEqual` true
   it "the opened row's Group field: Put in group on a row without one, Move to group and Take out on one with one" do
     let f = facts ForYou rows [] [ 1, 3 ]
@@ -98,3 +98,7 @@ spec = describe "to-do groups (story #358)" do
     let f = htmlFacts (TodosPanel.render ((props ForYou rows [ "g:release prep" ] []) { filter = "release" }))
     elem "testid=ai.todos.group.0" f `shouldEqual` false
     elem "testid=ai.todos.row.3" f `shouldEqual` true
+  it "the filter finds a group's rows by the group's name" do
+    let f = htmlFacts (TodosPanel.render ((props ForYou rows [] []) { filter = "prep" }))
+    elem "testid=ai.todos.row.5" f `shouldEqual` true
+    elem "testid=ai.todos.row.1" f `shouldEqual` false

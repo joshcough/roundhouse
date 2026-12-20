@@ -125,7 +125,7 @@ readyCount CatchUp ts = length (filter (\t -> tabOf t == CatchUp) ts)
 readyCount tab ts = length (filter (\t -> tabOf t == tab && not (isBlocked t)) ts)
 
 matches :: String -> Todo -> Boolean
-matches q t = q == "" || contains (Pattern (toLower q)) (toLower (t.title <> " #" <> show t.id))
+matches q t = q == "" || contains (Pattern (toLower q)) (toLower (t.title <> " #" <> show t.id <> maybe "" (" " <> _) t.group)) -- story #358: a group's name finds its rows
 
 -- | A tab's rows in the served order: ready, then the blocked group (Done: the done rows).
 rowsOf :: Tab -> String -> Array Todo -> { ready :: Array Todo, blocked :: Array Todo }

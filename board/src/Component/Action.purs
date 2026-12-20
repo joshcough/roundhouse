@@ -85,6 +85,7 @@ data Action
   | FoldTodoGroup String -- story #358: a to-do group's header folds or unfolds it (its key; board.todoGroupFolds)
   | GroupDraft Int String -- story #358: the opened row's Group field as he types
   | GroupTodo Int String -- story #358: put the row in the group with this name ("" takes it out)
+  | GroupKey Int KeyboardEvent -- story #358: Enter in the Group field saves it
   | PriorityTodo Int String -- his priority chip: the row's new level
   | SeenTodo Int
   | SeenAll (Array Int)

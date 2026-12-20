@@ -45,6 +45,33 @@ Claude process, and it must not be in copy mode. If anyone has typed in an attac
 sends nothing, so your half-typed words are never sent. Only your own tap can press Compact
 (`POST /v1/session/compact`): the Mac's board, or a paired app's board. A local program such as the CLI cannot.
 
+## Clear and Restart (story #357)
+
+With tmux, the header shows one **Claude** chip, left of the gear, instead of the Compact button. It opens a small
+menu with Compact, Clear and Restart, each with a line saying what it does. An item that cannot act now is greyed and
+says why. (An older bridge sends only `compact`, and the board then shows the plain Compact button.)
+
+- **Clear** types `/clear` into Claude's pane: an empty conversation. It follows Compact's rules above.
+- **Restart** quits Claude and starts it again in the same pane, folder and profile (`tmux respawn-pane -k`, which reruns
+  the pane's own start command). It works mid-turn too, since a stuck turn is the usual reason to restart. It acts only
+  on a pane a Roundhouse launcher started (the pane's start command is `exec env … claude …`). It refuses a launch with
+  `--continue`, `--resume`, `-p` or a start prompt, because rerunning those would not start fresh. So the bridge never
+  kills a shell or a Claude it did not start.
+
+Both ask first, because both drop the conversation. Restart's question also says what stops with it: a turn in
+progress, running workers, waiting cards. Only your own tap can confirm (`POST /v1/session/clear`,
+`POST /v1/session/restart`, actor rule `session-reset`), on the Mac's own board. The apps' board still shows the plain
+Compact button: their native relay (BoardRelay.swift) does not pass the two new routes yet.
+
+Afterwards the new session registers from the same pane (SessionStart, source `clear` or `startup`). The bridge then
+types one line asking it to start its chat watcher. If he typed in the last minute or the pane is in copy mode, it tries
+again every 5 seconds. If nothing comes back within 2 minutes, the header says so: look at Claude's terminal. When
+`ear.off` is set, no line is typed. Restart closes the old session's open cards. The wait lives in the bridge's memory
+only, so a bridge restart in those 2 minutes loses it. While a Clear or Restart is in flight, nothing else types into the
+pane (one lock with Compact and the auto-compact setting).
+
+## The setting
+
 **Compact Claude when all work is finished** (off by default; the `--compact-when-done` flag or
 `BRIDGE_COMPACT_WHEN_DONE=1` also turn it on) checks every 30 seconds. It compacts once when a worker has finished since
 the last compact, Claude has had a turn since then (it read the worker's report), and everything above has been quiet

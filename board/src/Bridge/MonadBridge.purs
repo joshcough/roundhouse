@@ -35,6 +35,7 @@ module Bridge.MonadBridge
   , reactNote
   , starMessage
   , compactSession
+  , resetSession
   , reportWrong
   , stopOrphan
   , resumeAgent
@@ -249,6 +250,10 @@ starMessage kind id on = postJson "../v1/board/star" (fromObject (O.fromFoldable
 -- | The Mac's keyed board only; a 409 says why not.
 compactSession :: forall m. MonadBridge m => m (Either ApiError Json)
 compactSession = postJson "../v1/session/compact" (fromObject O.empty)
+
+-- | Clear and Restart (story #357): POST /v1/session/clear or /v1/session/restart {}, after the board's confirm. A 409 says why not.
+resetSession :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+resetSession kind = if kind == "restart" then postJson "../v1/session/restart" (fromObject O.empty) else postJson "../v1/session/clear" (fromObject O.empty)
 
 -- | Phone approvals (Bridge.Types.Phone): POST /v1/phone/pair {} answers a pairing QR code; POST /v1/phone/forget {id}
 -- | unpairs that device ({} for an older bridge's one device; to-do #341). The Mac's keyed board only (the bridge

@@ -59,7 +59,8 @@ import Bridge.Types.Story (decodeStoriesPage)
 import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
-import Bridge.MonadBridge (compactSession) -- to-do #516
+import Bridge.MonadBridge (compactSession, resetSession) -- to-do #516, story #357
+import Component.SessionMenu as SessionMenu -- story #357
 import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
 import Bridge.MonadBridge (tabsPost) -- to-do #1007
 import Bridge.MonadBridge (dismissFinishedPost) -- to-do #1039
@@ -143,7 +144,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, scrollTopOf, scrollTopSel, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -294,7 +295,10 @@ type State =
   , road :: Maybe { road :: String, host :: String } -- msg #750: the app's road now (its `road` event), for the header's label
   , pageHost :: String -- the page's own host (a browser's board: the bridge that served it)
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
-  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s
+  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s; Clear's and Restart's too (story #357)
+  , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
+  , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"
+  , sessionAfterSeen :: Number -- story #357: the last Clear or Restart whose result line he has seen (the menu opened since)
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   , settingsTab :: SettingsTab.Tab -- its open tab (to-do #761); the gear opens it on the one picked last
   -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
@@ -517,6 +521,9 @@ initialState i =
   , pageHost: ""
   , bridgeRestarting: Nothing
   , compactNote: Nothing
+  , sessionMenu: false
+  , sessionAsk: Nothing
+  , sessionAfterSeen: 0.0
   , settingsOpen: false
   , settingsTab: SettingsTab.General
   , shell: browserShell
@@ -672,14 +679,25 @@ compactWords s = case s.status >>= _.compact of
   Nothing -> HH.text ""
   Just _ ->
     let
+      afterW = case s.status >>= _.session >>= SessionMenu.afterWords of
+        Just a | (a.until == 0.0 || s.now < a.until) && not (a.done && a.at <= s.sessionAfterSeen) -> Just a -- a result line he has seen (he opened the menu since) goes
+        _ -> Nothing
+      pending n = n.text == "Restarting Claude..." || n.text == "Clearing Claude's conversation..." -- the board's own words until the bridge's come (UI review round 2)
       note = case s.compactNote of
-        Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+        Just n | s.now - n.at < 20000.0 && not (pending n && isJust afterW) -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+        _ -> []
+      after = case afterW of
+        Just a | null note -> [ HH.span [ cls [ "compact-note", if a.bad then "bad" else "dim" ], testId "board.sessionAfter", HP.attr (HH.AttrName "role") "status" ] [ HH.text a.text ] ]
         _ -> []
     in
-      if null note then HH.text "" else HH.span [ cls [ "compact" ] ] note
+      if null note && null after then HH.text "" else HH.span [ cls [ "compact" ] ] (note <> after)
 
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
+
+-- | Story #357: what the header's Claude menu reads.
+sessionIn :: State -> SessionMenu.SessionIn
+sessionIn s = { compact: s.status >>= _.compact, session: s.status >>= _.session, open: s.sessionMenu, ask: s.sessionAsk }
 
 header :: forall w. State -> HH.HTML w Action
 header s =
@@ -705,11 +723,13 @@ header s =
     , connChip
     , Settings.usageGauge (settingsView s)
     , Settings.profileChip (settingsView s)
-    , compactButton s -- directly left of the gear (#1479, #1550)
+    , if isJust (s.status >>= _.session) then SessionMenu.chip (sessionIn s) else compactButton s -- directly left of the gear (#1479, #1550); story #357: Compact, Clear and Restart in one chip
     , Settings.gearButton (settingsView s)
     , Search.searchButton -- story #326: the app shows this board, so this is its search button too
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
+    , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
+    , SessionMenu.menu (sessionIn s)
     ]
   where
   cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
@@ -2448,9 +2468,39 @@ handleAction = case _ of
         r <- compactSession
         let
           text = case r of
-            Right _ -> "Sent /compact to Claude."
+            Right _ -> "Compacting Claude's conversation..."
             Left e -> errorText e
         H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+  SessionMenu open -> do
+    H.modify_ \st -> st { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing, sessionAfterSeen = if open then maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) else st.sessionAfterSeen } -- a stale answer or result never sits beside the menu (UI review 3)
+    liftEffect (focusById (if open then "session-item-compact" else "session-btn"))
+  SessionPick k -> do
+    s <- H.get
+    let
+      ready = case k, s.status >>= _.session of
+        "clear", Just ctl -> if ctl.clear.ready then Nothing else Just ("Can't clear yet: " <> ctl.clear.why)
+        "restart", Just ctl -> if ctl.restart.ready then Nothing else Just ("Can't restart yet: " <> ctl.restart.why)
+        _, _ -> Nothing
+    if k == "compact" && maybe false (not <<< _.ready) (s.status >>= _.compact) then pure unit -- greyed: the item says why (UI review round 2)
+    else if k == "compact" then do
+      H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
+      liftEffect (focusById "session-btn")
+      handleAction CompactSession
+    else case ready of
+      Just _ -> pure unit -- the item already says why (UI review 7: no line pushing the open menu down)
+      Nothing -> do
+        H.modify_ _ { sessionAsk = Just k }
+        liftEffect (focusById "session-cancel")
+  SessionCancel -> do
+    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
+    liftEffect (focusById "session-btn")
+  SessionConfirm k -> do
+    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
+    liftEffect (focusById "session-btn")
+    r <- resetSession k
+    case r of
+      Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
+      Left e -> H.modify_ \st -> st { compactNote = Just { text: errorText e, at: st.now } }
   BridgeRestart -> do
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere
@@ -2509,7 +2559,10 @@ handleAction = case _ of
   ToggleImage id -> H.modify_ \st -> st { zoomed = if elem id st.zoomed then delete id st.zoomed else cons id st.zoomed }
   KeyDown e -> do
     st0 <- H.get
-    trapped <- if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e)) else pure false
+    trapped <-
+      if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e))
+      else if KE.key e == "Tab" && st0.sessionMenu then liftEffect (trapTabIn "#session-menu" (KE.toEvent e)) -- story #357: Tab stays in the Claude menu or its confirm
+      else pure false
     unless trapped do
       let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
       let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
@@ -2519,7 +2572,8 @@ handleAction = case _ of
       -- to-do #1272: Enter on a focused to-do title (or its "+N") opens and closes that row, not the cursor's
       klass <- liftEffect (maybe (pure "") Element.className (target (KE.toEvent e) >>= Element.fromEventTarget))
       let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
-      let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener)
+      let sessionBtn = tagOf == Just "BUTTON" && (st0.sessionMenu || elem "session-chip" (split (Pattern " ") klass)) -- story #357: Enter presses the Claude chip and its menu's buttons
+      let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && inLaneMenu (KE.toEvent e)) || tagOf == Just "SUMMARY" || rowOpener || sessionBtn)
       for_ (if pressing || (st0.search.open && KE.key e /= "Escape") then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
         s <- H.get
         unless (s.problem /= Nothing && a /= Help && a /= Escape) do
@@ -2567,7 +2621,10 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
-    if s.search.open then handleAction SearchClose -- story #326: the search sheet first (review 7: only Esc reaches the board behind it)
+    if s.sessionMenu then do -- story #357: the Claude menu or its confirm closes, the focus back on its chip
+      H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
+      liftEffect (focusById "session-btn")
+    else if s.search.open then handleAction SearchClose -- story #326: the search sheet first (review 7: only Esc reaches the board behind it)
     else if s.settingsOpen && isJust s.profileForm then handleAction ProfileCancel -- to-do #837: the profile sheet first
     else if s.settingsOpen && isNothing s.dockDrag && isJust s.watcherOpen then handleAction (WatcherPick Nothing) -- a watcher's page: back to the list first
     else if s.settingsOpen && unpaired s.shell then pure unit -- story #250: nothing behind it yet (ToggleSettings)
@@ -2591,6 +2648,7 @@ key = case _ of
 escape :: forall o m. MonadAff m => State -> H.HalogenM State Action () o m Unit
 escape s = do
   if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
+  else if s.sessionMenu then H.modify_ _ { sessionMenu = false, sessionAsk = Nothing } -- story #357: the Claude menu or its confirm
   else if s.keysOpen then H.modify_ _ { keysOpen = false }
   else if s.updateOpen then H.modify_ _ { updateOpen = false }
   else if isJust s.watcherCard then H.modify_ _ { watcherCard = Nothing }

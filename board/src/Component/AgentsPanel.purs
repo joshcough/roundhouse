@@ -19,6 +19,7 @@ import Bridge.Types.AgentOutput (OutputItem, OutputView(..), outputFail)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Story (Story)
+import Bridge.Types.Jira (JiraRow)
 import Bridge.Types.Watcher (Watcher)
 import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
@@ -34,7 +35,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, ticketFolded, ticketName, ticketOf, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
@@ -78,6 +79,7 @@ type Props =
   , wrongNote :: Maybe { id :: String, text :: String }
   , stories :: Map String StoryTag -- story #149: "agent:<id>" → the story it is on (its tag opens it on the Plan)
   , storyList :: Array Story -- story #282: the stories' titles, for the Work column's ticket cards
+  , jira :: { host :: Maybe String, rows :: Array JiraRow } -- story #359: the Jira poll's host and tickets, for Jira cards' links and titles
   , ask :: RowActions.AskState -- story #170: ❓ on a Work row (sent rows read "❓ Sent")
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
   , outputs :: Map String OutputView -- story #306: rows whose Show output was tapped; no key: nothing read
@@ -189,9 +191,13 @@ finishedShown p = filter (finishedMatch p.changes p.search) (shown p (finishedRo
 vis :: Props -> Array Agent
 vis p = visibleRows p.work p.agents
 
+-- | Story #359: the ticket of each row, a title's leading Jira key read only when this bridge knows a Jira host.
+ticketsOf :: Props -> Agent -> Maybe Ticket
+ticketsOf p = ticketIn (jiraKnown p.jira.host p.todos) p.agents p.todos
+
 -- | The rows in screen order (the cursor walks them).
 rowIds :: Props -> Array String
-rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else workIds p.work (ticketOf p.agents p.todos) (shown p (nowRows (vis p))))
+rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else workIds p.work (ticketsOf p) (shown p (nowRows (vis p))))
 
 -- | The panel; the watchers (to-do #480: the jobs that run on a schedule, GET /v1/watchers) come apart from Props.
 render :: forall w. Array Watcher -> Props -> HH.HTML w Action
@@ -278,10 +284,10 @@ renderWith folds ws p =
       else [ HH.h3 [ cls [ "group" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> (let cs = ticketCards tk entries in concatMap (card g cs) cs)
   -- story #282 (#1473): the ticket (to-do or story) a row works on, its agents under it and their jobs under them
   nowList = shown p (nowRows (vis p))
-  tk = ticketOf p.agents p.todos
+  tk = ticketsOf p
   card :: String -> Array Card -> Card -> Array (HH.HTML w Action)
   card g cards c = case c.ticket of
-    Nothing -> (if any (isJust <<< _.ticket) cards then [ HH.div [ cls [ "ticket-other" ], testId ("ai.agents.ticket." <> g <> ".other") ] [ HH.text "No to-do or story" ] ] else []) <> concatMap entry c.entries
+    Nothing -> (if any (isJust <<< _.ticket) cards then [ HH.div [ cls [ "ticket-other" ], testId ("ai.agents.ticket." <> g <> ".other") ] [ HH.text (if any (\x -> (_.kind <$> x.ticket) == Just "jira") cards then "No ticket" else "No to-do or story") ] ] else []) <> concatMap entry c.entries
     Just t ->
       let
         tid = "ai.agents.ticket." <> g <> "." <> t.key
@@ -294,7 +300,7 @@ renderWith folds ws p =
   ticketHead g tid t c shut =
     let
       name = ticketName t
-      title = ticketTitle p.todos p.storyList t
+      title = ticketTitle p.todos p.storyList p.jira.rows t
       meta = catMaybes
         [ (\x -> HH.span [ cls [ "ticket-extra" ], testId (tid <> ".extra") ] [ HH.text x ]) <$> cardExtra c
         , (\x -> HH.span [ cls [ "ticket-count" ], testId (tid <> ".count") ] [ HH.text x ]) <$> cardCount c
@@ -302,27 +308,56 @@ renderWith folds ws p =
             Nothing | shut -> Just { text: groupWord g, tone: if g == "working" then "green" else "grey" } -- folded: still says how it stands
             st -> st)
         ]
-      opener = if t.kind == "story" then PlanOpen (Just t.ref) else Jump ("todo:" <> show t.num)
-      openWord = if t.kind == "story" then "Open story" else "Open to-do"
+      foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"
+      metaHtml = if null meta then [] else [ HH.span [ cls [ "ticket-meta" ] ] meta ]
+      titleSpan = maybe [] (\x -> [ HH.span [ cls [ "ticket-title" ], HP.title x, HP.attr (HH.AttrName "aria-label") x, testId (tid <> ".title") ] [ HH.text x ] ]) title
+      chev = HH.span [ cls [ "chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if shut then "▸" else "▾") ]
     in
-      HH.div [ cls [ "ticket-head" ] ]
-        ( [ HH.button
-              [ cls [ "ticket-toggle" ]
-              , HP.type_ HP.ButtonButton
-              , HE.onClick \_ -> FoldTicket t.key
-              , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
-              , HP.title (maybe "" (\x -> name <> ": " <> x <> "\n") title <> (if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line")) -- the whole title on the name too, not only over the cut words
-              , testId (tid <> ".toggle")
+      case t.kind of
+        -- story #359: a Jira card is headed by its key, a link to the ticket in Jira; a link inside the fold button
+        -- would be invalid HTML, so the chevron is its own button and a tap on the title folds too (the mouse's way;
+        -- the keyboard has the chevron)
+        "jira" ->
+          HH.div [ cls [ "ticket-head", "ticket-head-jira" ] ]
+            ( [ HH.div [ cls [ "ticket-line" ] ]
+                  ( [ HH.button
+                        [ cls [ "ticket-chev" ]
+                        , HP.type_ HP.ButtonButton
+                        , HE.onClick \_ -> FoldTicket t.key
+                        , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
+                        , HP.attr (HH.AttrName "aria-label") foldWords
+                        , HP.title foldWords
+                        , testId (tid <> ".toggle")
+                        ]
+                        [ chev ]
+                    , case ticketLink p.jira.host p.jira.rows p.todos t of
+                        Just u -> HH.a [ cls [ "ticket-name", "ticket-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title ("Open " <> name <> " in Jira" <> maybe "" (\x -> ": " <> x) title), HP.attr (HH.AttrName "aria-label") ("Open " <> name <> " in Jira"), testId (tid <> ".link") ] [ HH.text (name <> " ↗") ]
+                        Nothing -> HH.span [ cls [ "ticket-name" ], testId (tid <> ".name") ] [ HH.text name ]
+                    ]
+                      <> map (\x -> HH.span [ cls [ "ticket-title", "ticket-title-tap" ], HE.onClick \_ -> FoldTicket t.key, HP.title (maybe "" identity title <> "\n" <> foldWords), testId (tid <> ".title") ] [ HH.text x ]) (maybe [] pure title)
+                  )
               ]
-              ( [ HH.span [ cls [ "chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if shut then "▸" else "▾") ]
-                , HH.span [ cls [ "ticket-name" ] ] [ HH.text name ]
+                <> metaHtml
+            )
+        _ ->
+          let
+            opener = if t.kind == "story" then PlanOpen (Just t.ref) else Jump ("todo:" <> show t.num)
+            openWord = if t.kind == "story" then "Open story" else "Open to-do"
+          in
+            HH.div [ cls [ "ticket-head" ] ]
+              ( [ HH.button
+                    [ cls [ "ticket-toggle" ]
+                    , HP.type_ HP.ButtonButton
+                    , HE.onClick \_ -> FoldTicket t.key
+                    , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
+                    , HP.title (maybe "" (\x -> name <> ": " <> x <> "\n") title <> foldWords) -- the whole title on the name too, not only over the cut words
+                    , testId (tid <> ".toggle")
+                    ]
+                    ( [ chev, HH.span [ cls [ "ticket-name" ] ] [ HH.text name ] ] <> titleSpan )
                 ]
-                  <> maybe [] (\x -> [ HH.span [ cls [ "ticket-title" ], HP.title x, HP.attr (HH.AttrName "aria-label") x, testId (tid <> ".title") ] [ HH.text x ] ]) title
+                  <> metaHtml
+                  <> (if t.kind == "story" && title == Nothing then [] else [ HH.button [ cls [ "chip", "ticket-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> opener, HP.title (openWord <> " " <> t.ref <> (if t.kind == "story" then " on the Plan" else " in the To do list")), HP.attr (HH.AttrName "aria-label") (openWord <> " " <> name), testId (tid <> ".open") ] [ HH.text openWord ] ]) -- a story the Plan has not loaded would open the bare list: no button
               )
-          ]
-            <> (if null meta then [] else [ HH.span [ cls [ "ticket-meta" ] ] meta ])
-            <> (if t.kind == "story" && title == Nothing then [] else [ HH.button [ cls [ "chip", "ticket-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> opener, HP.title (openWord <> " " <> t.ref <> (if t.kind == "story" then " on the Plan" else " in the To do list")), HP.attr (HH.AttrName "aria-label") (openWord <> " " <> name), testId (tid <> ".open") ] [ HH.text openWord ] ]) -- a story the Plan has not loaded would open the bare list: no button
-        )
 
   -- msg #806: an agent's Job rows fold into one line under it (its chevron; from 2 jobs up unless he chose otherwise);
   -- a failed or stuck job is never folded away

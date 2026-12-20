@@ -60,7 +60,7 @@ workingRow = agent """{"id": "w1", "label": "Piano store build", "model": "claud
 
 props :: String -> Array Agent -> AgentsPanel.Props
 props tab agents =
-  { refs: refCtx false [] false [], agents, work, tab, finished: Just (length agents), scope: Nothing, counts: Just { finished: 3, finishedAll: 3, finishedToday: Just 3, now: Just { agents: 1, queued: 0, needsYou: 0, jobsOwn: 0, jobsUnder: 0, services: 0, servicesDown: 0 } }, olderMore: false, now, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, ask: { now: 0.0, asking: [] }, storyList: [], askNote: Nothing, outputs: M.empty, diffDrafts: M.empty, stories: M.empty }
+  { refs: refCtx false [] false [], agents, work, tab, finished: Just (length agents), scope: Nothing, counts: Just { finished: 3, finishedAll: 3, finishedToday: Just 3, now: Just { agents: 1, queued: 0, needsYou: 0, jobsOwn: 0, jobsUnder: 0, services: 0, servicesDown: 0 } }, olderMore: false, now, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, zoomed: [], changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, ask: { now: 0.0, asking: [] }, storyList: [], jira: { host: Nothing, rows: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: M.empty, stories: M.empty }
 
 rows :: Array (Maybe Agent) -> Array Agent
 rows = mapMaybe identity

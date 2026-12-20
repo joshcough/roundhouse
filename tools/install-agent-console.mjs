@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { currentOf, migrateState, HOME_LABELS, isHomeLabel, currentLabel } from "./legacy.mjs";
 import { DEFAULT_LABEL, HOME_LABEL, pickPort, pickLabel, pickState, portsIn, mergeSettings, unmergeSettings, settingsProblem, lineDiff, pretty } from "./install-lib.mjs";
 import { configDir } from "./bridge-target.mjs";
+import { missingSections } from "../claude/tools/coordinator-config.mjs";
 
 const argv = process.argv.slice(2);
 const flag = name => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined && !argv[i + 1].startsWith("--") ? argv[i + 1] : undefined; };
@@ -412,15 +413,20 @@ if (!stopped) {
   const sameDir = n => { const d = path.join(CONFIG, "skills", n), r = path.join(skillsRepo, "skills", n); return exists(d) && ok("diff", ["-rq", "-x", ".installed-sum", "-x", ".installed-from", r, d]); };
   const sameAgent = f => { const d = path.join(CONFIG, "agents", f); return exists(d) && fileSha(d) === fileSha(path.join(skillsRepo, "agents", f)); };
   const differing = names.filter(n => exists(path.join(CONFIG, "skills", n)) && !sameDir(n));
-  if (names.every(sameDir) && agentFiles.every(sameAgent) && exists(coord)) done(`${names.filter(n => !n.startsWith("_")).join(", ")} ${names.length > 1 ? "skills" : "skill"}${agentFiles.length ? ", their agents" : ""} and coordinator.md are in ${CONFIG}`);
+  // headings new in the template that an existing coordinator.md lacks: install.sh appends them (story #360)
+  const tmpl = path.join(skillsRepo, "templates/coordinator.generic.md");
+  const newHeadings = exists(coord) && exists(tmpl) ? missingSections(fs.readFileSync(coord, "utf8"), fs.readFileSync(tmpl, "utf8")).map(s => s.heading) : [];
+  if (names.every(sameDir) && agentFiles.every(sameAgent) && exists(coord) && !newHeadings.length) done(`${names.filter(n => !n.startsWith("_")).join(", ")} ${names.length > 1 ? "skills" : "skill"}${agentFiles.length ? ", their agents" : ""} and coordinator.md are in ${CONFIG}`);
   else {
     const args = ["--config", "generic", ...(NODEV ? ["--no-dev-skills"] : []), ...names];
     const notes = [`CLAUDE_CONFIG_DIR=${CONFIG} ${skillsRepo}/tools/install.sh ${args.join(" ")}`];
     for (const n of differing) notes.push(`${path.join(CONFIG, "skills", n)} differs from the repo (- installed, + repo):\n` + (run("diff", ["-ru", "-x", ".installed-sum", "-x", ".installed-from", path.join(CONFIG, "skills", n), path.join(skillsRepo, "skills", n)]).stdout || "").trim());
     if (agentFiles.length) notes.push(`copies the agents ${agentFiles.join(", ")} to ${path.join(CONFIG, "agents")}`);
+    if (newHeadings.length) notes.push(`adds to ${coord} the headings new in the template (your lines are kept): ${newHeadings.map(h => "## " + h).join(", ")}`);
     if (!exists(coord)) notes.push(`creates ${coord}, with bridge_cli: node ${CLI} --port ${PORT}; fill in its ## Repos and ## Dispatch`);
     await change((exists(skillDir) ? "Update" : "Install") + " the coordinator and stories skills" + (NODEV ? "" : " and the dev skills"), notes.join("\n"), async () => {
       const before = {skill: exists(skillDir), prio: exists(prio), coord: exists(coord), skills: exists(path.join(CONFIG, "skills"))};
+      const coordSum = before.coord ? fileSha(coord) : null;
       const had = new Set([...names.map(n => path.join(CONFIG, "skills", n)), ...agentFiles.map(f => path.join(CONFIG, "agents", f))].filter(exists));
       noteDir(path.join(CONFIG, "skills"));
       if (agentFiles.length) noteDir(path.join(CONFIG, "agents"));
@@ -444,6 +450,9 @@ if (!stopped) {
       }
       if (!before.prio && exists(prio)) manifest.created.priorities = {path: prio, sum: fileSha(prio)};
       if (!before.coord && exists(coord)) manifest.created.coordinatorMd = {path: coord, sum: fileSha(coord)};
+      // the merge changed a coordinator.md this install created and the user never edited: it is still ours to remove
+      const made = manifest.created.coordinatorMd;
+      if (before.coord && made && made.path === coord && made.sum === coordSum && exists(coord)) made.sum = fileSha(coord);
       saveManifest();
     });
   }

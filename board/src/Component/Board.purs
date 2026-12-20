@@ -59,7 +59,8 @@ import Bridge.Types.Story (decodeStoriesPage)
 import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
-import Bridge.MonadBridge (compactSession) -- to-do #516
+import Bridge.MonadBridge (compactSession, resetSession) -- to-do #516, story #357
+import Component.SessionMenu as SessionMenu -- story #357
 import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
 import Bridge.MonadBridge (tabsPost) -- to-do #1007
 import Bridge.MonadBridge (dismissFinishedPost) -- to-do #1039
@@ -292,7 +293,9 @@ type State =
   , road :: Maybe { road :: String, host :: String } -- msg #750: the app's road now (its `road` event), for the header's label
   , pageHost :: String -- the page's own host (a browser's board: the bridge that served it)
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
-  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s
+  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s; Clear's and Restart's too (story #357)
+  , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
+  , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   , settingsTab :: SettingsTab.Tab -- its open tab (to-do #761); the gear opens it on the one picked last
   -- | Settings, Profiles and This device (to-do #352): the shell's state (the app's, or a browser's one profile), the
@@ -514,6 +517,8 @@ initialState i =
   , pageHost: ""
   , bridgeRestarting: Nothing
   , compactNote: Nothing
+  , sessionMenu: false
+  , sessionAsk: Nothing
   , settingsOpen: false
   , settingsTab: SettingsTab.General
   , shell: browserShell
@@ -672,11 +677,18 @@ compactWords s = case s.status >>= _.compact of
       note = case s.compactNote of
         Just n | s.now - n.at < 20000.0 -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
         _ -> []
+      after = case s.status >>= _.session >>= SessionMenu.afterWords of
+        Just a | null note -> [ HH.span [ cls [ "compact-note", if a.bad then "bad" else "dim" ], testId "board.sessionAfter", HP.attr (HH.AttrName "role") "status" ] [ HH.text a.text ] ]
+        _ -> []
     in
-      if null note then HH.text "" else HH.span [ cls [ "compact" ] ] note
+      if null note && null after then HH.text "" else HH.span [ cls [ "compact" ] ] (note <> after)
 
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
+
+-- | Story #357: what the header's Claude menu reads.
+sessionIn :: State -> SessionMenu.SessionIn
+sessionIn s = { compact: s.status >>= _.compact, session: s.status >>= _.session, open: s.sessionMenu, ask: s.sessionAsk }
 
 header :: forall w. State -> HH.HTML w Action
 header s =
@@ -702,11 +714,12 @@ header s =
     , connChip
     , Settings.usageGauge (settingsView s)
     , Settings.profileChip (settingsView s)
-    , compactButton s -- directly left of the gear (#1479, #1550)
+    , if isJust (s.status >>= _.session) then SessionMenu.chip (sessionIn s) else compactButton s -- directly left of the gear (#1479, #1550); story #357: Compact, Clear and Restart in one chip
     , Settings.gearButton (settingsView s)
     , Search.searchButton -- story #326: the app shows this board, so this is its search button too
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
+    , SessionMenu.menu (sessionIn s)
     ]
   where
   cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
@@ -2436,6 +2449,35 @@ handleAction = case _ of
             Right _ -> "Sent /compact to Claude."
             Left e -> errorText e
         H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+  SessionMenu open -> do
+    H.modify_ _ { sessionMenu = open, sessionAsk = Nothing }
+    unless open (liftEffect (focusById "session-btn"))
+  SessionPick k -> do
+    s <- H.get
+    let
+      ready = case k, s.status >>= _.session of
+        "clear", Just ctl -> if ctl.clear.ready then Nothing else Just ("Can't clear yet: " <> ctl.clear.why)
+        "restart", Just ctl -> if ctl.restart.ready then Nothing else Just ("Can't restart yet: " <> ctl.restart.why)
+        _, _ -> Nothing
+    if k == "compact" then do
+      H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
+      handleAction CompactSession
+    else case ready of
+      Just text -> H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+      Nothing -> do
+        H.modify_ _ { sessionAsk = Just k }
+        liftEffect (focusById "session-cancel")
+  SessionCancel -> do
+    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
+    liftEffect (focusById "session-btn")
+  SessionConfirm k -> do
+    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
+    r <- resetSession k
+    let
+      text = case r of
+        Right _ -> if k == "restart" then "Restarting Claude..." else "Sent /clear to Claude."
+        Left e -> errorText e
+    H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
   BridgeRestart -> do
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere
@@ -2576,6 +2618,7 @@ key = case _ of
 escape :: forall o m. MonadAff m => State -> H.HalogenM State Action () o m Unit
 escape s = do
   if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
+  else if s.sessionMenu then H.modify_ _ { sessionMenu = false, sessionAsk = Nothing } -- story #357: the Claude menu or its confirm
   else if s.keysOpen then H.modify_ _ { keysOpen = false }
   else if s.updateOpen then H.modify_ _ { updateOpen = false }
   else if isJust s.watcherCard then H.modify_ _ { watcherCard = Nothing }

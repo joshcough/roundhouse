@@ -43,6 +43,7 @@ export const RULES = Object.freeze({
   "star": ["person"],              // POST /v1/board/star (story #212): starring or unstarring a chat message on every board of this bridge
   "transcript": ["person"],       // GET /v1/board/transcript (story #152): Save transcript, the whole conversation as a file: his tap only, never the CLI
   "compact": ["person"],           // POST /v1/session/compact (to-do #516, #1492): Compact on the Mac's board or the app's, his tap only
+  "session-reset": ["person"],     // POST /v1/session/clear and /v1/session/restart (story #357): Clear and Restart beside Compact, his tap only
   "agent-resume": ["person"],      // POST /v1/agents/:id/wrong {resume: true} on a paused agent row (to-do #925): only his tap asks the main session to resume one
 });
 export function allows(rule, actor) {

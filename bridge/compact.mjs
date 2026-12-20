@@ -75,25 +75,83 @@ async function isAncestor(anc, pid, ppidOf) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// Check the pane once more and type /compact + Return. Answers {ok: true} or {ok: false, why}.
-export async function sendCompact({tmux, target, claudePid, run = execRun, ppidOf = psParent, now = Date.now(), pauseMs = 300}) {
+// The pane checks every send makes (story #357: Compact, Clear, the wake line and Restart share them): the pane exists
+// and holds the registered Claude. Answers {ok: true, S, inMode, start} or {ok: false, why}; start is the pane's start
+// command (Restart reads it).
+async function paneCheck({tmux, target, claudePid, run, ppidOf}) {
   if (!tmux) return {ok: false, why: "tmux is not installed."};
   if (!validTarget(target)) return {ok: false, why: "Claude is not running inside tmux."};
   const S = ["-S", target.socket];
-  let info;
-  try { info = (await run(tmux, [...S, "display-message", "-p", "-t", target.pane, "#{pane_pid} #{pane_in_mode} #{pane_dead}"])).trim().split(/\s+/); }
+  let line;
+  try { line = (await run(tmux, [...S, "display-message", "-p", "-t", target.pane, "#{pane_pid} #{pane_in_mode} #{pane_dead} #{pane_start_command}"])).replace(/\n+$/, ""); }
   catch { return {ok: false, why: "Claude's tmux pane is gone."}; }
-  const [panePid, inMode, dead] = info.map(Number);
+  const m = /^(\S+)\s+(\S+)\s+(\S+)\s?(.*)$/s.exec(line.trim()) || [];
+  const [panePid, inMode, dead] = [m[1], m[2], m[3]].map(Number);
   if (!(panePid > 0) || dead) return {ok: false, why: "Claude's tmux pane is gone."};
   if (!(claudePid > 0) || !(await isAncestor(panePid, claudePid, ppidOf))) return {ok: false, why: "Claude is not running in the tmux pane it started in."};
-  if (inMode) return {ok: false, why: "The tmux pane is in copy mode; leave it (q) first."};
+  return {ok: true, S, inMode: !!inMode, start: String(m[4] || "")};
+}
+
+// Check the pane once more and type text + Return (/compact, /clear, the wake line). Answers {ok: true} or {ok: false, why}.
+// Never into copy mode, never over a key typed in an attached tmux client in the last minute (his half-typed words).
+export async function sendKeys({text, tmux, target, claudePid, run = execRun, ppidOf = psParent, now = Date.now(), pauseMs = 300}) {
+  const p = await paneCheck({tmux, target, claudePid, run, ppidOf});
+  if (!p.ok) return p;
+  if (p.inMode) return {ok: false, why: "The tmux pane is in copy mode; leave it (q) first."};
   let typed = 0;
-  try { typed = Math.max(0, ...(await run(tmux, [...S, "list-clients", "-F", "#{client_activity}"])).split("\n").map(Number).filter(x => x > 0)) * 1000; } catch { /* no clients: nobody is typing */ }
+  try { typed = Math.max(0, ...(await run(tmux, [...p.S, "list-clients", "-F", "#{client_activity}"])).split("\n").map(Number).filter(x => x > 0)) * 1000; } catch { /* no clients: nobody is typing */ }
   if (typed && now - typed < COMPACT_TYPED_MS) return {ok: false, why: "Someone typed in Claude's terminal in the last minute."};
   try {
-    await run(tmux, [...S, "send-keys", "-t", target.pane, "-l", COMPACT_TEXT]);
+    await run(tmux, [...p.S, "send-keys", "-t", target.pane, "-l", String(text)]);
     await sleep(pauseMs); // the slash menu opens; Return then runs the one it shows
-    await run(tmux, [...S, "send-keys", "-t", target.pane, "Enter"]);
+    await run(tmux, [...p.S, "send-keys", "-t", target.pane, "Enter"]);
   } catch (err) { return {ok: false, why: "tmux refused: " + String((err && err.message) || err).slice(0, 200)}; }
+  return {ok: true};
+}
+export const sendCompact = o => sendKeys({...o, text: COMPACT_TEXT});
+export const CLEAR_TEXT = "/clear";
+export const sendClear = o => sendKeys({...o, text: CLEAR_TEXT});
+
+// Restart (story #357): only a pane a Roundhouse launcher started (tools/tmux-launch.mjs: `exec env … claude …`), so the
+// bridge never kills a shell or a Claude it did not start; then `respawn-pane -k` reruns that same command, with its
+// env (CLAUDE_CONFIG_DIR: the profile) in its own start folder. A bare --resume or -r would open a picker nobody answers.
+// The words of a sh command line as tools/tmux-launch.mjs quotes them ('…', '\'' inside, backslash escapes). Enough
+// to read the launcher's own line back; anything stranger only ever makes Restart refuse.
+export function shellWords(s) {
+  const out = []; let w = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (/\s/.test(ch)) { if (w !== null) out.push(w); w = null; continue; }
+    if (w === null) w = "";
+    if (ch === "'") { const j = s.indexOf("'", i + 1); if (j < 0) return [...out, w + s.slice(i + 1)]; w += s.slice(i + 1, j); i = j; }
+    else if (ch === "\\" && i + 1 < s.length) { w += s[++i]; }
+    else w += ch;
+  }
+  if (w !== null) out.push(w);
+  return out;
+}
+export function launcherCommand(cmd) {
+  const c = String(cmd || "").trim().replace(/^"(.*)"$/s, "$1");
+  if (!/^exec env /.test(c)) return {ok: false, why: "Claude was not started by a Roundhouse launcher (bin/agent-console or bin/roundhouse-claude), so the bridge will not restart it."};
+  const words = shellWords(c), at = words.indexOf("claude");
+  if (at < 0) return {ok: false, why: "Claude was not started by a Roundhouse launcher (bin/agent-console or bin/roundhouse-claude), so the bridge will not restart it."};
+  // The launch's own arguments come back on a restart (plan review 1): --continue or --resume would bring the old
+  // conversation back, -p would run once and quit, and a start prompt would run again. Any of them: no Restart.
+  const args = words.slice(at + 1);
+  const bad = args.find(a => /^(-c|--continue|-r|--resume|-p|--print)(=|$)/.test(a));
+  if (bad) return {ok: false, why: `Claude was started with ${bad.replace(/=.*/, "")}, so a restart would not start it fresh.`};
+  const prompt = args.findIndex((a, i) => !a.startsWith("-") && (i === 0 || !args[i - 1].startsWith("--") || args[i - 1].includes("=")));
+  if (prompt >= 0) return {ok: false, why: "Claude was started with a prompt, so a restart would run that prompt again."};
+  return {ok: true};
+}
+export async function restartFacts({tmux, target, claudePid, run = execRun, ppidOf = psParent}) { // {ok} or {ok: false, why}: may it restart?
+  const p = await paneCheck({tmux, target, claudePid, run, ppidOf});
+  return p.ok ? launcherCommand(p.start) : p;
+}
+export async function sendRestart({tmux, target, claudePid, run = execRun, ppidOf = psParent}) {
+  const f = await restartFacts({tmux, target, claudePid, run, ppidOf});
+  if (!f.ok) return f;
+  try { await run(tmux, ["-S", target.socket, "respawn-pane", "-k", "-t", target.pane]); }
+  catch (err) { return {ok: false, why: "tmux refused: " + String((err && err.message) || err).slice(0, 200)}; }
   return {ok: true};
 }

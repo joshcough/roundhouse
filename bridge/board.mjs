@@ -140,6 +140,7 @@ export const BOARD_ROUTES = new Set([
   "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
   "GET /v1/diff", // story #322: Changes on a Work or MRs row (bridge/diff.mjs): read only, from git, only when he taps
   "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)
+  "POST /v1/session/clear", "POST /v1/session/restart", // story #357: Clear and Restart beside Compact, his own tap (actor rule "session-reset"); the app's board too
 ]);
 // Batch 2 (plan steps 13-15): the routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -196,6 +197,7 @@ export const APP_BOARD_ROUTES = new Set([
   "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
   "GET /v1/diff", // story #322: Changes on a Work or MRs row (bridge/diff.mjs): read only, from git, only when he taps
   "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)
+  "POST /v1/session/clear", "POST /v1/session/restart", // story #357: Clear and Restart beside Compact, his own tap (actor rule "session-reset"); the app's board too
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to

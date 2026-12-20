@@ -97,6 +97,10 @@ data Action
   | PhoneForget String -- that device's id ("" for an older bridge's one device)
   | PhoneHideQr
   | CompactSession -- the header's Compact (to-do #516): POST /v1/session/compact
+  | SessionMenu Boolean -- story #357: the header's Claude menu (Compact, Clear, Restart) opens or closes
+  | SessionPick String -- a pick in it: "compact" runs at once; "clear" and "restart" ask first
+  | SessionCancel -- the confirm's Cancel: the menu closes, nothing is sent
+  | SessionConfirm String -- the confirm's answer: POST /v1/session/clear or /v1/session/restart
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
   | SaveTranscript Boolean -- story #152: Settings > General > Save transcript (false: only what is new since this device's last save; true: the whole conversation)
   | BridgeLoad -- Settings, Bridge (to-do #290): read GET /v1/bridge/settings

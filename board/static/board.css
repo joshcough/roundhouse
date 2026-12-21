@@ -54,7 +54,7 @@ a { color: var(--accent); }
 .session-refused-close { flex: none; width: 28px; height: 28px; margin: -5px 0; padding: 0; background: none; border: 0; border-radius: 6px; color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
 /* UI review: the confirm's answer counts only after half a second (a double tap never answers it), so it looks disabled until then */
 .session-ask .destructive { animation: ask-arming .5s step-end; }
-@keyframes ask-arming { from { background: var(--panel2); color: var(--dim); border-color: var(--grid); } }
+@keyframes ask-arming { from { background: var(--panel2); color: var(--dim); border-color: var(--grid); cursor: default; } }
 .session-refused-close:hover, .session-refused-close:focus-visible { background: var(--panel2); }
 @media (pointer: coarse) { .session-refused { align-items: center; padding-top: 0; padding-bottom: 0; } .session-refused .notice-sign { padding-top: 0; } .session-refused-text { padding: 8px 0; } .session-refused-close { width: 44px; height: 44px; margin: 0; } }
 .session-chip { font-size: 12px; flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--text); min-height: 32px; padding: 5px 10px; } /* as tall as the header chips beside it (UI review 5) */

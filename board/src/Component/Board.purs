@@ -290,6 +290,7 @@ type State =
   , stepDrafts :: Map String String -- to-do #295: input steps' fields as typed, by "<row>:<step>"
   , undo :: Maybe { id :: Int, title :: String, done :: Boolean, dismissed :: Boolean, at :: Number }
   , moveUndo :: Maybe TH.MoveUndo -- to-do #2133: the last move to Later or back, while its toast (with Undo) shows: 15 s, longer while the mouse or the keyboard is on it
+  , moveShownAt :: Number -- when that toast appeared (moveUndo.at is pushed on while it is held): a press on Undo within 0.4 s of it is the second half of the one that moved them
   , rowMoveAt :: Number -- the last press on a row's Bring back or Move to Later: one within 0.4 s of it is the same double press, now over the next row
   , rowLink :: Maybe { hash :: String, since :: Number } -- #159: the row the address names (#row-agent-<id>...), looked for until the board has it
   , installAskedAt :: Number -- when the app-behind notice's tap last asked Claude to install (0 = never)
@@ -547,6 +548,7 @@ initialState i =
   , stepDrafts: M.empty
   , undo: Nothing
   , moveUndo: Nothing
+  , moveShownAt: 0.0
   , rowMoveAt: 0.0
   , rowLink: Nothing
   , installAskedAt: 0.0
@@ -2201,7 +2203,7 @@ handleAction = case _ of
         now <- liftEffect nowMs
         let home = if (find (\t -> t.id == id) s.todos >>= _.later <#> _.for) == Just "claude" then "Claude's work" else "Needs you"
         let one = { ids: [ id ], total: 1, park, text: TH.movedOne park id home, at: now }
-        H.modify_ _ { undo = Nothing, rowNote = Nothing, moveUndo = Just (maybe one (_ { at = now }) (s.moveUndo >>= TH.movedAgain park id)) }
+        H.modify_ _ { undo = Nothing, rowNote = Nothing, moveShownAt = now, moveUndo = Just (maybe one (_ { at = now }) (s.moveUndo >>= TH.movedAgain park id)) }
         liftEffect (focusById "move-undo")
   LaterGroup ids park -> do -- to-do #2133: how many moved, with an Undo for exactly those
     H.modify_ _ { undo = Nothing, moveUndo = Nothing, rowNote = Nothing }
@@ -2209,7 +2211,7 @@ handleAction = case _ of
     let text = TH.movedWords { park, moved: length r.moved, left: length ids - length r.moved, why: errorText <$> r.err }
     now <- liftEffect nowMs
     H.modify_ \st ->
-      if not (null r.moved) then st { moveUndo = Just { ids: r.moved, total: length r.moved, park, text, at: now } }
+      if not (null r.moved) then st { moveShownAt = now, moveUndo = Just { ids: r.moved, total: length r.moved, park, text, at: now } }
       else if isNothing r.err then st { rowNote = Just { text, at: st.now } }
       else st
     liftEffect (focusById "move-undo") -- the button he pressed is gone: the keyboard goes on from Undo
@@ -2413,7 +2415,7 @@ handleAction = case _ of
   UndoMove -> do
     s <- H.get
     pressed <- liftEffect nowMs
-    for_ (filter (\u -> pressed - u.at >= 400.0 || u.at > pressed) (maybe [] pure s.moveUndo)) \u -> do -- sooner is the second half of the press that moved them
+    when (pressed - s.moveShownAt >= 400.0) $ for_ s.moveUndo \u -> do
       H.modify_ _ { moveUndo = Nothing }
       r <- case TH.undoRows u s.todos of
         [] -> pure { moved: [], err: Nothing }
@@ -2906,7 +2908,9 @@ handleAction = case _ of
       else if KE.key e == "Tab" && st0.connPop then liftEffect (trapTabIn "#conn-popover" (KE.toEvent e))
       else if KE.key e == "Tab" && st0.sessionMenu then liftEffect (trapTabIn "#session-menu" (KE.toEvent e)) -- story #357: Tab stays in the Claude menu or its confirm
       else pure false
-    unless trapped do
+    let heldPress = KE.repeat e && KE.key e == "Enter" && (target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName) == Just "BUTTON" -- UI review: a held Enter presses a button once, never again on the one the focus moved to (Undo, the next row's Bring back)
+    when heldPress (liftEffect (preventDefault (KE.toEvent e)))
+    unless (trapped || heldPress) do
       let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
       let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
       -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open

@@ -116,13 +116,13 @@ idleCount p t = if t == ForClaude || t == Open then length (filter (\x -> isIdle
 render :: forall w. Props -> HH.HTML w Action
 render = renderWithFilters false
 
--- | To-do #2138: the same, with the phone's Filters button (the From chips behind it) open or shut. Only a narrow screen
--- | folds them (CSS, 600 px and under); a wide one always draws the chips and never the button.
+-- | To-dos #2138, #2143: the same, with the Filters button (the From chips behind it) open or shut. A narrow lane or a
+-- | touch screen folds them (CSS, by the lane's own width); a wide lane with a mouse draws the chips and never the button.
 renderWithFilters :: forall w. Boolean -> Props -> HH.HTML w Action
 renderWithFilters filtersOpen p =
   HH.div [ cls [ "panel-body" ], testId "ai.todos.panel" ]
-    [ sources filtersOpen p
-    , stripWith [ filtersToggle ] p
+    [ stripWith [ filtersToggle ] p
+    , sources filtersOpen p
     , case tabCaption p.tab of
         Just c | trim c /= "" -> HH.div [ cls [ "tab-caption", "dim" ], testId "ai.todos.caption" ] [ HH.text c ]
         _ -> HH.text ""
@@ -140,8 +140,9 @@ renderWithFilters filtersOpen p =
       , HP.attr (HH.AttrName "aria-controls") "todo-filters-body"
       , testId "ai.todos.filters.toggle"
       ]
-      [ HH.span_ [ HH.text "Filters: " ]
-      , HH.span [ cls [ "filters-summary" ], testId "ai.todos.filters.summary" ] [ HH.text (srcSummary p.src) ]
+      [ HH.text "Filters"
+      , HH.span [ cls [ "filters-is" ] ] [ HH.text ": " ]
+      , HH.span [ cls [ "filters-is", "filters-summary" ], testId "ai.todos.filters.summary" ] [ HH.text (srcSummary p.src) ]
       , HH.span [ cls [ "filters-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if filtersOpen then "▴" else "▾") ]
       ]
   r0 = rowsOf p.tab p.filter (shown p)
@@ -501,7 +502,7 @@ renderWithFilters filtersOpen p =
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
         , HH.div [ cls [ "detail-none" ] ] $
-            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text (if t.source == "review" then "↩ Ask Claude" else "↩ Reply") ]
+            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text "↩ Reply" ]
             , laterButton t
             ] <> repeatButtons t
         , groupField t
@@ -690,7 +691,7 @@ renderWithFilters filtersOpen p =
         Just target -> HH.button [ cls klass, HP.type_ HP.ButtonButton, testId tid, HE.onClick \_ -> Jump target ] [ label, words ]
         Nothing -> HH.span [ cls klass, testId tid ] [ label, words ]
 
--- | The From chips (All / Quick / Issues / Plans), over the tabs (story #248: the repo is the lane bar's Project menu).
+-- | The From chips (All / Quick / Issues / Plans), over the tabs in a wide lane, under them in a folded one (story #248: the repo is the lane bar's Project menu).
 sources :: forall w. Boolean -> Props -> HH.HTML w Action
 sources filtersOpen p =
   HH.div [ cls [ "src-bar", "filters-body", clsIf filtersOpen "open" ], HP.id "todo-filters-body", testId "ai.todos.sources" ]

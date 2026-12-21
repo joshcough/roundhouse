@@ -11,7 +11,7 @@
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --todos <out dir>  (to-do #1272: To-do rows seeded by seed.mjs seedLongTodos at 390 touch, 1194 and a very wide lane, Default and Huge: a closed row at most 2 lines, its meta one line with "+N" counting what is hidden, a click opens and closes it (aria-expanded), the row as wide as its lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --autofix <out dir>  (story #327: the MRs chips, Filters > Auto-fix and the give-up row at 390 and 820; exit 1 on a failure)
-//   node board/tools/shots.mjs <port> --reply <out dir>  (to-dos #2138/#2139/#2063: the To do lane's Filters row at 390 and 440, and each row's Reply covering no control, touch and mouse)
+//   node board/tools/shots.mjs <port> --reply <out dir>  (to-dos #2138/#2139/#2063/#2143: the To do lane's Filters button at 390 and 440, and by the lane's own width at 1032, 1376 and 1280 with one to four lanes; an opened question's answers 44 px under a finger; and each row's Reply covering no control, touch and mouse)
 //   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tickets <out dir>  (story #282, msg #1482: the Work column's ticket cards at 390 touch and 1280, Default and Huge, with a 200-character title forced on every card: To-do/Story name, the title on ONE line with an ellipsis (full title in title and aria-label) and Open on one row; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --keys    (story #1798: Enter on the gear and on a row's Details presses them; exit 1 on a failure)
@@ -796,7 +796,7 @@ async function touchRun(port, out) {
       .map(e => (e.className || e.tagName) + " [" + (e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 18) + "] " + Math.round(e.getBoundingClientRect().height) + " px");
     // msg #1067: a row's own buttons are drawn small (its hit area is the invisible ::after); a question's answers (Cancel, Stop it) are not row buttons;
     // to-do #1957 (the review of PR #411): an agent row's Stop, Resume, Ask Claude and Reply are drawn 44 px under a finger
-    const big = [...document.querySelectorAll(".row button.chip, .row .q-submit")].filter(vis).filter(e => { if (e.closest(".fix-ask, .row.agent .row-side, .row.agent .details-actions, .row.agent .details, .row.agent .row-refs")) return false; const r = document.createRange(); r.selectNodeContents(e); return e.getBoundingClientRect().height - r.getBoundingClientRect().height > 16; }).map(e => e.textContent.trim().slice(0, 18) + " " + Math.round(e.getBoundingClientRect().height) + " px");
+    const big = [...document.querySelectorAll(".row button.chip, .row .q-submit")].filter(vis).filter(e => { if (e.closest(".fix-ask, .q-options, .row.agent .row-side, .row.agent .details-actions, .row.agent .details, .row.agent .row-refs")) return false; const r = document.createRange(); r.selectNodeContents(e); return e.getBoundingClientRect().height - r.getBoundingClientRect().height > 16; }).map(e => e.textContent.trim().slice(0, 18) + " " + Math.round(e.getBoundingClientRect().height) + " px");
     const stacked = [...document.querySelectorAll(".row.agent")].filter(vis).filter(r => { const t = [...r.querySelectorAll(":scope > .agent-taps")].filter(vis).map(x => Math.round(x.getBoundingClientRect().top)); return new Set(t).size > 1 && r.getBoundingClientRect().width > 300; }).length;
     const tabs = document.querySelector(".tabs"); const cut = !!tabs && tabs.scrollWidth > tabs.clientWidth + 1;
     const titles = [...document.querySelectorAll(".pane-title")].filter(vis).filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.textContent);
@@ -1888,6 +1888,25 @@ async function replyRun(port, out) {
       const f = await js(`(() => { const s = document.querySelector('[data-testid="ai.todos.filters.summary"]'), c = document.querySelector('[data-testid="ai.todos.from.question"]'); return {summary: s ? s.textContent : "", chips: !!c && !!c.offsetParent}; })()`);
       say(/Questions/.test(f.summary) && !f.chips, `${w} touch ${ts}: folded, the row names the filter that is on (${f.summary})`, f);
       await shot(`todo-${w}-${ts}-filtered`);
+    }
+    // to-do #2143: the lane's own width decides, and a finger always folds: one to four lanes on an iPad and a desktop
+    for (const [w, h, touch] of [[1032, 1376, true], [1376, 1032, true], [1280, 800, false]]) for (const hidden of [["chat", "agents", "mrs"], ["agents", "mrs"], ["mrs"], []]) {
+      await open(w, h, touch, "default");
+      await b.evalJs(`localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify({...STATES.default, hidden}))})`); await b.send("Page.reload", {ignoreCache: true}); await sleep(2400);
+      const m = await js(`(() => { const p = document.querySelector(".pane.p-todos"), q = p.getBoundingClientRect(), on = s => { const e = p.querySelector(s); return !!e && e.getBoundingClientRect().height > 0; }; return {lane: Math.round(q.width), room: Math.round(p.querySelector(".panel-body").getBoundingClientRect().width), rows: Math.round(p.querySelector(".rows").getBoundingClientRect().top - q.top), first: Math.round(p.querySelector(".row.todo").getBoundingClientRect().top - q.top), button: on(".todo-filters"), chips: on(".src-bar")}; })()`);
+      const wide = !touch && m.room > 480;
+      say(m.button === !wide && m.chips === wide && m.rows <= (touch ? 210 : 160), `${w} ${touch ? "touch" : "mouse"}, ${4 - hidden.length} lanes: a ${m.lane} px lane has ${wide ? "its chips" : "the Filters button"}, its rows start ${m.rows} px down, the first to-do ${m.first}`, m);
+      await shot(`fold-${w}-${touch ? "touch" : "mouse"}-${4 - hidden.length}`);
+    }
+    for (const [w, touch] of [[390, true], [1032, true], [1280, false]]) {
+      await open(w, 900, touch, "default"); if (w < 500) await click(".tabs .tab-todos");
+      const ids = await js(`[...document.querySelectorAll(".pane.p-todos .row.todo:not(.open), .panel-body .row.todo:not(.open)")].map(r => r.getAttribute("data-testid"))`);
+      for (const id of ids) await b.evalJs(`(() => { const r = document.querySelector('[data-testid="${id}"]:not(.open) .title'); if (r) r.click(); })()`);
+      await sleep(600);
+      const hs = await js(`[...document.querySelectorAll(".row.todo.open .q-options > button")].map(e => [e.textContent, Math.round(e.getBoundingClientRect().height)])`);
+      await b.evalJs(`(() => { const e = document.querySelector(".row.todo.open .q-options > button"); if (e) e.scrollIntoView({block: "center"}); })()`); await sleep(200);
+      say(hs.length > 1 && hs.every(([, x]) => x >= (touch ? 44 : 36)), `${w} ${touch ? "touch" : "mouse"}: ${hs.length} answer buttons of opened questions are at least ${touch ? 44 : 36} px tall`, hs);
+      await shot(`answers-${w}-${touch ? "touch" : "mouse"}`);
     }
     for (const [w, touch, ts] of [[390, true, "default"], [390, true, "huge"], [440, true, "default"], [1032, true, "default"], [1032, true, "huge"], [1032, false, "default"], [1280, false, "default"], [1280, false, "huge"]]) {
       await open(w, 900, touch, ts);

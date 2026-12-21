@@ -94,9 +94,10 @@ spec = describe "reply everywhere: one row bar" do
     quoteWho { kind: "agent", id: 0, snippet: "npm test", work: "job", ref: "", who: "Job" } `shouldEqual` "Job"
     quoteWho { kind: "change", id: 0, snippet: "x", work: "", ref: "!69", who: "MR !69" } `shouldEqual` "MR !69"
     quoteWho { kind: "agent", id: 0, snippet: "x", work: "", ref: "", who: "" } `shouldEqual` "Unknown" -- the bridge names who; the board builds none
-  it "the bar per kind: Reply last everywhere; Answer on a question; Answer in Chat beside Reply on a card question; Work has Reply alone" do
+  it "the bar per kind: Reply last everywhere, on a question and a review comment too (to-do #2143); Answer in Chat beside Reply on a card question; Work has Reply alone" do
     map (shape <<< todoBar) (todo """{"id": 1, "title": "Sign in"}""") `shouldEqual` Just [ "↩ Reply" ]
-    map (shape <<< todoBar) (todo """{"id": 2, "title": "Which?", "source": "question", "options": ["a", "b"]}""") `shouldEqual` Just [ "↩ Answer" ]
+    map (shape <<< todoBar) (todo """{"id": 2, "title": "Which?", "source": "question", "options": ["a", "b"]}""") `shouldEqual` Just [ "↩ Reply" ]
+    map (shape <<< todoBar) (todo """{"id": 4, "title": "dana: per user?", "source": "review"}""") `shouldEqual` Just [ "↩ Reply" ]
     map (shape <<< todoBar) (todo """{"id": 3, "title": "Allow push?", "source": "question", "ask": "ask-1", "options": ["Allow", "Deny"]}""") `shouldEqual` Just [ "Answer in Chat", "↩ Reply" ]
     map (shape <<< agentBar) (agent """{"id": "bjob1", "label": "npm test", "worker": "job"}""") `shouldEqual` Just [ "↩ Reply" ]
     map (shape <<< agentBar) (agent """{"id": "w1", "label": "Fix login"}""") `shouldEqual` Just [ "↩ Reply" ]

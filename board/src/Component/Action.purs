@@ -290,7 +290,7 @@ data Action
   | WorkKind String
   -- | Msg #1893: the phone's Work Filters row opened or folded (board.workFiltersOpen, the device's)
   | WorkFilters
-  -- | To-do #2138: the phone's To do Filters button opened or shut (board.todoFiltersOpen, the device's)
+  -- | To-do #2138: the To do lane's Filters button opened or shut (board.todoFiltersOpen, the device's)
   | TodoFilters
   | HideLike String
   | UnhideLike String

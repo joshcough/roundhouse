@@ -52,14 +52,14 @@ Goal: a job meant to run until stopped (a dev server, `make run`, `docker compos
    while it hangs. False negatives: a queue worker, a file watcher, `tail -f`, a scheduler: long-lived, no port.
    Docker: the containers' ports belong to the docker VM, not the CLI's tree, so `compose up` shows no port.
 3. **Never exits / ran long:** not a signal by itself: a hung test also never exits; that is exactly the stuck case.
-4. **A worker mark:** the worker says so (`--agent-service <task>` or a "(service)" word in the Bash description).
+4. **A worker mark:** the worker says so (a proposed CLI flag to mark a task, or a "(service)" word in the Bash description).
    Exact, but convention: a worker who forgets is today's bug (Code over convention, #1416).
 5. **Docker containers it started:** `docker ps --filter label=com.docker.compose.project=<dir name>` for a
    `compose up` job. Proves the stack is up; needs docker on PATH and a daemon call per pass.
 
 ### Where the check runs
 
-- **A watcher every 60 s** (spec as asked: tools/watch-servers.mjs, `--once`, group "computer", rows protocol): shows
+- **A watcher every 60 s** (spec as asked: a new "Servers" watcher script, a once-only pass, group "computer", rows protocol): shows
   in Settings > Watchers with its last pass. But a watcher is a separate process that must re-find each job's
   processes (lsof on the output file, ps), which the bridge's reconcile already does every pass (`jobsBusy`:
   `lsofHeld` → roots, `psAll` → `procTrees`), and it must write the tag back through a new route.

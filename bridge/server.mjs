@@ -417,7 +417,7 @@ const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when e
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {AUTOFIX_FILE, autofixLoad, autofixSave, autofixSet, autofixCovers, autofixPass, autofixServed, autofixOverlay} from "./autofix.mjs"; // story #327
 import {runTermBoard} from "./termboard.mjs";
-import {queueLiveWorkers, queueLiveIds, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
+import {queueWorkers, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
@@ -3743,16 +3743,16 @@ function stallRows(fresh) {
   if (fresh.length && wake) terminalNotify();
 }
 setInterval(() => {
-  let rows = null, listed = null;
+  let rows = null, abox = null;
   try {
     const box = agentsLoad(AGENTS_FILE), now = Date.now(), due = agentsPromptNotes(box, now, PROMPT_NOTE_MS), swept = agentsSweep(box, now);
     const st = agentsLoaded(box) ? agentsStalls(box, now, {promptMs: STALL_PROMPT_MS, silentMs: STALL_SILENT_MS, facts: {commitAt: worktreeCommitAt, commit: worktreeCommit}}) : {changed: false, fresh: []};
     if (swept || due.length || st.changed) saveAgents(box);
     promptNotes(due); stallRows(st.fresh.filter(n => n.reason !== "silent")); // after the save: a line is never sent twice. A silent agent is the Work check's to wake Claude about (to-do #1054: only one with no live child, counted per week); its row still shows it, grey
 
-    if (agentsLoaded(box)) { rows = [...box.agents, ...box.young]; listed = box.agents; }
+    if (agentsLoaded(box)) { rows = [...box.agents, ...box.young]; abox = box; }
   } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
-  try { changesPruned(); const tbox = todosSettled(rows); if (listed) queueReadyCheck(listed, tbox); } catch (err) { console.error("to-do settle: " + err.message); }
+  try { changesPruned(); const tbox = todosSettled(rows); if (abox) queueReadyCheck(abox, tbox); } catch (err) { console.error("to-do settle: " + err.message); }
   worktreeTick();
   decisionsSweep();
   catchUpDigestNote(); // rows turn ready on time with no app open (#1953); old merged changes go (#1977); rows that grew old go (#1998)
@@ -3906,8 +3906,8 @@ function todoIdleSettled(box) {
 // QUEUE READY (bridge/queue.mjs, to-do #75): when a worker leaves the Work column (or, once an hour, when nothing runs)
 // and ready for-claude rows wait, one terminal row of kind "queueready" wakes the main session through the watcher
 // ("QUEUE READY: #12 Title (high); ..."). The bridge's own row: never owed, never an outage. Not while an earlier one is
-// still unread by the watcher (a session that is away gets one line, not one an hour). `rows`: agents.json's rows the
-// caller holds, young ones left out (else read here); `tbox`: a settled todos.json the caller holds (else settled here).
+// still unread by the watcher (a session that is away gets one line, not one an hour). `abox`: the agents.json the
+// caller holds (else read here); queueWorkers counts it, young rows included (#417); `tbox`: a settled todos.json the caller holds (else settled here).
 const queueState = {prev: null, idleSince: null, readySince: null, lastAt: 0, dropAt: null};
 const QUEUE_REMIND = envMs("BRIDGE_QUEUE_REMIND_MS", QUEUE_REMIND_MS);
 const QUEUE_GRACE = envMs("BRIDGE_QUEUE_GRACE_MS", QUEUE_GRACE_MS); // a drop is said this much later (to-do #221)
@@ -3926,26 +3926,27 @@ function queueStoriesNow(todos, agents) {
 }
 // The work available now, for the Stop hook (GET /v1/queue-ready): the same lists the QUEUE READY line names.
 function queueNow() {
-  const a = agentsLoad(AGENTS_FILE), rows = agentsLoaded(a) ? a.agents : [];
+  const {rows, live} = queueWorkers(agentsLoad(AGENTS_FILE)); // the QUEUE READY line's own count
   const now = Date.now(), box = todosReadable(TODOS_FILE) ? todosSettled(null) : {todos: []}, ready = todosReadable(TODOS_FILE) ? queueReadyRows(box, now) : [];
-  const stories = queueStoriesNow(box.todos, rows), {limit, paced} = queueLimitNow(), live = queueLiveWorkers(rows);
+  const stories = queueStoriesNow(box.todos, rows), {limit, paced} = queueLimitNow();
   const slots = {free: Math.max(0, limit - live), limit, ...(paced ? {paced: true} : {})};
   const any = ready.length + stories.length > 0;
   return {live, limit, free: slots.free, todos: ready.slice(0, QUEUE_IDS_MAX).map(t => ({id: t.id, title: t.title})), stories: stories.slice(0, QUEUE_IDS_MAX), sig: queueSig(ready, stories), text: any ? queueText(ready, {...slots, free: Math.max(1, slots.free)}, stories) : ""};
 }
-function queueReadyCheck(rows, tbox) {
+function queueReadyCheck(abox, tbox) {
   try {
-    if (!rows) { const a = agentsLoad(AGENTS_FILE); if (!agentsLoaded(a)) return; rows = a.agents; } // not loaded: no count, no drop
+    if (!abox) { abox = agentsLoad(AGENTS_FILE); if (!agentsLoaded(abox)) return; } // not loaded: no count, no drop
+    const {rows, live, ids} = queueWorkers(abox);
     if (!todosReadable(TODOS_FILE)) return;
     const now = Date.now(), box = tbox || todosSettled(null), ready = queueReadyRows(box, now);
     const stories = queueStoriesNow(box.todos, rows);
     const {limit, paced} = queueLimitNow(); // plan pacing on: the paced limit (story #191); 0 (plan used up): no line
     const n = ready.length + stories.length;
-    const why = queueStep(queueState, {running: queueLiveWorkers(rows), live: queueLiveIds(rows), limit, ready: limit > 0 ? n : 0, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE, idleSince: queueIdleSince(), idleMs: QUEUE_IDLE, repeatMs: QUEUE_REPEAT, sig: queueSig(ready, stories)});
+    const why = queueStep(queueState, {running: live, live: ids, limit, ready: limit > 0 ? n : 0, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE, idleSince: queueIdleSince(), idleMs: QUEUE_IDLE, repeatMs: QUEUE_REPEAT, sig: queueSig(ready, stories)});
     if (!why || !wakeOn("wakeReady")) return; // token switch wakeReady off (story #194): no QUEUE READY line
     const cur = earCursor();
     if (terminalAll().msgs.some(m => m.kind === "queueready" && (cur == null ? !m.deliveredAt : m.id > cur) && now - m.t < OWED_DAY_MS && queueStill(m, ready) !== "")) return; // the last one is still unread (a moot one, every row it named started since, does not count)
-    const slots = {free: Math.max(0, limit - queueLiveWorkers(rows)), limit, ...(paced ? {paced: true} : {})};
+    const slots = {free: Math.max(0, limit - live), limit, ...(paced ? {paced: true} : {})};
     terminalAdd(queueText(ready, slots, stories), null, DEFAULT_APP, null, {kind: "queueready", queue: ready.map(t => t.id), stories: stories.slice(0, Math.max(QUEUE_TOP, Math.min(slots.free, QUEUE_IDS_MAX))), slots});
     terminalNotify();
     console.log(`queue ready (${why}): ${[...ready.slice(0, 3).map(t => "#" + t.id), ...stories.slice(0, 3).map(s => s.ref)].join(", ")}`);

@@ -7,11 +7,13 @@ module Utils.Transcript
   , markLine
   , fileName
   , tz
+  , markdown
   , handOver
   ) where
 
 import Prelude
 
+import Data.Argonaut.Core (Json)
 import Effect (Effect)
 import Effect.Aff (Aff)
 import Effect.Aff.Compat (EffectFnAff, fromEffectFnAff)
@@ -24,6 +26,7 @@ foreign import markSetImpl :: String -> Mark -> Effect Unit
 foreign import markLineImpl :: Mark -> Number -> String
 foreign import fileNameImpl :: Number -> String
 foreign import tzImpl :: Effect Int
+foreign import markdownImpl :: Json -> Int -> Number -> Boolean -> String
 foreign import handOverImpl :: String -> String -> EffectFnAff String
 
 mark :: String -> Effect Mark
@@ -42,6 +45,11 @@ fileName = fileNameImpl
 -- | This device's zone, minutes east of UTC (the file's times are in it).
 tz :: Effect Int
 tz = tzImpl
+
+-- | The file's Markdown from the rows GET /v1/board/transcript?rows=1 served (views/transcript.mjs): rows, this device's zone, now,
+-- | and whether it goes on from an earlier save.
+markdown :: Json -> Int -> Number -> Boolean -> String
+markdown = markdownImpl
 
 -- | The file to the app's share sheet, the browser's, or a download: "shared" | "downloaded" | "cancelled" | "failed".
 handOver :: String -> String -> Aff String

@@ -53,6 +53,46 @@ test("AC2: a turn that sent --say or --done (or --ask, --agent-done) posts nothi
   assert.deepEqual(b.posts(), [], "nothing posted");
 });
 
+test("#387: every CLI form that delivered a note counts (its receipt in the call's output): --todo-add --reply-text, --question-close then --say through a $B variable, --ask", async t => {
+  const b = await fakeBridge(t);
+  const B = "B=/Users/x/roundhouse/tools/bridge.mjs; ";
+  const cases = [
+    [`${CLI_CMD} --todo-add "Jira graph v2" --kind for-claude --from-msg 1831 --reply 1831 --reply-text "Honestly, it's a hairball."`, "to-do #1907 added: Jira graph v2\n#1831 done, note #2939 delivered to chat"],
+    [`${B}node $B --question-close 1877 --decided "Fixing the Mac build" 2>&1 | head -1; node $B --say "The build still fails." --app chat`, "to-do #1877: decided by Claude\nnote #2915 delivered to the bridge"],
+    [`${B}node $B --ask "Which one?" --option a --option b`, "note #2950 delivered; to-do #1910 [question] Which one?"],
+    [`${B}node $B --say "sent" && git -C /tmp/x push`, "note #2951 delivered to the bridge\nfatal: no remote", true], // delivered, then a later command failed
+  ];
+  for (const [cmd, out, isError] of cases) {
+    const x = setup(t, [input("TERMINAL MSG #1831 [chat · Web]: how does the graph look?"), tool("Bash", {command: cmd}, "tD"), result(out, "tD", !!isError), say(REPLY)]);
+    const r = await stop(x, b);
+    assert.equal(r.out, "", cmd + " → " + r.out);
+  }
+  assert.deepEqual(b.posts(), [], "nothing posted twice");
+});
+
+test("#387: a receipt that only shows up in a log the turn read, or a call that delivered nothing, is not a send", async t => {
+  const b = await fakeBridge(t);
+  for (const [cmd, out] of [["cat /tmp/bridge.log", "note #2939 delivered to chat"], [`${CLI_CMD} --todo-add "x" --reply 1831 --reply-text "hi"`, "to-do #1907 added: x\nreply not sent: HTTP 400"]]) {
+    const x = setup(t, [input("TERMINAL MSG #1832 [chat · Web]: and?"), tool("Bash", {command: cmd}, "tR"), result(out, "tR"), say(REPLY)]);
+    const r = await stop(x, b);
+    assert.equal(r.json && r.json.decision, "block", cmd + " → " + r.out);
+  }
+});
+
+test("#384: a task notice that a worker is waiting on its own background work stays silent unless the turn started work", async t => {
+  const b = await fakeBridge(t);
+  const WAITING = "<task-notification>\n<task-id>a51</task-id>\n<output-file>/nonexistent/a51.output</output-file>\n<status>completed</status>\n<summary>Agent \"Build favorites\" is waiting on its own background work</summary>\n<note>This agent stopped with background work of its own still running.</note>\n<result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.\n</result>\n</task-notification>";
+  const quiet = setup(t, [input(WAITING), say("The favorites worker hasn't reported yet. Nothing needs you now.")]);
+  assert.equal((await stop(quiet, b)).out, "", "an interim notice: silent");
+  const peek = setup(t, [input(WAITING), bash(`${CLI_CMD} --agents`), result("2 running"), say("Still waiting.")]);
+  assert.equal((await stop(peek, b)).out, "", "a look at the agents is still housekeeping");
+  const work = setup(t, [input(WAITING), tool("Agent", {prompt: "fix #12"}), result("started"), say(REPLY)]);
+  assert.equal((await stop(work, b)).json.decision, "block", "the turn started a worker: caught");
+  const msg = setup(t, [input(WAITING + "\nTERMINAL MSG #1833 [chat · Web]: status?"), say(REPLY)]);
+  assert.equal((await stop(msg, b)).json.decision, "block", "a message beside it: caught");
+  assert.deepEqual(b.posts(), []);
+});
+
 test("AC1 + AC4: a turn whose reply stayed in the terminal is refused once with the --say fix; if the next stop still sent nothing, the hook posts that text with its layout kept, once", async t => {
   const b = await fakeBridge(t);
   const x = setup(t, [input("TERMINAL MSG #1590 [chat · Web]: status?"), tool("Read", {file_path: "/tmp/out"}), result("TERMINAL MSG #1590"), say(REPLY)]);

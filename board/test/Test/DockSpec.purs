@@ -6,13 +6,13 @@ module Test.DockSpec where
 import Prelude
 
 import Component.Dock (Axis(..), Dock, Edge(..), Rect, Target(..), Tree(..), decode, dividers, dock, emptyDock, encode, even, fromLanes, hit, lanesOf, normalise, order, preview, rects, remove, reopen, resize, sync)
-import Component.DockAuto (arrange, autoDock, autoOn, bucket, decodeAutos, encodeAutos, fits, floored)
+import Component.DockAuto (arrange, autoDock, autoOn, bucket, decodeAutos, drawnDock, encodeAutos, fits, floored)
 import Component.Lanes (Lane(..), allLanes, defaultLayout)
 import Data.Array (all, filter, find, foldl, index, length, nub, sort, zip, (..))
 import Data.Foldable (for_)
 import Data.Int as Int
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromJust, fromMaybe, isJust, isNothing)
+import Data.Maybe (Maybe(..), fromJust, fromMaybe, isJust, isNothing, maybe)
 import Partial.Unsafe (unsafePartial)
 import Data.Number (abs)
 import Data.Tuple (Tuple(..))
@@ -325,6 +325,25 @@ spec = describe "Dock (the board's split layout)" do
       let deep = row [ leaf 0.8 LChat, { weight: 0.2, tree: col [ leaf 0.5 LAgents, { weight: 0.5, tree: row [ leaf 0.5 LTodos, leaf 0.5 LMrs ] } ] } ]
       (all (\l -> px 1300.0 l (floored 1300.0 deep) >= 280.0 - 1.0e-6) [ LAgents, LTodos, LMrs ]) `shouldEqual` true
       (px 1300.0 LChat (floored 1300.0 deep) >= 320.0) `shouldEqual` true
+  describe "drawnDock (to-do #1905: no empty column)" do
+    let
+      -- his saved dock with Plan between Chat and Work, on a bridge whose code host has no Plan lane
+      withPlan = { tree: Just (row [ leaf 0.34 LChat, leaf 0.33 LPlan, leaf 0.33 LAgents ]), homes: M.empty }
+      want = [ LChat, LAgents ]
+      drawnLanes d = maybe [] (map _.lane <<< rects) d.tree
+      edges d = maybe [] (map (\r -> Tuple r.rect.x (r.rect.x + r.rect.w)) <<< rects) d.tree
+    it "a saved lane this bridge does not have is not drawn, and the panels drawn tile the board with no gap" do
+      let d = drawnDock true 1500.0 want M.empty withPlan
+      drawnLanes d `shouldEqual` want
+      case edges d of
+        [ Tuple a b, Tuple c e ] -> (near a 0.0 && near b c && near e 1.0) `shouldEqual` true
+        es -> fail ("two panels side by side, got " <> show (length es))
+    it "the same in a narrow window's arrangement, saved by hand with that lane in it" do
+      let autos = M.singleton (bucket 900.0) { tree: Just (row [ leaf 0.5 LChat, { weight: 0.5, tree: col [ leaf 0.5 LPlan, leaf 0.5 LAgents ] } ]), homes: M.empty }
+      sort (drawnLanes (drawnDock true 900.0 want autos withPlan)) `shouldEqual` sort want
+    it "a lane that should be open is drawn as he saved it" do
+      drawnLanes (drawnDock true 1500.0 [ LChat, LPlan, LAgents ] M.empty withPlan) `shouldEqual` [ LChat, LPlan, LAgents ]
+      (drawnDock true 1500.0 [ LChat, LPlan, LAgents ] M.empty withPlan).tree `shouldEqual` (floored 1500.0 <$> withPlan.tree)
   describe "normalise" do
     it "flattens same-axis nesting and collapses one-kid splits" do
       normalise (row [ leaf 0.5 LChat, { weight: 0.5, tree: row [ leaf 0.5 LAgents, leaf 0.5 LTodos ] } ]) `shouldEqual` row [ leaf 0.5 LChat, leaf 0.25 LAgents, leaf 0.25 LTodos ]

@@ -1,0 +1,1 @@
+- Board: no more empty column between the panels at open. A Plan panel saved in the layout stayed in its place once the bridge said its code host has no Plan lane (GitLab), so a blank column sat between Chat and Work. The board now draws only the panels that should be open and lays out again when the bridge's code host arrives (to-do #1905).

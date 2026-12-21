@@ -1,4 +1,4 @@
--- | The MRs panel: changesView's flat list top to bottom, indented by depth: title (a link only for http(s)), ref,
+-- | The MRs panel: the tree's flat list (views/changes.mjs changesTree, made by the board) top to bottom, indented by depth: title (a link only for http(s)), ref,
 -- | state, pipeline, comments, approvals, the `look` reasons as orange chips, "targets …" for an orphan, "Ready to
 -- | retarget to …", the agent on it; on top the source line ("GitHub · 4 repos · checked 2 min ago", or "Not set up" and how,
 -- | #2021); his own rows first, then "To review" and "Watching" (#1997, each row

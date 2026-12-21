@@ -29,7 +29,7 @@ import {watcherBeat, watchersViewAll, watchersConfigCheck} from "../bridge/watch
 import {sortWatchers} from "../views/watchers.mjs";
 
 export const NOW = 1_800_000_000_000;
-const MIN = 60 * 1000;
+const MIN = 60 * 1000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tests", "contract", "served.json");
 
 // To-dos as stored (todos.json): one per source (Jira apart), per kind, a blocked one, a Catch up one and a done one.
@@ -153,6 +153,19 @@ export function changeSeed() {
     c("o/r!5", {comments: {open: 1, total: 1}}), c("o/r!6", {state: "draft", pipeline: "failed"}), c("o/r!7", {pipeline: "passed"}),
   ]};
 }
+// Changes as stored, for the tree (thin bridge M4, views/changes.mjs): a stack by branch and by a stored parent with a
+// base, a row on a merged parent (retarget) and on a closed one, an orphan, a two-row loop, a review root with his row
+// under it, watched rows, and an ended tree.
+export function changeTreeSeed() {
+  const c = (id, source, target, more) => ({id, title: "Change " + id, state: "open", repo: "w", source, target, updated: NOW - MIN * (+id.slice(3) || 1), created: NOW - DAY, ...more});
+  return {last: 20, changes: [
+    c("w#10", "a", "main"), c("w#11", "b", "a", {comments: {open: 2, total: 3}}), c("w#12", "c", "b", {pipeline: "failed"}), c("w#13", "d", "x", {state: "draft", parent: "w#10", base: "dev"}),
+    c("w#14", "m", "main", {state: "merged", endedAt: NOW - HOUR}), c("w#15", "n", "m"), c("w#16", "k", "main", {state: "closed", endedAt: NOW - 2 * HOUR}), c("w#17", "k2", "k", {parent: "w#16"}),
+    c("w#18", "o", "release", {parent: "w#99"}), c("w#19", "p", "q"), c("w#20", "q", "p", {conflicts: true}),
+    c("w#21", "r", "main", {role: "review"}), c("w#22", "r2", "r"), c("w#23", "s", "main", {role: "watch"}), c("w#24", "s2", "main", {role: "watch", pipeline: "failed"}),
+    c("w#25", "x", "main", {state: "merged", endedAt: NOW - 3 * HOUR}), c("w#26", "x2", "x", {state: "closed", endedAt: NOW - 4 * HOUR}), c("w#27", "main", "main", {repo: "w"}),
+  ]};
+}
 // The Changes filters' dry run (POST /v1/changes/filters/dry-run; to-do #195): every case of the shared match table
 // (tests/fixtures/change-filters.json) as one stored row and the case's filters as a patch, answered by the bridge's own
 // changesFiltersDryRun. A row the table says a filter matches leaves (it has no pin); the app reads the table and the
@@ -215,6 +228,8 @@ export function servedContract() {
     // GET /v1/changes: each row's role and state as served (a row stored with no role is mine).
     // "Fix it": the served message (null: no button), never one a client builds.
     changes: {served: changes, expect: changes.changes.map(c => ({id: c.id, role: c.role, state: c.state, fix: c.fix ? c.fix.text : null}))},
+    // The tree (thin bridge M4): the board makes it from the rows (views/changes.mjs) in any order, and draws `expect`.
+    changeTree: (() => { const v = changesView(changeTreeSeed(), null, {now: NOW}); return {served: v, expect: v.changes.map(c => ({id: c.id, depth: c.depth, kids: c.kids || [], orphan: c.orphan || null, retarget: c.retarget ? c.retarget.to || "" : null, look: c.look || []}))}; })(),
     // The filters' dry run against the shared match table: the app shows `served.leave`.
     changeFilters: filterDryRuns(),
     // GET /v1/changes with auto-fix (story #327): the switch list, each of his live rows' repo key, and the chip on a row

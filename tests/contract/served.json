@@ -3583,6 +3583,497 @@
    }
   ]
  },
+ "changeTree": {
+  "served": {
+   "last": 20,
+   "changes": [
+    {
+     "id": "w#10",
+     "title": "Change w#10",
+     "state": "open",
+     "repo": "w",
+     "source": "a",
+     "target": "main",
+     "updated": 1799999940000,
+     "created": 1799913600000,
+     "ref": "#10",
+     "role": "mine",
+     "depth": 0,
+     "kids": [
+      "w#11",
+      "w#13"
+     ]
+    },
+    {
+     "id": "w#11",
+     "title": "Change w#11",
+     "state": "open",
+     "repo": "w",
+     "source": "b",
+     "target": "a",
+     "updated": 1799999940000,
+     "created": 1799913600000,
+     "comments": {
+      "open": 2,
+      "total": 3
+     },
+     "ref": "#11",
+     "role": "mine",
+     "depth": 1,
+     "kids": [
+      "w#12"
+     ],
+     "then": "main",
+     "look": [
+      "comments"
+     ],
+     "fix": {
+      "text": "Fix change w#11: 2 new comments"
+     }
+    },
+    {
+     "id": "w#12",
+     "title": "Change w#12",
+     "state": "open",
+     "repo": "w",
+     "source": "c",
+     "target": "b",
+     "updated": 1799999880000,
+     "created": 1799913600000,
+     "pipeline": "failed",
+     "ref": "#12",
+     "role": "mine",
+     "depth": 2,
+     "then": "main",
+     "look": [
+      "pipeline"
+     ],
+     "fix": {
+      "text": "Fix change w#12: pipeline failed"
+     }
+    },
+    {
+     "id": "w#13",
+     "title": "Change w#13",
+     "state": "draft",
+     "repo": "w",
+     "source": "d",
+     "target": "x",
+     "updated": 1799999820000,
+     "created": 1799913600000,
+     "parent": "w#10",
+     "base": "dev",
+     "ref": "#13",
+     "role": "mine",
+     "depth": 1,
+     "then": "dev"
+    },
+    {
+     "id": "w#20",
+     "title": "Change w#20",
+     "state": "open",
+     "repo": "w",
+     "source": "q",
+     "target": "p",
+     "updated": 1799999940000,
+     "created": 1799913600000,
+     "conflicts": true,
+     "ref": "#20",
+     "role": "mine",
+     "depth": 0,
+     "kids": [
+      "w#19"
+     ],
+     "look": [
+      "conflicts"
+     ]
+    },
+    {
+     "id": "w#19",
+     "title": "Change w#19",
+     "state": "open",
+     "repo": "w",
+     "source": "p",
+     "target": "q",
+     "updated": 1799999460000,
+     "created": 1799913600000,
+     "ref": "#19",
+     "role": "mine",
+     "depth": 1,
+     "then": "p"
+    },
+    {
+     "id": "w#14",
+     "title": "Change w#14",
+     "state": "merged",
+     "repo": "w",
+     "source": "m",
+     "target": "main",
+     "updated": 1799999760000,
+     "created": 1799913600000,
+     "endedAt": 1799996400000,
+     "ref": "#14",
+     "role": "mine",
+     "depth": 0,
+     "kids": [
+      "w#15"
+     ]
+    },
+    {
+     "id": "w#15",
+     "title": "Change w#15",
+     "state": "open",
+     "repo": "w",
+     "source": "n",
+     "target": "m",
+     "updated": 1799999700000,
+     "created": 1799913600000,
+     "ref": "#15",
+     "role": "mine",
+     "depth": 1,
+     "then": "main",
+     "retarget": {
+      "to": "main"
+     },
+     "look": [
+      "retarget"
+     ]
+    },
+    {
+     "id": "w#16",
+     "title": "Change w#16",
+     "state": "closed",
+     "repo": "w",
+     "source": "k",
+     "target": "main",
+     "updated": 1799999640000,
+     "created": 1799913600000,
+     "endedAt": 1799992800000,
+     "ref": "#16",
+     "role": "mine",
+     "depth": 0,
+     "kids": [
+      "w#17"
+     ]
+    },
+    {
+     "id": "w#17",
+     "title": "Change w#17",
+     "state": "open",
+     "repo": "w",
+     "source": "k2",
+     "target": "k",
+     "updated": 1799999580000,
+     "created": 1799913600000,
+     "parent": "w#16",
+     "ref": "#17",
+     "role": "mine",
+     "depth": 1,
+     "then": "main",
+     "look": [
+      "parent-closed"
+     ]
+    },
+    {
+     "id": "w#27",
+     "title": "Change w#27",
+     "state": "open",
+     "repo": "w",
+     "source": "main",
+     "target": "main",
+     "updated": 1799999580000,
+     "created": 1799913600000,
+     "ref": "#27",
+     "role": "mine",
+     "depth": 0
+    },
+    {
+     "id": "w#18",
+     "title": "Change w#18",
+     "state": "open",
+     "repo": "w",
+     "source": "o",
+     "target": "release",
+     "updated": 1799999520000,
+     "created": 1799913600000,
+     "parent": "w#99",
+     "ref": "#18",
+     "role": "mine",
+     "depth": 0,
+     "orphan": "w#99"
+    },
+    {
+     "id": "w#21",
+     "title": "Change w#21",
+     "state": "open",
+     "repo": "w",
+     "source": "r",
+     "target": "main",
+     "updated": 1799999940000,
+     "created": 1799913600000,
+     "role": "review",
+     "ref": "#21",
+     "depth": 0,
+     "kids": [
+      "w#22"
+     ]
+    },
+    {
+     "id": "w#22",
+     "title": "Change w#22",
+     "state": "open",
+     "repo": "w",
+     "source": "r2",
+     "target": "r",
+     "updated": 1799999880000,
+     "created": 1799913600000,
+     "ref": "#22",
+     "role": "mine",
+     "depth": 1,
+     "then": "main"
+    },
+    {
+     "id": "w#24",
+     "title": "Change w#24",
+     "state": "open",
+     "repo": "w",
+     "source": "s2",
+     "target": "main",
+     "updated": 1799999760000,
+     "created": 1799913600000,
+     "role": "watch",
+     "pipeline": "failed",
+     "ref": "#24",
+     "depth": 0,
+     "look": [
+      "pipeline"
+     ]
+    },
+    {
+     "id": "w#23",
+     "title": "Change w#23",
+     "state": "open",
+     "repo": "w",
+     "source": "s",
+     "target": "main",
+     "updated": 1799999820000,
+     "created": 1799913600000,
+     "role": "watch",
+     "ref": "#23",
+     "depth": 0
+    },
+    {
+     "id": "w#25",
+     "title": "Change w#25",
+     "state": "merged",
+     "repo": "w",
+     "source": "x",
+     "target": "main",
+     "updated": 1799999700000,
+     "created": 1799913600000,
+     "endedAt": 1799989200000,
+     "ref": "#25",
+     "role": "mine",
+     "depth": 0,
+     "kids": [
+      "w#26"
+     ]
+    },
+    {
+     "id": "w#26",
+     "title": "Change w#26",
+     "state": "closed",
+     "repo": "w",
+     "source": "x2",
+     "target": "x",
+     "updated": 1799999640000,
+     "created": 1799913600000,
+     "endedAt": 1799985600000,
+     "ref": "#26",
+     "role": "mine",
+     "depth": 1,
+     "then": "main"
+    }
+   ],
+   "filters": {
+    "ignoreRepos": [],
+    "maxAgeDays": 365
+   }
+  },
+  "expect": [
+   {
+    "id": "w#10",
+    "depth": 0,
+    "kids": [
+     "w#11",
+     "w#13"
+    ],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#11",
+    "depth": 1,
+    "kids": [
+     "w#12"
+    ],
+    "orphan": null,
+    "retarget": null,
+    "look": [
+     "comments"
+    ]
+   },
+   {
+    "id": "w#12",
+    "depth": 2,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": [
+     "pipeline"
+    ]
+   },
+   {
+    "id": "w#13",
+    "depth": 1,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#20",
+    "depth": 0,
+    "kids": [
+     "w#19"
+    ],
+    "orphan": null,
+    "retarget": null,
+    "look": [
+     "conflicts"
+    ]
+   },
+   {
+    "id": "w#19",
+    "depth": 1,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#14",
+    "depth": 0,
+    "kids": [
+     "w#15"
+    ],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#15",
+    "depth": 1,
+    "kids": [],
+    "orphan": null,
+    "retarget": "main",
+    "look": [
+     "retarget"
+    ]
+   },
+   {
+    "id": "w#16",
+    "depth": 0,
+    "kids": [
+     "w#17"
+    ],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#17",
+    "depth": 1,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": [
+     "parent-closed"
+    ]
+   },
+   {
+    "id": "w#27",
+    "depth": 0,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#18",
+    "depth": 0,
+    "kids": [],
+    "orphan": "w#99",
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#21",
+    "depth": 0,
+    "kids": [
+     "w#22"
+    ],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#22",
+    "depth": 1,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#24",
+    "depth": 0,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": [
+     "pipeline"
+    ]
+   },
+   {
+    "id": "w#23",
+    "depth": 0,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#25",
+    "depth": 0,
+    "kids": [
+     "w#26"
+    ],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   },
+   {
+    "id": "w#26",
+    "depth": 1,
+    "kids": [],
+    "orphan": null,
+    "retarget": null,
+    "look": []
+   }
+  ]
+ },
  "changeFilters": [
   {
    "name": "no filters given = the defaults: 365 days, nothing ignored",

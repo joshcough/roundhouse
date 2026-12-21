@@ -45,7 +45,6 @@ export const servedFacts = r => ({id: r.id, source: r.source, kind: r.kind, done
 /** The one check of a hand action: the refusal sentence, or "" when it is allowed. */
 export function todoHandRefusal(f, action) {
   if (!TODO_HAND_ACTIONS.includes(action)) return "";
-  if (!Object.hasOwn(TODO_SOURCE_TAGS, f.source || "quick")) return "#" + f.id + " comes from an unknown source (" + String(f.source).slice(0, 40) + ")"; // a newer bridge's source: no tap at all
   if (action === "pause" || action === "resume" || action === "drop") return f.repeats ? "" : "#" + f.id + " does not repeat" + (f.runOf ? ": it is a finished run of #" + f.runOf : ""); // story #324
   if (f.runOf && action !== "delete") return "#" + f.id + " is a finished run of #" + f.runOf + ", a record; to run #" + f.runOf + " again now: --todo-not-before " + f.runOf + " none (or Move to ready)"; // story #324: an un-tick would make a twin row
   if (action === "dismiss") return external(f) ? "" : "#" + f.id + " is not from a source (issue, plan, ci); only a source's row is dismissed: mark it done instead";
@@ -59,6 +58,7 @@ export function todoHandRefusal(f, action) {
   if (f.source === "review" && action === "done") return ""; // story #178: his tick on a review row is a dismiss (todosActOne): the same comment never comes back
   if (external(f) && !(f.source === "ci" && action === "delete")) return "#" + f.id + " comes from its " + f.source + " (" + (f.repo || "?") + "); it is done when the " + f.source + " says so, not by hand (dismiss it to hide it until the " + f.source + " reports something new: --todo-dismiss " + f.id + ")";
   if (f.source === "question" && f.ask) return "#" + f.id + " is a question card: answer it in the chat card (or on the row); it leaves the list when the card closes";
+  if (!Object.hasOwn(TODO_SOURCE_TAGS, f.source || "quick")) return "#" + f.id + " comes from an unknown source (" + String(f.source).slice(0, 40) + ")";
   return "";
 }
 /** The hand actions that would change the row now, each one the bridge accepts. */
@@ -121,7 +121,7 @@ export function todoDepths(rows) {
 /** The rows in the order drawn (a new array; the rows themselves untouched). */
 export function sortTodos(rows) {
   const depths = todoDepths(rows);
-  const newest = (a, b) => (+b.created || 0) - (+a.created || 0) || b.id - a.id;
+  const newest = (a, b) => b.created - a.created || b.id - a.id; // a row with no created (hand-edited): NaN, so by id
   const step = (a, b) => (a.order || Infinity) - (b.order || Infinity) || 0; // rows with an order first, ascending (Infinity - Infinity is NaN: 0)
   const prio = (a, b) => todoPriorityRank(a) - todoPriorityRank(b); // high, normal, low
   const open = rows.filter(r => !r.done);

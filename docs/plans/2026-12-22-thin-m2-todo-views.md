@@ -47,14 +47,17 @@ ServedContractSpec (its rows equal the bridge's `expect`; a reversed and a rotat
 
 ## Edges that change (the same on every client, since the rule is shared)
 
-- A row from a source this board does not know (a newer bridge's) now has no tap at all; before, Move to Later was
-  allowed on such a row (the refusal checked the source after Later). The bridge refuses the same.
-- A to-do cycle (only by hand-editing todos.json): the depths, and so the order of the rows in it, are now worked out
-  from the lowest id, so they are the same whatever order the rows come in.
+- A row from a source this board does not know (a newer bridge's, which never comes from the bridge that serves this
+  board): the board now offers what this bridge's rule allows for it, Move to Later only (parking moves no outcome);
+  before it drew the newer bridge's served taps. The bridge's own refusals are unchanged.
+- A to-do cycle (only by hand-editing todos.json): the depths, and so the order of the rows in it and of rows that wait on
+  it, are now worked out from the lowest id, so they are the same whatever order the rows come in (before: from the
+  order in todos.json). The served `depth` and order change the same way.
 - A follow-up whose question row is gone (pruned after 200 done rows, or deleted): the board tags it "Quick" (its served
   row has no `followUpOf`, and its colour was already Quick's); the bridge's served tag still says "Follow-up".
-- An older bridge's row with no `actions`: the board now offers what the bridge accepts (an open source row gets
-  Dismiss); an older bridge with a served `tab` and no `turn` keeps its tab.
+- An older bridge's row with no `actions`, `tag` or `status`: the board now uses views/todos.mjs (an open source row gets
+  Dismiss; the status words are todoStatus's, not the board's old endedChip / questionStatus, which differ slightly); an
+  older bridge with a served `tab` and no `turn` keeps its tab. Only against a bridge older than this board's own.
 
 ## Proof
 

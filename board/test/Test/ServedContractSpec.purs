@@ -120,13 +120,13 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
         map _.id (filter _.ticks want) `shouldEqual` [ 25, 26, 27 ]
         map (\w -> map _.done w.st) (filter (\w -> w.id == 27) want) `shouldEqual` [ [ true, true, true, false ] ]
   -- Thin bridge M2: the board makes the tag and the taps itself (views/todos.mjs), so a served tag or action list is not
-  -- read: a source it does not know is Unknown with no tap, whatever a newer bridge names it (the app still draws the
-  -- served tag: expectTodos).
-  it "to-dos from a newer bridge: an unknown source is Unknown with no tap, a served tag or tap list notwithstanding" do
+  -- read: a source it does not know is Unknown, whatever a newer bridge names it, with no tap but Move to Later (parking
+  -- moves no outcome, story #253: the bridge's own rule) (the app still draws the served tag: expectTodos).
+  it "to-dos from a newer bridge: an unknown source is Unknown with only Move to Later, a served tag or tap list notwithstanding" do
     j <- load
     case decodeTodosPage (at j [ "unknown", "todos" ]) of
       Nothing -> fail "the unknown todos did not decode"
-      Just p -> sortBy (comparing _.id) (map (\t -> { id: t.id, tag: tagOf t, actions: handActions t }) p.todos.items) `shouldEqual` map (\w -> w { tag = "Unknown", actions = [] }) (mapMaybe todoWant (list j [ "unknown", "expectTodos" ]))
+      Just p -> sortBy (comparing _.id) (map (\t -> { id: t.id, tag: tagOf t, actions: handActions t }) p.todos.items) `shouldEqual` map (\w -> w { tag = "Unknown", actions = [ "later" ] }) (mapMaybe todoWant (list j [ "unknown", "expectTodos" ]))
   it "to-dos: the board puts the rows in order itself (thin bridge M2), whatever order they come in" do
     j <- load
     let want = mapMaybe (\x -> obj x >>= \o -> int o "id") (list j [ "todos", "expect", "rows" ])

@@ -63,10 +63,10 @@ test("after taps (tick, later, priority) the board still makes what the bridge s
   for (const r of rows) assert.deepEqual([todoTab(r), todoTag(r), todoActions(servedFacts(r))], [r.tab, r.tag, r.actions], "#" + r.id);
 });
 
-test("a row from a newer or older bridge: an unknown source has no tap; no turn goes by the served tab, else the kind", () => {
+test("a row from a newer or older bridge: an unknown source is Unknown with only Move to Later; no turn goes by the served tab, else the kind", () => {
   const odd = {id: 1, title: "x", kind: "for-you", done: false, source: "telepathy"};
   assert.equal(todoTag(odd), "Unknown");
-  assert.deepEqual(todoActions(servedFacts(odd)), []);
+  assert.deepEqual(todoActions(servedFacts(odd)), ["later"], "parking moves no outcome (story #253): as the bridge always allowed");
   assert.equal(todoTab({kind: "for-you", tab: "someday"}), "open");
   assert.equal(todoTab({kind: "for-claude"}), "forClaude");
   assert.equal(todoTab({}), "open");

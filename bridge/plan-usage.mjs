@@ -146,19 +146,17 @@ export function windowMs(key, w) {
   if (key === "spend_limit" && w && PERIODS[w.period]) return PERIODS[w.period];
   return null;
 }
-const LABELS = {five_hour: "5-hour", seven_day: "This week", spend_limit: "Spend limit"};
-export const windowLabel = k => LABELS[k] || (/^seven_day_/.test(k) ? "This week, " + k.slice(10).replace(/^./, c => c.toUpperCase()) : k);
-const ORDER = ["seven_day", "five_hour", "spend_limit"];
-const rank = k => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i; };
+// The words and the order of a window (its label, the status line text) live in views/plan-usage.mjs: the board makes them.
+export {windowLabel} from "../views/plan-usage.mjs"; // bridge/pace.mjs words its own line with it
 
 /**
- * For the board and GET /v1/status: {windows: [{key, label, used, left, resetsAt, at, from, usedUsd?, limitUsd?,
- * period?}], at (newest), old (newest over 6 h)}. Week first, then 5-hour, spend limit, the rest.
+ * For the board and GET /v1/status: {windows: [{key, used, left, resetsAt, at, from, usedUsd?, limitUsd?, period?}],
+ * at (newest), old (newest over 6 h)}. Facts only: the label and the order are made by the board (views/plan-usage.mjs).
  */
 export function usageView(reading, now) {
   const live = liveWindows(reading, now);
-  const windows = Object.entries(live).sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]))
-    .map(([key, w]) => ({key, label: windowLabel(key), used: w.used, left: Math.max(0, round1(100 - w.used)), resetsAt: w.resetsAt, at: w.at, from: w.from, ...(w.usedUsd != null ? {usedUsd: w.usedUsd} : {}), ...(w.limitUsd != null ? {limitUsd: w.limitUsd} : {}), ...(w.period ? {period: w.period} : {})}));
+  const windows = Object.entries(live)
+    .map(([key, w]) => ({key, used: w.used, left: Math.max(0, round1(100 - w.used)), resetsAt: w.resetsAt, at: w.at, from: w.from, ...(w.usedUsd != null ? {usedUsd: w.usedUsd} : {}), ...(w.limitUsd != null ? {limitUsd: w.limitUsd} : {}), ...(w.period ? {period: w.period} : {})}));
   const at = windows.reduce((m, w) => Math.max(m, w.at), 0) || null;
   return {windows, at, old: at != null && now - at > OLD_MS};
 }
@@ -190,10 +188,4 @@ export function usageLimit(reading, base, now, keys = PACED) {
     if (!best || limit < best.limit) best = {limit, by: k, left: round1(left), resetsAt: w.resetsAt};
   }
   return best;
-}
-
-/** The status line's own text: "plan: week 41% · 5h 12%" ("" with no reading). */
-export function shortLine(view) {
-  const name = w => w.key === "seven_day" ? "week" : w.key === "five_hour" ? "5h" : w.key === "spend_limit" ? "spend" : w.label.toLowerCase();
-  return view.windows.length ? "plan: " + view.windows.map(w => `${name(w)} ${Math.round(w.used)}%`).join(" · ") : "";
 }

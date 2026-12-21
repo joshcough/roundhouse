@@ -1,0 +1,1 @@
+- Plan usage labels and the status line text are made from the window key by one shared file (views/plan-usage.mjs): the board labels and orders the windows itself, and GET /v1/status and /v1/tokens no longer serve a window label.

@@ -1,0 +1,7 @@
+// The plan window's label and order are the shared views/plan-usage.mjs (the bridge's pace words and the status line
+// tool use the same file). The path is the one spago's output has (output/<Module>/foreign.js is where this file is
+// copied to and bundled from), not this file's own place in src/.
+import {windowLabel as label, windowRank as rank} from "../../../views/plan-usage.mjs";
+
+export const windowLabel = label;
+export const windowRank = rank;

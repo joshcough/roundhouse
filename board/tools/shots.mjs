@@ -1725,7 +1725,10 @@ async function phoneNitsRun(port, out, mac = 0) {
     const names = await js(`[...document.querySelectorAll(".react-bar .react-opt")].map(o => o.getAttribute("aria-label") + "=" + o.textContent)`);
     say(names.length === 5 && names.every(x => /^[A-Z][a-z]+=/.test(x)), `each tapback has a name in words (${names.join(", ")})`, names);
     await shot("5-reactions.png");
-    await b.evalJs(`(() => { const r = [...document.querySelectorAll(".chatlog .bubble.theirs .react-btn")].pop(); if (r) r.click(); })()`); await sleep(300);
+    // review round 1: a tap outside the open bar closes it, as the other popovers
+    await tap(".top .brand"); await sleep(400);
+    const barShut = await js(`!document.querySelector(".react-bar")`);
+    say(barShut, "a tap outside the open reactions bar closes it", barShut);
     // 6. a long paste: the box shows where the caret is (its end), not its first lines
     const long = Array.from({length: 40}, (_, i) => `Line ${i + 1} of the pasted log`).join("\n");
     await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); x.value = ""; x.dispatchEvent(new Event("input", {bubbles: true})); })()`); await sleep(300);

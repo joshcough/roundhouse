@@ -65,6 +65,8 @@ export const pointerButtons = e => typeof e.buttons === "number" ? e.buttons : 1
 // Enter presses a focused control only inside a lane's ⋯ menu (Move to by keyboard), or on the ⋯ itself; elsewhere a
 // button keeps the focus a click left there and Enter stays the row cursor's Open.
 export const inLaneMenu = e => { const t = e.target; return !!(t && t.closest && (t.closest(".lane-menu") || t.closest(".lane-btn[aria-expanded]"))); };
+// to-do #2015: a tap inside the reactions bar or on what opens it (the open bar closes on any other tap)
+export const inReactBar = e => { const t = e.target; return !!(t && t.closest && t.closest(".react-bar, .react-btn, .reaction-badge")); };
 export const keyboardFocused = e => { const t = e.target; try { return !!(t && t.matches && t.matches(":focus-visible")); } catch (_) { return false; } };
 // A Copy button (Component.Markdown): the exact text on the clipboard. navigator.clipboard where the page has it (a
 // secure context; WKWebView and Safari want the click's user activation, so this runs in the click's own turn), else

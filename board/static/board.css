@@ -1092,7 +1092,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 /* References (2026-12-11: "make it a link so that I can click that number 58"): #58 opens its to-do, !69 its MR.
    A control, so accent; underlined so it reads as a link without colour alone. One not on this board: dim, dotted. */
 .ref { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.ref:hover { color: #fff; }
+@media (hover: hover) { .ref:hover { color: #fff; } }
 .ref.missing { color: inherit; text-decoration: underline dotted var(--dim); cursor: help; }
 .ref-chips { display: inline-flex; gap: 8px; font-size: 12px; align-self: center; }
 .row-refs { font-size: 12px; margin: 2px 0 0; display: flex; gap: 8px; }
@@ -2007,3 +2007,16 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
    elsewhere; those hover looks are now for a mouse only (@media (hover: hover) on each rule) */
 .notify-slot { flex-wrap: wrap; }
 .notify-slot .nr-notify-why { flex-basis: 100%; margin: 0; color: var(--text); font-size: 13px; }
+/* to-do #2015, UI review round 1: what was still under 44 px under a finger. All / Starred's "All"; the tapback badge on
+   a note; an agent's Changes, story and to-do chips and Open MR in its details; a "#n" link inside a note (a 44 px tall
+   invisible area: it stays a word in the sentence) */
+@media (pointer: coarse) {
+  .mode-switch .lane-btn.mode { min-width: 44px; }
+  .reaction-badge, .bubble button.ref { position: relative; }
+  .reaction-badge::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
+  .bubble button.ref::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 28px); height: 44px; transform: translate(-50%, -50%); }
+  .row.agent .diff-chip, .row.agent .row-refs > button, .row.agent .row-refs > a, .row.agent .details .openmr, .row.agent .details .fact a, .row.agent .details .fact button { min-height: 44px; display: inline-flex; align-items: center; }
+  .row.agent .details .openmr { margin-left: 8px; padding: 0 8px; }
+}
+/* review round 1: Now / Finished say which is shown by a ✓ too, as the Show chips do */
+.work-bar .subtab.on::before { content: "✓ "; }

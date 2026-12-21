@@ -97,6 +97,24 @@ spec = describe "the Watchers line (to-do #480)" do
     elem "testid=ai.agents.watcher.old" f `shouldEqual` false
     map _.at own `shouldEqual` [ Just 1799999000000.0, Nothing, Nothing ]
     map _.byBridge own `shouldEqual` [ true, true, false ]
+  it "thin bridge M8: the list as served now (table order, group ids only) is drawn in the groups' order, each heading named here (views/watchers.mjs)" do
+    let
+      tableOrder = fromMaybe [] $ decodeWatchers <$> parse
+        """{"watchers": [
+          {"id": "ci", "label": "CI failures", "group": "source", "everySec": 300, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true},
+          {"id": "relay", "label": "Relay usage", "group": "roundhouse", "everySec": 900, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true},
+          {"id": "disk", "label": "Disk space", "group": "computer", "everySec": 900, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true},
+          {"id": "work", "label": "Work check", "group": "roundhouse", "everySec": 600, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true},
+          {"id": "merge", "label": "Merge queue", "group": "source", "everySec": 120, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true},
+          {"id": "nightly", "label": "Nightly", "group": "outside", "everySec": 3600, "nextAt": 1800000300000, "state": "ok", "on": true}
+        ]}"""
+    map (\g -> { id: g.id, label: g.label, ids: map _.id g.watchers }) (watcherGroups tableOrder) `shouldEqual`
+      [ { id: "source", label: "Source control", ids: [ "ci", "merge" ] }
+      , { id: "roundhouse", label: "Roundhouse", ids: [ "relay", "work" ] }
+      , { id: "computer", label: "This computer", ids: [ "disk" ] }
+      , { id: "outside", label: "Outside jobs", ids: [ "nightly" ] }
+      ]
+    map _.id tableOrder `shouldEqual` [ "ci", "merge", "relay", "work", "disk", "nightly" ]
   it "story #298: watchers sit under the groups the bridge names, in its order, each heading with its count and soonest next due" do
     map (\g -> { id: g.id, label: g.label, ids: map _.id g.watchers }) (watcherGroups (filter (\w -> w.state /= "off") grouped)) `shouldEqual`
       [ { id: "source", label: "Source control", ids: [ "ci", "stories", "merge" ] }

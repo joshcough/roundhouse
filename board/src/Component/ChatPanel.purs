@@ -43,7 +43,7 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, questionQuote, quoteWho, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, quoteShown, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
 import Data.Array (elem, filter, index, mapWithIndex, null)
@@ -576,7 +576,7 @@ itemView c = case c.it of
   quote tid = case _ of
     Just q | q.snippet /= "" || q.id > 0 ->
       HH.div [ cls [ "quote" ], testId (tid <> ".quote") ]
-        [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteWho q) ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText (questionQuote q.snippet)) ] ]
+        [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteShown q).who ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText (quoteShown q).text) ] ]
     _ -> HH.text ""
   reactOpt nid id was k e =
     let

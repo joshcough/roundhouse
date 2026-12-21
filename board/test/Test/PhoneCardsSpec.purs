@@ -11,7 +11,7 @@ import Bridge.Types.Status (QuestionCard)
 import Bridge.Types.Thread (ThreadRow(..))
 import Bridge.Types.Todo (Todo, decodeTodo)
 import Component.CardsHelpers (answeredText)
-import Component.ChatHelpers (Item(..), ReplyRows, answeredWords, items, localTraces, questionQuote, replyChip, replyOf)
+import Component.ChatHelpers (Item(..), ReplyRows, answeredWords, items, localTraces, questionQuote, quoteShown, replyChip, replyOf)
 import Component.ConnHelpers (connWordsShown)
 import Component.NoteQuestions (QLook(..), noteQuestions)
 import Component.Outbox (Outgoing, answerOf, queuedAnswers, sendNoteOf)
@@ -50,7 +50,7 @@ spec = describe "phone cards (#2005)" do
   describe "an answered card leaves a line" do
     it "the bridge's routine \"Answered: …\" note is a line in the log (what he answered); other routine notes stay hidden" do
       let its = items 0.0 5000.0 [ note 1 1000.0 "Got it (#12)." true, note 2 2000.0 "Answered: Which colour? \x2192 Gold" true, note 3 3000.0 "Done." false ]
-      mapMaybe traceOf its `shouldEqual` [ "Answered: Gold" ]
+      mapMaybe traceOf its `shouldEqual` [ "Answered: Gold \x00B7 Which colour?" ]
       (its # mapMaybe case _ of
           Theirs x -> Just x.text
           _ -> Nothing) `shouldEqual` [ "Done." ]
@@ -60,9 +60,10 @@ spec = describe "phone cards (#2005)" do
       answeredText two (M.fromFoldable [ Tuple 0 [ "Blue" ], Tuple 1 [ "S", "M" ] ]) `shouldEqual` "Answered: Which colour? \x2192 Blue; Which size? \x2192 S,M"
       answeredWords "Answered: Which colour? \x2192 Blue; Which size? \x2192 S,M" `shouldEqual` "Answered: Blue; S,M"
       answeredWords "Answered: Gold" `shouldEqual` "Answered: Gold"
+      answeredWords "Answered: Which icon? \x2192 Moon" `shouldEqual` "Answered: Moon \x00B7 Which icon?"
     it "the line shows at once; once the bridge's note is in the thread that note is the line (never two)" do
-      let t = { key: "card-1", text: "Answered: Gold", full: "Answered: Which colour? \x2192 Gold", at: 10000.0 }
-      map _.text (localTraces [] [ t ]) `shouldEqual` [ "Answered: Gold" ]
+      let t = { key: "card-1", text: "Answered: Gold \x00B7 Which colour?", full: "Answered: Which colour? \x2192 Gold", at: 10000.0 }
+      map _.text (localTraces [] [ t ]) `shouldEqual` [ "Answered: Gold \x00B7 Which colour?" ]
       localTraces [ note 9 10500.0 "Answered: Which colour? \x2192 Gold" true ] [ t ] `shouldEqual` []
       -- the same answer long before is an older card: it does not hide this one
       map _.key (localTraces [ note 2 (10000.0 - 3600000.0) "Answered: Which colour? \x2192 Gold" true ] [ t ]) `shouldEqual` [ "card-1" ]
@@ -87,6 +88,12 @@ spec = describe "phone cards (#2005)" do
       questionQuote "Two ways to go.\nQUESTION: Ship it? Options: Yes | No" `shouldEqual` "Two ways to go.\nShip it?"
       questionQuote "QUESTION: Ship it? Opt…" `shouldEqual` "Ship it? Opt…"
       questionQuote "No question here." `shouldEqual` "No question here."
+      -- the bridge's stored quote has the note's lines joined: the QUESTION starts mid-line
+      questionQuote "The Piano build is uploaded. QUESTION: Submit it tonight? Options: tonight | tomorrow (recommended) [default: tomorrow" `shouldEqual` "The Piano build is uploaded. Submit it tonight?"
+    it "a sent reply's quote of a question row reads \"Claude asked\" and the question, never the row's number or its Options" do
+      quoteShown { kind: "todo", id: 31, snippet: "Ship build 2 tonight? Options: tonight | tomorrow (recommended)", work: "", ref: "", who: "To-do #31" } `shouldEqual` { who: "Claude asked", text: "Ship build 2 tonight?" }
+      quoteShown { kind: "todo", id: 3, snippet: "Sign in to Xcode", work: "", ref: "", who: "To-do #3" } `shouldEqual` { who: "To-do #3", text: "Sign in to Xcode" }
+      quoteShown { kind: "note", id: 5, snippet: "Uploaded. QUESTION: Ship it? Options: Yes | No", work: "", ref: "", who: "Claude" } `shouldEqual` { who: "Claude", text: "Uploaded. Ship it?" }
     it "Reply on such a note, and on its question row, quotes the question only" do
       let its = items 0.0 5000.0 [ note 7 1000.0 "QUESTION: Ship it? Options: Yes (recommended) | No [default: Yes; expires: 1h]" false ]
       map _.snippet (mapMaybe replyOf its) `shouldEqual` [ "Ship it?" ]
@@ -98,7 +105,7 @@ spec = describe "phone cards (#2005)" do
       queued :: Array Outgoing
       queued = catMaybes [ answerOf a [] ]
     it "it is a message in the queue: the option's words, replying to the question's row, with the question as its chip" do
-      map (\o -> { text: o.text, chip: o.chip, qid: o.qid, key: o.key }) queued `shouldEqual` [ { text: "Gold", chip: Just "Re: Which colour?", qid: Just 30, key: 4 } ]
+      map (\o -> { text: o.text, chip: o.chip, qid: o.qid, key: o.key }) queued `shouldEqual` [ { text: "Gold", chip: Just "Claude asked: Which colour?", qid: Just 30, key: 4 } ]
     it "never twice: a second tap while one waits queues nothing" do
       map _.key (answerOf a { key = 5, option = "Blue" } queued) `shouldEqual` Nothing
       queuedAnswers queued `shouldEqual` [ { id: 30, option: "Gold" } ]

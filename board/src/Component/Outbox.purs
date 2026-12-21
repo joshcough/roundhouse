@@ -146,7 +146,7 @@ queuedAnswers = catMaybes <<< map \o -> o.qid <#> \id -> { id, option: o.words }
 answerOf :: { key :: Int, id :: Int, option :: String, question :: String, reply :: Json, at :: Number } -> Array Outgoing -> Maybe Outgoing
 answerOf a q
   | any (\o -> o.qid == Just a.id) q = Nothing
-  | otherwise = Just { key: a.key, text: a.option, words: a.option, pics: 0, reply: Just a.reply, answers: Nothing, chip: Just ("Re: " <> a.question), qid: Just a.id, at: a.at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+  | otherwise = Just { key: a.key, text: a.option, words: a.option, pics: 0, reply: Just a.reply, answers: Nothing, chip: Just ("Claude asked: " <> a.question), qid: Just a.id, at: a.at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
 
 -- | #2005: how long the empty-box line stays after a tap on Send.
 emptyHintMs :: Number

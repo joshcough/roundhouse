@@ -43,6 +43,7 @@ module Component.ChatHelpers
   , replyQuestion
   , questionWords
   , questionQuote
+  , quoteShown
   , answeredWords
   , isAnsweredNote
   , localTraces
@@ -72,6 +73,7 @@ import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString)
 import Data.Int (toNumber)
 import Foreign.Object as O
 import Data.Array (any, concat, elem, filter, find, foldl, fromFoldable, head, index, last, length, mapMaybe, mapWithIndex, null, sortBy)
+import Data.Array as A
 import Data.Foldable (maximum)
 import Data.Map as M
 import Utils.DataFold (quoteText)
@@ -364,12 +366,25 @@ questionWords t =
 -- | #2005: a quote of a note that asked a question (--ask) reads as the question, never the raw line: each
 -- | "QUESTION: Ship it? Options: Yes | No [default: Yes; expires: 1h]" line becomes "Ship it?"; the note's other words stay.
 questionQuote :: String -> String
-questionQuote s = S.joinWith "\n" (map line (S.split (Pattern "\n") s))
+-- | Review round 1: the bridge's stored quote joins the note's lines with spaces, so a QUESTION may start mid-line;
+-- | each one keeps its sentence up to " Options:" (the rest of that line goes).
+questionQuote s = case S.split (Pattern "QUESTION:") s of
+  [ _ ] -> s
+  parts -> trim (S.joinWith "" (A.take 1 parts <> map one (A.drop 1 parts)))
   where
-  line l = case S.stripPrefix (Pattern "QUESTION:") (trim l) of
-    Just rest -> trim (cut " [default:" (cut " Options:" rest))
-    Nothing -> l
+  one p = case S.split (Pattern "\n") p of
+    [ l ] -> sentence l
+    ls -> S.joinWith "\n" ([ sentence (fromMaybe "" (head ls)) ] <> A.drop 1 ls)
+  sentence l = trim (cut " [default:" (cut " Options:" l))
   cut p t = fromMaybe t (head (S.split (Pattern p) t))
+
+-- | Review round 1: how a bubble's quote strip reads. A quote of a question row (the bridge stores its title, "Ship it?
+-- | Options: Yes | No", and names it "To-do #31", a row a chat-only user never saw) reads "Claude asked" and the
+-- | question; any other quote has its QUESTION lines cut to their sentence.
+quoteShown :: Quote -> { who :: String, text :: String }
+quoteShown q
+  | q.kind == "todo" && S.contains (Pattern " Options:") q.snippet = { who: "Claude asked", text: questionWords q.snippet }
+  | otherwise = { who: quoteWho q, text: questionQuote q.snippet }
 
 -- | #2005: the bridge's note for an answered question card (server.mjs cardAnswered: "Answered: <question> → <answer>",
 -- | several joined by "; ").
@@ -379,10 +394,16 @@ isAnsweredNote t = isJust (S.stripPrefix (Pattern "Answered: ") t)
 -- | #2005: that note as the log's line: "Answered: Gold" (the question is on the line's hover).
 answeredWords :: String -> String
 answeredWords t = case S.stripPrefix (Pattern "Answered: ") t of
-  Just rest -> "Answered: " <> S.joinWith "; " (map pick (S.split (Pattern "; ") rest))
+  Just rest -> case S.split (Pattern "; ") rest of
+    -- review round 1: one question names it after the answer ("Answered: Moon · Which icon?"); several, only the answers
+    [ one ] -> "Answered: " <> pick one <> maybe "" (\q -> " \x00B7 " <> q) (asked one)
+    parts -> "Answered: " <> S.joinWith "; " (map pick parts)
   Nothing -> t
   where
   pick part = fromMaybe part (last (S.split (Pattern " \x2192 ") part))
+  asked part = case S.split (Pattern " \x2192 ") part of
+    [ q, _ ] | trim q /= "" -> Just (trim q)
+    _ -> Nothing
 
 -- | #2005: the "Answered: …" lines this device made for cards it answered, until the bridge's own note with the same
 -- | words is in the thread (then that note is the line, in its place in time).

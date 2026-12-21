@@ -1495,6 +1495,14 @@ async function phoneCardsRun(port, out) {
     const seen = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const bs = [...document.querySelectorAll(".chatlog .bubble.mine")]; const m = bs[bs.length - 1]; if (!m) return null; const r = m.getBoundingClientRect(); const t = m.querySelector(".tick, .pending-line"); const tr = t && t.getBoundingClientRect(); return {text: m.textContent.slice(0, 40), inView: r.top >= l.top - 1 && r.bottom <= l.bottom + 1, tick: !!tr && tr.top >= l.top && tr.bottom <= l.bottom}; })()`);
     say(seen && seen.inView && seen.tick && /Piano build signed/.test(seen.text), "after Send his newest message and its tick are in view above the card", seen);
     await shot("2-after-send.png");
+    // 2b. the keyboard up (the page 508 px tall): the card is its head line only; the newest message still shows (on this
+    // Claude-off bridge that is the bridge's "Claude isn't running" answer to his message)
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 508, deviceScaleFactor: 2, mobile: true}); await sleep(800);
+    await b.evalJs(`(() => { const l = document.querySelector(".chatlog"); l.scrollTop = l.scrollHeight; })()`); await sleep(500);
+    const short = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const c = document.querySelector(".card.question").getBoundingClientRect(); const bs = [...document.querySelectorAll(".chatlog .bubble")]; const t = bs[bs.length - 1].getBoundingClientRect(); return {log: Math.round(l.height), card: Math.round(c.height), newest: t.bottom > l.top + 30 && t.bottom <= l.bottom + 1}; })()`);
+    say(short.card < 70 && short.newest, `keyboard up (log ${short.log} px): the card is one line (${short.card} px) and the newest message shows above it`, short);
+    await shot("2b-keyboard-up.png");
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true}); await sleep(800);
     // 3. "Show all" opens the card whole; a tap on an option answers it and leaves a line
     await tap('.card.question .card-fold'); await sleep(300);
     const open = await js(`(() => { const c = document.querySelector(".card.question"); return c && !c.classList.contains("fold") && !!c.querySelector(".opt-desc") && getComputedStyle(c.querySelector(".opt-desc")).display !== "none"; })()`);
@@ -1502,7 +1510,7 @@ async function phoneCardsRun(port, out) {
     await shot("3-card-open.png");
     await tap('.card.question .option'); await sleep(2500);
     const trace = await js(`(() => { const t = [...document.querySelectorAll(".chatlog .sep.trace")].pop(); return {cards: document.querySelectorAll(".card.question").length, line: t ? t.textContent : null}; })()`);
-    say(trace.cards === 0 && trace.line === "Answered: Moon", `an answered card leaves "Answered: Moon" in the log (${trace.line})`, trace);
+    say(trace.cards === 0 && /^Answered: Moon/.test(trace.line || ""), `an answered card leaves "Answered: Moon" in the log (${trace.line})`, trace);
     await shot("4-answered.png");
     // 4. Send with an empty box says why
     await tap('[data-testid="ai.chat.send"]'); await sleep(1200);

@@ -153,7 +153,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, scrollStartById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -163,6 +163,7 @@ import Utils.TextSize as TextSize
 import Utils.Paste as Paste
 import Web.DOM.Element as Element
 import Web.Event.Event (EventType(..), preventDefault, stopPropagation, target)
+import Web.UIEvent.MouseEvent as ME
 import Web.HTML (window)
 import Web.HTML.HTMLDocument as HTMLDocument
 import Web.HTML.HTMLDocument.VisibilityState (VisibilityState(..))
@@ -666,7 +667,7 @@ initialState i =
 
 render :: forall m. State -> H.ComponentHTML Action () m
 render s =
-  HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board" ]
+  HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board", HE.onClick \e -> TapAnywhere (ME.toEvent e) ]
     ( [ header s ]
         <> case s.problem of
           Just p -> case problemNotice s.native p of
@@ -1951,6 +1952,9 @@ handleAction = case _ of
     liftEffect (Prefs.set "openTodos" (joinWith "," (map show s.openTodos)))
     loadImages -- to-do #212: an open row's pictures
   AskTodo id -> handleAction (ReplyTo { kind: "todo", id, ref: "", snippet: "" }) -- Reply on a to-do (#1999, #2013)
+  TapAnywhere e -> do
+    s <- H.get
+    when (isJust s.reactOpen && not (inReactBar e)) (H.modify_ _ { reactOpen = Nothing } *> barClosed)
   ReplyTo r -> do -- the composer with the chip; the send carries replyTo {kind, id}
     H.modify_ _ { replying = Just r, replyComment = false, reactOpen = Nothing }
     showChat
@@ -2340,7 +2344,9 @@ handleAction = case _ of
       case r of
         Right _ -> round [ PollAgents ]
         Left e -> do
-          H.modify_ _ { askNote = Just { id, text: "Not sent: " <> errorText e } }
+          -- to-do #2015 (UI review): through the relay the board may not send this one; say so and what to do instead
+          let relayNo = contains (Pattern "may not do this") (errorText e)
+          H.modify_ _ { askNote = Just { id, text: if relayNo then "Not sent: Ask Claude does not work through the relay yet. Tap Reply on this row and ask in Chat instead." else "Not sent: " <> errorText e } }
           when (e == StaleKey) staleKey
       H.modify_ \st -> st { askSending = filter (_ /= id) st.askSending } -- after the poll: the row's own asked.at says "sent" from here
   WrongAsk id -> H.modify_ \st -> if elem id st.wrongSending then st else st { wrongAsk = Just id, stopAsk = Nothing, wrongNote = Nothing }

@@ -11,6 +11,7 @@
 //   node board/tools/shots.mjs <port> --touch <out dir>  (to-dos #980/#985: every lane at 390 px touch and 1194 px, Default and Huge: no control under 44 px under a finger, row buttons drawn small and on one line, no lane tab cut off, no lane title shortened, a note's Reply inside its lane with a mouse; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --todos <out dir>  (to-do #1272: To-do rows seeded by seed.mjs seedLongTodos at 390 touch, 1194 and a very wide lane, Default and Huge: a closed row at most 2 lines, its meta one line with "+N" counting what is hidden, a click opens and closes it (aria-expanded), the row as wide as its lane; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --autofix <out dir>  (story #327: the MRs chips, Filters > Auto-fix and the give-up row at 390 and 820; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --reply <out dir>  (to-dos #2138/#2139/#2063: the To do lane's Filters row at 390 and 440, and each row's Reply covering no control, touch and mouse)
 //   node board/tools/shots.mjs <port> --rows <out dir>  (to-do #1003: Work rows at 390 touch and 1194, Default and Huge: no line of buttons alone, buttons in the right column, a running row at most 3 lines; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tickets <out dir>  (story #282, msg #1482: the Work column's ticket cards at 390 touch and 1280, Default and Huge, with a 200-character title forced on every card: To-do/Story name, the title on ONE line with an ellipsis (full title in title and aria-label) and Open on one row; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --keys    (story #1798: Enter on the gear and on a row's Details presses them; exit 1 on a failure)
@@ -976,7 +977,10 @@ export const TODO_CHECK = `JSON.stringify((() => {
     const hr = head.getBoundingClientRect();
     // the head is the taller of: 2 title lines, the meta line, the box (with its touch margins: 44 px to a finger)
     const outer = e => { if (!e) return 0; const s = getComputedStyle(e); return e.getBoundingClientRect().height + parseFloat(s.marginTop) + parseFloat(s.marginBottom); };
-    const cap = Math.max(2 * lh, outer(meta), outer(row.querySelector(".lead > .tick, .lead > .src-link"))) + 4;
+    // to-do #2139: in a narrow lane under a finger, and beside a worded button (Bring back, Answer in Chat), the meta is a
+    // line of its own under the title
+    const box = outer(row.querySelector(".lead > .tick, .lead > .src-link")), btns = [...head.querySelectorAll(".row-back, .row-extra")], twoLines = getComputedStyle(head).display === "grid" || btns.length > 0;
+    const cap = (twoLines ? Math.max(2 * lh, box) + Math.max(outer(meta), ...btns.map(outer)) + 6 + (+getComputedStyle(document.documentElement).getPropertyValue("--ts") > 1.2 && btns.length ? Math.max(...btns.map(outer)) + 6 : 0) : Math.max(2 * lh, outer(meta), box)) + 4; // at Huge in a narrow lane the worded buttons may wrap to a line under the tags
     if (hr.height > cap) out.tall.push(id + " head " + Math.round(hr.height) + " px, at most " + Math.round(cap));
     const below = [...row.children].filter(c => c !== head && vis(c) && getComputedStyle(c).position !== "absolute");
     if (below.length) out.under.push(id + ": " + below.map(c => c.className).join(", "));
@@ -986,7 +990,7 @@ export const TODO_CHECK = `JSON.stringify((() => {
     if (n) out.plus++;
     // review: under a finger, "+N" answers 44 px tall (its ::after is not clipped by the one-line meta); a next row's
     // floating bar (.row-act, drawn over the gap) may win there
-    if (n && matchMedia("(pointer: coarse)").matches) { const r = more.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; for (const dy of [-20, 20]) { const e = document.elementFromPoint(x, y + dy); if (e !== more && (!e || e.closest(".row.todo") === row)) out.finger.push(id + " +N at " + dy + " px: " + (e ? e.className : "nothing")); } }
+    if (n && matchMedia("(pointer: coarse)").matches) { const r = more.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; for (const dy of [-20, 20]) { if (y + dy < 0 || y + dy >= innerHeight) continue; const e = document.elementFromPoint(x, y + dy); if (e !== more && (!e || e.closest(".row.todo") === row)) out.finger.push(id + " +N at " + dy + " px: " + (e ? e.className : "nothing")); } }
     if (more && (more.tabIndex !== -1 || more.getAttribute("aria-hidden") !== "true")) out.finger.push(id + " +N in the tab order");
     if (kids.some(k => k.getBoundingClientRect().right > meta.getBoundingClientRect().right + 1)) out.meta.push(id + " a chip cut off at the edge");
     const lane = row.closest(".rows") || row.parentElement;
@@ -1820,6 +1824,83 @@ async function phoneLeftRun(port, out, mac = 0) {
   return failed;
 }
 
+// To-dos #2138, #2139, #2063: the To do lane on a phone and every row's Reply. On 390 and 440 px touch: how far down the
+// lane the first to-do starts (the From chips are one Filters row), and that a filter set there is named while the row is
+// folded. On touch (390, 440, 1032) and with a mouse (1032, 1280): each row's Reply, as shown (hovered with a mouse), is
+// inside its card and covers no other control of the page, and nothing covers it. Exit 1 on a failure.
+export const REPLY_CHECK = `(row => {
+  const box = (e, hit) => { const r = e.getBoundingClientRect(); let b = {l: r.left, t: r.top, r: r.right, b: r.bottom}; if (hit) { const a = getComputedStyle(e, "::after"); if (a.content !== "none" && a.position === "absolute") { const w = parseFloat(a.width) || 0, h = parseFloat(a.height) || 0, x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; b = {l: Math.min(b.l, x - w / 2), t: Math.min(b.t, y - h / 2), r: Math.max(b.r, x + w / 2), b: Math.max(b.b, y + h / 2)}; } } return b; };
+  const vis = e => { const r = e.getBoundingClientRect(); if (!r.width || !r.height) return false; for (let x = e; x; x = x.parentElement) { const s = getComputedStyle(x); if (s.visibility === "hidden" || s.pointerEvents === "none" || +s.opacity === 0) return false; } return true; };
+  const name = e => e.getAttribute("data-testid") || e.className;
+  const meet = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
+  const lane = row.closest(".pane, .panel-body"), card = box(row);
+  const replies = [...row.querySelectorAll(".row-reply, .row-extra, .side-reply")].filter(vis);
+  const all = [...lane.querySelectorAll("button, a[href], input, select, summary")].filter(vis);
+  const out = {n: replies.length, covers: [], outside: [], small: [], under: []};
+  for (const p of replies) {
+    const a = box(p), h = box(p, true);
+    if (a.l < card.l || a.r > card.r || a.t < card.t || a.b > card.b) out.outside.push(name(p));
+    for (const e of all) if (e !== p && !p.contains(e) && !e.contains(p) && (meet(h, box(e)))) out.covers.push(name(p) + " over " + name(e));
+    if (matchMedia("(pointer: coarse)").matches && (h.r - h.l < 43.5 || h.b - h.t < 43.5)) out.small.push(name(p) + " " + Math.round(h.r - h.l) + "x" + Math.round(h.b - h.t));
+    for (const [x, y] of [[a.l + 3, a.t + 3], [a.r - 3, a.t + 3], [a.l + 3, a.b - 3], [a.r - 3, a.b - 3], [(a.l + a.r) / 2, (a.t + a.b) / 2]]) { const e = document.elementFromPoint(x, y); if (e && y > 0 && y < innerHeight && !p.contains(e) && !e.contains(p)) out.under.push(name(p) + " under " + name(e)); }
+  }
+  return out;
+})`;
+async function replyRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const js = async e => JSON.parse(await b.evalJs(`(async () => JSON.stringify(await (${e})))()`));
+  const shot = async name => { const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64")); console.log(`       picture ${f}`); };
+  const click = async sel => { await b.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (e) e.click(); })()`); await sleep(600); };
+  const open = async (w, h, touch, ts) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: w < 500 ? 2 : 1, mobile: w < 500});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); if (${w >= 500}) { localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify({...STATES.default, hidden: ["chat"]}))}); } })()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2800);
+  };
+  const lanes = {todos: "ai.todos.panel", agents: "ai.agents.panel", mrs: "ai.changes.panel"};
+  const sweep = async (label, lane, mouse) => {
+    const sel = `[data-testid="${lanes[lane]}"] .row`;
+    const n = await js(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
+    const bad = {none: [], covers: [], outside: [], small: [], under: []};
+    for (let i = 0; i < n; i++) {
+      const row = `[...document.querySelectorAll(${JSON.stringify(sel)})][${i}]`;
+      const at = await js(`(() => { const r = ${row}; if (!r || !r.offsetParent) return null; r.scrollIntoView({block: "center"}); const c = r.getBoundingClientRect(); return {x: c.left + Math.min(60, c.width / 2), y: c.top + c.height / 2, id: r.getAttribute("data-testid"), reply: !!r.querySelector(".row-act")}; })()`);
+      if (!at) continue;
+      if (mouse) { await b.send("Input.dispatchMouseEvent", {type: "mouseMoved", x: at.x, y: at.y}); await sleep(30); }
+      const m = await js(`(${REPLY_CHECK})(${row})`);
+      if (at.reply && !m.n) bad.none.push(at.id);
+      for (const k of ["covers", "outside", "small", "under"]) bad[k].push(...m[k]);
+    }
+    say(n > 0 && Object.values(bad).every(x => !x.length), `${label}: Reply on ${n} rows is inside its card, covers no control and nothing covers it`, bad);
+  };
+  try {
+    for (const w of [390, 440]) for (const ts of ["default", "huge"]) {
+      await open(w, 844, true, ts); await click(".tabs .tab-todos");
+      const top = await js(`(() => { const p = document.querySelector('[data-testid="ai.todos.panel"]').getBoundingClientRect(), pane = document.querySelector(".pane.p-todos").getBoundingClientRect(); const r = [...document.querySelectorAll(".pane.p-todos .row.todo")][0].getBoundingClientRect(), f = document.querySelector('[data-testid="ai.todos.panel"] .rows').getBoundingClientRect(); return {panel: Math.round(f.top - p.top), lane: Math.round(f.top - pane.top), firstRow: Math.round(r.top - pane.top), screen: Math.round(r.top), shut: !!document.querySelector('[data-testid="ai.todos.filters.toggle"]')}; })()`);
+      say(top.shut && (ts !== "default" || top.lane <= 240), `${w} touch ${ts}: the lane's rows start ${top.lane} px down it (the panel's own controls ${top.panel} px; the first to-do ${top.firstRow} px down, ${top.screen} on the screen)`, top);
+      await shot(`todo-${w}-${ts}-folded`);
+      await click('[data-testid="ai.todos.filters.toggle"]'); await shot(`todo-${w}-${ts}-open`);
+      await click('[data-testid="ai.todos.from.question"]'); await click('[data-testid="ai.todos.filters.toggle"]');
+      const f = await js(`(() => { const s = document.querySelector('[data-testid="ai.todos.filters.summary"]'), c = document.querySelector('[data-testid="ai.todos.from.question"]'); return {summary: s ? s.textContent : "", chips: !!c && !!c.offsetParent}; })()`);
+      say(/Questions/.test(f.summary) && !f.chips, `${w} touch ${ts}: folded, the row names the filter that is on (${f.summary})`, f);
+      await shot(`todo-${w}-${ts}-filtered`);
+    }
+    for (const [w, touch, ts] of [[390, true, "default"], [390, true, "huge"], [440, true, "default"], [1032, true, "default"], [1032, true, "huge"], [1032, false, "default"], [1280, false, "default"], [1280, false, "huge"]]) {
+      await open(w, 900, touch, ts);
+      const how = `${w} ${touch ? "touch" : "mouse"} ${ts}`;
+      for (const lane of ["agents", "mrs", "todos"]) {
+        if (w < 500) await click(".tabs .tab-" + lane);
+        for (const tab of lane === "todos" ? ["open", "claude", "later"] : [""]) { if (tab) await click(`[data-testid="ai.todos.tab.${tab}"]`); await sweep(`${how} ${lane} ${tab}`.trim(), lane, !touch); await shot(`reply-${w}-${touch ? "touch" : "mouse"}-${ts}-${lane}${tab}`); }
+      }
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -1844,6 +1925,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   }
   else if (process.argv[3] === "--scroll") process.exit(await scrollRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--tickets") process.exit(await ticketsRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--reply") process.exit(await replyRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--autofix") process.exit(await autofixShots(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dictation") process.exit(await dictationRun(port, process.argv[4] || "shots", process.argv.slice(5)) ? 1 : 0);

@@ -165,3 +165,27 @@ test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newe
   assert.match(board, /when \(isNothing s\.reactOpen && s\.barFromEnd\) do/, "a bar opened at the end, once closed, goes back to the end");
   assert.match(board, /when \(up && st0\.barFromEnd\) \(H\.modify_ _ \{ barFromEnd = false \}\)/, "unless he scrolled up meanwhile");
 });
+
+test("to-do #2138: a phone folds the To do lane's From chips behind one Filters button beside the tabs; a wide screen never draws it", () => {
+  const top = topRules(), phone = rulesIn(/max-width: 600px/);
+  assert.ok(has(top, ".todo-filters", /display:\s*none/), "not drawn on a wide screen");
+  assert.ok(has(phone, ".subtab.todo-filters", /display:\s*flex/), "drawn on a phone");
+  assert.ok(has(phone, ".filters-body:not(.open)", /display:\s*none/), "the chips are shut until opened");
+  assert.match(read("board/src/Component/TodosPanel.purs"), /cls \[ "src-bar", "filters-body", clsIf filtersOpen "open" \]/, "the From chips are what it folds");
+  assert.ok(has(phone, ".todo-filters.on", /background/), "it is lit while a filter is on");
+});
+
+test("to-dos #2139 and #2063: a row's Reply is in the row, never floating over the card's edge, and is a 44 px button with its word under a finger", () => {
+  // The real-page proof (no Reply covers a control, touch and mouse): node board/tools/shots.mjs <port> --reply <out dir>.
+  const top = topRules(), coarse = rulesIn(COARSE);
+  const all = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(r => ({sels: r[1].split(",").map(x => x.trim()), body: r[2]}));
+  // the one absolute bar is a PR card's under a finger, in room its head keeps for it
+  assert.deepEqual(all.filter(r => r.sels.some(x => /\.row-(act|reply|extra)\b/.test(x)) && /position:\s*(absolute|fixed)|z-index/.test(r.body)).flatMap(r => r.sels), [".row.change > .row-head > .row-act"]);
+  assert.ok(has(coarse, ".row.change > .row-head", /padding-right:\s*calc\(72px \* var\(--ts, 1\)\)/), "the PR card's head keeps Reply's room");
+  assert.ok(has(top, ".row-act", /display:\s*inline-flex/));
+  assert.ok(has(coarse, ".row-reply", /min-width:\s*44px;[^}]*min-height:\s*44px/), "44 x 44 under a finger");
+  assert.ok(has(coarse, ".row-reply .reply-word", /display:\s*inline/) && has(coarse, ".row-reply .reply-mark", /display:\s*none/), "its word under a finger");
+  assert.ok(has(top, ".row-reply .reply-word", /display:\s*none/), "the small mark with a mouse");
+  assert.ok(has(coarse, ".row-extra", /min-height:\s*44px/));
+  assert.match(read("board/src/Utils/RowFit.js"), /:scope > \.row-act/, "the row's tags leave Reply its room");
+});

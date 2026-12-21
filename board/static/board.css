@@ -875,30 +875,49 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .about-answers label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .about-answers input { accent-color: var(--accent); margin: 0; }
 .about-answers-hint { color: var(--dim); }
-/* Reply everywhere (2026-12-12: "the reply lines take up a huge amount of space"): a small icon button that floats
-   over the card's top-right edge, outside the padding box, taking no room in the head line (titles never wrap for it).
-   Shown while the row is hovered, the cursor's or focused; on touch always, dimmed. Extras that had no place of their own
-   (Answer in Chat) sit left of it in the same floating cluster. */
+/* Reply everywhere (2026-12-12), in the row (to-dos #2139, #2063: it floated on the card's top edge, over Details, a "+N",
+   the row above's buttons and a group's Move). The bar is the head line's last item, in its flow, so it covers nothing.
+   With a mouse: a 28 px "↩", quiet until the row is hovered, the cursor's or focused. Under a finger: a 44 px button with
+   its word (Reply, Answer, Ask Claude). An opened to-do has its Reply in its detail, so its head draws none. */
 .row { position: relative; }
-.row-act { position: absolute; top: -13px; right: 10px; z-index: 3; display: inline-flex; align-items: center; gap: 6px; opacity: 0; pointer-events: none; }
-.row:hover .row-act, .row.cur .row-act, .row:focus-within .row-act, .row-act:focus-within { opacity: 1; pointer-events: auto; }
-.row-reply, .row-extra { position: relative; border: 1px solid var(--grid); background: var(--panel2); color: var(--text); cursor: pointer; font-size: 12px; white-space: nowrap; }
-.row-reply { width: 28px; height: 26px; padding: 0; border-radius: 13px; font-size: 15px; line-height: 1; color: var(--dim); }
-.row-extra { border-radius: 10px; padding: 0 9px; height: 22px; }
-.row-reply:hover, .row-reply:focus-visible, .row-extra:hover { color: var(--text); border-color: var(--accent); }
+.row-act { flex: none; align-self: center; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.row-reply, .row-extra, .row-back { position: relative; } /* drawn over the title's invisible 44 px area, so a tap on their edge is theirs (UI review) */
+.row-reply, .row-extra { border: 1px solid var(--grid); background: var(--panel2); color: var(--text); cursor: pointer; font: inherit; font-size: 13px; white-space: nowrap; }
+.row-reply { width: 28px; height: 24px; padding: 0; border-radius: 10px; font-size: 15px; line-height: 1; color: var(--dim); background: none; border-color: transparent; margin: -2px -6px -2px 0; }
+.row-reply .reply-word { display: none; }
+.row:hover > .row-head .row-reply, .row.cur > .row-head .row-reply, .row:focus-within > .row-head .row-reply { color: var(--text); background: var(--panel2); border-color: var(--grid); }
+.row-extra { border-radius: 10px; padding: 0 12px; min-height: 28px; }
+.row > .row-head .row-reply:hover, .row > .row-head .row-reply:focus-visible, .row-extra:hover, .row-extra:focus-visible { color: var(--text); border-color: var(--accent); }
 .row-extra:disabled { color: var(--dim); cursor: default; }
-.row-reply::after, .row-extra::after { content: ""; position: absolute; inset: -9px -8px; } /* 44px hit area on touch */
-@media (hover: none) { .row-act { opacity: .75; pointer-events: auto; } }
-/* to-do #942: under a finger the Reply button itself is 44 x 44 (its drawn circle stays small, centred on the card's
-   edge as before); only the circle is drawn */
+.row.todo.open .row-reply { display: none; }
 @media (pointer: coarse) {
-  .row-act { top: -22px; right: 2px; }
-  .row-extra::after { inset: -11px -8px; } /* a 22 px pill, a 44 px hit area */
-  .row.change { padding-top: 16px; } /* to-do #1037: the floating Reply circle sat on the change number (#9, !41) at 390 */
-  .row:has(.row-act .row-extra) { padding-top: 16px; } /* review: a floating "Answer in Chat" never sits on the title */
-  .row-reply { width: 44px; height: 44px; border: 0; background: none; }
-  .row-reply::after { inset: 9px 8px; border: 1px solid var(--grid); background: var(--panel2); border-radius: 13px; z-index: -1; }
-  .row-reply:hover::after, .row-reply:focus-visible::after { border-color: var(--accent); }
+  .row-reply, .row:hover > .row-head .row-reply { width: auto; min-width: 44px; height: auto; min-height: 44px; margin: 0; padding: 0 12px; font-size: 13px; color: var(--text); background: var(--panel2); border-color: var(--grid); }
+  .row-reply .reply-mark { display: none; } .row-reply .reply-word { display: inline; }
+  .row-extra { min-height: 44px; }
+  .row.todo:not(.open) .row-head:has(> .row-back, .row-extra) > .lead { min-height: 44px; } /* the title's own 44 px, clear of the buttons under it */
+  .row.todo .detail-none .ask { min-height: 44px; border-radius: 10px; margin-top: 0; margin-bottom: 0; padding: 0 12px; } /* an opened row's Reply looks like the closed one's (UI review) */
+  /* a PR's card: Reply in room kept for it at the head's right, so its number and tags never push it to a line of its own */
+  .row.change > .row-head { position: relative; min-height: 44px; align-content: center; padding-right: calc(72px * var(--ts, 1)); }
+  .row.change > .row-head > .row-act { position: absolute; top: 0; right: 0; }
+}
+/* a closed to-do whose bar has a word of its own (Answer in Chat, Dismiss): as one with Bring back, its title has a line
+   of its own and the buttons sit with the tags under it */
+.row.todo:not(.open) .row-head:has(.row-extra) { flex-wrap: wrap; row-gap: 4px; }
+.row.todo:not(.open) .row-head:has(.row-extra) > .lead { flex: 1 1 100%; }
+.row.todo:not(.open) .row-head:has(> .row-back, .row-extra) { justify-content: flex-end; } /* also when they wrap at Huge: every line of them ends at the right */
+.row.todo:not(.open) .row-head:has(> .row-back, .row-extra) > .row-act { margin-left: 0; }
+/* to-do #2139: in a narrow lane under a finger the tags go under the title and Reply stands at the right of both, so the
+   title is wider than it was beside the tags */
+.panel-body:has(> .src-bar) > .rows { container: todo-rows / inline-size; }
+@media (pointer: coarse) {
+  @container todo-rows (max-width: 520px) {
+    .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; }
+    .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .lead { grid-area: 1 / 1; }
+    .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-meta { grid-area: 2 / 1; justify-content: flex-start; padding-left: 31px; box-sizing: content-box; }
+    .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-act { grid-area: 1 / 2 / span 2; }
+    /* these open the row, as the title over them does: no 12 px margins to keep them apart, so the row stays short */
+    .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-meta > :is(.steps-chip, .pics-chip) { margin-top: 0; margin-bottom: 0; }
+  }
 }
 /* a Work row's head: the opener (icon, tag, title, status, chevron) takes the room the bar leaves, never less than its
    own least width (min-width auto), so when the two do not fit the bar wraps under it instead of sitting on it */
@@ -911,8 +930,6 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
   .bubble .reply-btn { position: absolute; bottom: 4px; white-space: nowrap; color: var(--dim); }
   .bubble.mine .reply-btn { right: 100%; }
   .bubble.theirs .reply-btn { left: 100%; }
-  /* a row's Reply sits after its kind chip and number, in its own room (2026-12-11: drawn over them it hid "#58") */
-  .row-reply { white-space: nowrap; }
 }
 @media (hover: none) {
   .reply-btn { opacity: .8; }
@@ -931,6 +948,22 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
    has its box (never ticked by hand). */
 .src-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; font-size: 12px; }
 .src-bar .subtab { font-size: 12px; padding: 1px 10px; }
+/* UI review: the chosen source has a fill and a mark, as Work's Show chips do, never the border's colour alone */
+.src-chip.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); }
+.src-chip.on::before { content: "✓ "; }
+/* to-do #2138: a phone folds the From chips behind one Filters button in the room the tabs' last line leaves, so the first
+   to-do sits right under the tabs. It names the filter that is on, and is lit while one is; opened, the chips are under it. */
+.todo-filters { display: none; }
+@media (max-width: 600px) {
+  .panel-body:has(> .src-bar) { display: flex; flex-direction: column; }
+  .panel-body:has(> .src-bar) > * { flex: none; }
+  .panel-body:has(> .src-bar) > .subtabs { order: -2; }
+  .panel-body:has(> .src-bar) > .src-bar { order: -1; margin: 0 0 10px; }
+  .subtab.todo-filters { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-width: 0; max-width: 100%; white-space: pre; color: var(--text); background: var(--panel2); border-radius: 10px; }
+  .todo-filters.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); }
+  .todo-filters .filters-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .todo-filters .filters-chev { margin-left: 6px; font-size: 15px; line-height: 1; }
+}
 /* Priority (msg 183): a to-do's priority chip, one click to the next level. The word always names the level; High
    is warn-coloured with an up mark, Low dim with a down mark, Normal quiet (no border until hovered). A level he chose
    himself has a solid border. */
@@ -995,7 +1028,6 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 /* to-do #2133: a closed row in Later: the title on its own line, then its tags and Bring back, inside the row (drawn small with a mouse, as a row's other buttons: msg #1067; 44 px under a finger) */
 .row.todo:not(.open) .row-head:has(> .row-back) { flex-wrap: wrap; row-gap: 4px; }
 .row.todo:not(.open) .row-head:has(> .row-back) > .lead { flex: 1 1 100%; }
-.row.todo:not(.open) .row-head:has(> .row-back) > .row-meta { margin-left: auto; }
 .row-back { flex: none; min-height: 28px; padding: 0 12px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .row-back:hover, .row-back:focus-visible { border-color: var(--accent); }
 .row-back:disabled { color: var(--dim); cursor: default; }
@@ -1416,7 +1448,7 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 8px 8px 8px 12px; }
 .ticket.shut { padding-bottom: 8px; }
 .ticket.shut:has(> .row) { padding-bottom: 8px; } /* folded, a row that needs him still shows under the header */
-.ticket-head { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 2px 8px; margin-bottom: 20px; } /* room for the Reply circle that floats over the first agent row's top edge (never over the Open button) */
+.ticket-head { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 2px 8px; margin-bottom: 6px; }
 .ticket.shut:not(:has(> .row)) > .ticket-head { margin-bottom: 0; }
 .ticket-toggle { flex: 1 1 0; min-width: 12em; overflow: hidden; min-height: 36px; display: flex; align-items: baseline; gap: 6px; background: none; border: 0; padding: 6px 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .ticket-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
@@ -1441,7 +1473,7 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .agent-group { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 8px; } /* Finished: an agent on no ticket with the helpers it started (msg #1824) */
 .ticket-helper { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--grid); } /* an agent another agent in the card started */
 .ticket-tag { font-size: 13px; color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; }
-@container work-rows (max-width: 480px) { .ticket-head { margin-bottom: 20px; } .ticket-toggle { min-width: 0; } .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); } } /* a phone: the count and state under the name, then Open */ /* a phone: the count and state go under the name */
+@container work-rows (max-width: 480px) { .ticket-toggle { min-width: 0; } .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); } } /* a phone: the count and state under the name, then Open */ /* a phone: the count and state go under the name */
 @media (pointer: coarse) { .ticket-toggle, .ticket-open { min-height: 44px; } }
 /* story #359: a Jira card's head. The chevron is its own button (a link inside the fold button is invalid HTML), the key is a link to the ticket in Jira, a tap on the title folds as the chevron does */
 .ticket-line { flex: 1 1 0; min-width: 12em; min-height: 36px; display: flex; align-items: center; gap: 6px; }
@@ -1640,8 +1672,6 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   button.group { display: inline-flex; align-items: center; }
   .q-option { text-align: left; }
   a.plan-work-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
-  .row-extra::after { inset: -12px -8px; }
-  .row:has(.row-act .row-extra) { padding-top: 26px; }
   /* a note's Reply and ⋯: 44 px boxes in the note's last line, which grows only by what the note's own padding cannot hold */
   .bubble .meta { align-items: center; margin: -6px -6px -7px 0; }
   .bubble .meta .reply-btn, .bubble .meta .react-btn, .bubble .meta .star-btn { min-height: 44px; min-width: 44px; }
@@ -1835,8 +1865,9 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 /* Story #358: to-do groups. A group's rows sit together under a header (fold, kind, name, count, the move button), with a
    hairline down their left edge so it is clear which rows belong to it; folded, the header is the whole group. */
 .todo-group { margin: 8px 0 12px; border-left: 2px solid var(--grid); padding-left: 8px; }
+.todo-group > .row + .row { margin-top: 6px; }
 .todo-group.folded { margin-bottom: 4px; }
-.todo-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; } /* clears the first row's floating reply button (.row-act, top -13px) */
+.todo-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; min-width: 0; color: var(--text); font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 600; }
 .todo-group-fold .caret { color: var(--dim); }
 .todo-group-kind { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }

@@ -46,7 +46,8 @@ test("#1037: the Notifications pill uses the guide's tokens, no off-palette hex 
 
 test("#1037: Fix it on a change card is the guide's secondary text colour, not the open row's green; Reply clears the change number on a phone", () => {
   assert.match(rule(".row.change .fix .chip"), /color:\s*var\(--text\)/);
-  assert.match(css, /@media \(pointer: coarse\)\s*\{[^@]*\.row\.change\s*\{\s*padding-top:\s*16px/);
+  // to-do #2139: Reply no longer floats over the card's edge; the head keeps room for it at its right, past the number
+  assert.match(css, /@media \(pointer: coarse\)\s*\{[^@]*\.row\.change > \.row-head\s*\{[^}]*padding-right:\s*calc\(72px/);
 });
 
 test("#1037: failed checks use the guide's bad colour", () => {

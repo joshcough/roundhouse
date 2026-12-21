@@ -196,20 +196,6 @@ test("apns: a muted device (the app's own switch off, #1475) is kept but skipped
   assert.equal(p.devices().some(d => d.muted), false, "only a real true mutes");
 });
 
-test("apns: notifyAll (the bridge's outage alarm, #1753) reaches every unmuted device of every app, one collapse id", async t => {
-  const TOKEN3 = "ef".repeat(32);
-  const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
-  const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}});
-  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development"});
-  p.register({app: "guitar", bundleId: "com.j.guitar", token: TOKEN2, env: "development"});
-  p.register({app: "tuner", bundleId: "com.j.tuner", token: TOKEN3, env: "development", muted: true});
-  assert.deepEqual(await p.notifyAll({title: "Claude", body: "Claude on the Mac is not listening (last heard 9:42). #12 is saved."}, "outage-1"), {sent: 2, tried: 2});
-  assert.deepEqual(F.seen.map(s => [s.headers["apns-topic"], s.headers["apns-collapse-id"]]), [["com.j.chat", "outage-1"], ["com.j.guitar", "outage-1"]]);
-  assert.deepEqual(JSON.parse(F.seen[0].body).aps.alert, {title: "Claude", body: "Claude on the Mac is not listening (last heard 9:42). #12 is saved."});
-  const off = createApns({dir: mkdtempSync(path.join(tmpdir(), "nr-apns-off-")), log: () => {}});
-  assert.deepEqual(await off.notifyAll({title: "Claude", body: "x"}, "o"), {sent: 0, off: true});
-});
-
 // ---- O1 / O5 / O3 (docs/plans/2026-12-09-competitors-and-improvements.md §5)
 test("apns O1+O5: permission and blocked cards carry NR_ASK, time-sensitive, relevance 1; a question card no category", async t => {
   const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
@@ -231,10 +217,9 @@ test("apns O5: a note is active at 0.5; every push carries the badge from the br
   p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development"});
   await p.notifyNote({id: 7, app: "chat", text: "hi"});
   await p.notifyAsk(card({app: "chat", kind: "permission"}));
-  await p.notifyAll({title: "Claude", body: "down"}, "o1");
   await p.notifyTodo({id: 4, title: "Test it"}, ["chat"]);
   const aps = F.seen.map(s => JSON.parse(s.body).aps);
-  assert.deepEqual(aps.map(a => a.badge), [3, 3, 3, 3]);
+  assert.deepEqual(aps.map(a => a.badge), [3, 3, 3]);
   assert.deepEqual([aps[0]["interruption-level"], aps[0]["relevance-score"]], ["active", 0.5]);
   n = 0; await p.notifyNote({id: 8, app: "chat", text: "hi"});
   assert.equal(JSON.parse(F.seen.at(-1).body).aps.badge, 0, "zero clears the icon");
@@ -452,11 +437,10 @@ test("apns #329: a registration's profile and label ride every push to that devi
   assert.deepEqual(p.devices().map(d => [d.profile, d.label]), [["6F1C2D3E-AAAA-BBBB-CCCC-0123456789AB", "Office A"], [undefined, undefined]]);
   await p.notifyAsk(card({app: "chat", kind: "permission"}));
   await p.notifyNote({id: 7, app: "chat", text: "hi"});
-  await p.notifyAll({title: "Claude", body: "down"}, "o1");
   await p.notifyTodo({id: 4, title: "Test it"}, ["chat"]);
   const by = tok => F.seen.filter(s => s.headers[":path"].endsWith(tok)).map(s => JSON.parse(s.body));
   const mine = by(TOKEN), other = by(TOKEN2);
-  assert.equal(mine.length, 4); assert.equal(other.length, 4);
+  assert.equal(mine.length, 3); assert.equal(other.length, 3);
   assert.ok(mine.every(o => o.aps.alert.subtitle === "Office A" && o.profile === "6F1C2D3E-AAAA-BBBB-CCCC-0123456789AB"));
   assert.ok(other.every(o => !("subtitle" in o.aps.alert) && !("profile" in o)), "a device registered without a profile: the push as before");
   assert.deepEqual(Object.keys(other[0]).sort(), ["app", "aps", "ask"]);

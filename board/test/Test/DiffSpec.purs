@@ -138,7 +138,7 @@ spec = describe "Changes on a Work or MRs row (story #322)" do
   it "a failed send keeps the comments and says so; a sent one says it went" do
     let cs = saveComment { file: "a", line: Nothing, quote: "" } "x" []
     map (has (draw (sheetWith _ { error = Just "the bridge is not answering" }) cs)) [ "testid=board.diff.sendError", "text=Try again" ] `shouldEqual` [ true, true ]
-    has (draw (sheetWith _ { sent = 2 }) []) "text=Sent 2 comments to chat as one message. Claude reads it there and passes it on to the worker." `shouldEqual` true
+    has (draw (sheetWith _ { sent = 2 }) []) "text=Sent 2 comments to chat as one message. Claude reads it there and passes it on to the agent." `shouldEqual` true
     has (draw (sheetWith _ { sent = 2 }) []) "testid=board.diff.toChat" `shouldEqual` true
   it "UI review: no foot until there is something to send; Send counts a typed box; Delete asks first" do
     let

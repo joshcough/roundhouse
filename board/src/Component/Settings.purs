@@ -871,7 +871,7 @@ browserNotifySection =
   , body:
       [ HH.div [ cls [ "settings-card" ], testId "board.browserNotify" ]
           [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Notifications in this browser" ]
-          , HH.p [ cls [ "settings-fact" ] ] [ HH.text "A notification when a worker finishes or Claude needs you, while this page is open. Off, the Mac shows its own." ]
+          , HH.p [ cls [ "settings-fact" ] ] [ HH.text "A notification when an agent finishes or Claude needs you, while this page is open. Off, the Mac shows its own." ]
           , HH.div [ cls [ "settings-actions", "notify-slot" ], HP.id "nr-notify-slot", testId "board.browserNotify.slot" ] []
           ]
       ]

@@ -783,6 +783,7 @@ header s =
     , Settings.gearButton (settingsView s)
     , Search.searchButton -- story #326: the app shows this board, so this is its search button too
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
+    , if s.noticesOpen then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ToggleNotices, testId "board.noticesBackdrop" ] [] else HH.text "" -- to-do #2015: a tap outside the open notices closes them, as the other popovers
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
     , SessionMenu.menu (sessionIn s)
@@ -2878,6 +2879,7 @@ key = case _ of
     else if s.connPop then do -- #2010: the connection popover closes, the focus back on its chip
       H.modify_ _ { connPop = false }
       liftEffect (focusById "conn-chip-btn")
+    else if s.noticesOpen then H.modify_ _ { noticesOpen = false } -- to-do #2015: the header's open notices close too
     else if s.sessionMenu then do -- story #357: the Claude menu or its confirm closes, the focus back on its chip
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")

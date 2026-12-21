@@ -153,11 +153,12 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
       f = htmlFacts html
     -- one status line: the sentence, the step, when it started, its buttons with its last word (the walk lists a shared
     -- separator node once)
-    under "ai.agents.status.w1" `shouldEqual` [ "Working", " · ", "uploading build 41", " · ", "set 10:41 AM", " · ", "just now", "started ", "10:30 ", "AM", "Stop" ]
-    under "ai.agents.buttons.w1" `shouldEqual` [ "Stop" ]
-    under "ai.agents.buttons.p1" `shouldEqual` [ "Resume", "Stop" ]
-    under "ai.agents.buttons.k1" `shouldEqual` [ "Stop", "Ask Claude" ]
-    under "ai.agents.status.q1" `shouldEqual` [ "Waiting its turn", " · ", "added 10:30 AM" ]
+    under "ai.agents.status.w1" `shouldEqual` [ "Working", " · ", "uploading build 41", " · ", "set 10:41 AM", " · ", "just now", "started ", "10:30 ", "AM", "Stop", "Reply" ]
+    -- to-do #1957: each row ends with its Reply (drawn on a touch screen only, where the floating "↩" is not)
+    under "ai.agents.buttons.w1" `shouldEqual` [ "Stop", "Reply" ]
+    under "ai.agents.buttons.p1" `shouldEqual` [ "Resume", "Stop", "Reply" ]
+    under "ai.agents.buttons.k1" `shouldEqual` [ "Stop", "Ask Claude", "Reply" ]
+    under "ai.agents.status.q1" `shouldEqual` [ "Waiting its turn", " · ", "added ", "10:30 ", "AM", "Reply" ]
     -- a running row is three lines: its head, the status line, the progress bar
     for_ [ "testid=ai.agents.status.s1", "testid=ai.agents.progress.s1", "testid=ai.agents.buttons.s1" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     -- each button once, inside its status line (no second, separate line of them)
@@ -168,7 +169,7 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
         let
           html = AgentsPanel.render [] ((props "now" [ a { brief = "Do it." } ]) { open = [ "w1" ] })
         textsUnderImpl "ai.agents.detailsActions.w1" html `shouldEqual` [ "This is wrong" ]
-        textsUnderImpl "ai.agents.buttons.w1" html `shouldEqual` [ "Ask Claude" ]
+        textsUnderImpl "ai.agents.buttons.w1" html `shouldEqual` [ "Ask Claude", "Reply" ]
       Nothing -> fail "the row does not decode"
   it "the Finished search box's words fit a phone; what it searches is in its hover" do
     (S.length searchHint.placeholder <= 22) `shouldEqual` true

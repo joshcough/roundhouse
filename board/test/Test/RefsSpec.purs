@@ -19,6 +19,7 @@ ctx =
   , changesLoaded: true
   , todo: \n -> if n == 58 then Just "Walk through the plan" else if n == 97 then Just "Approve the refactor calls" else Nothing
   , mr: \n -> if n == 69 then Just { id: "gitlab:x!69", title: "Field level save" } else Nothing
+  , hashMsg: false
   }
 
 spec :: Spec Unit

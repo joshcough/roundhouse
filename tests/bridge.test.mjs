@@ -1734,8 +1734,11 @@ test("ear ladder: deaf past its limit = one note in the row's app (quiet apps to
   await sleep(200);
   assert.equal((await b.get("/v1/ai-session")).aiState, "deaf");
   const r = await b.post("/v1/terminal", {text: "hello?", app: "chat"});
-  const told = n => /^Claude on the Mac is not listening \(last heard .*\)\. #\d+ is saved and waits for its next turn\.$/.test(n.text);
+  // to-do #2015: the alarm says the very sentence of the instant answer (one away note, not two wordings)
+  const told = n => n.outage === "deaf" && /^Claude on the Mac isn't listening right now \(last heard .*\)\. #\d+ is saved and Claude gets it at its next turn\.$/.test(n.text);
   const note = await waitFor(async () => (await b.get("/v1/inbox?app=chat")).notes.find(told), 3000);
+  const ack = (await b.get("/v1/inbox?app=chat")).notes.find(n => !n.outage && n.text.includes("#" + r.id + " is saved"));
+  assert.equal(ack && ack.text, note.text, "the instant answer and the alarm are one sentence");
   assert.ok(note, "the user is told in the row's own app"); assert.equal(note.outage, "deaf"); assert.ok(!note.routine, "not a routine tick: a quiet app shows it");
   assert.match(note.text, new RegExp("#" + r.id + " is saved"));
   await b.post("/v1/terminal", {text: "still there?", app: "chat"});

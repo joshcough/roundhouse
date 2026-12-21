@@ -9,7 +9,7 @@ import Prelude
 import Bridge.Types.Change (decodeChange)
 import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (questionsLine)
-import Component.ChatHelpers (agentWords)
+import Component.ChatHelpers (agentWords, askText)
 import Component.ChatPanel (holdHead)
 import Data.Array (catMaybes, elem)
 import Data.Maybe (Maybe(..))
@@ -35,6 +35,10 @@ spec = describe "phone leftovers (#2017)" do
         f word = htmlFacts (AgentsPanel.render [] ((props rows) { open = [ "w1" ], changes = changes, changeOne = word }))
       map (\x -> elem x (f "PR")) [ "text=PR", "text=Open PR ↗", "text=MR", "text=Open MR ↗" ] `shouldEqual` [ true, true, false, false ]
       map (\x -> elem x (f "MR")) [ "text=MR", "text=Open MR ↗" ] `shouldEqual` [ true, true ]
+  describe "an Ask Claude message in Chat (review round 2)" do
+    it "is drawn without the emoji; a message he typed with one is left as it is" do
+      map askText [ "\x2753 What is going on with this agent?", "\x2753 What is going on with this job?", "\x2753 is the build up?", "What is going on?" ]
+        `shouldEqual` [ "What is going on with this agent?", "What is going on with this job?", "\x2753 is the build up?", "What is going on?" ]
   describe "the bridge's card heads (cardtext.mjs cardHead)" do
     it "say agent where the bridge says worker, and leave the rest" do
       map agentWords

@@ -1842,7 +1842,7 @@ export const REPLY_CHECK = `(row => {
     if (a.l < card.l || a.r > card.r || a.t < card.t || a.b > card.b) out.outside.push(name(p));
     for (const e of all) if (e !== p && !p.contains(e) && !e.contains(p) && (meet(h, box(e)))) out.covers.push(name(p) + " over " + name(e));
     if (matchMedia("(pointer: coarse)").matches && (h.r - h.l < 43.5 || h.b - h.t < 43.5)) out.small.push(name(p) + " " + Math.round(h.r - h.l) + "x" + Math.round(h.b - h.t));
-    for (const [x, y] of [[a.l + 3, a.t + 3], [a.r - 3, a.t + 3], [a.l + 3, a.b - 3], [a.r - 3, a.b - 3], [(a.l + a.r) / 2, (a.t + a.b) / 2]]) { const e = document.elementFromPoint(x, y); if (e && y > 0 && y < innerHeight && !p.contains(e)) out.under.push(name(p) + " under " + name(e)); }
+    for (const [x, y] of [[a.l + 3, a.t + 3], [a.r - 3, a.t + 3], [a.l + 3, a.b - 3], [a.r - 3, a.b - 3], [(a.l + a.r) / 2, (a.t + a.b) / 2]]) { const e = document.elementFromPoint(x, y); if (e && y > 0 && y < innerHeight && !p.contains(e) && !e.contains(p)) out.under.push(name(p) + " under " + name(e)); }
   }
   return out;
 })`;

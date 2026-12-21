@@ -69,8 +69,12 @@ export const placeNew = () => {
       p.setAttribute("data-placed", "");
       const r = p.getBoundingClientRect(), top = Math.min(...boxes.map(b => b.top));
       const row = boxes.filter(b => b.top <= top + 4);
-      const left = Math.min(...row.map(b => b.left)) - r.left + p.scrollLeft, right = Math.max(...row.map(b => b.right)) - r.left + p.scrollLeft;
-      p.scrollLeft = right - left <= p.clientWidth - 32 ? (left + right) / 2 - p.clientWidth / 2 : left - 16;
+      // to-do #1940: the layered drawing puts a box over the ones it blocks, so its left column may start lower down:
+      // from the drawing's left edge, moved right only as far as the first box of the top row needs to be in view
+      const x = v => v - r.left + p.scrollLeft;
+      const left = Math.min(...boxes.map(b => x(b.left))), right = Math.max(...boxes.map(b => x(b.right)));
+      const first = row.reduce((a, b) => (b.left < a.left ? b : a));
+      p.scrollLeft = right - left <= p.clientWidth - 32 ? (left + right) / 2 - p.clientWidth / 2 : Math.max(left - 16, x(first.right) + 16 - p.clientWidth);
       p.scrollTop = Math.max(0, top - r.top + p.scrollTop - 16);
     }
   });

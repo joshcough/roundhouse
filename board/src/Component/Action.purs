@@ -104,6 +104,8 @@ data Action
   | PhoneForget String -- that device's id ("" for an older bridge's one device)
   | PhoneHideQr
   | CompactSession -- the header's Compact (to-do #516): POST /v1/session/compact
+  | PlanPopover Boolean -- msg #1854: the plan chip's popover opens or closes
+  | PlanPopSettings -- its "Usage settings" link: close it, open Settings > Tokens
   | SessionMenu Boolean -- story #357: the header's Claude menu (Compact, Clear, Restart) opens or closes
   | SessionPick String -- a pick in it: "compact" runs at once; "clear" and "restart" ask first
   | SessionCancel -- the confirm's Cancel: the menu closes, nothing is sent

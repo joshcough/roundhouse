@@ -1822,3 +1822,21 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph .node.jira.ready-go rect.box { stroke: color-mix(in srgb, var(--ok) 75%, var(--grid)); stroke-width: 2; }
 .graph .node.jira.ready-go text.s tspan.go { fill: var(--ok); }
 .graph-lead { margin: 8px 0 0; font-size: 14px; color: var(--text); } /* to-do #1928: the stories free to start, over the key */
+/* msg #1854: the plan chip's popover, under the header like the Claude menu: a bar per window with a tick for the time gone */
+.plan-pop { position: absolute; z-index: 8; top: calc(100% + 4px); right: 16px; width: min(360px, calc(100% - 32px)); box-sizing: border-box; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.plan-pop-row { display: flex; flex-direction: column; gap: 4px; }
+.plan-pop-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.plan-pop-name { color: var(--text); }
+.plan-pop-pct { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-pop-pct.plan-pop-warn { color: var(--warn); }
+.plan-pop-pct.plan-pop-bad { color: var(--bad); }
+.plan-pop-bar { display: block; width: 100%; height: 8px; border-radius: 4px; overflow: hidden; }
+.plan-pop-track { fill: var(--panel2); }
+.plan-pop-fill { fill: var(--accent); }
+.plan-pop-fill.plan-pop-warn { fill: var(--warn); }
+.plan-pop-fill.plan-pop-bad { fill: var(--bad); }
+.plan-pop-tick { fill: var(--text); }
+.plan-pop-sub, .plan-pop-updated { font-size: 12px; color: var(--dim); }
+.plan-pop-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--grid); padding-top: 8px; }
+.plan-pop-foot .linkish { min-height: 32px; }
+@media (pointer: coarse) { .plan-pop-foot .linkish { min-height: 44px; } }

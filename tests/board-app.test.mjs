@@ -76,8 +76,8 @@ const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000
 const row = (id, over = {}) => { const old = Date.now() - 5 * 60 * 1000; return {id, auto: true, label: "Run " + id, model: "", state: "running", startedAt: old, lastAt: old, stateAt: old, brief: "b", messages: [], rev: 5, act: {text: "Running", at: old}, ...over}; };
 
 // ---------------------------------------------------------------- pure
-test("board.mjs: APP_BOARD_ROUTES is BOARD_ROUTES minus GET /v1/board/notices, POST /v1/todos/later and Clear and Restart (POST /v1/todos/seen in both); the id routes are the board's eight; the header rule; the app rule", () => {
-  const MAC_BOARD_ONLY = ["GET /v1/board/notices", "POST /v1/todos/later", "POST /v1/session/clear", "POST /v1/session/restart", "POST /v1/stories/order"]; // story #358, #357 and #399: not through the app's relay yet (APP_BOARD_MAC_ONLY)
+test("board.mjs: APP_BOARD_ROUTES is BOARD_ROUTES minus GET /v1/board/notices and the Plan's drag (POST /v1/todos/seen, POST /v1/todos/later, Clear and Restart in both); the id routes are the board's eight; the header rule; the app rule", () => {
+  const MAC_BOARD_ONLY = ["GET /v1/board/notices", "POST /v1/stories/order"]; // story #399: not through the app's relay yet (APP_BOARD_MAC_ONLY)
   assert.deepEqual([...APP_BOARD_ROUTES].sort(), [...BOARD_ROUTES].filter(r => !MAC_BOARD_ONLY.includes(r)).sort(), "pinned: a route added to the board is a choice made in APP_BOARD_ROUTES");
   assert.ok(APP_BOARD_ROUTES.has("POST /v1/todos/seen") && BOARD_ROUTES.has("POST /v1/todos/seen"));
   assert.ok(!APP_BOARD_ROUTES.has("GET /v1/board/notices") && !appBoardRouteOk("GET", "/v1/board/notices"));

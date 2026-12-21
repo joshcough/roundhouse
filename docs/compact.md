@@ -83,8 +83,9 @@ says why. (An older bridge sends only `compact`, and the board then shows the pl
 
 Both ask first, because both drop the conversation. Restart's question also says what stops with it: a turn in
 progress, running workers, waiting cards. Only your own tap can confirm (`POST /v1/session/clear`,
-`POST /v1/session/restart`, actor rule `session-reset`), on the Mac's own board. The apps' board still shows the plain
-Compact button: their native relay (BoardRelay.swift) does not pass the two new routes yet.
+`POST /v1/session/restart`, actor rule `session-reset`): on the Mac's own board, or on the board of a paired app or browser, as Compact. An
+app that never paired is refused. An app from before this change shows the menu too, but refuses Clear and Restart until
+it is updated; Compact works there.
 
 Afterwards the new session registers from the same pane (SessionStart, source `clear` or `startup`). The bridge then
 types one line asking it to start its chat watcher. If he typed in the last minute or the pane is in copy mode, it tries

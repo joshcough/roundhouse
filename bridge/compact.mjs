@@ -133,7 +133,7 @@ const holds = (b, text) => !text.includes(" ") ? holdsCommand(b, text) : !!b && 
 export async function sendKeys({text, look = false, tmux, target, claudePid, run = execRun, ppidOf = psParent, now = Date.now(), pauseMs = 300}) {
   const p = await paneCheck({tmux, target, claudePid, run, ppidOf});
   if (!p.ok) return p;
-  if (p.inMode) return {ok: false, why: "The tmux pane is in copy mode; leave it (q) first."};
+  if (p.inMode) return {ok: false, why: "Claude's terminal is scrolled back (tmux copy mode): press q there first."};
   let typed = 0;
   try { typed = Math.max(0, ...(await run(tmux, [...p.S, "list-clients", "-F", "#{client_activity}"])).split("\n").map(Number).filter(x => x > 0)) * 1000; } catch { /* no clients: nobody is typing */ }
   if (typed && now - typed < COMPACT_TYPED_MS) return {ok: false, why: "Someone typed in Claude's terminal in the last minute."};

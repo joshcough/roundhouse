@@ -52,7 +52,7 @@ chip p = case p.session of
 -- | The menu under the header (open), or the confirm of the one picked (ask).
 menu :: forall w. SessionIn -> HH.HTML w Action
 menu p = case p.session, p.compact of
-  _, Just c | p.open && p.ask == Just "compact" -> panel (compactBox c) -- also from the apps' board, which has no menu, only the Compact button
+  _, Just c | p.open && p.ask == Just "compact" -> panel (compactBox c) -- also from an older bridge's plain Compact button, which has no menu
   Just ctl, Just c | p.open ->
     panel
       case p.ask of
@@ -60,7 +60,7 @@ menu p = case p.session, p.compact of
         Nothing ->
           [ item "compact" "Compact" "Shortens the conversation to a summary. Claude keeps working where it was." c.ready c.why
           , item "clear" "Clear" "Starts an empty conversation. To-dos, stories, agents and files stay." ctl.clear.ready ctl.clear.why
-          , item "restart" "Restart" "Quits Claude and starts it again in the same folder and profile, with an empty conversation. Use it when Claude is stuck." ctl.restart.ready ctl.restart.why
+          , item "restart" "Restart" "Quits Claude and starts it again in the same folder and profile, with an empty conversation. Running workers stop. Use it when Claude is stuck." ctl.restart.ready ctl.restart.why
           ]
   _, _ -> HH.text ""
   where

@@ -7,6 +7,7 @@ import * as httpx from "./helpers/http-request.mjs";
 import {spawn} from "node:child_process";
 import path from "node:path";
 import {testPort} from "./helpers/port.mjs";
+import {pairedApp} from "./helpers/app-key.mjs";
 import {todosAdd, todosAct, todosView, parseGroup, todosLaterBody, TODO_GROUP_MAX} from "../bridge/todos.mjs";
 import {boardTodoAction, boardRouteOk, APP_BOARD_ROUTES} from "../bridge/board.mjs";
 import {todoArgs} from "../bridge/server.mjs";
@@ -45,7 +46,7 @@ test("the board may group a row (checked by parseGroup; \"\" takes it out) and c
   assert.equal(boardTodoAction("application/json", JSON.stringify({action: "group", group: "z".repeat(41)})).error[0], 400);
   assert.equal(boardTodoAction("application/json", JSON.stringify({action: "group"})).error[0], 400);
   assert.ok(boardRouteOk("POST", "/v1/todos/later") && !boardRouteOk("GET", "/v1/todos/later") && !boardRouteOk("POST", "/v1/todos/later/1"));
-  assert.ok(!APP_BOARD_ROUTES.has("POST /v1/todos/later"), "not on the app's board until its relay lists it: it sends each row's own later / back");
+  assert.ok(APP_BOARD_ROUTES.has("POST /v1/todos/later"), "the app's board too (to-do #1825)");
 });
 
 test("todosLaterBody: 1 to 200 to-do numbers and a boolean; repeats dropped", () => {
@@ -81,7 +82,7 @@ async function bridge(t) {
   stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
-  const b = {port, out: () => out};
+  const b = {port, dir, out: () => out};
   b.req = (method, p, headers, body) => raw(port, method, p, headers, body);
   b.keyed = async (method, p, body) => {
     if (!b.key) b.key = (/name="board-key" content="([^"]*)"/.exec((await b.req("GET", "/board/")).text) || [])[1];
@@ -115,6 +116,16 @@ test("on a bridge: the board groups a row; Move all to Later moves the rows that
   assert.equal(back.status, 200, back.text); assert.deepEqual(JSON.parse(back.text).moved, [x, y], "an open row stays in Later");
   assert.equal((await of(open)).tab, "open");
   assert.equal((await of(x)).tab, "forYou"); assert.equal((await of(y)).tab, "forClaude");
+
+  // to-do #1825: the app's board moves a group with the same call, once paired; unpaired it is refused in the words the board's fallback reads
+  const app = {...local, "x-nr-board": "app", "x-nr-app": "chat", "x-nr-device": "ipad-1"};
+  const no = await b.req("POST", "/v1/todos/later", app, {ids: [x, y], later: true});
+  assert.equal(no.status, 403); assert.equal(JSON.parse(no.text).error.code, "person-proof"); assert.match(JSON.parse(no.text).error.message, /app's board may not/);
+  assert.equal((await of(x)).tab, "forYou", "nothing moved");
+  const paired = {...app, "x-nr-app-key": pairedApp(path.join(b.dir, "jobs", "state"))["x-nr-app-key"]};
+  const his = await b.req("POST", "/v1/todos/later", paired, {ids: [x, y], later: true});
+  assert.equal(his.status, 200, his.text); assert.deepEqual(JSON.parse(his.text).moved, [x, y]);
+  assert.equal((await of(x)).tab, "open");
 
   assert.equal((await b.keyed("POST", "/v1/todos/later", {ids: [x], later: "yes"})).status, 400);
   assert.equal((await b.req("POST", "/v1/todos/later", {"content-type": "text/plain"}, JSON.stringify({ids: [x], later: true}))).status, 415);

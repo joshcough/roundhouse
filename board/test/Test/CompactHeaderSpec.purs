@@ -42,6 +42,13 @@ spec = describe "Compact in the header (#1492)" do
       st = hush (jsonParser """{"aiState":"live","compact":{"ready":false,"why":"1 question is waiting for you."}}""") >>= decodeStatus
       f = htmlFacts (header ((initialState { key: "k", token: ref, native: false }) { status = st, compactNote = Just { text: "Can't compact yet: 1 question is waiting for you.", at: 0.0 } }))
     elem "text=Can't compact yet: 1 question is waiting for you." f `shouldEqual` true
+  it "a refused Clear stays in the status words, said as a failure (to-do #1834)" do
+    ref <- liftEffect (Ref.new "")
+    let
+      st = hush (jsonParser sessionJson) >>= decodeStatus
+      f = htmlFacts (header ((initialState { key: "k", token: ref, native: true }) { status = st, now = 9000000.0, sessionRefused = Just "The conversation was not cleared: a turn just started." }))
+    elem "testid=board.sessionRefused" f `shouldEqual` true
+    elem "text=The conversation was not cleared: a turn just started." f `shouldEqual` true
   -- story #357: with `session` (Clear and Restart) the header draws one Claude chip in Compact's place, opening a menu
   it "with session: one Claude chip directly left of the gear, no separate Compact button" do
     ref <- liftEffect (Ref.new "")
@@ -72,7 +79,7 @@ spec = describe "Compact in the header (#1492)" do
     let
       st c = hush (jsonParser ("""{"aiState":"live","compact":""" <> c <> "}")) >>= decodeStatus
       idle = """{"ready":true,"why":"","noteMax":10}"""
-      base = (initialState { key: "k", token: ref, native: false }) { status = st idle, sessionMenu = true, sessionAsk = Just "compact" } -- the apps' board: no `session`
+      base = (initialState { key: "k", token: ref, native: false }) { status = st idle, sessionMenu = true, sessionAsk = Just "compact" } -- an older bridge: no `session`
       facts s note busy error = htmlFacts (header (s { compactBox = { note, busy, error } }))
       f = facts base "" false Nothing
       failed = facts base "the plan" false (Just "tmux refused")

@@ -15,9 +15,9 @@
 // and the app takes that first page's device values (`seed`).
 // Every read and write is wrapped: a private window or blocked storage gives the defaults and the board still draws.
 
-export const BRIDGE_KEYS = Object.freeze(["token", "draft", "outbox", "cardTraces", "todoRepo", "planRepo", "jiraList", "openTodos", "seenNoteT", "workHidden", "workJobFolds", "workTicketFolds", "jiraShowDone", "jiraEpic"]);
+export const BRIDGE_KEYS = Object.freeze(["token", "draft", "outbox", "cardTraces", "todoRepo", "planRepo", "jiraList", "openTodos", "seenNoteT", "workHidden", "workJobFolds", "workTicketFolds", "todoGroupFolds", "jiraShowDone", "jiraEpic"]);
 export const DEVICE_KEYS = Object.freeze(["chat", "lanes", "dock", "dockAuto", "agentsTab", "todoTab", "todoFrom", "planReady", "blockedFolded",
-  "changesShowEnded", "systemJobs", "watchersFolded", "watcherGroupFolds", "todoGroupFolds", "workKindsOff", "workFiltersOpen", "appBarHidden", "settingsTab", "textSize", "project"]);
+  "changesShowEnded", "systemJobs", "watchersFolded", "watcherGroupFolds", "workKindsOff", "workFiltersOpen", "appBarHidden", "settingsTab", "textSize", "project"]);
 export const PREFIX = "board.";
 export const MOVED = "board.@moved";
 const LINK_ACTIVE = "roundhouse.link.active"; // Bridge/Link.js ACTIVE

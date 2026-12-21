@@ -220,7 +220,7 @@ type State =
   , todoSrc :: SrcFilter -- the From chips, saved as board.todoFrom
   , project :: Proj.Project -- story #248: the lane bar's Project menu, every panel narrowed to it (board.project, the device's)
   , blockedFolded :: Boolean
-  , todoGroupFolds :: Array String -- story #358: the to-do groups folded (their keys; board.todoGroupFolds, one a line: a device key like the Blocked fold, since the app's own bridge-key list is not changed here)
+  , todoGroupFolds :: Array String -- story #358: the to-do groups folded (their keys; board.todoGroupFolds, one a line: a bridge's own key, since a group's name or story is that bridge's, to-do #1825)
   , changes :: Array Change
   , showEnded :: Boolean -- story #246: merged and closed changes shown (board.changesShowEnded; off by default)
   , changesLoaded :: Boolean
@@ -321,6 +321,8 @@ type State =
   , planPop :: Boolean -- msg #1854: the plan chip's popover is open
   , connPop :: Boolean -- #2010: the connection chip's popover is open
   , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
+  , sessionAskAt :: Number -- when that question was drawn: its answer counts only half a second later, so a double tap on Restart never answers it (UI review, to-do #1834)
+  , sessionRefused :: Maybe String -- why the last Clear or Restart did not happen; stays until he opens the menu again
   , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"; "compact": the box for a note (to-do #2064)
   , compactBox :: SessionMenu.CompactBox -- to-do #2064: the note is kept until it is sent or cancelled
   , sessionAfterSeen :: Number -- story #357: the last Clear or Restart whose result line he has seen (the menu opened since)
@@ -570,6 +572,8 @@ initialState i =
   , connPop: false
   , sessionMenu: false
   , sessionAsk: Nothing
+  , sessionAskAt: 0.0
+  , sessionRefused: Nothing
   , compactBox: { note: "", busy: false, error: Nothing }
   , sessionAfterSeen: 0.0
   , settingsOpen: false
@@ -746,11 +750,14 @@ compactWords s = case s.status >>= _.compact of
       note = case s.compactNote of
         Just n | s.now - n.at < 20000.0 && not (pending n && isJust afterW) -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
         _ -> []
+      refused = case s.sessionRefused of
+        Just t -> [ HH.span [ cls [ "compact-note", "bad" ], testId "board.sessionRefused", HP.attr (HH.AttrName "role") "alert" ] [ HH.text t ] ]
+        Nothing -> []
       after = case afterW of
-        Just a | null note -> [ HH.span [ cls [ "compact-note", if a.bad then "bad" else "dim" ], testId "board.sessionAfter", HP.attr (HH.AttrName "role") "status" ] [ HH.text a.text ] ]
+        Just a | null note && null refused -> [ HH.span [ cls [ "compact-note", if a.bad then "bad" else "" ], testId "board.sessionAfter", HP.attr (HH.AttrName "role") "status" ] [ HH.text a.text ] ]
         _ -> []
     in
-      if null note && null after then HH.text "" else HH.span [ cls [ "compact" ] ] (note <> after)
+      if null note && null after && null refused then HH.text "" else HH.span [ cls [ "compact" ] ] (refused <> note <> after)
 
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
@@ -2759,7 +2766,7 @@ handleAction = case _ of
     H.modify_ _ { connPop = false }
     handleAction (SettingsShow SettingsTab.Connection)
   SessionMenu open -> do
-    H.modify_ \st -> st { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing, sessionAfterSeen = if open then maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) else st.sessionAfterSeen } -- a stale answer or result never sits beside the menu (UI review 3)
+    H.modify_ \st -> st { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing, sessionRefused = if open then Nothing else st.sessionRefused, sessionAfterSeen = if open then maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) else st.sessionAfterSeen } -- a stale answer or result never sits beside the menu (UI review 3)
     liftEffect (focusById (if open then "session-item-compact" else "session-btn"))
   SessionPick k -> do
     s <- H.get
@@ -2776,18 +2783,22 @@ handleAction = case _ of
     else case ready of
       Just _ -> pure unit -- the item already says why (UI review 7: no line pushing the open menu down)
       Nothing -> do
-        H.modify_ _ { sessionAsk = Just k }
+        at <- liftEffect nowMs
+        H.modify_ _ { sessionAsk = Just k, sessionAskAt = at }
         liftEffect (focusById "session-cancel")
   SessionCancel -> do
     H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
     liftEffect (focusById "session-btn")
   SessionConfirm k -> do
-    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
+   asked <- H.gets _.sessionAskAt
+   tapped <- liftEffect nowMs
+   when (tapped - asked >= 500.0) do -- sooner is the second half of a double tap: the question stays
+    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing, sessionRefused = Nothing }
     liftEffect (focusById "session-btn")
     r <- resetSession k
     case r of
       Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
-      Left e -> H.modify_ \st -> st { compactNote = Just { text: errorText e, at: st.now } }
+      Left e -> H.modify_ _ { sessionRefused = Just ((if k == "restart" then "Claude was not restarted: " else "The conversation was not cleared: ") <> errorText e) }
   BridgeRestart -> do
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere
@@ -3068,7 +3079,7 @@ dismiss id = do
 -- | Later and Bring back (story #253): the rows move tab at once (Later; or each its owner's column, the bridge's
 -- | `later.for`), are sent, and are put back as they were on a refusal (with the reason). The next poll brings the
 -- | bridge's own view of them. Story #358: a group's button sends its rows in one call (POST /v1/todos/later); where that
--- | route is not open (the app's board, until its relay lists it) each row is sent with its own action. A row already in
+-- | route is not open (an app that never paired, or an older bridge) each row is sent with its own action. A row already in
 -- | flight is left to its own request.
 moveLater :: forall o m. MonadAff m => MonadBridge m => Array Int -> Boolean -> Boolean -> H.HalogenM State Action () o m Unit
 moveLater ids park batch = do
@@ -3084,7 +3095,7 @@ moveLater ids park batch = do
       putBack bad = H.modify_ \st -> st { todos = map (\t -> maybe t identity (find (\x -> x.id == t.id && elem t.id bad) rows)) st.todos }
     H.modify_ \st -> st { ticking = sent <> st.ticking, todos = map (\t -> if elem t.id sent then moved t else t) st.todos, tickError = Nothing, openTodos = filter (\x -> not (elem x sent)) st.openTodos } -- review: they arrive closed, as their new neighbours are
     r0 <- if batch then laterTodos sent park else laterTodo (fromMaybe 0 (head sent)) park
-    -- the app's board has no batch route yet: one action a row; the rows refused are put back, the first refusal said
+    -- an older bridge or an unpaired app has no batch route: one action a row; the rows refused are put back, the first refusal said
     res <- case r0 of
       Left e | batch && routeClosed e -> foldM (\acc id -> do
         x <- laterTodo id park
@@ -3102,7 +3113,7 @@ moveLater ids park batch = do
       H.modify_ _ { tickError = Just { text: errorText e, at: now } }
       failed e
   where
-  -- the batch route is not open here (the app's board, until its relay lists it)
+  -- the batch route is not open here (an older bridge, or an app that never paired: "the app's board may not ...")
   routeClosed = case _ of
     Missing -> true
     Refused m -> contains (Pattern "app's board may not") m

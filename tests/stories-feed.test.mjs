@@ -10,7 +10,8 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import {storiesSync, storiesView, storiesParse, storiesLoad, storiesSave, storiesOn, storyState, storyRef, storiesTalkLoad, storiesTalkSave, storiesComments, storiesReplyAdd, storiesReplies, storiesPosted, storiesText, STORIES_MAX, STORY_STATES} from "../bridge/stories-store.mjs";
-import {WATCHER_TABLE, watcherConfigCheck, watchersConfigPatch, watchersConfigLoad, watcherAbout} from "../bridge/watchers.mjs";
+import {WATCHER_TABLE, watcherConfigCheck, watchersConfigPatch, watchersConfigLoad, watcherSettingsView} from "../bridge/watchers.mjs";
+import {watcherAbout} from "../views/watchers.mjs";
 import {boardRouteOk, appBoardRouteOk} from "../bridge/board.mjs";
 import {todosAdd, todosAct, todosText, TODO_LOCAL_ACTIONS} from "../bridge/todos.mjs";
 import {agentLinks} from "../bridge/agents.mjs";
@@ -179,7 +180,7 @@ test("AC1: the Stories watcher is in the table, off until turned on, and its set
   assert.throws(() => watchersConfigPatch(dir, "stories", {owners: ["x"]}), /"owners" is not a setting here \(on, everySec, repos, order, doneDays\)/);
   assert.equal(watchersConfigPatch(dir, "stories", {on: false}).stories.on, false);
   assert.deepEqual(watchersConfigLoad(dir).stories.repos, ["o/a", "o/b"]);
-  assert.match(watcherAbout("stories", cfg).next, /the stories of o\/a, o\/b; the order issue in o\/b/);
+  assert.match(watcherAbout("stories", watcherSettingsView(cfg).stories).next, /the stories of o\/a, o\/b; the order issue in o\/b/);
 });
 
 // ---------------------------------------------------------------- the pass, against the fake forge

@@ -389,6 +389,15 @@ button.group { cursor: pointer; }
 .details ol.agent-steps li.done { color: var(--dim); }
 .details ol.agent-steps li.done .tick { color: var(--ok); }
 .details ol.agent-steps li.missed .tick, .details ol.agent-steps li.missed .missed-tag { color: var(--warn); } /* done, never ticked: "not reported" (msgs #761-#762) */
+/* issue #434: the step it is on now, a turning ring (still with reduced motion); ✓ only ever means done */
+.details ol.agent-steps li.now { color: var(--text); font-weight: 600; }
+.details ol.agent-steps li.now .tick { vertical-align: -1px; }
+.details ol.agent-steps li.now .tick::before { content: ""; display: inline-block; box-sizing: border-box; width: 0.85em; height: 0.85em; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); border-right-color: var(--accent); border-radius: 50%; animation: step-spin 1s linear infinite; }
+.details ol.agent-steps li.now .now-tag { color: var(--dim); font-weight: 400; }
+@keyframes step-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .details ol.agent-steps li.now .tick::before { animation: none; } }
+.details ol.past-steps li { color: var(--dim); }
+.row .sent-back { font-size: 12px; margin-top: 2px; color: var(--text); overflow-wrap: anywhere; }
 .row .meta .quiet { color: var(--warn); } /* quiet 15 min or more: the time a stale claim has been sitting */
 .icon { width: 16px; text-align: center; flex: none; }
 .tone-green { color: var(--ok); } .tone-orange { color: var(--warn); } .tone-red { color: var(--bad); }

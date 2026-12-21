@@ -165,7 +165,7 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
       Just p -> do
         let marks id = map (\st -> (stepMark st).label) (maybe [] _.steps (find (\a -> a.id == id) p.agents.items))
         marks "steps-missed" `shouldEqual` [ "done", "not reported", "not reported" ]
-        marks "steps" `shouldEqual` [ "done", "not done", "not done" ]
+        marks "steps" `shouldEqual` [ "done", "waiting", "waiting" ]
   it "agents: a row's to-dos, story and parent are the bridge's; the ticket card each lands in (story #282)" do
     j <- load
     case decodeAgentsPage (at j [ "agents", "served" ]) of

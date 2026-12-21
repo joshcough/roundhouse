@@ -157,3 +157,9 @@ test("bridge: POST /v1/agents/send-back refuses without steps, sets the row runn
   assert.equal(a.sentBack.why, "CI failed on the lint step: fix it.");
   assert.equal((await post(port, "/v1/agents/send-back", {})).status, 400);
 });
+
+test("board.css: the in-progress ring turns, and stands still with reduced motion", async () => {
+  const css = (await import("node:fs")).readFileSync(new URL("../board/static/board.css", import.meta.url), "utf8");
+  assert.match(css, /li\.now \.tick::before \{[^}]*animation: step-spin/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.details ol\.agent-steps li\.now \.tick::before \{ animation: none; \} \}/);
+});

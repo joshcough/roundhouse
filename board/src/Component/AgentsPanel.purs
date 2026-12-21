@@ -38,7 +38,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
@@ -594,7 +594,11 @@ renderOpen filtersOpen folds ws p =
               Nothing -> [ jobStatusSpan a end ]
           , rest: maybe [] (\l -> [ failLine a l ]) (jobFailLine a)
           }
-    | otherwise = { status: Just (withMeta a end (\e -> [ sentence a e ] <> stepPart a)), rest: progressBar a }
+    | otherwise = { status: Just (withMeta a end (\e -> [ sentence a e ] <> stepPart a)), rest: progressBar a <> sentBack a }
+  -- issue #434: why the coordinator sent this finished worker back ("Sent back 2:14 PM: CI failed on lint")
+  sentBack a = case sentBackLine p.tz p.now a of
+    Just t -> [ HH.div [ cls [ "sent-back" ], testId ("ai.agents.sentBack." <> a.id) ] [ HH.text t ] ]
+    Nothing -> []
   -- the line's parts with its times last; the buttons go with the times, or with the words before when it has none
   withMeta a end before = if null (metaParts a []) then before end else before [] <> metaParts a end
   jobStatusSpan a end = HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] (endText end (jobStatus p.now a))
@@ -667,14 +671,18 @@ renderOpen filtersOpen folds ws p =
                 <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet", "nb" ], testId ("ai.agents.quiet." <> a.id) ] (words "quiet" ("quiet " <> q)) ]) t.quiet
             )
         ]
-  stepItem st =
+  -- issue #434: ✓ done, a turning ring on the step it is on now ("in progress"), ○ waiting
+  stepItem a i st =
     let
-      m = stepMark st
+      m = stepMarkNow (currentStep a == Just i) st
     in
-      HH.li [ cls [ m.cls ] ]
-        ( [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "aria-label") m.label ] [ HH.text m.glyph ], HH.text (" " <> st.text) ]
+      HH.li ([ cls [ m.cls ] ] <> (if m.cls == "now" then [ HP.attr (HH.AttrName "aria-current") "step", testId ("ai.agents.stepNow." <> a.id) ] else []))
+        ( [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "role") "img", HP.attr (HH.AttrName "aria-label") m.label ] [ HH.text m.glyph ], HH.text (" " <> st.text) ]
             <> (if m.cls == "missed" then [ HH.span [ cls [ "missed-tag" ] ] [ HH.text " · not reported" ] ] else [])
+            <> (if m.cls == "now" then [ HH.span [ cls [ "now-tag" ] ] [ HH.text " · in progress" ] ] else [])
         )
+  -- the steps of its run before the last send-back: what it had done then
+  pastItem st = HH.li [ cls [ if st.done then "done" else "past" ] ] [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "role") "img", HP.attr (HH.AttrName "aria-label") (if st.done then "done" else "not ticked") ] [ HH.text (if st.done then "✓" else "–") ], HH.text (" " <> st.text) ]
   details a =
     let
       acts = hideLike a <> wrongChip a
@@ -689,7 +697,10 @@ renderOpen filtersOpen folds ws p =
       ( (if hasChanges a then [ HH.div [ cls [ "chips", "diff-chips" ] ] (changesChip a false) ] else [])
           <> where_ a
           <> (if firstHead0 == "" && not (null acts) then [ section "This row" ] else [])
-          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (map stepItem a.steps) ])
+          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (mapWithIndex (stepItem a) a.steps) ])
+          <> (case A.last a.pastRuns of
+                Just r | a.sentBack /= Nothing, not (null r.steps) -> [ section "Before it was sent back", HH.ol [ cls [ "agent-steps", "past-steps" ], testId ("ai.agents.pastSteps." <> a.id) ] (map pastItem r.steps) ]
+                _ -> [])
           <> (if a.brief == "" then [] else [ section "Brief", HH.div [ cls [ "brief" ], testId ("ai.agents.brief." <> a.id) ] [ HH.text a.brief ] ])
           <>
             ( if null a.messages then []

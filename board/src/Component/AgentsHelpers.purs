@@ -69,6 +69,9 @@ module Component.AgentsHelpers
   , times
   , stepLine
   , stepMark
+  , stepMarkNow
+  , currentStep
+  , sentBackLine
   , Fold
   , Entry
   , folds
@@ -729,10 +732,28 @@ times tz now a
 -- | A step's mark in the opened card's Steps list: ticked ✓ (green), never ticked on a finished row "not reported" (a warn
 -- | dash with the words, msgs #761-#762), else an open circle (still to do).
 stepMark :: forall r. { done :: Boolean, missed :: Boolean | r } -> { glyph :: String, label :: String, cls :: String }
-stepMark st
+stepMark = stepMarkNow false
+
+-- | Issue #434 (#1984: "We have nothing that indicates something is currently in progress"): the step it is on now
+-- | (currentStep) gets a third mark, "in progress", drawn as a turning ring by the CSS (a still one with reduced motion).
+-- | So ✓ only ever means done, ○ waiting.
+stepMarkNow :: forall r. Boolean -> { done :: Boolean, missed :: Boolean | r } -> { glyph :: String, label :: String, cls :: String }
+stepMarkNow now st
   | st.done = { glyph: "✓", label: "done", cls: "done" }
   | st.missed = { glyph: "–", label: "not reported", cls: "missed" }
-  | otherwise = { glyph: "○", label: "not done", cls: "" }
+  | now = { glyph: "", label: "in progress", cls: "now" }
+  | otherwise = { glyph: "○", label: "waiting", cls: "" }
+
+-- | The step a live worker is on: its first unticked one, while it runs (or waits on its own tests or jobs). Nothing for a
+-- | finished, queued or paused row, or one with every step ticked.
+currentStep :: Agent -> Maybe Int
+currentStep a
+  | a.state == "running" || a.state == "waiting" = findIndex (not <<< _.done) a.steps
+  | otherwise = Nothing
+
+-- | Issue #434: why the coordinator sent this finished worker back, and when ("Sent back 2:14 PM: CI failed on lint").
+sentBackLine :: Number -> Number -> Agent -> Maybe String
+sentBackLine tz now a = a.sentBack <#> \sb -> "Sent back " <> clockAt tz now sb.at <> (if sb.why == "" then "" else ": " <> sb.why)
 
 stepLine :: Number -> Number -> Agent -> String -> String
 stepLine tz now a s = s <> maybe "" (\t -> " · set " <> atText tz now t) a.stepAt

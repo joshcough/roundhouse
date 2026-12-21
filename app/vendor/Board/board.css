@@ -235,6 +235,16 @@ a { color: var(--accent); }
 .finished-line { font-size: calc(12px * var(--ts, 1)); margin: 0 0 8px; }
 /* story #364: the plan's share left under the Work tabs; a 3px left rule in the state colour, the words say it too */
 @media (max-width: 600px) { .work-bar .kinds { margin-left: 0; flex-basis: 100%; } } /* a phone: the pills take the second line */
+/* msg #1893: a phone folds the Now / Finished pills and the Show chips into one "Filters" row, shut until opened, so the
+   working list sits right under the tabs; a wide screen never sees the row */
+.filters-toggle { display: none; }
+@media (max-width: 600px) {
+  .filters-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin: 10px 0; padding: 0 12px; min-height: 48px; text-align: left; }
+  .filters-toggle .filters-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .filters-toggle .n { white-space: nowrap; } .filters-toggle .n-error { color: var(--bad); } .filters-toggle .n-late { color: var(--warn); }
+  .filters-toggle .filters-chev { color: var(--text); font-size: calc(18px * var(--ts, 1)); line-height: 1; }
+  .filters-body:not(.open) { display: none; }
+}
 @media (pointer: coarse) { .work-bar .subtab { min-height: 44px; } } /* to-do #942: Now and Finished under a finger */
 @media (pointer: coarse) { .chip.kind, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: calc(12px * var(--ts, 1)); padding: 8px 0; }

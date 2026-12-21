@@ -1398,6 +1398,13 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-state { font-weight: 600; }
 .ticket-state.tone-orange { color: var(--warn); } .ticket-state.tone-red { color: var(--bad); } .ticket-state.tone-green { color: var(--ok); } .ticket-state.tone-grey { color: var(--text); }
 .ticket-open { flex: none; }
+/* issue #435: the header names its cause, a link to that row; the card's own Reply */
+.ticket-meta > .ticket-cause { white-space: normal; min-width: 0; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; } .ticket-meta > .ticket-cause::before { content: none; } /* its own line: a wrapped dot never leads it */
+.ticket-cause-link { font: inherit; font-size: calc(13px * var(--ts, 1)); color: var(--link, #7D95F0); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.ticket-reply { flex: none; } .ticket-meta > .ticket-reply::before { content: none; } .ticket-meta .ticket-reply { margin-left: auto; color: var(--text); }
+.row .stuck-word { color: var(--bad); font-weight: 600; }
+.row .commit-line { font-size: calc(12px * var(--ts, 1)); margin-top: 4px; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .ticket-reply { min-height: 44px; } .ticket-cause-link { min-height: 44px; padding: 0; } }
 .ticket-other { font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: var(--dim); margin: 4px 0 0 2px; }
 .agent-group { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 8px; } /* Finished: an agent on no ticket with the helpers it started (msg #1824) */
 .ticket-helper { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--grid); } /* an agent another agent in the card started */

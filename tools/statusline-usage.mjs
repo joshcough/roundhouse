@@ -12,7 +12,8 @@
 //   --state <dir>  the bridge state folder (default: this profile's bridge, tools/bridge-target.mjs)
 // It never breaks the status line: on any error it prints nothing and exits 0.
 import {resolveBridge} from "./bridge-target.mjs";
-import {fromStatusLine, recordUsage, usageView, shortLine} from "../bridge/plan-usage.mjs";
+import {fromStatusLine, recordUsage, usageView} from "../bridge/plan-usage.mjs";
+import {shortLine} from "../views/plan-usage.mjs";
 
 const MAX_IN = 512 * 1024;
 const argv = process.argv.slice(2);

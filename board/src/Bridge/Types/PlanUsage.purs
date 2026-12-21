@@ -1,7 +1,8 @@
 -- | How much of the Claude plan is used (story #364, bridge/plan-usage.mjs usageView): `plan` on GET /v1/status (with
 -- | the paced worker limit when pacing is on) and on GET /v1/tokens. Each window: its key (seven_day, five_hour,
--- | spend_limit, seven_day_<model>), the bridge's label, percent used and left, reset and read times (ms), and for a
--- | gateway's spend limit the dollars and the period when the gateway sends them. Nothing from an older bridge.
+-- | spend_limit, seven_day_<model>), percent used and left, reset and read times (ms), and for a
+-- | gateway's spend limit the dollars and the period when the gateway sends them. The label and the order of the windows
+-- | are made here (views/plan-usage.mjs), not served. Nothing from an older bridge.
 module Bridge.Types.PlanUsage
   ( PlanUsage
   , PlanWindow
@@ -18,12 +19,12 @@ module Bridge.Types.PlanUsage
 import Prelude
 
 import Data.Argonaut.Core (Json)
-import Data.Array (concatMap, filter, find, mapMaybe, null)
+import Data.Array (concatMap, filter, find, mapMaybe, null, sortBy)
 import Data.Foldable (maximum, minimum)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, toLower)
-import Utils.Json (arr, boolOr, num, obj, str, strOr)
+import Utils.Json (arr, boolOr, num, obj, str)
 import Utils.Time (clock, dayText, span)
 
 type PlanWindow =
@@ -43,7 +44,7 @@ type PlanUsage = { windows :: Array PlanWindow, at :: Maybe Number, old :: Boole
 decodePlanUsage :: Json -> Maybe PlanUsage
 decodePlanUsage j = do
   o <- obj j
-  let windows = mapMaybe window (arr o "windows")
+  let windows = sortBy (\a b -> compare (windowRank a.key) (windowRank b.key) <> compare a.key b.key) (mapMaybe window (arr o "windows"))
   if null windows then Nothing
   else pure { windows, at: num o "at", old: boolOr false o "old", limit: round <$> num o "limit", base: round <$> num o "base" }
   where
@@ -52,8 +53,13 @@ decodePlanUsage j = do
     key <- str w "key"
     used <- num w "used"
     resetsAt <- num w "resetsAt"
-    pure { key, label: strOr key w "label", used, left: fromMaybe (max 0.0 (100.0 - used)) (num w "left"), resetsAt, at: fromMaybe 0.0 (num w "at"), usedUsd: num w "usedUsd", limitUsd: num w "limitUsd", period: str w "period" }
+    pure { key, label: windowLabel key, used, left: fromMaybe (max 0.0 (100.0 - used)) (num w "left"), resetsAt, at: fromMaybe 0.0 (num w "at"), usedUsd: num w "usedUsd", limitUsd: num w "limitUsd", period: str w "period" }
 
+
+-- | The window's words and its place in the list, from the shared views/plan-usage.mjs (PlanUsage.js).
+foreign import windowLabel :: String -> String
+
+foreign import windowRank :: String -> Int
 
 -- | "today 9:20 PM", "tomorrow 2:00 PM", "Sun Dec 27, 9:20 AM" style: when a window resets, in the Mac's time zone.
 resetText :: Number -> Number -> Number -> String

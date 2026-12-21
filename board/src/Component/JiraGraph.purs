@@ -95,7 +95,7 @@ graphNote :: TicketGraph -> Maybe String
 graphNote tg =
   let
     n = length tg.parents
-    eps = if n == 0 then [] else [ "Stories only: " <> (if n == 1 then "1 epic" else show n <> " epics") <> " not drawn (" <> S.joinWith ", " tg.parents <> ")." ]
+    eps = if n == 0 then [] else [ (if n == 1 then "1 epic" else show n <> " epics") <> " not drawn (" <> S.joinWith ", " tg.parents <> ")." ]
     imp = if tg.implied == 0 then [] else [ (if tg.implied == 1 then "1 link" else show tg.implied <> " links") <> " not drawn: a longer chain of arrows already shows " <> (if tg.implied == 1 then "it." else "them.") ]
   in
     if n == 0 && tg.implied == 0 then Nothing else Just (S.joinWith " " (eps <> imp))

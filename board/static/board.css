@@ -1798,5 +1798,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph-sheet .sheet-body:has(.graph-wrap.zoomable) { width: 100%; } /* the sheet keeps its size while the drawing zooms */
 @media (pointer: coarse) { .graph-sheet .sheet-actions .send { min-height: 44px; } }
 .graph-sheet .graph-zoom { background: var(--panel); }
+.graph-wrap.zoomable .hidden-count { padding-left: 0; } /* the note lines up with the key above it */
+.graph-pan svg.graph { margin: 0 auto; } /* a drawing smaller than its frame sits in the middle */
 .zoom-hint.hint-touch { display: none; }
 @media (pointer: coarse) { .zoom-btn { min-height: 44px; min-width: 44px; } .zoom-hint.hint-mouse { display: none; } .zoom-hint.hint-touch { display: inline; } }

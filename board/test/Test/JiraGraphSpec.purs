@@ -88,7 +88,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     tg.dim `shouldEqual` [ "OPS-7" ]
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual` [ "ABC-12>ABC-14", "ABC-13>ABC-12", "OPS-7>ABC-13" ]
     tg.parents `shouldEqual` [ "ABC-10" ]
-    graphNote tg `shouldEqual` Just "Stories only: 1 epic not drawn (ABC-10)."
+    graphNote tg `shouldEqual` Just "1 epic not drawn (ABC-10)."
     map _.done (filter (\e -> e.from == "OPS-7") tg.graph.edges) `shouldEqual` [ true ]
     (find (\n -> n.id == "ABC-13") tg.graph.nodes >>= _.status) `shouldEqual` Just "In Review"
     (_.url <$> find (\b -> b.id == "OPS-7") tg.jira) `shouldEqual` Just (Just "https://acme.atlassian.net/browse/OPS-7")
@@ -121,7 +121,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual`
       [ "SDPC-43>SDPC-55", "SDPC-43>SDPC-57", "SDPC-49>SDPC-51", "SDPC-49>SDPC-52", "SDPC-49>SDPC-64", "SDPC-50>SDPC-43", "SDPC-50>SDPC-51", "SDPC-50>SDPC-58", "SDPC-50>SDPC-64", "SDPC-51>SDPC-42", "SDPC-51>SDPC-68", "SDPC-51>SDPC-70", "SDPC-52>SDPC-43", "SDPC-52>SDPC-56", "SDPC-52>SDPC-67", "SDPC-55>SDPC-59", "SDPC-55>SDPC-60", "SDPC-55>SDPC-62", "SDPC-57>SDPC-61", "SDPC-59>SDPC-78", "SDPC-63>SDPC-65", "SDPC-63>SDPC-66", "SDPC-64>SDPC-55", "SDPC-64>SDPC-65", "SDPC-64>SDPC-72", "SDPC-64>SDPC-73", "SDPC-66>SDPC-43", "SDPC-68>SDPC-69", "SDPC-70>SDPC-71" ]
     tg.implied `shouldEqual` 18
-    graphNote tg `shouldEqual` Just "Stories only: 2 epics not drawn (SDPC-41, SDPC-45). 18 links not drawn: a longer chain of arrows already shows them."
+    graphNote tg `shouldEqual` Just "2 epics not drawn (SDPC-41, SDPC-45). 18 links not drawn: a longer chain of arrows already shows them."
 
   it "#1907: the transitive reduction: a chain, a diamond, a cycle (never two links dropping each other), order kept" do
     let

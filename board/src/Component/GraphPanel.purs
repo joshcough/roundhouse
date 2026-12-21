@@ -143,7 +143,7 @@ render p = case p.graph of
     in
       HH.div [ cls [ "graph-zoom" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Zoom", testId (p.ids <> ".zoom") ]
         [ btn ZoomOut "−" "Zoom out" "out" (z <= minZoom)
-        , btn ZoomReset (percent z) ("Now " <> percent z <> ". Press for 100%") "reset" false
+        , btn ZoomReset (percent z) (if z == 1.0 then "Now 100%" else "Now " <> percent z <> ". Press for 100%") "reset" false
         , btn ZoomIn "+" "Zoom in" "in" (z >= maxZoom)
         , btn (ZoomFit size.w size.h) "Fit" "Fit the whole graph in view" "fit" false
         , HH.span [ cls [ "dim", "zoom-hint", "hint-mouse" ] ] [ HH.text "ctrl/⌘ + scroll or a trackpad pinch zooms too" ]

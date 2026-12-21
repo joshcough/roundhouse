@@ -8,6 +8,7 @@
 // next save goes on from `last`. Reads only.
 import {DEFAULT_APP, currentApp} from "../tools/apps.mjs";
 import {shownText} from "./served.mjs";
+import {transcriptMarkdown} from "../views/transcript.mjs"; // only for an older board that asks for the Markdown (no ?rows=1)
 
 export const TRANSCRIPT_ROWS_MAX = 5000, TRANSCRIPT_BYTES_MAX = 1024 * 1024;
 const CURSOR_RE = /^(\d{1,15}):(msg|note):(\d{1,12})$/;
@@ -58,42 +59,9 @@ export function transcriptRows(archive, terminalBox, inboxBox, app) {
 // Who wrote a note, as the board names it (board ChatHelpers: terminal, claude or nothing is Claude).
 export const noteWho = from => { const f = String(from == null ? "" : from).trim(); return !f || f === "terminal" || f === "claude" ? "Claude" : f.slice(0, 60); };
 
-const pad = n => String(n).padStart(2, "0");
-const at = (t, tz) => { const d = new Date(t + tz * 60000); return {day: d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()), time: pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes())}; };
-
-// A message's single line breaks kept in a Markdown viewer (a line ending in two spaces), outside ``` fences and blank
-// lines; a chat message is typed line by line, not as paragraphs.
-export function hardBreaks(text) {
-  const lines = String(text).split("\n");
-  let fence = false;
-  return lines.map((l, i) => {
-    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return l; }
-    const next = lines[i + 1];
-    return fence || i === lines.length - 1 || !l.trim() || next == null || !next.trim() || /^\s*(```|~~~)/.test(next) || / {2}$/.test(l) ? l : l + "  ";
-  }).join("\n");
-}
-
-// The file: a title, one line of what it holds, a heading for each day, and each message under its writer and time.
-// rows: transcriptRows's, after the cursor and within the caps. → string
-export function transcriptMarkdown(rows, {tz = 0, now = Date.now(), continued = false} = {}) {
-  const saved = at(now, tz), n = rows.length;
-  const zone = "UTC" + (tz < 0 ? "-" : "+") + pad(Math.floor(Math.abs(tz) / 60)) + ":" + pad(Math.abs(tz) % 60);
-  const head = [continued ? "# Chat transcript (continued)" : "# Chat transcript", "", "Saved " + saved.day + " " + saved.time + " (times are " + zone + "). " + n + (n === 1 ? " message" : " messages") +
-    (n ? ", " + at(rows[0].t, tz).day + " " + at(rows[0].t, tz).time + " to " + at(rows[n - 1].t, tz).day + " " + at(rows[n - 1].t, tz).time : "") +
-    (continued ? ". Goes on from this device's last save." : "."), ""];
-  const out = [head.join("\n")];
-  let day = "";
-  for (const r of rows) {
-    const w = at(r.t, tz);
-    if (w.day !== day) { day = w.day; out.push("## " + day + "\n"); }
-    const pics = r.pics ? "\n\n_(" + r.pics + (r.pics === 1 ? " picture" : " pictures") + " not included)_" : "";
-    out.push("**" + r.who + "** · " + w.time + "\n\n" + hardBreaks(r.text) + pics + "\n");
-  }
-  return out.join("\n");
-}
-
-// The answer: {markdown, count, last (the cursor to send next time; null when nothing is new), more, first, until}.
-export function transcriptPage(rows, after, {tz = 0, now = Date.now(), rowsMax = TRANSCRIPT_ROWS_MAX, bytesMax = TRANSCRIPT_BYTES_MAX} = {}) {
+// The answer: {rows, count, last (the cursor to send next time; null when nothing is new), more, first, until}: the board makes
+// the file (views/transcript.mjs). markdown: true answers the older shape, {markdown, ...} with no rows, for a board that asks for it.
+export function transcriptPage(rows, after, {tz = 0, now = Date.now(), rowsMax = TRANSCRIPT_ROWS_MAX, bytesMax = TRANSCRIPT_BYTES_MAX, markdown = false} = {}) {
   const fresh = after ? rows.filter(r => rowOrder(r, after) > 0) : rows;
   const page = [];
   let bytes = 0;
@@ -102,5 +70,6 @@ export function transcriptPage(rows, after, {tz = 0, now = Date.now(), rowsMax =
     page.push(r); bytes += r.text.length;
   }
   const last = page.length ? cursorOf(page[page.length - 1]) : null;
-  return {markdown: page.length ? transcriptMarkdown(page, {tz, now, continued: !!after}) : "", count: page.length, last, more: page.length < fresh.length, first: page.length ? page[0].t : null, until: page.length ? page[page.length - 1].t : null};
+  const tail = {count: page.length, last, more: page.length < fresh.length, first: page.length ? page[0].t : null, until: page.length ? page[page.length - 1].t : null};
+  return markdown ? {markdown: page.length ? transcriptMarkdown(page, {tz, now, continued: !!after}) : "", ...tail} : {rows: page, ...tail};
 }

@@ -2387,7 +2387,7 @@ handleAction = case _ of
       m0 <- liftEffect (Transcript.mark key)
       let m = if whole then m0 { after = "" } else m0 -- the whole conversation: from the start, and the mark ends where it does
       z <- liftEffect Transcript.tz
-      r <- getJson ("../v1/board/transcript?tz=" <> show z <> (if m.after == "" then "" else "&after=" <> m.after))
+      r <- getJson ("../v1/board/transcript?rows=1&tz=" <> show z <> (if m.after == "" then "" else "&after=" <> m.after))
       now <- liftEffect nowMs
       note <- case r of
         Left e -> pure { text: "Not saved: " <> errorText e <> ". Try again in a moment.", warn: true }
@@ -2396,7 +2396,7 @@ handleAction = case _ of
           Just a
             | a.count == 0 -> pure { text: if m.after == "" then "Nothing to save yet: the conversation is empty." else "Nothing new since your last save.", warn: false }
             | otherwise -> do
-                how <- liftAff (Transcript.handOver (Transcript.fileName now) a.markdown)
+                how <- liftAff (Transcript.handOver (Transcript.fileName now) (fromMaybe (Transcript.markdown a.rows z now (m.after /= "")) a.markdown))
                 case how of
                   _ | how == "shared" || how == "downloaded" -> do
                     liftEffect (Transcript.markSet key { after: a.last, at: now, count: a.count })
@@ -3061,12 +3061,13 @@ transcriptLine note = do
   now <- liftEffect nowMs
   H.modify_ \st -> st { transcript = st.transcript { line = Transcript.markLine m now, saved = m.at > 0.0, note = note } }
 
--- | GET /v1/board/transcript's answer: {markdown, count, last, more}.
-transcriptAnswer :: Json -> Maybe { markdown :: String, count :: Int, last :: String, more :: Boolean }
+-- | GET /v1/board/transcript?rows=1's answer: {rows, count, last, more}; the board makes the file from the rows. An older
+-- | bridge answers {markdown, ...} instead, and its file is used as it is.
+transcriptAnswer :: Json -> Maybe { rows :: Json, markdown :: Maybe String, count :: Int, last :: String, more :: Boolean }
 transcriptAnswer j = do
   o <- obj j
   count <- J.int o "count"
-  pure { markdown: J.strOr "" o "markdown", count, last: J.strOr "" o "last", more: J.boolOr false o "more" }
+  pure { rows: fromMaybe (fromArray []) (J.field o "rows"), markdown: J.str o "markdown", count, last: J.strOr "" o "last", more: J.boolOr false o "more" }
 
 -- | The Starred list, newest message first (GET /v1/board/stars).
 loadStars :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit

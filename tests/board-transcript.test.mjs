@@ -8,7 +8,10 @@ import fs from "node:fs";
 import http from "node:http";
 import * as httpx from "./helpers/http-request.mjs";
 import path from "node:path";
-import {TRANSCRIPT_ROWS_MAX, hardBreaks, cursorOf, cursorParse, noteWho, transcriptMarkdown, transcriptPage, transcriptRows, tzParse} from "../bridge/transcript.mjs";
+import {TRANSCRIPT_ROWS_MAX, cursorOf, cursorParse, noteWho, transcriptPage as page, transcriptRows, tzParse} from "../bridge/transcript.mjs";
+import {hardBreaks, transcriptMarkdown} from "../views/transcript.mjs";
+// the older shape (Markdown made by the bridge, for a board that does not ask for ?rows=1) unless a test says otherwise
+const transcriptPage = (rows, after, o = {}) => page(rows, after, {markdown: true, ...o});
 import {createArchive} from "../bridge/history.mjs";
 import {APP_BOARD_ROUTES, BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
@@ -77,6 +80,16 @@ test("transcript page: only what came after the cursor; the cursor of the last r
   assert.ok(TRANSCRIPT_ROWS_MAX >= 1000);
 });
 
+test("transcript page: the rows shape has no Markdown, and the board's file from those rows is the file the bridge makes for an older board", () => {
+  const rows = transcriptRows(null, term, inbox, "chat");
+  const old = transcriptPage(rows, null, {now: T0, tz: 120}), fresh = page(rows, null, {now: T0, tz: 120});
+  assert.equal(fresh.markdown, undefined);
+  assert.deepEqual(fresh.rows, rows);
+  assert.deepEqual([fresh.count, fresh.last, fresh.more, fresh.first, fresh.until], [old.count, old.last, old.more, old.first, old.until]);
+  assert.equal(transcriptMarkdown(fresh.rows, {tz: 120, now: T0}), old.markdown, "one function makes the file");
+  assert.deepEqual(page(rows, cursorParse(old.last)), {rows: [], count: 0, last: null, more: false, first: null, until: null});
+});
+
 test("transcript: a cursor and a zone are checked; anything else is a 400; noteWho names the AI as the board does", () => {
   assert.equal(cursorParse(""), null); assert.equal(cursorParse(null), null);
   assert.deepEqual(cursorParse("123:note:4"), {t: 123, kind: "note", id: 4});
@@ -121,6 +134,13 @@ test("on a bridge: the board saves the conversation, then only what is new; the 
   assert.ok(one.json.markdown.includes("from the archive") && one.json.markdown.includes("first words") && one.json.markdown.includes("first answer"), one.json.markdown);
   assert.ok(!one.json.markdown.includes("canned"), "an automatic note is left out");
   assert.ok(one.json.last);
+
+  const asRows = await keyed("GET", "/v1/board/transcript?rows=1");
+  assert.equal(asRows.status, 200, asRows.text);
+  assert.equal(asRows.json.markdown, undefined, "rows=1: no Markdown from the bridge");
+  assert.deepEqual(asRows.json.rows.map(r => r.text), ["from the archive", "first words", "first answer"]);
+  assert.equal(asRows.json.last, one.json.last);
+  assert.equal(transcriptMarkdown(asRows.json.rows, {tz: 0, now: 0}).includes("first answer"), true);
 
   await keyed("POST", "/v1/terminal", {text: "second words"});
   await local("POST", "/v1/inbox", {text: "second answer", app: "chat"});
@@ -180,4 +200,13 @@ test("handing the file over: the app's sheet first, then the browser's share, el
   assert.equal(await T.handOver("b.md", "y", env()), "downloaded");
   assert.deepEqual(calls.at(-1), ["download", "b.md", "y"]);
   assert.equal(await T.handOver("b.md", "y", {native: null, share: null, download: () => { throw new Error("no document"); }}), "failed");
+});
+
+test("the board's file from the served rows: the shared builder, odd rows left out, continued marked", () => {
+  const rows = [{kind: "msg", id: 1, t: Date.UTC(2026, 11, 17, 15, 4), who: "You", text: "hello\nthere"}, {kind: "note", id: 2, t: Date.UTC(2026, 11, 17, 15, 5), who: "Claude", text: "hi", pics: 2}, {kind: "x"}, null, {kind: "msg", id: 3, t: "soon", who: "You", text: "no"}];
+  const md = T.markdownOf(rows, 0, Date.UTC(2026, 11, 17, 16, 0), false);
+  assert.equal(md, transcriptMarkdown(rows.slice(0, 2), {tz: 0, now: Date.UTC(2026, 11, 17, 16, 0)}));
+  assert.ok(md.startsWith("# Chat transcript\n") && md.includes("2 messages") && md.includes("hello  \nthere") && md.includes("_(2 pictures not included)_"));
+  assert.ok(T.markdownOf(rows, 0, 0, true).startsWith("# Chat transcript (continued)"));
+  assert.ok(T.markdownOf("nope", 0, 0, false).includes("0 messages"));
 });

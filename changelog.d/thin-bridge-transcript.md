@@ -1,0 +1,1 @@
+- Save transcript: the board makes the Markdown file itself (views/transcript.mjs) from the rows GET /v1/board/transcript?rows=1 serves; without ?rows=1 the bridge still answers with the Markdown, for an older board.

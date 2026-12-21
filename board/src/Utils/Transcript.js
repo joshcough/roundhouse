@@ -1,5 +1,6 @@
-// Story #152: Save transcript (Settings > General). The bridge makes the file (GET /v1/board/transcript, bridge/
-// transcript.mjs); this device keeps where its last save ended, so the next save holds only what came after it.
+// Story #152: Save transcript (Settings > General). The bridge pages the conversation (GET /v1/board/transcript?rows=1,
+// bridge/transcript.mjs) and this board makes the Markdown file from those rows (views/transcript.mjs, shared with the
+// bridge's answer to an older board); this device keeps where its last save ended, so the next save holds only what came after it.
 // The mark is per device (this browser's or this app's localStorage) and per bridge (Utils/History.js historyKeyOf of
 // Utils/Kept.js's key), and moves only once the file was really handed over: shared, or downloaded. A share he cancels
 // keeps the old mark, so nothing is skipped.
@@ -7,6 +8,8 @@
 // `nr-native` event {kind: "share", ok}), the browser's share sheet with the file (Web Share), else a download.
 // Utils/History.js historyKeyOf, written out here: a foreign module cannot import another (spago copies each alone).
 // tests/board-transcript.test.mjs holds the two equal.
+import {transcriptMarkdown} from "../../../views/transcript.mjs"; // the same path in src/ and in spago's output/<Module>/foreign.js
+
 export const historyKeyOf = k => typeof k === "string" && k ? k.split("|")[0] : null;
 
 export const PREFIX = "board.transcript:";
@@ -91,3 +94,8 @@ export const handOverImpl = name => text => (onError, onSuccess) => {
   handOver(name, text).then(onSuccess, () => onSuccess("failed"));
   return (e, onCErr, onCOk) => { onCOk(); };
 };
+
+// The file's text from the rows the bridge served (anything that is not a row is left out); tz: minutes east of UTC.
+const rowOk = r => r && typeof r === "object" && (r.kind === "msg" || r.kind === "note") && Number.isFinite(r.t) && typeof r.who === "string" && typeof r.text === "string";
+export const markdownOf = (rows, tz, now, continued) => transcriptMarkdown((Array.isArray(rows) ? rows : []).filter(rowOk).map(r => ({kind: r.kind, id: +r.id, t: r.t, who: r.who, text: r.text, pics: Number.isFinite(r.pics) ? r.pics : 0})), {tz, now, continued});
+export const markdownImpl = rows => tz => now => continued => markdownOf(rows, tz, now, continued);

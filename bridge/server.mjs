@@ -5000,7 +5000,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/board/transcript" && req.method === "GET") { // story #152: Save transcript (bridge/transcript.mjs): the board's conversation as Markdown, only the rows after ?after=<cursor>; his own tap only (actor rule "transcript"). Reads only
     if (!allows("transcript", actor(req))) { console.log(`transcript refused (403): not his tap (${actor(req)})`); return personRefused(res, "the transcript is saved by the user's own tap on the board or in a paired app, never the CLI"); }
     let after, tz; try { after = cursorParse(url.searchParams.get("after")); tz = tzParse(url.searchParams.get("tz")); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-    const app = boardAppFor(req), r = transcriptPage(transcriptRows(threadArchive, terminalAll(), inboxAll(), app), after, {tz});
+    const app = boardAppFor(req), r = transcriptPage(transcriptRows(threadArchive, terminalAll(), inboxAll(), app), after, {tz, markdown: url.searchParams.get("rows") !== "1"}); // ?rows=1: the rows, the board makes the file (views/transcript.mjs); without it the Markdown too, for an older board
     console.log(`transcript [${app}]: ${r.count} row${r.count === 1 ? "" : "s"}${after ? " after " + url.searchParams.get("after") : ""}${r.more ? " (more)" : ""}`);
     return json(res, 200, {app, ...r});
   }

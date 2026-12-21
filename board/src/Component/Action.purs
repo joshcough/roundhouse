@@ -11,6 +11,7 @@ import Component.Dock (Edge, Target)
 import Component.Lanes (Dir, Lane)
 import Component.TodosHelpers (Src, Tab)
 import Data.Maybe (Maybe)
+import Graph.Zoom (ZoomOp)
 import Utils.TextSize (TextSize)
 import Component.SettingsTab as SettingsTab
 import Web.Event.Event (Event)
@@ -289,6 +290,8 @@ data Action
   | JiraPick (Maybe String)
   | JiraOpen (Maybe String) -- story #177: an issue's page (Nothing: back to the list)
   | JiraDone Boolean
+  -- | To-do #1907: the Jira graph's zoom (a button, the wheel with ctrl/cmd, a pinch), with the event it came from
+  | JiraZoom ZoomOp Event
   | JiraSettings
   -- | Story #149: the Plan lane. A story's page (Nothing: the list; a tag on a Work or To do row opens it on the Plan
   -- | lane), its repo chip (Nothing: All), Ready only, Done lately unfolded, and Stories settings opened from the lane

@@ -1,0 +1,995 @@
+{
+ "configured": true,
+ "last": 1,
+ "checkedAt": 1796855055315,
+ "host": "acme.atlassian.net",
+ "lists": [
+  {
+   "name": "Organizations",
+   "jql": "project = SDPC AND (parent = SDPC-41 OR key = SDPC-41 OR parent = SDPC-45)",
+   "rows": [
+    {
+     "key": "SDPC-41",
+     "summary": "Organizations — PPP-66",
+     "status": "Ready For Roadmap",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-41",
+     "type": "Epic",
+     "links": []
+    },
+    {
+     "key": "SDPC-43",
+     "summary": "Create an Organization",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-43",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-50",
+       "rel": "blockedBy",
+       "summary": "The five permissions and client-side gating",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-52",
+       "rel": "blockedBy",
+       "summary": "Name comparison: normalization, fuzzy match and the threshold",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-57",
+       "rel": "blocks",
+       "summary": "Duplicate outcomes on create: near-match warning, exact match block",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-61",
+       "rel": "blocks",
+       "summary": "Duplicate checks on rename and on Type change, and their messages",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-55",
+       "rel": "blocks",
+       "summary": "Detail page: sections, inline save on blur",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-66",
+       "rel": "blockedBy",
+       "summary": "Organization Type admin list",
+       "status": "Complete",
+       "cat": "done"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-45",
+     "summary": "Maintain an Organization's contact channels",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-45",
+     "type": "Epic",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-49",
+     "summary": "The Organization record: identity, name, Type, status and audit fields",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/SDPC-49",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-52",
+       "rel": "blocks",
+       "summary": "Name comparison: normalization, fuzzy match and the threshold",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-51",
+       "rel": "blocks",
+       "summary": "Index: name, Type, status, one Active phone; find by name or phone",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blocks",
+       "summary": "Create an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-57",
+       "rel": "blocks",
+       "summary": "Duplicate outcomes on create: near-match warning, exact match block",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-59",
+       "rel": "blocks",
+       "summary": "Phone numbers section: rows, entry status, primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-60",
+       "rel": "blocks",
+       "summary": "Address: one, inline, five parts, overwritten on save",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-62",
+       "rel": "blocks",
+       "summary": "Email entries: added and edited inline on the detail page",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-78",
+       "rel": "blocks",
+       "summary": "Phone entry modal: add or edit a phone, its Type, extension",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-64",
+       "rel": "blocks",
+       "summary": "Detail page header: name, Type and the status chip",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-50",
+     "summary": "The five permissions and client-side gating",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/SDPC-50",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-51",
+       "rel": "blocks",
+       "summary": "Index: name, Type, status, one Active phone; find by name or phone",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blocks",
+       "summary": "Create an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-64",
+       "rel": "blocks",
+       "summary": "Detail page header: name, Type and the status chip",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-71",
+       "rel": "blocks",
+       "summary": "Bulk deactivate from the index",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-58",
+       "rel": "blocks",
+       "summary": "Deactivate (confirmed first) and Reactivate",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-51",
+     "summary": "Index: name, Type, status, one Active phone; find by name or phone",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-51",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-50",
+       "rel": "blockedBy",
+       "summary": "The five permissions and client-side gating",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-42",
+       "rel": "blocks",
+       "summary": "Find an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-68",
+       "rel": "blocks",
+       "summary": "Search results paging and sort",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-70",
+       "rel": "blocks",
+       "summary": "Status filter chips on the index",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-69",
+       "rel": "blocks",
+       "summary": "Export the index to CSV",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-71",
+       "rel": "blocks",
+       "summary": "Bulk deactivate from the index",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-52",
+     "summary": "Name comparison: normalization, fuzzy match and the threshold",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-52",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-57",
+       "rel": "blocks",
+       "summary": "Duplicate outcomes on create: near-match warning, exact match block",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-61",
+       "rel": "blocks",
+       "summary": "Duplicate checks on rename and on Type change, and their messages",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-56",
+       "rel": "blocks",
+       "summary": "Convert legacy organization text into Organizations",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blocks",
+       "summary": "Create an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-67",
+       "rel": "blocks",
+       "summary": "Merge two Organizations",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-57",
+     "summary": "Duplicate outcomes on create: near-match warning, exact match block",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-57",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-52",
+       "rel": "blockedBy",
+       "summary": "Name comparison: normalization, fuzzy match and the threshold",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blockedBy",
+       "summary": "Create an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-61",
+       "rel": "blocks",
+       "summary": "Duplicate checks on rename and on Type change, and their messages",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-59",
+     "summary": "Phone numbers section: rows, entry status, primary flag",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-59",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-45",
+       "rel": "parent",
+       "summary": "Maintain an Organization's contact channels",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-64",
+       "rel": "blockedBy",
+       "summary": "Detail page header: name, Type and the status chip",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-78",
+       "rel": "blocks",
+       "summary": "Phone entry modal: add or edit a phone, its Type, extension",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-55",
+       "rel": "blockedBy",
+       "summary": "Detail page: sections, inline save on blur",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-60",
+     "summary": "Address: one, inline, five parts, overwritten on save",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-60",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-45",
+       "rel": "parent",
+       "summary": "Maintain an Organization's contact channels",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-64",
+       "rel": "blockedBy",
+       "summary": "Detail page header: name, Type and the status chip",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-55",
+       "rel": "blockedBy",
+       "summary": "Detail page: sections, inline save on blur",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-61",
+     "summary": "Duplicate checks on rename and on Type change, and their messages",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-61",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-52",
+       "rel": "blockedBy",
+       "summary": "Name comparison: normalization, fuzzy match and the threshold",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blockedBy",
+       "summary": "Create an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-57",
+       "rel": "blockedBy",
+       "summary": "Duplicate outcomes on create: near-match warning, exact match block",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-62",
+     "summary": "Email entries: added and edited inline on the detail page",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-62",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-45",
+       "rel": "parent",
+       "summary": "Maintain an Organization's contact channels",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-64",
+       "rel": "blockedBy",
+       "summary": "Detail page header: name, Type and the status chip",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-55",
+       "rel": "blockedBy",
+       "summary": "Detail page: sections, inline save on blur",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-63",
+     "summary": "SDPC 2.0 shared work — reference data behaviour, audit columns",
+     "status": "Ready For Roadmap",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-63",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-65",
+       "rel": "blocks",
+       "summary": "Audit history tab",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-66",
+       "rel": "blocks",
+       "summary": "Organization Type admin list",
+       "status": "Complete",
+       "cat": "done"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-64",
+     "summary": "Detail page header: name, Type and the status chip",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-64",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-50",
+       "rel": "blockedBy",
+       "summary": "The five permissions and client-side gating",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-55",
+       "rel": "blocks",
+       "summary": "Detail page: sections, inline save on blur",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-65",
+       "rel": "blocks",
+       "summary": "Audit history tab",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-72",
+       "rel": "blocks",
+       "summary": "Notes on an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-73",
+       "rel": "blocks",
+       "summary": "Contacts tab: people linked to the Organization",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-59",
+       "rel": "blocks",
+       "summary": "Phone numbers section: rows, entry status, primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-60",
+       "rel": "blocks",
+       "summary": "Address: one, inline, five parts, overwritten on save",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-62",
+       "rel": "blocks",
+       "summary": "Email entries: added and edited inline on the detail page",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-65",
+     "summary": "Audit history tab",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-65",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-64",
+       "rel": "blockedBy",
+       "summary": "Detail page header: name, Type and the status chip",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-63",
+       "rel": "blockedBy",
+       "summary": "SDPC 2.0 shared work — reference data behaviour, audit columns",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-66",
+     "summary": "Organization Type admin list",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/SDPC-66",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-63",
+       "rel": "blockedBy",
+       "summary": "SDPC 2.0 shared work — reference data behaviour, audit columns",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blocks",
+       "summary": "Create an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-67",
+     "summary": "Merge two Organizations",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-67",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-52",
+       "rel": "blockedBy",
+       "summary": "Name comparison: normalization, fuzzy match and the threshold",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-68",
+     "summary": "Search results paging and sort",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-68",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-51",
+       "rel": "blockedBy",
+       "summary": "Index: name, Type, status, one Active phone; find by name or phone",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-69",
+       "rel": "blocks",
+       "summary": "Export the index to CSV",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-69",
+     "summary": "Export the index to CSV",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-69",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-51",
+       "rel": "blockedBy",
+       "summary": "Index: name, Type, status, one Active phone; find by name or phone",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-68",
+       "rel": "blockedBy",
+       "summary": "Search results paging and sort",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-70",
+     "summary": "Status filter chips on the index",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-70",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-51",
+       "rel": "blockedBy",
+       "summary": "Index: name, Type, status, one Active phone; find by name or phone",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-71",
+       "rel": "blocks",
+       "summary": "Bulk deactivate from the index",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-71",
+     "summary": "Bulk deactivate from the index",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-71",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-50",
+       "rel": "blockedBy",
+       "summary": "The five permissions and client-side gating",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-51",
+       "rel": "blockedBy",
+       "summary": "Index: name, Type, status, one Active phone; find by name or phone",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-70",
+       "rel": "blockedBy",
+       "summary": "Status filter chips on the index",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-72",
+     "summary": "Notes on an Organization",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-72",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-64",
+       "rel": "blockedBy",
+       "summary": "Detail page header: name, Type and the status chip",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-73",
+     "summary": "Contacts tab: people linked to the Organization",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-73",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-64",
+       "rel": "blockedBy",
+       "summary": "Detail page header: name, Type and the status chip",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-78",
+     "summary": "Phone entry modal: add or edit a phone, its Type, extension",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-78",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-45",
+       "rel": "parent",
+       "summary": "Maintain an Organization's contact channels",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-59",
+       "rel": "blockedBy",
+       "summary": "Phone numbers section: rows, entry status, primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

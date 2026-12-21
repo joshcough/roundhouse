@@ -36,7 +36,7 @@ rows = mapMaybe todo
   , """{"id": 2, "title": "Story A first", "kind": "for-you", "detail": "d", "tab": "forYou", "story": "o/r#5", "actions": ["done", "delete", "later"]}"""
   , """{"id": 3, "title": "Release notes", "kind": "for-you", "detail": "d", "tab": "forYou", "group": "Release prep", "story": "o/r#5", "actions": ["done", "delete", "later"]}"""
   , """{"id": 4, "title": "Story A second", "kind": "for-you", "detail": "d", "tab": "forYou", "story": "o/r#5", "actions": ["done", "delete", "later"]}"""
-  , """{"id": 5, "title": "Tag the build", "kind": "for-you", "detail": "d", "tab": "forYou", "group": "release  prep", "actions": ["done", "delete"]}"""
+  , """{"id": 5, "title": "Tag the build", "kind": "for-you", "detail": "d", "tab": "forYou", "group": "release  prep", "source": "question", "ext": "question:note:n5", "actions": ["done", "delete"]}"""
   , """{"id": 6, "title": "Lone story row", "kind": "for-you", "detail": "d", "tab": "forYou", "story": "o/r#9", "actions": ["done", "delete", "later"]}"""
   ]
 
@@ -49,7 +49,7 @@ parked = mapMaybe todo
 props :: Tab -> Array Todo -> Array String -> Array Int -> TodosPanel.Props
 props tab todos groupFolds open =
   { refs: noRefs, todos, tab, folded: false, filter: "", now: 1000.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.singleton "todo:2" { ref: "o/r#5", title: "Story A" }, groupFolds, dropAsk: Nothing }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.singleton "todo:2" { ref: "o/r#5", title: "Story A" }, groupFolds, dropAsk: Nothing }
 
 facts :: Tab -> Array Todo -> Array String -> Array Int -> Array String
 facts tab todos f open = htmlFacts (TodosPanel.render (props tab todos f open))

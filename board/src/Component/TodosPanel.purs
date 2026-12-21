@@ -20,12 +20,13 @@ module Component.TodosPanel
   , renderWithFilters
   , strip
   , rowIds
+  , tabCount
   ) where
 
 import Prelude
 
 import Bridge.Types.Change (Change)
-import Bridge.Types.Todo (Todo, TodoCounts, canTick, handActions, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
+import Bridge.Types.Todo (Todo, canTick, handActions, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Component.AgentsHelpers (atText)
@@ -35,7 +36,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null)
 import Data.Map (Map)
@@ -47,7 +48,7 @@ import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (ago, stamp)
 
-type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, counts :: Maybe TodoCounts, scope :: Maybe String, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int }
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int }
 
 -- | The rows the From chips let through (the project picker already narrowed `todos`, story #248) (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
 -- | list and the cursor all use these.
@@ -97,17 +98,10 @@ stripWith more p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs <> more)
     CatchUp -> ""
     Done -> ""
 
--- | A tab's number: the bridge's (todosView `counts`; For you is the badge's number) when no From chip or project
--- | narrows the list, else the board's count of the rows it shows.
+-- | A tab's number: the rows it lists (to-do #2149), narrowed as they are by a From chip, a project or typed words. Never
+-- | the bridge's `counts`: those are the app icon's badge and leave out questions, issues, plans, CI and blocked rows.
 tabCount :: Props -> Tab -> Int
-tabCount p t = case p.counts of
-  Just c | p.src == noFilter && p.scope == Nothing -> case t of
-    ForYou -> c.forYou
-    ForClaude -> c.forClaude
-    Open -> c.open
-    CatchUp -> c.catchUp
-    Done -> 0
-  _ -> readyCount t (shown p)
+tabCount p t = rowCount t p.filter (shown p)
 
 -- | A button that is on or off, saying so to a screen reader too.
 toggle :: forall w. Array String -> Boolean -> String -> Action -> String -> HH.HTML w Action

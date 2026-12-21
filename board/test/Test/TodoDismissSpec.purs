@@ -31,9 +31,9 @@ spec = describe "to-do dismiss (a source's row)" do
     let ci = todo """{"id": 86, "title": "GitHub Actions minutes are used up", "kind": "for-you", "source": "ci", "ext": "ci:github:billing", "repo": "o/r", "actions": ["delete", "dismiss"], "tab": "forYou"}"""
     map extras ci `shouldEqual` Just [ "dismiss:Dismiss" ]
     map canTick ci `shouldEqual` Just false
-  it "no Dismiss where the bridge does not serve it: a quick row, an older bridge's source row, a dismissed one" do
+  it "no Dismiss on a quick row or a done one; an open source row has it (the board's own rule, views/todos.mjs)" do
     map extras (todo """{"id": 1, "title": "Sign in", "actions": ["done", "delete"]}""") `shouldEqual` Just []
-    map extras (todo """{"id": 3, "title": "Fix login", "source": "issue", "ext": "issue:github:o/r#12", "repo": "o/r"}""") `shouldEqual` Just []
+    map extras (todo """{"id": 3, "title": "Fix login", "source": "issue", "ext": "issue:github:o/r#12", "repo": "o/r"}""") `shouldEqual` Just [ "dismiss:Dismiss" ]
     map extras (todo """{"id": 86, "title": "x", "source": "ci", "repo": "o/r", "done": true, "actions": ["undo", "delete"], "tab": "done"}""") `shouldEqual` Just []
   it "a dismissed row is on Done (out of the open lists), with an un-tick (Undo) and its Dismissed chip" do
     let d = todo """{"id": 86, "title": "x", "kind": "for-you", "source": "ci", "repo": "o/r", "done": true, "doneBy": "dismissed", "dismissedAt": 5, "dismissedBy": "user", "actions": ["undo", "delete"], "tab": "done", "status": {"text": "Dismissed", "tone": "ok"}}"""

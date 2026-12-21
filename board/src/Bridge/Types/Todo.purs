@@ -1,11 +1,13 @@
--- | GET /v1/todos (bridge/todos.mjs todosView): rows in the served order (ready, then blocked by depth, then done), each
--- | blocked row with its `waits`, a ready one with the rows it `blocks`. `{last, unchanged: true}` when nothing moved.
+-- | GET /v1/todos (bridge/todos.mjs todosView): the rows, each blocked row with its `waits`, a ready one with the rows it
+-- | `blocks`. `{last, unchanged: true}` when nothing moved. Thin bridge M2: the board puts them in order (ready, then
+-- | blocked by depth, then done) and makes each row's tab, tag, hand actions and status chip itself, with the shared
+-- | views/todos.mjs (by FFI, Todo.js); the served ones are left for the bridge's other clients.
 module Bridge.Types.Todo where
 
 import Prelude
 
 import Bridge.Types.Image (Image, images)
-import Data.Argonaut.Core (Json, toArray, toNumber, toString)
+import Data.Argonaut.Core (Json, toNumber)
 import Data.Int (fromNumber)
 import Data.Tuple (Tuple(..))
 import Foreign.Object (Object)
@@ -15,6 +17,12 @@ import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), stripPrefix, take)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
 import Utils.Time (span)
+
+-- | Thin bridge M2 (views/todos.mjs, by FFI): the served rows in the order drawn, one row's tab, tag, hand actions and
+-- | status chip (its text "": none), and a parked row's tag by whose it stays.
+foreign import sortTodosJson :: Array Json -> Array Json
+foreign import todoViewOf :: Json -> { tab :: String, tag :: String, actions :: Array String, status :: Status }
+foreign import laterTagOf :: String -> String
 
 -- | One thing a row waits on: a to-do, an agent, a change, or a kind a newer bridge adds (its label only).
 data Wait
@@ -69,7 +77,6 @@ type Todo =
   -- | drawn as they come. None served: none drawn.
   , chips :: Array ServedChip
   , blocks :: Array Int
-  , depth :: Int
   , readyAt :: Maybe Number
   , closesOn :: Array String
   , closesOnChanges :: Array String -- #2026: the changes among closesOn (their ids), for the MR graph
@@ -130,15 +137,14 @@ type Todo =
   -- Issue #52 (bridge/todos.mjs `ended`): a change the row names merged or closed and no rule closes the row. Nothing:
   -- no flag (an older bridge, or a done row).
   , ended :: Maybe Ended
-  -- Decided by the bridge (docs/plans/2026-12-12-convention-audit.md B1, B2; bridge/todos.mjs todoTag, todoActions): the
-  -- row's tag, the hand actions it accepts (done, undo, delete, foryou) and its place in the served order. Nothing from
-  -- an older bridge (the board's own rule then); a source the board does not know reads "unknown" with no action.
+  -- Thin bridge M2 (views/todos.mjs todoTag, todoActions; convention audit B1, B2): the row's tag and the hand actions
+  -- the bridge accepts (done, undo, delete, foryou, ...), made by the board from the served row; a source the board does
+  -- not know reads "Unknown" with no action. Always Just from decodeTodo (Maybe: a tap's own guess may set them).
   , tag :: Maybe String
   , actions :: Maybe (Array String)
-  , ord :: Maybe Int
-  -- Also decided by the bridge (convention audit B1, B2; to-do #179): the tab the row is on (forYou, forClaude, open,
-  -- catchUp, done; one the board does not know puts it on Later), whether it is blocked (its waits), and a done row's
-  -- status chip {text, tone} where one is shown. Nothing from an older bridge (the board's own rule then).
+  -- The tab the row is on (views/todos.mjs todoTab, from the bridge's `turn`: forYou, forClaude, open, catchUp, done)
+  -- and a done row's status chip {text, tone} where one is shown (views/todos.mjs todoStatus). Whether it is blocked
+  -- (its waits) is the bridge's.
   , tab :: Maybe String
   -- Lanes (docs/plans/2026-12-15-lanes-and-counts.md): whose move it is ("you" | "claude" | "later"), his step when the
   -- move is his by a step, and how the row changed hands. All the bridge's; Nothing / empty from an older one.
@@ -273,7 +279,9 @@ decodeTodo j = do
   o <- obj j
   id <- int o "id"
   title <- str o "title"
-  let ws = many decodeWait (arr o "waits")
+  let
+    ws = many decodeWait (arr o "waits")
+    v = todoViewOf j
   pure
     { id
     , title
@@ -300,7 +308,6 @@ decodeTodo j = do
     , waits: ws.items
     , chips: (many decodeChip (arr o "chips")).items
     , blocks: ints o "blocks"
-    , depth: intOr 0 o "depth"
     , readyAt: num o "readyAt"
     , turn: str o "turn"
     , yourStep: field o "yourStep" >>= obj >>= \y -> { n: _, of: _, text: _, input: nonEmpty (str y "input"), options: strs y "options", next: strs y "then", back: boolOr false y "back" } <$> int y "n" <*> int y "of" <*> str y "text"
@@ -353,13 +360,12 @@ decodeTodo j = do
     , group: nonEmpty (str o "group")
     , started: str o "stage" == Just "started" && not (boolOr false o "done")
     , ended: if boolOr false o "done" then Nothing else field o "ended" >>= decodeEnded
-    , tag: nonEmpty (str o "tag")
-    , actions: field o "actions" >>= toArray <#> mapMaybe toString
-    , ord: int o "ord"
-    , tab: nonEmpty (str o "tab")
+    , tag: Just v.tag
+    , actions: Just v.actions
+    , tab: Just v.tab
     , blockedServed: bool o "blocked"
-    , later: if boolOr false o "done" then Nothing else field o "later" >>= obj >>= \x -> { for: strOr "you" x "for", tag: _ } <$> nonEmpty (str x "tag")
-    , status: field o "status" >>= obj >>= \x -> { text: _, tone: strOr "miss" x "tone" } <$> nonEmpty (str x "text")
+    , later: if boolOr false o "done" then Nothing else field o "later" >>= obj <#> \x -> let for = strOr "you" x "for" in { for, tag: laterTagOf for }
+    , status: if v.status.text == "" then Nothing else Just v.status
     , followUpOf: field o "followUpOf" >>= obj >>= \x -> { todo: _, title: strOr "" x "title", answer: strOr "" x "answer", mine: str x "for" == Just "you" } <$> int x "todo"
     , followUp: field o "followUp" >>= obj >>= \x -> { todo: _, title: strOr "" x "title", answer: strOr "" x "answer", done: boolOr false x "done", mine: str x "for" == Just "you" } <$> int x "todo"
     , repeat: if boolOr false o "done" then Nothing else field o "repeat" >>= obj >>= \x -> { text: _, next: num x "next", due: num x "due", paused: boolOr false x "paused", runs: intOr 0 x "runs" } <$> nonEmpty (str x "text")
@@ -435,7 +441,7 @@ decodeClose j = do
 decodeTodosPage :: Json -> Maybe TodosPage
 decodeTodosPage j = do
   o <- obj j
-  pure { last: intOr 0 o "last", unchanged: boolOr false o "unchanged", todos: many decodeTodo (arr o "todos"), changes: int o "changes", counts: field o "counts" >>= obj >>= counts }
+  pure { last: intOr 0 o "last", unchanged: boolOr false o "unchanged", todos: many decodeTodo (sortTodosJson (arr o "todos")), changes: int o "changes", counts: field o "counts" >>= obj >>= counts }
   where
   counts c = do
     forYou <- int c "forYou"

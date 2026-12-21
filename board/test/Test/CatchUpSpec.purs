@@ -6,7 +6,7 @@ import Prelude
 
 import Bridge.Types.Todo (Todo, decodeTodo)
 import Component.TodoGraph (tabGraph)
-import Component.TodosHelpers (Tab(..), catchUpWhy, endedChip, nextTab, parseTab, questionStatusClass, readyCount, rowsOf, tabId, tabName, tabOf, tabs, unseenIds)
+import Component.TodosHelpers (Tab(..), catchUpWhy, endedChip, nextTab, parseTab, questionStatusClass, rowCount, rowsOf, tabId, tabName, tabOf, tabs, unseenIds)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (catMaybes)
 import Data.Either (hush)
@@ -40,8 +40,7 @@ spec = describe "catch up" do
     map (tabName <<< tabOf) rows `shouldEqual` [ "Needs you", "Catch up", "Catch up", "Done", "Catch up", "Catch up", "Catch up", "Needs you" ]
     map _.id (rowsOf CatchUp "" rows).ready `shouldEqual` [ 2, 3, 5, 6, 7 ]
     map _.id (rowsOf Done "" rows).ready `shouldEqual` [ 4 ]
-    readyCount CatchUp rows `shouldEqual` 5
-    readyCount Done rows `shouldEqual` 0
+    rowCount CatchUp "" rows `shouldEqual` 5
     unseenIds rows `shouldEqual` [ 2, 3, 5, 6, 7 ]
   it "says how each ended; a question keeps its own chip" do
     map endedChip rows `shouldEqual` [ Nothing, Just "Auto-closed", Just "Done by Claude", Just "Done", Just "Issue closed", Just "Plan done", Just "Timed out", Nothing ]

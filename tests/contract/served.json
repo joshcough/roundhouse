@@ -3375,6 +3375,20 @@
     "ref": "!69",
     "snippet": "Reply chips",
     "who": "MR !69"
+   },
+   {
+    "kind": "story",
+    "id": 0,
+    "ref": "o/r#14",
+    "snippet": "Export a song",
+    "who": "Story o/r#14"
+   },
+   {
+    "kind": "ticket",
+    "id": 0,
+    "ref": "ABC-12",
+    "snippet": "Rate limits",
+    "who": "Ticket ABC-12"
    }
   ],
   "expect": [
@@ -3385,7 +3399,9 @@
    "Agent",
    "Job",
    "Service",
-   "MR !69"
+   "MR !69",
+   "Story o/r#14",
+   "Ticket ABC-12"
   ]
  },
  "changes": {

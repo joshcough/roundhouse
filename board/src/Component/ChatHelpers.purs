@@ -59,7 +59,7 @@ module Component.ChatHelpers
   , reactionName
   , agentReply
   , cardReply
-  , cardNamed
+  , ticketReply
   , aboutWord
   , changeReply
   , quoteWho
@@ -412,7 +412,7 @@ keepReactions inFlight shown fresh = map keep fresh
 
 -- | What the next send answers (#2013, Roundhouse's Reply; reply everywhere): kind "todo" (a To-do row, by number),
 -- | "msg" (his message), "note" (Claude's), by `id`; "agent" (a Work row: agent, job or service) and "change" (an MRs row)
--- | by their string id, `ref`. The snippet is only what the chip shows: the bridge quotes the stored title.
+-- | by their string id, `ref`; "card", "story" and "ticket" (a Work card: cardReply, ticketReply). The snippet is only what the chip shows: the bridge quotes the stored title.
 type Reply = { kind :: String, id :: Int, ref :: String, snippet :: String }
 
 -- | The rows a reply chip looks its row up in.
@@ -432,22 +432,22 @@ replyOf = case _ of
 agentReply :: Agent -> Reply
 agentReply a = { kind: "agent", id: 0, ref: a.id, snippet: a.label }
 
--- | Issue #435: a Work card's own Reply. kind "card": `id` its to-do (0: a story or no-ticket card), `ref` the row its
--- | header names (Stuck, Waiting, ...; for a card with no cause on no to-do, its lead agent), `snippet` the word why
--- | ("stuck", "waiting", "needs-you", "failed"; "" for none). Sent as a to-do or agent reply with `about` (replyBody).
--- | `detail` ("quiet 36m", "on CI"): the cause's own words for the chip only, kept after a "|" (never sent); after a
--- | second one, cardNamed's name of the card ("ABC-12"), so the chip says the ticket he pressed Reply on, not its agent alone.
+-- | Issue #435: a to-do card's own Reply. kind "card": `id` its to-do, `ref` the row its header names (Stuck, Waiting,
+-- | ...; "" for none), `snippet` the word why ("stuck", "waiting", "needs-you", "failed"; "" for none). Sent as a to-do
+-- | reply with `about` (replyBody). `detail` ("quiet 36m", "on CI"): the cause's own words for the chip only, after a "|".
 cardReply :: Int -> String -> String -> String -> Reply
 cardReply todo row why detail = { kind: "card", id: todo, ref: row, snippet: if why == "" || detail == "" then why else why <> "|" <> detail }
 
-cardNamed :: String -> Reply -> Reply
-cardNamed name r = let w = cardWhy r in r { snippet = w.why <> "|" <> w.detail <> "|" <> name }
+-- | To-do #2148: a story's or Jira ticket's card, answered as that story ("story", "owner/repo#14") or ticket ("ticket",
+-- | "ABC-12"), never as one of its agents. The snippet is "why|detail|subject|title"; the rest is as cardReply.
+ticketReply :: String -> String -> String -> String -> String -> String -> Reply
+ticketReply kind subject title row why detail = { kind, id: 0, ref: row, snippet: S.joinWith "|" [ why, detail, subject, title ] }
 
-cardWhy :: Reply -> { why :: String, detail :: String, name :: String }
-cardWhy r = case S.split (Pattern "|") r.snippet of
-  [ why, detail, name ] -> { why, detail, name }
-  [ why, detail ] -> { why, detail, name: "" }
-  _ -> { why: r.snippet, detail: "", name: "" }
+cardParts :: Reply -> { why :: String, detail :: String, subject :: String, title :: String }
+cardParts r = { why: at 0, detail: at 1, subject: at 2, title: S.joinWith "|" (A.drop 3 parts) }
+  where
+  parts = S.split (Pattern "|") r.snippet
+  at i = fromMaybe "" (A.index parts i)
 
 -- | A card cause's word as the reply chip says it.
 aboutWord :: String -> String
@@ -466,38 +466,34 @@ replyChip rows r = case r.kind of
   "todo" -> (\t -> "Re: to-do #" <> show r.id <> " " <> (if t.source == "question" then questionWords t.title else t.title)) <$> find (\t -> t.id == r.id) rows.todos
   "agent" -> (\a -> "Re: " <> kindOf a <> " " <> a.label) <$> find (\a -> a.id == r.ref) rows.agents
   "change" -> (\c -> "Re: " <> rows.one <> " " <> c.ref <> " " <> c.title) <$> find (\c -> c.id == r.ref) rows.changes
-  -- issue #435: "Re: to-do #510 Build SDPC-126 · stuck: job Start isolated stack"
-  "card" ->
-    let
-      row = find (\a -> a.id == r.ref) rows.agents
-      w = cardWhy r
-      tail = if w.detail == "" then "" else " " <> w.detail
-      -- confirmation pass: "Re: to-do #2 · stuck: agent quiet 36m" (the title only with no cause; the row's name only
-      -- when it is not the to-do's own title again)
-      about t a = " · " <> aboutWord w.why <> ": " <> kindOf a <> (if a.label == t.title then "" else " " <> a.label) <> tail
-    in
-      if r.id > 0 then (\t -> "Re: to-do #" <> show r.id <> (case row of
-          Just a | w.why /= "" -> about t a
-          _ -> " " <> t.title)) <$> find (\t -> t.id == r.id) rows.todos
-      else (\a -> "Re: " <> (if w.name == "" then "" else w.name <> " · ") <> kindOf a <> " " <> a.label <> (if w.why == "" then "" else " · " <> aboutWord w.why <> tail)) <$> row
+  -- issue #435: "Re: to-do #510 · stuck: job Start isolated stack quiet 22m" (the title only with no cause)
+  "card" -> (\t -> "Re: to-do #" <> show r.id <> aboutOr t.title) <$> find (\t -> t.id == r.id) rows.todos
+  -- to-do #2148: the chip names what the message is tagged with ("[re story owner/repo#14]", "[re ticket ABC-12 …]")
+  "story" -> Just ("Re: story " <> w.subject <> aboutOr w.title)
+  "ticket" -> Just ("Re: ticket " <> w.subject <> aboutOr w.title)
   -- #2010: "Re: Claude: …" read as a double colon; the chip says who in words
   "msg" -> Just ("Replying to you: " <> r.snippet)
   _ -> Just ("Replying to Claude: " <> r.snippet)
+  where
+  w = cardParts r
+  -- confirmation pass: the row's name only when it is not the card's own title again ("stuck: agent quiet 36m")
+  aboutOr title = case find (\a -> a.id == r.ref) rows.agents of
+    Just a | w.why /= "" -> " · " <> aboutWord w.why <> ": " <> kindOf a <> (if a.label == title then "" else " " <> a.label) <> (if w.detail == "" then "" else " " <> w.detail)
+    _ -> if title == "" then "" else " " <> title
 
 -- | The send's replyTo: {kind, id} for a to-do or a message, {kind: "agent", agent, snippet} for a Work row and
--- | {kind: "change", change} for an MR. Never a to-do's or an MR's title.
+-- | {kind: "change", change} for an MR; a card's {kind: "todo", id}, {kind: "story"|"ticket", ref, snippet} with `about`,
+-- | the row its header names. Never a to-do's or an MR's title.
 replyBody :: Reply -> Json
 replyBody r = fromObject $ O.fromFoldable case r.kind of
   "agent" -> [ Tuple "kind" (fromString "agent"), Tuple "agent" (fromString r.ref), Tuple "snippet" (fromString r.snippet) ]
   "change" -> [ Tuple "kind" (fromString "change"), Tuple "change" (fromString r.ref) ]
-  "card" ->
-    let
-      why = (cardWhy r).why
-      about = if r.ref == "" || why == "" then [] else [ Tuple "about" (fromObject (O.fromFoldable [ Tuple "agent" (fromString r.ref), Tuple "why" (fromString why) ])) ]
-    in
-      if r.id > 0 then [ Tuple "kind" (fromString "todo"), Tuple "id" (fromNumber (toNumber r.id)) ] <> about
-      else [ Tuple "kind" (fromString "agent"), Tuple "agent" (fromString r.ref), Tuple "snippet" (fromString "") ] <> about
+  "card" -> [ Tuple "kind" (fromString "todo"), Tuple "id" (fromNumber (toNumber r.id)) ] <> about
+  k | k == "story" || k == "ticket" -> [ Tuple "kind" (fromString k), Tuple "ref" (fromString w.subject), Tuple "snippet" (fromString w.title) ] <> about
   k -> [ Tuple "kind" (fromString k), Tuple "id" (fromNumber (toNumber r.id)) ]
+  where
+  w = cardParts r
+  about = if r.ref == "" || w.why == "" then [] else [ Tuple "about" (fromObject (O.fromFoldable [ Tuple "agent" (fromString r.ref), Tuple "why" (fromString w.why) ])) ]
 
 -- | Story #361: the open question a reply answers, if any: the row replied on when it is an open question (a card's row
 -- | only while its card is open with one question), or the one open question of the note replied to. Nothing: no

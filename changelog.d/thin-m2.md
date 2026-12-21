@@ -1,0 +1,1 @@
+- Thin bridge M2: the To do rows' order, tab, tag, hand actions and status chip are made by the board from the served rows (views/todos.mjs); the bridge serves the same values, made by the same functions, for the CLI, Siri and the legacy Swift panels. No change on screen.

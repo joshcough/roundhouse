@@ -17,7 +17,7 @@ public enum BoardDevicePrefs {
     /// The message handler's name (window.webkit.messageHandlers.nrPrefs).
     public static let handler = "nrPrefs"
     /// Board/src/Utils/Prefs.js BRIDGE_KEYS: never device-wide.
-    public static let bridgeKeys: Set<String> = ["token", "draft", "todoRepo", "planRepo", "jiraList", "openTodos", "seenNoteT", "workHidden", "workJobFolds", "workTicketFolds", "jiraShowDone"]
+    public static let bridgeKeys: Set<String> = ["token", "draft", "outbox", "todoRepo", "planRepo", "jiraList", "openTodos", "seenNoteT", "workHidden", "workJobFolds", "workTicketFolds", "jiraShowDone"]
     public static let maxEntries = 64, maxValue = 16 * 1024
 
     /// The copy, or nil before the first page sent its seed.

@@ -1,0 +1,1 @@
+- The board's queued messages (Send queues, to-do #1999) are kept per bridge, like the draft: `outbox` joins BoardDevicePrefs.bridgeKeys.

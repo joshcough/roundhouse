@@ -14,7 +14,9 @@ export const todoViewOf = j => {
 export const laterTagOf = laterTag;
 
 // The chips' time words (to-do #2167): made at draw time in the DEVICE's time zone (no zone given: the browser's own),
-// where the served ones are the Mac's. 0 for a time not set.
-export const startWords = ms => repeats => paused => now => startText(ms, repeats, paused, now);
-export const repeatWords = text => next => due => paused => now => todoRepeatText({text, next, due, paused}, now);
-export const runWords = n => at => now => runText(n, at, now);
+// where the served ones are the Mac's. 0 for a time not set. `now` only says which year is this year's: 0 (the board's
+// first draw, from what the device kept, comes before its first tick) reads the clock, so no year shows for a moment.
+const yearNow = now => now > 0 ? now : Date.now();
+export const startWords = ms => repeats => paused => now => startText(ms, repeats, paused, yearNow(now));
+export const repeatWords = text => next => due => paused => now => todoRepeatText({text, next, due, paused}, yearNow(now));
+export const runWords = n => at => now => runText(n, at, yearNow(now));

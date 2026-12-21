@@ -172,6 +172,7 @@ chipsOf now t = map one t.chips
 -- | ticked (its doneAt, else when it was made).
 runOfText :: Number -> Todo -> String
 runOfText now t = case t.runOf of
+  Just r | r.text == "" -> "Run " <> show r.n -- an older bridge's run with no words: as before
   Just r -> runWords r.n (case t.doneAt of
     Just d | d /= 0.0 -> d
     _ -> t.created) now

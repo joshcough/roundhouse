@@ -1,0 +1,21 @@
+# project.yml with the widget extension and the App Group left out. Two builds use it:
+#   tools/build-mac.sh    always: a Designed-for-iPad app on the Mac hosts no iOS widgets or Live Activities.
+#   tools/build-ipad.sh   while Apple does not allow the App Group on both App IDs (tools/widget-signing.mjs; to-do #2112).
+#                         docs/app.md, "Allow the widget", says how to switch it on; the script then uses project.yml.
+# Why: xcodebuild's automatic signing with the App Store Connect key cannot add the App Group to the profiles
+# ("Authentication failed ... bearer token"), so since story #325 a build with it failed at signing.
+# XcodeGen merges this over the include; :REPLACE swaps a whole value instead of merging it.
+include:
+  - project.yml
+targets:
+  RoundhouseChat:
+    dependencies:REPLACE: []
+    entitlements:REPLACE:
+      path: NoWidget.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
+    info:
+      properties:
+        RHWidgets: false
+        RHAppGroup: ""

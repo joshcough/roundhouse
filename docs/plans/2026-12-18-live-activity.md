@@ -161,9 +161,8 @@ App (`app/App`):
   APNs key (token auth); Apple's portal has no separate switch for it today. AC6 is a check for the owner, not a
   blocker: if Apple ever asks, it is the Push Notifications capability on the app id, already on.
 - The widget extension is a new bundle id and the widget data an App Group (`group.com.joshcough.nightroll.chat.dev`).
-  Automatic signing with `-allowProvisioningUpdates` (build-ipad.sh, with the App Store Connect key) registers both.
-  If it cannot, the owner adds them in the portal: Identifiers > App IDs > `com.joshcough.nightroll.chat.dev.widgets`,
-  and App Groups > `group.com.joshcough.nightroll.chat.dev` on both ids.
+  Automatic signing with the App Store Connect key cannot add the App Group (to-do #2112), so the owner adds both in the
+  portal: [app.md](../app.md#allow-the-widget). Until then build-ipad.sh leaves the widget out.
 - (review) `Shared/` goes in the `ChatApp` template's sources, so `RoundhouseChatProd` compiles it too (LiveActivityHost
   in `Sources` is built into both apps); only the embed, the App Group and `RHWidgets` are dev-only. The extension
   gets the app's MARKETING_VERSION and CURRENT_PROJECT_VERSION. Update `tests/app-project.test.mjs` for the new

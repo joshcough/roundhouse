@@ -135,12 +135,52 @@ export function fastStamp(repo, sha) {
   if (!git(repo, "cat-file", "-e", `${sha}:${STAMPER}`).ok) return true;
   return fs.existsSync(fastFile(path.dirname(path.dirname(liveFile(repo))), sha)) || fs.existsSync(testedFile(repo, sha));
 }
+// A repo without tools/test-clean-home.sh can name its own local tests in .roundhouse.json at the commit: "checks": [{"name",
+// "command"}]. --try runs each command in the head's checkout (through claude/tools/light.sh: one heavy job at a time) and
+// records the head only when they all pass, so a PR that GitHub never checks (no runner, no plan) still merges on tests that
+// ran on this Mac. Only the committed file counts, never discovery. A pass stamps <git common dir>/live/fast/<sha>.
+export const LIGHT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "claude", "tools", "light.sh");
+export function localChecks(repo, sha) {
+  if (git(repo, "cat-file", "-e", `${sha}:${STAMPER}`).ok) return [];
+  const r = git(repo, "show", `${sha}:.roundhouse.json`);
+  if (!r.ok) return [];
+  let cfg; try { cfg = JSON.parse(r.out); } catch { throw new Error(".roundhouse.json at " + sha.slice(0, 9) + " is not valid JSON"); }
+  const checks = Array.isArray(cfg && cfg.checks) ? cfg.checks : [];
+  for (const c of checks) if (!c || typeof c.name !== "string" || typeof c.command !== "string" || !c.command.trim()) throw new Error(".roundhouse.json checks need a name and a command each");
+  return checks;
+}
+export function runLocalChecks(dir, checks, {log = () => {}, spawn = spawnSync} = {}) {
+  for (const c of checks) {
+    log(`local check ${c.name}: ${c.command}`);
+    const r = spawn(LIGHT, ["sh", "-c", c.command], {cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024});
+    if (r.status !== 0) {
+      const tail = ((r.stdout || "") + "\n" + (r.stderr || "")).split("\n").filter(l => l.trim() && l.length < 400).slice(-15).join("\n");
+      return {ok: false, failed: c.name, why: `local check "${c.name}" failed (exit ${r.status}): ${tail}`};
+    }
+  }
+  return {ok: true};
+}
 // --try: answers {rec, fast?} (rec.state "trying", or no state when the head needs no suite run). When the head has no fast
 // stamp yet, it runs the fast tier in the worktree (or the repo) whose HEAD is that commit, then records. fast(dir) and
 // spawn(repo, branch, sha) replace the tier and the background suite (the tests).
-export function liveTry(repo, branch, sha, {worktree, step, now = new Date(), log = () => {}, fast = dir => fastTier(dir, {log}), spawn = (r, b, s) => spawnSuite(r, b, s)} = {}) {
+export function liveTry(repo, branch, sha, {worktree, step, now = new Date(), log = () => {}, runChecks = runLocalChecks, fast = dir => fastTier(dir, {log}), spawn = (r, b, s) => spawnSuite(r, b, s)} = {}) {
   if (!branch || !sha) throw new Error("--try needs <branch> <sha>");
   const full = must(git(repo, "rev-parse", "--verify", sha + "^{commit}"), "no commit " + sha);
+  // a repo with local checks in .roundhouse.json: they run on this exact head, then it is recorded passed (no suite follows)
+  const checks = localChecks(repo, full);
+  if (checks.length) {
+    const stamp = fastFile(path.dirname(path.dirname(liveFile(repo))), full);
+    if (!fs.existsSync(stamp)) {
+      const dir = [worktree, repo].find(d => d && git(d, "rev-parse", "HEAD").out === full);
+      if (!dir) throw new Error(`no local-check pass for ${full.slice(0, 9)}, and neither --worktree nor ${repo} has it checked out: pass --worktree`);
+      if (git(dir, "status", "--porcelain", "--untracked-files=no").out) throw new Error(`${dir} has uncommitted changes to tracked files: commit them, then --try that commit`);
+      const r = runChecks(dir, checks, {log});
+      if (!r.ok) throw new Error(`the local checks failed on ${full.slice(0, 9)}: ${r.why}; nothing recorded`);
+      fs.mkdirSync(path.dirname(stamp), {recursive: true});
+      fs.writeFileSync(stamp, "");
+    }
+    return {rec: livePassed(repo, branch, full, {worktree, step, now})};
+  }
   // the whole suite already passed on it, or the repo has no suite script (trusted, as --passed): recorded passed now
   if (testedStamp(repo, full)) return {rec: livePassed(repo, branch, full, {worktree, step, now})};
   let tier;

@@ -7,6 +7,7 @@ module Component.AgentsPanel
   , render
   , renderWith
   , rowIds
+  , finishedShown
   , watcherRows
   , kindChip
   , nowWatchers
@@ -37,7 +38,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, finishedCards, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
@@ -188,7 +189,11 @@ shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) 
 
 -- | Finished's rows: the kind chips, hide rules and panel filter, then the search box (to-do #343).
 finishedShown :: Props -> Array Agent
-finishedShown p = filter (finishedMatch p.changes p.search) (shown p (finishedRows (vis p)))
+finishedShown p = filter (\a -> finishedMatch p.changes p.search a || onCard a) (shown p (finishedRows (vis p)))
+  where
+  -- msg #1824 (UI review): the card a row sits in is searched too: "To-do #41" and the to-do's or story's title
+  q = toLower (trim p.search)
+  onCard a = q /= "" && maybe false (\t -> contains (Pattern q) (toLower (ticketName t <> "\n" <> fromMaybe "" (ticketTitle p.todos p.storyList p.jira.rows t)))) (ticketsOf p a)
 
 -- | The rows the kind chips and hide rules leave.
 vis :: Props -> Array Agent
@@ -200,7 +205,7 @@ ticketsOf p = ticketIn (jiraKnown p.jira.host p.todos) p.agents p.todos
 
 -- | The rows in screen order (the cursor walks them).
 rowIds :: Props -> Array String
-rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then map _.id (finishedShown p) else workIds p.work (ticketsOf p) (shown p (nowRows (vis p))))
+rowIds p = map (\id -> "agent:" <> id) (if p.tab == "finished" then finishedIds (searchOpen p).work (ticketsOf p) (finishedShown p) else workIds p.work (ticketsOf p) (shown p (nowRows (vis p))))
 
 -- | The panel; the watchers (to-do #480: the jobs that run on a schedule, GET /v1/watchers) come apart from Props.
 render :: forall w. Array Watcher -> Props -> HH.HTML w Action
@@ -208,7 +213,15 @@ render = renderWith []
 
 -- | The panel with the device's folded watcher groups (story #298, board.watcherGroupFolds).
 renderWith :: forall w. Array String -> Array Watcher -> Props -> HH.HTML w Action
-renderWith folds ws p =
+renderWith folds ws p0 = renderOpen folds ws (searchOpen p0)
+
+-- | msg #1824 (UI review): while Finished's search box has words every card is open, so a match is never folded away
+-- | (as the watcher groups do).
+searchOpen :: Props -> Props
+searchOpen p = if p.tab == "finished" && trim p.search /= "" then p { work = p.work { ticketFolds = [] } } else p
+
+renderOpen :: forall w. Array String -> Array Watcher -> Props -> HH.HTML w Action
+renderOpen folds ws p =
   HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
     [ HH.div [ cls [ "subtabs", "work-bar" ] ]
         [ nowTab
@@ -303,15 +316,21 @@ renderWith folds ws p =
   tk = ticketsOf p
   card :: String -> Array Card -> Card -> Array (HH.HTML w Action)
   card g cards c = case c.ticket of
-    Nothing -> (if any (isJust <<< _.ticket) cards then [ HH.div [ cls [ "ticket-other" ], testId ("ai.agents.ticket." <> g <> ".other") ] [ HH.text (if any (\x -> (_.kind <$> x.ticket) == Just "jira") cards then "No ticket" else "No to-do or story") ] ] else []) <> concatMap entry c.entries
+    -- Finished (msg #1824): an agent on no ticket and the helpers it started, one group under it, where its newest row is
+    Nothing | g == "finished" ->
+      if length c.entries < 2 then concatMap entry c.entries
+      else [ HH.div [ cls [ "agent-group" ], testId ("ai.agents.ticket." <> g <> "." <> c.key), HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (maybe "" (\x -> x.head.fold.lead.label <> " and its helpers") (A.uncons c.entries)) ] (helperRows c c.entries) ]
+    Nothing -> (if any (isJust <<< _.ticket) cards then [ HH.div [ cls [ "ticket-other" ], testId ("ai.agents.ticket." <> g <> ".other") ] [ HH.text (if any (\x -> (_.kind <$> x.ticket) == Just "jira") cards then "No ticket" else "No to-do or story") ] ] else []) <> helperRows c c.entries
     Just t ->
       let
         tid = "ai.agents.ticket." <> g <> "." <> t.key
         shut = ticketFolded p.work t.key
       in
         [ HH.div [ cls [ "ticket", clsIf shut "shut" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (ticketName t) ]
-            ([ ticketHead g tid t c shut ] <> concatMap (\e -> if isHelper c e then [ HH.div [ cls [ "ticket-helper" ], testId ("ai.agents.helper." <> e.fold.lead.id) ] (entry e) ] else entry e) (cardEntries p.work c))
+            ([ ticketHead g tid t c shut ] <> helperRows c (cardEntries p.work c))
         ]
+  -- a card's rows, each helper indented under the agent that started it (also on no ticket: msg #1824)
+  helperRows c = concatMap (\e -> if isHelper c e then [ HH.div [ cls [ "ticket-helper" ], testId ("ai.agents.helper." <> e.fold.lead.id) ] (entry e) ] else entry e)
   ticketHead :: String -> String -> Ticket -> Card -> Boolean -> HH.HTML w Action
   ticketHead g tid t c shut =
     let
@@ -422,10 +441,9 @@ renderWith folds ws p =
               , testId "ai.agents.search"
               ]
           ]
-            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else maybe "Nothing finished yet." (\w -> "Nothing finished " <> w <> ".") p.scope) ] else map row rows)
+            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else maybe "Nothing finished yet." (\w -> "Nothing finished " <> w <> ".") p.scope) ] else let cs = finishedCards tk (tree rows "finished") in concatMap (card "finished" cs) cs) -- msg #1824: grouped as Now is
             <> (if olderShown p.olderMore p.finished (length (finishedRows p.agents)) then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
         )
-  row a = rowF false { lead: a, same: [] }
   rowF = rowFJ Nothing
   rowFJ jobs child f =
     let
@@ -559,6 +577,7 @@ renderWith folds ws p =
   groupWord g = case g of
     "working" -> "Working"
     "paused" -> "Paused"
+    "finished" -> "Finished"
     _ -> "Queued"
   -- the UI review: in a story card each agent says which of its to-dos it is on
   ticketTodoTag a = case tk a of

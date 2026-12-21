@@ -91,6 +91,7 @@ module Component.AgentsHelpers
   , storyTicket
   , Card
   , ticketCards
+  , finishedCards
   , cardRows
   , cardCount
   , cardState
@@ -100,6 +101,7 @@ module Component.AgentsHelpers
   , cardEntries
   , isHelper
   , workIds
+  , finishedIds
   ) where
 
 import Prelude
@@ -121,7 +123,7 @@ import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), Replacement(..), contains, joinWith, replaceAll, split, stripPrefix, toLower, trim)
 import Data.String.CodeUnits (toCharArray)
 import Data.String.CodeUnits as SCU
-import Data.Tuple (Tuple(..))
+import Data.Tuple (Tuple(..), fst)
 import Utils.Time (ago, clock, dayText, fullText, span)
 
 -- | Now's headed groups, in order (empty ones hidden). To-do #932: a paused agent has its own "Paused" group (it sat under
@@ -549,12 +551,12 @@ finishedMatch changes q a
   | otherwise = contains (Pattern (toLower (trim q))) (toLower (joinWith "\n" hay))
       where
       c = a.change >>= \id -> find (\x -> x.id == id) changes
-      hay = [ a.label, a.id ] <> catMaybes [ a.report, a.worktree, a.branch, a.change, _.ref <$> c, _.title <$> c ]
+      hay = [ a.label, a.id, a.model ] <> catMaybes [ a.report, a.worktree, a.branch, a.change, _.ref <$> c, _.title <$> c ]
 
 -- | Work › Finished's search box words (to-do #932: the old placeholder was cut off on a phone): a short placeholder, and
 -- | what it searches for the hover and screen readers.
 searchHint :: { placeholder :: String, title :: String }
-searchHint = { placeholder: "Search finished work", title: "Searches the title, report, branch, worktree and PR number" }
+searchHint = { placeholder: "Search finished work", title: "Searches the title, report, branch, worktree, model, PR number and its to-do or story" }
 
 -- | To-do #932: an agent that leaves Now (stopped, done or failed) left no word of where it went. Now lists the agents
 -- | that finished in the last 10 minutes (newest first; the panel draws 3 and says how many more) so it can point to
@@ -750,11 +752,12 @@ folds = foldl add []
 -- | filters leave, in order.
 type Entry = { fold :: Fold, kids :: Array Fold }
 
+-- | msg #1824: Finished is drawn the same way, as group "finished" (its jobs under their finished agent).
 tree :: Array Agent -> String -> Array Entry
 tree rows g = map (\f -> { fold: f, kids: if isJob f.lead then [] else filter (\k -> map _.id (owner k) == Just f.lead.id) all }) (filter (\f -> owner f == Nothing) (byGroup g))
   where
   byGroup x = folds (inGroup x rows)
-  all = concatMap (\(Tuple x _) -> byGroup x) groups
+  all = concatMap byGroup (nub (map fst groups <> [ g ]))
   owner f
     | not (isJob f.lead) || f.lead.show.group == "look" = Nothing
     | otherwise = f.lead.parent >>= \pid -> find (\x -> not (isJob x) && (x.id == pid || x.aka == Just pid)) rows
@@ -878,22 +881,42 @@ keyed todos t = mapMaybe (\n -> find (\y -> y.id == n && todoJiraKey true y == J
 
 -- | A Now group's entries as ticket cards (`ticket` Nothing: Other), each in the order of its first entry (one holding a
 -- | row that needs him comes first, as inGroup puts those first). `todos`: every to-do number its entries named.
-type Card = { ticket :: Maybe Ticket, entries :: Array Entry, todos :: Array Int }
+-- | `key`: the ticket's key; for rows on no ticket "" (Now's one Other card) or Finished's "agent:<id>" (finishedCards).
+type Card = { key :: String, ticket :: Maybe Ticket, entries :: Array Entry, todos :: Array Int }
 
 ticketCards :: (Agent -> Maybe Ticket) -> Array Entry -> Array Card
-ticketCards tk es = otherLast (map (\c -> c { entries = parentFirst c.entries, todos = sort c.todos }) (foldl add [] es))
+ticketCards tk es = otherLast (cardsBy tk (const "") es)
   where
   -- the UI review: the rows with no ticket come after the cards, unless one of them needs him
   otherLast cs = filter (not <<< plainOther) cs <> filter plainOther cs
   plainOther c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
+
+-- | Work › Finished's cards (msg #1824: "the Work>Finished column is not organized by story the same way it is in Now.
+-- | It's just a mess of agents/jobs/etc"): Now's ticket cards, in the order of their newest row (the rows come newest
+-- | finish first), so the newest work is on top. Rows on no ticket are not one Other card at the end (a history would
+-- | bury today's under last week's): each agent and the helpers it started (by id or aka, at most 4 deep) are one group,
+-- | "agent:<the starting agent's id>", where its newest row is.
+finishedCards :: (Agent -> Maybe Ticket) -> Array Entry -> Array Card
+finishedCards tk es = cardsBy tk (\e -> "agent:" <> rootOf e) es
+  where
+  rootOf = up 0 []
+  up n seen e = case e.fold.lead.parent >>= \p -> find (\x -> x.fold.lead.id /= e.fold.lead.id && (x.fold.lead.id == p || x.fold.lead.aka == Just p)) es of
+    Just x | n < 4 && not (elem x.fold.lead.id seen) -> up (n + 1) (snoc seen e.fold.lead.id) x
+    _ -> e.fold.lead.id
+
+-- | The cards both lists share: entries with one key in one card, in the order of its first entry; each card's entries
+-- | parent first. `other`: the key of an entry on no ticket.
+cardsBy :: (Agent -> Maybe Ticket) -> (Entry -> String) -> Array Entry -> Array Card
+cardsBy tk other es = map (\c -> c { entries = parentFirst c.entries, todos = sort c.todos }) (foldl add [] es)
+  where
   add acc e =
     let
       t = tk e.fold.lead
-      k = _.key <$> t
+      k = maybe (other e) _.key t
     in
-      case findIndex (\c -> (_.key <$> c.ticket) == k) acc of
+      case findIndex (\c -> c.key == k) acc of
         Just i -> fromMaybe acc (modifyAt i (\c -> c { entries = snoc c.entries e, todos = nub (c.todos <> maybe [] _.todos t) }) acc)
-        Nothing -> snoc acc { ticket: t, entries: [ e ], todos: maybe [] _.todos t }
+        Nothing -> snoc acc { key: k, ticket: t, entries: [ e ], todos: maybe [] _.todos t }
 
 -- | A card's entries in reading order: a row that needs him first (as inGroup puts it), then each agent followed by the
 -- | helpers it started (by id or aka, at most 4 deep), so a worker reads above its reviewer. A row a cycle would lose is
@@ -974,4 +997,11 @@ cardEntries v c = case c.ticket of
 -- | The row ids of a Now list in screen order with its ticket cards (the cursor walks them): a folded card's agents are
 -- | left out, as a folded agent's quiet jobs are.
 workIds :: WorkView -> (Agent -> Maybe Ticket) -> Array Agent -> Array String
-workIds v tk rows = concatMap (\(Tuple g _) -> concatMap (\c -> concatMap (\e -> [ e.fold.lead.id ] <> map (_.lead.id) (shownKids v e)) (cardEntries v c)) (ticketCards tk (tree rows g))) groups
+workIds v tk rows = concatMap (\(Tuple g _) -> cardIds v (ticketCards tk (tree rows g))) groups
+
+-- | The row ids of Finished in screen order (finishedCards), the same way.
+finishedIds :: WorkView -> (Agent -> Maybe Ticket) -> Array Agent -> Array String
+finishedIds v tk rows = cardIds v (finishedCards tk (tree rows "finished"))
+
+cardIds :: WorkView -> Array Card -> Array String
+cardIds v = concatMap (\c -> concatMap (\e -> [ e.fold.lead.id ] <> map (_.lead.id) (shownKids v e)) (cardEntries v c))

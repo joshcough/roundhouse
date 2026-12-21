@@ -9,7 +9,8 @@ import {spawn, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {CLAUDE_ARGS, REQUEST, askUsage, planPass} from "../tools/watch-plan.mjs";
 import {DAY_MS, fromGetUsage, fromRateLimitEvent, mergeUsage, readUsage, recordUsage, usageView, writeUsage} from "../bridge/plan-usage.mjs";
-import {WATCHER_TABLE, watcherAbout, watcherConfigCheck, watcherResultParse, watcherSettingsView, watchersConfigLoad, watchersConfigPatch} from "../bridge/watchers.mjs";
+import {WATCHER_TABLE, watcherConfigCheck, watcherResultParse, watcherSettingsView, watchersConfigLoad, watchersConfigPatch} from "../bridge/watchers.mjs";
+import {watcherAbout} from "../views/watchers.mjs"; // the board's words (thin bridge M8), from the settings as served
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
@@ -156,7 +157,7 @@ test("without Claude: off by default, and a saved on from before does not count;
   watchersConfigPatch(old.dir, "plan", {on: false}, OFF); assert.equal(old.on(OFF), false); assert.equal(old.on({}), false);
   watchersConfigPatch(old.dir, "plan", {on: true}, {}); assert.equal(old.on({}), true); assert.equal(old.on(OFF), false, "switched on where Claude runs: no word about a bridge without it");
   assert.equal(watchersConfigLoad(none.dir, OFF).work.on, true, "the other watchers follow their own defaults");
-  assert.match(watcherAbout("plan", watchersConfigLoad(old.dir, OFF)).about, /runs without Claude, so it is off until you switch it on.*never runs a model/);
+  assert.match(watcherAbout("plan", watcherSettingsView(watchersConfigLoad(old.dir, OFF)).plan).about, /runs without Claude, so it is off until you switch it on.*never runs a model/);
 });
 
 async function bridge(t, f, ...args) {

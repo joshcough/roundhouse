@@ -23,7 +23,36 @@ account.
      `http://127.0.0.1:8787` with no setup (Settings, the gear, changes the address).
    - iPhone or iPad: `DEVICE=<udid> app/tools/build-ipad.sh` (or set `ROUNDHOUSE_IPHONE_ID` / `ROUNDHOUSE_IPAD_ID`; ids
      from `xcrun devicectl list devices`). It writes the gitignored `App/Sources/Secrets.swift` with this Mac's
-     Tailscale name, so Settings come pre-filled.
+     Tailscale name, so Settings come pre-filled. `--build-only` builds and signs without installing.
+
+### Allow the widget
+
+The widget and the app share an App Group, which Apple must allow on both App IDs. Automatic signing with an App Store
+Connect key cannot add it. Until it is there, `build-ipad.sh` leaves out the widget and the Live Activity and prints
+"Widget left out" with the reason; everything else in the app is the same. `ROUNDHOUSE_WIDGET=1` or `0` forces it.
+
+To allow it, sign in at [developer.apple.com/account/resources](https://developer.apple.com/account/resources) as the
+Account Holder or an Admin (with your own ids if you changed them):
+
+1. **Register the group.** Identifiers, the add button (+), **App Groups**, Continue. Enter a description and the
+   identifier `group.com.joshcough.nightroll.chat.dev`, Continue, Register.
+2. **The app's App ID.** Identifiers, `com.joshcough.nightroll.chat.dev`, Edit. Tick **App Groups**, click Configure,
+   select the group, Continue, Assign, Done. Then Save, and Confirm if a warning appears.
+3. **The widget's App ID**, `com.joshcough.nightroll.chat.dev.widgets`. If it is not in the list, register it first:
+   the add button (+), **App IDs**, Continue, type App, Continue, a description, **Explicit**, that id, tick
+   **App Groups**, Continue, Register. Then give it the group as in step 2.
+4. Run `app/tools/build-ipad.sh` again. It should print "Widget included".
+
+Changing an App ID makes the provisioning profiles that contain it invalid. The profiles Xcode manages are not listed on
+the site and need nothing by hand: the next build asks for new ones. A profile you made yourself must be regenerated
+(Profiles, the profile, Edit, Generate). If a build keeps using an old profile, move the files out of
+`~/Library/Developer/Xcode/UserData/Provisioning Profiles` (older Xcode: `~/Library/MobileDevice/Provisioning Profiles`)
+and build again. The TestFlight app has its own App ID and is not affected.
+
+Apple's pages: [register an app group](https://developer.apple.com/help/account/identifiers/register-an-app-group/),
+[enable app capabilities](https://developer.apple.com/help/account/identifiers/enable-app-capabilities/),
+[register an App ID](https://developer.apple.com/help/account/identifiers/register-an-app-id/),
+[edit or regenerate profiles](https://developer.apple.com/help/account/provisioning-profiles/edit-download-or-delete-profiles/).
 
 ## Settings
 
@@ -45,7 +74,7 @@ in the Dynamic Island; it ends when both reach zero. A widget (small, medium, an
 same numbers plus the For you to-dos; a tap opens that lane. Settings, Notifications, **Lock Screen** has two switches:
 the Live Activity (on) and **Show names on the Lock Screen and widgets** (off: numbers only). Its status line says whether the Mac
 updates it by push while the app is closed, or only while the app is open (push not set up; see [apns.md](apns.md)).
-The widget extension ships in the dev app only for now.
+The widget extension ships in the dev app only for now, and only once Apple allows it ([Allow the widget](#allow-the-widget)).
 
 ![Lock Screen](images/live-activity/la-3-lock-screen.png) ![Dynamic Island](images/live-activity/la-2-dynamic-island-expanded.png) ![Medium widget](images/live-activity/widget-medium.png)
 

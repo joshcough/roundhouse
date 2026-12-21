@@ -11,9 +11,10 @@ import * as httpx from "./helpers/http-request.mjs";
 import {writeFileSync, mkdirSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {watcherScheduler, watcherSummaryLine, watcherSummaryParse, watcherAction, watcherPass, watcherHistoryAdd, watcherHistoryLoad, watcherAbout, watchersConfigCheck, watcherResultLine,
+import {watcherScheduler, watcherSummaryLine, watcherSummaryParse, watcherAction, watcherPass, watcherHistoryAdd, watcherHistoryLoad, watcherSettingsView, watchersConfigCheck, watcherResultLine,
   WATCHER_PASSES_MAX, WATCHER_ACTIONS_MAX, WATCHER_FAILS_ROW} from "../bridge/watchers.mjs";
 import {watcherArgs} from "../bridge/server.mjs";
+import {watcherAbout} from "../views/watchers.mjs";
 import {beatArgs} from "../tools/service-beat.mjs";
 import {passSummary} from "../tools/ci-watch.mjs";
 import {roundSummary} from "../tools/todo-sources-poll.mjs";
@@ -51,15 +52,16 @@ test("history: newest first, at most 20 a watcher, written 600; a broken file is
   writeFileSync(f, "{broken"); assert.deepEqual(watcherHistoryLoad(f), {});
 });
 
-test("about: what each watcher watches and what its next pass looks at, from its settings", () => {
-  const cfg = watchersConfigCheck({ci: {on: true, owners: ["me", "org"], repos: ["x/y"], branches: "default"}, issues: {on: true, github: [{}], plans: [{}, {}]}, changes: {on: true, watch: ["a/b"]}});
-  const ci = watcherAbout("ci", cfg);
+test("about (views/watchers.mjs, thin bridge M8): what each watcher watches and what its next pass looks at, from its served settings", () => {
+  const sv = watcherSettingsView(watchersConfigCheck({ci: {on: true, owners: ["me", "org"], repos: ["x/y"], branches: "default"}, issues: {on: true, github: [{}], plans: [{}, {}]}, changes: {on: true, watch: ["a/b"]}}));
+  const about = id => watcherAbout(id, sv[id]);
+  const ci = about("ci");
   assert.match(ci.about, /fail become For Claude to-dos/); assert.match(ci.next, /^the repos of me, org and x\/y, default branch only/);
-  assert.equal(watcherAbout("issues", cfg).next, "1 GitHub repo, 2 plans folders");
-  assert.match(watcherAbout("changes", cfg).next, /every open one in a\/b/);
-  assert.match(watcherAbout("minutes", cfg).next, /me, org/, "the CI watcher's owners");
-  assert.match(watcherAbout("live-merge", cfg).about, /Lands what is in live/);
-  assert.match(watcherAbout("someone-elses", cfg).about, /outside the bridge/);
+  assert.equal(about("issues").next, "1 GitHub repo, 2 plans folders");
+  assert.match(about("changes").next, /every open one in a\/b/);
+  assert.match(about("minutes").next, /me, org/, "the CI watcher's owners");
+  assert.match(about("live-merge").about, /Lands what is in live/);
+  assert.match(about("someone-elses").about, /outside the bridge/);
 });
 
 test("the passes' own words: ci-watch, todo-sources-poll, live-merge, a beat's CLI flags", () => {
@@ -164,7 +166,7 @@ const req = http.request({host: u.hostname, port: u.port, method: "POST", path: 
 req.end(body);
 `;
 
-test("bridge: GET /v1/watchers/<id> serves the card: about, next, the passes with the to-dos the CI watcher's sync filed and ticked, its open failures with who is on them; a beat's words; both boards read it, only the Mac's runs it", async t => {
+test("bridge: GET /v1/watchers/<id> serves the card: its settings (the board words about and next from them), the passes with the to-dos the CI watcher's sync filed and ticked, its open failures with who is on them; a beat's words; both boards read it, only the Mac's runs it", async t => {
   const tools = tempDir(t, "nr-wctools-");
   writeFileSync(path.join(tools, "ci-watch.mjs"), FAKE_CI);
   const dir = tempDir(t, "nr-wcards-"), port = testPort(), st = path.join(dir, "jobs", "state");
@@ -185,7 +187,8 @@ test("bridge: GET /v1/watchers/<id> serves the card: about, next, the passes wit
   let c = await card("ci");
   assert.equal(c.status, 200, c.text);
   assert.deepEqual([c.json.watcher.state, c.json.passes, c.json.open, c.json.editable], ["off", [], [], true]);
-  assert.match(c.json.about, /For Claude to-dos/);
+  assert.equal(c.json.about, undefined, "the words are the board's (views/watchers.mjs)");
+  assert.match(watcherAbout("ci", c.json.settings).about, /For Claude to-dos/);
   assert.equal((await raw(port, "POST", "/v1/watchers/ci", board, {on: true, owners: ["me"]})).status, 200);
   c = await until(async () => { const r = await card("ci"); return r.json.passes.length && r; });
   const p = c.json.passes[0];
@@ -194,7 +197,7 @@ test("bridge: GET /v1/watchers/<id> serves the card: about, next, the passes wit
   const id = p.actions[0].todo;
   assert.deepEqual(c.json.open, [id], "the open failure");
   assert.deepEqual(c.json.todos[id], {id, title: "CI failed: me/app CI on main", done: false, kind: "for-claude", url: "https://github.com/me/app/actions/runs/1"}, "no worker on it yet");
-  assert.match(c.json.next, /^the repos of me, every branch/);
+  assert.match(watcherAbout("ci", c.json.settings).next, /^the repos of me, every branch/);
   // a worker whose brief names it ("To-do: #n") picks it up: the card says who (a CI row never gets a work link of its own)
   const hook = b => raw(port, "POST", "/v1/agents/auto", {"content-type": "application/json"}, b);
   assert.equal((await hook({event: "spawn", session: "s1", toolUseId: "tu1", description: "Fix me/app CI", agentType: "general-purpose", prompt: "To-do: #" + id, todos: [id]})).status, 200);
@@ -217,7 +220,8 @@ test("bridge: GET /v1/watchers/<id> serves the card: about, next, the passes wit
   assert.equal(beat.status, 200, beat.text);
   c = await card("live-merge");
   assert.equal(c.status, 200, c.text);
-  assert.match(c.json.about, /Lands what is in live/);
+  assert.equal(c.json.settings, undefined, "a job outside the bridge has no settings here");
+  assert.match(watcherAbout("live-merge", c.json.settings).about, /Lands what is in live/);
   assert.deepEqual(c.json.passes[0].actions, [{did: "merged", text: "roundhouse PR #9 b", url: "https://github.com/me/r/pull/9"}]);
   assert.equal(c.json.passes[0].checked, "1 repo, 2 branches in live");
 });

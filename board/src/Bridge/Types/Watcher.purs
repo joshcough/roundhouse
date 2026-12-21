@@ -35,17 +35,23 @@ module Bridge.Types.Watcher
 import Prelude
 
 import Bridge.Types.CodeHost (CodeHost, decodeCodeHost)
-import Data.Argonaut.Core (Json)
+import Data.Argonaut.Core (Json, jsonNull)
 import Data.Array (mapMaybe, sortBy)
-import Data.Maybe (Maybe(..), maybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Foreign.Object as FO
 import Utils.Json (arr, boolOr, field, int, ints, num, obj, str, strOr, strs)
+
+-- | Thin bridge M8 (views/watchers.mjs, by FFI): the list in its groups' order (each group once, the served order within
+-- | one), a group's heading, and a card's words (what it watches, what its next pass looks at) from its served settings.
+foreign import sortWatchers :: Array Watcher -> Array Watcher
+foreign import watcherGroupLabel :: String -> String
+foreign import watcherAboutOf :: String -> Json -> { about :: String, next :: String }
 
 type Watcher =
   { id :: String
   , label :: String
   , group :: String -- story #298: the Work tab's heading it sits under (the bridge names it); "": an older bridge
-  , groupLabel :: String
+  , groupLabel :: String -- its words: views/watchers.mjs (an older bridge served them)
   , at :: Maybe Number -- its last pass ended (the bridge's clock); Nothing: never ran
   , nextAt :: Number -- when the next one is due
   , state :: String -- ok | late | error | limited | running | new | off (served)
@@ -64,12 +70,14 @@ decodeWatcher j = do
   o <- obj j
   id <- str o "id"
   nextAt <- num o "nextAt"
-  let by = str o "by" == Just "bridge"
+  let
+    by = str o "by" == Just "bridge"
+    group = strOr "" o "group"
   pure
     { id
     , label: strOr id o "label"
-    , group: strOr "" o "group"
-    , groupLabel: strOr (strOr "" o "group") o "groupLabel"
+    , group
+    , groupLabel: strOr (watcherGroupLabel group) o "groupLabel"
     , at: num o "at"
     , nextAt
     , state: strOr "" o "state"
@@ -83,9 +91,9 @@ decodeWatcher j = do
     , wait: str o "wait"
     }
 
--- | The page's watchers, as served; an entry that does not decode is left out.
+-- | The page's watchers in their groups' order; an entry that does not decode is left out.
 decodeWatchers :: Json -> Array Watcher
-decodeWatchers j = maybe [] (\o -> mapMaybe decodeWatcher (arr o "watchers")) (obj j)
+decodeWatchers j = maybe [] (\o -> sortWatchers (mapMaybe decodeWatcher (arr o "watchers"))) (obj j)
 
 -- | To-do #974: the bridge's code host, on GET /v1/watchers (plain and ?settings=1): its id and label, and whether the
 -- | Plan lane has anything to show there (the Stories watcher works with it). Nothing: an older bridge.
@@ -200,14 +208,14 @@ decodeWatchersPage j = do
     plan = part "plan" <#> \c -> { on: boolOr false c "on", everySec: every c, claudeOff: boolOr false c "claudeOff" }
     line k = field o k >>= decodeGhLine
     host = field o "host" >>= obj >>= \h -> str h "id" <#> \id -> { id, label: strOr id h "label" }
-  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, stories, work, plan, gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
+  pure { watchers: sortWatchers (mapMaybe decodeWatcher (arr o "watchers")), ci, issues, minutes, relay, disk, worktrees, changes, stories, work, plan, gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
 
 -- | A sign-in line (`gh` or `glab`): on the Watchers page, and in Save and check's answer (to-do #1000).
 decodeGhLine :: Json -> Maybe GhLine
 decodeGhLine j = obj j <#> \g -> { login: str g "login", owners: strs g "owners", error: str g "error", host: str g "host", from: str g "from", why: str g "why", hosts: strs g "hosts", hints: strs g "hints", fix: strs g "fix", said: str g "said", detail: str g "detail", signedIn: strs g "signedIn" }
 
 -- | GET /v1/watchers/<id> (to-do #710): one watcher's card. about: what it watches (one line); next: what its next pass
--- | looks at; passes: its last ones, newest first; open: the to-dos it holds open now (the CI watcher's red runs, a row
+-- | looks at (both made here from the served settings, views/watchers.mjs; an older bridge served them); passes: its last ones, newest first; open: the to-dos it holds open now (the CI watcher's red runs, a row
 -- | watcher's rows, its failing row); todos: every to-do those name, as it is now; editable: Run now (the Mac's board).
 type WatcherCard =
   { watcher :: Watcher
@@ -288,4 +296,5 @@ decodeWatcherCard j = do
     live = field o "live" >>= obj >>= \x -> do
       startedAt <- num x "startedAt"
       pure { startedAt, elapsedMs: maybe 0.0 identity (num x "elapsedMs"), limitSec: maybe 600.0 identity (num x "limitSec"), output: strOr "" x "output", cut: boolOr false x "cut" }
-  pure { watcher, about: strOr "" o "about", next: strOr "" o "next", passes: mapMaybe pass (arr o "passes"), open: ints o "open", todos, editable: boolOr false o "editable", limitSec: num o "limitSec", live }
+  let words = watcherAboutOf watcher.id (fromMaybe jsonNull (field o "settings"))
+  pure { watcher, about: strOr words.about o "about", next: strOr words.next o "next", passes: mapMaybe pass (arr o "passes"), open: ints o "open", todos, editable: boolOr false o "editable", limitSec: num o "limitSec", live }

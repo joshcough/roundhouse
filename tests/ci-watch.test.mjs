@@ -173,6 +173,12 @@ test("a branch the live merger tracks is skipped (its own row comes from live-me
   const s = emptyState(); s.repos["O/R"] = {since: T0};
   r.w.pass({...CFG, repos: ["O/R"]}, s, {now: T0 + 2 * MIN});
   assert.deepEqual(r.lastSync().rows.map(x => x.title), ["CI failed: O/R tests on other (PR #7)"]);
+  // in the merge queue: the queue reruns it and files its own row; a held draft it files nothing for is still ours
+  const queue = state => fs.writeFileSync(path.join(path.dirname(r.liveFile), "merge-queue.json"), JSON.stringify({entries: [{key: "O/R#7", repo: "O/R", number: 7, status: "queued", state, branch: "other"}]}));
+  queue("held"); r.w.pass({...CFG, repos: ["O/R"]}, s, {now: T0 + 4 * MIN});
+  assert.equal(r.lastSync().rows.length, 1);
+  queue("waiting"); r.w.pass({...CFG, repos: ["O/R"]}, s, {now: T0 + 6 * MIN});
+  assert.deepEqual(r.lastSync().rows, []);
 });
 
 test("a red key whose branch is gone from GitHub is dropped (asked at most once an hour)", t => {

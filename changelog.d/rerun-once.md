@@ -1,0 +1,4 @@
+- One random red check no longer takes a change out of `live`: live-merge and the merge queue rerun a commit's failed jobs once before they pull it or file a to-do, and a pulled change whose checks turn green at the same commit goes back in and its to-do is ticked.
+- CI: installing zsh reads only Ubuntu's own apt sources, so another source being down cannot fail the tests.
+- `board/tools/shots.mjs`: killed in the moment its browser starts, it no longer leaves the browser and its profile behind.
+- Test: reading a bridge's state file waits until the file is whole, instead of taking a half-written one as empty.

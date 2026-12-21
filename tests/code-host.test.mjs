@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {CODE_HOSTS, CODE_HOST_FILE, codeHostLoad, codeHostSave, codeHostCheck, codeHostView} from "../bridge/codehost.mjs";
-import {watchersConfigLoad, watchersConfigPatch, watchersConfigFile, watcherSettingsView, watchersViewAll, watcherAbout, watchersHostSwitch, codeHostStopped, watcherScheduler, watcherOnHost, WATCHER_TABLE} from "../bridge/watchers.mjs";
+import {watchersConfigLoad, watchersConfigPatch, watchersConfigFile, watcherSettingsView, watchersViewAll, watchersHostSwitch, codeHostStopped, watcherScheduler, watcherOnHost, WATCHER_TABLE} from "../bridge/watchers.mjs";
+import {watcherAbout} from "../views/watchers.mjs";
 import {addonManifestCheck, createAddons, ADDON_HOSTS, CORE_ROUTES} from "../bridge/addons.mjs";
 import {forHost} from "../tools/todo-sources-poll.mjs";
 import {addonsBridge, FIXTURES, until} from "./helpers/addons-bridge.mjs";
@@ -66,7 +67,7 @@ test("AC2: on a GitLab bridge the GitHub-only watchers are off, not served, refu
   const c2 = watchersConfigLoad(dir, gl);
   assert.deepEqual(watcherSettingsView(c2, "gitlab").issues.sources, {github: 0, gitlab: 1, plans: 0, jira: false});
   assert.deepEqual(watcherSettingsView(c2, "github").issues.sources, {github: 2, gitlab: 0, plans: 0, jira: false});
-  assert.equal(watcherAbout("issues", c2, "gitlab").next, "1 GitLab project");
+  assert.equal(watcherAbout("issues", watcherSettingsView(c2, "gitlab").issues).next, "1 GitLab project"); // the card's words, from what it serves
   assert.ok(codeHostStopped(c2, "gitlab").includes("2 GitHub repos of Issues and plans"));
   const both = {github: ["a/b"], gitlab: [{host: "h", project: "g/p"}], plans: [], jira: null};
   assert.deepEqual([forHost(both, "gitlab").github, forHost(both, "github").gitlab, forHost(both, undefined).github], [[], [], ["a/b"]]);

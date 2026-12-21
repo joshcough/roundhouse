@@ -412,7 +412,7 @@ import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript
 import {parseQuery as searchQuery, searchAll, chatRows as searchChatRows} from "./search.mjs"; // story #326: search everything
 import {agentsArchivePath} from "./agents.mjs"; // story #326: finished workers are searched too
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
-import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, watcherAbout, WATCHER_ID} from "./watchers.mjs";
+import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -2613,8 +2613,9 @@ setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watche
 process.once("exit", () => watchers.stop()); // a pass running when the bridge stops goes with it (its process group)
 // The Settings part's GitHub line: who `gh` is signed in as and the owners that login can see (cached 10 minutes; at
 // most 10 s each; the token never leaves gh). BRIDGE_WATCHERS_GH replaces gh (tests: a missing or fake one).
-// GET /v1/watchers/<id> (to-do #710): one watcher's card. {watcher (as in the list), about (what it watches), next (what
-// its next pass looks at), passes (its last ones, newest first: bridge/watchers.mjs watcherHistoryAdd), open (the to-dos it
+// GET /v1/watchers/<id> (to-do #710): one watcher's card. {watcher (as in the list), settings (its own, as Settings >
+// Watchers serves them: the board words what it watches and what its next pass looks at from them, views/watchers.mjs
+// watcherAbout; thin bridge M8; none for a job outside the bridge), passes (its last ones, newest first: bridge/watchers.mjs watcherHistoryAdd), open (the to-dos it
 // holds open now: the CI watcher's red runs, the issues watcher's rows, a row watcher's rows, its failing row), todos
 // {<id>: {id, title, done, kind, url?, work?: {agent, label, state?, st?}}} (every to-do the passes and open name, as it is
 // now: work names the worker on it and its state), editable (Run now: the Mac's keyed board), limitSec (a pass's time
@@ -2648,7 +2649,8 @@ function watcherCard(id, editable) {
   }
   // story #197: the pass running now (its time so far and its output, secrets removed) and the time limit of a pass
   const live = watchers.live(id), tt = WATCHER_TABLE.find(t => t.id === id);
-  return [200, {watcher: w, ...watcherAbout(id, {...cfg, [id]: cfg[id] || {}}, codeHostLoad(STATE_DIR).host), passes, open: [...new Set(open)], todos, editable, ...(tt ? {limitSec: tt.timeoutSec || 600} : {}), ...(live ? {live} : {})}];
+  const settings = watcherSettingsView(cfg, codeHostLoad(STATE_DIR).host)[id];
+  return [200, {watcher: w, ...(settings ? {settings} : {}), passes, open: [...new Set(open)], todos, editable, ...(tt ? {limitSec: tt.timeoutSec || 600} : {}), ...(live ? {live} : {})}];
 }
 let ghInfoAt = 0, ghInfoVal = null;
 function ghInfo() {

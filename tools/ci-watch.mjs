@@ -25,8 +25,9 @@
 //      runners or a billing block; a run red only for cancelled jobs), which is passed over for the run before it. A
 //      cancelled or skipped run decides nothing; a re-run still going leaves the key as it was.
 //      A red key is filed only when its run finished after the repo's first read (old failures are not filed), except on
-//      the repo's default branch, whose red state is filed whenever it is seen. Branches the live merger tracks are left
-//      to tools/live-merge.mjs; "branches": "default" watches the default branch only.
+//      the repo's default branch, whose red state is filed whenever it is seen. Branches the live merger tracks (in live,
+//      or pulled for a red check and watched) are left to tools/live-merge.mjs, those in the merge queue to
+//      tools/merge-queue.mjs: each reruns a red check once and files its own row; "branches": "default" watches the default branch only.
 //      A red key whose branch no longer shows in the runs is checked (once an hour) and dropped when the branch is gone.
 //   4. The whole set goes to the bridge each pass with `--todo-sync-file` (source ci, ext
 //      ci:github:<repo>:<workflow id>:<branch>; 50 repos a file): one For Claude row per red key, "CI failed: <repo>
@@ -51,6 +52,8 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
 import {registryFile, registeredRepos, readRecords} from "./live.mjs";
+import {pulledReds} from "./live-reds.mjs";
+import {queueLoad} from "../bridge/mergequeue.mjs";
 import {serviceBeat} from "./service-beat.mjs";
 import {readLimit, noteLimit, limitText, waitLine, RATE_RX} from "./github-limit.mjs";
 import {watcherConfigCheck, watchersConfigLoad, watcherSummaryLine} from "../bridge/watchers.mjs";
@@ -117,15 +120,21 @@ export function saveState(file, s) {
 }
 
 // The branches the live merger tracks, by GitHub repo: {"owner/repo": Set(branch)}. Each registered local repo's origin
-// names its GitHub repo.
+// names its GitHub repo. Also the merge queue's branches (merge-queue.json, beside the registry), but not a held one: the
+// queue files nothing for a draft.
 export function mergerBranches(file = registryFile()) {
   const out = {};
+  for (const e of file ? queueLoad(path.dirname(file)).entries : []) {
+    if (e.status !== "queued" || e.state === "held" || !e.branch) continue;
+    const key = e.repo.toLowerCase();
+    out[key] = new Set([...(out[key] || []), e.branch]);
+  }
   for (const dir of registeredRepos(file)) {
     const u = spawnSync("git", ["-C", dir, "remote", "get-url", "origin"], {encoding: "utf8"});
     const m = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(String(u.stdout || "").trim());
     if (!m) continue;
     const key = m[1].toLowerCase();
-    out[key] = new Set([...(out[key] || []), ...Object.keys(readRecords(dir))]);
+    out[key] = new Set([...(out[key] || []), ...Object.keys(readRecords(dir)), ...pulledReds(dir).map(e => e.branch)]);
   }
   return out;
 }
@@ -333,7 +342,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       const r0 = runs[0], ext = extOf(repo, r0.workflowDatabaseId || 0, r0.headBranch);
       seenExt.add(ext);
       const drop = why => { if (state.red[ext]) { delete state.red[ext]; res.green.push(`${repo} ${r0.workflowName} ${r0.headBranch}: ${why}`); } };
-      if (tracked.has(r0.headBranch)) { drop("the live merger tracks this branch"); continue; }
+      if (tracked.has(r0.headBranch)) { drop("the live merger or the merge queue tracks this branch"); continue; }
       if (cfg.branches === "default" && r0.headBranch !== def) { drop("not the default branch"); continue; }
       let decided = null;
       for (const r of runs) {

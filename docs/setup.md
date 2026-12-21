@@ -224,7 +224,7 @@ Which watchers work with which host:
 | Stories | yes (`gh`) | GitHub-only (issues, labels and blocked-by links); the board has no Plan lane on a GitLab bridge |
 | Actions minutes | yes (`gh`) | GitHub-only (GitHub's billing) |
 | Decisions files | yes (`gh`: one PR per repo per day, into the merge queue) | GitHub-only |
-| Relay usage, Disk space, Worktree cleanup, Work check | yes | yes |
+| Relay usage, Disk space, Worktree cleanup, Work check, Plan usage | yes | yes |
 
 The board's changes lane is named for the host too: "PRs" on a GitHub bridge, "MRs" on a GitLab one (the
 coordinator's own words from `--changes-names` are kept unless they are the other host's word).
@@ -234,7 +234,7 @@ coordinator's own words from `--changes-names` are kept unless they are the othe
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
 into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). Only the
 watchers that work with the bridge's code host are listed (see "Code host" above). CI failures,
-Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup, Work check and Decisions files are on from the start; Actions minutes and Relay usage
+Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup, Work check, Decisions files and Plan usage are on from the start (Plan usage not on a bridge without Claude); Actions minutes and Relay usage
 turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
 - **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
@@ -348,6 +348,13 @@ turn on by themselves once what they watch is set up (GitHub owners ticked under
   o/r (docs/decisions.md, PR #12)" (a link) or "Decision not logged in o/r: held back, <why>". Rows ticked before the bridge
   started recording are added once by `node tools/decisions-backfill.mjs` (`--dry-run` first lists them, by repo, and
   what would be held back); the outcome per row is in `<state>/decisions-state.json`.
+- **Plan usage.** Every 10 minutes, how much of the Claude plan is used, for the chip at the top of the board. It starts
+  `claude`, sends one `get_usage` control request (the figures behind `/usage`) and ends it: no message, so no model turn
+  and no tokens. It skips the pass when every figure is under 5 minutes old. Only percents, dollars and reset times are
+  kept (`<state>/plan-usage.json`). It files no rows; when Claude Code gives no figures, the watcher's line says why. On a
+  bridge started without Claude (`--no-claude`) it is off, whatever `watchers.json` said before, until you switch it on
+  in Settings, Watchers on the Mac's own board (a script cannot). It then asks for these figures only; everything else
+  that needs Claude stays blocked.
 
 Actions minutes, Relay usage, Disk space and Worktree cleanup file their rows through the bridge: a pass prints one `WATCHER-RESULT {"rows": [...], "note": "..."}` line,
 and the bridge adds a new row, updates the one it filed, and ticks a row the pass no longer names (a row you ticked

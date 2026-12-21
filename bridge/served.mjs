@@ -73,7 +73,7 @@ export const SHOWN_TEXT_CASES = [
 export const NOTICE_LEVELS = ["info", "warning", "error"];
 export const NOTICE_ACTIONS = ["settings"];
 // The words in a notice (APPROVALS_OFF_TEXT, usageWarningText, aiText's warning) are views/words.mjs's, which the board
-// also draws Settings' usage meter and an older bridge's approvals line with. The list stays the bridge's: `since` is its
+// also draws the usage line in Settings and an older bridge's approvals line with. The list stays the bridge's: `since` is its
 // memory (noticeClock), the relay usage is served only to the Mac's board, the watcher's words are server.mjs's.
 const LEVEL_RANK = {error: 0, warning: 1, info: 2};
 // What the bridge knows: the AI state (aiStateOf), the watcher (watcherInfo), whether a refusal has no card because

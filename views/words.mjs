@@ -33,7 +33,7 @@ export const agoText = ms => ms < 60000 ? "just now" : spanText(ms) + " ago";
 export const secondsAgoText = ms => { const s = Number.isFinite(+ms) ? Math.floor(Math.max(0, +ms) / 1000) : 0; return s < 60 ? s + " s ago" : agoText(ms); };
 export const TIME_CASES_MS = [0, 999, 5000, 59999, 60000, 61000, 119999, 42 * 60000, 59 * 60000 + 59999, 3600000, 65 * 60000, 47 * 3600000 + 59 * 60000, 48 * 3600000, 3 * 86400000 + 5000, -5000];
 
-// ---- the relay's usage in words (Settings' meter and the relay-budget notice say the same)
+// ---- the relay's usage in words (the usage line in Settings and the relay-budget notice say the same)
 export const APPROVALS_OFF_TEXT = "Approvals are off on this bridge, so refused commands can't be allowed from here. Fix: run ~/bin/update-bridges.sh";
 export const pctText = p => { const t = Math.round(p * 10); return Math.trunc(t / 10) + (t % 10 === 0 ? "" : "." + Math.abs(t % 10)); };
 export const groupedText = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");

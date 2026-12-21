@@ -38,18 +38,41 @@ enum AppProfiles {
     /// To-do #1318: the live profile's address on this network, from its own bridge (GET /v1/status?lan=1 through the
     /// relay, end-to-end encrypted): the pairing code carries none, and a build with no built-in address (an App Store
     /// build, or tools/build-ipad.sh on a Mac without Tailscale) knew none, so a phone on the Mac's Wi-Fi went through the
-    /// relay. Asked at launch, on a new pairing and when the app comes back (at most every 5 minutes unless `force`);
-    /// only for a paired profile whose address is empty or the one learned before (BridgeProfiles.learnAddress).
+    /// relay. To-do #1954 (a new hotel gave the Mac a new address and the app sat on the relay): every address the bridge
+    /// gives is tried straight from here with its token (DirectRediscovery) and the first that answers is kept, so the
+    /// road goes back to the address at once and the next launch starts there; none answers (another network): the
+    /// relay stays. Asked at launch, on a new pairing, when the app comes back, the moment the road takes the relay, and
+    /// every minute while it is on the relay (every 5 minutes otherwise); only for a paired profile whose address is
+    /// empty, the one learned before, or (on the relay) a bare LAN address (BridgeProfiles.learnAddress).
     private static var lastAsked: Date?
+    private static var asking = false
     static func learnAddress(force: Bool = false) async {
-        guard !ChatAppHost.hostedTests, !MacRun.onMac, RelayBoard.link.paired != nil, !DemoMode.isLive() else { return }
+        guard !ChatAppHost.hostedTests, !MacRun.onMac, RelayBoard.link.paired != nil, !DemoMode.isLive(), !asking else { return }
         let p = shared.active
-        guard p.url.isEmpty || p.url == p.lan else { return }
-        if !force, let t = lastAsked, Date().timeIntervalSince(t) < 300 { return }
+        let onRelay = NativeRelay.shared.road.road == .relay
+        guard p.url.isEmpty || p.url == p.lan || (onRelay && DirectRediscovery.lanLiteral(p.url)) else { return }
+        guard DirectRediscovery.due(now: Date(), last: lastAsked, onRelay: onRelay, force: force) else { return }
+        asking = true; defer { asking = false }
         lastAsked = Date()
         guard let a = try? await RelayBoard.link.rpc(method: "GET", path: "/v1/status?app=chat&lan=1", app: "chat", body: nil), a.status == 200,
-              let lan = BridgeProfiles.lanAddress(status: a.body), shared.active.id == p.id else { return }
-        if shared.learnAddress(lan.url, token: lan.token) { BoardShell.log.notice("the bridge's address on this network: learned") }
+              let lan = BridgeProfiles.lanAddresses(status: a.body), shared.active.id == p.id else { return }
+        if let u = await DirectRediscovery.pick(urls: lan.urls, token: lan.token, prefer: shared.active.url), shared.active.id == p.id {
+            if shared.learnAddress(u, token: lan.token, verified: true) { BoardShell.log.notice("the bridge's address on this network: found and kept") }
+            // it answered just now: the next call goes direct (and the connection chip says so) without another probe
+            if RelayBoard.mode() == .auto, shared.active.url == u { NativeRelay.shared.road.directWorked(BoardShell.relayConfig()) }
+            return
+        }
+        // none answered here: the relay stays; an empty address still takes the first, for "Automatic" to try later
+        guard shared.active.id == p.id, shared.active.url.isEmpty, let first = lan.urls.first else { return }
+        if shared.learnAddress(first, token: lan.token) { BoardShell.log.notice("the bridge's address on this network: learned") }
+    }
+
+    /// The minute pump behind learnAddress while the app is in front (to-do #1954): it only asks when due.
+    static func rediscoverLoop() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: UInt64(DirectRediscovery.relayEvery * 1_000_000_000))
+            if UIApplication.shared.applicationState == .active { await learnAddress() }
+        }
     }
 
     /// Tells a profile's bridge about this device's notifications (to-do #329): its switch, its new name, or (`forget`)

@@ -241,14 +241,17 @@ public final class BridgeProfiles: ObservableObject {
     /// Wi-Fi and the relay elsewhere. Only for a paired profile whose address is empty or the one learned before (a new
     /// Wi-Fi lease moves it); an address he typed is his. The road he chose is never touched: a profile with no choice
     /// reads Automatic once it has an address (RoadMode.implied). Returns whether the live address or token changed.
+    /// To-do #1954: `verified` (the app reached the bridge at `url` with `token` just now, DirectRediscovery) may also
+    /// replace a typed address that is a bare LAN address (DirectRediscovery.lanLiteral: the Mac's next lease moves it);
+    /// a typed host name or Tailscale address stays his.
     @discardableResult
-    public func learnAddress(_ url: String, token: String) -> Bool {
+    public func learnAddress(_ url: String, token: String, verified: Bool = false) -> Bool {
         capture()
         guard let i = list.profiles.firstIndex(where: { $0.id == list.active }), list.profiles[i].pairing != nil else { return false }
         let u = url.trimmingCharacters(in: .whitespacesAndNewlines), t = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsed = URL(string: u), parsed.host != nil, ["http", "https"].contains(parsed.scheme ?? "") else { return false }
         let p = list.profiles[i]
-        guard p.url.isEmpty || p.url == p.lan else { return false }
+        guard p.url.isEmpty || p.url == p.lan || (verified && DirectRediscovery.lanLiteral(p.url)) else { return false }
         list.profiles[i].lan = u
         set(Self.urlKey, u); set(Self.tokenKey, t)
         capture()   // persists, and a new address makes the road probe it (addressChanged)
@@ -258,10 +261,16 @@ public final class BridgeProfiles: ObservableObject {
     /// The `lan` part of a status answer (bridge/phonerelay.mjs lanUrls): its first http(s) address and the token, nil
     /// when the bridge listens on no address another machine reaches.
     nonisolated public static func lanAddress(status: Data) -> (url: String, token: String)? {
+        guard let all = lanAddresses(status: status), let u = all.urls.first else { return nil }
+        return (u, all.token)
+    }
+    /// To-do #1954: every usable address of the `lan` part, in the bridge's order (private IPv4 first), and the token; nil
+    /// when there is none.
+    nonisolated public static func lanAddresses(status: Data) -> (urls: [String], token: String)? {
         guard let o = try? JSONSerialization.jsonObject(with: status) as? [String: Any], let lan = o["lan"] as? [String: Any],
               let urls = lan["urls"] as? [String] else { return nil }
-        guard let u = urls.first(where: { s in URL(string: s).map { $0.host != nil && ["http", "https"].contains($0.scheme ?? "") } ?? false }) else { return nil }
-        return (u, lan["token"] as? String ?? "")
+        let ok = urls.filter { s in URL(string: s).map { $0.host != nil && ["http", "https"].contains($0.scheme ?? "") } ?? false }
+        return ok.isEmpty ? nil : (ok, lan["token"] as? String ?? "")
     }
 
     /// A profile's notifications switch (to-do #329). Returns whether it changed (the caller tells that bridge).

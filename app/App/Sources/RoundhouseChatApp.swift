@@ -141,6 +141,10 @@ struct ChatScreen: View {
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await decide(); await AppProfiles.learnAddress() } } }
         // to-do #1318: a new pairing (and launch) asks the bridge where it is on this network
         .onReceive(RelayBoard.link.$paired.map { $0?.code }.removeDuplicates()) { _ in Task { await AppProfiles.learnAddress(force: true) } }
+        // to-do #1954: the Mac's address moved (a new hotel, a new lease): the moment the road takes the relay, and every
+        // minute while it stays there, the bridge is asked where it is now and the app goes back to the address it finds
+        .onReceive(RoadWatch.shared.$road.removeDuplicates()) { r in if r == .relay { Task { await AppProfiles.learnAddress(force: true) } } }
+        .task { await AppProfiles.rediscoverLoop() }
         // story #325: a tap on the widget or the Live Activity opens its lane
         .onOpenURL { url in if let a = LiveActivityHost.action(url) { ShellRouter.shared.send(a) } }
         // Every status read keeps this address's answer for the next decision.

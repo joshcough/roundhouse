@@ -346,6 +346,28 @@ final class ProfilesTests: XCTestCase {
         XCTAssertNil(BridgeProfiles.lanAddress(status: Data(#"{"lan":{"urls":[],"token":"t"}}"#.utf8)), "loopback only: none")
         XCTAssertNil(BridgeProfiles.lanAddress(status: Data(#"{"now":null}"#.utf8)), "an older bridge says nothing")
         XCTAssertNil(BridgeProfiles.lanAddress(status: Data("x".utf8)))
+        XCTAssertEqual(BridgeProfiles.lanAddresses(status: ok)?.urls, ["http://192.168.1.20:8788", "http://10.0.0.7:8788"], "to-do #1954: every one, in order")
+        XCTAssertNil(BridgeProfiles.lanAddresses(status: Data(#"{"lan":{"urls":["nonsense"],"token":"t"}}"#.utf8)))
+    }
+
+    /// To-do #1954 ("my laptop IP changed ... rather than me having to pair again"): an address the app just reached with
+    /// the profile's token moves a typed bare LAN address (the hotel's old lease) too; a typed host name stays his, and
+    /// an unverified answer still never moves a typed address.
+    func testAVerifiedAddressMovesATypedLanAddressButNotAHostName() async throws {
+        let link = makeLink()
+        let p = BridgeProfiles(store: store, defaults: defaults, link: link)
+        _ = p.addRelay(name: "Home")
+        try await pairLive(link, relayURL: "https://relay-one.test")
+        p.capture()
+        XCTAssertTrue(p.update(p.activeID, name: nil, url: "http://192.168.1.20:8788", token: "tok"))
+        XCTAssertFalse(p.learnAddress("http://192.168.7.31:8788", token: "tok"), "not verified: a typed address is his")
+        XCTAssertTrue(p.learnAddress("http://192.168.7.31:8788", token: "tok", verified: true), "it answered: the new lease replaces the old")
+        XCTAssertEqual(p.active.url, "http://192.168.7.31:8788"); XCTAssertEqual(p.active.lan, "http://192.168.7.31:8788")
+        XCTAssertEqual(defaults.string(forKey: BridgeProfiles.urlKey), "http://192.168.7.31:8788", "saved: the next launch goes direct")
+        XCTAssertTrue(p.learnAddress("http://10.0.0.7:8788", token: "tok"), "now a learned address: the next lease follows as before")
+        XCTAssertTrue(p.update(p.activeID, name: nil, url: "https://mac.vpn.test:8788", token: "mine"))
+        XCTAssertFalse(p.learnAddress("http://192.168.7.31:8788", token: "tok", verified: true), "a host name he typed stays")
+        XCTAssertEqual(p.active.url, "https://mac.vpn.test:8788")
     }
 
     func testABrokenStoreFallsBackToMigration() {

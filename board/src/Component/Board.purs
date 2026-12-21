@@ -58,6 +58,7 @@ import Component.JiraPanel as JiraPanel
 import Bridge.Types.Story (decodeStoriesPage)
 import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
 import Component.PlanPanel as PlanPanel
+import Bridge.Types.PlanUsage (planChip)
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession, resetSession) -- to-do #516, story #357
 import Component.SessionMenu as SessionMenu -- story #357
@@ -722,6 +723,7 @@ header s =
             Just st | not (null st.holds) -> HH.span [ cls [ "cards" ], testId "board.cards" ] [ HH.text (show (length st.holds) <> (if length st.holds == 1 then " card waiting in the app" else " cards waiting in the app")) ]
             _ -> HH.text ""
         ]
+    , planChipView
     , connChip
     , Settings.usageGauge (settingsView s)
     , Settings.profileChip (settingsView s)
@@ -736,6 +738,20 @@ header s =
   where
   cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
   st = connState cin
+  -- msg #1848: how much of the Claude plan is used, always on the top bar, left of the connection chip; a tap opens
+  -- Settings > Tokens (the Plan usage card). Hidden with no reading.
+  planChipView = case s.status >>= _.plan >>= planChip s.tz s.now of
+    Nothing -> HH.text ""
+    Just c ->
+      HH.button
+        [ cls [ "chip", "plan-chip", clsIf (c.tone /= "") ("plan-chip-" <> c.tone) ]
+        , HP.type_ HP.ButtonButton
+        , HE.onClick \_ -> SettingsShow SettingsTab.Tokens
+        , testId "board.planChip"
+        , HP.title c.tip
+        , HP.attr (HH.AttrName "aria-label") (c.tip <> " (opens Settings)")
+        ]
+        [ HH.span [ cls [ "plan-chip-long" ], testId "board.planChip.long" ] [ HH.text c.long ], HH.span [ cls [ "plan-chip-short" ], testId "board.planChip.short" ] [ HH.text c.short ] ]
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings on its Connection tab
   connChip =

@@ -67,6 +67,14 @@ a { color: var(--accent); }
 .conn { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
   background: var(--panel2); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 10px; min-height: 32px; cursor: pointer; }
 .conn.bad { color: var(--bad); }
+/* msg #1848: the plan chip left of the connection chip: "Week 19% · 5h 12%", just "19%" on a phone; warn when used is
+   ahead of the time gone, bad from 90%; words come with the colour (title, aria-label) */
+.plan-chip { font-size: 12px; color: var(--text); white-space: nowrap; flex: 0 1 auto; min-height: 32px; border-radius: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.plan-chip.plan-chip-warn { color: var(--warn); border-color: var(--warn); }
+.plan-chip.plan-chip-bad { color: var(--bad); border-color: var(--bad); }
+.plan-chip .plan-chip-short { display: none; }
+@media (max-width: 600px) { .plan-chip { padding: 5px 8px; } .plan-chip .plan-chip-long { display: none; } .plan-chip .plan-chip-short { display: inline; } }
+@media (pointer: coarse) { .plan-chip { min-height: 44px; } }
 .conn.reconnecting { color: var(--dim); }
 /* the bridge's or Claude's words when there are any ("Claude busy", "Wrong token: check Settings") */
 .conn-words { font-size: 12px; color: var(--dim); white-space: nowrap; flex: none; }

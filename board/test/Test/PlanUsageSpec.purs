@@ -6,12 +6,20 @@ module Test.PlanUsageSpec where
 
 import Prelude
 
-import Bridge.Types.PlanUsage (decodePlanUsage, planLine, planTone)
+import Bridge.Types.PlanUsage (decodePlanUsage, planChip, planLine, planTone)
+import Component.Board (header, initialState)
+import Data.Argonaut.Parser (jsonParser)
+import Data.Array (elemIndex, filter)
+import Data.Either (hush)
+import Effect (Effect)
+import Data.String (Pattern(..), contains)
+import Effect.Class (liftEffect)
+import Effect.Ref as Ref
 import Bridge.Types.Status (decodeStatus)
 import Bridge.Types.Tokens (decodeTokensPage)
 import Component.TokensSettings (tokensBody)
 import Data.Array (elem)
-import Data.Maybe (Maybe(..), isNothing)
+import Data.Maybe (Maybe(..), isNothing, maybe)
 import Halogen.HTML as HH
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -29,7 +37,12 @@ spendJson :: String
 spendJson = """{"windows":[{"key":"spend_limit","label":"Spend limit","used":62.8,"left":37.2,"resetsAt":1798761600000,"at":1797854340000,"from":"statusline","usedUsd":314.12,"limitUsd":500,"period":"monthly"}],"at":1797854340000,"old":false}"""
 
 spec :: Spec Unit
-spec = describe "Plan usage (story #364)" do
+spec = do
+  chipSpec
+  mainSpec
+
+mainSpec :: Spec Unit
+mainSpec = describe "Plan usage (story #364)" do
   it "GET /v1/status `plan` decodes; an older bridge or no reading: Nothing" do
     let st = parse ("{\"plan\": " <> planJson <> "}") >>= decodeStatus
     (map (map _.key) (st >>= _.plan <#> _.windows)) `shouldEqual` Just [ "seven_day", "five_hour" ]
@@ -61,3 +74,42 @@ spec = describe "Plan usage (story #364)" do
     elem "testid=board.tokensPlanNone" none `shouldEqual` true
     elem "text=\"statusLine\": {\"type\": \"command\", \"command\": \"node ~/rh/tools/statusline-usage.mjs\"}," none `shouldEqual` true
     elem "text=37% left (63% used), $314 of $500 a month used" spend `shouldEqual` true
+
+-- msg #1848: the plan chip on the top bar, left of the connection chip, on every tab
+chipJson :: Number -> Number -> Number -> String
+chipJson week weekReset five = "{\"windows\":[{\"key\":\"seven_day\",\"label\":\"This week\",\"used\":" <> show week <> ",\"resetsAt\":" <> show weekReset <> "},{\"key\":\"five_hour\",\"label\":\"5-hour\",\"used\":" <> show five <> ",\"resetsAt\":1797861600000}]}"
+
+headerFacts :: Maybe String -> Effect (Array String)
+headerFacts plan = do
+  ref <- Ref.new ""
+  let
+    st = hush (jsonParser ("{\"aiState\":\"live\"" <> maybe "" (\p -> ",\"plan\":" <> p) plan <> "}")) >>= decodeStatus
+  pure (htmlFacts (header ((initialState { key: "k", token: ref, native: false }) { status = st, now = now })))
+
+chipSpec :: Spec Unit
+chipSpec = describe "The plan chip in the header (msg #1848)" do
+  it "shows the week's percent used, then the 5-hour window, directly left of the connection chip" do
+    f <- liftEffect (headerFacts (Just (chipJson 10.0 1798361200000.0 12.0)))
+    let ids = filter (contains (Pattern "testid=")) f
+    elem "text=Week 10% · 5h 12%" f `shouldEqual` true
+    elem "text=10%" f `shouldEqual` true
+    map (_ + 1) (elemIndex "testid=board.planChip" ids) `shouldEqual` elemIndex "testid=board.planChip.long" ids
+    (elemIndex "testid=board.planChip" ids < elemIndex "testid=board.conn" ids) `shouldEqual` true
+  it "the title spells it out" do
+    case parse (chipJson 10.0 1798361200000.0 12.0) >>= decodePlanUsage >>= planChip 0.0 now of
+      Just c -> do
+        c.tip `shouldEqual` "10% of this week's plan used, resets Dec 27 8:46 AM. 5-hour window: 12% used, resets in 2h 00m"
+        c.tone `shouldEqual` ""
+      Nothing -> false `shouldEqual` true
+  it "warn when used is ahead of the time gone; bad from 90%" do
+    -- week resets in 6 days (1 day gone = 14%): 41% used is ahead
+    (parse (chipJson 41.0 (now + 6.0 * 86400000.0) 1.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tone) `shouldEqual` Just "warn"
+    (parse (chipJson 91.0 (now + 6.0 * 86400000.0) 1.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tone) `shouldEqual` Just "bad"
+    (parse (chipJson 10.0 (now + 6.0 * 86400000.0) 1.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tone) `shouldEqual` Just ""
+  it "hidden with no reading" do
+    f <- liftEffect (headerFacts Nothing)
+    elem "testid=board.planChip" f `shouldEqual` false
+  it "a tap opens Settings > Tokens" do
+    f <- liftEffect (headerFacts (Just (chipJson 10.0 1798361200000.0 12.0)))
+    -- the button's click is SettingsShow Tokens (Board.header); facts show the button and its spelled-out label
+    elem "testid=board.planChip" f `shouldEqual` true

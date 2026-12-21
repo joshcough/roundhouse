@@ -13,6 +13,8 @@ module Bridge.Types.PlanUsage
   , dollarsText
   , nbLabel
   , planTone
+  , PlanChip
+  , planChip
   , resetText
   ) where
 
@@ -20,7 +22,7 @@ import Prelude
 
 import Data.Argonaut.Core (Json)
 import Data.Array (concatMap, filter, find, mapMaybe, null)
-import Data.Foldable (minimum)
+import Data.Foldable (maximum, minimum)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, toLower)
@@ -123,3 +125,40 @@ planTone p =
     least = fromMaybe 100.0 (minimum (map _.left (filter (\w -> w.key == "seven_day" || w.key == "five_hour" || w.key == "spend_limit") p.windows)))
   in
     if p.limit == Just 0 || least <= 0.0 then "bad" else if least < 20.0 then "warn" else ""
+
+-- | The header's chip (always visible): the week's percent USED ("Week 19%"), then the 5-hour window's when there is
+-- | one ("5h 12%"); `short` is the lead window's percent alone, for a phone. `tone` is "bad" from 90% used, "warn" when
+-- | a window is used faster than its time has gone (pace), else "". `tip` spells it out for the title and aria-label.
+type PlanChip = { word :: String, long :: String, short :: String, tone :: String, tip :: String }
+
+planChip :: Number -> Number -> PlanUsage -> Maybe PlanChip
+planChip tz now p = do
+  lead <- case find (\w -> w.key == "seven_day") p.windows of
+    Just w -> Just w
+    Nothing -> find (const true) p.windows
+  let
+    five = if lead.key == "five_hour" then Nothing else find (\w -> w.key == "five_hour") p.windows
+    shown = [ lead ] <> maybe [] pure five
+    toneOf w = if w.used >= 90.0 then 2 else if paced w then 1 else 0
+    worst = fromMaybe 0 (maximum (map toneOf shown))
+    word = if lead.key == "seven_day" then "Week" else nbLabel lead.label
+    what = if lead.key == "seven_day" then "this week's plan" else "the " <> toLower lead.label <> (if lead.key == "five_hour" then " window" else "")
+    tip = usedPct lead <> " of " <> what <> " used, resets " <> resetText tz now lead.resetsAt
+      <> maybe "" (\w -> ". 5-hour window: " <> usedPct w <> " used, resets in " <> span (w.resetsAt - now)) five
+      <> (if worst == 2 then ". Almost used up." else if worst == 1 then ". Used faster than the time has gone." else "")
+  pure
+    { word
+    , long: word <> " " <> usedPct lead <> maybe "" (\w -> " · 5h " <> usedPct w) five
+    , short: usedPct lead
+    , tone: if worst == 2 then "bad" else if worst == 1 then "warn" else ""
+    , tip
+    }
+  where
+  -- used ahead of the time elapsed in the window (the week is 7 days, the 5-hour window 5 hours)
+  paced w = case windowMs w.key of
+    Just len -> let elapsed = max 0.0 (min 1.0 (1.0 - (w.resetsAt - now) / len)) in w.used > elapsed * 100.0
+    Nothing -> false
+  windowMs = case _ of
+    "seven_day" -> Just (7.0 * 86400000.0)
+    "five_hour" -> Just (5.0 * 3600000.0)
+    _ -> Nothing

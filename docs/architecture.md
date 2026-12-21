@@ -336,7 +336,8 @@ Workers never wait on GitHub. Two loops land their PRs:
   change reaches you as soon as its local tests pass; GitHub's checks and the merge come after.
 - **The merge queue** (`--merge-queue`, `tools/merge-queue.mjs`): for repos without a live branch. A queued PR is
   squash-merged once every check is green; a check that is red, and red again after one rerun, becomes a For Claude row
-  with its log tail. A branch that is trying in `live`, or was dropped from it, waits until it has passed there.
+  with its log tail. A branch that is trying in `live`, was dropped from it, or (in a repo that uses `live`) was never
+  recorded there, waits until it has passed there; after 24 hours held, one For Claude row.
 
 ```mermaid
 flowchart TB

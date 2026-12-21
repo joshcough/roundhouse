@@ -13,8 +13,8 @@ import {runSuite, promote, suiteNeeded, suiteLog} from "../tools/live-suite.mjs"
 import {sleepIn} from "../tools/mac-sleep.mjs";
 import {patchRed} from "../tools/live-reds.mjs";
 import {liveHold} from "../tools/live-hold.mjs";
-import {queuePass} from "../tools/merge-queue.mjs";
-import {withQueue, queueLoad} from "../bridge/mergequeue.mjs";
+import {queuePass, LIVE_HOLD_ROW_MS} from "../tools/merge-queue.mjs";
+import {withQueue, queueLoad, listText} from "../bridge/mergequeue.mjs";
 import {mergePass, beatLabel} from "../tools/live-merge.mjs";
 import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS, BUILT_CHECKOUT_SKIP} from "../tools/live-fast.mjs";
 import {tempDir} from "./helpers/temp.mjs";
@@ -253,8 +253,62 @@ test("the merge queue never merges a branch that is trying in live or was droppe
   head.sha = a.sha;
   assert.equal(pass()[0], "merged");
   assert.equal(merges.length, 1);
-  assert.equal(liveHold({repo: "o/r", branch: "never-in-live", sha: a.sha}, reg), "", "a branch live never had is the queue's own");
-  assert.equal(liveHold({repo: "o/other", branch: "a", sha: a.sha}, reg), "");
+  assert.match(liveHold({repo: "o/r", branch: "never-in-live", sha: a.sha}, reg), /no pass in live/, "a repo that uses live: a branch it never had waits for one (#2161)");
+  assert.equal(liveHold({repo: "o/other", branch: "a", sha: a.sha}, reg), "", "a repo without live: the queue's own");
+});
+
+// To-do #2161: `--merge-signoff` queues a PR before its branch has any record in live, and GitHub's checks alone then merged
+// it (PR #450). In a repo that uses live it waits for live's pass at its head; a repo without live merges as before; a hold
+// nobody ends files one For Claude to-do after LIVE_HOLD_ROW_MS.
+test("a signed-off PR with no live record waits for live's pass at its head; a repo without live merges on green; 24 h held files one to-do", () => {
+  const {dir, repo} = world();
+  const a = feature(dir, repo, "a");
+  G(repo, "remote", "set-url", "origin", "git@github.com:O/R.git");
+  const state = path.join(dir, "state"), reg = path.join(state, "live-repos.json");
+  mkdirSync(state);
+  writeFileSync(reg, JSON.stringify({repos: {[repo]: {}}}));
+  const merges = [];
+  const gh = args => {
+    const r = args[args.indexOf("-R") + 1];
+    if (args[1] === "view") return {ok: true, out: JSON.stringify({number: 9, state: merges.some(m => m.includes(r)) ? "MERGED" : "OPEN", headRefName: "a", headRefOid: a.sha, labels: [], mergeable: "MERGEABLE"}), err: ""};
+    if (args[1] === "checks") return {ok: true, out: JSON.stringify([{name: "test", bucket: "pass"}]), err: ""};
+    merges.push(args); return {ok: true, out: "", err: ""};
+  };
+  const T0 = Date.UTC(2026, 11, 22, 1, 0);
+  withQueue(state, "test", box => {
+    box.entries.push({key: "o/r#9", repo: "o/r", number: 9, url: "https://github.com/o/r/pull/9", at: T0, status: "queued", state: "waiting", ui: true, signoff: {ok: true}});
+    box.entries.push({key: "o/plain#9", repo: "o/plain", number: 9, url: "https://github.com/o/plain/pull/9", at: T0, status: "queued", state: "waiting", ui: true, signoff: {ok: true}});
+  });
+  const entryOf = key => queueLoad(state).entries.find(e => e.key === key);
+
+  let r = queuePass(state, {gh, liveFile: reg, now: T0});
+  assert.equal(entryOf("o/plain#9").status, "merged", "a repo without live merges on green, as before");
+  assert.deepEqual(merges.map(m => m[m.indexOf("-R") + 1]), ["o/plain"]);
+  const e = entryOf("o/r#9");
+  assert.deepEqual([e.status, e.state], ["queued", "held"]);
+  assert.ok(e.why.startsWith(`no pass in live at ${a.sha.slice(0, 9)}: record it with tools/live.sh ${repo} --try a ${a.sha.slice(0, 9)} --worktree <its worktree>`), e.why);
+  assert.match(e.why, /tools\/live\.sh .*--try/);
+  assert.match(listText(queueLoad(state)), /o\/r#9 held: .*no pass in live/, "--merge-queue-list says why");
+  assert.deepEqual(r.rows, []);
+
+  r = queuePass(state, {gh, liveFile: reg, now: T0 + LIVE_HOLD_ROW_MS - 60000});
+  assert.deepEqual(r.rows, [], "no to-do before 24 h");
+  r = queuePass(state, {gh, liveFile: reg, now: T0 + LIVE_HOLD_ROW_MS});
+  assert.equal(r.rows.length, 1, "one For Claude to-do after 24 h held");
+  assert.equal(r.rows[0].kind, "for-claude");
+  assert.match(r.rows[0].title, /o\/r#9/);
+  assert.match(r.rows[0].detail, /no pass in live/);
+  const again = queuePass(state, {gh, liveFile: reg, now: T0 + LIVE_HOLD_ROW_MS + 120000});
+  assert.deepEqual(again.rows.map(x => x.key), r.rows.map(x => x.key), "the same row (one to-do), not a new one each pass");
+  assert.equal(entryOf("o/r#9").state, "held");
+  assert.equal(merges.length, 1);
+
+  stampWhole(repo, a.sha);
+  livePassed(repo, "a", a.sha);
+  r = queuePass(state, {gh, liveFile: reg, now: T0 + LIVE_HOLD_ROW_MS + 240000});
+  assert.equal(entryOf("o/r#9").status, "merged", "released once live records a pass at its head");
+  assert.deepEqual(r.rows, [], "the to-do ticks itself");
+  assert.equal(merges.length, 2);
 });
 
 const stamp = d => { const p = n => String(n).padStart(2, "0"); const x = new Date(d.getTime() + 8 * 3600e3); return `${x.getUTCFullYear()}-${p(x.getUTCMonth() + 1)}-${p(x.getUTCDate())} ${p(x.getUTCHours())}:${p(x.getUTCMinutes())}:${p(x.getUTCSeconds())} +0800`; };

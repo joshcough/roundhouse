@@ -10,7 +10,7 @@
 //           ui?: true (a UI job: merged only with its reviewer's sign-off), signoff?: {ok, leftovers?, at},
 //           state?: "waiting"|"held"|"red"|"conflict"|"signoff"|"no-checks"|"error", why?, sha?, red?: {sha, checks, tail},
 //           rerun?: {sha, at, runs, refused?} (the one rerun of a red head: tools/rerun-once.mjs),
-//           doneAt?, fails?}
+//           liveHeld?: {sha, at} (since when live has held this head: tools/live-hold.mjs, to-do #2161), doneAt?, fails?}
 // A merged or closed entry is kept DONE_KEEP_MS (the board and --merge-queue-list show it), then dropped.
 import fs from "node:fs";
 import path from "node:path";

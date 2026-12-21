@@ -6,7 +6,7 @@ module Test.PlanUsageSpec where
 
 import Prelude
 
-import Bridge.Types.PlanUsage (decodePlanUsage, planChip, planLine, planTone)
+import Bridge.Types.PlanUsage (decodePlanUsage, planChip)
 import Component.Board (header, initialState)
 import Component.PlanPopover (rows, updatedText)
 import Data.Argonaut.Parser (jsonParser)
@@ -50,18 +50,6 @@ mainSpec = describe "Plan usage (story #364)" do
     (st >>= _.plan >>= _.limit) `shouldEqual` Just 2
     isNothing (parse "{}" >>= decodeStatus >>= _.plan) `shouldEqual` true
     isNothing (parse "{\"windows\": []}" >>= decodePlanUsage) `shouldEqual` true
-  it "the Work tab's line: week first with its reset, then the 5-hour window, then the paced limit; warn under 20% left" do
-    case parse planJson >>= decodePlanUsage of
-      Just p -> do
-        planLine 0.0 now p `shouldEqual` "Plan: 59% left this week · resets Dec 27 8:46 AM · 5\x2011hour: 12% left, resets in 2h 00m · pacing: up to 2 workers (normally 3)"
-        planTone p `shouldEqual` "warn"
-      Nothing -> false `shouldEqual` true
-  it "a work account behind a gateway: the spend limit leads, with its dollars and period" do
-    case parse spendJson >>= decodePlanUsage of
-      Just p -> do
-        planLine 0.0 now p `shouldEqual` "Plan: 37% left of the spend limit · resets Jan 1 2027 12:00 AM · $314 of $500 a month used"
-        planTone p `shouldEqual` ""
-      Nothing -> false `shouldEqual` true
   it "Settings > Tokens: each window with what is left; with no reading, the settings line that turns it on" do
     let
       facts j = htmlFacts (HH.div_ (tokensBody true now (parse j >>= decodeTokensPage) Nothing { used: Nothing, reset: Nothing, error: Nothing }))

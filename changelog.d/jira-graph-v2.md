@@ -1,0 +1,1 @@
+- The Jira tab's graph (to-do #1907): stories only (no epic boxes, no dashed parent arrows; a line names the epics left out) and direct links only (an arrow a longer chain already shows is not drawn). Zoom: − / 100% / + / Fit over the drawing, a pinch on an iPad, ctrl/⌘ + scroll or a trackpad pinch on a Mac; it still scrolls sideways.

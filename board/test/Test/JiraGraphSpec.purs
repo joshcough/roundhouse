@@ -9,8 +9,10 @@ import Bridge.Types.Agent (Agent, decodeAgent)
 import Bridge.Types.Graph (Graph)
 import Bridge.Types.Jira (JiraPage, decodeJiraPage)
 import Bridge.Types.Todo (Todo, decodeTodo)
+import Component.Action (Action)
+import Halogen.HTML as HH
 import Component.GraphPanel as GraphPanel
-import Component.JiraGraph (TicketGraph, jiraWork, namesKey, ticketGraph, ticketUrl)
+import Component.JiraGraph (TicketGraph, directLinks, graphNote, jiraWork, namesKey, ticketGraph, ticketUrl)
 import Component.JiraHelpers (applyPage, filterRows, issues, noJira, pickedLists)
 import Component.JiraPanel as JiraPanel
 import Component.Lanes (Lane(..), decode, defaultLayout, encode, graphOn, setGraph)
@@ -23,6 +25,7 @@ import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Effect.Exception (error)
 import Graph.Layout as L
+import Graph.Zoom (clampZoom, fitZoom, percent, stepZoom, zoomStep)
 import Node.Encoding (Encoding(..))
 import Node.FS.Sync (readTextFile)
 import Test.PlanSpec (has, hasText, now)
@@ -30,12 +33,22 @@ import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Test.TodoPicturesSpec (htmlFacts)
 
+foreign import sizeFacts :: forall w. HH.HTML w Action -> Array String
+
 loadPage :: Aff JiraPage
-loadPage = do
-  text <- liftEffect (readTextFile UTF8 "test/fixtures/jira-graph.json")
+loadPage = loadFile "test/fixtures/jira-graph.json"
+
+-- | To-do #1907: shaped like his SDPC board (two epics, 22 stories, four linked tickets outside the list, a done root
+-- | many stories wait on directly and through others; 10 links a row at most, as the poll sends them).
+loadBig :: Aff JiraPage
+loadBig = loadFile "test/fixtures/jira-graph-big.json"
+
+loadFile :: String -> Aff JiraPage
+loadFile f = do
+  text <- liftEffect (readTextFile UTF8 f)
   case hush (jsonParser text) >>= decodeJiraPage of
     Just p -> pure p
-    Nothing -> throwError (error "jira-graph.json did not decode")
+    Nothing -> throwError (error (f <> " did not decode"))
 
 todos :: Array Todo
 todos = mapMaybe (\s -> hush (jsonParser s) >>= decodeTodo)
@@ -54,7 +67,7 @@ agents = mapMaybe (\s -> hush (jsonParser s) >>= decodeAgent)
   ]
 
 props :: TicketGraph -> GraphPanel.Props
-props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: tg.dashed, bar: const Nothing, note: Nothing, jira: tg.jira }
+props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0 }
 
 ids :: Graph -> Array String
 ids g = map _.id g.nodes
@@ -68,13 +81,14 @@ spec = describe "the Jira tab's graph (story #363)" do
     map (\l -> l.rel <> " " <> l.key) abc13 `shouldEqual` [ "parent ABC-10", "blocks ABC-12", "blockedBy OPS-7" ]
     map _.cat (filter (\l -> l.key == "OPS-7") abc13) `shouldEqual` [ "done" ]
 
-  it "AC1, AC2: every shown ticket a box; linked tickets not shown dimmed; blocks edges from the blocker (done when it is), parent edges dashed, each pair once" do
+  it "AC1, AC2 (#1907): every shown story a box, no epic; linked tickets not shown dimmed; blocks edges from the blocker (done when it is), no parent edge, each pair once" do
     p <- loadPage
     let tg = ticketGraph p.host (issues p.lists) (const [])
-    ids tg.graph `shouldEqual` [ "ABC-12", "ABC-13", "ABC-14", "ABC-10", "ABC-15", "OPS-7" ]
+    ids tg.graph `shouldEqual` [ "ABC-12", "ABC-13", "ABC-14", "ABC-15", "OPS-7" ]
     tg.dim `shouldEqual` [ "OPS-7" ]
-    sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual` [ "ABC-12>ABC-10", "ABC-12>ABC-14", "ABC-13>ABC-10", "ABC-13>ABC-12", "OPS-7>ABC-13" ]
-    sort tg.dashed `shouldEqual` [ "ABC-12 ABC-10", "ABC-13 ABC-10" ]
+    sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual` [ "ABC-12>ABC-14", "ABC-13>ABC-12", "OPS-7>ABC-13" ]
+    tg.parents `shouldEqual` [ "ABC-10" ]
+    graphNote tg `shouldEqual` Just "Stories only: 1 epic not drawn (ABC-10)."
     map _.done (filter (\e -> e.from == "OPS-7") tg.graph.edges) `shouldEqual` [ true ]
     (find (\n -> n.id == "ABC-13") tg.graph.nodes >>= _.status) `shouldEqual` Just "In Review"
     (_.url <$> find (\b -> b.id == "OPS-7") tg.jira) `shouldEqual` Just (Just "https://acme.atlassian.net/browse/OPS-7")
@@ -83,11 +97,72 @@ spec = describe "the Jira tab's graph (story #363)" do
   it "AC1: the graph follows the tab: one list picked, or the filter box, draws only those (the other end of a link faded)" do
     p <- loadPage
     let one = ticketGraph p.host (issues (pickedLists (Just "Epics and bugs") p.lists)) (const [])
-    ids one.graph `shouldEqual` [ "ABC-10", "ABC-15" ]
+    ids one.graph `shouldEqual` [ "ABC-15" ] -- the epic ABC-10 is no box
     length one.graph.edges `shouldEqual` 0
     let f = ticketGraph p.host (issues (map (\l -> l { rows = filterRows "per-tenant" l.rows }) p.lists)) (const [])
-    ids f.graph `shouldEqual` [ "ABC-12", "ABC-14", "ABC-10", "ABC-13" ]
-    f.dim `shouldEqual` [ "ABC-10", "ABC-13" ]
+    ids f.graph `shouldEqual` [ "ABC-12", "ABC-14", "ABC-13" ]
+    f.dim `shouldEqual` [ "ABC-13" ]
+
+  it "#1907: stories only on his board's shape: no epic or parent box (by type, or named as a story's parent), no arrow to one" do
+    p <- loadBig
+    let tg = ticketGraph p.host (issues p.lists) (const [])
+    tg.parents `shouldEqual` [ "SDPC-41", "SDPC-45" ]
+    filter (\k -> k == "SDPC-41" || k == "SDPC-45") (ids tg.graph) `shouldEqual` []
+    filter (\e -> e.from == "SDPC-41" || e.to == "SDPC-41" || e.from == "SDPC-45" || e.to == "SDPC-45") tg.graph.edges `shouldEqual` []
+    length tg.graph.nodes `shouldEqual` 26 -- 22 stories and the 4 linked from outside the list
+    sort tg.dim `shouldEqual` [ "SDPC-42", "SDPC-55", "SDPC-56", "SDPC-58" ]
+    -- a sub-task's parent is a story: it stays
+    let sub = [ { row: { key: "S-2", summary: "a sub-task", status: "", cat: "new", assignee: Nothing, kind: Just "Sub-task", url: Nothing, links: [ { key: "S-1", rel: "parent", summary: "a story", status: "", cat: "new" } ] }, lists: [ "x" ] }, { row: { key: "S-1", summary: "a story", status: "", cat: "new", assignee: Nothing, kind: Just "Story", url: Nothing, links: [] }, lists: [ "x" ] } ]
+    ids (ticketGraph p.host sub (const [])).graph `shouldEqual` [ "S-2", "S-1" ]
+
+  it "#1907: direct links only on his board's shape: 47 blocks links, 29 drawn (a longer chain implies the other 18)" do
+    p <- loadBig
+    let tg = ticketGraph p.host (issues p.lists) (const [])
+    sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual`
+      [ "SDPC-43>SDPC-55", "SDPC-43>SDPC-57", "SDPC-49>SDPC-51", "SDPC-49>SDPC-52", "SDPC-49>SDPC-64", "SDPC-50>SDPC-43", "SDPC-50>SDPC-51", "SDPC-50>SDPC-58", "SDPC-50>SDPC-64", "SDPC-51>SDPC-42", "SDPC-51>SDPC-68", "SDPC-51>SDPC-70", "SDPC-52>SDPC-43", "SDPC-52>SDPC-56", "SDPC-52>SDPC-67", "SDPC-55>SDPC-59", "SDPC-55>SDPC-60", "SDPC-55>SDPC-62", "SDPC-57>SDPC-61", "SDPC-59>SDPC-78", "SDPC-63>SDPC-65", "SDPC-63>SDPC-66", "SDPC-64>SDPC-55", "SDPC-64>SDPC-65", "SDPC-64>SDPC-72", "SDPC-64>SDPC-73", "SDPC-66>SDPC-43", "SDPC-68>SDPC-69", "SDPC-70>SDPC-71" ]
+    tg.implied `shouldEqual` 18
+    graphNote tg `shouldEqual` Just "Stories only: 2 epics not drawn (SDPC-41, SDPC-45). 18 links a longer chain of arrows already shows left out."
+
+  it "#1907: the transitive reduction: a chain, a diamond, a cycle (never two links dropping each other), order kept" do
+    let
+      e a b = { from: a, to: b }
+      show' = map (\x -> x.from <> ">" <> x.to)
+    show' (directLinks [ e "a" "b", e "a" "c", e "b" "c" ]) `shouldEqual` [ "a>b", "b>c" ]
+    show' (directLinks [ e "a" "d", e "a" "b", e "a" "c", e "b" "d", e "c" "d" ]) `shouldEqual` [ "a>b", "a>c", "b>d", "c>d" ]
+    show' (directLinks [ e "a" "b", e "b" "a" ]) `shouldEqual` [ "a>b", "b>a" ]
+    show' (directLinks [ e "a" "b", e "b" "a", e "a" "c", e "b" "c" ]) `shouldEqual` [ "a>b", "b>a", "b>c" ]
+    show' (directLinks [ e "a" "b", e "b" "c", e "c" "a" ]) `shouldEqual` [ "a>b", "b>c", "c>a" ]
+    show' (directLinks [ e "x" "y" ]) `shouldEqual` [ "x>y" ]
+
+  it "#1907: zoom: the bar (out, 100%, in, Fit) over a frame; the drawing scaled; the ends of the range disabled; none without zoom" do
+    p <- loadBig
+    let
+      tg = ticketGraph p.host (issues p.lists) (const [])
+      at z = let h = GraphPanel.render ((props tg) { zoom = Just z }) in htmlFacts h <> sizeFacts h
+      lay = L.make tg.graph 3 900.0
+    has "testid=ai.jira.graph.zoom" (at 1.0) `shouldEqual` true
+    has "testid=ai.jira.graph.pan" (at 1.0) `shouldEqual` true
+    hasText "100%" (at 1.0) `shouldEqual` true
+    hasText "50%" (at 0.5) `shouldEqual` true
+    hasText "Fit" (at 1.0) `shouldEqual` true
+    has ("width=" <> show (lay.size.w * 0.5)) (at 0.5) `shouldEqual` true
+    has ("viewBox=0.0 0.0 " <> show lay.size.w <> " " <> show lay.size.h) (at 0.5) `shouldEqual` true
+    has "disabled" (at 1.0) `shouldEqual` false
+    has "disabled" (at 0.2) `shouldEqual` true
+    has "disabled" (at 2.0) `shouldEqual` true
+    has "testid=ai.jira.graph.zoom" (htmlFacts (GraphPanel.render ((props tg) { zoom = Nothing }))) `shouldEqual` false
+    clampZoom 0.05 `shouldEqual` 0.2
+    clampZoom 9.0 `shouldEqual` 2.0
+    clampZoom (1.0 * zoomStep / zoomStep) `shouldEqual` 1.0
+    fitZoom { w: 900.0, h: 600.0 } { w: 1800.0, h: 600.0 } `shouldEqual` 0.5
+    fitZoom { w: 900.0, h: 600.0 } { w: 900.0, h: 1200.0 } `shouldEqual` 0.5
+    fitZoom { w: 900.0, h: 600.0 } { w: 300.0, h: 200.0 } `shouldEqual` 1.0 -- never blown up
+    percent 0.64 `shouldEqual` "64%"
+    stepZoom true 0.64 `shouldEqual` 0.8
+    stepZoom true 0.9 `shouldEqual` 1.0 -- stops at 100% on the way
+    stepZoom false 1.0 `shouldEqual` 0.8
+    stepZoom false 1.2 `shouldEqual` 1.0
+    stepZoom true 2.0 `shouldEqual` 2.0
 
   it "AC2: a cycle (A blocks B blocks A, a parent that also blocks) still lays out" do
     p <- loadPage
@@ -128,6 +203,8 @@ spec = describe "the Jira tab's graph (story #363)" do
     has "testid=ai.jira.graph.link.ABC-13" g `shouldEqual` true
     has "testid=ai.jira.group.upNext" g `shouldEqual` false
     hasText "Tap a box to open it in Jira" g `shouldEqual` true
+    hasText "Stories only" g `shouldEqual` true
+    hasText "Dashed arrow" g `shouldEqual` false
     has "testid=ai.jira.issue" (draw (Just "ABC-13") (Just (props tg)) st) `shouldEqual` true
     has "testid=ai.jira.group.upNext" (draw Nothing Nothing st) `shouldEqual` true
     let sample = draw Nothing (Just (props tg)) (noJira { loaded = true })

@@ -31,6 +31,8 @@ import Data.String (Pattern(..), length, split)
 import Data.String as S
 import Data.Tuple (Tuple(..))
 import Graph.Layout (Point)
+import Graph.Zoom (ZoomOp(..), maxZoom, minZoom, percent)
+import Web.Event.Event (EventType(..))
 import Graph.Layout as L
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
@@ -42,7 +44,9 @@ import Web.UIEvent.KeyboardEvent as KE
 
 -- | `ids`: the test-id prefix ("ai.todos.graph", "ai.changes.graph"); `wide`: the Wide button's action (none: in the
 -- | overlay itself). `jira` (story #363): the Jira graph's boxes (a link to the ticket, its category, its live work).
-type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox }
+-- | `zoom` (to-do #1907): the drawing's scale, with the zoom bar over it and the drawing in a frame of its own that
+-- | scrolls both ways and zooms on a pinch or ctrl/cmd + wheel (Nothing: no zoom, as before).
+type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number }
 
 targetOf :: Node -> Maybe String
 targetOf n
@@ -89,15 +93,18 @@ render p = case p.graph of
       lay = if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
       byId = M.fromFoldable (map (\n -> Tuple n.id n) g.nodes)
     in
-      HH.div [ cls [ "graph-wrap" ], testId (p.ids <> ".view") ]
+      HH.div [ cls [ "graph-wrap", clsIf (isJust p.zoom) "zoomable" ], testId (p.ids <> ".view") ]
         [ case p.wide of
-            Just a | lay.size.w > p.room + 1.0 -> HH.button [ cls [ "chip", "graph-wide" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> a, testId (p.ids <> ".wide"), HP.title "Wider than the lane: open it over the board (Esc closes)" ] [ HH.text "Wide ⤢" ]
+            Just a | lay.size.w * z > p.room + 1.0 -> HH.button [ cls [ "chip", "graph-wide" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> a, testId (p.ids <> ".wide"), HP.title "Wider than the lane: open it over the board (Esc closes)" ] [ HH.text "Wide ⤢" ]
             _ -> HH.text ""
         , if p.mr then legend else HH.text ""
         , case p.note of
             Just t -> HH.div [ cls [ "dim", "hidden-count" ], testId (p.ids <> ".hidden") ] [ HH.text t ]
             Nothing -> HH.text ""
-        , SE.svg [ SA.viewBox 0.0 0.0 lay.size.w lay.size.h, SA.width lay.size.w, SA.height lay.size.h, SA.classes [ HH.ClassName "graph" ], testId (p.ids <> ".drawing") ]
+        , case p.zoom of
+            Just _ -> zoomBar lay.size
+            Nothing -> HH.text ""
+        , pan $ SE.svg [ SA.viewBox 0.0 0.0 lay.size.w lay.size.h, SA.width (lay.size.w * z), SA.height (lay.size.h * z), SA.classes [ HH.ClassName "graph" ], testId (p.ids <> ".drawing") ]
             ( map line lay.lines
                 <>
                   ( case lay.loneHeaderY of
@@ -109,6 +116,35 @@ render p = case p.graph of
             )
         ]
   where
+  z = fromMaybe 1.0 p.zoom
+  -- #1907: the drawing in its own frame (it scrolls both ways); a pinch or ctrl/cmd + wheel on it zooms
+  pan svg = case p.zoom of
+    Nothing -> svg
+    Just _ ->
+      HH.div
+        [ cls [ "graph-pan" ]
+        , testId (p.ids <> ".pan")
+        , HE.handler (EventType "wheel") (JiraZoom ZoomWheel)
+        , HE.handler (EventType "touchstart") (JiraZoom PinchStart)
+        , HE.handler (EventType "touchmove") (JiraZoom PinchMove)
+        , HE.handler (EventType "touchend") (JiraZoom PinchEnd)
+        , HE.handler (EventType "touchcancel") (JiraZoom PinchEnd)
+        ]
+        [ svg ]
+  zoomBar size =
+    let
+      btn op label aria extra off = HH.button
+        ( [ cls [ "zoom-btn" ], HP.type_ HP.ButtonButton, HE.handler (EventType "click") (JiraZoom op), HP.attr (HH.AttrName "aria-label") aria, HP.title aria, testId (p.ids <> ".zoom." <> extra), HP.disabled off ] )
+        [ HH.text label ]
+    in
+      HH.div [ cls [ "graph-zoom" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Zoom", testId (p.ids <> ".zoom") ]
+        [ btn ZoomOut "−" "Zoom out" "out" (z <= minZoom)
+        , btn ZoomReset (percent z) ("Zoom " <> percent z <> ": back to 100%") "reset" false
+        , btn ZoomIn "+" "Zoom in" "in" (z >= maxZoom)
+        , btn (ZoomFit size.w size.h) "Fit" "Fit the whole graph in view" "fit" false
+        , HH.span [ cls [ "dim", "zoom-hint", "hint-mouse" ] ] [ HH.text "Or ctrl/⌘ + scroll, or pinch the trackpad" ]
+        , HH.span [ cls [ "dim", "zoom-hint", "hint-touch" ] ] [ HH.text "Or pinch the graph" ]
+        ]
   groupClass = case _ of
     0 -> "kind-you"
     1 -> "kind-claude"

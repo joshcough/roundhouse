@@ -1783,3 +1783,16 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .group-field .group-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .todo-detail .group-field .group-input { flex: 0 1 220px; width: 220px; max-width: 100%; }
 @media (pointer: coarse) { button.group.todo-group-fold, .todo-group-move, .group-field .chip { min-height: 44px; } }
+/* To-do #1907: the Jira graph's zoom. The bar stays at the top of the lane while it scrolls; the drawing has a frame of
+   its own that scrolls both ways (a pinch in it zooms the drawing, not the page). Buttons: the style guide's Secondary. */
+.graph-wrap.zoomable { overflow: visible; padding-top: 0; }
+.graph-zoom { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; background: var(--bg); }
+.zoom-btn { min-height: 36px; min-width: 36px; padding: 0 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--grid); color: var(--text); cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zoom-btn:hover:not(:disabled) { border-color: var(--accent); }
+.zoom-btn:disabled { color: var(--dim); cursor: default; }
+.zoom-hint { font-size: 12px; margin-left: 4px; }
+.graph-pan { overflow: auto; max-height: max(320px, calc(100dvh - 300px)); touch-action: pan-x pan-y; border: 1px solid var(--grid); border-radius: 10px; }
+.graph-sheet .graph-pan { max-height: max(320px, calc(100dvh - 190px)); }
+.graph-sheet .graph-zoom { background: var(--panel); }
+.zoom-hint.hint-touch { display: none; }
+@media (pointer: coarse) { .zoom-btn { min-height: 44px; min-width: 44px; } .zoom-hint.hint-mouse { display: none; } .zoom-hint.hint-touch { display: inline; } }

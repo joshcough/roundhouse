@@ -35,7 +35,7 @@ Branched from origin/sendback-steps (PR #436): both touch tools/bridge-hook.mjs,
   row is in the store and the word is one of those; the watcher prints `  about: stuck job <id> "<label>"` under the
   TERMINAL MSG line, so Claude gets the to-do, its facts line, and what is stuck.
 
-## d) Service detection (PLAN ONLY until the Fable review; Josh #1994)
+## d) Service detection (PLAN ONLY until the Fable review; msg #1994)
 
 Goal: a job meant to run until stopped (a dev server, `make run`, `docker compose up`) is a Service, never Stuck.
 

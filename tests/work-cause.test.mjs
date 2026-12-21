@@ -18,9 +18,9 @@ const worker = (over = {}) => ({id: "w1", label: "Build it", auto: true, state: 
 
 test("cause 1: the newest commit entry of a reflog (a checkout or reset is no commit); the subject is clipped to one line", () => {
   const log = [
-    `${"0".repeat(40)} ${SHA} Josh <j@x> 1796980000 -0800\tcommit (initial): First`,
-    `${SHA} ${SHA2} Josh <j@x> 1796980600 -0800\tcommit: Board: card cause`,
-    `${SHA2} ${SHA} Josh <j@x> 1796980900 -0800\tcheckout: moving from a to b`,
+    `${"0".repeat(40)} ${SHA} Dev <d@x> 1796980000 -0800\tcommit (initial): First`,
+    `${SHA} ${SHA2} Dev <d@x> 1796980600 -0800\tcommit: Board: card cause`,
+    `${SHA2} ${SHA} Dev <d@x> 1796980900 -0800\tcheckout: moving from a to b`,
   ].join("\n") + "\n";
   assert.deepEqual(reflogCommit(log), {at: 1796980600 * 1000, sha: "bbbbbbb", subject: "Board: card cause"});
   assert.equal(reflogCommit("junk\n"), null);

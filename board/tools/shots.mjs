@@ -21,6 +21,7 @@
 //                                         the whole conversation, a second save only the note added since, a third says nothing is new; the button 44 px under a finger; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --scroll <out dir>  (to-do #1257: the chat at 390 touch with notes arriving: no touch listener a scroll waits on, no redraw on the touch that starts a drag on a note, every drag moves the list; to-do #1290: with a question card up the log keeps its room and a drag on the card moves it, the New messages pill covers nothing, a small pull from the end stays put, the reactions bar stays open after the lift; to-do #1338: the 1 s redraw under 16 ms at 340 and 520 notes, a long press with 520 in the normal press time, at Huge the newest note above the card and the log kept at its end; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --phone-cards <out dir>  (to-do #2005: Chat at 390 touch: the Claude-asks card folded under 160 px with his newest message and tick in view after Send, an "Answered:" line, empty Send says why, Claude's state once in the header, a question note's reply quote, an option tapped offline queued and sent once; exit 1 on a failure)
+//   node board/tools/shots.mjs <page port> --phone-cards <out dir> --relay <mac port>  (to-do #2010: the same over the relay, with relay-dev.mjs: the browser pairs first; plus the wordmark whole, 44 px stars, no Notify chip under the box, a tap on the connection chip says what it means, typing hides the Project row and All / Starred, three messages while Claude is off leave one note, the Answered line after a reload, "Replying to Claude:", the Notify switch in Settings)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -1470,7 +1471,41 @@ async function scrollRun(port, out) {
 // newest message and its tick in view above it after Send; a tap on an option leaves an "Answered:" line; Send with an
 // empty box says why; Claude's state once in the header; a reply quote of a --ask note is the question; an option of a
 // note question tapped with the network off waits in the queue and goes once when it is back.
-async function phoneCardsRun(port, out) {
+// To-do #2010: the browser `b` (on the page bridge `port`'s board) pairs with the Mac bridge `mac` through the relay,
+// as he does: Settings > Connection > Add profile, the Mac's pairing text, no address; the code it shows goes to the
+// Mac's stand-in dialog (relay-dev.mjs codeFile), then Use. The page then reloads as /board/?link=<relay>, and every
+// board call is a sealed rpc through the relay. Answers the page's address. Throws when a step does not come.
+export async function pairRelay(b, port, mac, {width = 390, height = 844} = {}) {
+  const {pairText, codeFile} = await import("./relay-dev.mjs");
+  const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
+  const wait = async (what, e, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await js(e); if (v) return v; if (Date.now() > end) throw new Error("pairRelay: no " + what); await sleep(200); } };
+  const click = sel => b.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (e) e.click(); return !!e; })()`);
+  const type = (sel, text) => b.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.focus(); document.execCommand("insertText", false, ${JSON.stringify(text)}); })()`);
+  try { fs.rmSync(codeFile(mac), {force: true}); } catch {}
+  await b.send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: true});
+  await b.send("Page.navigate", {url: `http://127.0.0.1:${port}/board/`}); await sleep(2500);
+  await click("#settings-btn"); await sleep(500);
+  await click('[data-testid="board.settingsTab.connection"]'); await sleep(500);
+  await wait("Add profile", `!!document.querySelector('[data-testid="board.profileAdd"]')`);
+  await click('[data-testid="board.profileAdd"]'); await sleep(500);
+  await type("#profileName", "Relay Mac");
+  await type("#profilePairing", await pairText(mac)); await sleep(300);
+  await click('[data-testid="board.profileSave"]');
+  const code = await wait("pairing code", `(() => { const m = /[0-9A-F]{4}-[0-9A-F]{4}/.exec((document.querySelector('[data-testid="board.pairCodeBox"]') || {}).textContent || ""); return m ? m[0] : ""; })()`);
+  fs.writeFileSync(codeFile(mac), code);
+  await wait("paired profile", `!!document.querySelector('[data-testid="board.profileUse"]')`, 30000);
+  await click('[data-testid="board.profileUse"]');
+  await sleep(3000); // Use reloads the page on that profile
+  await wait("the page on the relay", `/\\?link=/.test(location.search) && ((document.querySelector('[data-testid="board.connWord"]') || {}).textContent || "") === "Relay"`, 30000);
+  await b.evalJs(`(() => { if (location.hash) location.hash = ""; })()`);
+  await click("#settings-close");
+  await sleep(4000); // the first rounds through the relay
+  return js("location.href");
+}
+
+// To-do #2010: with `mac` (relay-dev.mjs's Mac bridge), `port` is the page bridge and the browser first pairs with the
+// Mac through the relay (pairRelay): every check below then runs over the relay, as his iPhone away from home does.
+async function phoneCardsRun(port, out, mac = 0) {
   fs.mkdirSync(out, {recursive: true});
   const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
   let failed = 0;
@@ -1478,17 +1513,40 @@ async function phoneCardsRun(port, out) {
   const shot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, name), Buffer.from(r.data, "base64")); };
   const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
   const tap = async sel => { const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({block: "nearest"}); const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`); if (!at) return false; await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(150); return true; };
+  const sendText = async t => { await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); document.execCommand("insertText", false, ${JSON.stringify(t)}); })()`); await sleep(200); await tap('[data-testid="ai.chat.send"]'); };
   try {
     await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
     await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
-    await b.send("Page.navigate", {url}); await sleep(600);
-    await b.evalJs(`localStorage.clear()`);
-    await b.send("Page.reload", {ignoreCache: true}); await sleep(2800);
-    await tap(".tabs .tab-chat"); await sleep(1200);
+    if (mac) {
+      const at = await pairRelay(b, port, mac);
+      say(/\?link=/.test(at), `paired with the Mac bridge (${mac}) through the relay; the chip says Relay (${at})`, at);
+      await sleep(1500);
+    } else {
+      await b.send("Page.navigate", {url}); await sleep(600);
+      await b.evalJs(`localStorage.clear()`);
+      await b.send("Page.reload", {ignoreCache: true}); await sleep(2800);
+    }
+    await tap(".tabs .tab-chat"); await sleep(mac ? 4000 : 1200);
     // 1. the card is folded: one line of question and its options, under 160 px
     const card = await js(`(() => { const c = document.querySelector(".card.question"); if (!c) return null; const r = c.getBoundingClientRect(); return {h: Math.round(r.height), fold: c.classList.contains("fold"), opts: c.querySelectorAll(".option").length}; })()`);
     say(card && card.fold && card.h < 160, `the Claude-asks card is folded on a phone (${card && card.h} px, under 160)`, card);
     await shot("1-card-folded.png");
+    // #2010: the wordmark whole at 390; each star a 44 px box; no notifications chip under the message box
+    const word = await js(`(() => { const g = document.querySelector(".brand .gold"); return {text: g.textContent, whole: g.scrollWidth <= g.clientWidth + 1, w: g.clientWidth, need: g.scrollWidth}; })()`);
+    say(word.whole, `the wordmark "${word.text}" is whole at 390 (${word.w} of ${word.need} px)`, word);
+    const stars = await js(`[...document.querySelectorAll(".chatlog .bubble .star-btn")].map(s => { const r = s.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })`);
+    say(stars.length > 0 && stars.every(([w, h]) => w >= 44 && h >= 44), `every star is at least 44 x 44 px (${stars.length}, the first ${JSON.stringify(stars[0])})`, stars.slice(0, 4));
+    const notify = await js(`(() => { const c = document.querySelector("body > .nr-notify"); return c ? getComputedStyle(c).display : "none"; })()`);
+    say(notify === "none", `no notifications chip under the message box on a phone (${notify})`, notify);
+    // #2010: one tap on the connection chip says what its word means
+    await tap('[data-testid="board.conn"]'); await sleep(500);
+    const pop = await js(`(() => { const p = document.querySelector('[data-testid="board.connPopover"]'); if (!p) return null; const r = p.getBoundingClientRect(); return {word: p.querySelector(".conn-pop-word").textContent, text: p.querySelector(".conn-pop-text").textContent, onScreen: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight}; })()`);
+    const want = mac ? /through the relay/ : /straight to the bridge/;
+    say(pop && pop.onScreen && pop.word === (mac ? "Relay" : "Direct") && want.test(pop.text), `a tap on the connection chip says what "${pop && pop.word}" means (${pop && pop.text.slice(0, 60)}…)`, pop);
+    await shot("1b-connection.png");
+    await tap('[data-testid="board.connBackdrop"]'); await sleep(300);
+    const shut = await js(`!document.querySelector('[data-testid="board.connPopover"]')`);
+    say(shut, "a tap outside closes it", shut);
     // 2. Send: the newest message and its tick are in view, above the card
     await b.evalJs(`(() => { const t = document.querySelector("#composer"); t.focus(); document.execCommand("insertText", false, "Is the Piano build signed yet?"); })()`); await sleep(200);
     await tap('[data-testid="ai.chat.send"]'); await sleep(2500);
@@ -1502,6 +1560,21 @@ async function phoneCardsRun(port, out) {
     const short = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const c = document.querySelector(".card.question").getBoundingClientRect(); const bs = [...document.querySelectorAll(".chatlog .bubble")]; const t = bs[bs.length - 1].getBoundingClientRect(); return {log: Math.round(l.height), card: Math.round(c.height), newest: t.bottom > l.top + 30 && t.bottom <= l.bottom + 1}; })()`);
     say(short.card < 70 && short.newest, `keyboard up (log ${short.log} px): the card is one line (${short.card} px) and the newest message shows above it`, short);
     await shot("2b-keyboard-up.png");
+    // #2010: typing (the box has focus): the Project row and All / Starred step aside; two more messages while Claude is
+    // off leave ONE "isn't running" note naming all three, and his newest message shows over the card
+    await sendText("And the iPad one?"); await sleep(2500);
+    await sendText("Tell me when both are up."); await sleep(3000);
+    const focusKept = await js(`document.activeElement ? document.activeElement.id : ""`);
+    say(focusKept === "composer", `review round 1: Send leaves the focus (and a phone's keyboard) in the box (${focusKept})`, focusKept);
+    await b.evalJs(`(() => { document.querySelector("#composer").focus(); const l = document.querySelector(".chatlog"); l.scrollTop = l.scrollHeight; })()`); await sleep(600);
+    const typing = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const shown = s => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().height > 0; }; const acks = [...document.querySelectorAll(".chatlog .bubble.theirs")].filter(x => /(is|are) saved and Claude/.test(x.textContent)); const ms = [...document.querySelectorAll(".chatlog .bubble.mine")]; const m = ms[ms.length - 1].getBoundingClientRect(); return {log: Math.round(l.height), project: shown(".tabs .proj-pick"), allStarred: shown(".pane.p-chat .lane-head"), acks: acks.length, ack: acks.length ? acks[acks.length - 1].querySelector("p, .md, div").textContent.slice(0, 120) : "", mineSeen: m.bottom > l.top + 20 && m.top < l.bottom, focus: document.activeElement && document.activeElement.id}; })()`);
+    say(!typing.project && !typing.allStarred, `typing with the keyboard up: no Project row, no All / Starred bar (log ${typing.log} px)`, typing);
+    say(typing.acks === 1 && /#\d+, #\d+ and #\d+ are saved/.test(typing.ack), `three messages while Claude is off: one note names them all (${typing.ack})`, typing);
+    say(typing.mineSeen, "his newest message still shows with the keyboard up", typing);
+    await shot("2d-typing-collapsed.png");
+    await b.evalJs(`document.activeElement && document.activeElement.blur()`); await sleep(400);
+    const back = await js(`(() => { const e = document.querySelector(".pane.p-chat .lane-head"); return !!e && getComputedStyle(e).display !== "none"; })()`);
+    say(back, "the box let go: All / Starred is back", back);
     // 2c. Show all there opens the card from its top: the question first
     await tap('.card.question .card-fold'); await sleep(700);
     const top = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const q = document.querySelector(".card.question .cq-text").getBoundingClientRect(); return {q: Math.round(q.top), log: Math.round(l.top), seen: q.top >= l.top - 1 && q.bottom <= l.bottom + 1}; })()`);
@@ -1518,6 +1591,12 @@ async function phoneCardsRun(port, out) {
     const trace = await js(`(() => { const t = [...document.querySelectorAll(".chatlog .sep.trace")].pop(); return {cards: document.querySelectorAll(".card.question").length, line: t ? t.textContent : null}; })()`);
     say(trace.cards === 0 && /^Answered: Moon/.test(trace.line || ""), `an answered card leaves "Answered: Moon" in the log (${trace.line})`, trace);
     await shot("4-answered.png");
+    // #2010: the line is kept on this device and is there again after a reload
+    const kept = await js(`localStorage.getItem("board.cardTraces") || ""`);
+    await b.send("Page.reload", {ignoreCache: false}); await sleep(mac ? 7000 : 3500);
+    await tap(".tabs .tab-chat"); await sleep(800);
+    const again = await js(`(() => { const t = [...document.querySelectorAll(".chatlog .sep.trace")].map(x => x.textContent).filter(x => /^Answered: Moon/.test(x)); return t.length; })()`);
+    say(/Answered: Moon/.test(kept) && again === 1, `after a reload "Answered: Moon" is still in the log, once (kept: ${/Moon/.test(kept)}, lines: ${again})`, {kept: kept.slice(0, 120), again});
     // 4. Send with an empty box says why
     await tap('[data-testid="ai.chat.send"]'); await sleep(1200);
     const why = await js(`(() => { const n = document.querySelector('[data-testid="ai.chat.sendNote"]'); return n ? n.textContent : null; })()`);
@@ -1530,7 +1609,7 @@ async function phoneCardsRun(port, out) {
     await b.evalJs(`(() => { const n = [...document.querySelectorAll(".bubble.theirs")].find(x => x.querySelector(".note-qs")); n && n.scrollIntoView({block: "center"}); })()`); await sleep(300);
     const replied = await js(`(() => { const n = [...document.querySelectorAll(".bubble.theirs")].find(x => x.querySelector(".note-qs")); const r = n && n.querySelector(".reply-btn"); if (!r) return null; r.click(); return true; })()`); await sleep(400);
     const chip = await js(`(() => { const a = document.querySelector('[data-testid="ai.chat.about"] .about-text'); return a ? a.textContent : null; })()`);
-    say(replied && chip && !/QUESTION|Options:/.test(chip), `a reply quote of a question note is the question (${chip})`, chip);
+    say(replied && chip && !/QUESTION|Options:/.test(chip) && /^Replying to Claude: /.test(chip) && !/: [^:]*: /.test(chip.slice(0, 30)), `a reply quote of a question note is the question, one colon after who (${chip})`, chip);
     await shot("6-reply-quote.png");
     await tap('[data-testid="ai.chat.about.clear"]');
     // 7. offline: a tap on a note question's option waits in the queue; back online it goes once
@@ -1550,6 +1629,12 @@ async function phoneCardsRun(port, out) {
     const after = await js(`(() => ({pending: document.querySelectorAll(".bubble.pending").length, sent: [...document.querySelectorAll(".chatlog .bubble.mine .text")].filter(t => t.textContent.trim() === ${JSON.stringify(optText)}).length}))()`);
     say(after.pending === 0 && after.sent === 1, `back online the answer went once (${after.sent} message "${optText}", ${after.pending} pending)`, after);
     await shot("8-online-sent.png");
+    // #2010: the notifications switch lives in Settings > General (the chip, or why this browser has none)
+    await tap("#settings-btn"); await sleep(500);
+    await tap('[data-testid="board.settingsTab.general"]'); await sleep(500);
+    const slot = await js(`(() => { const s = document.querySelector("#nr-notify-slot"); if (!s) return null; s.scrollIntoView({block: "center"}); const c = s.querySelector(".nr-notify"); return {chip: c ? c.textContent : "", empty: getComputedStyle(s, "::after").content}; })()`);
+    say(!!slot && (slot.chip !== "" || /cannot show/.test(slot.empty)), `Settings > General holds the switch (${slot && (slot.chip || "none in this browser")})`, slot);
+    await shot("9-settings-notify.png");
   } finally { await b.close(); }
   return failed;
 }
@@ -1570,7 +1655,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--diff") process.exit(await diffRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--history") process.exit(await historyRun(port, process.argv[4] || "shots", process.argv[5] || undefined) ? 1 : 0);
   else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
-  else if (process.argv[3] === "--phone-cards") process.exit(await phoneCardsRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--phone-cards") process.exit(await phoneCardsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
+  else if (process.argv[3] === "--pair-relay") { // #2010: pair a browser on this page bridge with relay-dev.mjs's Mac, print where it landed
+    const b = await launch(); try { console.log(await pairRelay(b, port, +process.argv[4])); } finally { await b.close(); }
+  }
   else if (process.argv[3] === "--scroll") process.exit(await scrollRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--tickets") process.exit(await ticketsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);

@@ -170,7 +170,12 @@ tabAttention v = case _ of
 sections :: forall w. SettingsView -> Array (Section w)
 sections v | unpaired v.shell = [ connectionSection v ] -- story #250: no Mac yet, so nothing else to set or show
 sections v =
-  [ displaySection v, tabsSection v, historySection v, transcriptSection v ]
+  [ displaySection v ]
+    -- #2010: a browser's notifications switch, on General under Text size (review: it was below the fold): the page
+    -- alone (no shell), or its own Link shell (it pastes the pairing text and has a This Mac); never an app (its
+    -- Notifications tab holds its own)
+    <> (if not v.shell.app || (v.shell.paste && not v.shell.alone) then [ browserNotifySection ] else [])
+    <> [ tabsSection v, historySection v, transcriptSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
@@ -855,3 +860,19 @@ bridgeSection v = { id: "bridge", title: "", body }
             "" -> HH.text ""
             n -> HH.div [ cls [ "bridge-note", if s.pending then "bridge-pending" else "dim" ], testId ("board.bridgeNote." <> s.key) ] [ HH.text n ]
         ]
+
+-- | #2010: a browser's notifications switch. static/notify.js's chip sat under the message box on a phone, in the way;
+-- | it now lives in Settings > General (notify.js moves its chip into the slot while this card is drawn; on a wide screen it also stays
+-- | at the foot of the page). A browser that cannot show notifications leaves the slot empty and the card says so.
+browserNotifySection :: forall w. Section w
+browserNotifySection =
+  { id: "browser-notify"
+  , title: ""
+  , body:
+      [ HH.div [ cls [ "settings-card" ], testId "board.browserNotify" ]
+          [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Notifications in this browser" ]
+          , HH.p [ cls [ "settings-fact" ] ] [ HH.text "A notification when a worker finishes or Claude needs you, while this page is open. Off, the Mac shows its own." ]
+          , HH.div [ cls [ "settings-actions", "notify-slot" ], HP.id "nr-notify-slot", testId "board.browserNotify.slot" ] []
+          ]
+      ]
+  }

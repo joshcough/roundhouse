@@ -66,7 +66,7 @@ spec = describe "Settings: tabs (to-do #761)" do
     elem "class=settings-tabbar" (facts (app General)) `shouldEqual` true
 
   it "only the open tab's sections are drawn, and exactly one tab is marked open" do
-    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.transcript" ]
+    sectionsDrawn (facts (browser General)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.browser-notify", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.transcript" ]
     sectionsDrawn (facts (browser Connection)) `shouldEqual` [ "testid=board.settings.connection", "testid=board.settings.phone" ]
     sectionsDrawn (facts (browser Watchers)) `shouldEqual` [ "testid=board.settings.watchers" ]
     sectionsDrawn (facts (browser Addons)) `shouldEqual` [ "testid=board.settings.addons" ]
@@ -131,7 +131,7 @@ spec = describe "Settings: tabs (to-do #761)" do
   it "a kept tab this device does not draw (Notifications, in a browser) opens the first tab instead" do
     current (map _.id (sections (browser Notifications))) Notifications `shouldEqual` General
     current (map _.id (sections (app Notifications))) Notifications `shouldEqual` Notifications
-    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.transcript" ]
+    sectionsDrawn (facts (browser Notifications)) `shouldEqual` [ "testid=board.settings.display", "testid=board.settings.browser-notify", "testid=board.settings.tabs", "testid=board.settings.history", "testid=board.settings.transcript" ]
 
   it "the gear's dot is repeated on its tab: a refused pairing on Connection, a refused bridge setting on Advanced" do
     let refusedPair = (browser General) { phoneError = Just "the relay did not answer" }

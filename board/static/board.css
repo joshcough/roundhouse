@@ -1595,7 +1595,9 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .row:has(.row-act .row-extra) { padding-top: 26px; }
   /* a note's Reply and ⋯: 44 px boxes in the note's last line, which grows only by what the note's own padding cannot hold */
   .bubble .meta { align-items: center; margin: -6px -6px -7px 0; }
-  .bubble .meta .reply-btn, .bubble .meta .react-btn { min-height: 44px; min-width: 44px; }
+  .bubble .meta .reply-btn, .bubble .meta .react-btn, .bubble .meta .star-btn { min-height: 44px; min-width: 44px; }
+  /* #2010: the star a real 44 px box (it was 37 x 25 with only a bigger hit area), its icon centred */
+  .bubble .meta .star-btn { display: inline-flex; align-items: center; justify-content: center; }
 }
 /* #985: the gear is the same size as the ? beside it, and grows with Text size (it was a fixed 16 px drawing) */
 .gear-btn svg { width: 1.2em; height: 1.4em; }
@@ -1940,3 +1942,43 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
   .card.question.fold .cq, .card.question.fold .card-send { display: none; }
   .top .status .cards.linkish { display: none; }
 }
+/* #2010: a phone with the keyboard up (the box has focus) leaves the log about 60 px: the Project row and the chat's
+   All / Starred bar step aside while he types, and come back when the box lets go */
+@media (max-width: 500px) {
+  .board:has(#composer:focus) .tabs .proj-pick, .board:has(#composer:focus) .pane.p-chat .lane-head { display: none; }
+}
+/* #2010: what the connection chip's word means, one tap away (Component.ConnPopover; the plan popover's panel) */
+.conn-pop { gap: 8px; font-size: 13px; line-height: 18px; }
+.conn-pop-word { font-size: 15px; font-weight: 600; color: var(--text); }
+.conn-pop-text { margin: 0; color: var(--text); }
+.conn-pop-state { margin: 0; color: var(--dim); }
+.conn-pop .plan-pop-foot { justify-content: flex-end; }
+@media (pointer: coarse) { .conn-pop .linkish { min-height: 44px; display: inline-flex; align-items: center; } }
+/* #2010: the wordmark whole on a phone ("Roundho…" at 390): the keys sheet's "?" is for a keyboard, so a touch phone
+   does not draw it, and the header's row has room for the whole name */
+@media (max-width: 600px) and (hover: none) {
+  .top [data-testid="board.keys"] { display: none; }
+}
+/* #2010: the browser's notifications chip (static/notify.js) sat under the message box on a phone; there it lives in
+   Settings > General only. In that card it is a Secondary button like the others; a browser that cannot show
+   notifications leaves the slot empty and the card says so */
+@media (max-width: 500px) { body > .nr-notify { display: none; } }
+.notify-slot .nr-notify { position: static; order: 0; margin: 0; align-self: auto; font: inherit; font-size: 14px; border-radius: 10px; padding: 8px 14px; min-height: 36px; }
+.notify-slot:empty::after { content: "This browser cannot show notifications here (on an iPhone or iPad, add the board to the Home Screen first)."; color: var(--dim); font-size: 13px; }
+@media (pointer: coarse) { .notify-slot .nr-notify { min-height: 44px; } }
+/* #2010: the header's row on a phone: the profile's name moves into the connection chip's popover, the wordmark gets
+   a little tighter, so "Roundhouse" is whole beside the chip, the gear and search (it was "Roundho…") */
+@media (max-width: 500px) {
+  .top { gap: 6px; }
+  .top .profile-chip { display: none; }
+  .brand { gap: 6px; letter-spacing: .06em; font-size: 13px; }
+  .brand-icon { width: 24px; height: 24px; border-radius: 6px; }
+}
+/* #2010 review round 1: "New messages" was a gold button (gold is the brand, never a control): the Secondary chip */
+.new-pill { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); }
+@media (max-width: 500px) {
+  /* typing with the keyboard up: the header's notice line steps aside too (the note in the log says it), and the box
+     grows to about four lines, scrolling inside, so the log keeps room for his newest message */
+  .board:has(#composer:focus) .top .status { display: none; }
+}
+@media (max-width: 500px) and (max-height: 620px) { .compose-row textarea { max-height: 6.5em; overflow-y: auto; } }

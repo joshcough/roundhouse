@@ -62,6 +62,7 @@ sectionTab = case _ of
   "connection" -> Connection
   "phone" -> Connection
   "notifications" -> Notifications
+  "browser-notify" -> General -- #2010: a browser's own notifications switch (static/notify.js); Notifications stays the app's
   "codehost" -> General
   "watchers" -> Watchers
   "tokens" -> Tokens

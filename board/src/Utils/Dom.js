@@ -3,6 +3,11 @@ export const scrollIntoViewById = id => () => {
   const el = document.getElementById(id);
   if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest"});
 };
+// #2005: a question card opened whole on a short phone screen shows from its top (its question first)
+export const scrollStartById = id => () => {
+  const el = document.getElementById(id);
+  if (el && el.scrollIntoView) el.scrollIntoView({block: "start"});
+};
 export const keepAtEnd = sel => () => {
   const install = el => {
     if (el.dataset.keepAtEnd) return;

@@ -152,7 +152,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, scrollStartById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -1958,7 +1958,10 @@ handleAction = case _ of
           liftEffect (Prefs.set "outbox" (encodeOutbox st'.outbox))
           when st'.atBottom toBottom
           flushOutbox
-  CardFold id -> H.modify_ \st -> st { cardsOpen = if elem id st.cardsOpen then delete id st.cardsOpen else cons id st.cardsOpen }
+  CardFold id -> do
+    st' <- H.modify \st -> st { cardsOpen = if elem id st.cardsOpen then delete id st.cardsOpen else cons id st.cardsOpen }
+    -- review round 2: opened on a short screen it shows from its top (the question first), never scrolled to its end
+    when (elem id st'.cardsOpen) (liftEffect (scrollStartById (domId ("ask:" <> id))))
   PickOption id o -> H.modify_ \st -> st { qPickAt = st.now, qPick = if st.qPick == Just { id, option: o } then Nothing else Just { id, option: o }, qPickError = Nothing }
   CancelPick -> H.modify_ _ { qPick = Nothing, qPickError = Nothing }
   SendPick -> do

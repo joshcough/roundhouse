@@ -1,5 +1,6 @@
 module Utils.Dom
   ( scrollIntoViewById
+  , scrollStartById
   , revealTab
   , scrollTopOf
   , scrollTopSel
@@ -44,6 +45,7 @@ import Web.DOM.Element (Element)
 import Web.Event.Event (Event)
 
 foreign import scrollIntoViewById :: String -> Effect Unit
+foreign import scrollStartById :: String -> Effect Unit
 -- | Story #197: each output box the selector finds keeps its newest lines in view, unless he scrolled up in it to read
 -- | (then it stays where he left it until he scrolls back to the end); one in a folded <details> goes to its end when
 -- | it opens. Once per element; elements drawn later are picked up by the next call.

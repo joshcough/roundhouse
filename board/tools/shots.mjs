@@ -1502,6 +1502,12 @@ async function phoneCardsRun(port, out) {
     const short = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const c = document.querySelector(".card.question").getBoundingClientRect(); const bs = [...document.querySelectorAll(".chatlog .bubble")]; const t = bs[bs.length - 1].getBoundingClientRect(); return {log: Math.round(l.height), card: Math.round(c.height), newest: t.bottom > l.top + 30 && t.bottom <= l.bottom + 1}; })()`);
     say(short.card < 70 && short.newest, `keyboard up (log ${short.log} px): the card is one line (${short.card} px) and the newest message shows above it`, short);
     await shot("2b-keyboard-up.png");
+    // 2c. Show all there opens the card from its top: the question first
+    await tap('.card.question .card-fold'); await sleep(700);
+    const top = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const q = document.querySelector(".card.question .cq-text").getBoundingClientRect(); return {q: Math.round(q.top), log: Math.round(l.top), seen: q.top >= l.top - 1 && q.bottom <= l.bottom + 1}; })()`);
+    say(top.seen, "keyboard up, Show all opens the card from its top (its question in view)", top);
+    await shot("2c-keyboard-up-open.png");
+    await tap('.card.question .card-fold'); await sleep(300);
     await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true}); await sleep(800);
     // 3. "Show all" opens the card whole; a tap on an option answers it and leaves a line
     await tap('.card.question .card-fold'); await sleep(300);

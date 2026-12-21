@@ -1,10 +1,12 @@
 -- | Compact, Clear and Restart for the main Claude (story #357, docs/compact.md): one header chip, "Claude", left of the
 -- | gear, opening a small menu of the three, each with one line saying what it does (greyed, with the bridge's reason,
 -- | while it cannot act). Clear and Restart drop the conversation, so their tap asks first (the style guide: a question
--- | naming what is lost, a Secondary Cancel, then the Destructive answer). Only while the bridge sends `session` (the main
+-- | naming what is lost, a Secondary Cancel, then the Destructive answer). Compact opens a box for an optional note on
+-- | what Claude should keep (to-do #2064). Only while the bridge sends `session` (the main
 -- | Claude inside tmux); an older bridge sends only `compact`, and the board then draws Compact alone, as before.
 module Component.SessionMenu
   ( SessionIn
+  , CompactBox
   , chip
   , menu
   , afterWords
@@ -17,14 +19,19 @@ import Bridge.Types.Status (Compact, SessionCtl)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.String (trim)
+import Data.String.CodeUnits (length)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
 
-type SessionIn = { compact :: Maybe Compact, session :: Maybe SessionCtl, open :: Boolean, ask :: Maybe String }
+type SessionIn = { compact :: Maybe Compact, session :: Maybe SessionCtl, open :: Boolean, ask :: Maybe String, box :: CompactBox }
+
+-- | Compact's box: the note, the request on its way, and why the last one failed.
+type CompactBox = { note :: String, busy :: Boolean, error :: Maybe String }
 
 -- | The header chip: nothing without `session` (the caller draws the old Compact button then).
 chip :: forall w. SessionIn -> HH.HTML w Action
@@ -45,8 +52,9 @@ chip p = case p.session of
 -- | The menu under the header (open), or the confirm of the one picked (ask).
 menu :: forall w. SessionIn -> HH.HTML w Action
 menu p = case p.session, p.compact of
+  _, Just c | p.open && p.ask == Just "compact" -> panel (compactBox c) -- also from the apps' board, which has no menu, only the Compact button
   Just ctl, Just c | p.open ->
-    HH.div [ cls [ "session-menu" ], HP.id "session-menu", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Claude's conversation", testId "board.sessionMenu" ]
+    panel
       case p.ask of
         Just k -> ask k ctl
         Nothing ->
@@ -56,6 +64,31 @@ menu p = case p.session, p.compact of
           ]
   _, _ -> HH.text ""
   where
+  panel = HH.div [ cls [ "session-menu" ], HP.id "session-menu", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Claude's conversation", testId "board.sessionMenu" ]
+  compactBox c =
+    let
+      over = length (trim p.box.note) - c.noteMax
+      line = case p.box.error of
+        _ | over > 0 -> Just ("The note is too long: take out " <> show over <> (if over == 1 then " character." else " characters."))
+        _ | p.box.busy -> Nothing
+        _ | not c.ready -> Just ("Not now: " <> c.why)
+        e -> e
+    in
+      [ HH.div [ cls [ "session-ask" ], HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Compact the conversation", testId "board.session.ask.compact" ]
+          [ HH.h3_ [ HH.label [ HP.for "compact-note" ] [ HH.text "What should Claude keep? (optional)" ] ]
+          , HH.p [ HP.id "compact-hint" ] [ HH.text "Claude shortens the conversation to a summary. Name anything it must not lose, or leave this empty. ", HH.text ("At most " <> show c.noteMax <> " characters.") ]
+          , HH.textarea
+              [ cls [ "compact-input" ], HP.id "compact-note", HP.rows 3, HP.value p.box.note, HP.readOnly p.box.busy, HP.placeholder "For example: the plan we agreed on"
+              , HP.attr (HH.AttrName "aria-describedby") "compact-hint", HE.onValueInput CompactDraft, HE.onKeyDown CompactKey, testId "board.compact.note"
+              ]
+          , HH.p [ cls [ "compact-keys", "dim" ] ] [ HH.span [ cls [ "for-keys" ] ] [ HH.text "Cmd or Ctrl+Return compacts. Esc closes and keeps your note; Cancel drops it." ], HH.span [ cls [ "for-touch" ] ] [ HH.text "Tap outside to close and keep your note; Cancel drops it." ] ]
+          , HH.p [ cls [ "compact-problem" ], HP.attr (HH.AttrName "role") "status", testId "board.compact.problem" ] [ HH.text (fromMaybe "" line) ]
+          , HH.div [ cls [ "session-ask-actions" ] ]
+              [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactCancel, testId "board.compact.cancel" ] [ HH.text "Cancel" ]
+              , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (p.box.busy || over > 0 || not c.ready), HE.onClick \_ -> CompactSend, testId "board.compact.send" ] [ HH.text (if p.box.busy then "Compacting..." else "Compact") ]
+              ]
+          ]
+      ]
   item k name desc ready why =
     HH.button
       [ cls [ "session-item", if ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SessionPick k

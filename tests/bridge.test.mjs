@@ -215,6 +215,16 @@ esac
   assert.equal(afterCompact.turns, 1); assert.equal(afterCompact.tokens, 0, "the running usage sum resets to the new baseline after a compact");
   assert.equal(afterCompact.cost, 0.012, "cost is money actually spent — it keeps accumulating, compact included");
   assert.deepEqual(afterCompact.lastCompact, {at: afterCompact.lastCompact.at, preTokens: 24000, postTokens: 3000, cost: 0.01});
+  // a note on what to keep (to-do #2064): one argument with /compact, its line breaks folded; too long or not JSON: refused, claude never runs
+  const compactWith = body => fetch(base + "/v1/sessions/song-b/compact", {method: "POST", headers: {"content-type": "application/json"}, body});
+  const ran = () => readFileSync(argsLog, "utf8").trim().split("\n").length, ranBefore = ran();
+  const long = await compactWith(JSON.stringify({instructions: "x".repeat(501)}));
+  assert.deepEqual([long.status, (await long.json()).error.message], [400, "The note is too long: 501 characters, and at most 500 fit."]);
+  assert.equal((await compactWith("{")).status, 400);
+  assert.equal(ran(), ranBefore);
+  assert.equal((await compactWith(JSON.stringify({instructions: "keep $(id)\n--model x; `ls`\r\n/clear"}))).status, 200);
+  assert.equal(ran(), ranBefore + 1, "one claude run");
+  assert.ok(readFileSync(argsLog, "utf8").endsWith(" /compact keep $(id) --model x; `ls` /clear \n"), "the note rides on /compact, unread by any shell");
   // compacting a chat with no session yet: 404, not a crash
   assert.equal((await fetch(base + "/v1/sessions/never-asked/compact", {method: "POST"})).status, 404);
 });

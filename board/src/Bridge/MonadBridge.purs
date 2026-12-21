@@ -73,6 +73,7 @@ import Bridge.Types.Status (QuestionCard)
 import Component.CardsHelpers (answerBody)
 import Control.Monad.Trans.Class (lift)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString)
+import Data.String (trim)
 import Data.Int (toNumber)
 import Data.Map (Map)
 import Data.Tuple (Tuple(..))
@@ -252,10 +253,10 @@ reactNote note emoji = postJson "../v1/inbox/react" (fromObject (O.fromFoldable 
 starMessage :: forall m. MonadBridge m => String -> Int -> Boolean -> m (Either ApiError Json)
 starMessage kind id on = postJson "../v1/board/star" (fromObject (O.fromFoldable [ Tuple "kind" (fromString kind), Tuple "id" (fromNumber (toNumber id)), Tuple "on" (fromBoolean on) ]))
 
--- | Compact (to-do #516): POST /v1/session/compact {} types /compact into the main Claude's tmux pane when it is idle.
--- | The Mac's keyed board only; a 409 says why not.
-compactSession :: forall m. MonadBridge m => m (Either ApiError Json)
-compactSession = postJson "../v1/session/compact" (fromObject O.empty)
+-- | Compact (to-do #516): POST /v1/session/compact types /compact into the main Claude's tmux pane when it is idle, with
+-- | {instructions}, his note on what to keep, when there is one (to-do #2064). A 400 or 409 says why not.
+compactSession :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+compactSession note = postJson "../v1/session/compact" (fromObject (if trim note == "" then O.empty else O.singleton "instructions" (fromString note)))
 
 -- | Clear and Restart (story #357): POST /v1/session/clear or /v1/session/restart {}, after the board's confirm. A 409 says why not.
 resetSession :: forall m. MonadBridge m => String -> m (Either ApiError Json)

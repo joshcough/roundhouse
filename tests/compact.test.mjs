@@ -64,14 +64,17 @@ test("the setting fires once after work: a worker finished since the last compac
 });
 
 // ================================================================ sendCompact (a fake tmux)
-function fakeRun({panePid = 500, inMode = 0, dead = 0, activity = "", fail = ""} = {}) {
-  const calls = [];
+const RULE = "\x1b[38;5;244m" + "─".repeat(40), boxed = (text, top = RULE) => ["⏺ apple", top, "\x1b[39m❯ " + text + "\x1b[7m \x1b[0m", RULE, "  auto mode on"].join("\n");
+function fakeRun({panePid = 500, inMode = 0, dead = 0, activity = "", fail = "", screen = boxed} = {}) { // screen(what was typed): Claude's terminal
+  const calls = []; let typed = "";
   const run = async (file, args) => {
     calls.push([file, ...args]);
     const cmd = args[2];
     if (cmd === fail) throw new Error(cmd + " failed");
     if (cmd === "display-message") return `${panePid} ${inMode} ${dead}\n`;
     if (cmd === "list-clients") return activity;
+    if (cmd === "send-keys" && args.includes("-l")) typed += args.at(-1);
+    if (cmd === "capture-pane") return screen(typed);
     return "";
   };
   return {run, calls};
@@ -84,6 +87,59 @@ test("sendCompact: checks the pane is Claude's, then types /compact and Return i
   assert.deepEqual(await C.sendCompact({tmux: "/bin/tmux", target: T, claudePid: 900, run: f.run, ppidOf, pauseMs: 0}), {ok: true});
   const sends = f.calls.filter(c => c[3] === "send-keys").map(c => c.slice(1));
   assert.deepEqual(sends, [["-S", T.socket, "send-keys", "-t", "%3", "-l", "/compact"], ["-S", T.socket, "send-keys", "-t", "%3", "Enter"]]);
+});
+
+test("compactNote: one line of plain words; empty is no note; too long or not text is a plain refusal, never cut", () => {
+  for (const v of [undefined, null, "", "  \n\t "]) assert.deepEqual(C.compactNote(v), {note: ""});
+  assert.equal(C.compactText(""), "/compact");
+  assert.deepEqual(C.compactNote("  keep the API plan  "), {note: "keep the API plan"});
+  assert.equal(C.compactNote("one\ntwo\r\n\r\n/clear\tthree\u2028four\u2029five\u0085six\vseven").note, "one two /clear three four five six seven", "a line break never becomes Return");
+  assert.equal(C.compactNote("a\x1b[Ab\x03c\x00d\x7fe\x9bf").note, "a [Ab c d e f", "no control character is typed");
+  assert.equal(C.compactNote("keep caf\u00e9 \u{1F44D}\u{1F3FD} \u6f22\u5b57").note, "keep caf\u00e9 \u{1F44D}\u{1F3FD} \u6f22\u5b57");
+  assert.equal(C.compactNote("x".repeat(C.COMPACT_NOTE_MAX)).note.length, C.COMPACT_NOTE_MAX);
+  assert.equal(C.compactNote("x" + "\n".repeat(2000)).note, "x", "counted after folding");
+  assert.deepEqual(C.compactNote("x".repeat(501)), {error: "The note is too long: 501 characters, and at most 500 fit."});
+  for (const v of [5, true, {}, ["a"]]) assert.match(C.compactNote(v).error, /must be text/);
+});
+
+test("sendCompact with a note: one literal argument to tmux, closed by a space, then one Return", async () => {
+  for (const raw of ["keep the API plan", "end;", "end\\", "see @src/app", "$(touch /tmp/x) `id` \"q\" 'q' && rm; | -t %9", "one\n/clear\nthree"]) {
+    const f = fakeRun(), {note} = C.compactNote(raw);
+    assert.deepEqual(await C.sendCompact({note, tmux: "/bin/tmux", target: T, claudePid: 900, run: f.run, ppidOf, pauseMs: 0}), {ok: true});
+    const sends = f.calls.filter(c => c[3] === "send-keys").map(c => c.slice(1));
+    assert.deepEqual(sends, [["-S", T.socket, "send-keys", "-t", "%3", "-l", "/compact " + raw.replace(/\n/g, " ") + " "], ["-S", T.socket, "send-keys", "-t", "%3", "Enter"]]);
+  }
+});
+
+test("promptBox: Claude's prompt between its two rules; a suggestion is not typed text; a dialog, a menu or no box is null", () => {
+  assert.deepEqual(C.promptBox(boxed("")), {text: "", typed: "", more: false});
+  assert.deepEqual(C.promptBox(boxed("half typed")), {text: "half typed", typed: "half typed", more: false});
+  assert.equal(C.promptBox([RULE, "❯ \x1b[7mT\x1b[0m\x1b[2mry \"fix it\"\x1b[0m", RULE].join("\n")).typed, "");
+  assert.deepEqual(C.promptBox(["─── ↑ 7 more ─────", "  the end", RULE].join("\n")), {text: "the end", typed: "", more: true});
+  for (const s of ["", RULE, "▔▔▔▔\n  Start fresh?\n  ❯ 1. Add\n    2. Cancel", ["─".repeat(20), " Trust this folder?", " ❯ No", "─".repeat(20)].join("\n")]) assert.equal(C.promptBox(s), null, s);
+});
+
+test("a note is typed only at Claude's empty prompt, and Return pressed only once the prompt holds exactly it", async () => {
+  const go = async (screen, note = "keep the plan") => {
+    const f = fakeRun({screen}), r = await C.sendCompact({note, tmux: "/bin/tmux", target: T, claudePid: 900, run: f.run, ppidOf, pauseMs: 0});
+    return {r, keys: f.calls.filter(c => c.includes("send-keys")).map(c => c.at(-1))};
+  };
+  const dialog = "  Add to them, or start fresh?\n  ❯ 1. Add\n    2. Start fresh";
+  for (const s of [() => dialog, () => boxed("half typed")]) {
+    const {r, keys} = await go(s);
+    assert.match(r.why, /^Nothing was sent: .* not at an empty prompt/); assert.deepEqual(keys, []);
+  }
+  for (const s of [x => x ? dialog : boxed(""), x => boxed(x && "[Pasted text #1]"), x => boxed(x && "/clear"), x => boxed(x.slice(0, 14)), x => boxed(x && "oops " + x)]) {
+    const {r, keys} = await go(s);
+    assert.match(r.why, /^The note was not sent: .* did not take it as typed/); assert.deepEqual(keys, ["/compact keep the plan "], "typed, no Return");
+  }
+  let n = 0;
+  assert.deepEqual((await go(x => boxed(x && n++ < 3 ? "" : x))).keys, ["/compact keep the plan ", "Enter"], "a slow redraw is waited for");
+  assert.equal((await go(x => x ? ["─── ↑ 7 more ─────", "  the plan", RULE].join("\n") : boxed(""))).r.ok, true, "a small window shows only its end");
+  assert.equal((await go(x => boxed(x.replace(/the /, "\n  the ")))).r.ok, true, "wrapped by the box");
+  const plain = fakeRun({screen: () => dialog});
+  assert.equal((await C.sendCompact({tmux: "/bin/tmux", target: T, claudePid: 900, run: plain.run, ppidOf, pauseMs: 0})).ok, true);
+  assert.ok(!plain.calls.some(c => c.includes("capture-pane")), "an empty note: exactly as before");
 });
 
 test("sendCompact refuses: no tmux, not Claude's pane, pane gone, copy mode, someone typing; never a key sent", async () => {
@@ -154,6 +210,8 @@ function fakeTmux(dir) { // logs each call; display-message answers this test's 
   writeFileSync(bin, `#!${process.execPath}
 const fs = require("fs"); const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + "\\n");
+const typed = () => fs.readFileSync(${JSON.stringify(log)}, "utf8").trim().split("\\n").map(l => JSON.parse(l)).reduce((s, x) => x[2] !== "send-keys" ? s : x.includes("-l") ? s + x.at(-1) : "", "");
+if (a[2] === "capture-pane") process.stdout.write(["─".repeat(40), "❯ " + typed(), "─".repeat(40)].join("\\n"));
 if (a[2] === "display-message") process.stdout.write(${JSON.stringify(String(process.pid))} + " 0 0\\n");
 `);
   chmodSync(bin, 0o755);
@@ -219,6 +277,30 @@ test("inside tmux: the button is greyed with the reason mid-turn, types /compact
   assert.equal(r.status, 200, r.text); assert.equal(r.json.ok, true);
   assert.deepEqual(b.sends().map(a => a.slice(0, 2).concat(a.slice(3))), [["-S", "/tmp/fake-tmux-sock", "-t", "%3", "-l", "/compact"], ["-S", "/tmp/fake-tmux-sock", "-t", "%3", "Enter"]]);
   await until(() => /compact \(board\): typed \/compact into tmux pane %3/.test(b.out())); // stdout can trail the HTTP answer
+});
+
+test("a note (to-do #2064): typed after /compact as one line; an empty one is a plain /compact; too long, not text or not JSON types nothing", async t => {
+  const b = await bridge(t);
+  await b.register({socket: "/tmp/fake-tmux-sock", pane: "%3"});
+  await b.hook("Stop");
+  const ready = () => until(async () => { const x = await b.compact(); return x.ready && x; });
+  assert.equal((await ready()).noteMax, 500, "the board draws the box only for a bridge that takes a note");
+  const post = body => b.keyed("POST", "/v1/session/compact", body);
+  const long = await post({instructions: "x".repeat(501)});
+  assert.deepEqual([long.status, long.json.error.message], [400, "The note is too long: 501 characters, and at most 500 fit."]);
+  const huge = await post({instructions: "x".repeat(20000)});
+  assert.equal(huge.status, 413); assert.match(huge.json.error.message, /too long: at most 500/);
+  assert.equal((await post({instructions: ["a"]})).status, 400);
+  assert.deepEqual(b.sends(), [], "a refused note types nothing");
+  const texts = [];
+  for (const [body, want] of [[{instructions: ""}, "/compact"], [{instructions: " \n "}, "/compact"], [{instructions: "keep the API plan"}, "/compact keep the API plan "], [{instructions: "keep:\n- the plan\r\n/clear\n"}, "/compact keep: - the plan /clear "]]) {
+    await ready();
+    assert.equal((await post(body)).status, 200);
+    texts.push(want);
+    assert.deepEqual(b.sends().map(a => a.slice(5)), texts.flatMap(x => [["-l", x], ["Enter"]]));
+  }
+  await until(() => /typed \/compact with a note \(17 characters\) into/.test(b.out()));
+  assert.ok(!b.out().includes("API plan"), "his words stay out of the log");
 });
 
 test("the app's board (#1492): its status carries compact as the Mac's does; a plain app status and an unpaired press get none", async t => {

@@ -321,7 +321,8 @@ type State =
   , planPop :: Boolean -- msg #1854: the plan chip's popover is open
   , connPop :: Boolean -- #2010: the connection chip's popover is open
   , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
-  , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"
+  , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"; "compact": the box for a note (to-do #2064)
+  , compactBox :: SessionMenu.CompactBox -- to-do #2064: the note is kept until it is sent or cancelled
   , sessionAfterSeen :: Number -- story #357: the last Clear or Restart whose result line he has seen (the menu opened since)
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   , settingsTab :: SettingsTab.Tab -- its open tab (to-do #761); the gear opens it on the one picked last
@@ -569,6 +570,7 @@ initialState i =
   , connPop: false
   , sessionMenu: false
   , sessionAsk: Nothing
+  , compactBox: { note: "", busy: false, error: Nothing }
   , sessionAfterSeen: 0.0
   , settingsOpen: false
   , settingsTab: SettingsTab.General
@@ -729,7 +731,7 @@ compactButton s = case s.status >>= _.compact of
     let
       tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Can't compact yet: " <> c.why
     in
-      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
+      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -}, HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
 
 -- | Compact's answer in the status line for 20 s after a press (a blocked press says why; no standing line, #1559).
 compactWords :: forall w. State -> HH.HTML w Action
@@ -755,7 +757,7 @@ notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ 
 
 -- | Story #357: what the header's Claude menu reads.
 sessionIn :: State -> SessionMenu.SessionIn
-sessionIn s = { compact: s.status >>= _.compact, session: s.status >>= _.session, open: s.sessionMenu, ask: s.sessionAsk }
+sessionIn s = { compact: s.status >>= _.compact, session: s.status >>= _.session, open: s.sessionMenu, ask: s.sessionAsk, box: s.compactBox }
 
 header :: forall w. State -> HH.HTML w Action
 header s =
@@ -2713,12 +2715,36 @@ handleAction = case _ of
     case blocked of
       Just text -> H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
       Nothing -> do
-        r <- compactSession
-        let
-          text = case r of
-            Right _ -> "Compacting Claude's conversation..."
-            Left e -> errorText e
-        H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+        takesNote <- H.gets \st -> maybe false (\c -> c.noteMax > 0) (st.status >>= _.compact)
+        if takesNote then do -- to-do #2064: first, what Claude should keep
+          H.modify_ \st -> st { sessionMenu = true, sessionAsk = Just "compact", compactNote = Nothing, compactBox = st.compactBox { error = Nothing } }
+          liftEffect (focusById "compact-note")
+        else do -- an older bridge takes no note: at once, as it always did
+          r <- compactSession ""
+          H.modify_ \st -> st { compactNote = Just { text: either errorText (const "Compacting Claude's conversation...") r, at: st.now } }
+  CompactDraft t -> H.modify_ \st -> st { compactBox = st.compactBox { note = t, error = Nothing } }
+  CompactKey e -> when (KE.key e == "Enter" && (KE.metaKey e || KE.ctrlKey e)) do
+    liftEffect (preventDefault (KE.toEvent e))
+    handleAction CompactSend
+  CompactCancel -> do
+    H.modify_ \st -> st { compactBox = st.compactBox { note = "", error = Nothing } }
+    handleAction SessionCancel
+  CompactSend -> do
+    s <- H.get
+    let
+      note = s.compactBox.note
+      can = maybe false (\c -> c.ready && SCU.length (trim note) <= c.noteMax) (s.status >>= _.compact)
+    when (can && not s.compactBox.busy) do
+      H.modify_ \st -> st { compactBox = st.compactBox { busy = true, error = Nothing } }
+      r <- compactSession note
+      open <- H.gets \st -> st.sessionMenu && st.sessionAsk == Just "compact"
+      case r of
+        Right _ -> do
+          H.modify_ \st -> st { compactBox = { note: "", busy: false, error: Nothing }, compactNote = Just { text: if trim note == "" then "Asked Claude to compact." else "Asked Claude to compact, with your note.", at: st.now } }
+          when open (handleAction SessionCancel)
+        Left e -> do -- the note stays; closed meanwhile: the reason goes in the status words
+          H.modify_ \st -> st { compactBox = st.compactBox { busy = false, error = Just (errorText e) }, compactNote = if open then st.compactNote else Just { text: errorText e, at: st.now } }
+          when open (liftEffect (focusById "compact-note"))
   PlanPopover open -> do
     H.modify_ _ { planPop = open }
     liftEffect (focusById (if open then "plan-settings-link" else "plan-chip-btn"))
@@ -2746,7 +2772,7 @@ handleAction = case _ of
     else if k == "compact" then do
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")
-      handleAction CompactSession
+      handleAction CompactSession -- opens the box in the menu's place
     else case ready of
       Just _ -> pure unit -- the item already says why (UI review 7: no line pushing the open menu down)
       Nothing -> do

@@ -87,6 +87,7 @@ type Props =
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
   , outputs :: Map String OutputView -- story #306: rows whose Show output was tapped; no key: nothing read
   , diffDrafts :: Map String Int -- story #322: per agent id, its Changes comments not sent yet (the chip says how many)
+  , changeOne :: String -- to-do #2017: the word for a change, as the tab says it (PR on GitHub, MR on GitLab)
   }
 
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
@@ -855,13 +856,13 @@ renderOpen filtersOpen folds ws p =
       mr = case l.changeId of
         Nothing -> []
         Just cid ->
-          [ fact "MR"
+          [ fact p.changeOne
               ( [ case l.change of
                     Just c -> button [ "linkish", "chip" ] ("ai.agents.links.change." <> a.id) (Jump ("change:" <> cid)) (c.ref <> " " <> c.title <> (if c.state == "merged" || c.state == "closed" || c.state == "draft" then " · " <> c.state else ""))
                     Nothing -> HH.span [ cls [ "mono", "dim" ], testId ("ai.agents.links.change." <> a.id) ] [ HH.text cid ]
                 ]
                   <> case l.mrUrl of
-                    Just u -> [ HH.a [ cls [ "openmr" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId ("ai.agents.links.openmr." <> a.id) ] [ HH.text "Open MR ↗" ] ]
+                    Just u -> [ HH.a [ cls [ "openmr" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId ("ai.agents.links.openmr." <> a.id) ] [ HH.text ("Open " <> p.changeOne <> " ↗") ] ]
                     Nothing -> []
               )
           ]

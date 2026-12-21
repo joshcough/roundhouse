@@ -54,6 +54,7 @@ module Component.ChatHelpers
   , collapseAcks
   , awayAck
   , isAwayNote
+  , agentWords
   , reactionName
   , agentReply
   , changeReply
@@ -195,6 +196,17 @@ awayAck t
         [ before, _ ] -> last (S.split (Pattern "#") before) >>= Int.fromString
         _ -> Nothing
   | otherwise = Nothing
+
+-- | To-do #2017 (#1830: view words are the board's): the bridge's card head (cardtext.mjs cardHead) names a worker;
+-- | the board says agent, as its Work tab does. Only the head's own patterns: a label in quotes is left as it is.
+agentWords :: String -> String
+agentWords t = case S.stripPrefix (Pattern "Worker \"a worker\"") t of
+  Just rest -> "Agent \"an agent\"" <> rest
+  Nothing -> case S.stripPrefix (Pattern "Worker \"") t of
+    Just rest -> "Agent \"" <> rest
+    Nothing -> case S.stripPrefix (Pattern "Auto mode blocked worker \"") t of
+      Just rest -> "Auto mode blocked agent \"" <> rest
+      Nothing -> t
 
 -- | To-do #2015: a note that is one of those (its `#n` are his messages).
 isAwayNote :: String -> Boolean

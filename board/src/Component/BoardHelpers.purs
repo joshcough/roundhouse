@@ -5,6 +5,7 @@ module Component.BoardHelpers
   , panes
   , paneName
   , changeWords
+  , questionsLine
   , paneSlug
   , parsePane
   , Route
@@ -66,6 +67,14 @@ paneName = case _ of
 -- | To-do #974: the words for a change on this bridge (the MRs lane's title, a reply chip's "MR 12"). A GitLab bridge
 -- | says MR / MRs, a GitHub one PR / PRs. The coordinator's own words (--changes-names) are kept unless they are one
 -- | host's word on the other host's bridge. host: the code host's id (Nothing: an older bridge, which says MRs).
+-- | The header's "1 question for you: answer in Chat": n open question cards; chatOn: Chat is on screen, its card with
+-- | it, so the line would only point at what is already there (to-do #2017). Nothing: no line.
+questionsLine :: Int -> Boolean -> Maybe String
+questionsLine n chatOn
+  | n <= 0 || chatOn = Nothing
+  | n == 1 = Just "1 question for you: answer in Chat"
+  | otherwise = Just (show n <> " questions for you: answer in Chat")
+
 changeWords :: Maybe String -> Maybe { one :: String, many :: String } -> { one :: String, many :: String }
 changeWords host names = case host, names of
   Just _, Just n | not (forgeWord n.one || forgeWord n.many) -> n

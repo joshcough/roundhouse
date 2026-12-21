@@ -2020,3 +2020,20 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 }
 /* review round 1: Now / Finished say which is shown by a ✓ too, as the Show chips do */
 .work-bar .subtab.on::before { content: "✓ "; }
+/* To-do #2017 (the review of PR #424): Chat's lane head on a phone has no ⋯ (cap1 hides it), so All / Starred is not
+   pulled into the edge as the ⋯ is (its 44 px area): it keeps the lane head's own 16 px */
+.cap1 .lane-head.has-mode .lane-ctrls { margin-right: 0; }
+/* To-do #2017: an agent row's buttons under a finger in a narrow Work lane wrapped raggedly, each row's first button
+   wherever the status words ended. Now its times ("started 6:38 PM · ran 3m") start a line of their own under the
+   words, and the buttons follow on that line at the right, wrapping among themselves right-aligned; the first is still
+   beside the times, so no line of buttons stands alone (to-do #1003). The spans around the times step aside
+   (display: contents) so the times are one item and the buttons another. */
+@media (pointer: coarse) {
+  @container work-rows (max-width: 420px) {
+    .row.agent .status-text .meta:has(.row-side) { display: flex; flex-wrap: nowrap; align-items: baseline; column-gap: 8px; margin-top: 2px; }
+    .row.agent .status-text .meta:has(.row-side) .nb, .row.agent .status-text .meta:has(.row-side) .end, .row.agent .status-text .meta:has(.row-side) .end2 { display: contents; }
+    .row.agent .status-text .sep:has(+ .meta .row-side) { display: none; }
+    .row.agent .status-text .meta .row-side { display: flex; flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; min-width: min-content; }
+    .row.agent .status-text .meta .row-side > * { margin-left: 0; }
+  }
+}

@@ -22,7 +22,7 @@ import Data.Either (Either(..))
 import Data.String (Pattern(..), contains, trim)
 import Data.String.Common (joinWith)
 import Utils.Time (ago, secondsAgo, span)
-import Component.ChatHelpers (canSend, quoteWho)
+import Component.ChatHelpers (agentWords, canSend, quoteWho)
 import Component.ChatPanel (holdAllow, holdDeny, holdHead)
 import Component.ConnHelpers (chatWarningOf, connState)
 import Component.TodosHelpers (Tab(..), chipsOf, statusChip, tabOf, tagOf)
@@ -136,10 +136,10 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     case decodeAgentsPage (at j [ "unknown", "agents" ]) of
       Nothing -> fail "the unknown agents did not decode"
       Just p -> map (\a -> icon a.show.kind) p.agents.items `shouldEqual` [ "?" ]
-  it "cards: the head and the buttons are the bridge's" do
+  it "cards: the head and the buttons are the bridge's (its worker said as agent, to-do #2017)" do
     j <- load
     let holds = mapMaybe decodeHold (list j [ "asks", "served" ])
-    map (\h -> { id: h.id, head: holdHead h, allow: holdAllow h, deny: holdDeny h, retry: h.retry }) holds `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, head: _, allow: _, deny: _, retry: fromMaybe false (bool o "retry") } <$> str o "id" <*> str o "head" <*> str o "allow" <*> str o "deny") (list j [ "asks", "expect" ])
+    map (\h -> { id: h.id, head: holdHead h, allow: holdAllow h, deny: holdDeny h, retry: h.retry }) holds `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, head: _, allow: _, deny: _, retry: fromMaybe false (bool o "retry") } <$> str o "id" <*> (agentWords <$> str o "head") <*> str o "allow" <*> str o "deny") (list j [ "asks", "expect" ])
   it "to-dos: the tab, blocked and the status chip are the bridge's; a tab it does not know is Later" do
     j <- load
     case decodeTodosPage (at j [ "todos", "served" ]) of

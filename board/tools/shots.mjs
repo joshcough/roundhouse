@@ -23,6 +23,7 @@
 //   node board/tools/shots.mjs <port> --phone-cards <out dir>  (to-do #2005: Chat at 390 touch: the Claude-asks card folded under 160 px with his newest message and tick in view after Send, an "Answered:" line, empty Send says why, Claude's state once in the header, a question note's reply quote, an option tapped offline queued and sent once; exit 1 on a failure)
 //   node board/tools/shots.mjs <page port> --phone-cards <out dir> --relay <mac port>  (to-do #2010: the same over the relay, with relay-dev.mjs: the browser pairs first; plus the wordmark whole, 44 px stars, no Notify chip under the box, a tap on the connection chip says what it means, typing hides the Project row and All / Starred, three messages while Claude is off leave one note, the Answered line after a reload, "Replying to Claude:", the Notify switch in Settings)
 //   node board/tools/shots.mjs <page port> --phone-nits <out dir> [--relay <mac port>]  (to-dos #1957, #2015: Work at 390 touch: Stop, Resume and Reply 44 px and inside the card, the opener 44 px, Show chips on with a mark and a fill; the header notices close on a tap outside; the away note's #n goes to his message; tapbacks named in words; no sticky hover; a long paste shows the caret; blocked notifications say why; exit 1 on a failure)
+//   node board/tools/shots.mjs <page port> --phone-left <out dir> [--relay <mac port>]  (to-do #2017: Chat and Work at 390 touch: no "question for you" line while Chat is on screen, All / Starred off the edge, agent rows' buttons ending at the right alike, Details naming the change with the tab's word, Ask Claude reaching the bridge through the relay; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -1750,6 +1751,71 @@ async function phoneNitsRun(port, out, mac = 0) {
   return failed;
 }
 
+// To-do #2017 (left from the review of PR #424): the board on a phone (390 px, touch), over the relay when `mac` is
+// given (relay-dev.mjs). Chat: no "question for you" line in the header while Chat (and its card) is on screen; All /
+// Starred keeps the lane's 16 px from the edge. Work: an agent row's buttons end at the row's right, each row alike, the
+// first beside the times (ROW_CHECK: no line of buttons alone); Details names the change with the tab's word; Ask Claude
+// goes to the bridge (the row then says it was asked), never "does not work through the relay". Exit 1 on a failure.
+async function phoneLeftRun(port, out, mac = 0) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const f = path.join(out, name); fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64")); console.log(`       picture ${f}`); };
+  const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
+  const tap = async sel => { const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({block: "center"}); const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`); if (!at) return false; await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(200); return true; };
+  try {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+    if (mac) { const at = await pairRelay(b, port, mac); say(/\?link=/.test(at), `paired with the Mac bridge (${mac}) through the relay (${at})`, at); await sleep(1500); }
+    else { await b.send("Page.navigate", {url}); await sleep(600); await b.evalJs(`localStorage.clear()`); await b.send("Page.reload", {ignoreCache: true}); await sleep(2800); }
+    // 1. Chat: the header points at Chat only when Chat is not on screen; All / Starred off the edge
+    await tap(".tabs .tab-chat"); await sleep(mac ? 2500 : 1000);
+    const chat = await js(`(() => { const q = document.querySelector('[data-testid="board.questions"]'); const card = document.querySelector('.p-chat .card'); const sw = document.querySelector(".p-chat .mode-switch"); const r = sw ? sw.getBoundingClientRect() : null; return {line: q ? q.textContent : "", card: !!card, gap: r ? Math.round(innerWidth - r.right) : -1}; })()`);
+    say(chat.card && chat.line === "", `Chat with a question card on screen: no "question for you" line in the header (${chat.line || "none"})`, chat);
+    say(chat.gap >= 12, `All / Starred sits ${chat.gap} px from the right edge (the lane's own padding, not pulled to the edge)`, chat);
+    await shot("1-chat.png");
+    // 2. Work: the line is back while Chat is off screen; the rows' buttons
+    await tap(".tabs .tab-agents"); await sleep(mac ? 3000 : 1200);
+    const line = await js(`(() => { const q = document.querySelector('[data-testid="board.questions"]'); return q ? q.textContent : ""; })()`);
+    say(/question/.test(line), `on Work the header still says it (${line})`, line);
+    const m = JSON.parse(await b.evalJs(ROW_CHECK));
+    say(m.alone.length === 0 && m.over.length === 0, `Work at 390 touch: no line of buttons alone, none past the row's edge`, m);
+    const rows = await js(`(() => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== "none"; };
+      return [...document.querySelectorAll(".pane.p-agents .row.agent:not(.watcher-row)")].filter(vis).map(row => {
+        const side = row.querySelector(".status-text .row-side"); if (!side) return null;
+        const bs = [...side.querySelectorAll("button.chip")].filter(vis); if (!bs.length) return null;
+        const rr = row.getBoundingClientRect(), last = bs[bs.length - 1].getBoundingClientRect(), first = bs[0].getBoundingClientRect();
+        const meta = row.querySelector(".status-text .meta"); const mr = meta ? meta.getBoundingClientRect() : null;
+        return {id: row.getAttribute("data-testid"), btns: bs.map(x => x.textContent.trim()), fromRight: Math.round(rr.right - last.right), firstTop: Math.round(first.top - rr.top), metaTop: mr ? Math.round(mr.top - rr.top) : null, metaH: mr ? Math.round(mr.height) : null};
+      }).filter(Boolean);
+    })()`);
+    const rights = rows.map(r => r.fromRight);
+    say(rows.length >= 2 && Math.max(...rights) - Math.min(...rights) <= 2, `each agent row's buttons end at its right, alike (${rows.map(r => r.btns.join("/") + " " + r.fromRight + "px").join(", ")})`, rows);
+    await shot("2-work.png");
+    // 3. Details: the change named with the tab's word
+    const tabWord = await js(`(() => { const t = document.querySelector(".tabs .tab-mrs"); return t ? t.textContent.replace(/[0-9\\s]+$/, "").trim() : ""; })()`);
+    const piano = `[...document.querySelectorAll(".pane.p-agents .row.agent")].find(x => /Piano store build/.test(x.textContent))`;
+    await b.evalJs(`(() => { const r = ${piano}; const o = r && r.querySelector(".row-btn"); if (o) o.click(); })()`); await sleep(900);
+    const facts = await js(`(() => { const r = ${piano}; return r ? [...r.querySelectorAll(".details .fact .k")].map(k => k.textContent) : []; })()`);
+    const openmr = await js(`(() => { const r = ${piano}; const a = r && r.querySelector(".details .openmr"); return a ? a.textContent : ""; })()`);
+    const one = tabWord.replace(/s$/, "");
+    say(!!one && facts.includes(one) && !facts.includes(one === "PR" ? "MR" : "PR") && openmr === `Open ${one} ↗`, `Details names the change as the tab does (tab "${tabWord}": ${facts.join(", ")}; "${openmr}")`, {tabWord, facts, openmr});
+    await b.evalJs(`(() => { const r = ${piano}; const d = r && r.querySelector(".details"); if (d) d.scrollIntoView({block: "center"}); })()`); await sleep(400);
+    await shot("3-details.png");
+    // 4. Ask Claude goes to the bridge: the row then says it was asked
+    const askSel = await js(`(() => { const r = ${piano}; const a = r && r.querySelector('[data-testid^="ai.agents.ask."]:not([data-testid*=".note."])'); return a ? a.getAttribute("data-testid") : ""; })()`);
+    const tapped = askSel ? await tap(`[data-testid="${askSel}"]`) : false;
+    await sleep(mac ? 5000 : 2000);
+    const asked = await js(`(() => { const r = ${piano}; const a = r && r.querySelector('[data-testid^="ai.agents.asked."]'); const n = r && r.querySelector('[data-testid^="ai.agents.ask.note."]'); return {asked: a ? a.textContent : "", note: n ? n.textContent : ""}; })()`);
+    say(tapped && /Asked Claude/.test(asked.asked) && asked.note === "", `Ask Claude${mac ? " through the relay" : ""} reaches the bridge: "${asked.asked || asked.note}"`, asked);
+    await b.evalJs(`(() => { const r = ${piano}; const a = r && r.querySelector('[data-testid^="ai.agents.asked."]'); if (a) a.scrollIntoView({block: "center"}); })()`); await sleep(400);
+    await shot("4-asked.png");
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -1768,6 +1834,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--phone-cards") process.exit(await phoneCardsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--phone-nits") process.exit(await phoneNitsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
+  else if (process.argv[3] === "--phone-left") process.exit(await phoneLeftRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--pair-relay") { // #2010: pair a browser on this page bridge with relay-dev.mjs's Mac, print where it landed
     const b = await launch(); try { console.log(await pairRelay(b, port, +process.argv[4])); } finally { await b.close(); }
   }

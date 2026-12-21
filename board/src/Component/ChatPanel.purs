@@ -43,7 +43,7 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), agentWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
 import Data.Array (elem, filter, index, mapWithIndex, null)
@@ -604,7 +604,7 @@ otherId id qi = "other-" <> id <> "-" <> show qi
 -- | A decidable card's head (--mac-confirm): the bridge's (cardtext.mjs cardHead), else these words (an older bridge).
 holdHead :: Hold -> String
 holdHead h
-  | Just t <- h.head = t
+  | Just t <- h.head = agentWords t -- to-do #2017: Agent, as the Work tab says
   | h.retry = "Agent \"" <> (if h.worker == "" then "an agent" else h.worker) <> "\" was refused"
   | h.kind == "blocked" && h.worker /= "" = "Auto mode blocked agent \"" <> h.worker <> "\""
   | h.kind == "blocked" = "Auto mode blocked this"

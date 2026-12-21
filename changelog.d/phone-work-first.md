@@ -1,0 +1,1 @@
+- Phone: on Work the Now/Finished pills, the Show chips and the Watchers chip fold into one "Filters" row (shut until opened, remembered on the device) so the working list sits right under the tabs; it says what is on ("Now · all") and keeps a red dot with "1 failing" when a watcher fails. Wide screens are unchanged.

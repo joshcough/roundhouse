@@ -2,6 +2,7 @@
 -- | with its time tokens filled.
 module Component.AgentsHelpers
   ( groups
+  , filtersSummary
   , chevText
   , icon
   , iconLabel
@@ -238,6 +239,12 @@ nowParts c =
       <> (if c.queued > 0 then [ { key: "queued", text: show c.queued <> " queued", tone: "" } ] else [])
   in
     if null ps then [ { key: "idle", text: "idle", tone: "" } ] else ps
+
+-- | Msg #1893: what the phone's folded Filters row says is on: the tab, then "all" or the kinds still shown.
+filtersSummary :: Boolean -> Array String -> String
+filtersSummary finished off =
+  (if finished then "Finished" else "Now") <> " · "
+    <> if null off then "everything shown" else "only " <> joinWith ", " (map (toLower <<< kindName) (filter (\k -> not (elem k off)) [ "agent", "job", "service", "watcher" ]))
 
 -- | A "Show:" pill as drawn: its name, a number or a few words only when they say something (`n`), a health dot
 -- | (`dot`: ok, late or error) and the tooltip's fact.

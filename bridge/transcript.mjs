@@ -8,6 +8,7 @@
 // next save goes on from `last`. Reads only.
 import {DEFAULT_APP, currentApp} from "../tools/apps.mjs";
 import {shownText} from "./served.mjs";
+import {threadOrder} from "../views/thread.mjs";
 import {transcriptMarkdown} from "../views/transcript.mjs"; // only for an older board that asks for the Markdown (no ?rows=1)
 
 export const TRANSCRIPT_ROWS_MAX = 5000, TRANSCRIPT_BYTES_MAX = 1024 * 1024;
@@ -28,8 +29,8 @@ export function tzParse(v, now = Date.now()) {
   if (!Number.isInteger(n) || n < -840 || n > 840) throw Object.assign(new Error("tz must be whole minutes, -840 to 840"), {code: 400});
   return n;
 }
-// The board's order (bridge/board.mjs boardThread): time, then kind, then id.
-export const rowOrder = (a, b) => a.t - b.t || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id);
+// The board's order (views/thread.mjs threadOrder, as bridge/board.mjs boardThread serves it): time, then kind, then id.
+export const rowOrder = threadOrder;
 
 // The rows of app `app` a transcript holds, oldest first: the archive's months (archive: createArchive, or null) and the
 // live rows; a row in both is the live one.

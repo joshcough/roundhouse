@@ -76,7 +76,7 @@ import Data.Show.Generic (genericShow)
 
 import Bridge.Types.Image (Image, shotImage)
 import Component.ShotHelpers (FileRef, msgFiles, shotName, shotPaths, shotWords)
-import Bridge.Types.Thread (Quote, Star, ThreadRow(..), rowKey, rowStarred, rowT, starKey)
+import Bridge.Types.Thread (Quote, Star, ThreadRow(..), rowKey, rowOrder, rowStarred, rowT, starKey)
 import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
@@ -202,7 +202,7 @@ awayAck t
   | otherwise = Nothing
 
 -- | To-do #2017 (UI review): Ask Claude on a Work row is drawn as his message "❓ What is going on with this agent?"
--- | (bridge/board.mjs); the board shows it without the emoji (style guide: no emoji in the UI's own words). Only that
+-- | (views/thread.mjs askText, made in Bridge.Types.Thread from the row's `ask`); the board shows it without the emoji (style guide: no emoji in the UI's own words). Only that
 -- | sentence: a message he typed with a ❓ is his and is left as it is.
 askText :: String -> String
 askText t = case S.stripPrefix (Pattern "\x2753 What is going on with this ") t of
@@ -338,13 +338,13 @@ composerRows d = max 1 (min 8 (length (S.split (Pattern "\n") d)))
 composerHeight :: Number -> Number -> Number
 composerHeight content cap = max 0.0 (min content cap)
 
--- | The newest window (which wins) folded into what is shown (older pages kept), in time order, once per row.
+-- | The newest window (which wins) folded into what is shown (older pages kept), in the thread's order, once per row.
 mergeRows :: Array ThreadRow -> Array ThreadRow -> Array ThreadRow
 mergeRows shown fresh =
   let
     m = M.fromFoldable (map (\r -> Tuple (rowKey r) r) shown <> map (\r -> Tuple (rowKey r) r) fresh)
   in
-    sortBy (\a b -> compare (rowT a) (rowT b) <> compare (rowKey a) (rowKey b)) (fromFoldable (M.values m))
+    sortBy rowOrder (fromFoldable (M.values m)) -- thin bridge M9: views/thread.mjs threadOrder, the bridge's own order
 
 oldestT :: Array ThreadRow -> Maybe Number
 oldestT rows = rowT <$> head rows

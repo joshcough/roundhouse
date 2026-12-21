@@ -10,7 +10,7 @@ import Data.Show.Generic (genericShow)
 
 import Bridge.Types.Image (Image, images)
 import Data.Argonaut.Core (Json)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Int as Int
 import Data.String (Pattern(..), split)
 import Utils.Json (Many, Obj, arr, boolOr, field, int, intOr, many, num, obj, str, strOr)
@@ -44,7 +44,7 @@ decodeRow j = do
   id <- int o "id"
   t <- num o "t"
   case str o "kind" of
-    Just "msg" -> pure $ Msg { id, t, text: strOr "" o "text", device: str o "device", receivedAt: num o "receivedAt", deliveredAt: num o "deliveredAt", readAt: num o "readAt", reaction: str o "reaction", replyTo: quoteOf o, origin: str o "origin", starred: boolOr false o "starred", noReply: boolOr false o "noReply" }
+    Just "msg" -> pure $ Msg { id, t, text: maybe (strOr "" o "text") askTextOf (str o "ask"), device: str o "device", receivedAt: num o "receivedAt", deliveredAt: num o "deliveredAt", readAt: num o "readAt", reaction: str o "reaction", replyTo: quoteOf o, origin: str o "origin", starred: boolOr false o "starred", noReply: boolOr false o "noReply" }
     Just "note" -> pure $ Note { id, t, from: strOr "terminal" o "from", text: strOr "" o "text", routine: boolOr false o "routine", reaction: str o "reaction", images: images o "images", replyTo: quoteOf o, starred: boolOr false o "starred" }
     _ -> Nothing
 
@@ -57,6 +57,21 @@ rowT :: ThreadRow -> Number
 rowT = case _ of
   Msg m -> m.t
   Note n -> n.t
+
+-- | Thin bridge M9: the thread's order is views/thread.mjs threadOrder (time, then kind, then id), the one the bridge
+-- | cuts its window and pages by.
+foreign import threadOrderImpl :: { t :: Number, kind :: String, id :: Int } -> { t :: Number, kind :: String, id :: Int } -> Number
+
+-- | Thin bridge M9: an Ask row's words (his ❓ on a Work row, served with `ask`: "job" or "agent") are made here, by
+-- | views/thread.mjs askText; an older bridge's row has no `ask` and its served text is used as it is.
+foreign import askTextOf :: String -> String
+
+rowOrder :: ThreadRow -> ThreadRow -> Ordering
+rowOrder a b = compare (threadOrderImpl (orderKey a) (orderKey b)) 0.0
+  where
+  orderKey = case _ of
+    Msg m -> { t: m.t, kind: "msg", id: m.id }
+    Note n -> { t: n.t, kind: "note", id: n.id }
 
 rowKey :: ThreadRow -> String
 rowKey = case _ of

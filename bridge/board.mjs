@@ -15,6 +15,7 @@ import {DEFAULT_APP, currentApp} from "../tools/apps.mjs";
 import {shownText, replyWho} from "./served.mjs";
 import {WATCHER_TABLE} from "./watchers.mjs";
 import {parseGroup} from "./todos.mjs";
+import {threadOrder, askWork, askText} from "../views/thread.mjs";
 // A quote as served: `who` filled for one stored before the bridge named it (to-do #195: the clients name none themselves).
 export const servedQuote = q => q && typeof q === "object" && !q.who ? {...q, who: replyWho(q)} : q;
 
@@ -391,15 +392,15 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
   // to-do #958: his ❓ on a Work row (a kind:"reaction" row naming the row, never acked: the AI only hears it) is drawn
   // as his own message quoting that row, so Claude's answer in Chat has its question above it
   const asks = ((terminalBox && terminalBox.msgs) || []).filter(m => m && appOf(m.app) === app && m.kind === "reaction" && m.react && m.react.agent && !m.fwd).map(m => ({
-    kind: "msg", id: m.id, t: m.t, text: "\u2753 What is going on with this " + (m.react.work === "job" ? "job" : "agent") + "?",
-    replyTo: servedQuote({kind: "agent", id: 0, agent: String(m.react.agent), work: m.react.work === "job" ? "job" : "agent", snippet: String(m.text || m.react.agent)}),
+    kind: "msg", id: m.id, t: m.t, text: askText(m.react.work), ask: askWork(m.react.work), // ask (thin bridge M9): the board makes the words (views/thread.mjs askWords); text stays for an older board
+    replyTo: servedQuote({kind: "agent", id: 0, agent: String(m.react.agent), work: askWork(m.react.work), snippet: String(m.text || m.react.agent)}),
     receivedAt: m.receivedAt || null, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null,
   }));
   const notes = ((inboxBox && inboxBox.notes) || []).filter(n => n && appOf(n.app) === app).map(n => ({
     kind: "note", id: n.id, t: n.t, from: String(n.from || "terminal"), text: String(n.text || ""), ...(n.routine ? {routine: true} : {}), ...(n.auto ? {auto: true} : {}),
     ...(n.reaction ? {reaction: n.reaction} : {}), ...(stars.has("note:" + n.id) ? {starred: true} : {}), ...(Array.isArray(n.images) && n.images.length ? {images: n.images} : {}), ...(n.replyTo ? {replyTo: servedQuote(n.replyTo)} : {}),
   }));
-  let rows = [...msgs, ...asks, ...notes].sort((a, b) => a.t - b.t || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id));
+  let rows = [...msgs, ...asks, ...notes].sort(threadOrder); // the order the board draws (views/thread.mjs): the window, the page and rev are cut from it
   if (before) rows = rows.filter(r => r.t < before);
   const more = rows.length > limit;
   rows = rows.slice(-limit);

@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import http from "node:http";
+import {request as httpRequest} from "./helpers/http-request.mjs";
 import {spawn, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {CLAUDE_ARGS, REQUEST, askUsage, planPass} from "../tools/watch-plan.mjs";
@@ -170,7 +170,7 @@ async function bridge(t, f, ...args) {
   await bridgeUp(child, () => out);
   const raw = (method, p, headers = {}, body = null) => new Promise((resolve, reject) => {
     const data = body && JSON.stringify(body);
-    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json", "content-length": Buffer.byteLength(data)} : {}), ...headers}}, res => { let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* a page */ } resolve({status: res.statusCode, text, json}); }); });
+    const r = httpRequest({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json", "content-length": Buffer.byteLength(data)} : {}), ...headers}}, res => { let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* a page */ } resolve({status: res.statusCode, text, json}); }); });
     r.on("error", reject); r.end(data || undefined);
   });
   const key = (/name="board-key" content="([^"]*)"/.exec((await raw("GET", "/board/")).text) || [])[1];

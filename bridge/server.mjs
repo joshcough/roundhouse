@@ -401,7 +401,7 @@ import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
 import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
-import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storiesReplies, storiesPosted, STORIES_BODY_MAX} from "./stories-store.mjs";
+import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storiesReplies, storiesPosted, storiesMoveParse, storiesMoveAdd, storiesMoves, storiesMoved, STORIES_BODY_MAX} from "./stories-store.mjs";
 import {workCheckApply, workCheckLine, workCheckEnd} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
@@ -830,7 +830,7 @@ export function storiesArgs(argv, cmd) {
   const P = parsedFor(argv, cmd), arg = P.pos.path;
   let raw; try { raw = fs.readFileSync(arg, "utf8"); } catch (err) { throw new Error("cannot read " + arg + ": " + err.message); }
   let j; try { j = JSON.parse(raw); } catch (err) { throw new Error(arg + " is not JSON: " + err.message); }
-  if (!j || typeof j !== "object" || Array.isArray(j) || !(Array.isArray(j.stories) || Array.isArray(j.posted))) throw new Error(arg + " must hold {repos, order, stories} or {posted}");
+  if (!j || typeof j !== "object" || Array.isArray(j) || !(Array.isArray(j.stories) || Array.isArray(j.posted) || Array.isArray(j.moved))) throw new Error(arg + " must hold {repos, order, stories}, {posted} or {moved}");
   return {method: "POST", path: "/v1/stories", body: j};
 }
 // --not-before / --todo-not-before (to-do #211): checked here (todos.mjs parseNotBefore) so a typo never reaches the bridge;
@@ -5058,15 +5058,17 @@ const server = http.createServer(async (req, res) => {
       const why = localCallerError(req);
       if (why) { console.log(`stories sync refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
       let b; try { b = JSON.parse(await readBodyCapped(req, STORIES_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (2 MB at most)" : "bad JSON"}}); }
-      if (!b || typeof b !== "object" || Array.isArray(b)) return json(res, 400, {error: {message: "a stories sync is {repos, order, stories, errors} or {posted}"}});
+      if (!b || typeof b !== "object" || Array.isArray(b)) return json(res, 400, {error: {message: "a stories sync is {repos, order, stories, errors}, {posted} or {moved}"}});
       const now = Date.now(), talk = storiesTalkLoad(STORIES_TALK_FILE, now);
       const gone = storiesPosted(talk, b.posted); // the answers the watcher has posted under their stories
       if (gone) console.log(`stories: ${gone} answer${gone === 1 ? "" : "s"} posted`);
+      const wrote = storiesMoved(talk, b.moved); // story #399: his moves the watcher has written to the order issue
+      if (wrote) console.log(`stories: ${wrote} move${wrote === 1 ? "" : "s"} written to the order`);
       let changed = false, fresh = [];
       const old = storiesLoad(STORIES_FILE);
       const box = old && !old.bad ? old : {last: Math.floor(now / 1000), repos: [], stories: [], errors: []}; // a new box starts its last from the clock, so it never repeats one a board holds
       if (b.stories !== undefined || b.repos !== undefined) {
-        try { changed = storiesSync(box, b, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+        try { changed = storiesSync(box, b, now, talk); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
         storiesSave(STORIES_FILE, box);
         if (changed) console.log(`stories: ${box.stories.length} in ${box.repos.length} repo${box.repos.length === 1 ? "" : "s"}${box.repos.some(r => r.error) ? ", " + box.repos.filter(r => r.error).length + " not updated" : ""}`); // counts only: never a story's text
         // to-do 876: each new comment by a trusted author is one chat message, tagged with its story
@@ -5080,8 +5082,18 @@ const server = http.createServer(async (req, res) => {
         watchers.report("stories", {found: said, actions: fresh.map(c => ({did: "asked", text: "a comment on " + c.ref, ...(c.url ? {url: c.url} : {})}))});
       }
       storiesTalkSave(STORIES_TALK_FILE, talk);
-      return json(res, 200, {...joined(box), changed, comments: fresh.length, replies: storiesReplies(talk, now)});
+      return json(res, 200, {...joined(box), changed, comments: fresh.length, replies: storiesReplies(talk, now), moves: storiesMoves(talk, now)});
     }
+  }
+  if (url.pathname === "/v1/stories/order" && req.method === "POST") { // story #399: his drag on the Plan's Up next {ref, before | after: ref} or {ref, top: true}: his own tap only
+    if (!allows("story-order", actor(req))) { console.log(`story order refused (403): not his tap (${actor(req)})`); return personRefused(res, "reordering the plan is the user's own drag on the board; Claude ranks with stories.mjs rank"); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4096) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const now = Date.now(), box = storiesLoad(STORIES_FILE), talk = storiesTalkLoad(STORIES_TALK_FILE, now);
+    let m; try { m = storiesMoveAdd(box, talk, storiesMoveParse(b), now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    try { storiesSave(STORIES_FILE, box); storiesTalkSave(STORIES_TALK_FILE, talk); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
+    console.log(`stories: ${m.ref} moved ${m.place.top ? "to the top" : (m.place.before ? "before " + m.place.before : "after " + m.place.after)} (waits for the Stories watcher to write it)`);
+    return json(res, 200, {...storiesView(box, null, {todos: todosLoad(TODOS_FILE).todos, agents: agentsLoad(AGENTS_FILE).agents}), moved: m.ref});
   }
   if (url.pathname === "/v1/jira") { // the Jira lane (docs/plans/2026-12-10-jira.md): GET ?since=last from the board; POST only from this Mac (the poll)
     if (req.method === "GET") return json(res, 200, jiraView(jiraLoad(JIRA_FILE), url.searchParams.get("since")));

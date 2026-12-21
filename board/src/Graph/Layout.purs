@@ -15,6 +15,7 @@ module Graph.Layout
   , loneHeader
   , make
   , makeGrouped
+  , makeOrdered
   , loneSub
   , rank
   , roundAway
@@ -115,7 +116,16 @@ loneSub = 24.0
 -- | them: each group, in ascending key order, gets a small heading (`loneGroups`: its key and y) and its own grid
 -- | under it, in rank order. One group (or `const 0`): the single grid `make` always drew, `loneGroups` empty.
 makeGrouped :: Graph -> Int -> Number -> (Node -> Int) -> Layout
-makeGrouped g columns room group
+makeGrouped = build false
+
+-- | Story #399 (the Plan's graph): `make`, keeping the given order. Inside each row the boxes stay in rank order (no
+-- | sweeps to cut crossings: a few crossings cost less than an order that lies), and the linked boxes are one drawing
+-- | (not a part per connected group side by side), so each row runs left to right across the whole width in order. Not in the Swift app (tests/fixtures/graph-layout.json pins `make` only).
+makeOrdered :: Graph -> Int -> Number -> Layout
+makeOrdered g columns room = build true g columns room (const 0)
+
+build :: Boolean -> Graph -> Int -> Number -> (Node -> Int) -> Layout
+build ordered g columns room group
   | A.null g.nodes = empty
   | otherwise =
       let
@@ -155,8 +165,9 @@ makeGrouped g columns room group
           )
           { parts: [], partOf: M.empty }
           linkedNodes
-        parts = map snd (sortBy (\(Tuple i a) (Tuple j b) -> if length a /= length b then compare (length b) (length a) else compare i j) (mapWithIndex Tuple grouped.parts))
-        rs = map (\part -> let set = S.fromFoldable part in layoutPart part (filter (\e -> S.member e.from set) edges) byId) parts
+        -- ordered: one drawing for every linked box, so a row is one row across the whole width, in order
+        parts = if ordered then (if A.null linkedNodes then [] else [ map _.id linkedNodes ]) else map snd (sortBy (\(Tuple i a) (Tuple j b) -> if length a /= length b then compare (length b) (length a) else compare i j) (mapWithIndex Tuple grouped.parts))
+        rs = map (\part -> let set = S.fromFoldable part in layoutPart ordered part (filter (\e -> S.member e.from set) edges) byId) parts
         -- parts side by side while they fit `room` (a wide window), else stacked (a phone); each row of parts centred in the widest
         rowsAcc = foldl
           ( \acc (Tuple i r) -> case A.last acc.rows of
@@ -231,8 +242,8 @@ makeGrouped g columns room group
 
 type DState = { layer :: Map String Int, visiting :: Set String }
 
-layoutPart :: Array String -> Array Edge -> Map String Node -> Part
-layoutPart part edges byId =
+layoutPart :: Boolean -> Array String -> Array Edge -> Map String Node -> Part
+layoutPart ordered part edges byId =
   let
     -- layers: longest path from the part's sources; a loop is cut where it closes (visited set)
     preds = foldl (\m e -> M.alter (\v -> Just (snoc (fromMaybe [] v) e.from)) e.to m) M.empty edges
@@ -322,7 +333,7 @@ layoutPart part edges byId =
         in
           if n < st.bestN then { layers: after.layers, pos: after.pos, best: after.layers, bestN: n } else st { layers = after.layers, pos = after.pos }
     pos0 = posOf sorted0
-    swept = foldl sweep { layers: sorted0, pos: pos0, best: sorted0, bestN: cross pos0 } (upto 0 8)
+    swept = if ordered then { layers: sorted0, pos: pos0, best: sorted0, bestN: cross pos0 } else foldl sweep { layers: sorted0, pos: pos0, best: sorted0, bestN: cross pos0 } (upto 0 8)
     layers = swept.best
     -- x: packed, then pulled toward the middle of what each waits on (down) and what waits on it (up), order and
     -- spacing kept: the mean of a left-packed and a right-packed placement keeps both

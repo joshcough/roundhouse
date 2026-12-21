@@ -303,6 +303,13 @@ data Action
   | ShowEnded Boolean -- story #246: Show merged on the Changes panel (board.changesShowEnded)
   | PlanDone Boolean
   | PlanSettings
+  -- | Story #399: a story dragged in the Plan's Up next (its grip: a pointer down, moves, up or cancel) or moved one
+  -- | place with the arrow keys on its grip; the new order goes to the bridge (POST /v1/stories/order)
+  | PlanDragStart String Event
+  | PlanDragMove Event
+  | PlanDragEnd
+  | PlanDragCancel
+  | PlanMoveKey String KeyboardEvent
   -- | Settings > Watchers > Stories: the repo being typed, and Add
   | StoryRepoInput String
   | StoryRepoAdd

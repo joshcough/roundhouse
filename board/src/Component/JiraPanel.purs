@@ -89,6 +89,7 @@ render p =
       { key: r.key
       , tid: "ai.jira.row." <> r.key
       , rank: Nothing
+      , rankWarn: false
       , rankWord: Nothing
       , title: r.summary
       , tag: r.key

@@ -363,3 +363,5 @@ export const trapTabIn = sel => e => () => {
   if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); return true; }
   return false;
 };
+// story #399: the middle (client y) of each row a drag in the Plan's Up next can land between
+export const midsOf = sel => () => [...document.querySelectorAll(sel)].map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });

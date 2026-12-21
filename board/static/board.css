@@ -1830,3 +1830,36 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-pop-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--grid); padding-top: 8px; }
 .plan-pop-foot .linkish { min-height: 32px; }
 @media (pointer: coarse) { .plan-pop-foot .linkish { min-height: 44px; } }
+/* story #399: the work order. The graph: each Up next box's number in a gold capsule astride its top-left corner (the
+   list's numbers), "Now" on a story being worked on, a warning mark and "Blocked by N" on one planned before its own
+   blocker, and the next one up drawn with the ok border, a raised fill and "Next up" */
+.graph .node.story .ord-badge rect.badge-box { fill: var(--gold); stroke: var(--bg); stroke-width: 2; }
+.graph .node.story .ord-badge.ob-now rect.badge-box { fill: var(--panel2); stroke: var(--grid); stroke-width: 1; }
+.graph .node.story .ord-badge.ob-warn rect.badge-box { fill: var(--warn); }
+.graph .ord-badge text.badge-t { fill: var(--bg); font: 500 11px var(--mono); }
+.graph .ord-badge.ob-now text.badge-t { fill: var(--text); }
+.graph .ord-badge .badge-mark { fill: none; stroke: var(--bg); stroke-width: 1.5; stroke-linejoin: round; }
+.graph .node.story.next-up rect.box { stroke: var(--ok); stroke-width: 2; fill: var(--panel2); }
+.graph text.s.s-next { fill: var(--ok); }
+.graph text.s.s-warn { fill: var(--warn); }
+/* the list: the same numbers, and in Up next a grip to drag a story (or the arrow keys on it) */
+.plan-upnext .plan-rank { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; margin-right: 8px; border-radius: 10px; background: var(--gold); color: var(--bg); font: 500 11px var(--mono); text-align: center; align-self: flex-start; margin-top: 1px; }
+.plan-upnext .plan-rank.warn { background: var(--warn); }
+.plan-rank .rank-mark { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid var(--bg); }
+.plan-drag-hint, .plan-order-note { margin: 2px 0 8px; font-size: 13px; }
+.plan-order-note { color: var(--ok); }
+.plan-order-note.plan-warn { color: var(--warn); }
+.plan-drag-row { position: relative; display: flex; align-items: stretch; gap: 4px; }
+.plan-drag-row > .row { flex: 1; min-width: 0; }
+.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: none; border: 1px solid transparent; border-radius: 10px; color: var(--dim); cursor: grab; touch-action: none; }
+.plan-grip:hover { background: var(--panel2); color: var(--text); border-color: var(--grid); }
+.plan-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--text); }
+.plan-grip[aria-disabled="true"] { cursor: progress; }
+.grip-dots { width: 8px; height: 14px; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); background-size: 4px 5px; background-position: 0 0; }
+.plan-upnext.dragging-on, .plan-upnext.dragging-on .plan-grip { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.plan-drag-row.dragging { opacity: .5; }
+.plan-drag-row.dragging .row { border-style: dashed; }
+.plan-drag-row.drop-before::before, .plan-drag-row.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--accent); }
+.plan-drag-row.drop-before::before { top: -4px; }
+.plan-drag-row.drop-after::after { bottom: -4px; }
+@media (pointer: coarse), (max-width: 500px) { .plan-grip { width: 44px; min-height: 44px; } }

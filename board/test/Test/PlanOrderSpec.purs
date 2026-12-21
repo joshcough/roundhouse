@@ -1,0 +1,102 @@
+-- | Story #399: the Plan's work order. The numbers 1, 2, 3 (Up next, whatever the filters), the graph's badges and its
+-- | rows kept in that order, a story planned before its own blocker, where a drag or an arrow key puts a story (the
+-- | anchors POST /v1/stories/order takes), and the list's grips.
+module Test.PlanOrderSpec where
+
+import Prelude
+
+import Bridge.Types.Story (Story, decodeStory)
+import Component.PlanGraph (nextUp, storyGraph)
+import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, moveBy, movePlace, noPlan, noPlanFilter, orderOf, workOrder)
+import Component.PlanPanel as PlanPanel
+import Data.Argonaut.Parser (jsonParser)
+import Data.Array (filter, sortWith)
+import Data.Either (hush)
+import Data.Map as M
+import Data.Maybe (Maybe(..))
+import Data.String (joinWith)
+import Data.Tuple (Tuple(..), fst)
+import Graph.Layout as L
+import Test.PlanSpec (has, now)
+import Test.Spec (Spec, describe, it)
+import Test.Spec.Assertions (shouldEqual)
+import Test.TodoPicturesSpec (htmlFacts)
+
+-- | One story as GET /v1/stories serves it, with its open blockers; extra: more JSON fields.
+st :: String -> Maybe Int -> String -> Array String -> String -> Story
+st ref rank state blockers extra =
+  case hush (jsonParser json) >>= decodeStory of
+    Just s -> s
+    Nothing -> st "x/x#1" Nothing "ready" [] ""
+  where
+  rk = case rank of
+    Just n -> show n
+    Nothing -> "null"
+  links = map (\b -> "{\"ref\": \"" <> b <> "\", \"open\": true, \"title\": \"T " <> b <> "\"}") blockers
+  json = "{\"ref\": \"" <> ref <> "\", \"title\": \"T " <> ref <> "\", \"url\": \"https://github.com/x\", \"open\": true, \"trusted\": true, \"rank\": " <> rk <> ", \"state\": \"" <> state <> "\", \"on\": [], \"blockedBy\": [" <> joinWith ", " links <> "]" <> extra <> "}"
+
+-- | The dev fixture's shape: #31 in progress (an open pull request), #30 blocks #33 blocks #37, #36 blocks #34 (which
+-- | is ranked ahead of it), lone #35, #38 not ranked.
+stories :: Array Story
+stories =
+  [ st "a/a#31" (Just 1) "doing" [] ", \"prs\": [{\"number\": 90, \"url\": \"https://github.com/a/a/pull/90\", \"state\": \"open\", \"branch\": \"b\"}]"
+  , st "a/a#30" (Just 2) "ready" [] ", \"blocks\": [{\"ref\": \"a/a#33\", \"open\": true}]"
+  , st "a/a#34" (Just 3) "blocked" [ "a/a#36" ] ""
+  , st "a/a#33" (Just 4) "blocked" [ "a/a#30" ] ""
+  , st "a/a#35" (Just 5) "ready" [] ""
+  , st "a/a#36" (Just 6) "ready" [] ", \"blocks\": [{\"ref\": \"a/a#34\", \"open\": true}]"
+  , st "a/a#37" (Just 7) "blocked" [ "a/a#33" ] ""
+  , st "a/a#38" Nothing "ready" [] ""
+  ]
+
+spec :: Spec Unit
+spec = describe "Plan work order (story #399)" do
+  it "numbers Up next 1..n in the served order (not the order issue's ranks); the next one up is the first ready" do
+    workOrder stories `shouldEqual` [ "a/a#30", "a/a#34", "a/a#33", "a/a#35", "a/a#36", "a/a#37", "a/a#38" ]
+    M.lookup "a/a#30" (orderOf stories) `shouldEqual` Just 1
+    M.lookup "a/a#31" (orderOf stories) `shouldEqual` Nothing
+    nextUp stories `shouldEqual` Just "a/a#30"
+  it "a story planned before its own blocker names it and its number" do
+    let nums = orderOf stories
+    map _.n (aheadOfBlocker nums (st "a/a#34" (Just 3) "blocked" [ "a/a#36" ] "")) `shouldEqual` Just 5
+    map _.n (aheadOfBlocker nums (st "a/a#33" (Just 4) "blocked" [ "a/a#30" ] "")) `shouldEqual` Nothing
+  it "the graph: a badge per open box (Now on the one being worked on, a warning on #34, Next up on #30)" do
+    let sg = storyGraph noPlanFilter stories
+    map (\b -> Tuple b.text b.tone) (M.lookup "a/a#31" sg.badges) `shouldEqual` Just (Tuple "Now" "now")
+    map (\b -> Tuple b.text b.sub) (M.lookup "a/a#30" sg.badges) `shouldEqual` Just (Tuple "1" (Just "Next up"))
+    map (\b -> Tuple b.tone b.sub) (M.lookup "a/a#34" sg.badges) `shouldEqual` Just (Tuple "warn" (Just "Blocked by 5"))
+    map _.next (M.lookup "a/a#35" sg.badges) `shouldEqual` Just false
+  it "the graph's rows stay dependency layers and go left to right in work order (one drawing, no crossing sweeps)" do
+    let
+      sg = storyGraph noPlanFilter stories
+      lay = L.makeOrdered sg.graph 3 1200.0
+      row y = map fst (sortWith (\(Tuple _ r) -> r.x) (filter (\(Tuple _ r) -> r.y == y) (M.toUnfoldable lay.boxes :: Array (Tuple String L.Rect))))
+    case M.lookup "a/a#30" lay.boxes, M.lookup "a/a#34" lay.boxes of
+      Just r1, Just r2 -> do
+        row r1.y `shouldEqual` [ "a/a#30", "a/a#36" ]
+        row r2.y `shouldEqual` [ "a/a#34", "a/a#33" ]
+        (r2.y > r1.y) `shouldEqual` true
+      _, _ -> "boxes" `shouldEqual` "missing"
+    -- the lone ones in a grid: Now first, then by number
+    lay.lone `shouldEqual` [ "a/a#31", "a/a#35", "a/a#38" ]
+  it "a drop or an arrow key: before the next ranked story, else after the last ranked one, else the top" do
+    let up = filter (\s -> s.ref /= "a/a#31") stories
+    movePlace up "a/a#35" 0 `shouldEqual` Just (Before "a/a#30")
+    movePlace up "a/a#30" 6 `shouldEqual` Just (After "a/a#37")
+    movePlace up "a/a#38" 2 `shouldEqual` Just (Before "a/a#33")
+    movePlace up "a/a#35" 3 `shouldEqual` Nothing
+    moveBy up "a/a#30" (-1) `shouldEqual` Nothing
+    moveBy up "a/a#34" (-1) `shouldEqual` Just (Before "a/a#30")
+    moveBy up "a/a#38" 1 `shouldEqual` Nothing
+    moveBy up "a/a#36" 1 `shouldEqual` Just (After "a/a#37")
+    movePlace [ st "a/a#1" Nothing "ready" [] "", st "a/a#2" Nothing "ready" [] "" ] "a/a#2" 0 `shouldEqual` Just Top
+  it "the list: the numbers, the warning line, a grip per Up next row on the Mac's board only" do
+    let
+      page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing }
+      draw o = htmlFacts (PlanPanel.render { order: o, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
+      mac = draw PlanPanel.noOrder { canDrag = true }
+    has "testid=ai.plan.grip.a/a#30" mac `shouldEqual` true
+    has "testid=ai.plan.grip.a/a#31" mac `shouldEqual` false
+    has "testid=ai.plan.ahead.a/a#34" mac `shouldEqual` true
+    has "testid=ai.plan.rank.a/a#30" mac `shouldEqual` true
+    has "testid=ai.plan.grip.a/a#30" (draw PlanPanel.noOrder) `shouldEqual` false

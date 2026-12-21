@@ -16,6 +16,7 @@ module Utils.Dom
   , pageHidden
   , pointerY
   , boundingRect
+  , midsOf
   , Box
   , onControl
   , pointerButton
@@ -93,6 +94,9 @@ type Box = { left :: Number, top :: Number, width :: Number, height :: Number }
 
 foreign import pointerY :: Event -> Number
 foreign import boundingRect :: Element -> Effect Box
+
+-- | Story #399: the vertical middle (client y) of each element the selector finds, in document order.
+foreign import midsOf :: String -> Effect (Array Number)
 -- | Keeps the chat box fitted to its text (the sizing rule is passed in: content height and cap to height). Once, at start.
 foreign import growComposer :: (Number -> Number -> Number) -> Effect Unit
 -- | A touch screen's own keyboard: no hover and a coarse pointer (an iPhone; an iPad with no trackpad). Read per key.

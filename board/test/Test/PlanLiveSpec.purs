@@ -18,6 +18,7 @@ import Component.PlanPanel as PlanPanel
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (elem, find, length)
 import Data.Either (hush)
+import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe)
 import Effect.Class (liftEffect)
 import Node.Encoding (Encoding(..))
@@ -34,7 +35,8 @@ draw :: { stories :: Array Story, open :: Maybe String, graph :: Boolean, doneOp
 draw x =
   htmlFacts
     ( PlanPanel.render
-        { plan: applyStories now (pageOf x.stories) noPlan
+        { order: PlanPanel.noOrder
+        , plan: applyStories now (pageOf x.stories) noPlan
         , open: x.open
         , back: Nothing
         , filter: noPlanFilter
@@ -54,7 +56,7 @@ gprops ss =
   let
     sg = storyGraph noPlanFilter ss
   in
-    { graph: Just sg.graph, missing: false, room: 400.0, flash: Nothing, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: Nothing, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing }
+    { graph: Just sg.graph, missing: false, room: 400.0, flash: Nothing, ids: "ai.plan.graph", badge: \id -> M.lookup id sg.badges, ordered: true, lone: "No blockers", none: "No open stories to draw.", wide: Nothing, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing }
 
 spec :: Spec Unit
 spec = describe "Plan live (story #177)" do
@@ -126,7 +128,7 @@ spec = describe "Plan live (story #177)" do
   it "AC3 (#177): a Graph toggle draws stories as boxes with arrows from blocker to blocked; tapping a box opens the story" do
     pg <- load
     let sg = storyGraph noPlanFilter pg.stories
-    map _.id sg.graph.nodes `shouldEqual` [ "acme/app#12", "acme/app#16", "acme/tools#7", "acme/tools#9", "acme/app#21", "acme/app#23", "acme/app#14", "acme/tools#40" ]
+    map _.id sg.graph.nodes `shouldEqual` [ "acme/app#14", "acme/app#12", "acme/app#16", "acme/tools#7", "acme/tools#9", "acme/app#21", "acme/app#23", "acme/tools#40" ] -- story #399: the one being worked on first, then the work order
     map (\e -> e.from <> " → " <> e.to) sg.graph.edges `shouldEqual` [ "acme/app#12 → acme/app#16", "acme/tools#40 → acme/app#16" ]
     sg.dim `shouldEqual` [ "acme/tools#40" ] -- an issue that is not a story on the list: kept for its arrow, dimmed
     (find (\n -> n.id == "acme/tools#40") sg.graph.nodes <#> _.type) `shouldEqual` Just "issue"
@@ -194,7 +196,7 @@ spec = describe "Plan live (story #177)" do
         has "testid=ai.jira.open" sp `shouldEqual` false
   it "story #248: a project with no stories says the Project menu hides them, never \"No stories yet\"" do
     let
-      f sc = htmlFacts (PlanPanel.render { plan: applyStories now { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: [], errors: [], next: Nothing, more: false, error: Nothing } noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes, graph: Nothing, scope: sc })
+      f sc = htmlFacts (PlanPanel.render { order: PlanPanel.noOrder, plan: applyStories now { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: [], errors: [], next: Nothing, more: false, error: Nothing } noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes, graph: Nothing, scope: sc })
     has "text=No stories in docs" (f (Just "in docs")) `shouldEqual` true
     has "text=Pick All projects on the lane bar to see every story." (f (Just "in docs")) `shouldEqual` true
     has "text=No stories yet" (f Nothing) `shouldEqual` true

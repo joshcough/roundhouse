@@ -1836,6 +1836,45 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph .node.jira.ready-go rect.box { stroke: color-mix(in srgb, var(--ok) 75%, var(--grid)); stroke-width: 2; }
 .graph .node.jira.ready-go text.s tspan.go { fill: var(--ok); }
 .graph-lead { margin: 8px 0 0; font-size: calc(14px * var(--ts, 1)); color: var(--text); } /* to-do #1928: the stories free to start, over the key */
+/* Story #428: the Jira graph in a frame per epic (Graph.Framed). The frame: a grid hairline, radius-lg, a faint panel2
+   fill; its header above it: the key (mono, dim, a link to the epic), the title, "2 ready · 9 open" (ready in ok). */
+.graph .epic-frame { fill: color-mix(in srgb, var(--panel2) 45%, transparent); stroke: var(--grid); stroke-width: 1; }
+.graph .epic.linked .epic-frame { fill: none; stroke-dasharray: 5 4; }
+.graph text.epic-key { fill: var(--dim); font: 12px var(--mono); }
+.graph a:hover text.epic-key { fill: var(--accent); text-decoration: underline; }
+.graph text.epic-title { fill: var(--text); font: 600 14px var(--sans); }
+.graph text.epic-counts { fill: var(--dim); font: 12px var(--sans); }
+.graph text.epic-counts.go { fill: var(--ok); }
+.graph text.w.waits { font: 11.5px var(--sans); fill: var(--text); } /* to-do #2046: the link to another epic, in words */
+.graph .node.jira.cat-new.ready-go rect.box { fill: color-mix(in srgb, var(--ok) 9%, var(--panel)); }
+.epic-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.epic-chips .subtab { white-space: nowrap; flex: none; }
+.epic-chips .epic-count { color: var(--dim); font-variant-numeric: tabular-nums; }
+.epic-chips .epic-count.go { color: var(--ok); font-weight: 600; }
+@media (pointer: coarse) { .epic-chips .subtab { min-height: 44px; } }
+.graph-key { margin: 6px 0; font-size: calc(13px * var(--ts, 1)); color: var(--dim); }
+.graph-key summary { cursor: pointer; }
+@media (pointer: coarse) { .graph-key summary { min-height: 44px; line-height: calc(44px * var(--ts, 1)); } }
+/* #428 review: the header is one link (a 42 px tall target); ready-to-start fill only on stories not started; chips wrap */
+.graph .epic-hit { fill: transparent; }
+.graph a.epic-link:hover text.epic-title, .graph a.epic-link:focus-visible text.epic-title { fill: var(--accent); text-decoration: underline; }
+.graph a.epic-link:focus { outline: none; }
+.graph a.epic-link:focus-visible .epic-hit { stroke: var(--text); stroke-width: 2; }
+.graph text.epic-title { font: 600 15px var(--sans); }
+.epic-chips { flex-wrap: wrap; overflow-x: visible; }
+.epic-chips .subtab { min-height: 36px; }
+.epic-ready { margin: 8px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--grid)); border-radius: 10px; background: color-mix(in srgb, var(--ok) 6%, var(--panel)); }
+.epic-ready-head { margin: 4px 0; font-weight: 600; }
+.epic-ready-list { margin: 0 0 6px; padding-left: 0; list-style: none; }
+.epic-ready-list li { margin: 2px 0; }
+.epic-ready-list a { display: inline-block; padding: 4px 0; color: var(--text); text-decoration: none; }
+.epic-ready-list a:hover { text-decoration: underline; }
+.epic-ready-list .mono { color: var(--ok); }
+@media (pointer: coarse) { .epic-ready-list a { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0; } }
+.epic-ready-list .mono { white-space: nowrap; flex: none; }
+/* #428 review 2: chips 44 px under a finger (after the 36 px rule); only the ready-to-start keys green */
+@media (pointer: coarse) { .epic-chips .subtab { min-height: 44px; } }
+.epic-ready-list.ready-going .mono { color: var(--accent); }
 /* msg #1854: the plan chip's popover, under the header like the Claude menu: a bar per window with a tick for the time gone */
 .plan-pop { position: absolute; z-index: 8; top: calc(100% + 4px); right: 16px; width: min(360px, calc(100% - 32px)); box-sizing: border-box; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 .plan-pop-row { display: flex; flex-direction: column; gap: 4px; }

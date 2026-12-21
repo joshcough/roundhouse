@@ -15,7 +15,7 @@
 // and the app takes that first page's device values (`seed`).
 // Every read and write is wrapped: a private window or blocked storage gives the defaults and the board still draws.
 
-export const BRIDGE_KEYS = Object.freeze(["token", "draft", "outbox", "todoRepo", "planRepo", "jiraList", "openTodos", "seenNoteT", "workHidden", "workJobFolds", "workTicketFolds", "jiraShowDone"]);
+export const BRIDGE_KEYS = Object.freeze(["token", "draft", "outbox", "cardTraces", "todoRepo", "planRepo", "jiraList", "openTodos", "seenNoteT", "workHidden", "workJobFolds", "workTicketFolds", "jiraShowDone"]);
 export const DEVICE_KEYS = Object.freeze(["chat", "lanes", "dock", "dockAuto", "agentsTab", "todoTab", "todoFrom", "planReady", "blockedFolded",
   "changesShowEnded", "systemJobs", "watchersFolded", "watcherGroupFolds", "todoGroupFolds", "workKindsOff", "workFiltersOpen", "appBarHidden", "settingsTab", "textSize", "project"]);
 export const PREFIX = "board.";

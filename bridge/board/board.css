@@ -61,7 +61,17 @@ a { color: var(--accent); }
 .session-ask p { margin: 0; font-size: calc(13px * var(--ts, 1)); line-height: calc(18px * var(--ts, 1)); }
 .session-ask-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .session-ask-actions .chip, .session-ask-actions .destructive { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); }
-@media (pointer: coarse) { .session-chip { min-height: 44px; } .session-ask-actions .chip, .session-ask-actions .destructive { min-height: 44px; } }
+/* to-do #2064: Compact's box for a note */
+.compact-input { display: block; width: 100%; box-sizing: border-box; min-height: 72px; resize: vertical; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; font-size: calc(15px * var(--ts, 1)); }
+.compact-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.compact-input::placeholder { color: var(--dim); opacity: 1; }
+.session-ask .compact-keys { font-size: calc(12px * var(--ts, 1)); }
+.compact-keys .for-touch { display: none; }
+.session-ask .compact-problem { color: var(--warn); overflow-wrap: anywhere; }
+.compact-problem:empty { display: none; }
+.session-ask-actions .send { min-height: 36px; padding: 0 14px; font-size: calc(14px * var(--ts, 1)); }
+.session-ask-actions .send:disabled { border: 1px solid var(--grid); }
+@media (pointer: coarse) { .session-chip { min-height: 44px; } .session-ask-actions .chip, .session-ask-actions .destructive, .session-ask-actions .send { min-height: 44px; } .compact-input { font-size: calc(16px * var(--ts, 1)); } .compact-keys .for-keys { display: none; } .compact-keys .for-touch { display: inline; } }
 /* msg #750: the connection label beside the gear: the dot with how this device reaches the bridge ("Direct",
    "Direct · VPN", "Relay", "Offline"; never colour alone); a tap opens Settings, Connection first */
 .conn { font-size: calc(12px * var(--ts, 1)); color: var(--text); display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;

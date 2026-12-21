@@ -13,6 +13,7 @@ import {mkdirSync, writeFileSync, readFileSync, statSync, chmodSync} from "node:
 import path from "node:path";
 import * as R from "../bridge/phonerelay.mjs";
 import * as S from "../bridge/settings.mjs";
+import {sourceText} from "../views/settings.mjs";
 import {APP_BOARD_ROUTES, BOARD_ROUTES, BOARD_ADMIN_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp, stopProc} from "./helpers/bridge-proc.mjs";
@@ -86,7 +87,11 @@ test("the words (#312): every setting has a plain label and one help line of wha
     assert.ok(x.help && x.help.length < 160, x.key + ": one short help line");
     assert.doesNotMatch(x.label + " " + x.help, /settings file|launch agent|--|BRIDGE_|env/, x.key + ": says what it does, not where it is stored");
   }
-  assert.deepEqual(v.map(x => x.from), ["saved from the board or the app", "from the launch agent's setup", "the default", "the default", "set by a flag when the bridge starts (change it there)", "the default"]);
+  // thin bridge M13: served as `source` only; the board words it (views/settings.mjs), the app too (BridgeAdminView fromText)
+  assert.deepEqual(v.map(x => x.source), ["file", "env", "default", "default", "flag", "default"]);
+  assert.ok(v.every(x => !("from" in x)), "no `from`: the clients word the source");
+  assert.deepEqual(v.map(x => sourceText(x.source)), ["saved from the board or the app", "from the launch agent's setup", "the default", "the default", "set by a flag when the bridge starts (change it there)", "the default"]);
+  assert.deepEqual(["", "toString", "nope"].map(sourceText), ["the default", "the default", "the default"], "anything else: the default");
 });
 
 test("Show new agents and jobs after (to-do #517): seconds, default 10, 0 = at once; flag, file and env; whole seconds 0..600 only", () => {

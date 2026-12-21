@@ -1,6 +1,6 @@
 -- | The bridge's own settings (bridge/settings.mjs, to-do #290): GET /v1/bridge/settings, read by the Settings sheet's
 -- | Bridge section. Each setting says its value, its words (label, help: the bridge's, so the board and the app say the
--- | same), where the value came from (source, and `from` in his words), whether a flag pins it, whether it applies at
+-- | same), where the value came from (source; the board words it, sourceText), whether a flag pins it, whether it applies at
 -- | once (live) and whether a saved value still waits for a restart (pending).
 module Bridge.Types.BridgeSettings
   ( BridgeSettings
@@ -92,13 +92,9 @@ decodeBridgeSettings j = do
     , usage: field o "usage" >>= decodeUsage
     }
 
--- | Where a value came from, in his words (an older bridge sends no `from`). Shown only in the read-only part.
-sourceText :: String -> String
-sourceText = case _ of
-  "flag" -> "set by a flag when the bridge starts (change it there)"
-  "file" -> "saved from the board or the app"
-  "env" -> "from the launch agent's setup"
-  _ -> "the default"
+-- | Where a value came from, in his words, from the shared views/settings.mjs (BridgeSettings.js; thin bridge M13): the
+-- | bridge serves `source` only. A `from` an older bridge serves still wins. Shown only in the read-only part.
+foreign import sourceText :: String -> String
 
 -- | The small line under a setting, only when there is something to do or know: locked by a flag, a saved change
 -- | waiting for a restart, or (before any change, to-do #838) that a change to it will need one. Where it comes from is

@@ -31,8 +31,6 @@ export const BRIDGE_SETTINGS = [
 ];
 const DEF = Object.fromEntries(BRIDGE_SETTINGS.map(d => [d.key, d]));
 export const PRECEDENCE = "a command-line flag, then the settings file, then the launch agent's environment, then the default";
-// Where a value came from, in his words (the read-only part of the board and the app shows it, not each row).
-export const FROM_TEXT = {flag: "set by a flag when the bridge starts (change it there)", file: "saved from the board or the app", env: "from the launch agent's setup", default: "the default"};
 
 // A bool's text (a flag's value or an env var): on only for 1/on/true/yes; anything else is off.
 export const onText = v => ["1", "on", "true", "yes"].includes(String(v == null ? "" : v).trim().toLowerCase());
@@ -125,11 +123,12 @@ export function settingsChange(fileValues, body, flags = {}) {
 }
 
 // The settings as the board and the app show them. running: the values this process started with (a live setting's
-// current value); pending: saved, but takes effect only after a restart.
+// current value); pending: saved, but takes effect only after a restart. Where a value came from is served as `source`
+// only: the board words it (views/settings.mjs sourceText; thin bridge M13), the app too (BridgeAdminView fromText).
 export function settingsView(resolved, running) {
   return BRIDGE_SETTINGS.map(d => {
     const r = resolved[d.key], run = running[d.key];
-    return {key: d.key, label: d.label, help: d.help, type: d.type, value: r.value, source: r.source, from: FROM_TEXT[r.source] || FROM_TEXT.default, pinned: r.source === "flag", live: d.live,
+    return {key: d.key, label: d.label, help: d.help, type: d.type, value: r.value, source: r.source, pinned: r.source === "flag", live: d.live,
       running: run, pending: !d.live && run !== r.value, ...(d.type === "url" ? {shown: relayUrl(r.value).url || r.value} : {}), ...(d.choices ? {choices: d.choices} : {})};
   });
 }

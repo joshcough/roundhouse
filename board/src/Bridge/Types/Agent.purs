@@ -79,6 +79,12 @@ type Agent =
   -- | first line of its message. pastRuns: the steps of its runs before, oldest first. Nothing / [] for none.
   , sentBack :: Maybe { at :: Number, why :: String }
   , pastRuns :: Array { endedAt :: Number, steps :: Array { text :: String, done :: Boolean } }
+  -- | Issue #435: the newest commit in an agent's worktree (bridge/agents.mjs worktreeCommit): when, its short sha and
+  -- | subject. Nothing for a job or a row with no worktree.
+  , commit :: Maybe { at :: Number, sha :: String, subject :: String }
+  -- | Story #170: the Work check found this row stuck (dead, past its deadline): its reason. Issue #435: such a job keeps
+  -- | its card Stuck even while its agent is active.
+  , check :: Maybe { why :: String, since :: Number }
   -- | A job that waits on something outside (to-do #405; bridge/agents.mjs waitKeyOf): the same `key` is the same wait
   -- | (a GitHub run, a PR's checks, another job), `on` names it ("GitHub run 4924… (o/r)"). The Work lane folds rows with
   -- | one key into one row ("3 waits on …").
@@ -213,6 +219,8 @@ decodeAgent j = do
     , steps: take 20 (mapMaybe (\x -> obj x >>= \st -> { text: _, done: fromMaybe false (bool st "done"), missed: fromMaybe false (bool st "missed") } <$> str st "text") (arr o "steps"))
     , sentBack: field o "sentBack" >>= obj >>= \sb -> { at: _, why: strOr "" sb "why" } <$> num sb "at"
     , pastRuns: takeEnd 5 (mapMaybe (\x -> obj x >>= \r -> pure { endedAt: fromMaybe 0.0 (num r "endedAt"), steps: take 20 (mapMaybe (\y -> obj y >>= \st -> { text: _, done: fromMaybe false (bool st "done") } <$> str st "text") (arr r "steps")) }) (arr o "pastRuns"))
+    , check: field o "check" >>= obj >>= \k -> { why: _, since: fromMaybe 0.0 (num k "since") } <$> str k "why"
+    , commit: field o "commit" >>= obj >>= \c -> { at: _, sha: strOr "" c "sha", subject: strOr "" c "subject" } <$> num c "at"
     , wait: field o "wait" >>= obj >>= \w -> { key: _, on: _ } <$> str w "key" <*> pure (strOr "another job" w "on")
     , actions: strs o "actions"
     , request: field o "request" >>= obj >>= \r -> { action: _, lapsed: fromMaybe false (bool r "lapsed"), line: _ } <$> str r "action" <*> str r "line"

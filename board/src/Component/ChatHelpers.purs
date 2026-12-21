@@ -58,6 +58,8 @@ module Component.ChatHelpers
   , askText
   , reactionName
   , agentReply
+  , cardReply
+  , aboutWord
   , changeReply
   , quoteWho
   , lastNoteReply
@@ -429,6 +431,18 @@ replyOf = case _ of
 agentReply :: Agent -> Reply
 agentReply a = { kind: "agent", id: 0, ref: a.id, snippet: a.label }
 
+-- | Issue #435: a Work card's own Reply. kind "card": `id` its to-do (0: a story or no-ticket card), `ref` the row its
+-- | header names (Stuck, Waiting, ...; for a card with no cause on no to-do, its lead agent), `snippet` the word why
+-- | ("stuck", "waiting", "needs-you", "failed"; "" for none). Sent as a to-do or agent reply with `about` (replyBody).
+cardReply :: Int -> String -> String -> Reply
+cardReply todo row why = { kind: "card", id: todo, ref: row, snippet: why }
+
+-- | A card cause's word as the reply chip says it.
+aboutWord :: String -> String
+aboutWord = case _ of
+  "needs-you" -> "needs you"
+  w -> w
+
 -- | Reply on an MRs row, by its id.
 changeReply :: Change -> Reply
 changeReply c = { kind: "change", id: 0, ref: c.id, snippet: "" }
@@ -440,6 +454,14 @@ replyChip rows r = case r.kind of
   "todo" -> (\t -> "Re: to-do #" <> show r.id <> " " <> (if t.source == "question" then questionWords t.title else t.title)) <$> find (\t -> t.id == r.id) rows.todos
   "agent" -> (\a -> "Re: " <> kindOf a <> " " <> a.label) <$> find (\a -> a.id == r.ref) rows.agents
   "change" -> (\c -> "Re: " <> rows.one <> " " <> c.ref <> " " <> c.title) <$> find (\c -> c.id == r.ref) rows.changes
+  -- issue #435: "Re: to-do #510 Build SDPC-126 · stuck: job Start isolated stack"
+  "card" ->
+    let
+      row = find (\a -> a.id == r.ref) rows.agents
+      about = if r.snippet == "" then "" else maybe "" (\a -> " · " <> aboutWord r.snippet <> ": " <> kindOf a <> " " <> a.label) row
+    in
+      if r.id > 0 then (\t -> "Re: to-do #" <> show r.id <> " " <> t.title <> about) <$> find (\t -> t.id == r.id) rows.todos
+      else (\a -> "Re: " <> kindOf a <> " " <> a.label <> (if r.snippet == "" then "" else " · " <> aboutWord r.snippet)) <$> row
   -- #2010: "Re: Claude: …" read as a double colon; the chip says who in words
   "msg" -> Just ("Replying to you: " <> r.snippet)
   _ -> Just ("Replying to Claude: " <> r.snippet)
@@ -450,6 +472,12 @@ replyBody :: Reply -> Json
 replyBody r = fromObject $ O.fromFoldable case r.kind of
   "agent" -> [ Tuple "kind" (fromString "agent"), Tuple "agent" (fromString r.ref), Tuple "snippet" (fromString r.snippet) ]
   "change" -> [ Tuple "kind" (fromString "change"), Tuple "change" (fromString r.ref) ]
+  "card" ->
+    let
+      about = if r.ref == "" || r.snippet == "" then [] else [ Tuple "about" (fromObject (O.fromFoldable [ Tuple "agent" (fromString r.ref), Tuple "why" (fromString r.snippet) ])) ]
+    in
+      if r.id > 0 then [ Tuple "kind" (fromString "todo"), Tuple "id" (fromNumber (toNumber r.id)) ] <> about
+      else [ Tuple "kind" (fromString "agent"), Tuple "agent" (fromString r.ref), Tuple "snippet" (fromString "") ] <> about
   k -> [ Tuple "kind" (fromString k), Tuple "id" (fromNumber (toNumber r.id)) ]
 
 -- | Story #361: the open question a reply answers, if any: the row replied on when it is an open question (a card's row

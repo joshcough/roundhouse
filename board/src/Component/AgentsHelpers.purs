@@ -99,6 +99,9 @@ module Component.AgentsHelpers
   , cardRows
   , cardCount
   , cardState
+  , Cause
+  , cardCause
+  , commitLine
   , cardExtra
   , ticketFolded
   , toggleTicketFold
@@ -123,6 +126,7 @@ import Component.JiraHelpers (safeLink)
 import Control.Alt ((<|>))
 import Data.Int as Int
 import Data.String as S
+import Data.Array as A
 import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, nubByEq, null, snoc, sort, sortBy, takeEnd, uncons)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
@@ -984,15 +988,52 @@ cardCount c =
   part w n = if n == 0 then Nothing else Just (show n <> " " <> w <> (if n == 1 then "" else "s"))
 
 -- | The card's loudest state, worded (never colour alone): a row that needs him, else a stuck one; else none (the group
--- | heading already says Working, Paused or Queued).
+-- | heading already says Working, Paused or Queued). The word of cardCause.
 cardState :: Card -> Maybe { text :: String, tone :: String }
-cardState c =
-  if any (\a -> a.show.group == "look") rs then Just { text: "Needs you", tone: "orange" }
-  else if any (\a -> a.show.kind == "stalled") rs then Just { text: "Stuck", tone: "red" }
-  else if any failedJob rs then Just { text: "Failed", tone: "red" }
-  else Nothing
+cardState c = (\x -> { text: x.word, tone: x.tone }) <$> cardCause 0.0 0.0 c
+
+-- | Issue #435 (#1986: "there's no reply at the top level for the story, even though the story is the one that says
+-- | stuck"): the card's state and the row that causes it, for its header ("Stuck: job Start isolated stack… · quiet
+-- | 22m", a link to that row) and its own Reply (`why` is the reply's word). First match wins:
+-- |   Needs you  a row that needs him (group "look")
+-- |   Stuck      an agent's own stall (no tool call, step or commit for 20 m), or a quiet job whose agent is not active
+-- |              (not green: it is itself waiting or quiet) or that has no agent in the card, or a job the Work check
+-- |              marked (dead, past its deadline). A quiet job under a green agent only greys its own row (#1986: the
+-- |              agent made 2 commits while the card said Stuck); a service never makes anything Stuck (#1988).
+-- |   Failed     a failed job
+-- |   Waiting    no agent in the card is active and one waits ("Waiting: agent Build it · on main CI")
+cardCause :: Number -> Number -> Card -> Maybe Cause
+cardCause tz now c =
+  (cause "Needs you" "needs-you" "orange" plain <$> find (\a -> a.show.group == "look") rs)
+    <|> (cause "Stuck" "stuck" "red" quiet <$> A.head (concatMap stuckAgents c.entries <> concatMap stuckJobs c.entries))
+    <|> (cause "Failed" "failed" "red" plain <$> find failedJob rs)
+    <|> (if any active agents then Nothing else cause "Waiting" "waiting" "grey" waitWhat <$> find (\a -> a.show.kind == "waiting") agents)
   where
   rs = cardRows c
+  agents = filter (not <<< isJob) rs
+  active a = a.show.tone == "green" && not (isFinished a)
+  stalled a = a.show.kind == "stalled" && a.worker /= "service"
+  own f = [ f.lead ] <> f.same
+  stuckAgents e = filter (\a -> stalled a && not (isJob a)) (own e.fold)
+  -- a job that leads its entry has no agent above it in this card; one under an agent counts while that agent is not active
+  stuckJobs e = filter (\a -> stalled a && isJob a) (own e.fold) <> filter (\a -> stalled a && (isJust a.check || not (active e.fold.lead))) (concatMap own e.kids)
+  cut t = if S.length t > 32 then trim (S.take 31 t) <> "…" else t
+  name a = kindOf a <> " " <> cut a.label
+  plain a = name a
+  quiet a = name a <> maybe "" (\t -> " · quiet " <> span (now - t)) a.lastAt
+  -- the first part of its own line ("Waiting on main CI" → "on main CI"), its tokens filled
+  waitWhat a =
+    let
+      first = fromMaybe "" (A.head (split (Pattern " · ") (line tz now a)))
+    in
+      name a <> (if first == "" then "" else " · " <> fromMaybe first (stripPrefix (Pattern "Waiting ") first))
+  cause word why tone what a = { word, why, tone, row: a, what: what a }
+
+type Cause = { word :: String, why :: String, tone :: String, row :: Agent, what :: String }
+
+-- | Issue #435: an agent's newest commit in its worktree, on its card ("Last commit 4m ago: Board: card cause").
+commitLine :: Number -> Agent -> Maybe String
+commitLine now a = a.commit <#> \k -> "Last commit " <> ago (now - k.at) <> (if k.subject == "" then "" else ": " <> k.subject)
 
 -- | The other to-dos a card names after its own: a to-do card's "+ #42", a story card's "To-dos #41, #42".
 cardExtra :: Card -> Maybe String

@@ -1398,6 +1398,12 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-state { font-weight: 600; }
 .ticket-state.tone-orange { color: var(--warn); } .ticket-state.tone-red { color: var(--bad); } .ticket-state.tone-green { color: var(--ok); } .ticket-state.tone-grey { color: var(--text); }
 .ticket-open { flex: none; }
+/* issue #435: the header names its cause, a link to that row; the card's own Reply */
+.ticket-meta > .ticket-cause { white-space: normal; min-width: 0; }
+.ticket-cause-link { font: inherit; font-size: 13px; color: var(--link, #7D95F0); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.ticket-reply { flex: none; }
+.row .commit-line { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .ticket-reply { min-height: 44px; } .ticket-cause-link { min-height: 44px; padding: 0; } }
 .ticket-other { font-size: 13px; font-weight: 600; color: var(--dim); margin: 4px 0 0 2px; }
 .agent-group { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 8px; } /* Finished: an agent on no ticket with the helpers it started (msg #1824) */
 .ticket-helper { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--grid); } /* an agent another agent in the card started */

@@ -3,7 +3,7 @@
 -- | as the Plan view's story graph is: from the ticket that blocks to the one that waits. A linked ticket the tab does
 -- | not show is a dimmed box (its words come from the link). Each box is a link to the ticket in Jira and names the
 -- | live work on it (agents and to-dos carrying its key).
--- | To-do #1907 (Josh #1833-#1838): stories only, direct links only. An epic (or any ticket a shown story names as its
+-- | To-do #1907 (msgs #1833-#1838): stories only, direct links only. An epic (or any ticket a shown story names as its
 -- | parent) is no box and has no arrow; an arrow a longer chain of arrows already implies is not drawn (directLinks).
 module Component.JiraGraph
   ( JiraBox

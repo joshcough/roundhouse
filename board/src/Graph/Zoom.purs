@@ -1,4 +1,4 @@
--- | To-do #1907 (Josh #1838): zoom on the Jira graph. The buttons (out, the scale back to 100%, in, Fit), a pinch on a
+-- | To-do #1907 (msg #1838): zoom on the Jira graph. The buttons (out, the scale back to 100%, in, Fit), a pinch on a
 -- | touch screen and ctrl/cmd + the wheel or a trackpad pinch on a Mac scale the drawing; it still scrolls left and
 -- | right (and up and down) inside its frame. The point under the fingers or the pointer stays put.
 module Graph.Zoom

@@ -9,7 +9,12 @@ import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {liveTry, livePassed, liveBuild, readRecords, testedFile, localChecks, runLocalChecks, main as liveMain} from "../tools/live.mjs";
-import {runSuite, promote, suiteNeeded} from "../tools/live-suite.mjs";
+import {runSuite, promote, suiteNeeded, suiteLog} from "../tools/live-suite.mjs";
+import {sleepIn} from "../tools/mac-sleep.mjs";
+import {patchRed} from "../tools/live-reds.mjs";
+import {liveHold} from "../tools/live-hold.mjs";
+import {queuePass} from "../tools/merge-queue.mjs";
+import {withQueue, queueLoad} from "../bridge/mergequeue.mjs";
 import {mergePass, beatLabel} from "../tools/live-merge.mjs";
 import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS, BUILT_CHECKOUT_SKIP} from "../tools/live-fast.mjs";
 import {tempDir} from "./helpers/temp.mjs";
@@ -25,11 +30,16 @@ const fs = require("fs"); const f = process.env.FAKE_GH_STATE; const a = process
 fs.appendFileSync(f + ".log", JSON.stringify(a) + "\\n");
 const st = JSON.parse(fs.readFileSync(f, "utf8"));
 if (a[0] === "pr" && a[1] === "view") { const p = st.prs[a[2]]; if (!p) { console.error("no pull requests found"); process.exit(1); } console.log(JSON.stringify(p)); }
-else if (a[0] === "pr" && a[1] === "checks") { const c = (st.checks || {})[a[2]]; if (!c) { console.error("no checks reported on the '" + a[2] + "' branch"); process.exit(1); } console.log(JSON.stringify(c)); }
+else if (a[0] === "pr" && a[1] === "checks") { if (st.dropOnChecks) { const p = JSON.parse(fs.readFileSync(st.dropOnChecks, "utf8")); delete p.branches.c; fs.writeFileSync(st.dropOnChecks, JSON.stringify(p)); } const c = (st.checks || {})[a[2]]; if (!c) { console.error("no checks reported on the '" + a[2] + "' branch"); process.exit(1); } console.log(JSON.stringify(c)); }
 else if (a[0] === "pr" && a[1] === "merge") { for (const p of Object.values(st.prs)) if (String(p.number) === a[2]) p.state = "MERGED"; fs.writeFileSync(f, JSON.stringify(st)); }
 else { console.error("fake gh: unknown " + a.join(" ")); process.exit(1); }
 `);
 chmodSync(path.join(BIN, "gh"), 0o755);
+// a fake pmset: prints $FAKE_PMSET (a file), or fails when there is none, as where the sleep log cannot be read
+const PMSET = path.join(BASE, "pmset.txt");
+process.env.FAKE_PMSET = PMSET;
+writeFileSync(path.join(BIN, "pmset"), '#!/bin/sh\n[ "$*" = "-g log" ] || exit 64\nexec cat "$FAKE_PMSET"\n');
+chmodSync(path.join(BIN, "pmset"), 0o755);
 const FAKE_BRIDGE = path.join(BASE, "fake-bridge.mjs");
 writeFileSync(FAKE_BRIDGE, `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(BRIDGE_LOG)}, JSON.stringify(process.argv.slice(2)) + "\\n");`);
 process.env.PATH = BIN + path.delimiter + process.env.PATH;
@@ -183,6 +193,134 @@ test("live-merge: a trying PR is never merged on green, is dropped on red CI wit
   assert.match(todo[5], /passed the fast tier \(tools\/live\.sh --try\)/);
   assert.equal(beatLabel({trying: 1, passed: 2}), "Live merger · 1 trying, 2 passed");
   assert.equal(beatLabel({}), "Live merger");
+});
+
+test("live-merge: a passed branch dropped while the pass is looking at it is not merged (to-do #2155)", () => {
+  const {dir, repo} = world();
+  const c = feature(dir, repo, "c");
+  stampWhole(repo, c.sha);
+  livePassed(repo, "c", c.sha, {now: at(1)});
+  const gh = {prs: {c: {number: 3, state: "OPEN", headRefOid: c.sha}}, checks: {3: [{name: "test", bucket: "pass"}]}};
+  setGh({...gh, dropOnChecks: path.join(repo, ".git", "live", "passed.json")});
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, fetch: false}), []);
+  assert.deepEqual(ghCalls().filter(x => x[1] === "merge"), []);
+  livePassed(repo, "c", c.sha, {now: at(2)});
+  setGh(gh);
+  assert.deepEqual(mergePass(repo, {bridge: FAKE_BRIDGE, fetch: false}).map(d => d.what), ["merged"]);
+});
+
+// PR #450 (to-do #2155): its reviewer's sign-off had queued it, GitHub was green, and the merge queue merged it 90 s after
+// the full suite here had failed and dropped it from live.
+test("the merge queue never merges a branch that is trying in live or was dropped from it; a passed one it does", () => {
+  const {dir, repo} = world();
+  const a = feature(dir, repo, "a");
+  G(repo, "remote", "set-url", "origin", "git@github.com:O/R.git");
+  const state = path.join(dir, "state"), reg = path.join(state, "live-repos.json");
+  mkdirSync(state);
+  writeFileSync(reg, JSON.stringify({repos: {[repo]: {}}}));
+  const head = {sha: a.sha}, merges = [];
+  const gh = args => {
+    if (args[1] === "view") return {ok: true, out: JSON.stringify({number: 9, state: "OPEN", headRefName: "a", headRefOid: head.sha, labels: [], mergeable: "MERGEABLE"}), err: ""};
+    if (args[1] === "checks") return {ok: true, out: JSON.stringify([{name: "test", bucket: "pass"}]), err: ""};
+    merges.push(args); return {ok: true, out: "", err: ""};
+  };
+  withQueue(state, "test", box => box.entries.push({key: "o/r#9", repo: "o/r", number: 9, at: Date.now(), status: "queued", state: "waiting", ui: true, signoff: {ok: true}}));
+  const pass = () => { const r = queuePass(state, {gh, liveFile: reg}); assert.deepEqual(r.rows, []); const e = queueLoad(state).entries[0]; return [e.status, e.state, e.why]; };
+  const held = why => { const [status, state, w] = pass(); assert.deepEqual([status, state], ["queued", "held"]); assert.match(w, why); assert.deepEqual(merges, []); };
+
+  stampFast(repo, a.sha);
+  liveTry(repo, "a", a.sha, {spawn: () => {}});
+  held(/full suite has not passed/);
+  assert.equal(runSuite(repo, "a", a.sha, {bridge: FAKE_BRIDGE, runSuite: () => ({ok: false, out: "not ok 1 - x"}), build: () => {}}), "failed");
+  held(/dropped from live: .*full suite failed/);
+  head.sha = commit(a.wt, "a2.txt", "2\n", "a newer head nobody tested");
+  held(/dropped from live/);
+  head.sha = a.sha;
+  liveTry(repo, "a", a.sha, {spawn: () => {}});
+  held(/full suite has not passed/);
+  const log = console.log; console.log = () => {};
+  try { assert.equal(liveMain([repo, "--drop", "a"]), 0); } finally { console.log = log; }
+  held(/dropped from live: by hand/);
+  patchRed(repo, "a", a.sha, {outAt: undefined, outWhy: undefined, pulledAt: Date.now(), rec: {sha: a.sha}});
+  held(/dropped from live: its checks failed on GitHub/);
+  console.log = () => {};
+  try { assert.equal(liveMain([repo, "--drop", "a"]), 0); } finally { console.log = log; }
+  held(/dropped from live: by hand/);
+  stampWhole(repo, a.sha);
+  livePassed(repo, "a", a.sha);
+  head.sha = "f".repeat(40);
+  held(/not the head/);
+  head.sha = a.sha;
+  assert.equal(pass()[0], "merged");
+  assert.equal(merges.length, 1);
+  assert.equal(liveHold({repo: "o/r", branch: "never-in-live", sha: a.sha}, reg), "", "a branch live never had is the queue's own");
+  assert.equal(liveHold({repo: "o/other", branch: "a", sha: a.sha}, reg), "");
+});
+
+const stamp = d => { const p = n => String(n).padStart(2, "0"); const x = new Date(d.getTime() + 8 * 3600e3); return `${x.getUTCFullYear()}-${p(x.getUTCMonth() + 1)}-${p(x.getUTCDate())} ${p(x.getUTCHours())}:${p(x.getUTCMinutes())}:${p(x.getUTCSeconds())} +0800`; };
+const sleepLine = d => `${stamp(d)} Sleep               \tEntering Sleep state due to 'Clamshell Sleep':TCPKeepAlive=active Using Batt (Charge:100%) 12 secs\n`;
+
+test("sleepIn: only a real sleep inside the run counts, in the log's own time zone", () => {
+  const from = new Date("2026-12-21T20:42:23.991Z"), to = new Date("2026-12-21T20:44:33.863Z");
+  const line = "2026-12-22 04:43:00 +0800 Sleep               \tEntering Sleep state due to 'Clamshell Sleep':TCPKeepAlive=active Using Batt (Charge:100%) 12 secs\n";
+  assert.equal(sleepIn(line, from, to).toISOString(), "2026-12-21T20:43:00.000Z");
+  assert.equal(sleepIn(line.replace("04:43:00", "04:42:23"), from, to).toISOString(), "2026-12-21T20:42:23.000Z", "the log has whole seconds");
+  assert.equal(sleepIn(line.replace("04:43:00", "04:41:00"), from, to), null, "before the run");
+  assert.equal(sleepIn(line.replace("04:43:00", "04:46:33"), from, to), null, "after it");
+  assert.equal(sleepIn("2026-12-22 04:43:12 +0800 DarkWake            \tDarkWake from Deep Idle\n2026-12-22 04:43:17 +0800 Sleep               \tEntering DarkWake state due to 'x'\n", from, to), null, "no sleep");
+  assert.equal(sleepIn("", from, to), null);
+});
+
+// answers of the suite's runs in turn; "sleep" = the lid was closed during that run, "fail" = no sleep
+function sleepyRun(runs, {noLog = false} = {}) {
+  const {dir, repo} = world();
+  const a = feature(dir, repo, "a");
+  stampFast(repo, a.sha);
+  liveTry(repo, "a", a.sha, {spawn: () => {}});
+  rmSync(BRIDGE_LOG, {force: true}); rmSync(PMSET, {force: true});
+  if (!noLog) writeFileSync(PMSET, sleepLine(new Date(Date.now() - 3600e3)));
+  const did = [];
+  const go = () => runSuite(repo, "a", a.sha, {bridge: FAKE_BRIDGE, build: () => {}, runSuite: (r, s, logFile) => {
+    const what = runs[did.length]; did.push(what);
+    if (!noLog && /sleep/.test(what)) writeFileSync(PMSET, sleepLine(new Date()));
+    else if (!noLog) writeFileSync(PMSET, "");
+    writeFileSync(logFile, what);
+    if (what === "pass") { stampWhole(r, s); return {ok: true, out: "ok"}; }
+    return {ok: false, out: "not ok 1 - run " + did.length};
+  }});
+  return {repo, a, did, go, inLive: () => "a" in readRecords(repo), todos: () => bridgeCalls().filter(x => x[0] === "--todo-add")};
+}
+
+test("the full suite failed and the Mac slept during it: one rerun; green then is a pass, with no to-do (to-do #2153)", () => {
+  const w = sleepyRun(["sleep", "pass"]);
+  assert.equal(w.go(), "passed");
+  assert.deepEqual(w.did, ["sleep", "pass"]);
+  assert.equal(readRecords(w.repo).a.state, undefined);
+  assert.deepEqual(w.todos(), []);
+  const first = suiteLog(w.repo, "a", w.a.sha).replace(/\.log$/, "-slept.log");
+  assert.equal(readFileSync(first, "utf8"), "sleep", "the first run's output is kept, apart from the second's");
+});
+
+test("the full suite failed with no sleep, or the sleep log cannot be read: dropped after one run, as before", () => {
+  for (const opt of [{}, {noLog: true}]) {
+    const w = sleepyRun(["fail"], opt);
+    assert.equal(w.go(), "failed");
+    assert.deepEqual(w.did, ["fail"]);
+    assert.ok(!w.inLive()); assert.equal(w.todos().length, 1);
+  }
+});
+
+test("slept and failed twice: dropped, one to-do; one such rerun per commit, also after --try again", () => {
+  const w = sleepyRun(["sleep", "sleep", "sleep"]);
+  assert.equal(w.go(), "failed");
+  assert.deepEqual(w.did, ["sleep", "sleep"]);
+  assert.ok(!w.inLive());
+  assert.equal(w.todos().length, 1);
+  assert.equal(w.todos()[0][1], "a failed the full suite after --try: run 2");
+  assert.match(w.todos()[0][5], /the Mac slept during the first run/);
+  liveTry(w.repo, "a", w.a.sha, {spawn: () => {}});
+  assert.equal(w.go(), "failed");
+  assert.equal(w.did.length, 3, "no second rerun at this commit");
 });
 
 test("the fast tier's map: changed tests, tests named for or naming a changed file, always the contract and parity tests", () => {

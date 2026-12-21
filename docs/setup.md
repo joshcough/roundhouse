@@ -552,7 +552,8 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   `--build` merges it like a passed one, so you can install and try it at once. Then the whole suite runs in the
   background (`tools/live-suite.mjs`, under `nice -n 15`, one suite at a time per repo: `.git/live/suite.lock`; the
   output in `.git/live/suite-logs/`). It passes: the branch becomes "passed", as `--passed` would make it. It fails:
-  the branch is dropped, `live` rebuilt without it, and a for-claude to-do names the failing tests. live-merge merges
+  the branch is dropped, `live` rebuilt without it, and a for-claude to-do names the failing tests. When the Mac went to
+  sleep during the failed run (`pmset -g log`), the suite runs once more first, once per commit. live-merge merges
   only passed branches, drops a trying one whose GitHub checks fail like a passed one, and starts the suite again for a
   trying branch whose runner died (a reboot). A head the whole suite already passed is recorded passed at once.
 - Records sit in the repo's `.git/live/passed.json`. `--build` merges them oldest first and skips, with the reason, any
@@ -568,7 +569,10 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
 - `tools/live-merge.mjs` checks each recorded PR at most every 2 minutes with `gh`. All checks green: it squash-merges
   the PR pinned to the sha that passed (`gh pr merge --squash --match-head-commit`), ticks the worker's "GitHub's
   tests and merge" step (`--agent-step <worktree> <step>` from the record) and removes the worker's worktree when it
-  is clean and still at that sha. Then it rebuilds `live`.
+  is clean and still at that sha. Then it rebuilds `live`. When an update changed the files it runs from, it exits 0
+  after the pass; its launch agent needs `KeepAlive`, which starts it again on the new code.
+- The merge queue leaves a branch alone while `live` has it as trying, or after `live` dropped it (its full suite
+  failed, its checks went red, or `--drop`), until it is recorded again and passes; `--merge-queue-list` says why.
 - A check failed: the first time at a commit, live-merge reruns that run's failed jobs once (when the run has ended) and
   the PR stays in `live` with no to-do until the rerun ends, so one flaky test or a runner's network trouble takes
   nothing out. Red again at that commit, a rerun GitHub refuses, or a failed check outside GitHub Actions: it adds one

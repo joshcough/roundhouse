@@ -35,6 +35,8 @@
 // GitHub's rate limit (tools/github-limit.mjs; the bridge's state folder from NR_HOOK_STATE): a pass told "rate limit"
 // writes the limit's end down and stops; no pass asks GitHub until then, and the Watchers line says
 // "GitHub is limiting us until HH:MM" once, instead of failing every two minutes.
+// Between two passes, when the files it loaded have changed on disk (to-do #2106, tools/own-code.mjs), it exits 0: launchd
+// (KeepAlive) starts it again on the new code. The runs it started in the background are their own processes and go on.
 // When anything was merged or dropped, it rebuilds live (tools/live.mjs --build: only refs/heads/live moves); a branch
 // that rebuild skips for a conflict is caught up in the background (tools/live-catchup.mjs, to-do #563). This loop never
 // pushes and never force-pushes (the catch-up pushes a merge commit, a fast-forward).
@@ -50,6 +52,7 @@ import {claudeMarked} from "./stories-format.mjs";
 import {readLimit, noteLimit, limitText, isRateLimited} from "./github-limit.mjs";
 import {rerunOnce, runIdOf} from "./rerun-once.mjs";
 import {readReds, redOf, patchRed, restoreRecord, WATCH_MS, CLOSE_TRIES} from "./live-reds.mjs";
+import {ownCode} from "./own-code.mjs";
 
 export const MIN_EVERY_S = 120;
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000;
@@ -222,6 +225,9 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
       }
       note = `Merged by Roundhouse live-merge without GitHub's checks: ${why}. ${pr.baseRefName || "main"} has no required checks, so this went in on the local tests that passed on this head (${rec.sha.slice(0, 9)}, recorded ${rec.at}).`;
     }
+    // the list was read when the pass began: dropped or recorded again since then, it is not this pass's to merge (#2155)
+    const cur = readRecords(repo)[rec.branch];
+    if (!cur || cur.sha !== rec.sha || cur.state === "trying") { log(`${rec.branch}: PR #${pr.number} ${cur ? "was recorded again" : "was dropped from live"} during this pass; not merging`); continue; }
     const m = run("gh", ["pr", "merge", String(pr.number), "--squash", "--match-head-commit", rec.sha], repo);
     if (!m.ok) {
       log(`${rec.branch}: gh pr merge #${pr.number} failed: ${(m.err || m.out).split("\n")[0]}`);
@@ -352,6 +358,7 @@ export async function main(argv) {
   const bridge = opt("--bridge") ? path.resolve(opt("--bridge")) : undefined;
   const log = s => console.log(new Date().toISOString() + " " + s);
   const limitDir = process.env.NR_HOOK_STATE || null;
+  const own = ownCode(fileURLToPath(import.meta.url));
   let saidUntil = 0;
   for (;;) {
     let problem = "";
@@ -368,6 +375,8 @@ export async function main(argv) {
       checked: `${repos.length} repo${repos.length === 1 ? "" : "s"}, ${count.trying + count.passed + actions.length} branch${count.trying + count.passed + actions.length === 1 ? "" : "es"} in live`,
       found: held ? limitText(held.until) : count.trying || count.passed ? `${count.trying} trying, ${count.passed} passed and waiting on GitHub` : "nothing waiting", actions});
     if (argv.includes("--once")) return 0;
+    const changed = await own.changed();
+    if (changed.length) { log(`own code changed (${changed.map(f => path.relative(path.join(HERE, ".."), f)).join(", ")}); ending so launchd starts it again on the new code`); return 0; }
     await new Promise(r => setTimeout(r, every * 1000));
   }
 }

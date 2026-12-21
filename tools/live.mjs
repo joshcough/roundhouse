@@ -35,7 +35,7 @@ import {fastTier, fastFile} from "./live-fast.mjs";
 import {spawnSuite} from "./live-suite.mjs";
 import {acquireLock} from "./file-lock.mjs";
 import {spawnAutoCatchUp} from "./live-catchup.mjs";
-import {forgetPulled} from "./live-reds.mjs";
+import {forgetPulled, markOut, clearOut, BY_HAND} from "./live-reds.mjs";
 
 const run = (cmd, args, cwd) => {
   const r = spawnSync(cmd, args, {cwd, encoding: "utf8"});
@@ -127,7 +127,7 @@ export function livePassed(repo, branch, sha, {worktree, step, now = new Date()}
   const rec = {sha: full, at: now.toISOString()};
   if (worktree) rec.worktree = worktree;
   if (step != null) { const n = Number(step); if (!Number.isInteger(n) || n < 1) throw new Error("--step needs a step number from 1"); rec.step = n; }
-  withLiveLock(repo, "--passed " + branch, () => { const all = readRecords(repo); all[branch] = rec; writeRecords(repo, all); });
+  withLiveLock(repo, "--passed " + branch, () => { const all = readRecords(repo); all[branch] = rec; writeRecords(repo, all); clearOut(repo, branch); });
   try { registerRepo(repo, {now}); } catch { /* the record stands; live-merge's own args still cover it */ }
   return rec;
 }
@@ -197,7 +197,7 @@ export function liveTry(repo, branch, sha, {worktree, step, now = new Date(), lo
   const rec = {sha: full, at: now.toISOString(), state: "trying"};
   if (worktree) rec.worktree = worktree;
   if (step != null) { const n = Number(step); if (!Number.isInteger(n) || n < 1) throw new Error("--step needs a step number from 1"); rec.step = n; }
-  withLiveLock(repo, "--try " + branch, () => { const all = readRecords(repo); all[branch] = rec; writeRecords(repo, all); });
+  withLiveLock(repo, "--try " + branch, () => { const all = readRecords(repo); all[branch] = rec; writeRecords(repo, all); clearOut(repo, branch); });
   try { registerRepo(repo, {now}); } catch { /* as --passed */ }
   try { spawn(repo, branch, full); } catch (e) { log(`could not start the full suite (${e.message}); live-merge starts it on its next pass`); }
   return {rec: readRecords(repo)[branch] || rec, fast: tier};
@@ -286,6 +286,8 @@ export function main(argv) {
         : `recorded ${pos[0]} passed at ${rec.sha.slice(0, 9)} (the whole suite had already passed on it); run --build to put it in live`);
     } else if (cmd === "--drop") {
       if (!pos[0]) throw new Error("--drop needs <branch>");
+      const rec = readRecords(repo)[pos[0]];
+      if (rec) markOut(repo, pos[0], rec.sha, BY_HAND); // the merge queue leaves it alone too
       const watched = forgetPulled(repo, pos[0]); // pulled for a red check: a later green no longer puts it back
       console.log(liveDrop(repo, pos[0]) || watched ? `dropped ${pos[0]}` : `${pos[0]} was not recorded`);
     } else if (cmd === "--build") {

@@ -3,6 +3,8 @@
 // <git common dir>/live/reds.json, written under the live lock: {"commits": {"<branch>@<sha>": entry}}
 //   entry: {branch, sha, pr, at, rerun?: <tools/rerun-once.mjs's mark>, pulledAt?, checks?, why?, rec?: <its passed.json
 //           record, to put back>, todoAt?, todo?: <its to-do's id>, closeTodo?: <a to-do still to tick>, closeTries?}
+//   and for a branch dropped here: outAt?, outWhy? (its full suite failed, or --drop by hand: tools/live-hold.mjs keeps the
+//           merge queue off it until it is recorded again), sleepRerun?: {at, slept} (tools/live-suite.mjs's one rerun)
 // pulledAt set: out of live and watched. An entry outlives the record (and a new --try of the same commit), so a commit
 // gets one rerun, ever.
 import fs from "node:fs";
@@ -42,9 +44,21 @@ export function restoreRecord(repo, e) {
     return true;
   });
 }
+export const BY_HAND = "by hand (tools/live.sh --drop)";
+// The branch was dropped at sha: written before the record goes, so nothing merges it in between.
+export const markOut = (repo, branch, sha, why, now = Date.now()) => patchRed(repo, branch, sha, {outAt: now, outWhy: why}, now);
+// Recorded again (--try, --passed): it is live's once more, at whatever head.
+export function clearOut(repo, branch) {
+  for (const e of Object.values(readReds(repo))) if (e.branch === branch && e.outAt) patchRed(repo, branch, e.sha, {outAt: undefined, outWhy: undefined});
+}
+// Why a branch with no record is out of live, or "" when live did not drop it.
+export function outOf(repo, branch) {
+  const e = Object.values(readReds(repo)).filter(x => x.branch === branch && (x.outAt || x.pulledAt)).sort((a, b) => (b.outAt || b.pulledAt) - (a.outAt || a.pulledAt))[0];
+  return !e ? "" : e.outAt ? e.outWhy : "its checks failed on GitHub";
+}
 // tools/live.sh --drop by hand: the branch is not to come back by itself.
 export function forgetPulled(repo, branch) {
   let had = false;
-  for (const e of pulledReds(repo)) if (e.branch === branch) { patchRed(repo, branch, e.sha, {pulledAt: undefined, rec: undefined}); had = true; }
+  for (const e of pulledReds(repo)) if (e.branch === branch) { patchRed(repo, branch, e.sha, {pulledAt: undefined, rec: undefined, outAt: Date.now(), outWhy: BY_HAND}); had = true; }
   return had;
 }

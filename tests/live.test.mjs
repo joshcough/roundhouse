@@ -3,7 +3,7 @@
 // bridge CLI that only logs its arguments. Nothing real is read or written; nothing is pushed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
+import {cpSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync} from "node:fs";
 import path from "node:path";
 import {execFileSync, spawnSync, spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
@@ -12,7 +12,8 @@ import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY
 import {readReds, redOf, patchRed, redsFile} from "../tools/live-reds.mjs";
 import {mergerBranches} from "../tools/ci-watch.mjs";
 import {RERUN_START_MS, RERUN_END_MS} from "../tools/rerun-once.mjs";
-import {tempDir} from "./helpers/temp.mjs";
+import {ownCode, SETTLE_MS} from "../tools/own-code.mjs";
+import {tempDir, stopFirst} from "./helpers/temp.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = realpathSync(tempDir(test, "rh-live-"));
@@ -29,7 +30,7 @@ const st = JSON.parse(fs.readFileSync(f, "utf8"));
 if (a[0] === "pr" && a[1] === "view") { const p = st.prs[a[2]]; if (!p) { console.error("no pull requests found for branch \\"" + a[2] + "\\""); process.exit(1); } console.log(JSON.stringify(p)); }
 else if (a[0] === "pr" && a[1] === "checks") { const c = (st.checks || {})[a[2]]; if (!c) { console.error("no checks reported on the '" + a[2] + "' branch"); process.exit(1); } console.log(JSON.stringify(c)); process.exit(c.some(x => x.bucket === "pending") ? 8 : 0); }
 else if (a[0] === "pr" && a[1] === "merge" && (st.unmergeable || []).includes(Number(a[2]))) { console.error("X Pull request o/r#" + a[2] + " is not mergeable: the merge commit cannot be cleanly created."); process.exit(1); }
-else if (a[0] === "pr" && a[1] === "merge") { for (const p of Object.values(st.prs)) if (String(p.number) === a[2]) p.state = "MERGED"; fs.writeFileSync(f, JSON.stringify(st)); }
+else if (a[0] === "pr" && a[1] === "merge") { if (st.touch) fs.appendFileSync(st.touch, "\\n// changed\\n"); for (const p of Object.values(st.prs)) if (String(p.number) === a[2]) p.state = "MERGED"; fs.writeFileSync(f, JSON.stringify(st)); }
 else if (a[0] === "pr" && a[1] === "comment") { }
 else if (a[0] === "run" && a[1] === "view") { const r = (st.runs || {})[a[2]]; if (!r) { console.error("could not find any workflow run with ID " + a[2]); process.exit(1); } console.log(JSON.stringify(r)); }
 else if (a[0] === "run" && a[1] === "rerun") { if (st.rerunFails) { console.error("run 1 cannot be rerun; its workflow file may be broken"); process.exit(1); } }
@@ -625,6 +626,54 @@ test("live-merge: a one-off red is rerun once when its run has ended, stays in l
   assert.ok(w.inLive()); assert.deepEqual(recordList(w.repo).map(r => r.branch), ["a"]);
   assert.deepEqual(w.look(20, greenCheck, ended(2, "success")), ["merged"]);
   assert.deepEqual(bridgeCalls(), [["--agent-step", "/wt/a", "8"]], "no to-do at any point");
+});
+
+// ---- to-do #2106: the loop goes on for days on the code it loaded; it now ends after a pass once that code changed
+// a copy of the tools, as a bridge checkout has them, so the test can change the loop's own files
+function toolsCopy(dir) {
+  const c = path.join(dir, "checkout");
+  for (const d of ["tools", "bridge"]) cpSync(path.join(ROOT, d), path.join(c, d), {recursive: true, filter: f => !/\/bridge\/board(\/|$)/.test(f)});
+  return c;
+}
+const beats = () => bridgeCalls().filter(c => c[0] === "--service-beat").length;
+const until = async (ok, what) => { for (let i = 0; i < 600; i++) { if (ok()) return; await new Promise(r => setTimeout(r, 50)); } assert.fail("timed out: " + what); };
+
+test("live-merge: its own code changed during a pass: the merge and the rebuild of live finish, then it exits 0; started again it keeps running", async t => {
+  const {dir, repo} = world(), c = toolsCopy(dir);
+  const sha = branch(repo, "a", "a.txt", "a\n");
+  livePassed(repo, "a", sha, {now: at(1)});
+  const lib = path.join(c, "tools", "rerun-once.mjs");
+  setGh({prs: {a: {number: 9, state: "OPEN", headRefOid: sha}}, checks: {9: [{name: "test", bucket: "pass"}]}, touch: lib});
+  rmSync(BRIDGE_LOG, {force: true});
+  const start = () => { const p = spawn(process.execPath, [path.join(c, "tools", "live-merge.mjs"), repo, "--bridge", FAKE_BRIDGE], {stdio: ["ignore", "pipe", "pipe"]}); p.text = ""; for (const s of [p.stdout, p.stderr]) s.on("data", d => { p.text += d; }); stopFirst(t, p); return p; };
+  const p1 = start();
+  const code = await new Promise(r => p1.once("exit", r));
+  assert.equal(code, 0, p1.text);
+  assert.match(p1.text, /PR #9 merged/);
+  assert.match(p1.text, /live is [0-9a-f]{9}: origin\/main \+ 0 branches[\s\S]*own code changed \(tools\/rerun-once\.mjs\)/, "the merge and the rebuild came first");
+  assert.equal(beats(), 1);
+  const p2 = start();
+  await until(() => beats() === 2, "the second process's pass");
+  await new Promise(r => setTimeout(r, SETTLE_MS + 1000));
+  assert.equal(p2.exitCode, null, "one change, one restart: " + p2.text);
+});
+
+test("ownCode: a changed import counts once it stays the same; an unrelated file, the same bytes written again, or an update half done does not", async () => {
+  const c = path.join(world().dir, "code"); mkdirSync(path.join(c, "tools"), {recursive: true}); mkdirSync(path.join(c, "bridge"));
+  const put = (f, s) => writeFileSync(path.join(c, f), s);
+  put("tools/a.mjs", 'import {b,\n  c} from "./b.mjs";\nimport "../bridge/d.mjs";\n// import x from "./gone.mjs";\n'); put("tools/b.mjs", 'export {x} from "./e.mjs"; import "./a.mjs";'); put("tools/e.mjs", "1"); put("bridge/d.mjs", "1"); put("tools/other.mjs", "1");
+  let during = () => {};
+  const own = ownCode(path.join(c, "tools/a.mjs"), {sleep: async () => during()});
+  assert.deepEqual(own.files.map(f => path.relative(c, f)).sort(), ["bridge/d.mjs", "tools/a.mjs", "tools/b.mjs", "tools/e.mjs"]);
+  assert.deepEqual(await own.changed(), []);
+  put("tools/other.mjs", "2"); put("tools/e.mjs", "1");
+  assert.deepEqual(await own.changed(), []);
+  put("tools/e.mjs", "2"); during = () => put("bridge/d.mjs", "2");
+  assert.deepEqual(await own.changed(), [], "still being written: looked at again after the next pass");
+  during = () => {};
+  assert.deepEqual((await own.changed()).map(f => path.relative(c, f)).sort(), ["bridge/d.mjs", "tools/e.mjs"]);
+  rmSync(path.join(c, "tools/b.mjs"));
+  assert.deepEqual(await own.changed(), [], "a file missing in the middle of an update");
 });
 
 test("live-merge: red twice at one commit is pulled with one to-do; recording the same commit again gives neither a rerun nor a second to-do", () => {

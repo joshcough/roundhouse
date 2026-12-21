@@ -12,17 +12,21 @@
 //     first failing run's log tail (`gh run view --log-failed`, read once per head), the branch, the worktree and the
 //     steps. The PR stays queued: a fix pushed to the branch is merged when it is green, and the row ticks itself;
 //   - checks still running: wait. No checks at all 15 minutes after it was queued: one For Claude row (never merged on none);
+//   - in live here as trying, or dropped from it (its full suite failed: PR #450, to-do #2155; tools/live-hold.mjs): held
+//     on green, nothing filed (the full suite files its own to-do), until live has it as passed at that head;
 //   - every check passed (or skipped): a UI job (its brief named a UI reviewer) needs that reviewer's sign-off
 //     (`--merge-signoff`, or the PR label ui-signed-off), else one For Claude row "Reviewer did not sign off: <leftovers>"
 //     and the PR stays open; then `gh pr merge --squash --match-head-commit <head>` (only the head that was checked).
 //     A conflict with the base: one For Claude row. Merged: one MERGE QUEUE line to the main session.
 // Rows exist only while their reason is true: the bridge ticks one the next pass leaves out (watcherRowsApply).
 // Exit 0 with one WATCHER-RESULT line {rows, lines, note}; 1 when the queue cannot be read.
+import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {watcherMain} from "./watcher-pass.mjs";
 import {queueLoad, withQueue, HOLD_LABELS, SIGNOFF_LABEL} from "../bridge/mergequeue.mjs";
 import {RATE_RX} from "./github-limit.mjs";
 import {rerunOnce, runIdOf} from "./rerun-once.mjs";
+import {liveHold} from "./live-hold.mjs";
 
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000, LOG_TAIL_LINES = 40, MERGE_FAILS_ROW = 3;
 const json = s => { try { return JSON.parse(s); } catch { return undefined; } };
@@ -54,8 +58,8 @@ export function redRow(e, pr, red) {
 const rowKey = (e, why) => `pr:${e.repo}:${e.number}:${why}`;
 
 // One pass over the queue. gh: ghRunner(); save(key, patch): writes an entry's rerun mark at once, before the rerun is asked
-// for. Answers {rows, lines, note, changes: {key: patch}}.
-export function mergePass(entries, {gh, now = Date.now(), save = () => {}} = {}) {
+// for. live({repo, branch, sha}): why live says no, or "". Answers {rows, lines, note, changes: {key: patch}}.
+export function mergePass(entries, {gh, now = Date.now(), save = () => {}, live = () => ""} = {}) {
   const rows = [], lines = [], changes = {};
   let merged = 0, waiting = 0, limited = "";
   for (const e of entries.filter(x => x.status === "queued")) {
@@ -115,6 +119,8 @@ export function mergePass(entries, {gh, now = Date.now(), save = () => {}} = {})
       rows.push({key: rowKey(e, "conflict"), kind: "for-claude", title: `${e.key} is green but conflicts with its base: merge main in`, detail: [`${e.key} "${pr.title || ""}" passed its checks but cannot be merged: it conflicts with its base branch.`, ...where(e), "", ...fixSteps(e)].join("\n")});
       continue;
     }
+    const no = live({repo: e.repo, branch: String(pr.headRefName || e.branch || ""), sha});
+    if (no) { set({state: "held", why: no}); waiting++; continue; }
     const m = gh(["pr", "merge", String(e.number), "-R", e.repo, "--squash", "--match-head-commit", sha]);
     if (m.ok) { set({status: "merged", doneAt: now, state: "", why: "", sha}); merged++; lines.push(`merged ${e.key} "${String(pr.title || "").slice(0, 100)}"${e.agent ? ` (job ${e.agent})` : ""} on green checks`); continue; }
     if (RATE_RX.test(m.err)) { limited = short(m.err); break; }
@@ -129,10 +135,10 @@ export function mergePass(entries, {gh, now = Date.now(), save = () => {}} = {})
 
 // The pass as the bridge runs it: read the queue, look, then write each entry's new fields under the lock (an entry the
 // CLI queued again meanwhile keeps its new `at` and status).
-export function queuePass(dir, {gh = ghRunner(), now = Date.now()} = {}) {
+export function queuePass(dir, {gh = ghRunner(), now = Date.now(), liveFile = process.env.LIVE_REPOS_FILE || path.join(dir, "live-repos.json")} = {}) {
   const entries = queueLoad(dir).entries;
   const save = (key, patch) => withQueue(dir, "merge-queue rerun", box => { const e = box.entries.find(x => x.key === key); if (e) Object.assign(e, patch); }, now);
-  const r = mergePass(entries, {gh, now, save});
+  const r = mergePass(entries, {gh, now, save, live: x => liveHold(x, liveFile)});
   if (Object.keys(r.changes).length) withQueue(dir, "merge-queue pass", box => {
     for (const e of box.entries) { const p = r.changes[e.key]; if (!p) continue; const before = entries.find(x => x.key === e.key); if (before && before.at !== e.at) continue; Object.assign(e, p); }
   }, now);

@@ -153,7 +153,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, scrollStartById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -163,6 +163,7 @@ import Utils.TextSize as TextSize
 import Utils.Paste as Paste
 import Web.DOM.Element as Element
 import Web.Event.Event (EventType(..), preventDefault, stopPropagation, target)
+import Web.UIEvent.MouseEvent as ME
 import Web.HTML (window)
 import Web.HTML.HTMLDocument as HTMLDocument
 import Web.HTML.HTMLDocument.VisibilityState (VisibilityState(..))
@@ -666,7 +667,7 @@ initialState i =
 
 render :: forall m. State -> H.ComponentHTML Action () m
 render s =
-  HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board" ]
+  HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board", HE.onClick \e -> TapAnywhere (ME.toEvent e) ]
     ( [ header s ]
         <> case s.problem of
           Just p -> case problemNotice s.native p of
@@ -783,6 +784,7 @@ header s =
     , Settings.gearButton (settingsView s)
     , Search.searchButton -- story #326: the app shows this board, so this is its search button too
     , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
+    , if s.noticesOpen then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ToggleNotices, testId "board.noticesBackdrop" ] [] else HH.text "" -- to-do #2015: a tap outside the open notices closes them, as the other popovers
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
     , SessionMenu.menu (sessionIn s)
@@ -1950,6 +1952,9 @@ handleAction = case _ of
     liftEffect (Prefs.set "openTodos" (joinWith "," (map show s.openTodos)))
     loadImages -- to-do #212: an open row's pictures
   AskTodo id -> handleAction (ReplyTo { kind: "todo", id, ref: "", snippet: "" }) -- Reply on a to-do (#1999, #2013)
+  TapAnywhere e -> do
+    s <- H.get
+    when (isJust s.reactOpen && not (inReactBar e)) (H.modify_ _ { reactOpen = Nothing } *> barClosed)
   ReplyTo r -> do -- the composer with the chip; the send carries replyTo {kind, id}
     H.modify_ _ { replying = Just r, replyComment = false, reactOpen = Nothing }
     showChat
@@ -2339,7 +2344,9 @@ handleAction = case _ of
       case r of
         Right _ -> round [ PollAgents ]
         Left e -> do
-          H.modify_ _ { askNote = Just { id, text: "Not sent: " <> errorText e } }
+          -- to-do #2015 (UI review): through the relay the board may not send this one; say so and what to do instead
+          let relayNo = contains (Pattern "may not do this") (errorText e)
+          H.modify_ _ { askNote = Just { id, text: if relayNo then "Not sent: Ask Claude does not work through the relay yet. Tap Reply on this row and ask in Chat instead." else "Not sent: " <> errorText e } }
           when (e == StaleKey) staleKey
       H.modify_ \st -> st { askSending = filter (_ /= id) st.askSending } -- after the poll: the row's own asked.at says "sent" from here
   WrongAsk id -> H.modify_ \st -> if elem id st.wrongSending then st else st { wrongAsk = Just id, stopAsk = Nothing, wrongNote = Nothing }
@@ -2878,6 +2885,7 @@ key = case _ of
     else if s.connPop then do -- #2010: the connection popover closes, the focus back on its chip
       H.modify_ _ { connPop = false }
       liftEffect (focusById "conn-chip-btn")
+    else if s.noticesOpen then H.modify_ _ { noticesOpen = false } -- to-do #2015: the header's open notices close too
     else if s.sessionMenu then do -- story #357: the Claude menu or its confirm closes, the focus back on its chip
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")

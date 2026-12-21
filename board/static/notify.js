@@ -11,7 +11,7 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* private window: per tab only */ } },
 };
 const supported = typeof window.Notification === "function";
-let chip = null, running = false, stopped = false, last = null, boot = "", acked = 0, gen = 0, ctl = null;
+let chip = null, why = null, running = false, stopped = false, last = null, boot = "", acked = 0, gen = 0, ctl = null;
 
 const wanted = () => supported && Notification.permission === "granted" && store.get(PREF) !== "off";
 
@@ -25,6 +25,8 @@ function draw() {
     : on ? "This tab shows a notification when an agent finishes or Claude needs you. Click to turn off (the Mac then shows its own)."
     : "Off: the Mac shows its own notification. Click to turn on.";
   chip.className = "nr-notify" + (on ? " on" : "") + (p === "denied" ? " blocked" : "");
+  // to-do #2015: blocked says why in words beside the chip (a phone has no hover, so the title alone was never seen)
+  if (why) { why.textContent = p === "denied" ? "This browser blocks notifications for this page. Allow them in its site settings, then reload; until then the Mac shows its own." : ""; why.hidden = p !== "denied"; }
 }
 
 async function click() {
@@ -101,6 +103,9 @@ function home() {
   if (!chip) return;
   const slot = document.getElementById("nr-notify-slot"), at = slot || document.body;
   if (chip.parentNode !== at) at.appendChild(chip);
+  // the words go with the chip into Settings only (at the foot of the page the chip's state word is enough)
+  if (why && slot && why.parentNode !== slot) slot.appendChild(why);
+  else if (why && !slot && why.parentNode) why.parentNode.removeChild(why);
 }
 
 function start() {
@@ -108,6 +113,10 @@ function start() {
   chip = document.createElement("button");
   chip.type = "button";
   chip.addEventListener("click", click);
+  why = document.createElement("p");
+  why.className = "nr-notify-why";
+  why.setAttribute("data-testid", "board.browserNotify.why");
+  why.hidden = true;
   home();
   // #2010: the chip lives in Settings > General while that card is drawn (#nr-notify-slot), else at the foot of the
   // page (which a phone does not show: it sat under the message box). The board redraws Settings on its own, so

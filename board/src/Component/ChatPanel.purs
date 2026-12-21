@@ -27,7 +27,7 @@ import Prelude
 import Bridge.Types.Status (Hold, QuestionCard)
 import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
 import Component.Markdown as Markdown
-import Component.Refs (RefCtx, target)
+import Component.Refs (RefCtx, msgRefs, target)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Set as Set
@@ -43,7 +43,7 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), itemsWith, maxChars, pieces, quoteShown, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
 import Data.Array (elem, filter, index, mapWithIndex, null)
@@ -317,14 +317,14 @@ render p =
                 , HH.text " "
                 , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> HoldDecide h.id true, testId (hid <> ".allow") ] [ HH.text (if busy then "Confirm on the Mac…" else holdAllow h <> "…") ]
                 ]
-            , HH.div [ cls [ "dim", "small" ] ] [ HH.text (if h.retry then "Retry opens a confirmation on this Mac; the worker tries again only after you click Allow there." else "Allow opens a confirmation on this Mac; nothing is allowed until you click Allow there.") ]
+            , HH.div [ cls [ "dim", "small" ] ] [ HH.text (if h.retry then "Retry opens a confirmation on this Mac; the agent tries again only after you click Allow there." else "Allow opens a confirmation on this Mac; nothing is allowed until you click Allow there.") ]
             , case p.cardError of
                 Just e | e.id == h.id -> HH.div [ cls [ "send-error" ], testId (hid <> ".error") ] [ HH.text ("Not decided: " <> e.text) ]
                 _ -> HH.text ""
             ]
     | otherwise =
         HH.div [ cls [ "card", "hold" ], testId ("ai.chat.hold." <> h.id), HP.id (domId ("ask:" <> h.id)) ]
-          [ HH.div [ cls [ "card-head" ] ] [ HH.text (if h.worker /= "" then "Worker \"" <> h.worker <> "\" waits in the app" else if h.tool == "ExitPlanMode" then "A plan waits in the app" else "Waiting in the app") ]
+          [ HH.div [ cls [ "card-head" ] ] [ HH.text (if h.worker /= "" then "Agent \"" <> h.worker <> "\" waits in the app" else if h.tool == "ExitPlanMode" then "A plan waits in the app" else "Waiting in the app") ]
           , holdBody h
           , HH.div [ cls [ "dim", "small" ] ] [ HH.text "Allow or deny it on the iPad or the Mac's Roundhouse; the board never decides." ]
           ]
@@ -495,7 +495,8 @@ itemView c = case c.it of
           , HP.attr (HH.AttrName "data-press") (show x.id) -- its long press: Utils.Dom.watchLongPress (to-do #1257: no touch listener here)
           ]
           [ quote nid x.replyTo
-          , if null c.qs then Markdown.renderRefs c.refs x.text
+          -- to-do #2015: in the bridge's away note ("#12 is saved…") a `#n` is his message: it links there, not to a to-do
+          , if null c.qs then Markdown.renderRefs (if isAwayNote x.text then msgRefs c.refs else c.refs) x.text
             else let rest = withoutQuestionLines x.text in if trim rest == "" then HH.text "" else Markdown.renderRefs c.refs rest
           , if null c.qs then HH.text "" else HH.div [ cls [ "note-qs" ] ] (map (noteQ nid) c.qs)
           , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture c.images c.zoomed "Picture from Claude") x.images)
@@ -586,7 +587,8 @@ itemView c = case c.it of
         , HP.type_ HP.ButtonButton
         , HP.disabled c.busy
         , HE.onClick \_ -> React id e
-        , HP.title (if on then "Take it off" else "React " <> e)
+        , HP.title (if on then reactionName e <> ": take it off" else reactionName e)
+        , HP.attr (HH.AttrName "aria-label") (reactionName e)
         , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
         , testId (nid <> ".react." <> show k)
         ]
@@ -603,10 +605,10 @@ otherId id qi = "other-" <> id <> "-" <> show qi
 holdHead :: Hold -> String
 holdHead h
   | Just t <- h.head = t
-  | h.retry = "Worker \"" <> (if h.worker == "" then "a worker" else h.worker) <> "\" was refused"
-  | h.kind == "blocked" && h.worker /= "" = "Auto mode blocked worker \"" <> h.worker <> "\""
+  | h.retry = "Agent \"" <> (if h.worker == "" then "an agent" else h.worker) <> "\" was refused"
+  | h.kind == "blocked" && h.worker /= "" = "Auto mode blocked agent \"" <> h.worker <> "\""
   | h.kind == "blocked" = "Auto mode blocked this"
-  | h.worker /= "" = "Worker \"" <> h.worker <> "\" asks to use " <> h.tool
+  | h.worker /= "" = "Agent \"" <> h.worker <> "\" asks to use " <> h.tool
   | h.tool == "ExitPlanMode" = "Claude asks you to approve its plan"
   | otherwise = "Claude asks to use " <> h.tool
 

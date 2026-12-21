@@ -53,6 +53,8 @@ module Component.ChatHelpers
   , decodeTraces
   , collapseAcks
   , awayAck
+  , isAwayNote
+  , reactionName
   , agentReply
   , changeReply
   , quoteWho
@@ -193,6 +195,10 @@ awayAck t
         [ before, _ ] -> last (S.split (Pattern "#") before) >>= Int.fromString
         _ -> Nothing
   | otherwise = Nothing
+
+-- | To-do #2015: a note that is one of those (its `#n` are his messages).
+isAwayNote :: String -> Boolean
+isAwayNote t = any (\p -> isJust (S.stripPrefix (Pattern p) t)) awayPrefixes -- one or a run drawn as one ("#1 and #2 are saved")
 
 -- | The canned answer (ackText) and, review round 1, the outage alarm a minute later (server.mjs outage: "Claude on the
 -- | Mac has stopped (…). #1 is saved for when it starts again.", "… is not listening (…). #1 is saved and waits for its
@@ -335,6 +341,19 @@ msgShots t = map shotImage (mapMaybe shotName (shotPaths t))
 -- | His tapbacks on a note (#2002, Roundhouse's bar #1814), in the bar's order; the bridge takes exactly these.
 reactions :: Array String
 reactions = [ "❤️", "👍", "👎", "‼️", "❓" ]
+
+-- | To-do #2015 (checked against the style guide, "No emoji in UI"): the tapbacks stay emoji, as on his iPhone and in
+-- | Roundhouse: they are what he sends (the bridge stores the emoji, Claude reads it), content like a message's words,
+-- | not a control's label. Each control around them is words: the bar's buttons are named in words for a screen
+-- | reader and the hover, and the ⋯ that opens the bar is a glyph, not an emoji.
+reactionName :: String -> String
+reactionName = case _ of
+  "❤️" -> "Love"
+  "👍" -> "Like"
+  "👎" -> "Dislike"
+  "‼️" -> "Emphasize"
+  "❓" -> "Question"
+  e -> e
 
 -- | What a tap on `e` sends for a note that has `was`: the same one again takes it off (""), as in Roundhouse.
 reactionAfter :: Maybe String -> String -> String

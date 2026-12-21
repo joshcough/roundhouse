@@ -50,6 +50,15 @@ spec = describe "a watcher's card (to-do #710)" do
   it "decodes the card: its passes newest first, the to-dos it names, the open ones" do
     map (\c -> { passes: length c.passes, open: c.open, todos: map _.id c.todos, about: c.about }) (ciCard true) `shouldEqual` Just { passes: 3, open: [ 41, 42 ], todos: [ 9, 41, 42 ], about: "GitHub Actions runs that fail become For Claude to-dos" }
     map (\c -> map _.ok c.passes) (ciCard true) `shouldEqual` Just [ true, false, false ]
+  it "thin bridge M8: the card's words are made here from its served settings (views/watchers.mjs); none served: an outside job's own words" do
+    let
+      card s = parse s >>= decodeWatcherCard <#> \c -> { about: c.about, next: c.next }
+      w id = "{\"watcher\": {\"id\": \"" <> id <> "\", \"label\": \"x\", \"everySec\": 300, \"nextAt\": 1800000120000, \"state\": \"ok\", \"by\": \"bridge\", \"on\": true}, \"passes\": [], \"open\": [], \"todos\": {}"
+    card (w "ci" <> """, "settings": {"on": true, "owners": ["me", "org"], "repos": ["x/y"], "branches": "default", "exclude": []}}""") `shouldEqual`
+      Just { about: "GitHub Actions runs that fail become For Claude to-dos; each ticks itself when its workflow is green again", next: "the repos of me, org and x/y, default branch only: the runs of repos pushed in the last day, with a red run, or not read for an hour" }
+    (card (w "issues" <> """, "settings": {"on": true, "sources": {"github": 1, "gitlab": 0, "plans": 2, "jira": true}}}""") <#> _.next) `shouldEqual` Just "1 GitHub repo, 2 plans folders, Jira"
+    (card (w "live-merge" <> "}") <#> _.next) `shouldEqual` Just "every branch recorded in live: its PR's state and checks"
+    (card (w "nightly-x" <> "}") <#> _.about) `shouldEqual` Just "A job outside the bridge that reports each of its passes here"
   it "says whether a worker is on a failure" do
     workText "ci" Nothing `shouldEqual` "No agent on it yet"
     workText "ci" (Just { agent: "w1", label: "Fix app CI", state: Just "running", st: Nothing }) `shouldEqual` "Agent on it: Fix app CI (running)"

@@ -230,8 +230,9 @@ test("bridge: GET /v1/status counts workers and cards; a registered activity is 
   const post = (p, b, h = H) => fetch(base + p, {method: "POST", headers: h, body: JSON.stringify(b)}).then(async r => ({status: r.status, body: await r.json()}));
   const status = async () => (await (await fetch(base + "/v1/status?app=chat")).json()).activity;
   assert.deepEqual(await status(), {working: 0, waiting: 0, cards: 0, questions: 0, forYou: 0, detail: null});
-  assert.equal((await post("/v1/apns/register", reg({on: true, token: LA}), {"x-nr-app": "chat"})).status, 200);
+  // the worker first: a tick between the two would see nobody working, end the activity and drop its token
   assert.equal((await post("/v1/agents", {id: "w1", event: "start", label: "Piano build"})).status, 200);
+  assert.equal((await post("/v1/apns/register", reg({on: true, token: LA}), {"x-nr-app": "chat"})).status, 200);
   const a = await status();
   assert.deepEqual([a.working, a.waiting, a.detail], [1, 0, "Working: Piano build"]);
   const isUpdate = s => s.body.aps && s.body.aps.event === "update";

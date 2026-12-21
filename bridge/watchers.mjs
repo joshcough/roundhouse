@@ -22,6 +22,8 @@ import path from "node:path";
 import {readLimit, noteLimit, holdUntil, isRateLimited, limitText, WATCHER_WAIT_PREFIX} from "../tools/github-limit.mjs";
 import {readGitlabLimit, noteGitlabLimit, holdGitlab, isGitlabLimited, gitlabLimitText} from "../tools/gitlab-limit.mjs";
 import {redactSecrets, secretValues, tailLines} from "./redact.mjs";
+import {WATCHER_GROUPS, WATCHER_OUTSIDE_GROUP} from "../views/watchers.mjs";
+export {WATCHER_GROUPS, WATCHER_OUTSIDE_GROUP};
 
 export const WATCHERS_MAX = 20, WATCHER_LABEL_MAX = 60, WATCHER_ERROR_MAX = 200;
 export const WATCHER_EVERY_MIN_S = 10, WATCHER_EVERY_MAX_S = 7 * 24 * 3600, WATCHER_EVERY_DEFAULT_S = 300;
@@ -162,21 +164,10 @@ export const WATCHER_TABLE = [
   // model turn) and keeps them in plan-usage.json; it files no rows, its note says what it read or why it could not
   {id: "plan", label: "Plan usage", group: "roundhouse", script: "watch-plan.mjs", everySec: 600, timeoutSec: 90, rows: true, defaultOn: true, asksClaude: true},
 ];
-// Story #298: the Work tab's watcher groups, in the order they are drawn. "outside" holds the jobs outside the bridge
-// that beat (POST /v1/watchers); the bridge's own name theirs in WATCHER_TABLE.
-export const WATCHER_GROUPS = [
-  {id: "source", label: "Source control"},
-  {id: "roundhouse", label: "Roundhouse"},
-  {id: "computer", label: "This computer"},
-  {id: "outside", label: "Outside jobs"},
-];
-export const WATCHER_OUTSIDE_GROUP = "outside";
-const groupOf = id => WATCHER_GROUPS.find(g => g.id === id);
+// Story #298: the Work tab's watcher groups (views/watchers.mjs WATCHER_GROUPS, thin bridge M8: the board names and
+// orders them); a row of WATCHER_TABLE names one, never the outside jobs' own.
 // A table row with no group, or one not in WATCHER_GROUPS, is a mistake in this file: refuse to load.
-for (const t of WATCHER_TABLE) if (!groupOf(t.group) || t.group === WATCHER_OUTSIDE_GROUP) throw new Error(`watcher ${t.id}: group must be one of ${WATCHER_GROUPS.filter(g => g.id !== WATCHER_OUTSIDE_GROUP).map(g => g.id).join(", ")}`);
-// The served group fields of a watcher (group id and its heading).
-const groupFields = gid => ({group: gid, groupLabel: groupOf(gid).label});
-const groupRank = gid => WATCHER_GROUPS.findIndex(g => g.id === gid);
+for (const t of WATCHER_TABLE) if (!WATCHER_GROUPS.some(g => g.id === t.group) || t.group === WATCHER_OUTSIDE_GROUP) throw new Error(`watcher ${t.id}: group must be one of ${WATCHER_GROUPS.filter(g => g.id !== WATCHER_OUTSIDE_GROUP).map(g => g.id).join(", ")}`);
 // hosts (story #175, docs/plans/2026-12-16-code-host.md): the code hosts a watcher works with; none: every host. On a
 // bridge whose code host (bridge/codehost.mjs, ctx.host) is not listed, the watcher is off-host: off whatever the file
 // says (offHost; the file's own `on` is kept as keptOn and written back as it was), left out of the served list and
@@ -634,12 +625,11 @@ export function watchersViewAll(box, cfg, now, {running = null} = {}) {
     const at = e.at || 0, nextAt = e.nextAt || (at ? at + c.everySec * 1000 : now);
     const waiting = !!(e.waitUntil && e.waitUntil > now && e.wait);
     const state = !c.on ? "off" : running === t.id ? "running" : e.error ? "error" : waiting ? "limited" : !at ? "new" : now - nextAt > LATE_INTERVALS * c.everySec * 1000 ? "late" : "ok";
-    return {id: t.id, label: servedLabel(t, c), ...groupFields(t.group), ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(waiting && c.on ? {wait: e.wait, waitUntil: e.waitUntil} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
+    return {id: t.id, label: servedLabel(t, c), group: t.group, ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(waiting && c.on ? {wait: e.wait, waitUntil: e.waitUntil} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
   });
-  // story #298: served in WATCHER_GROUPS order (table order within a group), so the board draws each group once
-  const grouped = run.map((w, i) => [w, i]).sort((a, b) => groupRank(a[0].group) - groupRank(b[0].group) || a[1] - b[1]).map(([w]) => w);
-  const outside = beats.filter(w => !hidden.has(w.id)).map(({id, label, ...rest}) => ({id, label, ...groupFields(WATCHER_OUTSIDE_GROUP), ...rest}));
-  return {watchers: [...grouped, ...outside]};
+  // story #298: each names its group; the board draws them in WATCHER_GROUPS order (views/watchers.mjs sortWatchers)
+  const outside = beats.filter(w => !hidden.has(w.id)).map(({id, label, ...rest}) => ({id, label, group: WATCHER_OUTSIDE_GROUP, ...rest}));
+  return {watchers: [...run, ...outside]};
 }
 
 // The board's settings for one watcher (no secrets: issues' Jira block is reduced to its host and the counts).
@@ -976,52 +966,4 @@ export function watcherHistoryAdd(file, id, pass, keep = null) {
   return p;
 }
 
-// What a watcher watches (one line) and what its next pass will look at, in words, from its settings (no secrets).
-// A job outside the bridge: its own words when it is one Roundhouse ships, else a plain line.
-const BEAT_ABOUT = {
-  "live-merge": ["Lands what is in live: merges each PR whose tests passed here once GitHub's checks pass, then rebuilds live", "every branch recorded in live: its PR's state and checks"],
-  "swift-nightly": ["Runs the Swift package's tests each night and files a to-do when they are red", "swift test in this checkout's swift/ folder"],
-};
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
-const names = (list, max = 4) => list.length <= max ? list.join(", ") : list.slice(0, max).join(", ") + " and " + (list.length - max) + " more";
-export function watcherAbout(id, cfg, host = null) { // host (story #175): the issues line names only that host's list
-  const c = (cfg && cfg[id]) || {};
-  switch (id) {
-    case "ci": {
-      const parts = [];
-      if ((c.owners || []).length) parts.push("the repos of " + names(c.owners));
-      if ((c.repos || []).length) parts.push(names(c.repos));
-      const what = parts.length ? parts.join(" and ") : "no repos yet (Settings > Watchers)";
-      return {about: "GitHub Actions runs that fail become For Claude to-dos; each ticks itself when its workflow is green again",
-        next: what + (c.branches === "default" ? ", default branch only" : ", every branch") + ((c.exclude || []).length ? ", less " + plural(c.exclude.length, "excluded repo") : "") + ": the runs of repos pushed in the last day, with a red run, or not read for an hour"};
-    }
-    case "issues": {
-      const s = [];
-      if (host !== "gitlab" && (c.github || []).length) s.push(plural(c.github.length, "GitHub repo"));
-      if (host !== "github" && (c.gitlab || []).length) s.push(plural(c.gitlab.length, "GitLab project"));
-      if ((c.plans || []).length) s.push(plural(c.plans.length, "plans folder"));
-      if (c.jira) s.push("Jira");
-      return {about: "Open issues and unticked plan lines become to-dos; each ticks itself when its issue closes or its line is ticked", next: s.length ? s.join(", ") : "no sources yet"};
-    }
-    case "changes": {
-      const s = ["your open " + (c.forge === "gitlab" ? "merge requests on GitLab" : "pull requests on GitHub")];
-      if (c.review !== false) s.push("the ones waiting on your review");
-      if (c.recentDays) s.push("yours merged or closed in the last " + plural(c.recentDays, "day"));
-      if ((c.watch || []).length) s.push("every open one in " + names(c.watch));
-      return {about: "Fills the Changes panel with pull and merge requests", next: s.join("; ")};
-    }
-    case "stories": return {about: "Reads the stories (issues labelled story) and their order for the plan; a question you write in a story's comments comes to chat, and Claude's answer is posted under it",
-      next: (c.repos || []).length ? "the stories of " + names(c.repos) + (c.order ? "; the order issue in " + c.order : "; no order repo yet") : "no repos yet (its repos and its order repo)"};
-    case "minutes": { const o = cfg ? minutesOwners(cfg) : []; return {about: "GitHub Actions minutes used this month; a For You row at " + (c.threshold || 80) + "%", next: o.length ? "the Actions minutes of " + names(o) : "no owners yet (its own, or the CI watcher's)"}; }
-    case "relay": return {about: "The phone relay's free requests today; a For You row at " + (c.threshold || 80) + "%", next: "the relay's own count for today"};
-    case "disk": return {about: "Free space on this Mac's disk; a For You row under " + (c.minFreePct || 10) + "% and " + (c.minFreeGB || 20) + " GB free", next: "the free space of the disk the bridge runs on"};
-    case "worktrees": return {about: c.dryRun ? "Finds git worktrees whose work is merged (dry run: it reports, removes nothing)" : "Removes clean git worktrees whose work is merged; a row for one kept too long",
-      next: "the worktrees of the live merger's repos" + ((c.repos || []).length ? ", " + plural(c.repos.length, "repo") : "") + ((c.roots || []).length ? ", " + plural(c.roots.length, "folder") : "") + "; idle at least " + plural(c.minIdleHours == null ? 2 : c.minIdleHours, "hour")};
-    case "work": return {about: "Judges every row in Now: a dead process, a wait on a job that already ended, an agent that has not moved. A stuck row says why, and Claude gets one line about it", next: "every row in Now"};
-    case "plan": return {about: "How much of the Claude plan is used, for the chip at the top: asks Claude Code for its own usage figures, with no AI turn and no tokens" + (c.claudeOff ? ". This bridge runs without Claude, so it is off until you switch it on; it then asks only for the usage figures and never runs a model" : ""), next: "Claude Code's usage figures, unless they were read in the last 5 minutes"};
-    default: {
-      const b = BEAT_ABOUT[id];
-      return b ? {about: b[0], next: b[1]} : {about: "A job outside the bridge that reports each of its passes here", next: "what its own settings name"};
-    }
-  }
-}

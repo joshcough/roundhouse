@@ -11,6 +11,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {watchersLoad, watchersSave, watcherBeat, watcherParse, watchersView, watcherState, watcherBeatText, WATCHERS_MAX, WATCHER_LABEL_MAX, WATCHER_ERROR_MAX, WATCHER_EVERY_DEFAULT_S} from "../bridge/watchers.mjs";
 import {watcherArgs} from "../bridge/server.mjs";
+import {sortWatchers} from "../views/watchers.mjs"; // thin bridge M8: the list as the board draws it
 import {boardRouteOk, appBoardRouteOk} from "../bridge/board.mjs";
 import {beatArgs, serviceBeat} from "../tools/service-beat.mjs";
 import {testPort} from "./helpers/port.mjs";
@@ -111,7 +112,7 @@ const cli = (port, ...a) => new Promise(resolve => {
 
 test("bridge: --service-beat stores a beat; GET /v1/watchers serves it with its state; a web page's and the board's POST are refused", async t => {
   const B = await bridge(t);
-  assert.deepEqual((await raw(B.port, "GET", "/v1/watchers")).json.watchers.map(w => [w.id, w.state]), [["ci", "off"], ["issues", "off"], ["changes", "off"], ["stories", "off"], ["minutes", "off"], ["merge", "new"], ["relay", "off"], ["work", "new"], ["decisions", "new"], ["plan", "off"], ["disk", "new"], ["worktrees", "new"]], "no beat yet: the bridge's own watchers, off (plan: this bridge runs without Claude; disk is on by default; minutes and relay only once set up)");
+  assert.deepEqual(sortWatchers((await raw(B.port, "GET", "/v1/watchers")).json.watchers).map(w => [w.id, w.state]), [["ci", "off"], ["issues", "off"], ["changes", "off"], ["stories", "off"], ["minutes", "off"], ["merge", "new"], ["relay", "off"], ["work", "new"], ["decisions", "new"], ["plan", "off"], ["disk", "new"], ["worktrees", "new"]], "no beat yet: the bridge's own watchers, off (plan: this bridge runs without Claude; disk is on by default; minutes and relay only once set up)");
   const a = await cli(B.port, "--service-beat", "ci-watch", "--label", "CI failures", "--every", "300");
   assert.equal(a.code, 0, a.out); assert.match(a.out, /watcher ci-watch: ok, next due in 5 min/);
   const e = await cli(B.port, "--service-beat", "live-merge", "--label", "Live merger", "--error", "<b>$(whoami)</b> secret-ish");
@@ -281,7 +282,7 @@ test("config: watchers.json is checked; a change is merged and refused when bad;
   watcherBeat(box, {id: "nightly", label: "Nightly"}, T);
   assert.throws(() => watcherBeat(box, {id: "ci", label: "x"}, T), /the bridge runs itself/);
   const v = watchersViewAll(box, watchersConfigLoad(dir), T + MIN, {running: "ci"});
-  assert.deepEqual(v.watchers.map(w => [w.id, w.state]), [["ci", "running"], ["issues", "off"], ["changes", "off"], ["stories", "off"], ["minutes", "new"], ["merge", "new"], ["relay", "off"], ["work", "new"], ["decisions", "new"], ["plan", "new"], ["disk", "new"], ["worktrees", "new"], ["nightly", "ok"]], "the old ci-watch beat is hidden while the bridge runs CI");
+  assert.deepEqual(sortWatchers(v.watchers).map(w => [w.id, w.state]), [["ci", "running"], ["issues", "off"], ["changes", "off"], ["stories", "off"], ["minutes", "new"], ["merge", "new"], ["relay", "off"], ["work", "new"], ["decisions", "new"], ["plan", "new"], ["disk", "new"], ["worktrees", "new"], ["nightly", "ok"]], "the old ci-watch beat is hidden while the bridge runs CI");
   assert.deepEqual(watcherSettingsView(watchersConfigLoad(dir)).issues, {on: false, everySec: 300, sources: {github: 0, gitlab: 0, plans: 0, jira: true}}, "no Jira token path on the board");
 });
 

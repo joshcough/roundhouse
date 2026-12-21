@@ -13,6 +13,7 @@ import {fileURLToPath} from "node:url";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {watchersLoad} from "../bridge/watchers.mjs";
+import {watcherAbout} from "../views/watchers.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -69,7 +70,7 @@ test("AC1/AC2/AC7 (#1421): the Work check is on by default; a pass ends the wait
   assert.match(b.out(), /work check: ended bwait: waits on a job that already ended/);
   const card = await b.keyed("GET", "/v1/watchers/work");
   assert.deepEqual(card.json.open, [], "its rows are Work rows, not to-dos");
-  assert.match(card.json.about, /every row in Now/);
+  assert.match(watcherAbout("work", card.json.settings).about, /every row in Now/); // the board's words (thin bridge M8)
   await b.runNow();
   assert.equal(b.terminal().filter(m => m.kind === "workcheck").length, 0, "the next pass: nothing");
 });

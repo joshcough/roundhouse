@@ -360,7 +360,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     has "testid=ai.jira.graph.work.ABC-12" f `shouldEqual` true
     has "text=Agent: fix ABC-12 limi… +1" f `shouldEqual` true -- cut to fit the box; "+1": a to-do too
     has "testid=ai.jira.graph.work.ABC-14" f `shouldEqual` true -- #428: no work on it, but it waits on a story in another epic
-    hasText "Waits on ABC-12" f `shouldEqual` true
+    hasText "Waits on Rate limiting" f `shouldEqual` true
     has "testid=ai.jira.graph.work.ABC-15" f `shouldEqual` false
 
   it "the tab in Graph mode keeps its chips and lines and draws the graph; a ticket's page still wins; the sample never draws one" do

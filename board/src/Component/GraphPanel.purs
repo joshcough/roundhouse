@@ -165,11 +165,11 @@ render p = case p.graph of
           Just u -> HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId (p.ids <> ".ready." <> x.key) ] [ HH.span [ cls [ "mono" ] ] [ HH.text x.key ], HH.text (" " <> x.title) ]
           Nothing -> HH.span [ testId (p.ids <> ".ready." <> x.key) ] [ HH.span [ cls [ "mono" ] ] [ HH.text x.key ], HH.text (" " <> x.title) ]
           ]
-        part tid words xs = if null xs then [] else [ HH.p [ cls [ "epic-ready-head" ], testId (p.ids <> tid) ] [ HH.text words ], HH.ul [ cls [ "epic-ready-list" ] ] (map item xs) ]
+        part k words xs = if null xs then [] else [ HH.p [ cls [ "epic-ready-head" ], testId (p.ids <> ".ready" <> (if k == "start" then "Start" else "Going")) ] [ HH.text words ], HH.ul [ cls [ "epic-ready-list", "ready-" <> k ] ] (map item xs) ]
       in
         HH.div [ cls [ "epic-ready" ], testId (p.ids <> ".readyList") ]
           ( if null r.start && null r.going then [ HH.p [ cls [ "epic-ready-head" ], testId (p.ids <> ".readyNone") ] [ HH.text ("Nothing in " <> r.name <> " is ready to start: each open story waits on another.") ] ]
-            else part ".readyStart" ("Ready to start in " <> r.name <> " (" <> show (A.length r.start) <> "):") r.start <> part ".readyGoing" ("In progress, nothing blocks it (" <> show (A.length r.going) <> "):") r.going
+            else part "start" ("Ready to start in " <> r.name <> " (" <> show (A.length r.start) <> "):") r.start <> part "going" ("Already in progress, not blocked (" <> show (A.length r.going) <> "):") r.going
           )
   -- #428: All, then a chip per epic with its ready count (the linked tickets get none)
   chipRow = if null p.chips then HH.text "" else

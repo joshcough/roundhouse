@@ -2056,3 +2056,6 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .epic-ready-list .mono { color: var(--ok); }
 @media (pointer: coarse) { .epic-ready-list a { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0; } }
 .epic-ready-list .mono { white-space: nowrap; flex: none; }
+/* #428 review 2: chips 44 px under a finger (after the 36 px rule); only the ready-to-start keys green */
+@media (pointer: coarse) { .epic-chips .subtab { min-height: 44px; } }
+.epic-ready-list.ready-going .mono { color: var(--accent); }

@@ -87,9 +87,11 @@ spec = describe "the Jira graph's epic frames (story #428)" do
       [ Tuple "SDPC-70" (Tuple 2 8), Tuple "SDPC-80" (Tuple 1 7), Tuple "SDPC-41" (Tuple 2 5), Tuple "SDPC-90" (Tuple 1 4), Tuple "SDPC-95" (Tuple 0 2), Tuple noEpic (Tuple 3 4), Tuple linkedGroup (Tuple 0 0) ]
     all (\e -> e.ready == length (filter (\b -> b.epic == e.key && b.ready && b.cat == "new") tg.jira)) tg.epics `shouldEqual` true
     -- review: a box names its open blockers in other epics (SDPC-76 waits on Organizations' SDPC-43; SDPC-82 on Person's SDPC-73)
-    (_.waits <$> find (\b -> b.id == "SDPC-76") tg.jira) `shouldEqual` Just [ "Waits on SDPC-43 · Organizations" ]
-    (_.waits <$> find (\b -> b.id == "SDPC-82") tg.jira) `shouldEqual` Just [ "Waits on SDPC-73 · Person" ]
+    (_.waits <$> find (\b -> b.id == "SDPC-76") tg.jira) `shouldEqual` Just [ "Also waits on Organizations" ]
+    (_.waits <$> find (\b -> b.id == "SDPC-82") tg.jira) `shouldEqual` Just [ "Waits on Person" ]
     (_.waits <$> find (\b -> b.id == "SDPC-74") tg.jira) `shouldEqual` Just []
+    (_.waits <$> find (\b -> b.id == "SDPC-72") tg.jira) `shouldEqual` Just [ "Waits on SDPC-101 (no epic)" ]
+    (_.waits <$> find (\b -> b.id == "SDPC-79") tg.jira) `shouldEqual` Just [ "Also waits on SDPC-60 (not listed)" ]
     sort (map _.id (filter (\b -> b.epic == "SDPC-70" && b.ready) tg.jira)) `shouldEqual` [ "SDPC-73", "SDPC-77", "SDPC-78" ]
 
   it "AC1, AC2, AC5: the box layout: every box inside its epic's frame, frames apart in one column, every arrow drawn, an arrow across frames never through a box" do

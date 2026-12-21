@@ -149,8 +149,17 @@ ticketGraph showDone host shown' workOf =
       <> map (\l -> { id: l.key, url: ticketUrl host l.key, cat: l.cat, outside: true, work: workOf l.key, ready: false, epic: linkedGroup, waits: [] }) outside
     -- review: a box names its open blockers in other frames (the blue arrows are hard to trace)
     epicOfBox k = maybe noEpic _.epic (find (\b -> b.id == k) boxes0)
-    groupWord k = if k == noEpic then "no epic" else if k == linkedGroup then "not in these lists" else epicName (epicTitle k)
-    boxes = map (\b -> b { waits = map (\a -> "Waits on " <> a.from <> " · " <> groupWord (epicOfBox a.from)) (filter (\a -> a.to == b.id && epicOfBox a.from /= b.epic && catOf a.from /= "done") direct) }) boxes0
+    -- review 2: the epic's name first (it is what the line is for; the arrow and the box's label give the key), "Also"
+    -- when a blocker in its own epic waits too; a blocker with no epic or not listed by its key
+    groupWord k a = if k == noEpic then a <> " (no epic)" else if k == linkedGroup then a <> " (not listed)" else epicName (epicTitle k)
+    openIn b = filter (\a -> a.to == b.id && catOf a.from /= "done") direct
+    waitsOf b =
+      let
+        across = filter (\a -> epicOfBox a.from /= b.epic) (openIn b)
+        also = if any (\a -> epicOfBox a.from == b.epic) (openIn b) then "Also waits on " else "Waits on "
+      in
+        map (\a -> also <> groupWord (epicOfBox a.from) a.from) across
+    boxes = map (\b -> b { waits = waitsOf b }) boxes0
     -- #428: the epics in the order first met, then the stories with no epic, then the linked tickets
     epicKeys = foldl (\acc b -> if b.epic == noEpic || b.epic == linkedGroup || elem b.epic acc then acc else snoc acc b.epic) [] boxes
     group k title url =

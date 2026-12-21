@@ -12,16 +12,21 @@ export function originRepo(dir) {
   return m ? m[1].toLowerCase() : "";
 }
 
-// Why the branch must not be merged at `sha`, or "" (its full suite passed at that head, or live never had the branch).
-// A dropped branch is held at any head until it is recorded again: a newer one has not been tested here.
-export function liveHold({repo, branch, sha}, file = registryFile()) {
+// Why the branch must not be merged at `sha`, or "": its full suite passed here at that head, or the repo does not use live
+// (no checkout of it in the live registry). A dropped branch is held at any head until it is recorded again: a newer one
+// has not been tested here. In a repo that uses live, a branch live never had waits for its pass too (to-do #2161:
+// `--merge-signoff` queues a PR before any record exists, and GitHub's checks alone merged it).
+export function liveHold({repo, branch, sha, worktree}, file = registryFile()) {
+  let usesLive = "";
   for (const dir of registeredRepos(file)) {
     if (originRepo(dir) !== String(repo).toLowerCase()) continue;
     const rec = readRecords(dir)[branch];
     if (rec && rec.state === "trying") return "in live as trying: its full suite has not passed here yet";
     if (rec && rec.sha !== sha) return `live tested ${rec.sha.slice(0, 9)}, not the head: record the head with tools/live.sh --try`;
-    const why = rec ? "" : outOf(dir, branch);
+    if (rec) return "";
+    const why = outOf(dir, branch);
     if (why) return `dropped from live: ${why}; record it again with tools/live.sh --try`;
+    usesLive = usesLive || dir;
   }
-  return "";
+  return usesLive ? `no pass in live at ${String(sha).slice(0, 9)}: record it with tools/live.sh ${usesLive} --try ${branch} ${String(sha).slice(0, 9)} --worktree ${worktree || "<its worktree>"}` : "";
 }

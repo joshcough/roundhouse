@@ -1,0 +1,1 @@
+- In a repo that uses `live`, the merge queue no longer merges a signed-off PR that `live` never recorded: it waits for a pass at its head, and after 24 hours held it adds one for-claude to-do.

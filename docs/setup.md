@@ -572,7 +572,9 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   is clean and still at that sha. Then it rebuilds `live`. When an update changed the files it runs from, it exits 0
   after the pass; its launch agent needs `KeepAlive`, which starts it again on the new code.
 - The merge queue leaves a branch alone while `live` has it as trying, or after `live` dropped it (its full suite
-  failed, its checks went red, or `--drop`), until it is recorded again and passes; `--merge-queue-list` says why.
+  failed, its checks went red, or `--drop`), until it is recorded again and passes; `--merge-queue-list` says why. In a
+  repo that uses `live`, a PR whose branch live never had (a `--merge-signoff` queues one) waits the same way for a pass
+  at its head. After 24 hours held it adds one for-claude to-do, so nothing waits for good.
 - A check failed: the first time at a commit, live-merge reruns that run's failed jobs once (when the run has ended) and
   the PR stays in `live` with no to-do until the rerun ends, so one flaky test or a runner's network trouble takes
   nothing out. Red again at that commit, a rerun GitHub refuses, or a failed check outside GitHub Actions: it adds one

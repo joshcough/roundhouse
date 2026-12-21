@@ -12,8 +12,10 @@
 //     first failing run's log tail (`gh run view --log-failed`, read once per head), the branch, the worktree and the
 //     steps. The PR stays queued: a fix pushed to the branch is merged when it is green, and the row ticks itself;
 //   - checks still running: wait. No checks at all 15 minutes after it was queued: one For Claude row (never merged on none);
-//   - in live here as trying, or dropped from it (its full suite failed: PR #450, to-do #2155; tools/live-hold.mjs): held
-//     on green, nothing filed (the full suite files its own to-do), until live has it as passed at that head;
+//   - in live here as trying, or dropped from it (its full suite failed: PR #450, to-do #2155; tools/live-hold.mjs), or, in a
+//     repo that uses live, not recorded there at all (a `--merge-signoff` queues a PR before it is: to-do #2161): held on
+//     green until live has it as passed at that head; `--merge-queue-list` says why. Nothing is filed for 24 h
+//     (LIVE_HOLD_ROW_MS; the full suite files its own to-do), then one For Claude row, so no PR is held for good;
 //   - every check passed (or skipped): a UI job (its brief named a UI reviewer) needs that reviewer's sign-off
 //     (`--merge-signoff`, or the PR label ui-signed-off), else one For Claude row "Reviewer did not sign off: <leftovers>"
 //     and the PR stays open; then `gh pr merge --squash --match-head-commit <head>` (only the head that was checked).
@@ -28,7 +30,7 @@ import {RATE_RX} from "./github-limit.mjs";
 import {rerunOnce, runIdOf} from "./rerun-once.mjs";
 import {liveHold} from "./live-hold.mjs";
 
-export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000, LOG_TAIL_LINES = 40, MERGE_FAILS_ROW = 3;
+export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000, LOG_TAIL_LINES = 40, MERGE_FAILS_ROW = 3, LIVE_HOLD_ROW_MS = 24 * 3600 * 1000;
 const json = s => { try { return JSON.parse(s); } catch { return undefined; } };
 const short = s => String(s || "").split("\n").map(l => l.trim()).filter(Boolean)[0] || "";
 
@@ -119,8 +121,16 @@ export function mergePass(entries, {gh, now = Date.now(), save = () => {}, live 
       rows.push({key: rowKey(e, "conflict"), kind: "for-claude", title: `${e.key} is green but conflicts with its base: merge main in`, detail: [`${e.key} "${pr.title || ""}" passed its checks but cannot be merged: it conflicts with its base branch.`, ...where(e), "", ...fixSteps(e)].join("\n")});
       continue;
     }
-    const no = live({repo: e.repo, branch: String(pr.headRefName || e.branch || ""), sha});
-    if (no) { set({state: "held", why: no}); waiting++; continue; }
+    const no = live({repo: e.repo, branch: String(pr.headRefName || e.branch || ""), sha, worktree: e.worktree});
+    if (no) { // never held for good (to-do #2161): one For Claude row once live has held this head for LIVE_HOLD_ROW_MS
+      const since = e.liveHeld && e.liveHeld.sha === sha ? e.liveHeld : {sha, at: now};
+      set({state: "held", why: no, liveHeld: since}); waiting++;
+      if (now - since.at >= LIVE_HOLD_ROW_MS) rows.push({key: rowKey(e, "live"), kind: "for-claude", title: `Live has held ${e.key} for ${Math.round((now - since.at) / 3600000)} h: ${no}`.slice(0, 200),
+        detail: [`${e.key} "${pr.title || ""}" is green on GitHub, but this repo uses live and live has not passed its head ${sha.slice(0, 9)}, so the merge queue leaves it open: ${no}.`, ...where(e), "",
+          "Steps:", "1. Record the head in live (tools/live.sh <repo> --try <branch> <sha> --worktree <worktree>): when its full suite passes, the queue merges it and this row ticks itself.",
+          "2. Or, if it should not merge, close the PR (the queue drops it)."].join("\n")});
+      continue;
+    }
     const m = gh(["pr", "merge", String(e.number), "-R", e.repo, "--squash", "--match-head-commit", sha]);
     if (m.ok) { set({status: "merged", doneAt: now, state: "", why: "", sha}); merged++; lines.push(`merged ${e.key} "${String(pr.title || "").slice(0, 100)}"${e.agent ? ` (job ${e.agent})` : ""} on green checks`); continue; }
     if (RATE_RX.test(m.err)) { limited = short(m.err); break; }

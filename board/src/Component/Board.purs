@@ -205,6 +205,7 @@ type State =
   , todoCounts :: Maybe TodoCounts
   , agentsTab :: String
   , showSystem :: Boolean -- the Work lane's ⋯ "Show system jobs" (board.systemJobs, per device); off: hidden
+  , workFiltersOpen :: Boolean -- msg #1893: the phone's Work Filters row open (board.workFiltersOpen, per device)
   , watcherGroupFolds :: Array String -- story #298: the Work tab's folded watcher groups (board.watcherGroupFolds, per device)
   , work :: WorkView -- the Work lane's kind chips and hide rules (board.workKindsOff, board.workHidden, per device)
   , olderMore :: Boolean
@@ -444,6 +445,7 @@ initialState i =
   , agentsTab: "now"
   , showSystem: false
   , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
+  , workFiltersOpen: false
   , watcherGroupFolds: []
   , olderMore: true
   , todos: []
@@ -1028,7 +1030,7 @@ panesView s =
         )
         []
   body = case _ of
-    Agents -> AgentsPanel.renderWith s.watcherGroupFolds s.watchers (agentsProps s)
+    Agents -> AgentsPanel.renderWithFilters s.workFiltersOpen s.watcherGroupFolds s.watchers (agentsProps s)
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.render (todosProps s)
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
@@ -1354,6 +1356,7 @@ handleAction = case _ of
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
     jobFolds <- liftEffect (Prefs.get "workJobFolds")
     ticketFolds <- liftEffect (Prefs.get "workTicketFolds") -- story #282: the ticket cards he folded ("-key") or opened ("+key")
+    filtersOpen <- liftEffect (Prefs.get "workFiltersOpen")
     groupFolds <- liftEffect (Prefs.get "watcherGroupFolds") -- story #298: the watcher groups folded on this device
     -- msg #681: the old Watchers fold is the Watchers pill now; read once, then gone
     let kindsOff0 = migrateWatchersFold wFolded (parseKinds (fromMaybe "" kindsOff))
@@ -1388,6 +1391,7 @@ handleAction = case _ of
       , todoGroupFolds = filter (_ /= "") (split (Pattern "\n") (fromMaybe "" tgf))
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
+      , workFiltersOpen = filtersOpen == Just "1"
       , watcherGroupFolds = parseGroupFolds (fromMaybe "" groupFolds)
       , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: parseJobFolds (fromMaybe "" ticketFolds), finishedOpen: [] }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
@@ -1548,6 +1552,9 @@ handleAction = case _ of
   WorkKind k -> do
     s <- H.modify \st -> st { work = st.work { kindsOff = toggleKind k st.work.kindsOff } }
     liftEffect (Prefs.set "workKindsOff" (showKinds s.work.kindsOff))
+  WorkFilters -> do
+    s <- H.modify \st -> st { workFiltersOpen = not st.workFiltersOpen }
+    liftEffect (Prefs.set "workFiltersOpen" (if s.workFiltersOpen then "1" else "0"))
   HideLike l -> do
     s <- H.modify \st -> st { work = st.work { hidden = addHidden l st.work.hidden } }
     liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))

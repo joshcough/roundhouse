@@ -274,6 +274,8 @@ data Action
   -- | The Work lane's kind chips (Agents / Jobs / Services, board.workKindsOff), "Hide rows like this" and its undo
   -- | (board.workHidden: by label), and "N hidden · Show" (for now only)
   | WorkKind String
+  -- | Msg #1893: the phone's Work Filters row opened or folded (board.workFiltersOpen, the device's)
+  | WorkFilters
   | HideLike String
   | UnhideLike String
   | RevealHidden Boolean

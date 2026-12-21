@@ -8,7 +8,7 @@ import Prelude
 
 import Bridge.Types.Agent (AgentCounts, NowCounts, decodeAgentsPage)
 import Bridge.Types.Watcher (Watcher, decodeWatchers)
-import Component.AgentsHelpers (WorkView, finishedLine, kindPill, nowParts, thousands)
+import Component.AgentsHelpers (WorkView, filtersSummary, finishedLine, kindPill, nowParts, thousands)
 import Component.AgentsPanel as AgentsPanel
 import Component.Refs (refCtx)
 import Data.Array (elem)
@@ -71,6 +71,14 @@ spec = describe "the Work tab's counts" do
     for' [ "text=Finished 1627", "text=Now 0", "testid=ai.agents.kind.agent.n", "testid=ai.agents.finished.line" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
     let g = htmlFacts (AgentsPanel.render [] (props "finished" (counts c0)))
     elem "text=Today: 12 agents finished · All time: 1,627 agents and jobs" g `shouldEqual` true
+  it "msg #1893, a phone: the pills fold into one Filters row: its summary, and a red dot with \"1 failing\" while a watcher fails" do
+    filtersSummary false [] `shouldEqual` "Now · everything shown"
+    filtersSummary true [] `shouldEqual` "Finished · everything shown"
+    filtersSummary false [ "job", "service" ] `shouldEqual` "Now · only agents, watchers"
+    let shut = htmlFacts (AgentsPanel.renderWithFilters false [] (watchers "error") (props "now" (counts c0)))
+    for' [ "testid=ai.agents.filters.toggle", "testid=ai.agents.filters.summary", "text=Filters", "text=Now · everything shown", "testid=ai.agents.filters.alarm", "text=1 watcher failing", "testid=ai.agents.filters.dot.error", "testid=ai.agents.filters.body", "testid=ai.agents.kind.watcher" ] \x -> { x, has: elem x shut } `shouldEqual` { x, has: true }
+    let fine = htmlFacts (AgentsPanel.renderWithFilters false [] (watchers "ok") (props "now" (counts c0)))
+    for' [ "testid=ai.agents.filters.alarm", "testid=ai.agents.filters.dot.error", "testid=ai.agents.filters.dot.ok" ] \x -> { x, has: elem x fine } `shouldEqual` { x, has: false }
   it "an older bridge: the old headline and numbers" do
     let f = htmlFacts (AgentsPanel.render [] (props "now" Nothing))
     for' [ "text=Now 0", "text=Finished 1627" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }

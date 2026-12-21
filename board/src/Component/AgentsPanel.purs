@@ -6,6 +6,7 @@ module Component.AgentsPanel
   ( Props
   , render
   , renderWith
+  , renderWithFilters
   , rowIds
   , finishedShown
   , watcherRows
@@ -37,13 +38,13 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String as S
-import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, take, toLower, trim)
+import Data.String (Pattern(..), contains, drop, joinWith, lastIndexOf, split, take, toLower, trim)
 import Data.Array as A
 import Data.Tuple (Tuple(..))
 import Utils.Time (clock)
@@ -211,7 +212,12 @@ render = renderWith []
 
 -- | The panel with the device's folded watcher groups (story #298, board.watcherGroupFolds).
 renderWith :: forall w. Array String -> Array Watcher -> Props -> HH.HTML w Action
-renderWith folds ws p0 = renderOpen folds ws (searchOpen p0)
+renderWith = renderWithFilters false
+
+-- | Msg #1893: the same, with the phone's Filters row open or folded (board.workFiltersOpen, the device's). Only a narrow
+-- | screen folds it (CSS, under 600 px); a wide one always draws the pills.
+renderWithFilters :: forall w. Boolean -> Array String -> Array Watcher -> Props -> HH.HTML w Action
+renderWithFilters fo folds ws p0 = renderOpen fo folds ws (searchOpen p0)
 
 -- | msg #1824 (UI review): while Finished's search box has words every card is open, so a match is never folded away
 -- | (as the watcher groups do). Msg #1840: otherwise every Finished card is folded but the ones he opened this session.
@@ -221,10 +227,11 @@ searchOpen p
   | trim p.search /= "" = p { work = p.work { ticketFolds = [] } }
   | otherwise = p { work = finishedFolds p.work }
 
-renderOpen :: forall w. Array String -> Array Watcher -> Props -> HH.HTML w Action
-renderOpen folds ws p =
+renderOpen :: forall w. Boolean -> Array String -> Array Watcher -> Props -> HH.HTML w Action
+renderOpen filtersOpen folds ws p =
   HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
-    [ HH.div [ cls [ "subtabs", "work-bar" ] ]
+    [ filtersToggle
+    , HH.div [ cls [ "subtabs", "work-bar", "filters-body", clsIf filtersOpen "open" ], testId "ai.agents.filters.body" ]
         [ nowTab
         , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") (if nowCounts == Nothing then "Finished " <> show finishedCount else "Finished")
         , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ]
@@ -236,6 +243,35 @@ renderOpen folds ws p =
     ]
   where
   nowCounts = p.counts >>= _.now
+  -- msg #1893: on a phone the Now / Finished pills and the Show chips fold into one row, shut until opened: what is on in
+  -- a few words, and the watchers' red dot with "1 failing" while one fails
+  filtersToggle =
+    let
+      wp = kindPill nowCounts ws p.work tabRows "watcher"
+      alarm = case wp.dot of
+        Just t | t /= "ok" -> Just { tone: t, text: watcherWords (fromMaybe "" wp.n) }
+        _ -> Nothing
+    in
+      HH.button
+        [ cls [ "chip", "filters-toggle", clsIf filtersOpen "open" ]
+        , HP.type_ HP.ButtonButton
+        , HE.onClick \_ -> WorkFilters
+        , testId "ai.agents.filters.toggle"
+        , HP.attr (HH.AttrName "aria-expanded") (if filtersOpen then "true" else "false")
+        ]
+        ( [ HH.span [ cls [ "filters-name" ] ] [ HH.text "Filters" ]
+          , HH.span [ cls [ "dim", "filters-summary" ], testId "ai.agents.filters.summary" ] [ HH.text (filtersSummary (p.tab == "finished") p.work.kindsOff) ]
+          ]
+            <> maybe []
+              ( \a -> [ HH.span [ cls [ "n", "n-" <> a.tone, "filters-alarm" ], testId "ai.agents.filters.alarm" ] [ HH.text a.text ]
+                       , HH.span [ cls [ "watcher-dot", "watchers-fold-" <> a.tone ], testId ("ai.agents.filters.dot." <> a.tone) ] [] ] )
+              alarm
+            <> [ HH.span [ cls [ "filters-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if filtersOpen then "▴" else "▾") ] ]
+        )
+  -- "1 failing" → "1 watcher failing", "2 late" → "2 watchers late": the closed row says what it counts
+  watcherWords n = case split (Pattern " ") n of
+    [ c, w ] -> c <> (if c == "1" then " watcher " else " watchers ") <> w
+    _ -> n
   -- "Now · 4 agents · 1 needs you": the bridge's counts (agents only; jobs sit under their agent). An older bridge with
   -- no counts keeps "Now 20", every unfinished row.
   nowTab = case nowCounts of

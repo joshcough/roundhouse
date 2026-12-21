@@ -231,7 +231,7 @@ test("AC4: a profile's tool writes only its own bridge's state folder", t => {
 });
 
 test("AC4: no plan-usage module fetches or reads a login", () => {
-  for (const f of ["bridge/plan-usage.mjs", "tools/statusline-usage.mjs"]) {
+  for (const f of ["bridge/plan-usage.mjs", "tools/statusline-usage.mjs", "tools/watch-plan.mjs"]) {
     const src = fs.readFileSync(path.join(ROOT, f), "utf8");
     for (const bad of ["fetch(", "http.request", "https", "keychain", "security find", "OAUTH", "claude.ai/api"]) assert.ok(!src.includes(bad), `${f} has ${bad}`);
   }

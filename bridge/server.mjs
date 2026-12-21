@@ -2567,6 +2567,7 @@ let glabHostUsed = ""; // to-do #1069: set by glabInfo below
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
   envFor: id => {
+    if (id === "plan") return {CLAUDE_BIN, PLAN_CLAUDE: CLAUDE_MODE === "off" ? "off" : "on"}; // a bridge started without Claude never starts it here either
     // to-do #1069: on GitLab with no host set, the watchers ask the host the sign-in check found (glab's own choice)
     if (id !== "relay") { let set = ""; try { set = watchersConfigLoad(STATE_DIR, watchersCtx()).changes.gitlabHost || ""; } catch { set = ""; } return glabHostUsed && !set && !process.env.GITLAB_HOST && codeHostLoad(STATE_DIR).host === "gitlab" ? {GITLAB_HOST: glabHostUsed} : {}; }
     let u = null; try { u = PHONE ? PHONE.status().usage || null : null; } catch { u = null; }

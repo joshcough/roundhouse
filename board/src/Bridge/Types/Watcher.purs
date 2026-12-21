@@ -126,7 +126,7 @@ type RelaySettings = { on :: Boolean, everySec :: Number, threshold :: Number }
 
 type DiskSettings = { on :: Boolean, everySec :: Number, minFreePct :: Number, minFreeGB :: Number }
 
--- | The Work check (story #170): every row in Now judged; on and how often only.
+-- | The Work check (story #170) and Plan usage: on and how often only.
 type WorkSettings = { on :: Boolean, everySec :: Number }
 
 -- | Worktree cleanup (to-do #501): dryRun decides and reports only; stuckDays before a kept merged worktree is a row;
@@ -161,6 +161,7 @@ type WatchersPage =
   , changes :: Maybe ChangesSettings
   , stories :: Maybe StoriesSettings
   , work :: Maybe WorkSettings
+  , plan :: Maybe WorkSettings -- Plan usage (Nothing: an older bridge)
   , gh :: Maybe GhLine -- a GitHub bridge's sign-in line
   , glab :: Maybe GhLine -- a GitLab bridge's (story #175; owners always empty)
   , host :: Maybe { id :: String, label :: String } -- the bridge's code host (Nothing: an older bridge, GitHub)
@@ -192,9 +193,10 @@ decodeWatchersPage j = do
     changes = part "changes" <#> \c -> { on: boolOr false c "on", everySec: every c, forge: strOr "github" c "forge", review: boolOr true c "review", recentDays: numOr 14.0 c "recentDays", watch: strs c "watch", gitlabHost: strOr "" c "gitlabHost" }
     stories = part "stories" <#> \c -> { on: boolOr false c "on", everySec: every c, repos: strs c "repos", order: strOr "" c "order", doneDays: numOr 14.0 c "doneDays" }
     work = part "work" <#> \c -> { on: boolOr false c "on", everySec: every c }
+    plan = part "plan" <#> \c -> { on: boolOr false c "on", everySec: every c }
     line k = field o k >>= decodeGhLine
     host = field o "host" >>= obj >>= \h -> str h "id" <#> \id -> { id, label: strOr id h "label" }
-  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, stories, work, gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
+  pure { watchers: mapMaybe decodeWatcher (arr o "watchers"), ci, issues, minutes, relay, disk, worktrees, changes, stories, work, plan, gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
 
 -- | A sign-in line (`gh` or `glab`): on the Watchers page, and in Save and check's answer (to-do #1000).
 decodeGhLine :: Json -> Maybe GhLine

@@ -156,6 +156,9 @@ export const WATCHER_TABLE = [
   // The decisions files (story #247, bridge/decisions.mjs): Catch up rows become dated entries in each repo's
   // docs/decisions.md, one PR per repo per day, sent into the merge queue
   {id: "decisions", label: "Decisions files", group: "roundhouse", script: "decisions-pr.mjs", everySec: 3600, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
+  // Plan usage (docs/plans/2026-12-21-usage-watcher.md): asks Claude Code for the /usage figures (a control request, no
+  // model turn) and keeps them in plan-usage.json; it files no rows, its note says what it read or why it could not
+  {id: "plan", label: "Plan usage", group: "roundhouse", script: "watch-plan.mjs", everySec: 600, timeoutSec: 90, rows: true, defaultOn: true},
 ];
 // Story #298: the Work tab's watcher groups, in the order they are drawn. "outside" holds the jobs outside the bridge
 // that beat (POST /v1/watchers); the bridge's own name theirs in WATCHER_TABLE.
@@ -354,7 +357,7 @@ export function watcherConfigCheck(id, c, ctx = {}) {
     if (c.doneDays != null && (!Number.isInteger(+c.doneDays) || +c.doneDays < 1 || +c.doneDays > STORIES_DONE_DAYS_MAX)) throw fail(400, `stories: doneDays is a whole number, 1 to ${STORIES_DONE_DAYS_MAX}`);
     out.doneDays = c.doneDays == null ? STORIES_DONE_DAYS : +c.doneDays;
     if (out.on && !out.repos.length) throw fail(400, "stories: name the repos that hold stories before turning it on (repos: [owner/repo, ...], order: owner/repo)");
-  } else if (id === "work") {
+  } else if (id === "work" || id === "plan") {
     // on and every only
   } else {
     for (const k of ["github", "gitlab", "plans"]) {
@@ -1000,6 +1003,7 @@ export function watcherAbout(id, cfg, host = null) { // host (story #175): the i
     case "worktrees": return {about: c.dryRun ? "Finds git worktrees whose work is merged (dry run: it reports, removes nothing)" : "Removes clean git worktrees whose work is merged; a row for one kept too long",
       next: "the worktrees of the live merger's repos" + ((c.repos || []).length ? ", " + plural(c.repos.length, "repo") : "") + ((c.roots || []).length ? ", " + plural(c.roots.length, "folder") : "") + "; idle at least " + plural(c.minIdleHours == null ? 2 : c.minIdleHours, "hour")};
     case "work": return {about: "Judges every row in Now: a dead process, a wait on a job that already ended, an agent that has not moved. A stuck row says why, and Claude gets one line about it", next: "every row in Now"};
+    case "plan": return {about: "How much of the Claude plan is used, for the chip at the top: asks Claude Code for its own usage figures, with no AI turn and no tokens", next: "Claude Code's usage figures, unless they were read in the last 5 minutes"};
     default: {
       const b = BEAT_ABOUT[id];
       return b ? {about: b[0], next: b[1]} : {about: "A job outside the bridge that reports each of its passes here", next: "what its own settings name"};

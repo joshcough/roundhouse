@@ -1,0 +1,1 @@
+- Plan usage stays fresh by itself. A new watcher, **Plan usage** (Settings, Watchers; on by default, every 10 minutes), asks Claude Code for the figures behind `/usage`, with no model turn and no tokens. On an account with a monthly allotment the breakdown now shows the dollars too: "$1,349 of $1,500 · resets Jan 1".

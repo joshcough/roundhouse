@@ -1,5 +1,5 @@
 // bridge/plan-usage.mjs — how much of the Claude plan is used, read for free (story #364, docs/plans/2026-12-21-plan-usage.md).
-// Two feeds write ONE file, <bridge state>/plan-usage.json:
+// Three feeds write ONE file, <bridge state>/plan-usage.json:
 //   - the status line (tools/statusline-usage.mjs, `from: "statusline"`): Claude Code pipes its status JSON to it after
 //     each API response of an interactive session; `rate_limits.five_hour` / `seven_day` {used_percentage 0-100,
 //     resets_at Unix s} on Pro/Max/Ultra, and behind a Claude apps gateway `rate_limits.spend_limit` {used_percentage
@@ -9,7 +9,9 @@
 //     set up for this profile; the status line's numbers win for a window both send. An Enterprise login with a monthly
 //     allotment sends no unifiedWindows (and its status line no rate_limits): its one figure is the event's own
 //     `utilization` + `resetsAt` with rateLimitType "overage", kept as a monthly spend_limit window, with no dollars
-//     (docs/plans/2026-12-21-month-usage.md).
+//     (docs/plans/2026-12-21-month-usage.md);
+//   - the Plan usage watcher (tools/watch-plan.mjs, `from: "watcher"`): Claude Code's answer to a get_usage control
+//     request, no model turn, with a monthly allotment's dollars (docs/plans/2026-12-21-usage-watcher.md).
 // Only the windows named in KEY are kept, and of each only its numbers, when they were read and which feed sent them:
 // no session, path, model or account data, never usageScopes.
 // Pure but for readUsage / writeUsage / recordUsage (no clock: callers pass now).
@@ -25,7 +27,7 @@ const SAME_RESET_MS = 60000; // two readings of one window whose resets are this
 const KEY = /^(five_hour|seven_day|seven_day_[a-z]{1,20}|spend_limit)$/;
 export const PACED = ["seven_day", "five_hour", "spend_limit"]; // only these size the worker cap (seven_day_opus etc. are shown only)
 const PERIODS = {daily: DAY_MS, weekly: 7 * DAY_MS, monthly: 31 * DAY_MS}; // a month counts as 31 days: never an even share too big
-const FROM = ["statusline", "bridge"];
+const FROM = ["statusline", "bridge", "watcher"];
 
 const num = v => typeof v === "number" && Number.isFinite(v) ? v : null;
 const pctOk = v => num(v) != null && v >= 0 && v <= 1000;
@@ -81,20 +83,57 @@ export function fromRateLimitEvent(info, now) {
   return Object.keys(windows).length ? {windows} : null;
 }
 
+// get_usage's windows: utilization is 0-100 there, the reset an ISO time.
+const PLAN_WINDOWS = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"];
+const isoMs = v => { const t = typeof v === "string" ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : null; };
+const usd = (minor, exponent, currency) => currency === "USD" && num(minor) != null && Number.isInteger(exponent) && exponent >= 0 && exponent <= 6 ? minor / 10 ** exponent : null;
+const nextMonth = now => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
+function spendFigure(r, now) {
+  const s = r.spend, x = r.extra_usage && typeof r.extra_usage === "object" ? r.extra_usage : {};
+  const f = s && typeof s === "object" && s.used && s.limit
+    ? {pct: s.percent, on: s.enabled, used: s.used.amount_minor, limit: s.limit.amount_minor, usedUsd: usd(s.used.amount_minor, s.used.exponent, s.used.currency), limitUsd: usd(s.limit.amount_minor, s.limit.exponent, s.limit.currency)}
+    : {pct: x.utilization, on: x.is_enabled, used: x.used_credits, limit: x.monthly_limit, usedUsd: usd(x.used_credits, x.decimal_places, x.currency), limitUsd: usd(x.monthly_limit, x.decimal_places, x.currency)};
+  if (!(num(f.limit) > 0) || !(f.on === true || x.spend_limit_reached === true || num(f.used) > 0)) return null;
+  const both = f.usedUsd != null && f.limitUsd != null;
+  return cleanWindow({used: num(f.pct) != null ? f.pct : both ? f.usedUsd / f.limitUsd * 100 : null, resetsAt: nextMonth(now), period: "monthly", ...(both ? {usedUsd: f.usedUsd, limitUsd: f.limitUsd} : {})}, now, "watcher");
+}
+/**
+ * Claude Code's get_usage answer (a control response's `response`) -> {windows} or null. The month's spend is the plan
+ * only on an account with no 5-hour or weekly window; elsewhere it is an optional top-up and is left out. Its answer
+ * has no reset for the month: the first of next month, 00:00 UTC, as rate_limit_event says it.
+ */
+export function fromGetUsage(answer, now) {
+  const r = answer && typeof answer === "object" ? answer.rate_limits : null;
+  if (!r || typeof r !== "object") return null;
+  const windows = {};
+  for (const k of PLAN_WINDOWS) {
+    const w = r[k], resetsAt = w && typeof w === "object" ? isoMs(w.resets_at) : null;
+    if (!resetsAt || resetsAt <= now) continue;
+    const c = cleanWindow({used: num(w.utilization_precise) != null ? w.utilization_precise : w.utilization, resetsAt}, now, "watcher");
+    if (c) windows[k] = c;
+  }
+  if (!r.five_hour && !r.seven_day) { const s = spendFigure(r, now); if (s) windows.spend_limit = s; }
+  return Object.keys(windows).length ? {windows} : null;
+}
+
 /**
  * cur + next, window by window. Every session's status line re-sends ITS last response's numbers, so an idle session
  * can run late with an old, lower figure: within one window (the same reset) the higher `used` wins, whenever it was
  * read. A later reset is a new window and replaces it; an earlier one is an old window and is ignored. The status
- * line's figure wins over the bridge's for the same window unless the bridge saw more used. A spend window the bridge
- * read twice takes the newer figure even when lower: each comes from a live turn, never a re-send, and an allotment
- * raised mid-month must not stay at the old percent until the reset.
+ * line's figure wins over the bridge's for the same window unless the bridge saw more used. A spend window read
+ * twice by the bridge or its watcher takes the newer figure even when lower: each is a live answer, never a re-send, and
+ * an allotment raised mid-month must not stay at the old percent until the reset. The bridge's own has no dollars: the
+ * last ones stay while the whole percent is the same.
  */
 export function mergeOne(cur, next) {
   if (!cur) return next;
   if (!next) return cur;
   if (next.resetsAt > cur.resetsAt + SAME_RESET_MS) return next;
   if (next.resetsAt < cur.resetsAt - SAME_RESET_MS) return cur;
-  if (next.period && cur.from === "bridge" && next.from === "bridge") return next.at >= cur.at ? next : cur;
+  if (next.period && cur.from !== "statusline" && next.from !== "statusline") {
+    const [a, b] = next.at >= cur.at ? [next, cur] : [cur, next];
+    return a.usedUsd == null && b.usedUsd != null && Math.round(a.used) === Math.round(b.used) ? {...a, usedUsd: b.usedUsd, ...(b.limitUsd != null ? {limitUsd: b.limitUsd} : {})} : a;
+  }
   const hi = next.used > cur.used ? next : next.used < cur.used ? cur : (cur.from === "statusline" && next.from !== "statusline" ? cur : next);
   const out = {...hi, at: next.used >= cur.used ? Math.max(cur.at, next.at) : cur.at}; // a lower re-send is an old figure: it never makes the reading look fresh
   if (out.usedUsd == null && (next.usedUsd != null || cur.usedUsd != null)) { const d = next.usedUsd != null ? next : cur; out.usedUsd = d.usedUsd; if (d.limitUsd != null) out.limitUsd = d.limitUsd; if (d.period) out.period = d.period; }

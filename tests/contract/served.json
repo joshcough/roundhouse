@@ -4154,6 +4154,17 @@
      "on": true
     },
     {
+     "id": "plan",
+     "label": "Plan usage",
+     "group": "roundhouse",
+     "groupLabel": "Roundhouse",
+     "everySec": 600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
      "id": "disk",
      "label": "Disk space",
      "group": "computer",
@@ -4242,6 +4253,11 @@
    },
    {
     "id": "decisions",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "plan",
     "tone": "new",
     "error": null
    },

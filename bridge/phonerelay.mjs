@@ -866,7 +866,9 @@ export function changeWatch({read, send, now = () => Date.now(), checkMs = PUSH_
 // asks of other machines; the app keeps that as the profile's address, so "Automatic" takes it on the same Wi-Fi.
 // lanUrls: the bridge's own http addresses that another machine could reach: none while it listens on loopback only;
 // its host when it listens on one address; on 0.0.0.0 / :: every non-internal IPv4, private ranges first, never a
-// link-local (169.254) one. ifaces: os.networkInterfaces()'s shape.
+// link-local (169.254) one; on :: (dual stack) also every non-internal IPv6 after them, never a link-local (fe80::/10)
+// one, which needs a zone the phone cannot know. To-do #1954: the app tries each in turn when its saved address stops
+// answering (a new hotel, a new lease), so every one counts. ifaces: os.networkInterfaces()'s shape.
 export function lanUrls({host, port, ifaces = {}}) {
   const h = String(host || "").trim(), p = +port;
   if (!h || !Number.isInteger(p) || p <= 0 || p > 65535) return [];
@@ -875,5 +877,8 @@ export function lanUrls({host, port, ifaces = {}}) {
   const v4 = Object.values(ifaces).flat().filter(i => i && !i.internal && (i.family === "IPv4" || i.family === 4)).map(i => String(i.address))
     .filter(a => /^\d+\.\d+\.\d+\.\d+$/.test(a) && !/^169\.254\./.test(a));
   const priv = a => /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a);
-  return [...new Set([...v4.filter(priv), ...v4.filter(a => !priv(a))])].map(a => `http://${a}:${p}`);
+  const v6 = h !== "::" ? [] : Object.values(ifaces).flat().filter(i => i && !i.internal && (i.family === "IPv6" || i.family === 6)).map(i => String(i.address))
+    .filter(a => /^[0-9a-f:.]+$/i.test(a) && a.includes(":") && !/^fe[89ab]/i.test(a) && a !== "::1" && !/^::ffff:/i.test(a));
+  return [...new Set([...v4.filter(priv), ...v4.filter(a => !priv(a))])].map(a => `http://${a}:${p}`)
+    .concat([...new Set(v6.map(a => a.toLowerCase()))].map(a => `http://[${a}]:${p}`));
 }

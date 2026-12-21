@@ -650,6 +650,14 @@ test("lanUrls (to-do #1318): none on loopback; one listen address as is; on 0.0.
   assert.deepEqual(R.lanUrls({host: "0.0.0.0", port: 0, ifaces}), [], "no port, no address");
 });
 
+test("lanUrls (to-do #1954): on :: (dual stack) the IPv6 addresses too, after every IPv4; never link-local, internal or mapped; never on 0.0.0.0", () => {
+  const ifaces = {lo0: [{address: "::1", family: "IPv6", internal: true}, {address: "127.0.0.1", family: "IPv4", internal: true}],
+    en0: [{address: "fe80::1c2b:3a4d", family: "IPv6", internal: false}, {address: "2001:DB8::20", family: "IPv6", internal: false}, {address: "192.168.7.31", family: "IPv4", internal: false}],
+    en1: [{address: "fd12:3456::9", family: 6, internal: false}, {address: "::ffff:10.0.0.9", family: "IPv6", internal: false}, {address: "2001:db8::20", family: "IPv6", internal: false}]};
+  assert.deepEqual(R.lanUrls({host: "::", port: 8788, ifaces}), ["http://192.168.7.31:8788", "http://[2001:db8::20]:8788", "http://[fd12:3456::9]:8788"]);
+  assert.deepEqual(R.lanUrls({host: "0.0.0.0", port: 8788, ifaces}), ["http://192.168.7.31:8788"], "IPv4 only: an IPv6 address would not answer");
+});
+
 test("rpc ON (to-do #1318): the paired phone asks over the relay where the bridge listens and its token; a local or LAN caller is never told", async t => {
   const relay = await fakeRelay(t), phone = fakePhone();
   const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on",

@@ -22,7 +22,7 @@ module Bridge.Types.Tokens
 
 import Prelude
 
-import Data.Array (mapMaybe)
+import Data.Array (mapMaybe, null)
 import Data.Argonaut.Core (Json)
 import Data.Int (round)
 import Data.Maybe (Maybe(..), fromMaybe)
@@ -180,17 +180,29 @@ decodeRange ov =
   in
     { low: at "low", best: at "best", high: at "high" }
 
+-- | The words of a part, an item and the method, from the shared views/tokens.mjs (Tokens.js; thin bridge M11): the
+-- | bridge serves ids. A label, help or method an older bridge still serves wins.
+foreign import itemLabel :: String -> String
+
+foreign import partLabel :: String -> String
+
+foreign import partHelp :: String -> String
+
+foreign import methodMeasured :: Array String
+
+foreign import methodEstimated :: Array String
+
 decodeItem :: Json -> Maybe TokenItem
 decodeItem j = do
   o <- obj j
   id <- str o "id"
-  pure { id, label: strOr id o "label", overhead: boolOr false o "overhead", switch: str o "switch", week: cost o "week", perDay: cost o "perDay", costShare: fromMaybe 0.0 (num o "costShare"), wakes: num o "wakes", perWake: field o "perWake" >>= obj <#> \c -> { tokens: fromMaybe 0.0 (num c "tokens"), usd: fromMaybe 0.0 (num c "usd") } }
+  pure { id, label: strOr (itemLabel id) o "label", overhead: boolOr false o "overhead", switch: str o "switch", week: cost o "week", perDay: cost o "perDay", costShare: fromMaybe 0.0 (num o "costShare"), wakes: num o "wakes", perWake: field o "perWake" >>= obj <#> \c -> { tokens: fromMaybe 0.0 (num c "tokens"), usd: fromMaybe 0.0 (num c "usd") } }
 
 decodePart :: Json -> Maybe TokenPart
 decodePart j = do
   o <- obj j
   id <- str o "id"
-  pure { id, label: strOr id o "label", help: strOr "" o "help", week: cost o "week", perDay: cost o "perDay", costShare: fromMaybe 0.0 (num o "costShare"), overhead: cost o "overhead", items: mapMaybe decodeItem (arr o "items"), fable: field o "fable" >>= obj >>= \f -> field f "week" >>= obj >>= \w -> num w "usd" }
+  pure { id, label: strOr (partLabel id) o "label", help: strOr (partHelp id) o "help", week: cost o "week", perDay: cost o "perDay", costShare: fromMaybe 0.0 (num o "costShare"), overhead: cost o "overhead", items: mapMaybe decodeItem (arr o "items"), fable: field o "fable" >>= obj >>= \f -> field f "week" >>= obj >>= \w -> num w "usd" }
 
 decodeReport :: Json -> Maybe TokenReport
 decodeReport j = do
@@ -198,7 +210,7 @@ decodeReport j = do
   t <- field o "total" >>= obj
   ov <- field o "overhead" >>= obj
   bl <- field o "baseline" >>= obj
-  m <- field o "method" >>= obj
+  let m = field o "method" >>= obj
   pure
     { days: round (fromMaybe 7.0 (num o "days"))
     , daysUsed: round (fromMaybe 0.0 (num o "daysUsed"))
@@ -208,9 +220,13 @@ decodeReport j = do
     , sources: decodeSources (field o "sources" >>= obj)
     , baseline: { week: cost bl "week", perDay: cost bl "perDay", costShare: fromMaybe 0.0 (num bl "costShare") }
     , parts: mapMaybe decodePart (arr o "parts")
-    , measured: strs m "measured"
-    , estimated: strs m "estimated"
+    , measured: served methodMeasured (m <#> \x -> strs x "measured")
+    , estimated: served methodEstimated (m <#> \x -> strs x "estimated")
     }
+  where
+  served own = case _ of
+    Just xs | not (null xs) -> xs
+    _ -> own
 
 decodeSwitch :: Json -> Maybe TokenSwitch
 decodeSwitch j = do

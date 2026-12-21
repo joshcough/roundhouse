@@ -21,7 +21,7 @@ import Data.String (Pattern(..), Replacement(..), contains, replaceAll)
 import Halogen.HTML as HH
 import Bridge.Types.Status (decodeStatus)
 import Data.Argonaut.Core (stringify)
-import Data.Array (replicate)
+import Data.Array (length, replicate)
 import Data.Array as A
 import Data.Maybe (Maybe(..), isJust, isNothing, maybe)
 import Data.String (joinWith)
@@ -195,13 +195,14 @@ spec = describe "Phone approvals (relay)" do
     case parse """{"phone": {"relay": "https://ntfy.sh", "paired": null, "pairing": {"state": "failed", "expiresAt": 5, "why": "the typed code did not match the phone's"}}}""" >>= decodeStatus of
       Just { phone: Just p } -> phoneLine p `shouldEqual` "Pairing failed: the typed code did not match the phone's."
       _ -> fail "phone does not decode"
-  it "a QR answer must be square rows of 0 and 1, at least 21 wide" do
+  it "a QR answer is drawn from the pairing text, and a text too long for a code is no answer" do
     let
-      row = fromCharArray (replicate 21 '1')
-      ok = """{"rows": [""" <> joinRows (replicate 21 row) <> """], "expiresAt": 9}"""
-      bad = """{"rows": ["012"], "expiresAt": 9}"""
-    isJust (parse ok >>= decodeQr) `shouldEqual` true
-    isNothing (parse bad >>= decodeQr) `shouldEqual` true
+      ok = """{"text": "rhpair1:abc:https://ntfy.sh", "expiresAt": 9}"""
+      long = "{\"text\": \"" <> fromCharArray (replicate 300 'y') <> "\", \"expiresAt\": 9}"
+      none = """{"expiresAt": 9}"""
+    map (_.rows >>> length) (parse ok >>= decodeQr) `shouldEqual` Just 29
+    isNothing (parse long >>= decodeQr) `shouldEqual` true
+    isNothing (parse none >>= decodeQr) `shouldEqual` true
   it "dark runs: one rectangle per run, at its row and column" do
     qrRuns [ "0110", "1001" ] `shouldEqual` [ { x: 1, y: 0, w: 2 }, { x: 0, y: 1, w: 1 }, { x: 3, y: 1, w: 1 } ]
   it "Pair and Forget each post {} to their route" do
@@ -213,5 +214,3 @@ spec = describe "Phone approvals (relay)" do
     map stringify w2.posted `shouldEqual` [ "{}" ]
     let w3 = snd (runMock (world []) (phoneForget "pid-iphone-00000000000"))
     map stringify w3.posted `shouldEqual` [ "{\"id\":\"pid-iphone-00000000000\"}" ]
-  where
-  joinRows rs = joinWith ", " (map (\r -> "\"" <> r <> "\"") rs)

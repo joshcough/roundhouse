@@ -1,5 +1,5 @@
-// bridge/qr.mjs: a small QR code encoder (byte mode, error correction level M, versions 1-10, up to 213 bytes), so the
-// board can show the phone-relay pairing code without a dependency. Follows the standard's construction (as laid out in
+// views/qr.mjs: a small QR code encoder (byte mode, error correction level M, versions 1-10, up to 213 bytes), so the
+// board can draw the phone-relay pairing code itself (Bridge/Types/Phone.js loads this file) without a dependency. Follows the standard's construction (as laid out in
 // Nayuki's public-domain reference): data codewords, Reed-Solomon blocks interleaved, function patterns, a mask chosen
 // by a simple penalty score. qrMatrix(text) answers rows of "0"/"1" (1 = dark), no quiet zone.
 
@@ -31,7 +31,7 @@ function alignPositions(ver, size) {
 }
 
 export function qrMatrix(text) {
-  const bytes = [...Buffer.from(String(text), "utf8")];
+  const bytes = [...new TextEncoder().encode(String(text))];
   let ver = 1;
   for (; ver <= MAX_VERSION; ver++) if (4 + (ver < 10 ? 8 : 16) + bytes.length * 8 <= dataCodewords(ver) * 8) break;
   if (ver > MAX_VERSION) throw new Error("too long for a QR code here (" + bytes.length + " bytes)");

@@ -8,7 +8,7 @@ import {mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync
 import path from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {liveTry, livePassed, liveBuild, readRecords, testedFile, main as liveMain} from "../tools/live.mjs";
+import {liveTry, livePassed, liveBuild, readRecords, testedFile, localChecks, runLocalChecks, main as liveMain} from "../tools/live.mjs";
 import {runSuite, promote, suiteNeeded} from "../tools/live-suite.mjs";
 import {mergePass, beatLabel} from "../tools/live-merge.mjs";
 import {testsFor, buildsFor, failingTests, errorLines, fastTier, fastFile, ALWAYS, BUILT_CHECKOUT_SKIP} from "../tools/live-fast.mjs";
@@ -296,4 +296,41 @@ test("tools/live.sh --try is wired: usage names it", () => {
   const r = spawnSync("sh", [path.join(ROOT, "tools/live.sh")], {encoding: "utf8"});
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--passed\|--try <branch> <sha>/);
+});
+
+// a repo without tools/test-clean-home.sh names its own local tests in .roundhouse.json "checks" (to-do #1996)
+function checkedFeature(dir, repo, name, checks) {
+  const wt = path.join(dir, "wt-" + name);
+  G(repo, "worktree", "add", "-q", "-b", name, wt, "origin/main");
+  G(wt, "rm", "-q", "tools/test-clean-home.sh");
+  commit(wt, ".roundhouse.json", JSON.stringify({checks}), "config");
+  return {sha: G(wt, "rev-parse", "HEAD"), wt};
+}
+
+test("--try in a repo with .roundhouse.json checks runs them on the head, records it passed (no suite), stamps it once", () => {
+  const {dir, repo} = world();
+  const {sha, wt} = checkedFeature(dir, repo, "chk", [{name: "unit", command: "swift test"}]);
+  assert.deepEqual(localChecks(repo, sha), [{name: "unit", command: "swift test"}]);
+  const ran = [];
+  assert.throws(() => liveTry(repo, "chk", sha, {worktree: wt, runChecks: (d, c) => { ran.push([d, c]); return {ok: false, why: "local check \"unit\" failed"}; }, fast: () => assert.fail("not the fast tier"), spawn: () => assert.fail("no suite")}),
+    /local checks failed .*local check "unit" failed; nothing recorded/);
+  assert.deepEqual(readRecords(repo), {});
+  const {rec} = liveTry(repo, "chk", sha, {worktree: wt, step: 3, now: at(1), runChecks: (d, c) => { ran.push([d, c]); return {ok: true}; }, fast: () => assert.fail("not the fast tier"), spawn: () => assert.fail("no suite")});
+  assert.deepEqual(rec, {sha, at: at(1).toISOString(), worktree: wt, step: 3});
+  assert.equal(ran.length, 2);
+  assert.equal(ran[1][0], wt);
+  liveTry(repo, "chk", sha, {worktree: wt, runChecks: () => assert.fail("a stamped head does not run again"), spawn: () => {}});
+  // no checkout of that commit: refused
+  const other = commit(wt, "more.txt", "m\n", "more");
+  G(wt, "checkout", "-q", "--detach", "HEAD~1");
+  assert.throws(() => liveTry(repo, "chk", other, {runChecks: () => ({ok: true}), spawn: () => {}}), /neither --worktree nor .* has it checked out/);
+});
+
+test("runLocalChecks runs each command in the checkout and stops at the first failure with its output tail", () => {
+  const dir = path.join(BASE, "rl"); mkdirSync(dir);
+  assert.deepEqual(runLocalChecks(dir, [{name: "a", command: "echo hi > out.txt"}, {name: "b", command: "test -f out.txt; echo done"}]), {ok: true, tail: "done"});
+  const r = runLocalChecks(dir, [{name: "bad", command: "echo boom 1>&2; exit 3"}, {name: "never", command: "touch never.txt"}]);
+  assert.equal(r.ok, false);
+  assert.match(r.why, /"bad" failed \(exit 3\): boom/);
+  assert.equal(existsSync(path.join(dir, "never.txt")), false);
 });

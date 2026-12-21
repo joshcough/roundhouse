@@ -524,6 +524,7 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   whole suite on (no shard or name filter, no uncommitted change to a tracked file): a whole-suite pass stamps
   `.git/live/tested/<sha>`, so "passed locally" is always the suite CI runs, on that exact commit. Repos without the
   script are taken at their word.
+- A repo without that script can name its own local tests: `.roundhouse.json` `"checks": [{"name": "unit", "command": "swift test"}]`, read from the committed file at the head. `--try` runs each command in the head's checkout (through `claude/tools/light.sh`, one heavy job at a time), records the head passed (no suite follows) only when they all pass, and stamps it so the same head is not run twice. This is how a repo whose GitHub checks cannot run (no paid macOS runners) still merges, through live-merge's no-checks path, on tests that ran on this Mac.
 - One test suite at a time per repo (to-do #562): every `tools/test-clean-home.sh` run takes a lock in the repo's git
   common dir, shared by all its worktrees (`tools/suite-lock.mjs`). A run not limited to named files (the whole suite,
   a shard, a name filter) takes `.git/live/suite.lock`, the same lock as the background full suite below; a run limited

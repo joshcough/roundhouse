@@ -1,6 +1,6 @@
 -- | Story #428 (docs/plans/2026-12-21-jira-epics.md): the Jira graph in a frame per epic. Each group's boxes (its
--- | stories) are laid out on their own by Graph.Layered with the arrows between them, the given rows kept (empty rows
--- | closed up) and the boxes with no arrow in the group in a grid of at most two columns. To-do #2046 (Josh #1974,
+-- | stories) are laid out on their own by Graph.Layered with the arrows between them, the rows from the arrows in the frame
+-- | only, and the boxes with no arrow in the group in a grid (up to four columns when the frame has no arrow). #2046 (#1974,
 -- | #1976): only arrows inside one frame are drawn (an arrow between frames is a "Waits on" line on the box, never a
 -- | line across the drawing), and the frames sit side by side, left to right in their order, a new row of frames when
 -- | the room runs out (one column on a phone).

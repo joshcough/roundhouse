@@ -1,0 +1,1783 @@
+{
+ "configured": true,
+ "last": 1,
+ "checkedAt": 1796855055315,
+ "host": "acme.atlassian.net",
+ "lists": [
+  {
+   "name": "Assigned to me",
+   "jql": "assignee = currentUser()",
+   "rows": [],
+   "at": 1796855055315
+  },
+  {
+   "name": "ACME open",
+   "jql": "project = ACME AND statusCategory != Done",
+   "rows": [
+    {
+     "key": "ACME-112",
+     "summary": "Link person record 1",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-112",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-158",
+       "rel": "blockedBy",
+       "summary": "Import mobile sign-in record 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-113",
+       "rel": "blocks",
+       "summary": "Link person record 2",
+       "status": "Complete",
+       "cat": "done"
+      }
+     ]
+    },
+    {
+     "key": "ACME-113",
+     "summary": "Link person record 2",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/ACME-113",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-112",
+       "rel": "blockedBy",
+       "summary": "Link person record 1",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-122",
+       "rel": "blockedBy",
+       "summary": "Edit cases record 1",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-168",
+       "rel": "blockedBy",
+       "summary": "Search for shared component 6",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-114",
+       "rel": "blocks",
+       "summary": "Bulk update person record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-119",
+       "rel": "blocks",
+       "summary": "Merge duplicate person record 8",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-114",
+     "summary": "Bulk update person record 3",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-114",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-113",
+       "rel": "blockedBy",
+       "summary": "Link person record 2",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "ACME-149",
+       "rel": "blockedBy",
+       "summary": "Export reporting record 1",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-129",
+       "rel": "blockedBy",
+       "summary": "Set permissions on cases record 8",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-115",
+       "rel": "blocks",
+       "summary": "Search for person record 4",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-127",
+       "rel": "blocks",
+       "summary": "Search for cases record 6",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-115",
+     "summary": "Search for person record 4",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-115",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-114",
+       "rel": "blockedBy",
+       "summary": "Bulk update person record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-124",
+       "rel": "blockedBy",
+       "summary": "Import cases record 3",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-116",
+     "summary": "Set permissions on person record 5",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-116",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-141",
+       "rel": "blocks",
+       "summary": "Validate scheduling record 5",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-117",
+     "summary": "Link person record 6",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-117",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-118",
+       "rel": "blocks",
+       "summary": "Set permissions on person record 7",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-122",
+       "rel": "blocks",
+       "summary": "Edit cases record 1",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-118",
+     "summary": "Set permissions on person record 7",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-118",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-117",
+       "rel": "blockedBy",
+       "summary": "Link person record 6",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-150",
+       "rel": "blockedBy",
+       "summary": "Link reporting record 2",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-120",
+       "rel": "blocks",
+       "summary": "Show the history of person record 9",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-119",
+     "summary": "Merge duplicate person record 8",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-119",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-113",
+       "rel": "blockedBy",
+       "summary": "Link person record 2",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "ACME-121",
+       "rel": "blocks",
+       "summary": "Create person record 10",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-120",
+     "summary": "Show the history of person record 9",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-120",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-118",
+       "rel": "blockedBy",
+       "summary": "Set permissions on person record 7",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-138",
+       "rel": "blockedBy",
+       "summary": "Archive scheduling record 2",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-121",
+     "summary": "Create person record 10",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-121",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-100",
+       "rel": "parent",
+       "summary": "Person — PRJ-20",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-119",
+       "rel": "blockedBy",
+       "summary": "Merge duplicate person record 8",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-134",
+       "rel": "blockedBy",
+       "summary": "Import organizations record 4",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-156",
+       "rel": "blockedBy",
+       "summary": "Link search record 1",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-180",
+       "rel": "blockedBy",
+       "summary": "Search for shared component 18",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-122",
+     "summary": "Edit cases record 1",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-122",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-117",
+       "rel": "blockedBy",
+       "summary": "Link person record 6",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-113",
+       "rel": "blocks",
+       "summary": "Link person record 2",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "ACME-125",
+       "rel": "blocks",
+       "summary": "Set permissions on cases record 4",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-123",
+     "summary": "Search for cases record 2",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-123",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-124",
+       "rel": "blocks",
+       "summary": "Import cases record 3",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-127",
+       "rel": "blocks",
+       "summary": "Search for cases record 6",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-129",
+       "rel": "blocks",
+       "summary": "Set permissions on cases record 8",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-124",
+     "summary": "Import cases record 3",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-124",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-123",
+       "rel": "blockedBy",
+       "summary": "Search for cases record 2",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-115",
+       "rel": "blocks",
+       "summary": "Search for person record 4",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-179",
+       "rel": "blocks",
+       "summary": "Search for shared component 17",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-125",
+     "summary": "Set permissions on cases record 4",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-125",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-122",
+       "rel": "blockedBy",
+       "summary": "Edit cases record 1",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-126",
+       "rel": "blocks",
+       "summary": "Bulk update cases record 5",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-128",
+       "rel": "blocks",
+       "summary": "Import cases record 7",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-131",
+       "rel": "blocks",
+       "summary": "Create organizations record 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-175",
+       "rel": "blocks",
+       "summary": "Bulk update shared component 13",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-126",
+     "summary": "Bulk update cases record 5",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-126",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-125",
+       "rel": "blockedBy",
+       "summary": "Set permissions on cases record 4",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-150",
+       "rel": "blockedBy",
+       "summary": "Link reporting record 2",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-127",
+     "summary": "Search for cases record 6",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-127",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-123",
+       "rel": "blockedBy",
+       "summary": "Search for cases record 2",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-114",
+       "rel": "blockedBy",
+       "summary": "Bulk update person record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-139",
+       "rel": "blocks",
+       "summary": "Show the history of scheduling record 3",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-128",
+     "summary": "Import cases record 7",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-128",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-125",
+       "rel": "blockedBy",
+       "summary": "Set permissions on cases record 4",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-154",
+       "rel": "blockedBy",
+       "summary": "Merge duplicate audit trail record 1",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-130",
+       "rel": "blocks",
+       "summary": "Link cases record 9",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-171",
+       "rel": "blocks",
+       "summary": "Edit shared component 9",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-129",
+     "summary": "Set permissions on cases record 8",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-129",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-123",
+       "rel": "blockedBy",
+       "summary": "Search for cases record 2",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-114",
+       "rel": "blocks",
+       "summary": "Bulk update person record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-137",
+       "rel": "blocks",
+       "summary": "Validate scheduling record 1",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-155",
+       "rel": "blocks",
+       "summary": "Set permissions on audit trail record 2",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-130",
+     "summary": "Link cases record 9",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-130",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-101",
+       "rel": "parent",
+       "summary": "Cases — PRJ-21",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-128",
+       "rel": "blockedBy",
+       "summary": "Import cases record 7",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-174",
+       "rel": "blockedBy",
+       "summary": "Show the history of shared component 12",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-131",
+     "summary": "Create organizations record 1",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ACME-131",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-102",
+       "rel": "parent",
+       "summary": "Organizations — PRJ-22",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-125",
+       "rel": "blockedBy",
+       "summary": "Set permissions on cases record 4",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-132",
+       "rel": "blocks",
+       "summary": "Show the history of organizations record 2",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-133",
+       "rel": "blocks",
+       "summary": "Bulk update organizations record 3",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "ACME-169",
+       "rel": "blocks",
+       "summary": "Link shared component 7",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-132",
+     "summary": "Show the history of organizations record 2",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ACME-132",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-102",
+       "rel": "parent",
+       "summary": "Organizations — PRJ-22",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-131",
+       "rel": "blockedBy",
+       "summary": "Create organizations record 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-134",
+       "rel": "blocks",
+       "summary": "Import organizations record 4",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-173",
+       "rel": "blocks",
+       "summary": "Archive shared component 11",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-133",
+     "summary": "Bulk update organizations record 3",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/ACME-133",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-102",
+       "rel": "parent",
+       "summary": "Organizations — PRJ-22",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-131",
+       "rel": "blockedBy",
+       "summary": "Create organizations record 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-136",
+       "rel": "blocks",
+       "summary": "Show the history of organizations record 6",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-134",
+     "summary": "Import organizations record 4",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-134",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-102",
+       "rel": "parent",
+       "summary": "Organizations — PRJ-22",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-132",
+       "rel": "blockedBy",
+       "summary": "Show the history of organizations record 2",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-144",
+       "rel": "blockedBy",
+       "summary": "Validate billing record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-121",
+       "rel": "blocks",
+       "summary": "Create person record 10",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-135",
+     "summary": "Export organizations record 5",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/ACME-135",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-102",
+       "rel": "parent",
+       "summary": "Organizations — PRJ-22",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-157",
+       "rel": "blockedBy",
+       "summary": "Link admin settings record 1",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-136",
+     "summary": "Show the history of organizations record 6",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-136",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-102",
+       "rel": "parent",
+       "summary": "Organizations — PRJ-22",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-133",
+       "rel": "blockedBy",
+       "summary": "Bulk update organizations record 3",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "ACME-163",
+       "rel": "blocks",
+       "summary": "Link shared component 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-137",
+     "summary": "Validate scheduling record 1",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-137",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-103",
+       "rel": "parent",
+       "summary": "Scheduling — PRJ-23",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-129",
+       "rel": "blockedBy",
+       "summary": "Set permissions on cases record 8",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-167",
+       "rel": "blocks",
+       "summary": "Merge duplicate shared component 5",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-138",
+     "summary": "Archive scheduling record 2",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-138",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-103",
+       "rel": "parent",
+       "summary": "Scheduling — PRJ-23",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-120",
+       "rel": "blocks",
+       "summary": "Show the history of person record 9",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-139",
+       "rel": "blocks",
+       "summary": "Show the history of scheduling record 3",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-139",
+     "summary": "Show the history of scheduling record 3",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-139",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-103",
+       "rel": "parent",
+       "summary": "Scheduling — PRJ-23",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-138",
+       "rel": "blockedBy",
+       "summary": "Archive scheduling record 2",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-162",
+       "rel": "blockedBy",
+       "summary": "Dates on exports use the wrong format",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-127",
+       "rel": "blockedBy",
+       "summary": "Search for cases record 6",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-141",
+       "rel": "blocks",
+       "summary": "Validate scheduling record 5",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-140",
+     "summary": "Archive scheduling record 4",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-140",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-103",
+       "rel": "parent",
+       "summary": "Scheduling — PRJ-23",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-143",
+       "rel": "blockedBy",
+       "summary": "Export billing record 2",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "ACME-164",
+       "rel": "blockedBy",
+       "summary": "Validate shared component 2",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-170",
+       "rel": "blockedBy",
+       "summary": "Create shared component 8",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-141",
+     "summary": "Validate scheduling record 5",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-141",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-103",
+       "rel": "parent",
+       "summary": "Scheduling — PRJ-23",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-139",
+       "rel": "blockedBy",
+       "summary": "Show the history of scheduling record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-116",
+       "rel": "blockedBy",
+       "summary": "Set permissions on person record 5",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-142",
+     "summary": "Merge duplicate billing record 1",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ACME-142",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-104",
+       "rel": "parent",
+       "summary": "Billing — PRJ-24",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-151",
+       "rel": "blockedBy",
+       "summary": "Edit reporting record 3",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-143",
+       "rel": "blocks",
+       "summary": "Export billing record 2",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "ACME-144",
+       "rel": "blocks",
+       "summary": "Validate billing record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-145",
+       "rel": "blocks",
+       "summary": "Search for billing record 4",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-143",
+     "summary": "Export billing record 2",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/ACME-143",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-104",
+       "rel": "parent",
+       "summary": "Billing — PRJ-24",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-142",
+       "rel": "blockedBy",
+       "summary": "Merge duplicate billing record 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-140",
+       "rel": "blocks",
+       "summary": "Archive scheduling record 4",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-144",
+     "summary": "Validate billing record 3",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-144",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-104",
+       "rel": "parent",
+       "summary": "Billing — PRJ-24",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-142",
+       "rel": "blockedBy",
+       "summary": "Merge duplicate billing record 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-159",
+       "rel": "blockedBy",
+       "summary": "Upgrade the database driver",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-134",
+       "rel": "blocks",
+       "summary": "Import organizations record 4",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-161",
+       "rel": "blocks",
+       "summary": "Set up staging seed data",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-145",
+     "summary": "Search for billing record 4",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-145",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-104",
+       "rel": "parent",
+       "summary": "Billing — PRJ-24",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-142",
+       "rel": "blockedBy",
+       "summary": "Merge duplicate billing record 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-156",
+       "rel": "blockedBy",
+       "summary": "Link search record 1",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-165",
+       "rel": "blocks",
+       "summary": "Link shared component 3",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-146",
+     "summary": "Bulk update notifications record 1",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-146",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-105",
+       "rel": "parent",
+       "summary": "Notifications — PRJ-25",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-147",
+       "rel": "blocks",
+       "summary": "Merge duplicate notifications record 2",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-147",
+     "summary": "Merge duplicate notifications record 2",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-147",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-105",
+       "rel": "parent",
+       "summary": "Notifications — PRJ-25",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-146",
+       "rel": "blockedBy",
+       "summary": "Bulk update notifications record 1",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-151",
+       "rel": "blockedBy",
+       "summary": "Edit reporting record 3",
+       "status": "Ready For Dev",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-172",
+       "rel": "blockedBy",
+       "summary": "Archive shared component 10",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-148",
+       "rel": "blocks",
+       "summary": "Search for notifications record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-159",
+       "rel": "blocks",
+       "summary": "Upgrade the database driver",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-148",
+     "summary": "Search for notifications record 3",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-148",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-105",
+       "rel": "parent",
+       "summary": "Notifications — PRJ-25",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-147",
+       "rel": "blockedBy",
+       "summary": "Merge duplicate notifications record 2",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-149",
+     "summary": "Export reporting record 1",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-149",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-106",
+       "rel": "parent",
+       "summary": "Reporting — PRJ-26",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-161",
+       "rel": "blockedBy",
+       "summary": "Set up staging seed data",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-114",
+       "rel": "blocks",
+       "summary": "Bulk update person record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-153",
+       "rel": "blocks",
+       "summary": "Bulk update document storage record 2",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-150",
+     "summary": "Link reporting record 2",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ACME-150",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-106",
+       "rel": "parent",
+       "summary": "Reporting — PRJ-26",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-118",
+       "rel": "blocks",
+       "summary": "Set permissions on person record 7",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-126",
+       "rel": "blocks",
+       "summary": "Bulk update cases record 5",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-151",
+       "rel": "blocks",
+       "summary": "Edit reporting record 3",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-151",
+     "summary": "Edit reporting record 3",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-151",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-106",
+       "rel": "parent",
+       "summary": "Reporting — PRJ-26",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-150",
+       "rel": "blockedBy",
+       "summary": "Link reporting record 2",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-142",
+       "rel": "blocks",
+       "summary": "Merge duplicate billing record 1",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-147",
+       "rel": "blocks",
+       "summary": "Merge duplicate notifications record 2",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-152",
+     "summary": "Edit document storage record 1",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-152",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-107",
+       "rel": "parent",
+       "summary": "Document storage — PRJ-27",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-166",
+       "rel": "blockedBy",
+       "summary": "Show the history of shared component 4",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-176",
+       "rel": "blockedBy",
+       "summary": "Set permissions on shared component 14",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-153",
+       "rel": "blocks",
+       "summary": "Bulk update document storage record 2",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-153",
+     "summary": "Bulk update document storage record 2",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-153",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-107",
+       "rel": "parent",
+       "summary": "Document storage — PRJ-27",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-152",
+       "rel": "blockedBy",
+       "summary": "Edit document storage record 1",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-149",
+       "rel": "blockedBy",
+       "summary": "Export reporting record 1",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-154",
+     "summary": "Merge duplicate audit trail record 1",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-154",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-108",
+       "rel": "parent",
+       "summary": "Audit trail — PRJ-28",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-128",
+       "rel": "blocks",
+       "summary": "Import cases record 7",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-177",
+       "rel": "blocks",
+       "summary": "Link shared component 15",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "ACME-155",
+     "summary": "Set permissions on audit trail record 2",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-155",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-108",
+       "rel": "parent",
+       "summary": "Audit trail — PRJ-28",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-129",
+       "rel": "blockedBy",
+       "summary": "Set permissions on cases record 8",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-156",
+     "summary": "Link search record 1",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-156",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-109",
+       "rel": "parent",
+       "summary": "Search — PRJ-29",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-121",
+       "rel": "blocks",
+       "summary": "Create person record 10",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-145",
+       "rel": "blocks",
+       "summary": "Search for billing record 4",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-157",
+     "summary": "Link admin settings record 1",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-157",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-110",
+       "rel": "parent",
+       "summary": "Admin settings — PRJ-30",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-135",
+       "rel": "blocks",
+       "summary": "Export organizations record 5",
+       "status": "Complete",
+       "cat": "done"
+      }
+     ]
+    },
+    {
+     "key": "ACME-158",
+     "summary": "Import mobile sign-in record 1",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ACME-158",
+     "type": "Story",
+     "links": [
+      {
+       "key": "ACME-111",
+       "rel": "parent",
+       "summary": "Mobile sign-in — PRJ-31",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "ACME-112",
+       "rel": "blocks",
+       "summary": "Link person record 1",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-159",
+     "summary": "Upgrade the database driver",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/ACME-159",
+     "type": "Task",
+     "links": [
+      {
+       "key": "ACME-147",
+       "rel": "blockedBy",
+       "summary": "Merge duplicate notifications record 2",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-144",
+       "rel": "blocks",
+       "summary": "Validate billing record 3",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-160",
+     "summary": "Login page times out on Safari",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-160",
+     "type": "Bug",
+     "links": []
+    },
+    {
+     "key": "ACME-161",
+     "summary": "Set up staging seed data",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-161",
+     "type": "Task",
+     "links": [
+      {
+       "key": "ACME-144",
+       "rel": "blockedBy",
+       "summary": "Validate billing record 3",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-178",
+       "rel": "blockedBy",
+       "summary": "Show the history of shared component 16",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "ACME-149",
+       "rel": "blocks",
+       "summary": "Export reporting record 1",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "ACME-162",
+     "summary": "Dates on exports use the wrong format",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/ACME-162",
+     "type": "Bug",
+     "links": [
+      {
+       "key": "ACME-139",
+       "rel": "blocks",
+       "summary": "Show the history of scheduling record 3",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    }
+   ],
+   "at": 1796855055315
+  }
+ ]
+}

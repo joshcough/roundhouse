@@ -43,14 +43,14 @@ slotW = 14.0
 upto :: Int -> Int -> Array Int
 upto a b = if b <= a then [] else range a (b - 1)
 
--- | How many columns the grid of boxes with no link gets: about the drawing's width (at least 4), then evened out so
--- | the last row is not a stub (15 boxes under a drawing 12 wide: 2 rows of 8, not 12 and 3).
+-- | How many columns the grid of boxes with no link gets: about the drawing's width, 4 to 6 (one row of 15 meant
+-- | panning 3000 px sideways at 100%), then evened out so the last row is not a stub (15: 3 rows of 5, not 6, 6, 3).
 gridCols :: Number -> Int -> Int
 gridCols graphW n
   | n <= 0 = 1
   | otherwise =
       let
-        fit = min n (max 4 (floor ((graphW + gapX) / (boxW + gapX))))
+        fit = min n (max 4 (min 6 (floor ((graphW + gapX) / (boxW + gapX)))))
         rows = ceil (toNumber n / toNumber fit)
       in
         ceil (toNumber n / toNumber rows)

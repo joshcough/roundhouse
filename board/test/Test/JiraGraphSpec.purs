@@ -270,10 +270,11 @@ spec = describe "the Jira tab's graph (story #363)" do
     xOf "C" `shouldEqual` xOf "B"
     (measure lay).vertical `shouldEqual` 2
 
-  it "#1940: the grid's columns: about the drawing's width (4 at least), evened out so the last row is no stub" do
-    Layered.gridCols 3000.0 15 `shouldEqual` 8 -- 14 fit: 2 rows, so 8 and 7
+  it "#1940: the grid's columns: about the drawing's width (4 to 6), evened out so the last row is no stub" do
+    Layered.gridCols 3000.0 15 `shouldEqual` 5 -- 6 fit: 3 rows, so 5 a row
     Layered.gridCols 0.0 15 `shouldEqual` 4
-    Layered.gridCols 5000.0 15 `shouldEqual` 15
+    Layered.gridCols 5000.0 14 `shouldEqual` 5 -- 3 rows: 5, 5, 4
+    Layered.gridCols 1000.0 7 `shouldEqual` 4 -- 4 fit: 2 rows of 4 and 3
     Layered.gridCols 900.0 3 `shouldEqual` 3
     Layered.gridCols 900.0 0 `shouldEqual` 1
 

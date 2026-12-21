@@ -1803,8 +1803,8 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .zoom-hint { font-size: 12px; margin-left: 4px; }
 .graph-pan { overflow: auto; max-height: max(320px, calc(100dvh - 300px)); touch-action: pan-x pan-y; border: 1px solid var(--grid); border-radius: 10px; }
 .graph-pan.tall { height: max(320px, calc(100dvh - 300px)); } /* a frame that keeps its size while the drawing zooms */
-.graph-sheet .graph-pan { max-height: max(320px, calc(100dvh - 250px)); }
-.graph-sheet .graph-pan.tall { height: max(320px, calc(100dvh - 250px)); }
+.graph-sheet .graph-pan { max-height: max(320px, calc(100dvh - 290px)); } /* to-do #1940: room for a two-line key, the frame ends inside the sheet */
+.graph-sheet .graph-pan.tall { height: max(320px, calc(100dvh - 290px)); }
 .graph-sheet .sheet-body:has(.graph-wrap.zoomable) { width: 100%; } /* the sheet keeps its size while the drawing zooms */
 @media (pointer: coarse) { .graph-sheet .sheet-actions .send { min-height: 44px; } }
 .graph-sheet .graph-zoom { background: var(--panel); }

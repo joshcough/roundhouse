@@ -1914,3 +1914,29 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .bubble.mine.pending { border-style: dashed; }
 .bubble.mine.pending .pending-line { display: block; margin-top: 4px; line-height: 1.35; color: var(--dim); white-space: normal; text-align: left; } /* review: its own line under the words, never on them */
 .send-note { margin-bottom: 6px; }
+/* #2005: an empty box: Send looks disabled (the style guide's Disabled) but a tap says why over the box */
+.send.idle { background: var(--panel2); color: var(--dim); cursor: default; }
+/* #2005: where a question card he answered was: "Answered: Gold", a line in the log (the question on its hover) */
+.sep.trace { color: var(--text); font-size: calc(12px * var(--ts, 1)); border: 1px solid var(--grid); border-radius: 10px; padding: 2px 10px; max-width: 100%; white-space: normal; text-align: center; line-height: 1.35; }
+/* #2005: on a phone a question card is folded to one line of question and its options in a row (under 160 px), so
+   his newest message and its ticks stay in view above it; "Show all" (or "Answer" for several questions) opens it whole */
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-fold { display: none; }
+@media (max-width: 500px) {
+  .card.question .card-fold { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-weight: 600; }
+  .card.question .card-head { margin: -10px 0 -8px; }
+  .card.question.fold { gap: 4px; }
+  .card.question.fold .cq { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .card.question.fold .cq-head, .card.question.fold .opt-desc, .card.question.fold .cq > .linkish { display: none; }
+  .card.question.fold .cq-text { flex-basis: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card.question.fold .option { flex: 0 1 auto; min-height: 44px; align-items: center; max-width: 100%; }
+  .card.question.fold .option .opt-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card.question.fold.many .cq, .card.question.fold.many .card-send { display: none; }
+}
+/* #2005 review round 1: a phone with the keyboard up (the board is 100dvh) leaves the log about 80 px: the folded card
+   is its head line only ("Claude asks · Show all"), so his newest message and its tick keep the rest; the header's
+   "question for you" line steps back too (the card is right there) */
+@media (max-width: 500px) and (max-height: 620px) {
+  .card.question.fold .cq, .card.question.fold .card-send { display: none; }
+  .top .status .cards.linkish { display: none; }
+}

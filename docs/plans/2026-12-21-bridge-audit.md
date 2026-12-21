@@ -65,7 +65,7 @@ logic the board could do itself?
 
 | Area | Lines | Note |
 |---|---|---|
-| `server.mjs` CLI part: arg helpers and the `main()` client commands (lines ~430–1388) | ~960 | Runs in `tools/bridge.mjs`. Could be split into `bridge/cli-main.mjs` for clarity |
+| `server.mjs` CLI part: arg helpers and the `main()` client commands (lines ~430–1388) | ~960 | Runs in `tools/bridge.mjs`. Could be split into its own file for clarity |
 | `cli.mjs`, `termboard.mjs`, `feedback.mjs`, `proof-note.mjs`, `stdio.mjs`, `todosText`/`changesText`/`storiesText`/`listText` | ~590 | Already the CLI's own code. termboard is a fourth renderer of M1, M2 and M4 |
 
 ## Totals

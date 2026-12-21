@@ -180,7 +180,7 @@ What is on it (press `?` for every key):
 | ![An approval card](images/approval-card.png) | **An approval card.** A permission prompt from Claude or a worker. Shown with Allow / Deny only when approvals are on (next section). |
 
 The `?` sheet lists the keys and where the MRs rows come from. Lanes can be moved, resized and hidden; "Reset layout"
-at its foot puts them back. The chip at the bottom right ("Notify me when workers finish"; on a phone, a line under the board) turns on browser notifications.
+at its foot puts them back. The chip at the foot of the page ("Turn on notifications"; on a phone it is only in Settings > General) turns on browser notifications.
 
 ![The keys sheet](images/keys-and-sources.png)
 

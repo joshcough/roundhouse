@@ -1564,6 +1564,8 @@ async function phoneCardsRun(port, out, mac = 0) {
     // off leave ONE "isn't running" note naming all three, and his newest message shows over the card
     await sendText("And the iPad one?"); await sleep(2500);
     await sendText("Tell me when both are up."); await sleep(3000);
+    const focusKept = await js(`document.activeElement ? document.activeElement.id : ""`);
+    say(focusKept === "composer", `review round 1: Send leaves the focus (and a phone's keyboard) in the box (${focusKept})`, focusKept);
     await b.evalJs(`(() => { document.querySelector("#composer").focus(); const l = document.querySelector(".chatlog"); l.scrollTop = l.scrollHeight; })()`); await sleep(600);
     const typing = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const shown = s => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().height > 0; }; const acks = [...document.querySelectorAll(".chatlog .bubble.theirs")].filter(x => /(is|are) saved and Claude/.test(x.textContent)); const ms = [...document.querySelectorAll(".chatlog .bubble.mine")]; const m = ms[ms.length - 1].getBoundingClientRect(); return {log: Math.round(l.height), project: shown(".tabs .proj-pick"), allStarred: shown(".pane.p-chat .lane-head"), acks: acks.length, ack: acks.length ? acks[acks.length - 1].querySelector("p, .md, div").textContent.slice(0, 120) : "", mineSeen: m.bottom > l.top + 20 && m.top < l.bottom, focus: document.activeElement && document.activeElement.id}; })()`);
     say(!typing.project && !typing.allStarred, `typing with the keyboard up: no Project row, no All / Starred bar (log ${typing.log} px)`, typing);

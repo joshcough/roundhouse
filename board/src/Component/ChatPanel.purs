@@ -267,7 +267,7 @@ render p =
             -- #1999 (chat #1947): grey only with nothing to send; a message on its way never holds it (the queue takes it)
             -- #2005: an empty box draws Send as disabled (the style guide's look) but a tap still answers, with why in words
             -- over the box (Board: Empty sets the line), never a dead grey button with only a hover title
-            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf empty "idle" ], HP.type_ HP.ButtonButton, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
+            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf empty "idle" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
                 [ HH.text "Send" ]
             ]
         , if p.speak && (p.dictNote /= "" || p.refining) then

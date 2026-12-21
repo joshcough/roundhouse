@@ -170,10 +170,12 @@ tabAttention v = case _ of
 sections :: forall w. SettingsView -> Array (Section w)
 sections v | unpaired v.shell = [ connectionSection v ] -- story #250: no Mac yet, so nothing else to set or show
 sections v =
-  [ displaySection v, tabsSection v, historySection v, transcriptSection v ]
-    -- #2010: a browser's notifications switch, on General: the page alone (no shell), or its own Link shell (it pastes
-    -- the pairing text and has a This Mac); never an app (its Notifications tab holds its own)
+  [ displaySection v ]
+    -- #2010: a browser's notifications switch, on General under Text size (review: it was below the fold): the page
+    -- alone (no shell), or its own Link shell (it pastes the pairing text and has a This Mac); never an app (its
+    -- Notifications tab holds its own)
     <> (if not v.shell.app || (v.shell.paste && not v.shell.alone) then [ browserNotifySection ] else [])
+    <> [ tabsSection v, historySection v, transcriptSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])

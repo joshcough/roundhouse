@@ -112,6 +112,7 @@ data Action
   | PlanPopSettings -- its "Usage settings" link: close it, open Settings > Tokens
   | ConnPopover Boolean -- #2010: the connection chip's popover (what Direct or Relay means) opens or closes
   | ConnPopSettings -- its "Connection settings" link: close it, open Settings > Connection
+  | KeepBoxFocus Event -- #2010 review: a press on Send keeps the focus (and a phone's keyboard) in the message box
   | SessionMenu Boolean -- story #357: the header's Claude menu (Compact, Clear, Restart) opens or closes
   | SessionPick String -- a pick in it: "compact" runs at once; "clear" and "restart" ask first
   | SessionCancel -- the confirm's Cancel: the menu closes, nothing is sent

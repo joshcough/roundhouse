@@ -58,6 +58,9 @@ spec = describe "phone polish (#2010)" do
     it "a note of any other kind ends the run: each side keeps its own" do
       texts (collapseAcks [ msg 1 1.0 "a", note 10 2.0 (away 1), note 11 3.0 "Done: the build is up.", msg 2 4.0 "b", note 12 5.0 (away 2) ])
         `shouldEqual` [ "me: a", away 1, "Done: the build is up.", "me: b", away 2 ]
+    it "review round 1: the outage alarm a minute later joins the run, each message named once" do
+      texts (collapseAcks [ msg 1 1.0 "a", note 10 2.0 (away 1), msg 2 3.0 "b", note 11 4.0 (away 2), note 12 5.0 "Claude on the Mac has stopped (not heard since 4:02 PM). #1 is saved for when it starts again." ])
+        `shouldEqual` [ "me: a", "me: b", "Claude on the Mac has stopped (not heard since 4:02 PM). #1 and #2 are saved for when it starts again." ]
     it "one alone is left as the bridge wrote it" do
       texts (collapseAcks [ msg 1 1.0 "a", note 10 2.0 (away 1) ]) `shouldEqual` [ "me: a", away 1 ]
     it "the log draws the run as one bubble" do

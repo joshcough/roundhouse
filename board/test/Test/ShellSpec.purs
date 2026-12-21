@@ -97,7 +97,7 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "text=When you tap Speak, this iPhone writes the words, and nothing leaves it." f `shouldEqual` true
     has "class=settings-fact" f `shouldEqual` true
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
-    map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "tabs", "history", "transcript", "browser-notify", "connection", "phone", "watchers", "tokens", "addons", "bridge" ]
+    map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "browser-notify", "tabs", "history", "transcript", "connection", "phone", "watchers", "tokens", "addons", "bridge" ]
     map _.id (sections (view appShell true)) `shouldEqual` [ "display", "tabs", "history", "transcript", "connection", "notifications", "phone", "dictation", "watchers", "tokens", "addons", "bridge" ]
     map _.title (sections (view appShell true)) `shouldEqual` [ "", "", "", "", "Profiles", "", "Devices paired with Work", "", "", "", "", "" ]
   it "story #250: the Android app paired with no Mac shows only Connection, cannot close Settings, and can delete the profile in use" do

@@ -832,7 +832,9 @@ header s =
         , HP.attr (HH.AttrName "aria-expanded") (if s.connPop then "true" else "false")
         , HP.attr (HH.AttrName "aria-controls") "conn-popover"
         ]
-        [ HH.span [ cls [ "dot", st.cls ] ] [], HH.span [ cls [ "conn-word" ], testId "board.connWord" ] [ HH.text word ] ]
+        -- #2010 review: the chip's dot is the road's (green while the bridge answers); Claude's own state has the banner,
+        -- and an amber dot beside "Relay" read as a relay problem
+        [ HH.span [ cls [ "dot", if st.cls == "ai-deaf" || st.cls == "ai-busy" then "ok" else st.cls ] ] [], HH.span [ cls [ "conn-word" ], testId "board.connWord" ] [ HH.text word ] ]
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
@@ -2713,6 +2715,7 @@ handleAction = case _ of
   ConnPopover open -> do
     H.modify_ _ { connPop = open }
     liftEffect (focusById (if open then "conn-settings-link" else "conn-chip-btn"))
+  KeepBoxFocus e -> liftEffect (preventDefault e)
   ConnPopSettings -> do
     H.modify_ _ { connPop = false }
     handleAction (SettingsShow SettingsTab.Connection)

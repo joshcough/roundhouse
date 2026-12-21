@@ -188,11 +188,17 @@ itemsWith tz now traces rows = concat (mapWithIndex step shown)
 -- | isn't listening right now (…). #12 is saved and Claude gets it at its next turn.").
 awayAck :: String -> Maybe Int
 awayAck t
-  | isJust (S.stripPrefix (Pattern "Claude isn't running on the Mac (") t) || isJust (S.stripPrefix (Pattern "Claude on the Mac isn't listening right now (") t) =
+  | any (\p -> isJust (S.stripPrefix (Pattern p) t)) awayPrefixes =
       case S.split (Pattern " is saved") t of
         [ before, _ ] -> last (S.split (Pattern "#") before) >>= Int.fromString
         _ -> Nothing
   | otherwise = Nothing
+
+-- | The canned answer (ackText) and, review round 1, the outage alarm a minute later (server.mjs outage: "Claude on the
+-- | Mac has stopped (…). #1 is saved for when it starts again.", "… is not listening (…). #1 is saved and waits for its
+-- | next turn."), which said the same again in other words.
+awayPrefixes :: Array String
+awayPrefixes = [ "Claude isn't running on the Mac (", "Claude on the Mac isn't listening right now (", "Claude on the Mac has stopped (", "Claude on the Mac is not listening (" ]
 
 -- | #2010: on a phone with the keyboard up the log is about 60 px, and one of these notes after each message pushed his
 -- | newest message out. A run of them, with only his messages (and ticks) between, is drawn as the newest one naming
@@ -214,15 +220,16 @@ collapseAcks rows = A.catMaybes (mapWithIndex one rows)
     Other -> false) false rows
   one i r = case kind r, r of
     Ack _, _ | fromMaybe false (index ahead (i + 1)) -> Nothing
-    Ack _, Note n | Just ids <- index sofar i, length ids > 1 -> Just (Note n { text = savedAll ids n.text })
+    Ack _, Note n | Just ids <- index sofar i, length (A.nub ids) > 1 -> Just (Note n { text = savedAll ids n.text })
     _, _ -> Just r
   savedAll ids t =
     let
-      named = map (\x -> "#" <> show x) ids
+      named = map (\x -> "#" <> show x) (A.nub ids)
       list = S.joinWith ", " (A.dropEnd 1 named) <> " and " <> fromMaybe "" (last named)
       own = fromMaybe 0 (last ids)
     in
-      S.replace (Pattern " gets it at its") (S.Replacement " gets them at its")
+      S.replace (Pattern " and waits for its") (S.Replacement " and wait for their")
+        $ S.replace (Pattern " gets it at its") (S.Replacement " gets them at its")
         (S.replace (Pattern " will get it when") (S.Replacement " will get them when")
           (S.replace (Pattern ("#" <> show own <> " is saved")) (S.Replacement (list <> " are saved")) t))
 

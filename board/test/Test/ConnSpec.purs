@@ -11,7 +11,7 @@ import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 
 up :: ConnIn
-up = { failures: 0, lastOk: 1000.0, now: 4000.0, aiState: Just "live", aiText: Nothing, problem: Nothing, keyStale: false, native: false, down: false, kept: false }
+up = { failures: 0, lastOk: 1000.0, now: 4000.0, aiState: Just "live", problem: Nothing, keyStale: false, native: false, down: false, kept: false }
 
 -- | #141: the same, a minute and a half after the last good round (before that it is only "Reconnecting…": ReconnectSpec)
 away :: ConnIn

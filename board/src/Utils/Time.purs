@@ -1,4 +1,4 @@
--- | Times as the apps say them (web/agents.js aiAgentSpan / aiAgentAgo / aiAgentFinishedText). Pure: the clock and the
+-- | Times as the apps say them. span / ago / secondsAgo are the shared views/words.mjs (FFI). Pure: the clock and the
 -- | local offset (minutes west of UTC, as JS getTimezoneOffset) come in as arguments.
 module Utils.Time
   ( span
@@ -17,29 +17,18 @@ import Prelude
 import Data.Array (index)
 import Data.Int (floor, toNumber)
 import Data.Maybe (fromMaybe)
-import Data.String (length)
 
 pad2 :: Int -> String
 pad2 n = if n < 10 then "0" <> show n else show n
 
--- | "under 1m", "42m", "1h 05m", "3d".
-span :: Number -> String
-span ms =
-  let
-    m = floor (max 0.0 ms / 60000.0)
-  in
-    if m < 1 then "under 1m"
-    else if m < 60 then show m <> "m"
-    else if m < 48 * 60 then show (m / 60) <> "h " <> pad2 (m `mod` 60) <> "m"
-    else show (m / 1440) <> "d"
+-- | "under 1m", "42m", "1h 05m", "3d" (views/words.mjs spanText).
+foreign import span :: Number -> String
 
--- | "just now", "42m ago".
-ago :: Number -> String
-ago ms = if ms < 60000.0 then "just now" else span ms <> " ago"
+-- | "just now", "42m ago" (views/words.mjs agoText).
+foreign import ago :: Number -> String
 
--- | "3 s ago", "2m ago": the header's "checked" time.
-secondsAgo :: Number -> String
-secondsAgo ms = let s = floor (max 0.0 ms / 1000.0) in if s < 60 then show s <> " s ago" else ago ms
+-- | "3 s ago", "2m ago": the header's "checked" time (views/words.mjs secondsAgoText).
+foreign import secondsAgo :: Number -> String
 
 type Local = { day :: Int, hours :: Int, minutes :: Int, year :: Int, month :: Int, date :: Int }
 

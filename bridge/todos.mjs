@@ -179,7 +179,7 @@ import {DEFAULT_APP} from "../tools/apps.mjs";
 import {agentStuck} from "./agents.mjs";
 import {storyRef} from "./stories-store.mjs";
 import {parseEvery, nextDue, everyText} from "./recur.mjs";
-import {TODO_SOURCE_TAGS, todoTag as tagOf, TODO_TABS, todoTab as tabOf, laterTag, TODO_HAND_ACTIONS, TODO_LATER_KINDS, todoHandRefusal as refusalOf, todoActions as actionsOf, TODO_STATUS_TONES, todoStatus, todoPriorityRank, todoDepths, sortTodos} from "../views/todos.mjs";
+import {TODO_SOURCE_TAGS, todoTag as tagOf, TODO_TABS, todoTab as tabOf, laterTag, TODO_HAND_ACTIONS, TODO_LATER_KINDS, todoHandRefusal as refusalOf, todoActions as actionsOf, TODO_STATUS_TONES, todoStatus, todoPriorityRank, todoDepths, sortTodos, notBeforeText, todoRepeatText, startText, runText} from "../views/todos.mjs";
 // Thin bridge M2 (views/todos.mjs): the order, tab, tag, hand actions and status chip are made there, from the served row.
 export {TODO_SOURCE_TAGS, TODO_TABS, TODO_HAND_ACTIONS, TODO_LATER_KINDS, TODO_STATUS_TONES, todoStatus, todoPriorityRank};
 // prioBy is "user"; "josh" is what state files written before the rename carry, so it still reads as the user's.
@@ -224,12 +224,8 @@ export function parseNotBefore(v, now = Date.now()) {
   if (ms - now > TODO_NOT_BEFORE_MAX_MS) throw fail(400, "not-before " + shown + " is more than a year away");
   return Math.floor(ms);
 }
-// "Dec 14 21:00" in the bridge's local time (the year too when it is not this year's).
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export function notBeforeText(ms, now = Date.now()) {
-  const d = new Date(+ms), p = n => String(n).padStart(2, "0");
-  return MONTHS[d.getMonth()] + " " + d.getDate() + (d.getFullYear() !== new Date(now).getFullYear() ? " " + d.getFullYear() : "") + " " + p(d.getHours()) + ":" + p(d.getMinutes());
-}
+// "Dec 14 21:00" in the bridge's local time (views/todos.mjs, with no zone; the board makes it in the device's: #2167).
+export {notBeforeText, todoRepeatText};
 // Whether the row's not-before time is still ahead (to-do #211).
 export const todoNotYet = (t, now = Date.now()) => !!t && !t.done && (+t.notBefore > now || todoPaused(t));
 // Recurring (story #324): the row repeats; a paused one waits whatever its time.
@@ -1304,7 +1300,7 @@ export function todoRepeatServed(t, now = Date.now()) {
   const at = +t.notBefore || 0, paused = todoPaused(t);
   return {text: everyText(t.every), ...(paused ? {paused: true} : at > now ? {next: at} : (at || +t.readyAt) ? {due: at || +t.readyAt} : {}), runs: +t.runs || 0, ...(t.lastRun ? {lastRun: +t.lastRun} : {})};
 }
-export const todoRepeatText = (rp, now = Date.now()) => rp.text + " · " + (rp.paused ? "paused" : rp.next ? "next " + notBeforeText(rp.next, now) : rp.due ? "due since " + notBeforeText(rp.due, now) : "due now"); // no time (moved to ready by hand): "due now", never an unset time
+// todoRepeatText (the repeat chip's words): views/todos.mjs, re-exported above.
 const STORED = Symbol("stored row");
 export function todosView(box, since, opts = {}) {
   if (since != null && since !== "" && +since === box.last) return {last: box.last, unchanged: true};
@@ -1321,7 +1317,7 @@ export function todosView(box, since, opts = {}) {
   for (const t of box.todos) { const i = todoIdle(box, t, byId, now); if (i) idles.set(t.id, i); }
   const serve = t => {
     const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, later, laterAt, every, paused, runs, lastRun, runOf, run, autofix, ...r} = t; // autofix: story #327 (bridge/autofix.mjs), never served
-    if (runOf) r.runOf = {todo: runOf, n: +run || 0, text: "Run " + (+run || 0) + " · " + notBeforeText(+t.doneAt || +t.created || 0, now)}; // story #324: a finished run of a recurring row
+    if (runOf) r.runOf = {todo: runOf, n: +run || 0, text: runText(run, +t.doneAt || +t.created || 0, now)}; // story #324: a finished run of a recurring row
     { const rec = t.done && t.catchUp ? decisionServed(decision) : null; if (rec) r.recorded = rec; } // story #247: where its decisions-file entry went (bridge/decisions.mjs)
     { // to-do #1052: the follow-up's link to the question it answers, and the answered question's to its follow-up
       const q = followUpOf && byId.get(followUpOf), f = followUp && byId.get(followUp);
@@ -1353,7 +1349,7 @@ export function todosView(box, since, opts = {}) {
     if (closesOn && closesOn.length) r.closesOn = closesOn.map(c => c.change != null ? {change: c.change, label: c.label || c.change, when: c.when || "merged"} : {agent: c.agent, label: c.label || c.agent});
     const w = waits.get(t.id);
     if (w) {
-      r.waits = w.map(x => x.notBefore != null ? {notBefore: x.notBefore, label: todoRepeats(t) ? (todoPaused(t) ? "paused" : "next " + notBeforeText(x.notBefore, now)) : "from " + notBeforeText(x.notBefore, now)} : x.todo != null ? {todo: x.todo, title: byId.get(x.todo).title} : x.change != null ? {change: x.change, label: x.label || x.change, ...(x.st ? {problem: x.st} : {})} : {agent: x.agent, label: x.label || x.agent, ...(x.st ? {problem: x.st} : {})});
+      r.waits = w.map(x => x.notBefore != null ? {notBefore: x.notBefore, label: startText(x.notBefore, todoRepeats(t), todoPaused(t), now)} : x.todo != null ? {todo: x.todo, title: byId.get(x.todo).title} : x.change != null ? {change: x.change, label: x.label || x.change, ...(x.st ? {problem: x.st} : {})} : {agent: x.agent, label: x.label || x.agent, ...(x.st ? {problem: x.st} : {})});
       r.depth = depths.get(t.id);
     }
     if (blocks.has(t.id)) r.blocks = blocks.get(t.id).sort((a, b) => a - b);

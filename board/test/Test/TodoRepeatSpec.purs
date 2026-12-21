@@ -8,7 +8,7 @@ import Prelude
 
 import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (repeatTodo)
-import Bridge.Types.Todo (Todo, canTick, decodeTodo)
+import Bridge.Types.Todo (Todo, canTick, decodeTodo, repeatWords, runWords)
 import Component.Refs (noRefs)
 import Component.TodosHelpers (Tab(..), chipsOf, noFilter)
 import Component.TodosPanel as TodosPanel
@@ -51,10 +51,10 @@ spec = describe "recurring to-dos (story #324)" do
     map (map _.text <<< _.repeat) armed `shouldEqual` Just (Just "daily 07:00")
     map (map _.paused <<< _.repeat) paused `shouldEqual` Just (Just true)
     map (map _.text <<< _.runOf) run `shouldEqual` Just (Just "Run 2 · Dec 13 07:12")
-    map (\t -> map _.role (chipsOf t)) armed `shouldEqual` Just [ "repeats" ]
+    map (\t -> map _.role (chipsOf 1800000000000.0 t)) armed `shouldEqual` Just [ "repeats" ]
   it "the repeats chip says the schedule and its next time (or paused), with the word repeats" do
     let f = facts ForClaude armed [] Nothing
-    elem "text=daily 07:00 · next Dec 19 07:00" f `shouldEqual` true
+    elem ("text=" <> repeatWords "daily 07:00" 5000.0 0.0 false 1000.0) f `shouldEqual` true -- #2167: the next time in the device's zone, not the served words
     elem "text=repeats " f `shouldEqual` true
     elem "text=waits on " f `shouldEqual` false
     elem "text=mon 09:00 · paused" (facts ForYou paused [] Nothing) `shouldEqual` true
@@ -92,7 +92,7 @@ spec = describe "recurring to-dos (story #324)" do
     elem "testid=ai.todos.runmark.34" f `shouldEqual` true
     elem "testid=ai.todos.runline.34" f `shouldEqual` true
     elem "testid=ai.todos.runof.34" f `shouldEqual` false
-    elem "text=Run 2 · Dec 13 07:12" f `shouldEqual` true
+    elem ("text=" <> runWords 2 900.0 1000.0) f `shouldEqual` true -- #2167: at its doneAt, in the device's zone
     let o = facts Done run [ 34 ] Nothing
     elem "testid=ai.todos.runof.34" o `shouldEqual` true
     elem "testid=ai.todos.runline.34" o `shouldEqual` false

@@ -16,6 +16,7 @@ module Component.TodosHelpers
   , isIdle
   , Chip
   , chipsOf
+  , runOfText
   , matches
   , nextTab
   , kindName
@@ -65,7 +66,8 @@ module Component.TodosHelpers
 import Prelude
 
 import Bridge.Types.Change (Change)
-import Bridge.Types.Todo (Todo, TodoCounts, handActions, isBlocked)
+import Bridge.Types.Todo (Todo, TodoCounts, handActions, isBlocked, repeatWords, runWords, startWords)
+import Data.Number as Number
 import Data.Array (filter, findIndex, index, last, length, mapMaybe, nub, sort)
 import Data.Array as Array
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -151,15 +153,29 @@ isIdle t = not t.done && isJust t.idle
 -- | `problem` turns it orange; `role` is the dim word before it ("" for none).
 type Chip = { label :: String, target :: Maybe String, problem :: Boolean, role :: String }
 
-chipsOf :: Todo -> Array Chip
-chipsOf t = map one t.chips
+chipsOf :: Number -> Todo -> Array Chip
+chipsOf now t = map one t.chips
   where
+  -- to-do #2167: a time chip's words are made here, in the device's time zone (the served ones are the Mac's)
+  words c = case c.kind, t.repeat of
+    "repeat", Just rp -> repeatWords rp.text (fromMaybe 0.0 rp.next) (fromMaybe 0.0 rp.due) rp.paused now
+    "time", rp | Just ms <- Number.fromString c.id -> startWords ms (isJust rp) (maybe false _.paused rp) now
+    _, _ -> c.text
   one c =
-    { label: c.text
+    { label: words c
     , target: if c.kind == "todo" || c.kind == "agent" || c.kind == "change" then Just (c.kind <> ":" <> c.id) else Nothing
     , problem: c.tone == "warn"
     , role: if c.role == "unblocks" then "unblocks" else if c.role == "repeats" then "repeats" else if c.role == "from" then "" else "waits on" -- "from": a start time (to-do #211), its words say it all; "repeats": a recurring row (story #324)
     }
+
+-- | A finished run's words (story #324): "Run 3 · Dec 19 07:12", in the device's time zone (to-do #2167), at when it was
+-- | ticked (its doneAt, else when it was made).
+runOfText :: Number -> Todo -> String
+runOfText now t = case t.runOf of
+  Just r -> runWords r.n (case t.doneAt of
+    Just d | d /= 0.0 -> d
+    _ -> t.created) now
+  Nothing -> ""
 
 nextTab :: Tab -> Tab
 nextTab t = fromMaybe ForYou (index tabs (((fromMaybe 0 (findIndex (_ == t) tabs)) + 1) `mod` length tabs))

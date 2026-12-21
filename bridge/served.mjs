@@ -2,20 +2,11 @@
 // own (docs/plans/2026-12-12-convention-audit.md B1; to-do #179). tests/contract/served.json holds every value (made by
 // tools/served-contract.mjs); the board's ServedContractSpec.purs and the app's ServedContractTests.swift draw it.
 
-// The AI state (server.mjs aiStateOf: live, busy, deaf, offline), served as `aiText` beside `aiState`:
-//   label    the short words beside the connection dot ("" when Claude is listening)
-//   tip      the dot's tooltip (a client may add when it last checked)
-//   warning  the line over the chat (null when Claude is listening)
-// A client that gets a state with no aiText (an older bridge) or a state it does not know shows UNKNOWN, never "offline".
-export const AI_STATES = ["live", "busy", "deaf", "offline"];
-const AI_TEXT = {
-  live: {label: "", tip: "Connected · Claude is listening", warning: null},
-  busy: {label: "Claude busy", tip: "Connected · Claude is busy and will see messages shortly", warning: "Claude is busy and will see it shortly"},
-  deaf: {label: "Claude not listening", tip: "Connected · Claude is not listening right now; it gets messages at its next turn", warning: "Claude is not listening right now; it gets your message at its next turn"},
-  offline: {label: "Claude not running", tip: "Connected · Claude is not running on the Mac; messages wait for it", warning: "Claude is not running on the Mac; your message waits for it"},
-};
-export const AI_TEXT_UNKNOWN = {label: "Claude: state unknown", tip: "Connected · the bridge sent an AI state this client does not know", warning: "Claude's state is unknown"};
-export const aiText = state => AI_TEXT[state] || AI_TEXT_UNKNOWN;
+// Thin bridge M5 (docs/plans/2026-12-22-thin-m5-served-words.md): the AI state's words, the time spec and the relay
+// usage's words live in views/words.mjs, which the board runs itself. Re-exported here: the bridge still serves `aiText`
+// beside `aiState` (the legacy Swift panels read it) and the notices' words, made by the same file.
+import {AI_STATES, AI_TEXT_UNKNOWN, aiText, spanText, agoText, secondsAgoText, TIME_CASES_MS, APPROVALS_OFF_TEXT, pctText, groupedText, usagePeak, usageWarningText} from "../views/words.mjs";
+export {AI_STATES, AI_TEXT_UNKNOWN, aiText, spanText, agoText, secondsAgoText, TIME_CASES_MS, APPROVALS_OFF_TEXT, pctText, groupedText, usagePeak, usageWarningText};
 
 // Who a quote strip names (replyTo `who`; to-do #179): "You" (his message), "Claude" (a note), "To-do #3", "Agent" /
 // "Job" / "Service" (a Work row by its work kind), "<one> <ref>" for a change ("MR !69", with the coordinator's
@@ -34,22 +25,9 @@ export function replyWho(r, names = null) {
   }
 }
 
-// ---- times (to-do #195; convention audit B3): ONE spec for how long ago, which every client's formatter must match.
-// The bridge serves the time (epoch ms) and the clients format it locally (it ticks), each through these rules;
-// tests/contract/served.json `times` holds cases from these functions that the board, the app and the terminal board run.
-//   span        "under 1m", "42m", "1h 05m" (under 48 h), "3d"
-//   ago         "just now" (under a minute), else span + " ago"
-//   secondsAgo  "5 s ago" (under a minute), else ago: a "checked …" line, where seconds matter
-export function spanText(ms) {
-  const m = Math.floor(Math.max(0, ms) / 60000);
-  if (m < 1) return "under 1m";
-  if (m < 60) return m + "m";
-  if (m < 48 * 60) return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m";
-  return Math.floor(m / 1440) + "d";
-}
-export const agoText = ms => ms < 60000 ? "just now" : spanText(ms) + " ago";
-export const secondsAgoText = ms => { const s = Math.floor(Math.max(0, ms) / 1000); return s < 60 ? s + " s ago" : agoText(ms); };
-export const TIME_CASES_MS = [0, 999, 5000, 59999, 60000, 61000, 119999, 42 * 60000, 59 * 60000 + 59999, 3600000, 65 * 60000, 47 * 3600000 + 59 * 60000, 48 * 3600000, 3 * 86400000 + 5000, -5000];
+// ---- times (to-do #195; convention audit B3): the bridge serves the time (epoch ms) and every client formats it
+// locally (it ticks) by views/words.mjs spanText / agoText / secondsAgoText (re-exported above); tests/contract/served.json
+// `times` holds cases the board, the app and the terminal board run.
 
 // ---- errors (to-do #195; convention audit B4): every error answer is {error: {message, code}}. A client switches on the
 // code (a word that never changes) and shows the message; it never searches the message. A route may name its own
@@ -94,19 +72,9 @@ export const SHOWN_TEXT_CASES = [
 // A client adds its own (a newer board to reload, a refused Settings request) in the same shape; the bridge never sees them.
 export const NOTICE_LEVELS = ["info", "warning", "error"];
 export const NOTICE_ACTIONS = ["settings"];
-export const APPROVALS_OFF_TEXT = "Approvals are off on this bridge, so refused commands can't be allowed from here. Fix: run ~/bin/update-bridges.sh";
-// The relay's usage numbers in words (the board's pctText and grouped draw the same).
-export const pctText = p => { const t = Math.round(p * 10); return Math.trunc(t / 10) + (t % 10 === 0 ? "" : "." + Math.abs(t % 10)); };
-export const groupedText = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-const meterPct = (n, limit) => limit <= 0 ? 0 : Math.max(0, Math.min(100, n / limit * 100));
-// The fuller of the relay's two free limits (Worker requests, Durable Object requests), in percent (the board's usagePeak).
-export const usagePeak = u => Math.max(meterPct(+u.today || 0, +u.limit || 0), u.durableObjects == null ? 0 : meterPct(+u.durableObjects || 0, +u.limit || 0));
-// The relay usage's 80% / 95% words (the board's usageWarning says the same under the usage bar in Settings).
-export function usageWarningText(u) {
-  if (!u || (u.level !== "warn" && u.level !== "error")) return null;
-  const head = "The relay has used " + pctText(usagePeak(u)) + "% of Cloudflare's free " + groupedText(+u.limit || 0) + " requests for today.";
-  return u.level === "error" ? head + " When they run out, the app's board and device approvals stop until 00:00 UTC; prompts stay on the Mac." : head + " The count resets at 00:00 UTC.";
-}
+// The words in a notice (APPROVALS_OFF_TEXT, usageWarningText, aiText's warning) are views/words.mjs's, which the board
+// also draws Settings' usage meter and an older bridge's approvals line with. The list stays the bridge's: `since` is its
+// memory (noticeClock), the relay usage is served only to the Mac's board, the watcher's words are server.mjs's.
 const LEVEL_RANK = {error: 0, warning: 1, info: 2};
 // What the bridge knows: the AI state (aiStateOf), the watcher (watcherInfo), whether a refusal has no card because
 // approvals are off, and the relay's usage (phonerelay status().usage, or null). Errors first, then warnings, then info.

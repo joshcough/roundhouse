@@ -808,7 +808,7 @@ header s =
     , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell }
     ]
   where
-  cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
+  cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
   st = connState cin
   -- msg #1848: how much of the Claude plan is used, always on the top bar, left of the connection chip; a tap opens
   -- Settings > Tokens (the Plan usage card). Hidden with no reading.
@@ -1098,7 +1098,7 @@ panesView s =
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
     let
-      c = { failures: st.failures, lastOk: st.lastOk, now: st.now, aiState: _.aiState <$> st.status, aiText: st.status >>= _.aiText, problem: st.problem, keyStale: st.keyStale, native: st.native, down: st.down, kept: st.fromKept }
+      c = { failures: st.failures, lastOk: st.lastOk, now: st.now, aiState: _.aiState <$> st.status, problem: st.problem, keyStale: st.keyStale, native: st.native, down: st.down, kept: st.fromKept }
       pin = { offline: offline c, reconnecting: reconnecting { failures: st.failures, lastOk: st.lastOk, now: st.now, keyStale: st.keyStale, native: st.native }, now: st.now }
     in
       map (\o -> { key: o.key, words: o.words, pics: o.pics, chip: o.chip, line: pendingLine pin o }) st.outbox

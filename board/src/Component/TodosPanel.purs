@@ -36,7 +36,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null)
 import Data.Map (Map)
@@ -292,7 +292,7 @@ renderWithFilters filtersOpen p =
                     -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
                     , if t.done || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
                     ]
-                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (chipsOf t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
+                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (chipsOf p.now t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
                     <>
                       [ reviewLink t
                       , srcTag t
@@ -634,11 +634,11 @@ renderWithFilters filtersOpen p =
   repeatLine t = case t.repeat, t.runOf of
     Just rp, _ | not t.done -> HH.div [ cls [ "row-sub", clsIf rp.paused "paused" ], HP.title (rp.text <> (if rp.paused then ": paused, no runs until you resume it" else ": it comes back by itself")), testId ("ai.todos.repeats." <> show t.id) ]
         [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ]
-    _, Just r | t.done -> HH.div [ cls [ "row-sub" ], testId ("ai.todos.runline." <> show t.id) ] [ HH.text (if r.text == "" then "Run " <> show r.n else r.text) ]
+    _, Just _ | t.done -> HH.div [ cls [ "row-sub" ], testId ("ai.todos.runline." <> show t.id) ] [ HH.text (runOfText p.now t) ]
     _, _ -> HH.text ""
   -- story #324: a finished run says which and when, on the closed row; a tap shows the recurring row
   runOfChip t = case t.runOf of
-    Just r -> [ HH.button [ cls [ "chip", "run-of" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show r.todo), HP.title ("A finished run of #" <> show r.todo <> ": show the recurring row"), testId ("ai.todos.runof." <> show t.id) ] [ HH.text (if r.text == "" then "Run " <> show r.n else r.text) ] ]
+    Just r -> [ HH.button [ cls [ "chip", "run-of" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show r.todo), HP.title ("A finished run of #" <> show r.todo <> ": show the recurring row"), testId ("ai.todos.runof." <> show t.id) ] [ HH.text (runOfText p.now t) ] ]
     Nothing -> []
   -- story #324: in the open recurring row, Pause or Resume and Delete (it stops repeating; its finished runs stay in Done)
   repeatButtons t =

@@ -26,7 +26,7 @@ module Component.ConnHelpers
 
 import Prelude
 
-import Bridge.Types.Status (AiText)
+import Bridge.Types.Status (aiTextOf)
 import Component.BoardHelpers (Problem(..))
 import Component.Reconnect (reconnecting)
 import Data.Array (all, any, elem, length)
@@ -38,7 +38,7 @@ import Utils.Time (secondsAgo)
 
 -- | problem: what stops the board (BoardHelpers.Problem); keyStale: the last answer said this page's key is old (the
 -- | key really changed, e.g. --rotate-board-key: the bar offers Reload; #132: never a reload by itself); native: the app's board (no key, its token in Settings).
-type ConnIn = { failures :: Int, lastOk :: Number, now :: Number, aiState :: Maybe String, aiText :: Maybe AiText, problem :: Maybe Problem, keyStale :: Boolean, native :: Boolean, down :: Boolean, kept :: Boolean }
+type ConnIn = { failures :: Int, lastOk :: Number, now :: Number, aiState :: Maybe String, problem :: Maybe Problem, keyStale :: Boolean, native :: Boolean, down :: Boolean, kept :: Boolean }
 
 -- | cls: the dot's class (ok, ai-busy, ai-deaf, bad, or "" for grey); label: the short words beside it ("" when
 -- | green); tip: the tooltip, saying both halves.
@@ -60,16 +60,10 @@ connState c
   | otherwise =
       let
         checked = " · checked " <> secondsAgo (c.now - c.lastOk)
+        -- the words: views/words.mjs aiText (thin bridge M5; none known yet: offline's); the dot's colour from the state
+        t = aiTextOf (fromMaybe "offline" c.aiState)
       in
-        case c.aiState, c.aiText of
-          -- the bridge's words (bridge/served.mjs aiText; to-do #179); the dot's colour from the state
-          st, Just t -> { cls: dotOf st, label: t.label, tip: t.tip <> checked }
-          Just "live", _ -> { cls: "ok", label: "", tip: "Connected · Claude is listening" <> checked }
-          Just "busy", _ -> { cls: "ai-busy", label: "Claude busy", tip: "Connected · Claude is busy and will see messages shortly" <> checked }
-          Just "deaf", _ -> { cls: "ai-deaf", label: "Claude not listening", tip: "Connected · Claude is not listening right now; it gets messages at its next turn" <> checked }
-          Just "offline", _ -> { cls: "ai-deaf", label: "Claude not running", tip: "Connected · Claude is not running on the Mac; messages wait for it" <> checked }
-          Nothing, _ -> { cls: "ai-deaf", label: "Claude not running", tip: "Connected · Claude is not running on the Mac; messages wait for it" <> checked }
-          _, _ -> { cls: "ai-deaf", label: "Claude: state unknown", tip: "Connected · Claude is not running on the Mac; messages wait for it" <> checked }
+        { cls: dotOf c.aiState, label: t.label, tip: t.tip <> checked }
 
 -- | The bridge is not answering at all (connState's red "Bridge not answering"): not a refusal, not the first minute's
 -- | "Reconnecting…".
@@ -144,12 +138,10 @@ dotOf = case _ of
   Just "busy" -> "ai-busy"
   _ -> "ai-deaf"
 
--- | The AI state's warning words from the status: the bridge's when it sent them, else chatWarning (the served contract
--- | checks them; to-do #309 moved the line over the chat into the header's notices, as the bridge's ai-offline / ai-deaf).
-chatWarningOf :: forall r. Maybe { aiState :: String, aiText :: Maybe AiText | r } -> Maybe String
-chatWarningOf = case _ of
-  Just { aiText: Just t } -> t.warning
-  s -> chatWarning (_.aiState <$> s)
+-- | The AI state's warning words from the status (the served contract checks them; to-do #309 moved the line over the
+-- | chat into the header's notices, as the bridge's ai-offline / ai-deaf).
+chatWarningOf :: forall r. Maybe { aiState :: String | r } -> Maybe String
+chatWarningOf s = chatWarning (_.aiState <$> s)
 
 -- | The bridge answered but refused this board: the words for what is wrong and how to fix it.
 refused :: ConnIn -> Maybe { label :: String, tip :: String }
@@ -169,11 +161,7 @@ refused c = case c.problem of
 chatWarning :: Maybe String -> Maybe String
 chatWarning = case _ of
   Nothing -> Nothing
-  Just "live" -> Nothing
-  Just "busy" -> Just "Claude is busy and will see it shortly"
-  Just "deaf" -> Just "Claude is not listening right now; it gets your message at its next turn"
-  Just "offline" -> Just "Claude is not running on the Mac; your message waits for it"
-  Just _ -> Just "Claude's state is unknown"
+  Just st -> (aiTextOf st).warning -- views/words.mjs aiText
 
 -- | #2005: the words beside the dot, unless a notice in the header already says the same about Claude ("Claude not
 -- | running" was in the header twice: these words and the bridge's ai-offline notice). `notices`: the notices' ids.

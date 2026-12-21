@@ -23,6 +23,11 @@ import Utils.Time (span)
 foreign import sortTodosJson :: Array Json -> Array Json
 foreign import todoViewOf :: Json -> { tab :: String, tag :: String, actions :: Array String, status :: Status }
 foreign import laterTagOf :: String -> String
+-- | The chips' time words in the device's time zone (views/todos.mjs; to-do #2167): a start time ("from Dec 14 21:00"),
+-- | a recurring row's chip (its schedule, next / due as epoch ms, 0 for none; paused) and a finished run ("Run 3 · …").
+foreign import startWords :: Number -> Boolean -> Boolean -> Number -> String
+foreign import repeatWords :: String -> Number -> Number -> Boolean -> Number -> String
+foreign import runWords :: Int -> Number -> Number -> String
 
 -- | One thing a row waits on: a to-do, an agent, a change, or a kind a newer bridge adds (its label only).
 data Wait

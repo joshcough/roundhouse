@@ -8,7 +8,7 @@ import Prelude
 
 import Bridge.Types.Agent (decodeAgentsPage)
 import Bridge.Types.Change (decodeChangesPage)
-import Bridge.Types.Status (decodeAiText, decodeHold)
+import Bridge.Types.Status (decodeHold)
 import Bridge.Types.Notice (decodeNotices)
 import Bridge.Types.Phone (decodeUsage, usageWarning)
 import Component.Notices (allNotices)
@@ -33,12 +33,15 @@ import Data.Foldable (for_)
 import Data.Traversable (traverse)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Effect.Aff (Aff)
+import Effect (Effect)
 import Effect.Class (liftEffect)
 import Node.Encoding (Encoding(..))
 import Node.FS.Sync (readTextFile)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (arr, bool, field, int, ints, num, obj, parse, str, strs)
+
+foreign import zoneSwap :: String -> Effect String
 
 load :: Aff Json
 load = do
@@ -197,14 +200,15 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     case decodeAgentsPage (at j [ "unknown", "agentsNoState" ]) of
       Nothing -> fail "the stateless agent did not decode"
       Just p -> map (\a -> { id: a.id, state: a.state, kind: a.show.kind, group: a.show.group }) p.agents.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, state: _, kind: _, group: _ } <$> str o "id" <*> str o "state" <*> str o "kind" <*> str o "group") (list j [ "unknown", "expectAgentsNoState" ])
-  it "the AI state: the label and the chat warning are the bridge's (deaf included); a state it does not know is unknown, never offline" do
+  it "the AI state (thin bridge M5): the board's own label, tip and chat warning from the served state are the bridge's served aiText (deaf included); a state it does not know is unknown, never offline" do
     j <- load
     let
       ai = fromMaybe [] (arr' (at j [ "ai" ]))
-      draw st t = { label: (connState { failures: 0, lastOk: 1.0, now: 2.0, aiState: st, aiText: t, problem: Nothing, keyStale: false, native: false, down: false, kept: false }).label, warning: chatWarningOf (st <#> \s' -> { aiState: s', aiText: t }) }
-      want x = { label: fromMaybe "?" (obj x >>= \o -> str o "label"), warning: obj x >>= \o -> str o "warning" }
-    map (\x -> let sv = at x [ "served" ] in draw (obj sv >>= \o -> str o "aiState") (obj sv >>= \o -> field o "aiText" >>= decodeAiText)) ai `shouldEqual` map (\x -> want (at x [ "expect" ])) ai
-    draw (obj (at j [ "unknown", "ai" ]) >>= \o -> str o "aiState") Nothing `shouldEqual` want (at j [ "unknown", "ai", "expect" ])
+      draw st = let c = connState { failures: 0, lastOk: 1.0, now: 2.0, aiState: st, problem: Nothing, keyStale: false, native: false, down: false, kept: false } in { label: c.label, tip: c.tip, warning: chatWarningOf (st <#> \s' -> { aiState: s' }) }
+      want x = { label: fromMaybe "?" (obj x >>= \o -> str o "label"), tip: fromMaybe "?" (obj x >>= \o -> str o "tip") <> " · checked 0 s ago", warning: obj x >>= \o -> str o "warning" }
+    map (\x -> draw (obj (at x [ "served" ]) >>= \o -> str o "aiState")) ai `shouldEqual` map (\x -> want (at x [ "served", "aiText" ])) ai
+    map (\x -> draw (obj (at x [ "served" ]) >>= \o -> str o "aiState")) ai `shouldEqual` map (\x -> want (at x [ "expect" ])) ai
+    draw (obj (at j [ "unknown", "ai" ]) >>= \o -> str o "aiState") `shouldEqual` want (at j [ "unknown", "ai", "expect" ])
   it "notices (to-do #309): the bridge's words, level and button, errors first; a newer bridge's level is info and its action no button" do
     j <- load
     let
@@ -250,18 +254,21 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
       Just p -> do
         map _.repos p.autofix `shouldEqual` (mapMaybe toString <$> toArray (at j [ "autofix", "expect", "top", "repos" ]))
         map (\c -> { id: c.id, autofixRepo: c.autofixRepo, chip: map _.state c.autofix }) p.changes.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, autofixRepo: str o "autofixRepo", chip: str o "chip" } <$> str o "id") (list j [ "autofix", "expect", "rows" ])
-  it "to-dos: the waits and unblocks chips are the bridge's words, tone and jump; a kind it does not know has no jump" do
+  it "to-dos: the waits and unblocks chips are the bridge's words, tone and jump; a kind it does not know has no jump; a time chip, made in the device's zone (#2167), is the bridge's in the same zone" do
     j <- load
+    old <- liftEffect (zoneSwap "UTC") -- the zone the contract's bridge served in
+    let
+      got = decodeTodosPage (at j [ "todos", "served" ]) <#> \p -> map (\t -> { id: t.id, chips: map (\c -> { label: c.label, problem: c.problem, target: c.target, role: c.role }) (chipsOf 1800000000000.0 t) }) p.todos.items
+    _ <- liftEffect (zoneSwap old)
     let
       jumps kind = kind == "todo" || kind == "agent" || kind == "change" -- a start time (kind "time", to-do #211) has no row to jump to
       wantChips o = map (\x -> fromMaybe { label: "?", problem: false, target: Nothing, role: "?" } (obj x >>= \c -> (\text kind id role tone -> { label: text, problem: tone == "warn", target: if jumps kind then Just (kind <> ":" <> id) else Nothing, role: if role == "unblocks" then "unblocks" else if role == "repeats" then "repeats" else if role == "from" then "" else "waits on" }) <$> str c "text" <*> str c "kind" <*> str c "id" <*> str c "role" <*> str c "tone")) (arr o "chips")
-      drawn = map (\c -> { label: c.label, problem: c.problem, target: c.target, role: c.role })
-    case decodeTodosPage (at j [ "todos", "served" ]) of
+    case got of
       Nothing -> fail "the todos page did not decode"
-      Just p -> map (\t -> { id: t.id, chips: drawn (chipsOf t) }) p.todos.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, chips: wantChips o } <$> int o "id") (list j [ "todos", "expect", "rows" ])
+      Just rows -> rows `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, chips: wantChips o } <$> int o "id") (list j [ "todos", "expect", "rows" ])
     case decodeTodosPage (at j [ "unknown", "chips" ]) of
       Nothing -> fail "the unknown chips did not decode"
-      Just p -> map (\t -> map (\c -> { text: c.label, tone: if c.problem then "warn" else "plain", jump: c.target /= Nothing }) (chipsOf t)) p.todos.items `shouldEqual` [ mapMaybe (\x -> obj x >>= \o -> { text: _, tone: _, jump: _ } <$> str o "text" <*> str o "tone" <*> bool o "jump") (list j [ "unknown", "expectChips" ]) ]
+      Just p -> map (\t -> map (\c -> { text: c.label, tone: if c.problem then "warn" else "plain", jump: c.target /= Nothing }) (chipsOf 1800000000000.0 t)) p.todos.items `shouldEqual` [ mapMaybe (\x -> obj x >>= \o -> { text: _, tone: _, jump: _ } <$> str o "text" <*> str o "tone" <*> bool o "jump") (list j [ "unknown", "expectChips" ]) ]
   it "times: span, ago and the checked line's seconds follow the bridge's one spec" do
     j <- load
     let cases = mapMaybe (\x -> obj x >>= \o -> { ms: _, span: _, ago: _, secondsAgo: _ } <$> num o "ms" <*> str o "span" <*> str o "ago" <*> str o "secondsAgo") (fromMaybe [] (arr' (at j [ "times" ])))

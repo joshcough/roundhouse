@@ -99,6 +99,7 @@ render p =
       , stateCls: "state-" <> (if r.cat == "done" then "done" else "open")
       , progress: Nothing
       , noProgress: Nothing
+      , ask: Nothing
       , lines: [ { cls: [ "dim" ], tid: "ai.jira.who." <> r.key, text: joinWith " · " ((maybe [] pure r.kind) <> [ fromMaybe "Unassigned" r.assignee ]) } ]
       , work: []
       , open: JiraOpen (Just r.key)

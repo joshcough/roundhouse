@@ -58,7 +58,7 @@ import Graph.Zoom as Zoom
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, filterRows, issues, jiraAvailable, jiraDue, jiraPath, noJira, pickedLists)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Story (Story, decodeStoriesPage)
-import Component.PlanHelpers (PlanFilter, PlanState, Place(..), applyStories, moveBy, movePlace, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
+import Component.PlanHelpers (PlanFilter, PlanState, Place(..), applyStories, askMessage, askBtnId, moveBy, movePlace, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
 import Component.PlanHelpers (groups) as PlanGroups
 import Bridge.MonadBridge (storyOrderPost) -- story #399
 import Component.PlanPanel as PlanPanel
@@ -159,7 +159,7 @@ import Utils.Prefs as Prefs
 import Utils.TextSize as TextSize
 import Utils.Paste as Paste
 import Web.DOM.Element as Element
-import Web.Event.Event (EventType(..), preventDefault, target)
+import Web.Event.Event (EventType(..), preventDefault, stopPropagation, target)
 import Web.HTML (window)
 import Web.HTML.HTMLDocument as HTMLDocument
 import Web.HTML.HTMLDocument.VisibilityState (VisibilityState(..))
@@ -385,6 +385,10 @@ type State =
   , planDrag :: Maybe { ref :: String, from :: Number, over :: Maybe Int, moved :: Boolean } -- story #399: a story dragged in Up next
   , planOrderBusy :: Boolean -- story #399: a move being saved
   , planOrderNote :: Maybe { ref :: String, text :: String, bad :: Boolean } -- story #399: what the last move did, shown under that story
+  , planAsk :: Maybe { ref :: String, section :: Maybe String } -- story #414: the Ask box open on a story (and the page section it was asked from)
+  , planAskText :: String -- the question being typed
+  , planAskBusy :: Boolean
+  , planAskNote :: Maybe { ref :: String, section :: Maybe String, text :: String, bad :: Boolean } -- what the last Ask did, shown under that story
   , storyRepoDraft :: String -- Settings > Watchers > Stories: the repo being typed
   , storyRepoError :: Maybe String -- why Add refused it (shown under the field)
   , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (both boards)
@@ -603,6 +607,10 @@ initialState i =
   , planTrail: []
   , planFilter: noPlanFilter
   , planDoneOpen: false
+  , planAsk: Nothing
+  , planAskText: ""
+  , planAskBusy: false
+  , planAskNote: Nothing
   , planDrag: Nothing
   , planOrderBusy: false
   , planOrderNote: Nothing
@@ -1036,7 +1044,7 @@ panesView s =
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
-    Plan -> PlanPanel.render { order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
+    Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
     Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   maybe' :: forall a. a -> Maybe a -> a
@@ -1743,6 +1751,38 @@ handleAction = case _ of
     H.modify_ \st -> st { planFilter = st.planFilter { ready = b } }
     liftEffect (if b then Prefs.set "planReady" "1" else Prefs.remove "planReady")
   PlanDone b -> H.modify_ _ { planDoneOpen = b }
+  -- story #414: the Ask box. The question goes to chat as one message, "[re story owner/repo#n] (the section) words"; the
+  -- answer comes back in chat and the bridge also posts it under the story, as for a comment on it
+  PlanAskOpen "" _ -> H.modify_ _ { planAsk = Nothing, planAskText = "", planAskNote = Nothing } -- the graph's chooser put back on "Choose a story"
+  PlanAskOpen ref section -> do
+    H.modify_ \st -> st { planAsk = Just { ref, section }, planAskNote = Nothing, planAskText = if st.planAsk == Just { ref, section } then st.planAskText else "" }
+    liftEffect (focusById "plan-ask-input")
+  PlanAskInput t -> H.modify_ _ { planAskText = t }
+  PlanAskCancel -> do
+    s <- H.get
+    H.modify_ _ { planAsk = Nothing, planAskText = "", planAskNote = Nothing }
+    for_ s.planAsk backToChip
+  PlanAskKey e
+    | KE.key e == "Escape" -> do
+        liftEffect (stopPropagation (KE.toEvent e))
+        handleAction PlanAskCancel
+    | KE.key e == "Enter" && (KE.metaKey e || KE.ctrlKey e) -> do
+        liftEffect (preventDefault (KE.toEvent e))
+        handleAction PlanAskSend
+    | otherwise -> pure unit
+  PlanAskSend -> do
+    s <- H.get
+    for_ s.planAsk \a -> when (not s.planAskBusy && trim s.planAskText /= "") do
+      H.modify_ _ { planAskBusy = true, planAskNote = Nothing }
+      r <- sendMessage (askMessage a.ref a.section s.planAskText)
+      case r of
+        Right _ -> do
+          H.modify_ _ { planAskBusy = false, planAsk = Nothing, planAskText = "", planAskNote = Just { ref: a.ref, section: a.section, text: "Sent. Claude's answer comes in chat and is posted under the story on GitHub.", bad: false } }
+          backToChip a
+          round [ PollThread ]
+        Left e -> do
+          H.modify_ _ { planAskBusy = false, planAskNote = Just { ref: a.ref, section: a.section, text: "Not sent: " <> errorText e <> ". Your words are still in the box.", bad: true } }
+          when (e == StaleKey) staleKey
   -- story #399: a drag in Up next (past 3 px it is a drag; the drop spot is how many of the other rows' middles are above
   -- the pointer), or the arrow keys on a grip; either sends one move to the bridge
   PlanDragStart ref e -> do
@@ -4147,3 +4187,7 @@ planMove ref place = do
       let watcherOn = maybe false _.on (find (\w -> w.id == "stories") s.watchers)
       H.modify_ _ { planOrderBusy = false, planOrderNote = Just { ref, bad: false, text: "Moved. Claude follows this order from now on" <> (if watcherOn then "; GitHub's order issue is updated at the Stories watcher's next check." else "; GitHub's order issue is updated once the Stories watcher is on.") } }
     Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { ref, text: "Not moved: " <> errorText e, bad: true } }
+
+-- | Story #414: when an Ask box closes, focus goes back to the chip that opened it (the graph's chooser has none).
+backToChip :: forall o m. MonadAff m => MonadBridge m => { ref :: String, section :: Maybe String } -> H.HalogenM State Action () o m Unit
+backToChip a = liftEffect (focusById (askBtnId a.ref a.section) *> focusById "plan-ask-pick")

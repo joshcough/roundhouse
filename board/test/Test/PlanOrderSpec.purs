@@ -93,7 +93,7 @@ spec = describe "Plan work order (story #399)" do
   it "the list: the numbers, the warning line, a grip per Up next row on the Mac's board only" do
     let
       page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing }
-      draw o = htmlFacts (PlanPanel.render { order: o, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
+      draw o = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: o, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
       mac = draw PlanPanel.noOrder { canDrag = true }
     has "testid=ai.plan.grip.a/a#30" mac `shouldEqual` true
     has "testid=ai.plan.grip.a/a#31" mac `shouldEqual` false

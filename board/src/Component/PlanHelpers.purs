@@ -41,6 +41,8 @@ module Component.PlanHelpers
   , Place(..)
   , movePlace
   , moveBy
+  , askMessage
+  , askBtnId
   ) where
 
 import Prelude
@@ -51,8 +53,8 @@ import Data.Array (any, deleteAt, filter, find, findIndex, foldl, head, index, i
 import Data.Tuple (Tuple(..))
 import Data.Map (Map)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing)
-import Data.String (Pattern(..), contains, indexOf, joinWith, lastIndexOf, split, toLower)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
+import Data.String (Pattern(..), contains, indexOf, joinWith, lastIndexOf, split, toLower, trim)
 import Data.String.CodeUnits as SCU
 
 -- | What the board keeps of GET /v1/stories. missing: the bridge has no such route (an older one); page: the last full
@@ -355,3 +357,12 @@ moveBy :: Array Story -> String -> Int -> Maybe Place
 moveBy up ref d = do
   from <- findIndex (\x -> toLower x.ref == toLower ref) up
   movePlace up ref (from + d)
+
+-- | Story #414: the chat message an Ask on a story sends: the tag the bridge and Claude know from a comment on a story
+-- | ("[re story owner/repo#12] "), the page section it was asked from when there is one, then his words.
+askMessage :: String -> Maybe String -> String -> String
+askMessage ref section words = "[re story " <> ref <> "] " <> maybe "" (\s -> "(asked from the \"" <> s <> "\" section of its plan) ") section <> trim words
+
+-- | The DOM id of the Ask chip for a story (and section), so focus goes back to it when its box closes.
+askBtnId :: String -> Maybe String -> String
+askBtnId ref section = "plan-askbtn-" <> ref <> maybe "" (\s -> "-" <> s) section

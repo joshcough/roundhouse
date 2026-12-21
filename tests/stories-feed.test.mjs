@@ -452,6 +452,24 @@ test("bridge (to-do 876): a comment on a story becomes one chat message; --done 
   assert.equal(f.issue("o/b", 1).comments.length, 1); assert.equal(f.issue("o/a", 2).comments.length, 6);
 });
 
+test("bridge (story 414): a question asked on a story from the board ([re story ...]) is answered under the story, and a look-alike is not", async t => {
+  const f = forge(t, {repos: {"o/a": {private: false, labels: ["story"]}}, log: [], issues: [issue("o/a", 2, {title: "Two"})]});
+  const B = await bridge(t, f);
+  assert.equal((await raw(B.port, "POST", "/v1/watchers/stories", {}, {on: true, repos: ["o/a"]})).status, 200);
+  await B.until("the first snapshot", async () => (await raw(B.port, "GET", "/v1/stories")).json.configured);
+  const ask = text => raw(B.port, "POST", "/v1/terminal", {}, {text, app: "chat"});
+  assert.equal((await ask("[re story o/a#2] (asked from the \"Acceptance criteria\" section of its plan) What is AC1?")).status, 200);
+  assert.equal((await ask("[re story ../x#2] not a story")).status, 200);
+  assert.equal((await ask("see [re story o/a#2] later")).status, 200);
+  const rows = B.msgs();
+  assert.deepEqual(rows.map(m => m.story), [{ref: "o/a#2"}, undefined, undefined], "only a leading tag with a real reference names a story");
+  const done = await cli(B.port, "--done", String(rows[0].id), "AC1 is the sign-in screen.");
+  assert.match(done.out, /the Stories watcher posts the answer on o\/a#2/);
+  await B.runPass();
+  assert.deepEqual(f.issue("o/a", 2).comments.map(c => c.body), [F.claudeComment("AC1 is the sign-in screen.")], "posted under the story, once");
+  assert.doesNotMatch((await cli(B.port, "--done", String(rows[2].id), "Later.")).out, /Stories watcher/);
+});
+
 test("the pass: an answer whose report to the bridge was lost is not posted a second time", t => {
   const f = forge(t, {repos: {"o/a": {private: false, labels: ["story"]}}, log: [], issues: [issue("o/a", 2, {title: "Two"})]});
   const dir = tempDir(t, "rh-stories-lost-"), stateDir = path.join(dir, "state"), calls = path.join(dir, "calls.json"), fake = path.join(dir, "bridge.mjs");

@@ -9,6 +9,8 @@ module Component.PlanPanel
   ( Props
   , Order
   , noOrder
+  , Ask
+  , noAsk
   , render
   , storyChip
   ) where
@@ -28,7 +30,7 @@ import Data.Map as M
 import Data.String (toLower)
 import Web.Event.Event (EventType(..))
 import Data.Int (toNumber)
-import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (Pattern(..), contains, joinWith)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
@@ -39,12 +41,19 @@ import Utils.Time (ago)
 -- | back: the story a jump came from (its Back returns there; Nothing: to the list).
 -- | changes: the board's Changes rows (an agent's change id → its ref, title and url). graph: the lane in Graph mode
 -- | (story #177 AC3): the groups give way to the story graph, the chips and notes stay.
-type Props = { order :: Order, plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props, scope :: Maybe String }
+type Props = { ask :: Ask, order :: Order, plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props, scope :: Maybe String }
 
 -- | Story #399: changing the order. canDrag: the Mac's own board (the app's relay does not pass the move yet); drag: the
 -- | story being dragged and the spot it would land at (an index among the others); busy: a move is being saved; note:
 -- | what the last move did, in words.
 type Order = { canDrag :: Boolean, drag :: Maybe { ref :: String, over :: Maybe Int }, busy :: Boolean, note :: Maybe { ref :: String, text :: String, bad :: Boolean } }
+
+-- | Story #414: Ask Claude. at: the story (and page section) whose box is open; text: the question typed; busy: it is
+-- | sending; note: what the last Ask did, under the story and section it was for.
+type Ask = { at :: Maybe { ref :: String, section :: Maybe String }, text :: String, busy :: Boolean, note :: Maybe { ref :: String, section :: Maybe String, text :: String, bad :: Boolean } }
+
+noAsk :: Ask
+noAsk = { at: Nothing, text: "", busy: false, note: Nothing }
 
 noOrder :: Order
 noOrder = { canDrag: false, drag: Nothing, busy: false, note: Nothing }
@@ -117,7 +126,7 @@ render p =
             Just w -> [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text ("No stories " <> w) ], say "ai.plan.noneHow" "Pick All projects on the lane bar to see every story." ] ]
             Nothing -> [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text "No stories yet" ], say "ai.plan.noneHow" "Ask Claude in chat to write the first story. It shows here after the watcher's next check." ] ]
           else case p.graph of
-            Just gp -> map (\s -> HH.p [ cls [ "plan-now" ], testId ("ai.plan.graph.now." <> s.ref) ] [ HH.span [ cls [ "dim" ] ] [ HH.text "Being worked on now: " ], HH.text s.title ]) g.inProgress <> [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.plan.graph.legend" ] [ HH.text "The number on a box is its place in the work order, as in the list: Claude starts 1 first; to change the order, switch to List and drag a story. A story sits below the stories that block it, and each row reads left to right in work order. An arrow goes from the story that blocks to the story that waits; done ones show only when an arrow joins them. Tap a box to open it." ], GraphPanel.render gp ]
+            Just gp -> map (\s -> HH.p [ cls [ "plan-now" ], testId ("ai.plan.graph.now." <> s.ref) ] [ HH.span [ cls [ "dim" ] ] [ HH.text "Being worked on now: " ], HH.text s.title ]) g.inProgress <> [ graphAsk (g.inProgress <> g.upNext), HH.p [ cls [ "dim", "plan-legend" ], testId "ai.plan.graph.legend" ] [ HH.text "The number on a box is its place in the work order, as in the list: Claude starts 1 first; to change the order, switch to List and drag a story. A story sits below the stories that block it, and each row reads left to right in work order. An arrow goes from the story that blocks to the story that waits; done ones show only when an arrow joins them. Tap a box to open it." ], GraphPanel.render gp ]
             Nothing | nothing -> [ empty "ai.plan.empty" (emptyWords pg) ]
             Nothing ->
               [ upNextGroup g.upNext (if null g.upNext then Just (if p.filter.ready then "No story is ready." else "Nothing waiting: every open story has someone on it.") else if noRanks then Just (if pg.order == Nothing then "Nothing is ranked yet: there is no order issue. Pick its repo in Stories settings, then ask Claude in chat to rank the stories." else "Nothing is in the order yet. Ask Claude in chat to rank the stories.") else Nothing)
@@ -125,6 +134,23 @@ render p =
               ]
                 <> (if p.filter.ready then [] else [ PL.group "ai.plan" { key: "inProgress", title: "In progress", rows: map item g.inProgress, note: if null g.inProgress then Just "Nobody is on a story right now." else Nothing } [] ])
                 <> (if null g.done then [] else [ PL.fold "ai.plan" { title: "Done", open: p.doneOpen, toggle: PlanDone, rows: map item g.done } ])
+  -- story #414: the graph's boxes open a story, so Ask Claude from the graph is a chooser of the stories drawn
+  graphAsk :: Array Story -> HH.HTML w Action
+  graphAsk shown =
+    let
+      at = p.ask.at >>= \a -> if a.section == Nothing then Just a.ref else Nothing
+      v = fromMaybe (askFor "" "" Nothing) (at >>= \r -> find (\s -> s.ref == r) shown <#> \s -> askFor s.ref s.title Nothing)
+    in
+      HH.div [ cls [ "plan-graph-ask" ], testId "ai.plan.graph.ask" ]
+        ( [ HH.label [ cls [ "plan-graph-ask-pick" ] ]
+              [ HH.span [ cls [ "dim" ] ] [ HH.text "Ask Claude about " ]
+              , HH.select [ cls [ "plan-ask-pick" ], HP.id "plan-ask-pick", HE.onValueChange (\r -> PlanAskOpen r Nothing), testId "ai.plan.graph.ask.pick" ]
+                  ([ HH.option [ HP.value "", HP.selected (isNothing at) ] [ HH.text "Choose a story" ] ] <> map (\s -> HH.option [ HP.value s.ref, HP.selected (at == Just s.ref) ] [ HH.text (shortRef s.ref <> " " <> s.title) ]) shown)
+              ]
+          ]
+            <> PL.askBox "ai.plan.graph.askbox" v
+            <> maybe [] (\n -> if n.section == Nothing && p.ask.at == Nothing then [ HH.p [ cls [ "plan-ask-note", clsIf n.bad "plan-warn" ], testId "ai.plan.graph.asknote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ] else []) p.ask.note
+        )
   failedRepo pg = p.filter.repo >>= \r -> find (\x -> x.repo == r && isJust x.error) pg.repos
   emptyWords pg = case failedRepo pg of
     Just r -> r.repo <> " could not be read, so none of its stories are here."
@@ -212,6 +238,16 @@ render p =
       , work
       , open: PlanOpen (Just s.ref)
       , label: rowLabel s work
+      , ask: Just (askFor s.ref s.title Nothing)
+      }
+  -- story #414: the Ask box's view for a story (and the page section it is asked from)
+  askFor :: String -> String -> Maybe String -> PL.AskView
+  askFor ref title section =
+    let
+      open = p.ask.at == Just { ref, section }
+    in
+      { ref, title, section, open, text: if open then p.ask.text else "", busy: open && p.ask.busy
+      , note: p.ask.note >>= \n -> if n.ref == ref && n.section == section then Just { text: n.text, bad: n.bad } else Nothing
       }
   rowLabel s work =
     joinWith ". "
@@ -241,12 +277,16 @@ render p =
                   ]
                     <> progressBits s
                 )
+            , HH.div [ cls [ "plan-page-ask" ] ] [ PL.askButton "ai.plan.page.ask" (askFor s.ref s.title Nothing) ]
             ]
+              <> PL.askBox "ai.plan.page.askbox" (askFor s.ref s.title Nothing)
+              <> PL.askNote "ai.plan.page.asknote" (askFor s.ref s.title Nothing)
               <> (if s.trusted then body pg s else [ say "ai.plan.untrusted" "This story was written by someone who is not an owner, member or collaborator of the repo, so only its title is shown. Read it on GitHub." ])
               <> [ HH.div [ cls [ "plan-actions" ] ]
                      ( (if s.url == "" then [] else [ HH.a [ cls [ "chip", "plan-gh" ], HP.href s.url, HP.target "_blank", HP.rel "noopener noreferrer", testId "ai.plan.github" ] [ HH.text "Open on GitHub ↗" ] ])
                      )
-                 , HH.p [ cls [ "dim", "plan-ask" ] ] [ HH.text "Ask in chat to change this story." ]
+                 ]
+              <> [ HH.p [ cls [ "dim", "plan-ask" ] ] [ HH.text "Ask in chat to change this story." ]
                  ]
           )
       ]
@@ -254,21 +294,30 @@ render p =
     (if null (flagWords s) then [] else [ HH.p [ cls [ "plan-warn" ], testId "ai.plan.format" ] [ HH.text ("Not quite in the story format: " <> joinWith "; " (flagWords s) <> ".") ] ])
       <> (if s.cut then [ HH.p [ cls [ "dim", "plan-cut" ], testId "ai.plan.cut" ] [ HH.text "Some of its text was cut to fit here; GitHub has all of it." ] ] else [])
       <> (if not s.open && s.reason == "completed" && closedOpen s then [ HH.p [ cls [ "plan-warn" ], testId "ai.plan.closedOpen" ] [ HH.text "Closed, with criteria still open: check them, or drop the ones that no longer apply." ] ] else [])
-      <> part "Why" (if s.why == "" then [ HH.p [ cls [ "dim" ] ] [ HH.text "No why written." ] ] else [ HH.p [ cls [ "plan-text" ] ] [ HH.text s.why ] ])
-      <> part "Acceptance criteria" (if null s.criteria then [ HH.p [ cls [ "dim" ] ] [ HH.text "No criteria written." ] ] else [ HH.ul [ cls [ "plan-ac" ], testId "ai.plan.criteria" ] (map criterion s.criteria) ])
-      <> part "Blocked by" (links pg "blockedBy" "Nothing blocks it." s.blockedBy)
-      <> part "Blocks" (links pg "blocks" "It blocks nothing." s.blocks)
-      <> part "Who is on it"
+      <> partS s "Why" (if s.why == "" then [ HH.p [ cls [ "dim" ] ] [ HH.text "No why written." ] ] else [ HH.p [ cls [ "plan-text" ] ] [ HH.text s.why ] ])
+      <> partS s "Acceptance criteria" (if null s.criteria then [ HH.p [ cls [ "dim" ] ] [ HH.text "No criteria written." ] ] else [ HH.ul [ cls [ "plan-ac" ], testId "ai.plan.criteria" ] (map criterion s.criteria) ])
+      <> partS s "Blocked by" (links pg "blockedBy" "Nothing blocks it." s.blockedBy)
+      <> partS s "Blocks" (links pg "blocks" "It blocks nothing." s.blocks)
+      <> partS s "Who is on it"
         ( if null s.on then [ HH.p [ cls [ "dim" ] ] [ HH.text "Nobody yet." ] ]
           else
             (if null (liveWork p.changes s) then [] else [ PL.workStrip "ai.plan.page.work" (liveWork p.changes s) ])
               <> (let todos = filter (\o -> o.kind /= "agent") s.on in if null todos then [] else [ HH.ul [ cls [ "plan-links" ], testId "ai.plan.on" ] (map onRow todos) ])
         )
-      <> (if null s.prs then [] else part "Pull requests linked to the story" [ HH.ul [ cls [ "plan-links" ], testId "ai.plan.prs" ] (map prRow s.prs) ])
-      <> (if s.notes == "" then [] else part "Notes" [ HH.p [ cls [ "plan-text" ] ] [ HH.text s.notes ] ])
-      <> concatMap (\o -> part (if o.heading == "" then "More" else o.heading) [ HH.p [ cls [ "plan-text" ] ] [ HH.text o.text ] ]) s.other
+      <> (if null s.prs then [] else partS s "Pull requests linked to the story" [ HH.ul [ cls [ "plan-links" ], testId "ai.plan.prs" ] (map prRow s.prs) ])
+      <> (if s.notes == "" then [] else partS s "Notes" [ HH.p [ cls [ "plan-text" ] ] [ HH.text s.notes ] ])
+      <> concatMap (\o -> partS s (if o.heading == "" then "More" else o.heading) [ HH.p [ cls [ "plan-text" ] ] [ HH.text o.text ] ]) s.other
   closedOpen s = not (null (filter (\c -> not c.dropped && not c.done) s.criteria))
   part title kids = [ HH.h4 [ cls [ "plan-part" ] ] [ HH.text title ] ] <> kids
+  -- story #414: a section of the story's page: its heading with Ask Claude beside it (the question names the section)
+  partS s title kids =
+    let
+      a = askFor s.ref s.title (Just title)
+    in
+      [ HH.div [ cls [ "plan-part-head" ] ] [ HH.h4 [ cls [ "plan-part" ] ] [ HH.text title ], PL.askButton ("ai.plan.part.ask." <> title) a ] ]
+        <> PL.askBox ("ai.plan.part.askbox." <> title) a
+        <> PL.askNote ("ai.plan.part.asknote." <> title) a
+        <> kids
   criterion c =
     HH.li [ cls [ "plan-criterion", clsIf c.done "done", clsIf c.dropped "dropped" ] ]
       ( [ HH.span [ cls [ "plan-box" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if c.done then "☑" else "☐") ]

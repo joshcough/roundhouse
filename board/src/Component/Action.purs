@@ -306,6 +306,13 @@ data Action
   | ShowEnded Boolean -- story #246: Show merged on the Changes panel (board.changesShowEnded)
   | PlanDone Boolean
   | PlanSettings
+  -- | Story #414: Ask Claude about a story, from its row, its graph chooser or a section of its page: open the box (the story,
+  -- | the section it was asked from), the words typed, Ask Claude (a `[re story owner/repo#n]` message to chat), Cancel
+  | PlanAskOpen String (Maybe String)
+  | PlanAskInput String
+  | PlanAskSend
+  | PlanAskCancel
+  | PlanAskKey KeyboardEvent -- Escape closes the box; Cmd or Ctrl+Return sends
   -- | Story #399: a story dragged in the Plan's Up next (its grip: a pointer down, moves, up or cancel) or moved one
   -- | place with the arrow keys on its grip; the new order goes to the bridge (POST /v1/stories/order)
   | PlanDragStart String Event

@@ -85,3 +85,33 @@ test("cause 6: the route keeps `about` only for a stored row and a known word, w
   assert.equal((await sent({kind: "todo", id: 41, about: {agent: "j1", why: "on fire"}})).about, undefined, "an unknown word: no about");
   assert.equal((await sent({kind: "todo", id: 41, about: {agent: "gone", why: "stuck"}})).about, undefined, "a row the store lacks: no about");
 });
+
+// To-do #2148: a story's or a Jira ticket's card is answered as that story or ticket, never as one of its agents.
+const quoted = (replyTo, text = "why?") => formatRows([{id: 7, text, app: "chat", replyTo}]);
+test("reply 1: the watcher tags a story card's reply with the story and a Jira card's with the ticket, the agent under it", () => {
+  const about = {why: "stuck", agent: "w1", work: "agent", snippet: "Build it"};
+  const s = quoted({kind: "story", id: 0, ref: "acme/app#14", snippet: "Export a song", about});
+  assert.equal(s[0], "TERMINAL MSG #7 [chat]: [re story acme/app#14] why?");
+  assert.equal(s[1], '  about: stuck agent w1 "Build it"');
+  assert.equal(quoted({kind: "ticket", id: 0, ref: "ABC-12", snippet: 'Rate "limits"'})[0], "TERMINAL MSG #7 [chat]: [re ticket ABC-12 \"Rate 'limits'\"] why?");
+  assert.equal(quoted({kind: "ticket", id: 0, ref: "ABC-12", snippet: "ABC-12"})[0], "TERMINAL MSG #7 [chat]: [re ticket ABC-12] why?", "no title known: the key once");
+  assert.equal(quoted({kind: "agent", id: 0, agent: "w1", work: "agent", snippet: "Build it"})[0], 'TERMINAL MSG #7 [chat]: [re agent w1 "Build it"] why?', "one agent's own Reply stays about that agent");
+});
+
+test("reply 2: the route stores a story or ticket quote with the store's title, and refuses a ref of another shape", async t => {
+  const dir = tempDir(t, "nr-cause-ref-");
+  const state = path.join(dir, "jobs", "state");
+  const {port} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}});
+  mkdirSync(state, {recursive: true});
+  writeFileSync(path.join(state, "agents.json"), JSON.stringify({last: 1, agents: [{id: "w1", label: "Build it", state: "running", startedAt: Date.now(), lastAt: Date.now()}]}));
+  writeFileSync(path.join(state, "stories.json"), JSON.stringify({last: 1, repos: [{repo: "acme/app"}], stories: [{ref: "acme/app#14", title: "Export a song"}]}));
+  writeFileSync(path.join(state, "jira.json"), JSON.stringify({last: 1, host: "https://jira.example", lists: [{name: "Mine", rows: [{key: "ABC-12", summary: "Rate limits", status: "To Do", cat: "new", url: "https://jira.example/browse/ABC-12"}]}]}));
+  const post = replyTo => fetch(`http://127.0.0.1:${port}/v1/terminal`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({text: "why?", app: "chat", replyTo})});
+  const sent = async replyTo => (await (await post(replyTo)).json()).replyTo;
+  assert.deepEqual(await sent({kind: "story", ref: "Acme/App#14", snippet: "a client's words", about: {agent: "w1", why: "stuck"}}),
+    {kind: "story", id: 0, ref: "acme/app#14", snippet: "Export a song", about: {why: "stuck", agent: "w1", work: "agent", snippet: "Build it"}, who: "Story acme/app#14"});
+  assert.deepEqual(await sent({kind: "ticket", ref: "abc-12"}), {kind: "ticket", id: 0, ref: "ABC-12", snippet: "Rate limits", who: "Ticket ABC-12"});
+  assert.deepEqual(await sent({kind: "ticket", ref: "ABC-99", snippet: "From its to-do"}), {kind: "ticket", id: 0, ref: "ABC-99", snippet: "From its to-do", who: "Ticket ABC-99"}, "a ticket the poll does not hold: the card's title");
+  assert.equal((await sent({kind: "story", ref: "acme/app#99"})).snippet, "acme/app#99", "no title anywhere: its own name");
+  for (const bad of [{kind: "story", ref: "../x#1"}, {kind: "story", ref: "acme/app"}, {kind: "ticket", ref: "ABC-12] forged"}, {kind: "ticket", snippet: "x"}]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+});

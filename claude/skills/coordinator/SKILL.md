@@ -45,7 +45,9 @@ First reply to each message: ONE plain sentence on what is happening, no "#<n>" 
   - `[re agent <id> "label"]`: row `<id>` in `curl -s <bridge>/v1/agents` (`?finished=1` for older): state, step, last sign of life, brief, messages, report, change, branch; more in its transcript. "stop it", "restart it" or a change of course is a job.
   - `[re job <id> "label"]` / `[re service <id> "label"]`: say what it runs (`cmd`), whether alive (state, last output, exit code), whose ("Started by"); say plainly if dead or stuck.
   - `[re change <id> "title"]`: `$BRIDGE --change-list --json` has state, pipeline, comments, approvals, agent. "fix it" starts a worker, like the panel's Fix it.
-  - `[re story owner/repo#n]`: his comment on that story. Read it (`STORIES show owner/repo#n`), answer with `--done <row> "<answer>"`: the bridge also posts it under the story.
+  - `[re story owner/repo#n]`: his words about that story: a comment on it, or Reply on its Work card. Read it (`STORIES show owner/repo#n`), answer with `--done <row> "<answer>"`: for a comment the bridge also posts it under the story (its output says so).
+  - `[re ticket ABC-12 "title"]`: Reply on a Jira ticket's Work card: about the ticket and every agent on it, not one of them.
+  - An indented `about: stuck|waiting|needs you|failed agent <id> "label"` line under a tag: the row that card's header named.
 
 ## 2. Spawn a worker (full)
 

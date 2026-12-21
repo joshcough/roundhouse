@@ -12,6 +12,7 @@ module Component.AgentsPanel
   , watcherRows
   , kindChip
   , nowWatchers
+  , replyToCard
   ) where
 
 import Prelude
@@ -37,9 +38,9 @@ import Component.PlanHelpers (StoryTag)
 import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
-import Component.ChatHelpers (cardNamed, cardReply)
+import Component.ChatHelpers (Reply, cardReply, ticketReply)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Cause, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
@@ -53,6 +54,18 @@ import Halogen.HTML as HH
 import Halogen.HTML.Properties as HP
 import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
+
+-- | What a Work card's own Reply is about: its to-do, its story or its Jira ticket (to-do #2148), with the row its header
+-- | names (Stuck, Waiting, ...) as extra context. Never one of its agents: each has its own Reply.
+replyToCard :: Ticket -> Maybe String -> Maybe Cause -> Reply
+replyToCard t title cause = case t.kind of
+  "story" -> ticketReply "story" t.ref (fromMaybe "" title) row why detail
+  "jira" -> ticketReply "ticket" t.ref (fromMaybe "" title) row why detail
+  _ -> cardReply t.num row why detail
+  where
+  row = maybe "" _.row.id cause
+  why = maybe "" _.why cause
+  detail = maybe "" _.detail cause
 
 type Props =
   { refs :: RefCtx -- #58 / !69 in its text as links (Component.Refs)
@@ -397,13 +410,11 @@ renderOpen filtersOpen folds ws p =
       -- UI review: "Stuck: agent quiet 36m" when the row's name is the card's own title again
       causeText x = if Just x.row.label == title || Just x.row.label == map (\y -> y <> " story") title then kindOf x.row <> (if x.detail == "" then "" else " " <> x.detail) else x.what
       cardCauseNow = if g == "finished" then Nothing else cardCause p.tz p.now c
-      leadId = maybe "" (_.head.fold.lead.id) (A.uncons c.entries)
-      cardReplyTo = (if t.kind == "todo" then identity else cardNamed name) $ cardReply (if t.kind == "todo" then t.num else 0) (maybe leadId (_.row.id) cardCauseNow) (maybe "" _.why cardCauseNow) (maybe "" _.detail cardCauseNow)
       replyBtn =
         HH.button
           [ cls [ "chip", "ticket-reply" ]
           , HP.type_ HP.ButtonButton
-          , HE.onClick \_ -> ReplyTo cardReplyTo
+          , HE.onClick \_ -> ReplyTo (replyToCard t title cardCauseNow)
           , HP.title ("Reply to Claude about " <> name <> " as a whole" <> maybe "" (\x -> ": your message quotes it and says what is " <> toLower x.word) cardCauseNow)
           , HP.attr (HH.AttrName "aria-label") ("Reply to " <> name)
           , testId (tid <> ".reply")

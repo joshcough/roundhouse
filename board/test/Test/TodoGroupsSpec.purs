@@ -49,7 +49,7 @@ parked = mapMaybe todo
 props :: Tab -> Array Todo -> Array String -> Array Int -> TodosPanel.Props
 props tab todos groupFolds open =
   { refs: noRefs, todos, tab, folded: false, filter: "", now: 1000.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.singleton "todo:2" { ref: "o/r#5", title: "Story A" }, groupFolds, dropAsk: Nothing }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.singleton "todo:2" { ref: "o/r#5", title: "Story A" }, groupFolds, dropAsk: Nothing }
 
 facts :: Tab -> Array Todo -> Array String -> Array Int -> Array String
 facts tab todos f open = htmlFacts (TodosPanel.render (props tab todos f open))

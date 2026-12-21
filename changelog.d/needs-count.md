@@ -1,0 +1,2 @@
+- To do: a tab's number ("Needs you 11") is the number of rows it lists. It left out questions, issues, plans, CI and blocked rows, so it was too low and did not drop when you answered a question. The app icon's badge counts as before.
+- Work: Reply on a story's card or a Jira ticket's card reaches Claude as that story (`[re story owner/repo#n]`) or ticket (`[re ticket ABC-12 "title"]`), not as one of its agents; the chip over the message box names the same thing. The agent the card's header calls stuck, waiting or failed still goes along.

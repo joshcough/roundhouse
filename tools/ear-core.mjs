@@ -66,11 +66,13 @@ export function formatRows(msgs, {again = false} = {}) {
     if (m.kind) { out.push(`BRIDGE ROW #${m.id} [${app}]${tag} (kind ${flat(m.kind)}, not from the user): ${flat(m.text)}`); continue; } // a kind this file has no line for (or a grant/answer without its ask id): never his words
     const r = m.replyTo || {};
     const q = t => flat(t || "").replace(/"/g, "'"); // a title's own double quotes print as ', as term-watch.sh: only the watcher closes the quote
-    // the row a reply names, before his words (#1856/#2013 to-do; reply everywhere: a Work row or an MR), titles from the store
+    // the row a reply names, before his words (#1856/#2013 to-do; reply everywhere: a Work row or an MR; to-do #2148: a Work card's story or Jira ticket), titles from the store
     const st = r.kind === "todo" && r.step && typeof r.step === "object" && +r.step.n > 0 ? r.step : null; // his tick of a step (to-do #295)
     const reTodo = st ? `[re to-do #${flat(r.id)} step ${flat(Math.floor(+st.n))}/${flat(Math.floor(+st.of) || "?")} "${q(st.text)}"] `
       : r.kind === "todo" && r.id ? `[re to-do #${flat(r.id)} "${q(r.snippet)}"] `
       : r.kind === "agent" && r.agent ? `[re ${["agent", "job", "service"].includes(r.work) ? r.work : "agent"} ${flat(r.agent)} "${q(r.snippet)}"] `
+      : r.kind === "story" && r.ref ? `[re story ${flat(r.ref)}] `
+      : r.kind === "ticket" && r.ref ? `[re ticket ${flat(r.ref)}${r.snippet && r.snippet !== r.ref ? ` "${q(r.snippet)}"` : ""}] `
       : r.kind === "change" && r.change ? `[re change ${flat(r.change)} "${q(r.snippet)}"] ` : "";
     const rep = reTodo ? "" : r.id || r.snippet ? ` (reply to ${r.kind !== "msg" ? "note" : "his message"}${r.id ? " #" + flat(r.id) : ""}: "${flat(r.snippet || "")}")` : "";
     const fwd = m.fwd ? ` (forwarded from ${flat(m.fwd)})` : "";
@@ -80,7 +82,7 @@ export function formatRows(msgs, {again = false} = {}) {
     const from = m.origin && typeof m.origin === "object" && m.origin.label ? ` · ${String(m.origin.label).replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 40)}` : ""; // the sending device (to-do #1322), as the board's chat names it; none on an older row
     out.push(`TERMINAL MSG #${m.id} [${app}${from}]${tag}${fwd}${src}${quick}${rep}: ${reTodo}${flat(m.text)}${shot}`);
     // issue #435: a Work card's Reply names the row its header calls stuck, waiting, needs you or failed
-    const ab = (r.kind === "todo" || r.kind === "agent") && r.about && typeof r.about === "object" && r.about.agent ? r.about : null;
+    const ab = ["todo", "agent", "story", "ticket"].includes(r.kind) && r.about && typeof r.about === "object" && r.about.agent ? r.about : null;
     if (ab) out.push(`  about: ${{stuck: "stuck", waiting: "waiting", "needs-you": "needs you", failed: "failed"}[ab.why] || "about"} ${["agent", "job", "service"].includes(ab.work) ? ab.work : "agent"} ${flat(ab.agent)} "${q(ab.snippet)}"`);
     // plan item 10: the bridge's facts on a To-do reply (kind, priority, status, worker, waits), indented: data, never a header
     const f = r.kind === "todo" && r.id && r.facts && typeof r.facts === "object" ? r.facts : null;

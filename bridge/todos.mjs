@@ -555,7 +555,7 @@ export function todoStatus(t) {
     default: return st(String(t.doneBy), "miss");
   }
 }
-// Counted on the badge and the For you header: his own ready for-you rows. Issue, plan and ci rows (they carry `ext`)
+// Counted on the app icon's badge (the board counts the rows a tab lists itself): his own ready for-you rows. Issue, plan, ci and question rows (they carry `ext`)
 // are his backlog, not "waiting on you now". A review row (story #178: someone commented on his change) is: it waits on his reply.
 export const todoWaitsOnHim = (t, waits) => !t.done && todoTurn(t) === "you" && (!t.ext || t.source === "review") && !waits;
 const openCount = box => box.todos.filter(t => !t.done && t.source !== "question").length;

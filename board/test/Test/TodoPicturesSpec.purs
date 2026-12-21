@@ -54,7 +54,6 @@ facts todos open = htmlFacts $ TodosPanel.render
   , pick: Nothing
   , picking: []
   , pickError: Nothing
-  , counts: Nothing
   , scope: Nothing
   , images: M.fromFoldable [ Tuple "img_abc123" "blob:pic-1" ]
   , zoomed: []

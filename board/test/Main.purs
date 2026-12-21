@@ -61,6 +61,7 @@ import Test.PhoneCardsSpec as PhoneCards
 import Test.PhonePolishSpec as PhonePolish
 import Test.PhoneNitsSpec as PhoneNits
 import Test.PhoneLeftSpec as PhoneLeft
+import Test.TodoPhoneSpec as TodoPhone
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
 import Test.StarsSpec as Stars
@@ -131,6 +132,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   PhonePolish.spec
   PhoneNits.spec
   PhoneLeft.spec
+  TodoPhone.spec
   ShouldFix.spec
   AgentLinks.spec
   Wrong.spec

@@ -17,6 +17,7 @@
 module Component.TodosPanel
   ( Props
   , render
+  , renderWithFilters
   , strip
   , rowIds
   ) where
@@ -34,7 +35,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null)
 import Data.Map (Map)
@@ -79,7 +80,10 @@ layout p =
 -- | The five tabs (also over the lane's graph, #2032); each tinted by its kind (green For you, blue For Claude, grey Open).
 -- | Catch up's number is its unseen rows.
 strip :: forall w. Props -> HH.HTML w Action
-strip p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs)
+strip = stripWith []
+
+stripWith :: forall w. Array (HH.HTML w Action) -> Props -> HH.HTML w Action
+stripWith more p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs <> more)
   where
   tabButton t =
     let
@@ -110,10 +114,15 @@ idleCount :: Props -> Tab -> Int
 idleCount p t = if t == ForClaude || t == Open then length (filter (\x -> isIdle x && tabOf x == t) (shown p)) else 0
 
 render :: forall w. Props -> HH.HTML w Action
-render p =
+render = renderWithFilters false
+
+-- | To-do #2138: the same, with the phone's Filters button (the From chips behind it) open or shut. Only a narrow screen
+-- | folds them (CSS, 600 px and under); a wide one always draws the chips and never the button.
+renderWithFilters :: forall w. Boolean -> Props -> HH.HTML w Action
+renderWithFilters filtersOpen p =
   HH.div [ cls [ "panel-body" ], testId "ai.todos.panel" ]
-    [ sources p
-    , strip p
+    [ sources filtersOpen p
+    , stripWith [ filtersToggle ] p
     , case tabCaption p.tab of
         Just c | trim c /= "" -> HH.div [ cls [ "tab-caption", "dim" ], testId "ai.todos.caption" ] [ HH.text c ]
         _ -> HH.text ""
@@ -121,6 +130,20 @@ render p =
     , HH.div [ cls [ "rows" ] ] body
     ]
   where
+  -- at the end of the tabs, in the room their last line leaves: it adds no height of its own
+  filtersToggle =
+    HH.button
+      [ cls [ "subtab", "todo-filters", clsIf (p.src /= noFilter) "on", clsIf filtersOpen "open" ]
+      , HP.type_ HP.ButtonButton
+      , HE.onClick \_ -> TodoFilters
+      , HP.attr (HH.AttrName "aria-expanded") (if filtersOpen then "true" else "false")
+      , HP.attr (HH.AttrName "aria-controls") "todo-filters-body"
+      , testId "ai.todos.filters.toggle"
+      ]
+      [ HH.span_ [ HH.text "Filters: " ]
+      , HH.span [ cls [ "filters-summary" ], testId "ai.todos.filters.summary" ] [ HH.text (srcSummary p.src) ]
+      , HH.span [ cls [ "filters-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if filtersOpen then "▴" else "▾") ]
+      ]
   r0 = rowsOf p.tab p.filter (shown p)
   l = layout p
   r = { ready: l.ready, blocked: l.blocked }
@@ -668,9 +691,9 @@ render p =
         Nothing -> HH.span [ cls klass, testId tid ] [ label, words ]
 
 -- | The From chips (All / Quick / Issues / Plans), over the tabs (story #248: the repo is the lane bar's Project menu).
-sources :: forall w. Props -> HH.HTML w Action
-sources p =
-  HH.div [ cls [ "src-bar" ], testId "ai.todos.sources" ]
+sources :: forall w. Boolean -> Props -> HH.HTML w Action
+sources filtersOpen p =
+  HH.div [ cls [ "src-bar", "filters-body", clsIf filtersOpen "open" ], HP.id "todo-filters-body", testId "ai.todos.sources" ]
     ( [ HH.span [ cls [ "dim" ] ] [ HH.text "From" ] ]
         <> map chip srcs
         -- to-do #989: opened from one change's "comments to answer" chip: say so, and one tap shows every review again

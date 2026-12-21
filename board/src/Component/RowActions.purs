@@ -1,9 +1,10 @@
 -- | One row-action model for every card on the board (2026-12-12, "reply everywhere"; design reviewed by Fable):
 -- | Work (agents, jobs, services), To do and MRs rows all end their head line with the same bar, in the same place:
 -- | a kind's extras, then "↩ Reply" (the chat composer with a chip naming the row; `q` on the cursor's row does the same).
--- | The bar is in the line's flow, never drawn over it, so it cannot cover a title, chip or number: when the line is
--- | short of room it wraps to its own line. Reply is always shown (dim until the row is hovered, the cursor's or
--- | focused); an extra is never faded.
+-- | The bar is in the line's flow, never drawn over it, so it covers no title, chip, number or button, of its own row or
+-- | the one above (to-dos #2139, #2063: it had floated on the card's top edge). With a mouse Reply is a small "↩", quiet
+-- | until the row is hovered, the cursor's or focused; under a finger it is a 44 px button with its word. An extra is
+-- | never faded.
 -- |
 -- | Extras: a to-do question's Reply reads "↩ Answer" (his reply ticks it only when it is one of its options, to-do #683); a question whose card is in Chat (Allow /
 -- | Deny, options) adds "Answer in Chat" and its Reply only asks about it; an MR of his with something to fix adds
@@ -44,7 +45,7 @@ import Component.View (testId)
 import Data.Array (elem, find, foldl, uncons)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
-import Data.String (length)
+import Data.String (Pattern(..), length, stripPrefix)
 import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
 import Web.UIEvent.KeyboardEvent as KE
@@ -71,7 +72,7 @@ todoBar t =
           else if t.source == "review" then "Ask Claude about this comment in the chat; to answer the reviewer, open the comment (q)"
           else if card then "Reply to Claude about this; Allow or Deny is on its card in Chat (q)"
           else "Reply to Claude about this (q)"
-      , aria: (if t.source == "review" then "Ask Claude about to-do #" else "Reply to to-do #") <> show t.id
+      , aria: (if t.source == "review" then "Ask Claude about to-do #" else if question then "Answer to-do #" else "Reply to to-do #") <> show t.id
       , reply: { kind: "todo", id: t.id, ref: "", snippet: "" }
       }
   , extras:
@@ -153,7 +154,9 @@ render panel key b =
               , HP.attr (HH.AttrName "aria-label") b.reply.aria
               , testId ("ai." <> panel <> ".reply." <> key)
               ]
-              [ HH.text "↩" ]
+              [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩" ]
+              , HH.span [ cls [ "reply-word" ] ] [ HH.text (fromMaybe b.reply.label (stripPrefix (Pattern "↩ ") b.reply.label)) ]
+              ]
           ]
     )
   where

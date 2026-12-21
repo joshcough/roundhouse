@@ -38,13 +38,16 @@ function fitAll() {
     // the meta's room: what the title does not use (its whole text on one line), never under 40% of the head
     const head = m.parentElement, lead = head.querySelector(":scope > .lead"), tt = lead && lead.querySelector(".title-text");
     const back = head.querySelector(":scope > .row-back"), hgap = parseFloat(getComputedStyle(head).columnGap) || 0;
-    const headW = head.clientWidth - (back ? back.getBoundingClientRect().width + hgap : 0);
-    const titleW = tt && !back ? textWidth(tt) : 0, lgap = lead ? parseFloat(getComputedStyle(lead).columnGap) || 0 : 0;
+    const act = head.querySelector(":scope > .row-act"), actW = act ? act.getBoundingClientRect().width : 0;
+    // to-dos #2138/#2139: in a narrow lane under a finger the tags sit under the title, Reply beside both
+    const stacked = getComputedStyle(head).display === "grid", under = !!back || stacked || getComputedStyle(head).flexWrap === "wrap";
+    const headW = head.clientWidth - (back ? back.getBoundingClientRect().width + hgap : 0) - (actW ? actW + hgap : 0) - (stacked ? parseFloat(getComputedStyle(m).paddingLeft) || 0 : 0);
+    const titleW = tt && !under ? textWidth(tt) : 0, lgap = lead ? parseFloat(getComputedStyle(lead).columnGap) || 0 : 0;
     // the box, the gaps and the caret (the lead itself stretches, so its own width says nothing)
-    const leadRest = !lead || back ? 0 : // to-do #2133: with Bring back in the row, the title has a line of its own
+    const leadRest = !lead || under ? 0 : // to-do #2133: with Bring back in the row, the title has a line of its own
       [...lead.children].reduce((a, c) => a + lgap + (c.matches(".title") ? 0 : c.getBoundingClientRect().width), 0)
       + [...lead.querySelectorAll(".title > :not(.title-text)")].reduce((a, c) => a + c.getBoundingClientRect().width, 0);
-    const room = Math.max(0.4 * headW, headW - (back ? 0 : hgap) - leadRest - titleW - 1);
+    const room = Math.max(0.4 * headW, headW - (under ? 0 : hgap) - leadRest - titleW - 1);
     const kids = [...m.children].filter(c => c !== more && c.getBoundingClientRect().width > 0);
     const pinned_ = c => c.classList.contains("id") || c.classList.contains("pin"); // .pin: a parked row's owner tag (story #253), never hidden
     const pinnedEls = kids.filter(pinned_);
@@ -53,7 +56,7 @@ function fitAll() {
     const ts = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ts")) || 1;
     const pinned = pinnedEls.reduce((a, c) => a + c.getBoundingClientRect().width, 0);
     const room_ = Math.max(room, Math.ceil(pinned + gap * pinnedEls.length + 1)); // review (story #253): the pinned ones always fit whole, never clipped
-    const keep = keepCount(chips.map(c => c.getBoundingClientRect().width), room_, pinned, MORE_W * ts, gap);
+    const keep = keepCount(chips.map(c => c.getBoundingClientRect().width), room_, pinned + gap * Math.max(0, pinnedEls.length - 1), MORE_W * ts, gap);
     plan.push({m, more, hide: chips.slice(keep), n: chips.length - keep, room: room_});
   }
   // write: hide what did not fit and say how many

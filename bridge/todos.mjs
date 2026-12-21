@@ -179,6 +179,9 @@ import {DEFAULT_APP} from "../tools/apps.mjs";
 import {agentStuck} from "./agents.mjs";
 import {storyRef} from "./stories-store.mjs";
 import {parseEvery, nextDue, everyText} from "./recur.mjs";
+import {TODO_SOURCE_TAGS, todoTag as tagOf, TODO_TABS, todoTab as tabOf, laterTag, TODO_HAND_ACTIONS, TODO_LATER_KINDS, todoHandRefusal as refusalOf, todoActions as actionsOf, TODO_STATUS_TONES, todoStatus, todoPriorityRank, todoDepths, sortTodos} from "../views/todos.mjs";
+// Thin bridge M2 (views/todos.mjs): the order, tab, tag, hand actions and status chip are made there, from the served row.
+export {TODO_SOURCE_TAGS, TODO_TABS, TODO_HAND_ACTIONS, TODO_LATER_KINDS, TODO_STATUS_TONES, todoStatus, todoPriorityRank};
 // prioBy is "user"; "josh" is what state files written before the rename carry, so it still reads as the user's.
 const isUserBy = by => by === "user" || by === "josh";
 
@@ -193,8 +196,6 @@ const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
 export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story", "group", "pause", "resume", "drop", "every"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
-const PRIORITY_RANK = {high: 0, low: 2}; // absent or "normal": 1
-export const todoPriorityRank = t => t && Object.hasOwn(PRIORITY_RANK, t.priority) ? PRIORITY_RANK[t.priority] : 1;
 // "high" | "normal" | "low" (any case, spaces trimmed); anything else throws {code: 400}.
 export function parsePriority(v) {
   const s = String(v == null ? "" : v).trim().toLowerCase();
@@ -279,50 +280,22 @@ export const TODO_SOURCES = ["quick", "issue", "plan", "ci", "review"];
 export const TODO_SYNC_ROWS_MAX = 200, TODO_SYNC_REPOS_MAX = 50, TODO_SYNC_DETAIL_MAX = 2 * 1024;
 const TODO_EXT_RX = /^(issue|plan|ci|question|review):[A-Za-z0-9._:\/#@!+=-]{1,240}$/;
 export const TODO_REVIEW_OPEN_MAX = 100; // open review rows one sync may hold (tools/review-comments.mjs ROWS_MAX)
-export const TODO_HAND_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "pause", "resume", "drop"]; // pause / resume / drop: a recurring row only (story #324) // done, undo, foryou refused on an external row (undo of a dismissed one apart); dismiss only on one; later / back (story #253) on any for-you or for-claude row but a question
-// The kinds a row may be parked in Later with (story #253): an `open` row is Later's own, a result is a record.
-export const TODO_LATER_KINDS = ["for-you", "for-claude"];
 export const todoIsExternal = t => !!t && (t.source === "issue" || t.source === "plan" || t.source === "ci" || t.source === "review");
 // The 200-open cap counts every open row but the questions: they have their own caps (20 open cards, 50 note rows), so
 // they never block his own adds or a sync.
-// What the clients draw, decided here once (docs/plans/2026-12-12-convention-audit.md B1, B2; to-do #126). Every served
-// row carries `tag` (the small source tag), `actions` (the hand actions his tap may ask for now: done, undo, delete,
-// foryou; the bridge refuses the others) and `ord` (its place in the served order); the page carries `counts`. A client
-// draws these and works none of them out; a row with a source or tag it does not know shows "Unknown" with no action.
-// tests/served-contract.test.mjs writes tests/contract/served.json from this code; the board and the app read it.
-export const TODO_SOURCE_TAGS = {quick: "Quick", issue: "Issue", plan: "Plan", ci: "CI", review: "Review", question: "Question"};
-export const todoTag = t => t.source === "issue" && String(t.ext || "").startsWith("issue:jira:") ? "Jira" : t.followUpOf && (t.source || "quick") === "quick" ? "Follow-up" : TODO_SOURCE_TAGS[t.source || "quick"] || "Unknown"; // to-do #1052: an answered question's follow-up
+// Each served row still carries `tag`, `actions`, `ord`, `tab` and (where shown) `status` (convention audit B1, B2) for
+// the clients that read them (the CLI, Siri, the legacy Swift panels); thin bridge M2: the rules are views/todos.mjs,
+// made there from the served row, and the board makes them itself. tests/served-contract.test.mjs writes
+// tests/contract/served.json from this code.
+// The facts views/todos.mjs's hand rule reads, from a stored row (its servedFacts makes the same from a served one).
+export const handFacts = (t, clock = Date.now()) => ({id: t.id, source: t.source, kind: t.kind, done: !!t.done, later: !t.done && !!t.later, repeats: todoRepeats(t), paused: todoPaused(t), notDue: todoNotDue(t, clock), runOf: t.runOf || null, dismissedAt: t.dismissedAt || 0, ask: t.ask || "", repo: t.repo});
+export const todoTag = t => tagOf(t);
 // The one check of a hand action (tick, un-tick, delete, Move to For you): the refusal sentence, or "" when it is allowed.
-export function todoHandRefusal(t, action) {
-  if (!TODO_HAND_ACTIONS.includes(action)) return "";
-  if (action === "pause" || action === "resume" || action === "drop") return todoRepeats(t) ? "" : "#" + t.id + " does not repeat" + (t.runOf ? ": it is a finished run of #" + t.runOf : ""); // story #324
-  if (t.runOf && action !== "delete") return "#" + t.id + " is a finished run of #" + t.runOf + ", a record; to run #" + t.runOf + " again now: --todo-not-before " + t.runOf + " none (or Move to ready)"; // story #324: an un-tick would make a twin row
-  if (action === "dismiss") return todoIsExternal(t) ? "" : "#" + t.id + " is not from a source (issue, plan, ci); only a source's row is dismissed: mark it done instead";
-  if (action === "later" || action === "back") { // story #253: parking moves no outcome, so a source's row may be parked too
-    if (t.source === "question") return "#" + t.id + " is a question: answer it (or let it expire); it does not move to Later";
-    if (t.source === "review") return "#" + t.id + " is a review comment: tick it (done) to mark it handled";
-    if (action === "later" && !TODO_LATER_KINDS.includes(t.kind)) return "#" + t.id + " is " + (t.kind === "open" ? "already in Later" : "a " + t.kind + " row: only a for-you or for-claude row moves to Later");
-    return "";
-  }
-  if (todoIsExternal(t) && action === "undo" && t.dismissedAt) return "";
-  if (t.source === "review" && action === "done") return ""; // story #178: his tick on a review row is a dismiss (todosActOne): the same comment never comes back
-  if (todoIsExternal(t) && !(t.source === "ci" && action === "delete")) return "#" + t.id + " comes from its " + t.source + " (" + (t.repo || "?") + "); it is done when the " + t.source + " says so, not by hand (dismiss it to hide it until the " + t.source + " reports something new: --todo-dismiss " + t.id + ")";
-  if (todoIsCardQuestion(t)) return "#" + t.id + " is a question card: answer it in the chat card (or on the row); it leaves the list when the card closes";
-  if (!Object.hasOwn(TODO_SOURCE_TAGS, t.source || "quick")) return "#" + t.id + " comes from an unknown source (" + String(t.source).slice(0, 40) + ")";
-  return "";
-}
-// The hand actions that would change the row now (a tick on an open row, an un-tick on a done one, Move to For you on an
-// open row of another kind, delete), each one the bridge accepts.
-export function todoActions(t, clock = Date.now()) {
-  const now = t.source === "review" ? {done: !t.done, undo: !!t.done} // story #178: one tick box (a dismiss underneath), no second button
-    : {done: !t.done && !todoNotDue(t, clock), undo: !!t.done, delete: true, foryou: !t.done && t.kind !== "for-you", dismiss: !t.done, later: !t.done && !t.later && TODO_LATER_KINDS.includes(t.kind), back: !t.done && !!t.later,
-      pause: todoRepeats(t) && !todoPaused(t), resume: todoPaused(t), drop: todoRepeats(t)}; // story #324
-  return TODO_HAND_ACTIONS.filter(a => now[a] && !todoHandRefusal(t, a));
-}
-// The tab a row belongs to (convention audit B1/B2; to-do #179), decided here and served as `tab`: catchUp (done, unseen),
-// done, forClaude, open (Later) or forYou. A client puts the row on that tab and keeps no rule of its own.
-export const TODO_TABS = ["forYou", "forClaude", "open", "catchUp", "done"];
-export const todoTab = t => { const turn = todoTurn(t); return t.done ? (t.unseen ? "catchUp" : "done") : turn === "claude" ? "forClaude" : turn === "later" ? "open" : "forYou"; };
+export const todoHandRefusal = (t, action) => refusalOf(handFacts(t), action);
+// The hand actions that would change the row now, each one the bridge accepts.
+export const todoActions = (t, clock = Date.now()) => actionsOf(handFacts(t, clock));
+// The tab a row is on (views/todos.mjs todoTab, from whose move it is).
+export const todoTab = t => tabOf({done: t.done, unseen: t.unseen, turn: todoTurn(t), kind: t.kind});
 // Lanes (docs/plans/2026-12-15-lanes-and-counts.md, part 1): a row sits in the lane of whoever has the next move. `kind`
 // is the row's home (who owns the outcome); a step may be marked as the user's or Claude's (`stepState[i].who`), and the
 // FIRST UNTICKED step decides whose move it is. Derived here, never stored:
@@ -533,28 +506,7 @@ function staleSet(box, t, body, now) {
   if (t.stale.length) { staleWords(box, t); t.rev = ++box.last; } else todoTick(box, t, now); // his own answers closed it: a plain tick of his, straight to Done
   return {todo: t, changed: true, stale: {row: id, did}};
 }
-// A done row's status chip (convention audit B1; to-do #179), served as `status: {text, tone}` only where a client shows
-// one: every done question row (how it ended), and a done row of any other source while it is in Catch up. tone: ok (his
-// answer or tick), claude (Claude closed it itself), info (finished by someone else; nothing missed), miss (the rest).
-export const TODO_STATUS_TONES = ["ok", "claude", "info", "miss"];
-const QUESTION_STATUS = {answered: ["Answered", "ok"], "timed out": ["Timed out", "miss"], withdrawn: ["Withdrawn", "miss"], closed: ["Closed", "miss"], superseded: ["Superseded", "miss"], "decided by Claude": ["Claude decided", "claude"]};
-export function todoStatus(t) {
-  if (!t.done) return null;
-  const st = (text, tone) => ({text, tone});
-  if (t.dismissedAt) return t.source === "review" ? st("Handled", t.dismissedBy === "user" ? "ok" : "claude") : st("Dismissed", t.dismissedBy === "user" ? "ok" : "claude");
-  if (t.source === "question") {
-    if (t.outcome) return QUESTION_STATUS[t.outcome] ? st(...QUESTION_STATUS[t.outcome]) : st(String(t.outcome), "miss");
-    return t.ask || t.doneNote === "answered in the chat" ? st("Answered", "ok") : st("Done", "ok"); // a row ticked before `outcome` existed: a card row was only ever ticked by its answer
-  }
-  if (!t.unseen) return null;
-  switch (t.doneBy) {
-    case undefined: case null: case "": return st("Done", "ok");
-    case "auto": return st("Auto-closed", "info");
-    case "claude": return st("Done by Claude", "info");
-    case "source": return t.source === "plan" ? st("Plan done", "info") : t.source === "ci" ? st("CI green", "info") : t.source === "review" ? st("Answered", "info") : st("Issue closed", "info");
-    default: return st(String(t.doneBy), "miss");
-  }
-}
+// A done row's status chip: views/todos.mjs todoStatus (re-exported above), served as `status` where one is shown.
 // Counted on the app icon's badge (the board counts the rows a tab lists itself): his own ready for-you rows. Issue, plan, ci and question rows (they carry `ext`)
 // are his backlog, not "waiting on you now". A review row (story #178: someone commented on his change) is: it waits on his reply.
 export const todoWaitsOnHim = (t, waits) => !t.done && todoTurn(t) === "you" && (!t.ext || t.source === "review") && !waits;
@@ -1353,25 +1305,18 @@ export function todoRepeatServed(t, now = Date.now()) {
   return {text: everyText(t.every), ...(paused ? {paused: true} : at > now ? {next: at} : (at || +t.readyAt) ? {due: at || +t.readyAt} : {}), runs: +t.runs || 0, ...(t.lastRun ? {lastRun: +t.lastRun} : {})};
 }
 export const todoRepeatText = (rp, now = Date.now()) => rp.text + " · " + (rp.paused ? "paused" : rp.next ? "next " + notBeforeText(rp.next, now) : rp.due ? "due since " + notBeforeText(rp.due, now) : "due now"); // no time (moved to ready by hand): "due now", never an unset time
+const STORED = Symbol("stored row");
 export function todosView(box, since, opts = {}) {
   if (since != null && since !== "" && +since === box.last) return {last: box.last, unchanged: true};
   const now = opts.now == null ? Date.now() : +opts.now; // the not-before clock (to-do #211)
   const byId = new Map(box.todos.map(x => [x.id, x]));
-  const waits = new Map(), blocks = new Map(), depths = new Map();
+  const waits = new Map(), blocks = new Map();
   for (const t of box.todos) if (!t.done) {
     const w = todoWaits(box, t, byId, now);
     if (w.length) waits.set(t.id, w);
     for (const x of w) if (x.todo != null) { if (!blocks.has(x.todo)) blocks.set(x.todo, []); blocks.get(x.todo).push(t.id); }
   }
-  const depth = (id, seen = new Set()) => { // 1 + the deepest unfinished to-do wait; a hand-edited cycle cannot hang it
-    if (depths.has(id)) return depths.get(id);
-    if (seen.has(id)) return 1;
-    seen.add(id);
-    let d = 1;
-    for (const x of waits.get(id) || []) if (x.todo != null && waits.has(x.todo)) d = Math.max(d, 1 + depth(x.todo, seen));
-    depths.set(id, d);
-    return d;
-  };
+  const depths = todoDepths([...waits].map(([id, w]) => ({id, waits: w}))); // views/todos.mjs: the same rule the board sorts by
   const idles = new Map(); // idle rows (todoIdle): served on the row and counted
   for (const t of box.todos) { const i = todoIdle(box, t, byId, now); if (i) idles.set(t.id, i); }
   const serve = t => {
@@ -1386,7 +1331,7 @@ export function todosView(box, since, opts = {}) {
     if (!r.steps && !r.why && !r.doneWhen && todoRunOn(r.detail)) { const p = todoSplitDetail(r.detail); if (p) { const {stepMeta, ...q} = p; Object.assign(r, q); } } // to-do #283: an old run-on row reads structured
     if (r.steps && r.steps.length) { r.stepState = todoStepState({steps: r.steps, stepState}); if (todoStepTickable(t) && !todoNotDue(t, now)) r.stepTicks = true; } // to-do #295; story #324: a recurring row only while due
     if (t.done) return r;
-    if (later) { const home = todoTurn({...t, later: false}); r.later = {for: home, tag: home === "claude" ? "For Claude" : "For you"}; } // story #253: whose it stays, and the column Bring back returns it to
+    if (later) { const home = todoTurn({...t, later: false}); r.later = {for: home, tag: laterTag(home)}; } // story #253: whose it stays, and the column Bring back returns it to
     { // lanes: whose move it is, since when, his step when the move is his by a step, and how it changed hands
       const turn = todoTurn(t), s = todoOpenStep(t);
       if (turn) r.turn = turn;
@@ -1409,21 +1354,20 @@ export function todosView(box, since, opts = {}) {
     const w = waits.get(t.id);
     if (w) {
       r.waits = w.map(x => x.notBefore != null ? {notBefore: x.notBefore, label: todoRepeats(t) ? (todoPaused(t) ? "paused" : "next " + notBeforeText(x.notBefore, now)) : "from " + notBeforeText(x.notBefore, now)} : x.todo != null ? {todo: x.todo, title: byId.get(x.todo).title} : x.change != null ? {change: x.change, label: x.label || x.change, ...(x.st ? {problem: x.st} : {})} : {agent: x.agent, label: x.label || x.agent, ...(x.st ? {problem: x.st} : {})});
-      r.depth = depth(t.id);
+      r.depth = depths.get(t.id);
     }
     if (blocks.has(t.id)) r.blocks = blocks.get(t.id).sort((a, b) => a - b);
     if (readyAt && !w) r.readyAt = readyAt;
     if (r.waits || r.blocks || r.repeat) r.chips = todoChips(r, byId, opts.changes, now);
     return r;
   };
-  const newest = (a, b) => b.created - a.created || b.id - a.id;
-  const step = (a, b) => (a.order || Infinity) - (b.order || Infinity) || 0; // rows with an order first, ascending (Infinity - Infinity is NaN: 0)
-  const open = box.todos.filter(t => !t.done);
-  const prio = (a, b) => todoPriorityRank(a) - todoPriorityRank(b); // high, normal, low
-  const ready = open.filter(t => !waits.has(t.id)).sort((a, b) => prio(a, b) || step(a, b) || newest(a, b));
-  const blocked = open.filter(t => waits.has(t.id)).sort((a, b) => depth(a.id) - depth(b.id) || prio(a, b) || step(a, b) || newest(a, b));
-  const done = box.todos.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0) || b.id - a.id);
-  const rows = [...ready, ...blocked, ...done].map((t, ord) => { const st = todoStatus(t); return {...serve(t), tag: todoTag(t), actions: todoActions(t, now), ord, tab: todoTab(t), blocked: waits.has(t.id), ...(st ? {status: st} : {})}; });
+  // The order (views/todos.mjs sortTodos, over the served rows: the board sorts them with the same function) and, for
+  // the clients that still read them, each row's tag, actions, place, tab and status (views/todos.mjs).
+  const rows = sortTodos(box.todos.map(t => [serve(t), t]).map(([r, t]) => Object.assign(r, {[STORED]: t}))).map((r, ord) => {
+    const t = r[STORED], st = todoStatus(t);
+    delete r[STORED];
+    return {...r, tag: todoTag(t), actions: todoActions(t, now), ord, tab: todoTab(t), blocked: waits.has(t.id), ...(st ? {status: st} : {})};
+  });
   const tab = t => { const k = todoTab(t); return k === "forYou" || k === "done" ? "" : k; };
   const counts = {forYou: 0, forClaude: 0, open: 0, catchUp: 0};
   for (const t of box.todos) {

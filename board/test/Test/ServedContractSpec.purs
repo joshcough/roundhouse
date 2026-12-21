@@ -27,8 +27,9 @@ import Component.ChatPanel (holdAllow, holdDeny, holdHead)
 import Component.ConnHelpers (chatWarningOf, connState)
 import Component.TodosHelpers (Tab(..), chipsOf, statusChip, tabOf, tagOf)
 import Foreign.Object as FO
-import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toBoolean, toString)
-import Data.Array (elem, filter, find, foldl, init, last, length, mapMaybe, replicate)
+import Data.Argonaut.Core (Json, fromArray, fromObject, jsonNull, stringify, toArray, toBoolean, toString)
+import Data.Array (drop, elem, filter, find, foldl, init, last, length, mapMaybe, replicate, reverse, sortBy, take)
+import Data.Foldable (for_)
 import Data.Traversable (traverse)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Effect.Aff (Aff)
@@ -45,6 +46,10 @@ load = do
   case parse t of
     Just j -> pure j
     Nothing -> fail "served.json is not JSON" *> pure jsonNull
+
+-- | A page with its `todos` list rearranged (the board must not rely on the served order).
+mapTodos :: (Array Json -> Array Json) -> Json -> Json
+mapTodos f j = maybe j (\o -> fromObject (FO.insert "todos" (fromArray (f (arr o "todos"))) o)) (obj j)
 
 -- | The value at a path of object keys (null when any is missing).
 at :: Json -> Array String -> Json
@@ -114,11 +119,21 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
         got `shouldEqual` want
         map _.id (filter _.ticks want) `shouldEqual` [ 25, 26, 27 ]
         map (\w -> map _.done w.st) (filter (\w -> w.id == 27) want) `shouldEqual` [ [ true, true, true, false ] ]
-  it "to-dos from a newer bridge: an unknown source is Unknown with no tap; a tag the bridge names is drawn as it is" do
+  -- Thin bridge M2: the board makes the tag and the taps itself (views/todos.mjs), so a served tag or action list is not
+  -- read: a source it does not know is Unknown with no tap, whatever a newer bridge names it (the app still draws the
+  -- served tag: expectTodos).
+  it "to-dos from a newer bridge: an unknown source is Unknown with no tap, a served tag or tap list notwithstanding" do
     j <- load
     case decodeTodosPage (at j [ "unknown", "todos" ]) of
       Nothing -> fail "the unknown todos did not decode"
-      Just p -> map (\t -> { id: t.id, tag: tagOf t, actions: handActions t }) p.todos.items `shouldEqual` mapMaybe todoWant (list j [ "unknown", "expectTodos" ])
+      Just p -> sortBy (comparing _.id) (map (\t -> { id: t.id, tag: tagOf t, actions: handActions t }) p.todos.items) `shouldEqual` map (\w -> w { tag = "Unknown", actions = [] }) (mapMaybe todoWant (list j [ "unknown", "expectTodos" ]))
+  it "to-dos: the board puts the rows in order itself (thin bridge M2), whatever order they come in" do
+    j <- load
+    let want = mapMaybe (\x -> obj x >>= \o -> int o "id") (list j [ "todos", "expect", "rows" ])
+    for_ [ reverse, \xs -> drop 7 xs <> take 7 xs ] \shuffle ->
+      case decodeTodosPage (mapTodos shuffle (at j [ "todos", "served" ])) of
+        Nothing -> fail "the todos page did not decode"
+        Just p -> map _.id p.todos.items `shouldEqual` want
   it "agents: the kind and the Finished count are the bridge's; an unknown kind draws the unknown glyph" do
     j <- load
     case decodeAgentsPage (at j [ "agents", "served" ]) of
@@ -149,7 +164,7 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
         got `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, tab: _, blocked: fromMaybe false (bool o "blocked"), status: field o "status" >>= obj >>= \st -> { text: _, tone: _ } <$> str st "text" <*> str st "tone" } <$> int o "id" <*> str o "tab") (list j [ "todos", "expect", "rows" ])
     case decodeTodosPage (at j [ "unknown", "todoTabs" ]) of
       Nothing -> fail "the unknown tabs did not decode"
-      Just p -> map (\t -> { id: t.id, tab: tabKey (tabOf t) }) p.todos.items `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, tab: _ } <$> int o "id" <*> str o "tab") (list j [ "unknown", "expectTodoTabs" ])
+      Just p -> sortBy (comparing _.id) (map (\t -> { id: t.id, tab: tabKey (tabOf t) }) p.todos.items) `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, tab: _ } <$> int o "id" <*> str o "tab") (list j [ "unknown", "expectTodoTabs" ])
   it "agents: a worker's steps and the bar (an open one when all are ticked) are the bridge's (to-dos #301, #324)" do
     j <- load
     case decodeAgentsPage (at j [ "agents", "served" ]) of

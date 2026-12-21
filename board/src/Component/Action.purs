@@ -52,6 +52,8 @@ data Action
   -- | docs/plans/2026-12-11-question-expiry.md: a question row's option. A click selects it (highlighted; the list stops
   -- | reordering while one is selected); the row's Send confirms it as his answer; a second click on it, or Cancel, drops it.
   | PickOption Int String
+  -- | #1999: a tap on an option of a question drawn in its note (Chat): sent at once as his answer to the row
+  | AnswerNote Int String
   | SendPick
   | CancelPick
   -- | #2013: Reply on a chat bubble (his message or Claude's note): the chip over the box, the send carries replyTo

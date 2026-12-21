@@ -124,7 +124,9 @@ async function bridge(t, {dir, tools, prs, env = {}}) {
     await ev({event: "start", session: "s1", agentId: id, agentType: "general-purpose"});
     await ev({event: "handback", agentId: id, phase: "post", text: "report\n" + JSON.stringify(result), result});
   };
-  const read = f => { try { return JSON.parse(readFileSync(path.join(st, f), "utf8")); } catch { return null; } };
+  // The bridge writes its state files in place (writeFileSync), so a read can land mid-write and see half a file: read
+  // again until it parses (CI run 50754875029 read an empty terminal.json right after a wake row was written).
+  const read = f => { for (let i = 0; i < 50; i++) { let s; try { s = readFileSync(path.join(st, f), "utf8"); } catch { return null; } try { return JSON.parse(s); } catch { /* torn: read again */ } } return null; };
   const handled = id => ((read("reports.json") || {agents: {}}).agents || {})[id];
   const settled = id => until(() => id + " handled\n" + B.out(), () => { const h = handled(id); return h && h.state !== "checking" ? h : null; });
   const terms = () => ((read("terminal.json") || {}).msgs || []);

@@ -52,6 +52,8 @@ import Test.ReviewTodosSpec as ReviewTodos
 import Test.HideMergedSpec as HideMerged
 import Test.AutofixSpec as Autofix
 import Test.TodoQuestionsSpec as TodoQuestions
+import Test.NoteQuestionsSpec as NoteQuestions
+import Test.OutboxSpec as Outbox
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
 import Test.StarsSpec as Stars
@@ -116,6 +118,8 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   HideMerged.spec
   Autofix.spec
   TodoQuestions.spec
+  NoteQuestions.spec
+  Outbox.spec
   ShouldFix.spec
   AgentLinks.spec
   Wrong.spec

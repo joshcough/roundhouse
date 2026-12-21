@@ -4,7 +4,7 @@
 module Bridge.Types.Status
   ( Status
   , AiText
-  , decodeAiText
+  , aiTextOf
   , QuestionCard
   , CardQuestion
   , Hold
@@ -39,15 +39,15 @@ type QuestionCard = { id :: String, app :: String, questions :: Array CardQuesti
 -- | cardButtons; convention audit B1); Nothing from an older bridge, which keeps the board's own words.
 type Hold = { id :: String, kind :: String, tool :: String, summary :: String, worker :: String, reason :: String, retry :: Boolean, what :: String, head :: Maybe String, allow :: Maybe String, deny :: Maybe String }
 
--- | The words for the AI state, as the bridge decided them (bridge/served.mjs aiText; to-do #179): the label beside the
--- | dot ("" when listening), its tooltip, the line over the chat (Nothing when listening).
+-- | The words for the AI state (views/words.mjs aiText, by FFI; thin bridge M5): the label beside the dot ("" when
+-- | listening), its tooltip, the line over the chat (Nothing when listening). Made by the board from `aiState`; the
+-- | served `aiText` is the same file's, left for the legacy Swift panels. A state it does not know: the unknown words.
 type AiText = { label :: String, tip :: String, warning :: Maybe String }
 
-decodeAiText :: Json -> Maybe AiText
-decodeAiText j = do
-  o <- obj j
-  tip <- str o "tip"
-  pure { label: strOr "" o "label", tip, warning: str o "warning" }
+foreign import aiWords :: String -> { label :: String, tip :: String, warning :: String }
+
+aiTextOf :: String -> AiText
+aiTextOf st = let w = aiWords st in { label: w.label, tip: w.tip, warning: if w.warning == "" then Nothing else Just w.warning }
 
 -- | Compact (to-do #516, bridge/compact.mjs): sent to both boards (the Mac's and the apps', #1492), only while the main Claude runs inside
 -- | tmux (no field: no button). ready: it is idle, so Compact types /compact now; why: the first reason it is not. noteMax:
@@ -84,7 +84,6 @@ type Status =
   { now :: Maybe String
   , nowAt :: Maybe Number
   , aiState :: String
-  , aiText :: Maybe AiText
   , aiLive :: Boolean
   , waiting :: Int
   , cards :: Array QuestionCard
@@ -149,9 +148,8 @@ legacyNotices o =
       Just w | boolOr false w "notListening", Just t <- str w "notice" -> [ { id: "not-listening", level: "warning", text: t, since: 0.0, action: Nothing } ]
       _ -> []
 
--- | bridge/served.mjs APPROVALS_OFF_TEXT, for an older bridge that sends no notices.
-approvalsOffText :: String
-approvalsOffText = "Approvals are off on this bridge, so refused commands can't be allowed from here. Fix: run ~/bin/update-bridges.sh"
+-- | views/words.mjs APPROVALS_OFF_TEXT (the bridge's approvals-off notice), for an older bridge that sends no notices.
+foreign import approvalsOffText :: String
 
 decodeStatus :: Json -> Maybe Status
 decodeStatus j = do
@@ -161,7 +159,6 @@ decodeStatus j = do
     { now: n >>= \x -> str x "text"
     , nowAt: n >>= \x -> num x "t"
     , aiState: strOr (if boolOr false o "aiLive" then "live" else "offline") o "aiState"
-    , aiText: field o "aiText" >>= decodeAiText
     , aiLive: boolOr false o "aiLive"
     , waiting: length (arr o "asks") + length (arr o "cards")
     , cards: mapMaybe decodeCard (arr o "cards")

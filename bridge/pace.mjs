@@ -21,6 +21,7 @@
 // on: a `- pace by plan: on|off` line under `## Limits` in coordinator.md when there is one (`forced`), else the
 // board's switch.
 // Pure but for readPace / writePace (no clock: callers pass now).
+import {spanText} from "../views/words.mjs"; // the one span spec, the board's too ("42m", "1h 05m", "3d")
 import fs from "node:fs";
 import path from "node:path";
 import {liveWindows, usageLimit, windowLabel, STILL_MS} from "./plan-usage.mjs";
@@ -95,8 +96,6 @@ function spent(byHour, from, to) {
 
 const pct1 = n => Math.round(n);
 const daysText = ms => { const h = Math.max(0, Math.round(ms / HOUR_MS)); return h < 24 ? `${h} h` : `${Math.floor(h / 24)} d ${h % 24} h`; };
-// the board's own way to say a span (Utils.Time.span), so the two cards read the same: "42m", "1h 05m", "3d"
-const spanText = ms => { const m = Math.floor(Math.max(0, ms) / 60000); return m < 1 ? "under 1m" : m < 60 ? m + "m" : m < 48 * 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : Math.floor(m / 1440) + "d"; };
 const workers = n => `${n} worker${n === 1 ? "" : "s"}`;
 
 /**

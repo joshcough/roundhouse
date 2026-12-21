@@ -24,11 +24,10 @@ import Prelude
 
 import Data.Argonaut.Core (Json)
 import Data.Array (all, length, mapWithIndex, concat, mapMaybe)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String.CodeUnits (toCharArray)
 import Data.String as S
 import Data.Foldable (foldl)
-import Data.Int (round)
 import Utils.Json (Obj, arr, field, num, obj, str, strOr)
 
 type Pairing = { state :: String, expiresAt :: Number, why :: String }
@@ -98,6 +97,12 @@ decodeQr j = do
   else pure { rows, expiresAt, text }
 
 foreign import qrRows :: String -> Array String
+foreign import usagePeakImpl :: Usage -> Boolean -> Number -> Number
+foreign import usageWarningImpl :: Usage -> Boolean -> Number -> String
+-- | 12.3, 40 (one decimal at most): views/words.mjs pctText.
+foreign import pctText :: Number -> String
+-- | 24,680: views/words.mjs groupedText.
+foreign import grouped :: Number -> String
 
 -- | The dark runs of each row, {x, y, w}, for drawing (one rectangle per run).
 qrRuns :: Array String -> Array { x :: Int, y :: Int, w :: Int }
@@ -137,7 +142,7 @@ meterPct n limit = if limit <= 0.0 then 0.0 else max 0.0 (min 100.0 (n / limit *
 -- | The fuller of the two limits (Worker requests, Durable Object requests), in percent: what the warnings and the
 -- | header's gauge go by.
 usagePeak :: Usage -> Number
-usagePeak u = max (meterPct u.today u.limit) (maybe 0.0 (\d -> meterPct d u.limit) u.durableObjects)
+usagePeak u = usagePeakImpl u (isJust u.durableObjects) (fromMaybe 0.0 u.durableObjects)
 
 -- | The header's small gauge shows from half the free day on.
 gaugeShown :: Usage -> Boolean
@@ -150,24 +155,9 @@ usageSource u = case u.source of
   _ -> "Counted by the relay: this Mac's devices only, so Cloudflare's own count is higher. A read-only Cloudflare Analytics token gives the exact number (docs/phone-approvals.md, \"The relay meter\")."
     <> (if u.cloudflareError == "" then "" else " Cloudflare's count could not be read: " <> u.cloudflareError <> ".")
 
--- | The words under it at 80% and 95% (Cloudflare resets the count at 00:00 UTC); Nothing below 80%.
+-- | The words under it at 80% and 95% (Cloudflare resets the count at 00:00 UTC); Nothing below 80%. views/words.mjs
+-- | usageWarningText: the relay-budget notice's words too.
 usageWarning :: Usage -> Maybe String
-usageWarning u = case u.level of
-  "error" -> Just ("The relay has used " <> pctText (usagePeak u) <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. When they run out, the app's board and device approvals stop until 00:00 UTC; prompts stay on the Mac.")
-  "warn" -> Just ("The relay has used " <> pctText (usagePeak u) <> "% of Cloudflare's free " <> grouped u.limit <> " requests for today. The count resets at 00:00 UTC.")
-  _ -> Nothing
-
--- | 12.3, 40 (one decimal at most).
-pctText :: Number -> String
-pctText p =
-  let
-    tenths = round (p * 10.0)
-  in
-    show (tenths / 10) <> (if tenths `mod` 10 == 0 then "" else "." <> show (tenths `mod` 10))
-
-grouped :: Number -> String
-grouped n = go (show (round n))
-  where
-  go s
-    | S.length s <= 3 = s
-    | otherwise = go (S.take (S.length s - 3) s) <> "," <> S.drop (S.length s - 3) s
+usageWarning u = case usageWarningImpl u (isJust u.durableObjects) (fromMaybe 0.0 u.durableObjects) of
+  "" -> Nothing
+  w -> Just w

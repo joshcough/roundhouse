@@ -130,3 +130,31 @@ export function sortTodos(rows) {
   const done = rows.filter(r => r.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0) || b.id - a.id);
   return [...ready, ...blocked, ...done];
 }
+
+// --- the time words in the chips (to-do #2167; thin bridge M5). A time is drawn in a time zone: the bridge serves its
+// chips, a wait's label and a run's words in the Mac's zone (no zone: the process's own) for the CLI and the legacy
+// Swift panels; the board makes them at draw time in the device's (no zone in the browser: the device's own), so on an
+// iPad in another zone a start time reads by the iPad's clock. `zone`: an IANA name (tests; "Asia/Manila"), else local.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const p2 = n => String(n).padStart(2, "0");
+const ZONED = new Map();
+function partsIn(ms, zone) {
+  const d = new Date(+ms);
+  if (!zone) return {y: d.getFullYear(), mo: d.getMonth(), day: d.getDate(), h: d.getHours(), mi: d.getMinutes()};
+  if (!ZONED.has(zone)) ZONED.set(zone, new Intl.DateTimeFormat("en-US", {timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23"}));
+  const o = {};
+  for (const x of ZONED.get(zone).formatToParts(d)) o[x.type] = x.value;
+  return {y: +o.year, mo: +o.month - 1, day: +o.day, h: +o.hour % 24, mi: +o.minute};
+}
+/** "Dec 14 21:00" (the year too when it is not this year's), in `zone`. */
+export function notBeforeText(ms, now = Date.now(), zone = undefined) {
+  const a = partsIn(ms, zone);
+  return MONTHS[a.mo] + " " + a.day + (a.y !== partsIn(now, zone).y ? " " + a.y : "") + " " + p2(a.h) + ":" + p2(a.mi);
+}
+/** A recurring row's chip ({text, next?, due?, paused?} as served): "daily 07:00 · next Dec 19 07:00" | "· due since …" |
+ *  "· paused" | "· due now" (no time: moved to ready by hand). The schedule's own words (`text`) are the bridge's. */
+export const todoRepeatText = (rp, now = Date.now(), zone = undefined) => rp.text + " · " + (rp.paused ? "paused" : rp.next ? "next " + notBeforeText(rp.next, now, zone) : rp.due ? "due since " + notBeforeText(rp.due, now, zone) : "due now");
+/** A start time's chip and its wait's label: "from Dec 14 21:00"; on a recurring row "next …" or "paused". */
+export const startText = (ms, repeats, paused, now = Date.now(), zone = undefined) => repeats ? (paused ? "paused" : "next " + notBeforeText(ms, now, zone)) : "from " + notBeforeText(ms, now, zone);
+/** A finished run of a recurring row (story #324): "Run 3 · Dec 19 07:12", at when it was ticked. */
+export const runText = (n, at, now = Date.now(), zone = undefined) => "Run " + (+n || 0) + " · " + notBeforeText(+at || 0, now, zone);

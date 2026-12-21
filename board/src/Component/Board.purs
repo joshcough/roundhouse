@@ -220,7 +220,7 @@ type State =
   , todoSrc :: SrcFilter -- the From chips, saved as board.todoFrom
   , project :: Proj.Project -- story #248: the lane bar's Project menu, every panel narrowed to it (board.project, the device's)
   , blockedFolded :: Boolean
-  , todoGroupFolds :: Array String -- story #358: the to-do groups folded (their keys; board.todoGroupFolds, one a line: a device key like the Blocked fold, since the app's own bridge-key list is not changed here)
+  , todoGroupFolds :: Array String -- story #358: the to-do groups folded (their keys; board.todoGroupFolds, one a line: a bridge's own key, since a group's name or story is that bridge's, to-do #1825)
   , changes :: Array Change
   , showEnded :: Boolean -- story #246: merged and closed changes shown (board.changesShowEnded; off by default)
   , changesLoaded :: Boolean
@@ -3068,7 +3068,7 @@ dismiss id = do
 -- | Later and Bring back (story #253): the rows move tab at once (Later; or each its owner's column, the bridge's
 -- | `later.for`), are sent, and are put back as they were on a refusal (with the reason). The next poll brings the
 -- | bridge's own view of them. Story #358: a group's button sends its rows in one call (POST /v1/todos/later); where that
--- | route is not open (the app's board, until its relay lists it) each row is sent with its own action. A row already in
+-- | route is not open (an app that never paired, or an older bridge) each row is sent with its own action. A row already in
 -- | flight is left to its own request.
 moveLater :: forall o m. MonadAff m => MonadBridge m => Array Int -> Boolean -> Boolean -> H.HalogenM State Action () o m Unit
 moveLater ids park batch = do
@@ -3084,7 +3084,7 @@ moveLater ids park batch = do
       putBack bad = H.modify_ \st -> st { todos = map (\t -> maybe t identity (find (\x -> x.id == t.id && elem t.id bad) rows)) st.todos }
     H.modify_ \st -> st { ticking = sent <> st.ticking, todos = map (\t -> if elem t.id sent then moved t else t) st.todos, tickError = Nothing, openTodos = filter (\x -> not (elem x sent)) st.openTodos } -- review: they arrive closed, as their new neighbours are
     r0 <- if batch then laterTodos sent park else laterTodo (fromMaybe 0 (head sent)) park
-    -- the app's board has no batch route yet: one action a row; the rows refused are put back, the first refusal said
+    -- an older bridge or an unpaired app has no batch route: one action a row; the rows refused are put back, the first refusal said
     res <- case r0 of
       Left e | batch && routeClosed e -> foldM (\acc id -> do
         x <- laterTodo id park
@@ -3102,7 +3102,7 @@ moveLater ids park batch = do
       H.modify_ _ { tickError = Just { text: errorText e, at: now } }
       failed e
   where
-  -- the batch route is not open here (the app's board, until its relay lists it)
+  -- the batch route is not open here (an older bridge, or an app that never paired: "the app's board may not ...")
   routeClosed = case _ of
     Missing -> true
     Refused m -> contains (Pattern "app's board may not") m

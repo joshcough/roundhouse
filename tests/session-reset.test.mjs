@@ -15,6 +15,7 @@ import {allows} from "../bridge/actor.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {pairedApp} from "./helpers/app-key.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (f, ms = 8000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out"); await sleep(50); } };
@@ -63,10 +64,10 @@ test("sendClear types /clear and Return; sendRestart respawns the pane only when
   }
 });
 
-test("the routes: on the Mac's board list (not the app's yet), POST only, the person's tap only", () => {
+test("the routes: on the Mac's board list and the app's (to-do #1834), POST only, the person's tap only", () => {
   for (const p of ["/v1/session/clear", "/v1/session/restart"]) {
     assert.equal(boardRouteOk("POST", p), true); assert.equal(boardRouteOk("GET", p), false);
-    assert.equal(appBoardRouteOk("POST", p), false); assert.ok(APP_BOARD_MAC_ONLY[p], "the app's relay does not pass it yet: the Mac's board only");
+    assert.equal(appBoardRouteOk("POST", p), true); assert.equal(appBoardRouteOk("GET", p), false); assert.ok(!APP_BOARD_MAC_ONLY[p]);
   }
   assert.deepEqual(["person", "claude", "unknown"].map(a => allows("session-reset", a)), [true, false, false]);
 });
@@ -88,17 +89,17 @@ if (a[2] === "display-message") process.stdout.write(${JSON.stringify(String(pro
   chmodSync(bin, 0o755);
   return {bin, dialogOnType: () => writeFileSync(path.join(dir, "slow"), ""), inMode: on => on ? writeFileSync(path.join(dir, "inmode"), "") : rmSync(path.join(dir, "inmode"), {force: true}), calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []};
 }
-async function bridge(t, {start = LAUNCH([]), env = {}} = {}) {
+async function bridge(t, {start = LAUNCH([]), env = {}, args = []} = {}) {
   const dir = tempDir(t, "nr-reset-");
   const tm = fakeTmux(dir, start), port = testPort();
-  const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none"],
+  const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude", "--web", "none", ...args],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_PHONE_RELAY: "", BRIDGE_SUPERVISED: "0", NR_TEST_PROFILE: "{}",
       BRIDGE_TMUX: tm.bin, BRIDGE_COMPACT_IDLE_MS: "300", BRIDGE_COMPACT_TICK_MS: "100000", BRIDGE_COMPACT_RECENT_MS: "1", BRIDGE_COMPACT_WHEN_DONE: "",
       BRIDGE_SESSION_WAKE_DELAY_MS: "100", BRIDGE_SESSION_WAKE_RETRY_MS: "100", BRIDGE_SESSION_WAKE_WAIT_MS: "3000", ...env}, stdio: ["ignore", "pipe", "pipe"]});
   stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
-  const b = {tm, out: () => out, origin: "http://127.0.0.1:" + port};
+  const b = {tm, dir, out: () => out, origin: "http://127.0.0.1:" + port};
   b.req = (method, p, headers, body) => new Promise((resolve, reject) => {
     const data = body == null ? null : JSON.stringify(body);
     const r = httpx.request({host: "127.0.0.1", port, method, path: p, headers: {host: "127.0.0.1:" + port, ...(headers || {}), ...(data != null ? {"content-type": "application/json", "content-length": Buffer.byteLength(data)} : {})}}, res => {
@@ -125,7 +126,8 @@ test("Clear: greyed mid-turn, his tap only; types /clear when idle, then the wak
   let s = await until(b.session);
   assert.equal(s.clear.ready, false); assert.match(s.clear.why, /middle of a turn/);
   const app = (await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat"})).json;
-  assert.ok(app.compact && app.session === undefined, "the app's board: Compact alone until its relay passes Clear and Restart");
+  assert.ok(app.compact); assert.deepEqual(app.session, await b.session(), "the app's board gets the same menu (to-do #1834)");
+  assert.equal((await b.req("GET", "/v1/status", {"x-nr-app": "chat"})).json.session, undefined, "not a board: no menu");
   assert.equal((await b.keyed("POST", "/v1/session/clear", {})).status, 409);
   await b.hook("Stop");
   s = await until(async () => { const x = await b.session(); return x.clear.ready && x; });
@@ -208,4 +210,36 @@ test("Restart refused for a pane no launcher started; no wake comes back: the st
   await b.register("sess-late", "clear"); // it comes back late after all: woken, no longer "lost" (code review 4)
   await until(() => b.typed().length === 2);
   await until(async () => (await b.session()).after.state === "back");
+});
+
+test("the app's board (to-do #1834): a paired device clears and restarts; an unpaired one, a forged key and a caller without the bridge's token are refused, and nothing is typed", async t => {
+  const TOKEN = "tok-reset", bearer = {authorization: "Bearer " + TOKEN};
+  const b = await bridge(t, {args: ["--token", TOKEN]});
+  const plain = b.req; // the session's own calls carry the token too
+  b.req = (method, p, headers, body) => plain(method, p, {...bearer, ...(headers || {})}, body);
+  await b.register(); await b.hook("Stop");
+  const board = {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-device": "ipad-1"};
+  const key = pairedApp(path.join(b.dir, "jobs", "state"))["x-nr-app-key"], paired = {...board, "x-nr-app-key": key};
+  const s = await until(async () => { const x = (await b.req("GET", "/v1/status", paired)).json.session; return x && x.clear.ready && x.restart.ready && x; });
+  assert.deepEqual([s.clear.why, s.restart.why], ["", ""]);
+  for (const kind of ["clear", "restart"]) {
+    const p = "/v1/session/" + kind;
+    for (const [who, headers] of [["never paired", board], ["a forged key", {...board, "x-nr-app-key": "x".repeat(43)}], ["another device with the key", {...paired, "x-nr-device": "ipad-2"}]]) {
+      const r = await b.req("POST", p, headers, {});
+      assert.deepEqual([r.status, r.json.error.code], [403, "person-proof"], kind + ": " + who);
+    }
+    for (const auth of [{}, {authorization: "Bearer nope"}]) {
+      const r = await plain("POST", p, {...paired, ...auth}, {});
+      assert.deepEqual([r.status, r.json.error.code], [401, "token"], kind + ": paired, but without the bridge's token");
+    }
+    assert.equal((await b.req("GET", p, paired)).status, 403, "POST only");
+  }
+  assert.deepEqual([b.typed(), b.respawns()], [[], []]);
+  const c = await b.req("POST", "/v1/session/clear", paired, {});
+  assert.equal(c.status, 200, c.text); assert.deepEqual(b.typed(), ["/clear"]);
+  assert.match(b.out(), /clear \(app board\)/);
+  await b.register("sess-1b", "clear");
+  await until(async () => { const x = (await b.req("GET", "/v1/status", paired)).json.session; return x.after && x.after.state === "back" && x.restart.ready; });
+  const r = await b.req("POST", "/v1/session/restart", paired, {});
+  assert.equal(r.status, 200, r.text); assert.equal(b.respawns().length, 1);
 });

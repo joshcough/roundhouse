@@ -52,7 +52,7 @@ chip p = case p.session of
 -- | The menu under the header (open), or the confirm of the one picked (ask).
 menu :: forall w. SessionIn -> HH.HTML w Action
 menu p = case p.session, p.compact of
-  _, Just c | p.open && p.ask == Just "compact" -> panel (compactBox c) -- also from the apps' board, which has no menu, only the Compact button
+  _, Just c | p.open && p.ask == Just "compact" -> panel (compactBox c) -- also from an older bridge's plain Compact button, which has no menu
   Just ctl, Just c | p.open ->
     panel
       case p.ask of

@@ -72,7 +72,7 @@ spec = describe "Compact in the header (#1492)" do
     let
       st c = hush (jsonParser ("""{"aiState":"live","compact":""" <> c <> "}")) >>= decodeStatus
       idle = """{"ready":true,"why":"","noteMax":10}"""
-      base = (initialState { key: "k", token: ref, native: false }) { status = st idle, sessionMenu = true, sessionAsk = Just "compact" } -- the apps' board: no `session`
+      base = (initialState { key: "k", token: ref, native: false }) { status = st idle, sessionMenu = true, sessionAsk = Just "compact" } -- an older bridge: no `session`
       facts s note busy error = htmlFacts (header (s { compactBox = { note, busy, error } }))
       f = facts base "" false Nothing
       failed = facts base "the plan" false (Just "tmux refused")

@@ -11,7 +11,7 @@
 -- | Catch up (docs/plans/2026-12-11-todo-catch-up.md): done rows he did not finish himself, newest first, each with how it
 -- | ended and a box that marks it seen (`x` too); "Mark all seen" over the list marks the rows shown. Seen rows are Done's.
 -- | Story #358: on For you, For Claude and Later, the rows of one hand-made group (or of one story, 2+ rows) sit together
--- | under a header at the top: a tap folds it to that one line with its count (kept on this device, board.todoGroupFolds), and
+-- | under a header at the top: a tap folds it to that one line with its count (kept per bridge, board.todoGroupFolds), and
 -- | its button moves every row it can to Later ("Move 3 to Later") or brings them back. The opened row's Group field
 -- | puts a row in a group by name or takes it out.
 module Component.TodosPanel

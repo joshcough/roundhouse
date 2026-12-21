@@ -1,0 +1,2 @@
+- The iPad and iPhone app's board has the same Claude menu as the web board: Compact, Clear and Restart. Only a paired device may use them, as Compact before.
+- Moving a to-do group to Later, or bringing it back, is one call from the app's board too. Which groups are folded is now kept per bridge, so a group on one bridge no longer folds its namesake on another; in the app, groups folded before start open once.

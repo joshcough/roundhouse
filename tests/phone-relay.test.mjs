@@ -623,6 +623,14 @@ test("rpc ON: the paired phone reads and writes the app's board through the rela
   const w = await until(() => rpcReply(relay, phone, r4));
   assert.equal(w.status, 200, JSON.stringify(w.json));
   assert.match(b.out(), /\(app board\).*hello over the relay/);
+  // Clear, Restart and a group's Later reach their routes as his own tap (to-dos #1834, #1825): 409, no Claude in tmux here
+  for (const p of ["/v1/session/clear", "/v1/session/restart"]) {
+    const r = await rpcCall(relay, phone, {method: "POST", path: p, body: "{}"});
+    const a = await until(() => rpcReply(relay, phone, r));
+    assert.equal(a.status, 409, p + " " + JSON.stringify(a.json)); assert.match(a.json.error.message, /not running inside tmux/);
+  }
+  const r6 = await rpcCall(relay, phone, {method: "POST", path: "/v1/todos/later", body: JSON.stringify({ids: [999], later: true})});
+  assert.equal((await until(() => rpcReply(relay, phone, r6))).status, 200);
   // refused before anything runs: a decision, the phone routes, notices; each answered 403 with why
   for (const [m, p, body] of [["POST", "/v1/asks/abcdefgh12", JSON.stringify({decision: "allow"})], ["POST", "/v1/phone/forget", "{}"], ["GET", "/v1/board/notices", null], ["POST", "/v1/app-key", "{}"]]) {
     const r = await rpcCall(relay, phone, {method: m, path: p, ...(body ? {body} : {})});

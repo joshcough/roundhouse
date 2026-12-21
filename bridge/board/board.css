@@ -1378,6 +1378,7 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-state.tone-orange { color: var(--warn); } .ticket-state.tone-red { color: var(--bad); } .ticket-state.tone-green { color: var(--ok); } .ticket-state.tone-grey { color: var(--text); }
 .ticket-open { flex: none; }
 .ticket-other { font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: var(--dim); margin: 4px 0 0 2px; }
+.agent-group { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 8px; } /* Finished: an agent on no ticket with the helpers it started (msg #1824) */
 .ticket-helper { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--grid); } /* an agent another agent in the card started */
 .ticket-tag { font-size: calc(13px * var(--ts, 1)); color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; }
 @container work-rows (max-width: 480px) { .ticket-head { margin-bottom: 20px; } .ticket-toggle { min-width: 0; } .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); } } /* a phone: the count and state under the name, then Open */ /* a phone: the count and state go under the name */

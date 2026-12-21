@@ -6,7 +6,7 @@ import Prelude
 
 import Bridge.Types.Image (Image, images)
 import Data.Argonaut.Core (Json)
-import Data.Array (elem, filter, mapMaybe, take)
+import Data.Array (elem, filter, mapMaybe, take, takeEnd)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
 
@@ -75,6 +75,10 @@ type Agent =
   -- | A worker's ordered steps (to-do #301: its brief's numbered list, ticked by --agent-step), in order; [] for none.
   -- | missed: the row is done and this step was never ticked (msgs #761-#762): shown "not reported".
   , steps :: Array { text :: String, done :: Boolean, missed :: Boolean }
+  -- | Issue #434: the coordinator sent this finished worker back to work (bridge/agents.mjs agentsSendBack): when, and the
+  -- | first line of its message. pastRuns: the steps of its runs before, oldest first. Nothing / [] for none.
+  , sentBack :: Maybe { at :: Number, why :: String }
+  , pastRuns :: Array { endedAt :: Number, steps :: Array { text :: String, done :: Boolean } }
   -- | A job that waits on something outside (to-do #405; bridge/agents.mjs waitKeyOf): the same `key` is the same wait
   -- | (a GitHub run, a PR's checks, another job), `on` names it ("GitHub run 4924… (o/r)"). The Work lane folds rows with
   -- | one key into one row ("3 waits on …").
@@ -207,6 +211,8 @@ decodeAgent j = do
         since <- num l "since"
         pure { name, by, since }
     , steps: take 20 (mapMaybe (\x -> obj x >>= \st -> { text: _, done: fromMaybe false (bool st "done"), missed: fromMaybe false (bool st "missed") } <$> str st "text") (arr o "steps"))
+    , sentBack: field o "sentBack" >>= obj >>= \sb -> { at: _, why: strOr "" sb "why" } <$> num sb "at"
+    , pastRuns: takeEnd 5 (mapMaybe (\x -> obj x >>= \r -> pure { endedAt: fromMaybe 0.0 (num r "endedAt"), steps: take 20 (mapMaybe (\y -> obj y >>= \st -> { text: _, done: fromMaybe false (bool st "done") } <$> str st "text") (arr r "steps")) }) (arr o "pastRuns"))
     , wait: field o "wait" >>= obj >>= \w -> { key: _, on: _ } <$> str w "key" <*> pure (strOr "another job" w "on")
     , actions: strs o "actions"
     , request: field o "request" >>= obj >>= \r -> { action: _, lapsed: fromMaybe false (bool r "lapsed"), line: _ } <$> str r "action" <*> str r "line"

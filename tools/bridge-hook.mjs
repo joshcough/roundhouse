@@ -501,6 +501,13 @@ async function preToolUse(ev) {
     if (g && g.status === 200 && g.json && typeof g.json.deny === "string" && g.json.deny) return pre("deny", g.json.deny.slice(0, 2000));
     return;
   }
+  if (tool === "SendMessage" && !ev.agent_id) { // a send-back (issue #434): the bridge refuses one to a finished worker with no steps list, else sets its row running with the new steps
+    const to = [input.to, input.recipient, input.agent_id, input.agentId, input.target].find(okId);
+    if (to) {
+      const g = await bridge("POST", "/v1/agents/send-back", {agentId: to, text: clipB(textOf(input.message != null ? input.message : input.text != null ? input.text : input.content), 8192)}, 1500);
+      if (g && g.status === 200 && g.json && typeof g.json.deny === "string" && g.json.deny) return pre("deny", g.json.deny.slice(0, 2000));
+    }
+  }
   if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
   if (SPAWN.has(tool) && aloneTickBrief(input.prompt)) return pre("deny", briefAlone(CLI)); // ticks ride along (to-do #1043)
   if (SPAWN.has(tool) && untickedBrief(input.prompt)) return pre("deny", briefTick(CLI)); // a brief with steps carries its tick line, or no worker starts (msgs #761-#762)

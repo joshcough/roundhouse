@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {buildReport, projectsDirOf} from "../bridge/tokens.mjs";
+import {wordedReport} from "../views/tokens.mjs";
 
 const argv = process.argv.slice(2);
 const flag = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
@@ -18,7 +19,8 @@ const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.roun
 const usd = n => "$" + n.toFixed(2);
 const pct = x => Math.round(x * 100) + "%";
 
-export function reportText(r) {
+export function reportText(served) {
+  const r = wordedReport(served); // the parts', items' and method's words (views/tokens.mjs)
   if (!r.available) return "No transcripts known for this profile (set CLAUDE_CONFIG_DIR or pass --projects).";
   const L = [], R = r.overhead.range, S = r.sources;
   const day = x => `${usd(x.perDay.usd)} a day`;
@@ -55,7 +57,7 @@ async function main() {
   const write = (f, j) => { const tmp = f + "." + process.pid + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(j), {mode: 0o600}); fs.renameSync(tmp, f); };
   if (cacheFile) write(cacheFile, next);
   if (flag("--out")) return write(flag("--out"), report);
-  console.log(has("--json") ? JSON.stringify(report, null, 1) : reportText(report));
+  console.log(has("--json") ? JSON.stringify(wordedReport(report), null, 1) : reportText(report)); // --out (the bridge's scan) stays words-free
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main().catch(err => { console.error("token-report: " + err.message); process.exit(1); });

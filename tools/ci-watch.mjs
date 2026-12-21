@@ -53,6 +53,7 @@ import {fileURLToPath} from "node:url";
 import {resolveBridge} from "./bridge-target.mjs";
 import {registryFile, registeredRepos, readRecords} from "./live.mjs";
 import {pulledReds} from "./live-reds.mjs";
+import {originRepo} from "./live-hold.mjs";
 import {queueLoad} from "../bridge/mergequeue.mjs";
 import {serviceBeat} from "./service-beat.mjs";
 import {readLimit, noteLimit, limitText, waitLine, RATE_RX} from "./github-limit.mjs";
@@ -130,10 +131,8 @@ export function mergerBranches(file = registryFile()) {
     out[key] = new Set([...(out[key] || []), e.branch]);
   }
   for (const dir of registeredRepos(file)) {
-    const u = spawnSync("git", ["-C", dir, "remote", "get-url", "origin"], {encoding: "utf8"});
-    const m = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(String(u.stdout || "").trim());
-    if (!m) continue;
-    const key = m[1].toLowerCase();
+    const key = originRepo(dir);
+    if (!key) continue;
     out[key] = new Set([...(out[key] || []), ...Object.keys(readRecords(dir)), ...pulledReds(dir).map(e => e.branch)]);
   }
   return out;

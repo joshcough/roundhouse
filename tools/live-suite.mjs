@@ -8,8 +8,11 @@
 //   - else a detached worktree at <sha> (in $TMPDIR), tools/test-clean-home.sh there (it stamps
 //     the commit on a pass), the worktree removed after. Output: <git common dir>/live/suite-logs/<branch>-<sha>.log.
 // Pass: the record becomes "passed" (as --passed would make it); live-merge may merge it once GitHub's checks pass.
-// Fail: the record is dropped, live rebuilt without it (tools/live.mjs --build), and one for-claude to-do names the
-// failing tests and the log. GitHub's checks failing is live-merge's job (it drops a trying record like a passed one).
+// Fail, and the Mac went to sleep during the run (to-do #2153, tools/mac-sleep.mjs): the suite runs once more, at once; the
+// first output is kept as <log>-slept.log. Once per commit: written down in reds.json before the rerun.
+// Fail otherwise: the record is dropped (with a mark that keeps the merge queue off it, tools/live-hold.mjs), live
+// rebuilt without it (tools/live.mjs --build), and one for-claude to-do names the failing tests and the log.
+// GitHub's checks failing is live-merge's job (it drops a trying record like a passed one).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +20,8 @@ import {spawn, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {readRecords, writeRecords, withLiveLock, liveDrop, liveBuild, testedStamp, liveFile, STAMPER} from "./live.mjs";
 import {failingTests, NICE} from "./live-fast.mjs";
+import {redOf, patchRed, markOut} from "./live-reds.mjs";
+import {sleptBetween} from "./mac-sleep.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SUITE_WAIT_MS = 6 * 60 * 60 * 1000; // a queued suite waits this long for the one ahead of it
@@ -70,22 +75,35 @@ export function runSuite(repo, branch, sha, {bridge = path.join(HERE, "bridge.mj
     update(repo, branch, sha, r => { r.suitePid = process.pid; r.suiteAt = now().toISOString(); });
     if (testedStamp(repo, sha)) { promote(repo, branch, sha, now()); log(`${branch}: ${sha.slice(0, 9)} already has a whole-suite pass; passed`); return "passed"; }
     const logFile = suiteLog(repo, branch, sha);
-    fs.mkdirSync(path.dirname(logFile), {recursive: true});
-    fs.writeFileSync(logFile, `full suite for ${branch} at ${sha} (${now().toISOString()})\n`);
-    log(`${branch}: the full suite on ${sha.slice(0, 9)} (log: ${logFile})`);
-    const r = suite(repo, sha, logFile);
+    const once = () => {
+      fs.mkdirSync(path.dirname(logFile), {recursive: true});
+      fs.writeFileSync(logFile, `full suite for ${branch} at ${sha} (${now().toISOString()})\n`);
+      log(`${branch}: the full suite on ${sha.slice(0, 9)} (log: ${logFile})`);
+      const from = new Date(), r = suite(repo, sha, logFile);
+      return {...r, from, to: new Date()};
+    };
+    let r = once();
+    const slept = !r.ok && !(redOf(repo, branch, sha) || {}).sleepRerun && isTrying(repo, branch, sha) ? sleptBetween(r.from, r.to) : null;
+    const sleptLog = logFile.replace(/\.log$/, "-slept.log");
+    if (slept) {
+      patchRed(repo, branch, sha, {sleepRerun: {at: now().getTime(), slept: slept.toISOString()}}, now().getTime());
+      fs.renameSync(logFile, sleptLog);
+      log(`${branch}: the full suite failed on ${sha.slice(0, 9)}, but the Mac went to sleep during it (${slept.toISOString()}); running it once more (the first output: ${sleptLog})`);
+      r = once();
+    }
     if (r.ok && testedStamp(repo, sha)) {
       if (promote(repo, branch, sha, now())) { log(`${branch}: the full suite passed on ${sha.slice(0, 9)}; trying -> passed`); return "passed"; }
       log(`${branch}: the full suite passed, but the record moved on meanwhile`); return "gone";
     }
     const failed = failingTests(r.out);
     if (!isTrying(repo, branch, sha)) { log(`${branch}: the full suite failed, but the record moved on meanwhile`); return "gone"; }
+    markOut(repo, branch, sha, `its full suite failed at ${sha.slice(0, 9)}`, now().getTime());
     liveDrop(repo, branch);
     log(`${branch}: the full suite FAILED on ${sha.slice(0, 9)} (${failed.join(", ") || "see the log"}); dropped from live`);
     try { build(repo); } catch (e) { log(`live --build after the drop failed: ${e.message}`); }
     const what = failed.length ? failed.join("; ") : r.ok ? "passed, but no whole-suite stamp (a tracked file changed during the run)" : "see the log";
     cli("--todo-add", `${branch} failed the full suite after --try: ${what}`.slice(0, 300), "--kind", "for-claude",
-      "--why", `${branch} went into live at ${sha.slice(0, 9)} on the fast tier (tools/live.sh --try); the full suite then failed, so it is out of live and live was rebuilt. Whole output: ${logFile}`,
+      "--why", `${branch} went into live at ${sha.slice(0, 9)} on the fast tier (tools/live.sh --try); the full suite then failed, so it is out of live and live was rebuilt.${slept ? ` It ran twice: the Mac slept during the first run (output: ${sleptLog}).` : ""} Whole output: ${logFile}`,
       "--step", `Fix the failing tests on ${branch}, push, then tools/live.sh <repo> --try ${branch} <new sha> again`,
       "--done-when", `${branch} is back in live, or its PR is closed`);
     return "failed";

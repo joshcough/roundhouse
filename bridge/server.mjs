@@ -430,7 +430,7 @@ import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
 import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, commitsOffRemote, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, agentsSendBack, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, agentsSendBack, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, worktreeCommit, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 import {agentOutput, OUTPUT_FAIL} from "./agent-output.mjs"; // story #306: Show output on an agent row
 import {diffList, diffFile, diffRepos, whereForAgent, whereForChange, DIFF_PER_MIN} from "./diff.mjs"; // story #322: Changes on a Work or MRs row
 import {CHANGE_ID} from "./changes.mjs";
@@ -2045,7 +2045,24 @@ function replyRef(r) {
   if (x.kind === "change") try { names = changesLoad(CHANGES_FILE).names || null; } catch (err) { /* none: "Change" */ }
   return {...x, who: replyWho(x, names)};
 }
+// Issue #435: a Work card's own Reply quotes its to-do (or its lead agent) and `about` {agent: <row id>, why}: the row
+// the card's header names as Stuck, Waiting, Needs you or Failed. Kept only for a row in the store and one of those
+// words; its id, work kind and label are the store's. The watcher prints "  about: stuck job <id> "<label>"".
+const REPLY_ABOUT_WHY = ["stuck", "waiting", "needs-you", "failed"];
+function replyAbout(r) {
+  const x = r && r.about;
+  if (!x || typeof x !== "object" || !REPLY_ABOUT_WHY.includes(x.why)) return null;
+  const id = String(x.agent || "").trim().slice(0, 120);
+  if (!id) return null;
+  let a = null; try { a = agentsFind(agentsLoad(AGENTS_FILE), id); } catch (err) { /* no store: no about */ }
+  if (!a) return null;
+  return {why: x.why, agent: String(a.id).slice(0, 120), work: a.task ? (a.task.service ? "service" : "job") : "agent", snippet: rowTitle(a.label || a.id)};
+}
 function replyRefOf(r) {
+  const x = replyRefOne(r), about = x && (x.kind === "todo" || x.kind === "agent") ? replyAbout(r) : null;
+  return about ? {...x, about} : x;
+}
+function replyRefOne(r) {
   if (!r || typeof r !== "object") return undefined;
   if (r.kind === "agent") { // a Work row he asks about (#1842; Reply on any row, "reply everywhere"): its id for the AI, its label as the quote
     const agent = String(r.agent || "").replace(/\s+/g, " ").trim().slice(0, 120), snippet = replySnippet(r.snippet).slice(0, 200);
@@ -3729,7 +3746,7 @@ setInterval(() => {
   let rows = null, listed = null;
   try {
     const box = agentsLoad(AGENTS_FILE), now = Date.now(), due = agentsPromptNotes(box, now, PROMPT_NOTE_MS), swept = agentsSweep(box, now);
-    const st = agentsLoaded(box) ? agentsStalls(box, now, {promptMs: STALL_PROMPT_MS, silentMs: STALL_SILENT_MS, facts: {commitAt: worktreeCommitAt}}) : {changed: false, fresh: []};
+    const st = agentsLoaded(box) ? agentsStalls(box, now, {promptMs: STALL_PROMPT_MS, silentMs: STALL_SILENT_MS, facts: {commitAt: worktreeCommitAt, commit: worktreeCommit}}) : {changed: false, fresh: []};
     if (swept || due.length || st.changed) saveAgents(box);
     promptNotes(due); stallRows(st.fresh.filter(n => n.reason !== "silent")); // after the save: a line is never sent twice. A silent agent is the Work check's to wake Claude about (to-do #1054: only one with no live child, counted per week); its row still shows it, grey
 

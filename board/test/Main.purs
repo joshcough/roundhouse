@@ -15,6 +15,7 @@ import Test.AgentOutputSpec as AgentOutput
 import Test.DiffSpec as Diff
 import Test.ResumeSpec as Resume
 import Test.SendBackSpec as SendBack
+import Test.WorkCauseSpec as WorkCause
 import Test.HideTabsSpec as HideTabs
 import Test.WorkTidySpec as WorkTidy
 import Test.PhoneSpec as Phone
@@ -141,6 +142,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Diff.spec
   Resume.spec
   SendBack.spec
+  WorkCause.spec
   WorkTidy.spec
   Phone.spec
   BridgeSettings.spec

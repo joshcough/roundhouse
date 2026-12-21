@@ -37,7 +37,7 @@ test("every preference the board uses is either a bridge's or the device's, neve
   for (const f of files) for (const m of readFileSync(f, "utf8").matchAll(/Prefs\.(?:get|set|remove) "([A-Za-z]+)"/g)) used.add(m[1]);
   used.add("textSize"); used.add("settingsTab"); // TextSize.prefKey, SettingsTab.prefKey
   for (const k of used) assert.ok(BRIDGE_KEYS.includes(k) !== DEVICE_KEYS.includes(k), `${k}: one kind`);
-  for (const k of ["todoRepo", "planRepo", "jiraList", "token", "draft"]) assert.ok(BRIDGE_KEYS.includes(k), k);
+  for (const k of ["todoRepo", "planRepo", "jiraList", "jiraShowDone", "token", "draft"]) assert.ok(BRIDGE_KEYS.includes(k), k);
   for (const k of ["textSize", "lanes", "dock", "dockAuto", "appBarHidden"]) assert.ok(DEVICE_KEYS.includes(k), k);
   // the app refuses the same bridge keys (BridgeChat BoardDevicePrefs.bridgeKeys)
   const swift = readFileSync(path.join(import.meta.dirname, "../swift/Sources/BridgeChat/BoardDevicePrefs.swift"), "utf8");

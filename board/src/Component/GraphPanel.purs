@@ -25,6 +25,7 @@ import Component.View (empty, testId)
 import Data.Array (elem, foldl, index, last, mapWithIndex, null, snoc, take, uncons)
 import Data.Array as A
 import Data.Int (toNumber)
+import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), length, split)
@@ -46,8 +47,10 @@ import Web.UIEvent.KeyboardEvent as KE
 -- | overlay itself). `jira` (story #363): the Jira graph's boxes (a link to the ticket, its category, its live work).
 -- | `zoom` (to-do #1907): the drawing's scale, with the zoom bar over it and the drawing in a frame of its own that
 -- | scrolls both ways and zooms on a pinch or ctrl/cmd + wheel (Nothing: no zoom, as before). `key`: a line saying
--- | what the boxes and arrows mean, over the drawing (in the lane and in the Wide sheet alike).
-type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String }
+-- | what the boxes and arrows mean, over the drawing (in the lane and in the Wide sheet alike). `ranks` (to-do #1928):
+-- | each box's row, given (Graph.Layout makeRanked; Nothing: the longest path, as before). `showDone`: the Show done
+-- | checkbox in the bar, and whether it is on (Nothing: no checkbox).
+type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean }
 
 targetOf :: Node -> Maybe String
 targetOf n
@@ -88,10 +91,12 @@ render :: forall w. Props -> HH.HTML w Action
 render p = case p.graph of
   _ | p.missing -> empty (p.ids <> ".empty") "This bridge has no graph yet."
   Nothing -> empty (p.ids <> ".empty") "Loading…"
-  Just g | null g.nodes -> empty (p.ids <> ".empty") p.none
+  Just g | null g.nodes -> case p.showDone of
+    Just on -> HH.div [ cls [ "graph-wrap" ] ] [ empty (p.ids <> ".empty") p.none, HH.div [ cls [ "graph-zoom" ] ] [ doneBox on ] ]
+    Nothing -> empty (p.ids <> ".empty") p.none
   Just g ->
     let
-      lay = if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
+      lay = if isJust p.ranks then L.makeRanked g (fromMaybe M.empty p.ranks) else if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
       byId = M.fromFoldable (map (\n -> Tuple n.id n) g.nodes)
     in
       HH.div [ cls [ "graph-wrap", clsIf (isJust p.zoom) "zoomable" ], testId (p.ids <> ".view") ]
@@ -139,14 +144,22 @@ render p = case p.graph of
         ( [ cls [ "zoom-btn" ], HP.type_ HP.ButtonButton, HE.handler (EventType "click") (JiraZoom op), HP.attr (HH.AttrName "aria-label") aria, HP.title aria, testId (p.ids <> ".zoom." <> extra), HP.disabled off ] )
         [ HH.text label ]
     in
-      HH.div [ cls [ "graph-zoom" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Zoom", testId (p.ids <> ".zoom") ]
+      HH.div [ cls [ "graph-zoom" ], testId (p.ids <> ".zoom") ]
+        $ (maybe [] (\on -> [ doneBox on ]) p.showDone)
+        <> [ HH.div [ cls [ "graph-zoom-btns" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Zoom" ]
         [ btn ZoomOut "−" "Zoom out" "out" (z <= minZoom)
         , btn ZoomReset (percent z) (if z == 1.0 then "Now 100%" else "Now " <> percent z <> ". Press for 100%") "reset" false
         , btn ZoomIn "+" "Zoom in" "in" (z >= maxZoom)
         , btn (ZoomFit size.w size.h) "Fit" "Fit the whole graph in view" "fit" false
+        ]
         , HH.span [ cls [ "dim", "zoom-hint", "hint-mouse" ] ] [ HH.text "ctrl/⌘ + scroll or a trackpad pinch zooms too" ]
         , HH.span [ cls [ "dim", "zoom-hint", "hint-touch" ] ] [ HH.text "Pinch the graph to zoom too" ]
         ]
+  -- to-do #1928: done tickets are hidden unless this is ticked (remembered per bridge)
+  doneBox on = HH.label [ cls [ "graph-toggle" ], testId (p.ids <> ".showDone") ]
+    [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked on, HE.onChecked JiraShowDone, testId (p.ids <> ".showDone.box") ]
+    , HH.text "Show done"
+    ]
   groupClass = case _ of
     0 -> "kind-you"
     1 -> "kind-claude"
@@ -192,6 +205,9 @@ render p = case p.graph of
       jb = A.find (\j -> j.id == id) p.jira
       jWork = maybe [] _.work jb
       jUrl = jb >>= _.url
+      -- to-do #1928: nothing open blocks it; while Jira calls it new (Backlog, To Do) its status reads "Ready"
+      jReady = maybe false _.ready jb
+      jStatus x = if jReady && maybe "" _.cat jb == "new" then "Ready" else fromMaybe "" x.status
       problem = (n >>= _.problem) /= Nothing
       maybeProblem = case n >>= _.problem of
         Just pr -> " (" <> pr <> ")"
@@ -207,7 +223,7 @@ render p = case p.graph of
         Just x | x.type == "change" -> fit 26 (fromMaybe "merge request" x.status)
         Just x | x.type == "story" -> fromMaybe "" x.label <> " · " <> storyWord (fromMaybe "" x.status)
         Just x | x.type == "issue" -> fromMaybe "" x.label <> " · not a story"
-        Just x | x.type == "jira" -> fit 26 (fromMaybe "" x.label <> " · " <> fromMaybe "" x.status)
+        Just x | x.type == "jira" -> fit 26 (fromMaybe "" x.label <> " · " <> jStatus x)
         Just x -> x.type
         Nothing -> ""
       lines = wrap 27 2 title
@@ -248,7 +264,7 @@ render p = case p.graph of
               <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text sub ] ]
       strip = { x: r.x, y: r.y, w: r.w }
       isJiraBox = (_.type <$> n) == Just "jira"
-      jiraLabel = "Jira " <> id <> ": " <> title <> ", " <> fromMaybe "" (n >>= _.status) <> (if maybe false _.outside jb then ", linked from a ticket in the query" else "") <> (if null jWork then "" else ". " <> S.joinWith ". " jWork) <> (if isJust jUrl then ". Opens in Jira" else "")
+      jiraLabel = "Jira " <> id <> ": " <> title <> ", " <> fromMaybe "" (n >>= _.status) <> (if jReady then ", ready: nothing open blocks it" else "") <> (if maybe false _.outside jb then ", linked from a ticket in the query" else "") <> (if null jWork then "" else ". " <> S.joinWith ". " jWork) <> (if isJust jUrl then ". Opens in Jira" else "")
       -- story #363 AC1: a Jira box is a link to the ticket (a new tab), focusable like any link
       linkTo inner = case jUrl of
         Just u | isJiraBox ->
@@ -259,7 +275,7 @@ render p = case p.graph of
     in
       SE.g [ SA.classes [ HH.ClassName "gwrap" ] ]
         ( [ linkTo $ SE.g
-        ( [ SA.classes (map HH.ClassName [ "node", kind, clsIf mrTodo "mr-todo", clsIf mrChange "mr-change", clsIf problem "problem", clsIf (isJust target && p.flash == target) "flash", clsIf (elem id p.dim) "dim", maybe "" kindClass n ])
+        ( [ SA.classes (map HH.ClassName [ "node", kind, clsIf mrTodo "mr-todo", clsIf mrChange "mr-change", clsIf problem "problem", clsIf (isJust target && p.flash == target) "flash", clsIf (elem id p.dim) "dim", clsIf jReady "ready-go", maybe "" kindClass n ])
           , testId (p.ids <> ".node." <> id)
           ]
             <> (if target == Nothing then [] else [ HP.tabIndex 0, HP.attr (HH.AttrName "role") "button" ]) -- story #177: an outside issue opens nothing

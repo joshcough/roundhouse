@@ -15,3 +15,18 @@ export const sizeFacts = html => {
   walk(html);
   return out;
 };
+
+// To-do #1928: every svg class attribute in a Halogen HTML value ("class=node jira cat-new ready-go ..."), walked as above.
+export const classFacts = html => {
+  const out = [], seen = new Set();
+  const walk = v => {
+    if (v === null || typeof v !== "object" || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    const k = v.constructor && v.constructor.name;
+    if (k === "Attribute" && v.value1 === "class") out.push("class=" + v.value2);
+    for (const key of Object.keys(v)) walk(v[key]);
+  };
+  walk(html);
+  return out;
+};

@@ -9,8 +9,10 @@ module Component.JiraGraph
   ( JiraBox
   , TicketGraph
   , ticketGraph
+  , openRanks
   , directLinks
   , graphNote
+  , jiraNone
   , jiraKey
   , isParentKind
   , ticketUrl
@@ -32,40 +34,56 @@ import Bridge.Types.Jira (JiraLink)
 import Bridge.Types.Todo (Todo)
 import Component.JiraHelpers (Issue, safeLink)
 import Control.Alt ((<|>))
+import Data.Array as A
 import Data.Array (any, concatMap, elem, filter, find, foldl, length, nubByEq, snoc, uncons)
 import Data.Array.NonEmpty as NEA
-import Data.Maybe (Maybe(..), maybe)
+import Data.Map (Map)
+import Data.Map as M
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String as S
 import Data.String.Regex (Regex, match, replace)
 import Data.String.Regex.Flags (ignoreCase, multiline, noFlags)
 import Data.String.Regex.Unsafe (unsafeRegex)
+import Data.Tuple (Tuple(..), snd)
 
 -- | What GraphPanel draws on a Jira box besides its node: the ticket's link, its status category (done boxes fade),
--- | whether the tab shows it (outside: only a link names it) and its live work, one short line each.
-type JiraBox = { id :: String, url :: Maybe String, cat :: String, outside :: Boolean, work :: Array String }
+-- | whether the tab shows it (outside: only a link names it) and its live work, one short line each. ready (to-do
+-- | #1928): a story the tab shows, not done, that no open ticket blocks: start it now (a green outline; "Ready" for
+-- | its status while Jira calls it new).
+type JiraBox = { id :: String, url :: Maybe String, cat :: String, outside :: Boolean, work :: Array String, ready :: Boolean }
 
 -- | parents: the epics and parents left out (keys, in the order first met); implied: how many blocks links a longer
--- | chain already implies (not drawn).
-type TicketGraph = { graph :: Graph, dim :: Array String, jira :: Array JiraBox, parents :: Array String, implied :: Int }
+-- | chain already implies (not drawn). ranks (to-do #1928): each box's row, 0 at the top; hiddenDone: how many done
+-- | tickets were left out (Show done off).
+type TicketGraph = { graph :: Graph, dim :: Array String, jira :: Array JiraBox, parents :: Array String, implied :: Int, ranks :: Map String Int, hiddenDone :: Int }
 
 -- | A ticket's page in Jira from the bridge's host (https; http only for a loopback host, the tests' fake Jira).
 ticketUrl :: Maybe String -> String -> Maybe String
 ticketUrl host key = host <#> \h -> (if S.take 9 h == "127.0.0.1" || S.take 9 h == "localhost" then "http://" else "https://") <> h <> "/browse/" <> key
 
--- | The graph of the shown issues. workOf: the live work on a key (jiraWork).
-ticketGraph :: Maybe String -> Array Issue -> (String -> Array String) -> TicketGraph
-ticketGraph host shown' workOf =
+-- | The graph of the shown issues. showDone (to-do #1928): false leaves out every done ticket (a shown story or a
+-- | linked one) and its links, so the transitive reduction runs on what is drawn. workOf: the live work on a key
+-- | (jiraWork).
+ticketGraph :: Boolean -> Maybe String -> Array Issue -> (String -> Array String) -> TicketGraph
+ticketGraph showDone host shown' workOf =
   let
     -- #1907: the parents a shown ticket names (a sub-task's parent is a story, so it stays), and every epic
     parentKeys = foldl (\acc k -> if elem k acc then acc else snoc acc k) []
       (concatMap (\i -> if isSubTask i.row.kind then [] else map _.key (filter (\l -> l.rel == "parent") i.row.links)) shown')
     isParent k = elem k parentKeys
-    shown = filter (\i -> not (isParentKind i.row.kind) && not (isParent i.row.key)) shown'
+    stories = filter (\i -> not (isParentKind i.row.kind) && not (isParent i.row.key)) shown'
     parents = parentKeys <> filter (\k -> not (elem k parentKeys)) (map _.row.key (filter (\i -> isParentKind i.row.kind) shown'))
+    -- #1928: a ticket is done by its own row when the tab shows it, else by what a link says of it
+    isDoneKey k = case find (\i -> i.row.key == k) stories of
+      Just i -> i.row.cat == "done"
+      Nothing -> any (\i -> any (\l -> l.key == k && l.cat == "done") i.row.links) stories
+    keep k = showDone || not (isDoneKey k)
+    shown = filter (\i -> keep i.row.key) stories
     keys = map _.row.key shown
     isShown k = elem k keys
-    -- every blocks link of every shown story, as {from, to} (the blocker first); none to an epic or parent
-    linksOf i = map (\l -> { l, from: if l.rel == "blockedBy" then l.key else i.row.key, to: if l.rel == "blockedBy" then i.row.key else l.key }) (filter (\l -> l.rel /= "parent" && not (elem l.key parents)) i.row.links)
+    -- every blocks link of every shown story, as {from, to} (the blocker first); none to an epic, a parent or a
+    -- hidden done ticket
+    linksOf i = map (\l -> { l, from: if l.rel == "blockedBy" then l.key else i.row.key, to: if l.rel == "blockedBy" then i.row.key else l.key }) (filter (\l -> l.rel /= "parent" && not (elem l.key parents) && keep l.key) i.row.links)
     all = concatMap linksOf shown
     -- one arrow a pair, then only the direct ones
     arrows = nubByEq (\a b -> a.from == b.from && a.to == b.to) all
@@ -78,17 +96,60 @@ ticketGraph host shown' workOf =
     rowNode i = node i.row.key i.row.summary i.row.status
     linkNode (l :: JiraLink) = node l.key l.summary l.status
     edge a = { from: a.from, to: a.to, done: catOf a.from == "done", problem: false } :: Edge
+    allKeys = keys <> map _.key outside
+    ranks = openRanks (\k -> catOf k == "done") allKeys arrows
+    hasOpenBlocker k = any (\a -> a.to == k && catOf a.from /= "done") arrows
+    hidden = foldl (\acc k -> if elem k acc then acc else snoc acc k) []
+      (map _.row.key (filter (\i -> not (keep i.row.key)) stories) <> concatMap (\i -> map _.key (filter (\l -> l.rel /= "parent" && not (elem l.key parents) && not (keep l.key)) i.row.links)) stories)
   in
     { graph: { last: 0, days: 0, nodes: map rowNode shown <> map linkNode outside, edges: map edge direct }
     , dim: map _.key outside
-    , jira: map (\i -> { id: i.row.key, url: safeLink i.row.url, cat: i.row.cat, outside: false, work: workOf i.row.key }) shown
-        <> map (\l -> { id: l.key, url: ticketUrl host l.key, cat: l.cat, outside: true, work: workOf l.key }) outside
+    , jira: map (\i -> { id: i.row.key, url: safeLink i.row.url, cat: i.row.cat, outside: false, work: workOf i.row.key, ready: i.row.cat /= "done" && not (hasOpenBlocker i.row.key) }) shown
+        <> map (\l -> { id: l.key, url: ticketUrl host l.key, cat: l.cat, outside: true, work: workOf l.key, ready: false }) outside
     , parents
     , implied: length arrows - length direct
+    , ranks
+    , hiddenDone: if showDone then 0 else length hidden
     }
   where
   node :: String -> String -> String -> Node
   node key summary status = { id: key, type: "jira", todo: Nothing, kind: Nothing, title: Just summary, status: Just status, order: Nothing, agent: Nothing, change: Nothing, label: Just key, problem: Nothing, unseen: false }
+
+-- | To-do #1928: each box's row. An open ticket no open ticket blocks is in row 0, whatever else; a blocked one is one
+-- | row under the longest chain of open blockers above it (a done blocker blocks nothing). Done tickets (Show done on)
+-- | go in rows under every open one, by their own chains among done tickets. A loop is cut where it closes; a ticket
+-- | with an open blocker is never in row 0.
+openRanks :: forall r. (String -> Boolean) -> Array String -> Array { from :: String, to :: String | r } -> Map String Int
+openRanks isDone keys arrows =
+  let
+    open = filter (not <<< isDone) keys
+    done = filter isDone keys
+    openEdges = filter (\a -> not (isDone a.from) && not (isDone a.to)) arrows
+    doneEdges = filter (\a -> isDone a.from && isDone a.to) arrows
+    openDepth = longest open openEdges
+    blocked k = any (\a -> a.to == k) openEdges
+    openRank k = if blocked k then max 1 (fromMaybe 0 (M.lookup k openDepth)) else 0
+    top = foldl (\m k -> max m (openRank k)) (-1) open
+    doneDepth = longest done doneEdges
+  in
+    M.fromFoldable (map (\k -> Tuple k (openRank k)) open <> map (\k -> Tuple k (top + 1 + fromMaybe 0 (M.lookup k doneDepth))) done)
+
+-- | The longest path to each key from a key nothing points at (0 for those), along `edges`; a loop is cut where it
+-- | closes (the ticket being looked at is skipped).
+longest :: forall r. Array String -> Array { from :: String, to :: String | r } -> Map String Int
+longest keys edges = (foldl (\st k -> snd (depth k st)) { memo: M.empty, visiting: [] } keys).memo
+  where
+  preds k = map _.from (filter (\e -> e.to == k) edges)
+  depth :: String -> { memo :: Map String Int, visiting :: Array String } -> Tuple Int { memo :: Map String Int, visiting :: Array String }
+  depth k st = case M.lookup k st.memo of
+    Just d -> Tuple d st
+    Nothing
+      | elem k st.visiting -> Tuple (-1) st
+      | otherwise ->
+          let
+            Tuple d st2 = foldl (\(Tuple d0 s) q -> let Tuple x s' = depth q s in Tuple (if x >= 0 then max d0 (x + 1) else d0) s') (Tuple 0 (st { visiting = snoc st.visiting k })) (preds k)
+          in
+            Tuple d (st2 { visiting = filter (_ /= k) st2.visiting, memo = M.insert k d st2.memo })
 
 -- | #1907: what the graph leaves out, one line over it (Nothing: nothing left out).
 graphNote :: TicketGraph -> Maybe String
@@ -97,12 +158,18 @@ graphNote tg =
     n = length tg.parents
     eps = if n == 0 then [] else [ (if n == 1 then "1 epic" else show n <> " epics") <> " not drawn (" <> S.joinWith ", " tg.parents <> ")." ]
     imp = if tg.implied == 0 then [] else [ (if tg.implied == 1 then "1 link" else show tg.implied <> " links") <> " not drawn: a longer chain of arrows already shows " <> (if tg.implied == 1 then "it." else "them.") ]
+    done = if tg.hiddenDone == 0 then [] else [ (if tg.hiddenDone == 1 then "1 done ticket" else show tg.hiddenDone <> " done tickets") <> " hidden." ]
+    all = done <> eps <> imp
   in
-    if n == 0 && tg.implied == 0 then Nothing else Just (S.joinWith " " (eps <> imp))
+    if A.null all then Nothing else Just (S.joinWith " " all)
+
+-- | To-do #1928: the line drawn instead of an empty graph: every story done (and hidden), or none to draw at all.
+jiraNone :: TicketGraph -> String
+jiraNone tg = if tg.hiddenDone > 0 then "Nothing open. Show done to see finished work." else "No stories to draw (epics are not drawn)."
 
 -- | #1907: what the boxes and arrows mean (over the graph in the lane and in the Wide sheet).
 jiraKey :: String
-jiraKey = "Stories only. Arrow: from the story that blocks to the one that waits (direct links only). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
+jiraKey = "Stories only. Top row: nothing open blocks them, start there (green outline). Arrow: from the story that blocks to the one that waits (direct links only). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
 
 -- | #1907: an issue type above a story (Epic; Initiative, a level above it in Jira's plans). Its tickets are no box.
 isParentKind :: Maybe String -> Boolean

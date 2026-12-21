@@ -1,0 +1,1 @@
+- Jira graph: done tickets are hidden unless "Show done" is ticked (kept per bridge); a story nothing open blocks sits in the top row and is marked ready; a blocked one sits one row under its longest chain of open blockers. When every story is done the graph says so.

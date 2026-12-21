@@ -63,4 +63,4 @@ ServedContractSpec (its rows equal the bridge's `expect`; a reversed and a rotat
 
 - Headless Chromium before/after pictures and row texts of every To do tab (Needs you, Claude's work, Later, Catch up,
   Done) at 1280 px and 390 px (touch) on a throwaway dev bridge (board/tools/dev.mjs), compared.
-- Board specs; tests/todo-views, the to-do tests, todo-groups and the contract tests, one file at a time.
+- Board specs; tests/todo-views.test.mjs, the to-do tests, todo-groups and the contract tests, one file at a time.

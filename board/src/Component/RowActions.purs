@@ -6,8 +6,11 @@
 -- | until the row is hovered, the cursor's or focused; under a finger it is a 44 px button with its word. An extra is
 -- | never faded.
 -- |
--- | Extras: a to-do question's Reply reads "↩ Answer" (his reply ticks it only when it is one of its options, to-do #683); a question whose card is in Chat (Allow /
--- | Deny, options) adds "Answer in Chat" and its Reply only asks about it; an MR of his with something to fix adds
+-- | The word is Reply on every row, a question's and a review comment's too (to-do #2143); a reply ticks a question only
+-- | when it is one of its options (to-do #683).
+-- |
+-- | Extras: a to-do question whose card is in Chat (Allow / Deny, options) adds "Answer in Chat" (shows the card) and its
+-- | Reply only asks about it; an MR of his with something to fix adds
 -- | "Fix it". A Work row has Reply alone: "This is wrong" and "Hide rows like this" stay in its opened details.
 -- |
 -- | Priority (msg 183): an open to-do's head line also has its priority chip ("High", "Normal", "Low"); one click
@@ -26,6 +29,7 @@ module Component.RowActions
   , changeBar
   , todoReply
   , render
+  , showCard
   , renderSvg
   , nodeBar
   , barWidth
@@ -63,20 +67,24 @@ type Bar = { reply :: ReplyBtn, extras :: Array Extra }
 todoReply :: Todo -> Maybe Reply
 todoReply t = Just { kind: "todo", id: t.id, ref: "", snippet: "" }
 
+-- | Chat with this question's card in view and lit for a moment (UI review: with Chat already on screen nothing moved).
+showCard :: Todo -> Action
+showCard t = maybe ShowCards (\a -> Jump ("ask:" <> a)) t.ask
+
 todoBar :: Todo -> Bar
 todoBar t =
   { reply:
-      { label: if question then "↩ Answer" else if t.source == "review" then "↩ Ask Claude" else "↩ Reply"
+      { label: "↩ Reply" -- to-do #2143: one word for one action (the chat box, naming the row), whatever the row is
       , title:
-          if question then "Answer: your reply in the chat marks this question done (q)"
-          else if t.source == "review" then "Ask Claude about this comment in the chat; to answer the reviewer, open the comment (q)"
+          if question then "Reply to Claude: your answer in the chat marks this question done (q)"
+          else if t.source == "review" then "Reply to Claude about this comment; to answer the reviewer, open the comment (q)"
           else if card then "Reply to Claude about this; Allow or Deny is on its card in Chat (q)"
           else "Reply to Claude about this (q)"
-      , aria: (if t.source == "review" then "Ask Claude about to-do #" else if question then "Answer to-do #" else "Reply to to-do #") <> show t.id
+      , aria: "Reply to to-do #" <> show t.id
       , reply: { kind: "todo", id: t.id, ref: "", snippet: "" }
       }
   , extras:
-      (if card && not t.done then [ { key: "answer", label: "Answer in Chat", title: "Its card is in Chat: answer it there", action: ShowCards, disabled: false } ] else [])
+      (if card && not t.done then [ { key: "answer", label: "Answer in Chat", title: "Its card is in Chat: answer it there", action: showCard t, disabled: false } ] else [])
         <> (if elem "back" (handActions t) then [ { key: "back", label: "Bring back", title: "Back to " <> backTo <> " (it stays " <> backWhose <> ")", action: LaterTodo t.id false, disabled: false } ] else [])
         <> (if elem "dismiss" (handActions t) then [ { key: "dismiss", label: "Dismiss", title: "Hide it until its " <> t.source <> " reports something new (Undo brings it back)", action: DismissTodo t.id, disabled: false } ] else [])
   }

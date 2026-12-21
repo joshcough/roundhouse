@@ -89,7 +89,7 @@ stripWith more p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs <> more)
     let
       n = tabCount p t
     in
-      button [ "subtab", clsIf (t == p.tab) "on", tabKind t ] ("ai.todos.tab." <> tabId t) (TodoTab t) (tabName t <> (if t == Done then "" else " " <> show n) <> (if idleCount p t > 0 then " · " <> show (idleCount p t) <> " idle" else ""))
+      toggle [ "subtab", clsIf (t == p.tab) "on", tabKind t ] (t == p.tab) ("ai.todos.tab." <> tabId t) (TodoTab t) (tabName t <> (if t == Done then "" else " " <> show n) <> (if idleCount p t > 0 then " · " <> show (idleCount p t) <> " idle" else ""))
   tabKind = case _ of
     ForYou -> "kind-you"
     ForClaude -> "kind-claude"
@@ -109,6 +109,10 @@ tabCount p t = case p.counts of
     Done -> 0
   _ -> readyCount t (shown p)
 
+-- | A button that is on or off, saying so to a screen reader too.
+toggle :: forall w. Array String -> Boolean -> String -> Action -> String -> HH.HTML w Action
+toggle classes on id act label = HH.button [ cls classes, HP.type_ HP.ButtonButton, testId id, HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false"), HE.onClick \_ -> act ] [ HH.text label ]
+
 -- | How many of a tab's rows the bridge calls idle (Claude's work; Later too, for a row whose date has passed).
 idleCount :: Props -> Tab -> Int
 idleCount p t = if t == ForClaude || t == Open then length (filter (\x -> isIdle x && tabOf x == t) (shown p)) else 0
@@ -116,13 +120,13 @@ idleCount p t = if t == ForClaude || t == Open then length (filter (\x -> isIdle
 render :: forall w. Props -> HH.HTML w Action
 render = renderWithFilters false
 
--- | To-do #2138: the same, with the phone's Filters button (the From chips behind it) open or shut. Only a narrow screen
--- | folds them (CSS, 600 px and under); a wide one always draws the chips and never the button.
+-- | To-dos #2138, #2143: the same, with the Filters button (the From chips behind it) open or shut. A narrow lane or a
+-- | touch screen folds them (CSS, by the lane's own width); a wide lane with a mouse draws the chips and never the button.
 renderWithFilters :: forall w. Boolean -> Props -> HH.HTML w Action
 renderWithFilters filtersOpen p =
   HH.div [ cls [ "panel-body" ], testId "ai.todos.panel" ]
-    [ sources filtersOpen p
-    , stripWith [ filtersToggle ] p
+    [ stripWith [ filtersToggle ] p
+    , sources filtersOpen p
     , case tabCaption p.tab of
         Just c | trim c /= "" -> HH.div [ cls [ "tab-caption", "dim" ], testId "ai.todos.caption" ] [ HH.text c ]
         _ -> HH.text ""
@@ -140,8 +144,9 @@ renderWithFilters filtersOpen p =
       , HP.attr (HH.AttrName "aria-controls") "todo-filters-body"
       , testId "ai.todos.filters.toggle"
       ]
-      [ HH.span_ [ HH.text "Filters: " ]
-      , HH.span [ cls [ "filters-summary" ], testId "ai.todos.filters.summary" ] [ HH.text (srcSummary p.src) ]
+      [ HH.text "Filters"
+      , HH.span [ cls [ "filters-is" ] ] [ HH.text ": " ]
+      , HH.span [ cls [ "filters-is", "filters-summary" ], testId "ai.todos.filters.summary" ] [ HH.text (srcSummary p.src) ]
       , HH.span [ cls [ "filters-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if filtersOpen then "▴" else "▾") ]
       ]
   r0 = rowsOf p.tab p.filter (shown p)
@@ -324,7 +329,7 @@ renderWithFilters filtersOpen p =
                         , HP.attr (HH.AttrName "aria-checked") (if sel == Just o then "true" else "false")
                         , HP.disabled busy
                         , HE.onClick \_ -> PickOption t.id o
-                        , HP.title "Select this answer; Submit sends it"
+                        , HP.title "Select this answer; Send answer sends it"
                         , testId ("ai.todos.option." <> show t.id <> "." <> show i)
                         ]
                         ([ HH.text ((if sel == Just o then "◉ " else "○ ") <> optionLabel o) ] <> recBadge t o)
@@ -332,7 +337,7 @@ renderWithFilters filtersOpen p =
                     t.options
                     <>
                       [ HH.button [ cls [ "q-submit" ], HP.type_ HP.ButtonButton, HP.disabled (sel == Nothing || busy), HE.onClick \_ -> SendPick, HP.title (maybe "Select an answer first" (\o -> "Send \"" <> o <> "\" as your answer") sel), testId ("ai.todos.submit." <> show t.id) ] [ HH.text (if busy then "Sending…" else "Send answer") ]
-                      , if isCardQuestion t then HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, HP.title "Its card is in Chat: answer it there", testId ("ai.todos.answer." <> show t.id) ] [ HH.text "Other…" ]
+                      , if isCardQuestion t then HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> RowActions.showCard t, HP.title "Its card is in Chat: answer it there", testId ("ai.todos.answer." <> show t.id) ] [ HH.text "Other…" ]
                         else HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Type your own answer: the reply box", testId ("ai.todos.other." <> show t.id) ] [ HH.text "Other…" ]
                       ]
                     <> case p.pickError of
@@ -501,7 +506,7 @@ renderWithFilters filtersOpen p =
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
         , HH.div [ cls [ "detail-none" ] ] $
-            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text (if t.source == "review" then "↩ Ask Claude" else "↩ Reply") ]
+            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text "↩ Reply" ]
             , laterButton t
             ] <> repeatButtons t
         , groupField t
@@ -690,7 +695,7 @@ renderWithFilters filtersOpen p =
         Just target -> HH.button [ cls klass, HP.type_ HP.ButtonButton, testId tid, HE.onClick \_ -> Jump target ] [ label, words ]
         Nothing -> HH.span [ cls klass, testId tid ] [ label, words ]
 
--- | The From chips (All / Quick / Issues / Plans), over the tabs (story #248: the repo is the lane bar's Project menu).
+-- | The From chips (All / Quick / Issues / Plans), under the tabs (story #248: the repo is the lane bar's Project menu).
 sources :: forall w. Boolean -> Props -> HH.HTML w Action
 sources filtersOpen p =
   HH.div [ cls [ "src-bar", "filters-body", clsIf filtersOpen "open" ], HP.id "todo-filters-body", testId "ai.todos.sources" ]
@@ -703,4 +708,4 @@ sources filtersOpen p =
           Nothing -> []
     )
   where
-  chip x = button [ "subtab", "src-chip", clsIf (srcId x == srcId p.src.from) "on" ] ("ai.todos.from." <> srcId x) (TodoFrom x) (srcName x)
+  chip x = toggle [ "subtab", "src-chip", clsIf (srcId x == srcId p.src.from) "on" ] (srcId x == srcId p.src.from) ("ai.todos.from." <> srcId x) (TodoFrom x) (srcName x)

@@ -37,7 +37,7 @@ import Component.PlanHelpers (StoryTag)
 import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
-import Component.ChatHelpers (cardReply)
+import Component.ChatHelpers (cardNamed, cardReply)
 import Component.RowActions as RowActions
 import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
@@ -393,22 +393,22 @@ renderOpen filtersOpen folds ws p =
               _ -> (\x -> { text: x.word, tone: x.tone }) <$> st)
         ]
       -- issue #435 (#1986: "we need a top-level reply ... for each story or each main item in the work column"): the card's
-      -- own Reply asks Claude about the whole item, quoting its to-do and the row its header names
+      -- own Reply is about the whole item, quoting its to-do and the row its header names
       -- UI review: "Stuck: agent quiet 36m" when the row's name is the card's own title again
       causeText x = if Just x.row.label == title || Just x.row.label == map (\y -> y <> " story") title then kindOf x.row <> (if x.detail == "" then "" else " " <> x.detail) else x.what
       cardCauseNow = if g == "finished" then Nothing else cardCause p.tz p.now c
       leadId = maybe "" (_.head.fold.lead.id) (A.uncons c.entries)
-      cardReplyTo = cardReply (if t.kind == "todo" then t.num else 0) (maybe leadId (_.row.id) cardCauseNow) (maybe "" _.why cardCauseNow) (maybe "" _.detail cardCauseNow)
+      cardReplyTo = (if t.kind == "todo" then identity else cardNamed name) $ cardReply (if t.kind == "todo" then t.num else 0) (maybe leadId (_.row.id) cardCauseNow) (maybe "" _.why cardCauseNow) (maybe "" _.detail cardCauseNow)
       replyBtn =
         HH.button
           [ cls [ "chip", "ticket-reply" ]
           , HP.type_ HP.ButtonButton
           , HE.onClick \_ -> ReplyTo cardReplyTo
-          , HP.title ("Ask Claude about " <> name <> " as a whole" <> maybe "" (\x -> ": your message quotes it and says what is " <> toLower x.word) cardCauseNow)
-          , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> name)
+          , HP.title ("Reply to Claude about " <> name <> " as a whole" <> maybe "" (\x -> ": your message quotes it and says what is " <> toLower x.word) cardCauseNow)
+          , HP.attr (HH.AttrName "aria-label") ("Reply to " <> name)
           , testId (tid <> ".reply")
           ]
-          [ HH.text (if t.kind == "todo" then "Ask about #" <> show t.num else "Ask about it") ] -- UI review: says what happens, never a second "Reply"
+          [ HH.text (if t.kind == "todo" then "Reply to #" <> show t.num else "Reply to it") ] -- never a bare second "Reply" beside its rows'; "Ask Claude" is the one-tap question (to-do #2143)
       -- msg #1840: a Finished card opens for this session only (FoldTicket's folds are kept)
       foldAct = if g == "finished" then OpenFinished t.key else FoldTicket t.key
       foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"

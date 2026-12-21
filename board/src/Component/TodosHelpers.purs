@@ -278,7 +278,7 @@ type SrcFilter = { from :: Src, change :: Maybe String } -- change: one change's
 noFilter :: SrcFilter
 noFilter = { from: AllSrc, change: Nothing }
 
--- | To-do #2138: what the phone's shut Filters button says is on: "All", "Questions", "only shop-api!41".
+-- | To-do #2138: what the shut Filters button says is on: "All", "Questions", "only shop-api!41".
 srcSummary :: SrcFilter -> String
 srcSummary f = case f.change of
   Just c -> "only " <> c

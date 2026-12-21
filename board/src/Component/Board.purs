@@ -210,7 +210,7 @@ type State =
   , todoCounts :: Maybe TodoCounts
   , agentsTab :: String
   , showSystem :: Boolean -- the Work lane's ⋯ "Show system jobs" (board.systemJobs, per device); off: hidden
-  , todoFiltersOpen :: Boolean -- to-do #2138: the phone's To do From chips open (board.todoFiltersOpen, per device)
+  , todoFiltersOpen :: Boolean -- to-do #2138: a narrow or touch To do lane's From chips open (board.todoFiltersOpen, per device)
   , workFiltersOpen :: Boolean -- msg #1893: the phone's Work Filters row open (board.workFiltersOpen, per device)
   , watcherGroupFolds :: Array String -- story #298: the Work tab's folded watcher groups (board.watcherGroupFolds, per device)
   , work :: WorkView -- the Work lane's kind chips and hide rules (board.workKindsOff, board.workHidden, per device)

@@ -166,13 +166,21 @@ test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newe
   assert.match(board, /when \(up && st0\.barFromEnd\) \(H\.modify_ _ \{ barFromEnd = false \}\)/, "unless he scrolled up meanwhile");
 });
 
-test("to-do #2138: a phone folds the To do lane's From chips behind one Filters button beside the tabs; a wide screen never draws it", () => {
-  const top = topRules(), phone = rulesIn(/max-width: 600px/);
-  assert.ok(has(top, ".todo-filters", /display:\s*none/), "not drawn on a wide screen");
-  assert.ok(has(phone, ".subtab.todo-filters", /display:\s*flex/), "drawn on a phone");
-  assert.ok(has(phone, ".filters-body:not(.open)", /display:\s*none/), "the chips are shut until opened");
+test("to-dos #2138, #2143: a narrow or touch To do lane folds its From chips behind one Filters button; only a wide lane with a mouse has them out", () => {
+  const top = topRules(), wide = rulesIn(/^todo-lane \(min-width: 481px\)/);
+  assert.ok(has(top, ".panel-body:has(> .src-bar)", /container:\s*todo-lane \/ inline-size/), "the lane's own width decides, not the window's");
+  assert.ok(has(top, ".subtab.todo-filters", /display:\s*flex/), "the button is drawn");
+  assert.ok(has(top, ".src-bar.filters-body:not(.open)", /display:\s*none/), "the chips are shut until opened");
+  assert.ok(has(wide, ".subtab.todo-filters", /display:\s*none/) && has(wide, ".src-bar.filters-body:not(.open)", /display:\s*flex/), "a wide lane: the chips, no button");
+  assert.match(css, /@media not all and \(pointer: coarse\) \{\s*@container todo-lane \(min-width: 481px\)/, "never under a finger, however wide");
   assert.match(read("board/src/Component/TodosPanel.purs"), /cls \[ "src-bar", "filters-body", clsIf filtersOpen "open" \]/, "the From chips are what it folds");
-  assert.ok(has(phone, ".todo-filters.on", /background/), "it is lit while a filter is on");
+  assert.ok(has(top, ".todo-filters.on", /background/), "it is lit while a filter is on");
+});
+
+test("to-do #2143: an opened question's answers are drawn 44 px tall under a finger, 36 px with a mouse", () => {
+  // The real-page proof: node board/tools/shots.mjs <port> --reply <out dir>.
+  assert.ok(has(topRules(), ".row.todo .q-options > button", /min-height:\s*36px;[^}]*margin-top:\s*0/));
+  assert.ok(has(rulesIn(COARSE), ".row.todo .q-options > button", /min-height:\s*44px/));
 });
 
 test("to-dos #2139 and #2063: a row's Reply is in the row, never floating over the card's edge, and is a 44 px button with its word under a finger", () => {

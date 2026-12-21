@@ -49,12 +49,22 @@ const NOTICE_RX = /^\s*<task-notification>/; // the input came from a background
 const WATCH_RX = /term-watch\.sh|nr-watch/;
 const READ_TOOLS = new Set(["Read", "TaskOutput", "BashOutput"]);
 const sends = b => (b.name === "Bash" && sendsToChat(b.input && b.input.command)) || b.name === "AskUserQuestion";
+// #387: whatever the command looked like (--todo-add --reply-text, a `B=…bridge.mjs; node $B --say`, --ask, a second
+// bridge call after --question-close), a call to the bridge's CLI that delivered a note printed the bridge's receipt for
+// it: "note #N delivered" (--say, --ask, --done, --reply-text all print it, only after the bridge stored the note). That
+// receipt counts as a send even when a later command in the same call failed. Only a call that names the CLI counts, so
+// a `cat` of an old log does not.
+const NAMES_CLI = /(?:claude-)?bridge\.mjs|\$\{?\w*CLI\w*\}?/;
+const RECEIPT_RX = /\bnote #\d+ delivered\b/;
+// #384: a task notice that a worker stopped with its own background work still running (an interim notice, no report)
+const WAITING_RX = /<summary>[^<]*\bis waiting on its own background work<\/summary>/;
 const watcherStart = b => (b.name === "Bash" || b.name === "Monitor") && WATCH_RX.test(String(b.input && b.input.command || "") + " " + String(b.input && b.input.description || ""));
 const readOnly = b => READ_TOOLS.has(b.name) || (b.name === "Bash" && /^\s*(cat|tail|head)\s[^;&|<>`$]*$/.test(String(b.input && b.input.command || "")));
 
 // The turn the transcript ends with: {key, input, sent, text, toolsAfterHook, renewOnly}, or null when no input is in reach.
 //   key: the input's uuid (it stays the same across a Stop refusal: the hook's feedback is not an input)
-//   sent: the turn sent something to the chat (a send whose result is an error, or was denied, did not send)
+//   sent: the turn sent something to the chat (a send whose result is an error, or was denied, did not send), or a
+//     call to the CLI printed the bridge's receipt for a delivered note (#387)
 //   text: the turn's final text (the assistant's words after its last tool or hook feedback)
 //   toolsAfterHook: a tool ran after the last hook feedback (after a refusal: the session went on working)
 //   quiet (renewOnly, its old name): a housekeeping turn that stays silent (#367). Its input is a task notice (never a
@@ -62,7 +72,9 @@ const readOnly = b => READ_TOOLS.has(b.name) || (b.name === "Bash" && /^\s*(cat|
 //     - every watcher header seen is QUEUE READY or MERGE QUEUE (maybe with WATCH RENEW/DUPLICATE) and no worker was
 //       started and no file edited (QUEUE READY at the worker cap; a merge's worktree cleanup), or
 //     - every header seen is WATCH RENEW/DUPLICATE, or none was and the watcher's output was looked at (it died, e.g. VPN),
-//       and the turn did nothing but restart the watcher and read output
+//       and the turn did nothing but restart the watcher and read output, or
+//     - the notice says a worker is waiting on its own background work (#384: interim, no report) and the turn started
+//       no worker and edited no file
 export function lastTurn(entries, extra = "") {
   let i = entries.length - 1;
   while (i >= 0 && !isInput(entries[i])) i--;
@@ -72,6 +84,8 @@ export function lastTurn(entries, extra = "") {
   const resBlocks = turn.filter(e => e.type === "user").flatMap(e => blocks(e).filter(b => b.type === "tool_result"));
   const failed = new Set(resBlocks.filter(b => b.is_error).map(b => b.tool_use_id));
   const results = resBlocks.map(resultText).join("\n");
+  const cliCalls = new Set(tools.filter(b => b.name === "Bash" && NAMES_CLI.test(String(b.input && b.input.command || ""))).map(b => b.id));
+  const delivered = resBlocks.some(b => cliCalls.has(b.tool_use_id) && RECEIPT_RX.test(resultText(b)));
   let lastHook = -1; turn.forEach((e, j) => { if (e.type === "user" && hookText(e)) lastHook = j; });
   const toolsAfterHook = lastHook >= 0 && turn.slice(lastHook + 1).some(e => e.type === "assistant" && blocks(e).some(b => b.type === "tool_use"));
   const parts = [];
@@ -86,9 +100,11 @@ export function lastTurn(entries, extra = "") {
   const queueish = heads.some(h => h === "QUEUE READY" || h === "MERGE QUEUE");
   const restartOnly = tools.every(b => watcherStart(b) || readOnly(b));
   const earWake = /EAR GUARD WAKE/.test(seen) && !MESSAGE_RX.test(seen) && restartOnly; // EAR GUARD WAKE (story #362): the ear guard woke the session only to restart its watcher
-  const quiet = earWake || fromTask && (queueish ? !tools.some(b => WORK_TOOLS.has(b.name))
+  const inText = textOf(blocks(input));
+  const waiting = NOTICE_RX.test(inText) && WAITING_RX.test(inText) && !MESSAGE_RX.test(inText + "\n" + results) && !tools.some(b => WORK_TOOLS.has(b.name)); // #384
+  const quiet = earWake || waiting || fromTask && (queueish ? !tools.some(b => WORK_TOOLS.has(b.name))
     : heads.length ? restartOnly : restartOnly && tools.some(watcherStart) && (!!String(extra).trim() || tools.some(readOnly)));
-  return {quiet, renewOnly: quiet, key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook};
+  return {quiet, renewOnly: quiet, key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: delivered || tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook};
 }
 
 // The output file a task notice names (<output-file>…</output-file>), so the hook can look for WATCH RENEW in it.

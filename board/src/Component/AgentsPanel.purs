@@ -181,7 +181,9 @@ kindChip counts ws work tabRows k =
       , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
       , HP.title ((if on then "Hide " else "Show ") <> toLower (kindName k) <> " in this list" <> (if pill.fact == "" then "" else " · " <> pill.fact))
       ]
-      ([ HH.text pill.name ] <> maybe [] (\n -> [ HH.text " ", HH.span [ cls [ "n", maybe "" (\t -> "n-" <> t) pill.dot ], testId ("ai.agents.kind." <> k <> ".n") ] [ HH.text n ] ]) pill.n <> dot)
+      -- to-do #1957: on or off is said by a mark and a fill, not by the border colour alone (style guide: a state colour never
+      -- carries meaning alone)
+      ((if on then [ HH.span [ cls [ "kind-mark" ], HP.attr (HH.AttrName "aria-hidden") "true", testId ("ai.agents.kind." <> k <> ".mark") ] [ HH.text "✓" ] ] else []) <> [ HH.text pill.name ] <> maybe [] (\n -> [ HH.text " ", HH.span [ cls [ "n", maybe "" (\t -> "n-" <> t) pill.dot ], testId ("ai.agents.kind." <> k <> ".n") ] [ HH.text n ] ]) pill.n <> dot)
 
 shown :: Props -> Array Agent -> Array Agent
 shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower (a.label <> " " <> a.id)))
@@ -526,7 +528,14 @@ renderOpen filtersOpen folds ws p =
   -- Details; a row with no status line has them in its head. In order: Resume, Stop, Ask Claude. An opened row's Hide
   -- rows like this and This is wrong end its details' first heading line. A question they ask (Stop it?, File it?) is
   -- its own block under the status line: it has words.
-  sideItems a isOpen = refsParts a <> stopChips a <> askChip a isOpen <> (if isOpen then [] else changesChip a true)
+  sideItems a isOpen = refsParts a <> stopChips a <> askChip a isOpen <> (if isOpen then [] else changesChip a true) <> [ sideReply a ]
+  -- to-do #1957 (the review of PR #411): on a touch screen the floating "↩" circle sat over the card's corner with no
+  -- word; there the row's Reply is a labelled button among its others (CSS shows one or the other by the pointer)
+  sideReply a =
+    let
+      r = (agentBar a).reply
+    in
+      HH.button [ cls [ "chip", "side-reply" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r.reply, HP.title r.title, HP.attr (HH.AttrName "aria-label") r.aria, testId ("ai.agents.sideReply." <> a.id) ] [ HH.text "Reply" ]
   -- story #170: ❓ Ask Claude on any Work row, among its buttons (never only on hover): on a row that needs a look always,
   -- on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
   askChip a isOpen
@@ -785,7 +794,7 @@ renderOpen filtersOpen folds ws p =
       waiting = fromMaybe 0 (M.lookup a.id p.diffDrafts)
     in
       if not (hasChanges a) || short && waiting == 0 then []
-      else [ HH.button [ cls [ "chip", "diff-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffOpen (agentDiffTarget a), testId ("ai.agents.changes." <> a.id), HP.title "The files this worker changed, against its base branch; comment on a line", HP.attr (HH.AttrName "aria-label") (chipAria waiting) ] [ HH.text (if short then "Changes · " <> show waiting else chipLabel waiting) ] ]
+      else [ HH.button [ cls [ "chip", "diff-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffOpen (agentDiffTarget a), testId ("ai.agents.changes." <> a.id), HP.title "The files this agent changed, against its base branch; comment on a line", HP.attr (HH.AttrName "aria-label") (chipAria waiting) ] [ HH.text (if short then "Changes · " <> show waiting else chipLabel waiting) ] ]
   -- story #306: Show output on an agent row the bridge can read (a.output). Nothing is fetched until the tap; then its
   -- last few messages and tools, as text (never markup), with when they were read, Refresh and Hide. A failed read is
   -- one plain line and Try again.

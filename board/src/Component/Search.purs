@@ -255,7 +255,7 @@ sheet p =
                 , HP.placeholder "Search everything"
                 , HP.autocomplete HP.AutocompleteOff
                 , HP.attr (HH.AttrName "enterkeyhint") "search"
-                , HP.attr (HH.AttrName "aria-label") ("Search chat, to-dos, workers and " <> p.many)
+                , HP.attr (HH.AttrName "aria-label") ("Search chat, to-dos, agents and " <> p.many)
                 , HE.onValueInput SearchInput
                 , HE.onKeyDown SearchKey
                 , testId "board.searchBox"
@@ -273,7 +273,7 @@ sheet p =
   rows = if current then maybe [] (listOf p.many) s.answer else []
   count = if current then maybe 0 (length <<< hitKeys) s.answer else 0
   stateLine
-    | CP.length words < minChars = [ HH.text ("Type at least 2 letters to search chat, to-dos, workers and " <> p.many <> ".") ]
+    | CP.length words < minChars = [ HH.text ("Type at least 2 letters to search chat, to-dos, agents and " <> p.many <> ".") ]
     | Just e <- s.error = [ HH.text e ]
     | not current = [ HH.text "Searching\x2026" ]
     | count == 0 = [ HH.text ("No matches for \x201c" <> words <> "\x201d. Check the spelling, or try fewer words.") ]

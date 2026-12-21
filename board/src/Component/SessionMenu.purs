@@ -51,7 +51,7 @@ menu p = case p.session, p.compact of
         Just k -> ask k ctl
         Nothing ->
           [ item "compact" "Compact" "Shortens the conversation to a summary. Claude keeps working where it was." c.ready c.why
-          , item "clear" "Clear" "Starts an empty conversation. To-dos, stories, workers and files stay." ctl.clear.ready ctl.clear.why
+          , item "clear" "Clear" "Starts an empty conversation. To-dos, stories, agents and files stay." ctl.clear.ready ctl.clear.why
           , item "restart" "Restart" "Quits Claude and starts it again in the same folder and profile, with an empty conversation. Use it when Claude is stuck." ctl.restart.ready ctl.restart.why
           ]
   _, _ -> HH.text ""
@@ -92,7 +92,7 @@ askText k ctl =
     }
   else
     { title: "Clear Claude's conversation?"
-    , body: "Claude forgets this conversation and starts an empty one. To-dos, stories, workers and files stay."
+    , body: "Claude forgets this conversation and starts an empty one. To-dos, stories, agents and files stay."
     , yes: "Clear conversation"
     }
   where

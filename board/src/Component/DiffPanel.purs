@@ -188,7 +188,7 @@ foot p =
               ]
             else if n == 0 then
               [ HH.span [ cls [ "diff-foot-text" ], testId "board.diff.sent", attr "role" "status" ]
-                  [ HH.text ("Sent " <> show s.sent <> (if s.sent == 1 then " comment" else " comments") <> " to chat as one message. " <> (if s.target.kind == "agent" then "Claude reads it there and passes it on to the worker." else "Claude reads it there.")) ]
+                  [ HH.text ("Sent " <> show s.sent <> (if s.sent == 1 then " comment" else " comments") <> " to chat as one message. " <> (if s.target.kind == "agent" then "Claude reads it there and passes it on to the agent." else "Claude reads it there.")) ]
               , HH.div [ cls [ "diff-foot-actions" ] ]
                   [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffToChat, testId "board.diff.toChat" ] [ HH.text "Open chat" ] ]
               ]

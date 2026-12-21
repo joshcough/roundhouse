@@ -155,13 +155,13 @@ spec = do
       holdHead { id: "a", kind: "permission", tool: "ExitPlanMode", summary: "", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Claude asks you to approve its plan"
     it "a worker's card names the worker; its command shows whole, as the main session's" do
       let st = decodeStatus (json """{"aiState":"live","asks":[{"id":"perm-00002","kind":"permission","tool":"Bash","summary":"GH_TOKEN=abc gh api /x","what":"Call GitHub","worker":"Fix the build"}]}""")
-      map (map holdHead <<< _.holds) st `shouldEqual` Just [ "Worker \"Fix the build\" asks to use Bash" ]
+      map (map holdHead <<< _.holds) st `shouldEqual` Just [ "Agent \"Fix the build\" asks to use Bash" ]
       map (map holdLine <<< _.holds) st `shouldEqual` Just [ "Bash: GH_TOKEN=abc gh api /x" ]
-      holdHead { id: "a", kind: "blocked", tool: "Bash", summary: "", worker: "Fix", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Auto mode blocked worker \"Fix\""
+      holdHead { id: "a", kind: "blocked", tool: "Bash", summary: "", worker: "Fix", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Auto mode blocked agent \"Fix\""
       holdLine { id: "a", kind: "permission", tool: "Bash", summary: "ls", worker: "", reason: "", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Bash: ls"
     it "a worker's refusal card: named by the worker, the command whole with the classifier's reason, and asks to retry" do
       let st = decodeStatus (json """{"aiState":"live","macConfirm":true,"asks":[{"id":"blk-000002","kind":"blocked","retry":true,"tool":"Bash","summary":"git push --force origin main","what":"Force-push main","reason":"[Destructive]","worker":"Fix the build"}]}""")
-      map (map holdHead <<< _.holds) st `shouldEqual` Just [ "Worker \"Fix the build\" was refused" ]
+      map (map holdHead <<< _.holds) st `shouldEqual` Just [ "Agent \"Fix the build\" was refused" ]
       map (map holdLine <<< _.holds) st `shouldEqual` Just [ "Bash: git push --force origin main — [Destructive]. Let it retry?" ]
       holdLine { id: "a", kind: "blocked", tool: "Bash", summary: "x", worker: "", reason: "r", retry: false, what: "", head: Nothing, allow: Nothing, deny: Nothing } `shouldEqual` "Bash: x"
   describe "pictures" do

@@ -54,6 +54,8 @@ module Component.ChatHelpers
   , collapseAcks
   , awayAck
   , isAwayNote
+  , agentWords
+  , askText
   , reactionName
   , agentReply
   , changeReply
@@ -179,7 +181,7 @@ itemsWith tz now traces rows = concat (mapWithIndex step shown)
         _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
       item = case e of
         Right tr -> Trace { key: "trace:" <> tr.key, text: tr.text, full: tr.full }
-        Left r@(Msg m) -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, files: msgFiles m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
+        Left r@(Msg m) -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: askText (shotWords (trim m.text)), shots: msgShots m.text, files: msgFiles m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
         Left r@(Note n) | n.routine -> Trace { key: rowKey r, text: answeredWords n.text, full: n.text }
         Left r@(Note n) -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo, starred: n.starred }
     in
@@ -195,6 +197,25 @@ awayAck t
         [ before, _ ] -> last (S.split (Pattern "#") before) >>= Int.fromString
         _ -> Nothing
   | otherwise = Nothing
+
+-- | To-do #2017 (UI review): Ask Claude on a Work row is drawn as his message "❓ What is going on with this agent?"
+-- | (bridge/board.mjs); the board shows it without the emoji (style guide: no emoji in the UI's own words). Only that
+-- | sentence: a message he typed with a ❓ is his and is left as it is.
+askText :: String -> String
+askText t = case S.stripPrefix (Pattern "\x2753 What is going on with this ") t of
+  Just rest -> "What is going on with this " <> rest
+  Nothing -> t
+
+-- | To-do #2017 (#1830: view words are the board's): the bridge's card head (cardtext.mjs cardHead) names a worker;
+-- | the board says agent, as its Work tab does. Only the head's own patterns: a label in quotes is left as it is.
+agentWords :: String -> String
+agentWords t = case S.stripPrefix (Pattern "Worker \"a worker\"") t of
+  Just rest -> "Agent \"an agent\"" <> rest
+  Nothing -> case S.stripPrefix (Pattern "Worker \"") t of
+    Just rest -> "Agent \"" <> rest
+    Nothing -> case S.stripPrefix (Pattern "Auto mode blocked worker \"") t of
+      Just rest -> "Auto mode blocked agent \"" <> rest
+      Nothing -> t
 
 -- | To-do #2015: a note that is one of those (its `#n` are his messages).
 isAwayNote :: String -> Boolean

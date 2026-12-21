@@ -190,6 +190,7 @@ export const ID_ROUTES = [
   ["POST", /^\/v1\/asks\/[A-Za-z0-9_-]{8,64}$/],
   ["GET", /^\/v1\/images\/img_[a-z0-9]{6,40}$/],
   ["POST", /^\/v1\/agents\/([A-Za-z0-9_.:-]{1,64})\/wrong$/],
+  ["POST", /^\/v1\/agents\/([A-Za-z0-9_.:-]{1,64})\/react$/], // story #170, to-do #2017: Ask Claude on a Work row (the bridge and BoardRelay.swift pass it)
   ["GET", /^\/v1\/agents\/([A-Za-z0-9_.:-]{1,64})\/output$/], // story #306: Show output on an agent row
   ["GET", /^\/v1\/watchers\/[a-z0-9][a-z0-9_-]{0,39}$/], // a watcher's card (to-do #710)
   ["GET", /^\/v1\/shots\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z(-[1-9][0-9]?)?\.(png|jpg)$/],

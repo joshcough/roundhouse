@@ -1,0 +1,1 @@
+- The token report's words (the parts' names and help, every item's name, How this is counted) are made by one shared file (views/tokens.mjs): GET /v1/tokens serves each part and item by its id, and the board and `tools/token-report.mjs` name them; a word an older bridge still serves wins. No change on screen.

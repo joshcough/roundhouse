@@ -29,6 +29,7 @@ import Prelude
 import Bridge.Types.Status (Hold, QuestionCard)
 import Bridge.Types.Thread (ThreadRow(..))
 import Component.CardsHelpers (answersOnTap)
+import Component.ChatHelpers (agentWords)
 import Data.Array (catMaybes, cons, drop, elem, filter, find, findIndex, head, index, length, mapWithIndex, null, sortBy, take, uncons)
 import Data.Foldable (all, any)
 import Data.Int as Int
@@ -404,7 +405,7 @@ cardWords c =
 holdWords :: Hold -> String
 holdWords h =
   let
-    what = fromMaybe (if h.what /= "" then h.what else h.summary) h.head
+    what = fromMaybe (if h.what /= "" then h.what else h.summary) (agentWords <$> h.head)
   in
     "Claude needs permission. " <> trim what <> ". Allow or deny it on the screen. Hands-free is off."
 

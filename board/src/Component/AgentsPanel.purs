@@ -87,6 +87,7 @@ type Props =
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
   , outputs :: Map String OutputView -- story #306: rows whose Show output was tapped; no key: nothing read
   , diffDrafts :: Map String Int -- story #322: per agent id, its Changes comments not sent yet (the chip says how many)
+  , changeOne :: String -- to-do #2017: the word for a change, as the tab says it (PR on GitHub, MR on GitLab)
   }
 
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
@@ -539,7 +540,8 @@ renderOpen filtersOpen folds ws p =
   -- story #170: ❓ Ask Claude on any Work row, among its buttons (never only on hover): on a row that needs a look always,
   -- on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
   askChip a isOpen
-    | RowActions.askSent p.ask a = []
+    -- to-do #2017 (UI review): once sent it stays, disabled ("Asked"), never gone from under his finger (style guide)
+    | RowActions.askSent p.ask a = [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled true, HP.title "Sent: Claude answers in Chat", testId ("ai.agents.askSent." <> a.id) ] [ HH.text "Asked" ] ]
     | a.show.group == "look" || isOpen =
         [ HH.button
             [ cls [ "chip" ]
@@ -553,7 +555,7 @@ renderOpen filtersOpen folds ws p =
         ]
     | otherwise = []
   asks a _ =
-    (if RowActions.askSent p.ask a then [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("❓ Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ] else [])
+    (if RowActions.askSent p.ask a then [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ] else [])
       <> case p.askNote of
         Just n | n.id == a.id -> [ HH.div [ cls [ "line", "tone-orange" ], testId ("ai.agents.ask.note." <> a.id) ] [ HH.text n.text ] ]
         _ -> []
@@ -855,13 +857,13 @@ renderOpen filtersOpen folds ws p =
       mr = case l.changeId of
         Nothing -> []
         Just cid ->
-          [ fact "MR"
+          [ fact p.changeOne
               ( [ case l.change of
                     Just c -> button [ "linkish", "chip" ] ("ai.agents.links.change." <> a.id) (Jump ("change:" <> cid)) (c.ref <> " " <> c.title <> (if c.state == "merged" || c.state == "closed" || c.state == "draft" then " · " <> c.state else ""))
                     Nothing -> HH.span [ cls [ "mono", "dim" ], testId ("ai.agents.links.change." <> a.id) ] [ HH.text cid ]
                 ]
                   <> case l.mrUrl of
-                    Just u -> [ HH.a [ cls [ "openmr" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId ("ai.agents.links.openmr." <> a.id) ] [ HH.text "Open MR ↗" ] ]
+                    Just u -> [ HH.a [ cls [ "openmr" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId ("ai.agents.links.openmr." <> a.id) ] [ HH.text ("Open " <> p.changeOne <> " ↗") ] ]
                     Nothing -> []
               )
           ]

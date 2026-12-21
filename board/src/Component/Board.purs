@@ -61,6 +61,7 @@ import Bridge.Types.Story (decodeStoriesPage)
 import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.PlanUsage (planChip)
+import Component.PlanPopover as PlanPopover
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession, resetSession) -- to-do #516, story #357
 import Component.SessionMenu as SessionMenu -- story #357
@@ -299,6 +300,7 @@ type State =
   , pageHost :: String -- the page's own host (a browser's board: the bridge that served it)
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
   , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s; Clear's and Restart's too (story #357)
+  , planPop :: Boolean -- msg #1854: the plan chip's popover is open
   , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
   , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"
   , sessionAfterSeen :: Number -- story #357: the last Clear or Restart whose result line he has seen (the menu opened since)
@@ -527,6 +529,7 @@ initialState i =
   , pageHost: ""
   , bridgeRestarting: Nothing
   , compactNote: Nothing
+  , planPop: false
   , sessionMenu: false
   , sessionAsk: Nothing
   , sessionAfterSeen: 0.0
@@ -740,6 +743,8 @@ header s =
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
     , SessionMenu.menu (sessionIn s)
+    , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
+    , PlanPopover.popover s.tz s.now s.planPop (s.status >>= _.plan)
     ]
   where
   cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
@@ -752,10 +757,13 @@ header s =
       HH.button
         [ cls [ "chip", "plan-chip", clsIf (c.tone /= "") ("plan-chip-" <> c.tone) ]
         , HP.type_ HP.ButtonButton
-        , HE.onClick \_ -> SettingsShow SettingsTab.Tokens
+        , HE.onClick \_ -> PlanPopover (not s.planPop)
+        , HP.id "plan-chip-btn"
         , testId "board.planChip"
         , HP.title c.tip
-        , HP.attr (HH.AttrName "aria-label") (c.tip <> " (opens Settings)")
+        , HP.attr (HH.AttrName "aria-expanded") (if s.planPop then "true" else "false")
+        , HP.attr (HH.AttrName "aria-controls") "plan-popover"
+        , HP.attr (HH.AttrName "aria-label") (c.tip <> " (opens a breakdown)")
         ]
         [ HH.span [ cls [ "plan-chip-long" ], testId "board.planChip.long" ] [ HH.text c.long ], HH.span [ cls [ "plan-chip-short" ], testId "board.planChip.short" ] [ HH.text c.short ] ]
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
@@ -2525,6 +2533,12 @@ handleAction = case _ of
             Right _ -> "Compacting Claude's conversation..."
             Left e -> errorText e
         H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+  PlanPopover open -> do
+    H.modify_ _ { planPop = open }
+    liftEffect (focusById (if open then "plan-settings-link" else "plan-chip-btn"))
+  PlanPopSettings -> do
+    H.modify_ _ { planPop = false }
+    handleAction (SettingsShow SettingsTab.Tokens)
   SessionMenu open -> do
     H.modify_ \st -> st { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing, sessionAfterSeen = if open then maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) else st.sessionAfterSeen } -- a stale answer or result never sits beside the menu (UI review 3)
     liftEffect (focusById (if open then "session-item-compact" else "session-btn"))
@@ -2615,6 +2629,7 @@ handleAction = case _ of
     st0 <- H.get
     trapped <-
       if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e))
+      else if KE.key e == "Tab" && st0.planPop then liftEffect (trapTabIn "#plan-popover" (KE.toEvent e))
       else if KE.key e == "Tab" && st0.sessionMenu then liftEffect (trapTabIn "#session-menu" (KE.toEvent e)) -- story #357: Tab stays in the Claude menu or its confirm
       else pure false
     unless trapped do
@@ -2676,7 +2691,10 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
-    if s.sessionMenu then do -- story #357: the Claude menu or its confirm closes, the focus back on its chip
+    if s.planPop then do -- msg #1854: the plan popover closes, the focus back on its chip
+      H.modify_ _ { planPop = false }
+      liftEffect (focusById "plan-chip-btn")
+    else if s.sessionMenu then do -- story #357: the Claude menu or its confirm closes, the focus back on its chip
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")
     else if s.search.open then handleAction SearchClose -- story #326: the search sheet first (review 7: only Esc reaches the board behind it)
@@ -2703,6 +2721,7 @@ key = case _ of
 escape :: forall o m. MonadAff m => State -> H.HalogenM State Action () o m Unit
 escape s = do
   if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
+  else if s.planPop then H.modify_ _ { planPop = false }
   else if s.sessionMenu then H.modify_ _ { sessionMenu = false, sessionAsk = Nothing } -- story #357: the Claude menu or its confirm
   else if s.keysOpen then H.modify_ _ { keysOpen = false }
   else if s.updateOpen then H.modify_ _ { updateOpen = false }

@@ -63,7 +63,9 @@ final class BoardShellUITests: XCTestCase {
     }
 
     /// msg #750: on a phone the header is one row: the title, the connection label (the dot and how this device reaches
-    /// the bridge, never a dot alone on its own row), the gear and ?; a tap on the label opens Settings on Connection.
+    /// the bridge, never a dot alone on its own row), the gear and search (? on an iPad: since to-do #2010, PR #422, a touch
+    /// phone does not draw the keys sheet's ?, which is for a keyboard). A tap on the label says what its word means (a
+    /// popover), and its "Connection settings" opens Settings on Connection.
     func testThePhoneHeaderIsOneRowWithTheConnectionLabel() {
         let app = launch()
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
@@ -71,13 +73,16 @@ final class BoardShellUITests: XCTestCase {
         let conn = any.matching(NSPredicate(format: "label BEGINSWITH %@", "Connection: ")).firstMatch
         XCTAssertTrue(conn.waitForExistence(timeout: 20), "the connection label")
         let words = ["Direct", "Direct · VPN", "Relay", "Offline"]
-        waitFor("the label says how the app reaches the bridge") { words.contains { conn.label == "Connection: \($0). Open Settings" } }
+        waitFor("the label says how the app reaches the bridge") { words.contains { conn.label == "Connection: \($0). What it means" } }
         let gear = any.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
-        let help = app.webViews.buttons["?"].firstMatch
-        XCTAssertTrue(gear.exists && help.exists, "the gear and ?")
+        // the header's last button: ? on an iPad; on a phone search (no ? there, #2010)
+        let help = wide ? app.webViews.buttons["?"].firstMatch : app.webViews.buttons["Search"].firstMatch
+        let helpName = wide ? "?" : "search"
+        XCTAssertTrue(gear.exists && help.exists, "the gear and \(helpName)")
+        if !wide { XCTAssertFalse(app.webViews.buttons["?"].firstMatch.exists, "no keys ? on a touch phone") }
         shot("phone-header")
         if !wide {
-            for (name, e) in [("the gear", gear), ("?", help)] {
+            for (name, e) in [("the gear", gear), (helpName, help)] {
                 XCTAssertEqual(e.frame.midY, conn.frame.midY, accuracy: 12, "\(name) on the connection label's row")
             }
             // the web view's title is not one element XCUITest can find: the label sits to its right, near the top
@@ -87,9 +92,12 @@ final class BoardShellUITests: XCTestCase {
             XCTAssertGreaterThan(conn.frame.minX, app.frame.width / 3, "right of the title")
             XCTAssertLessThanOrEqual(conn.frame.maxX, gear.frame.minX, "beside the gear, on its left")
             XCTAssertLessThanOrEqual(conn.frame.maxX, app.frame.maxX, "the label fits on screen")
-            XCTAssertLessThanOrEqual(help.frame.maxX, app.frame.maxX, "? fits on screen")
+            XCTAssertLessThanOrEqual(help.frame.maxX, app.frame.maxX, "\(helpName) fits on screen")
         }
         conn.tap()
+        let settings = app.webViews.buttons["Connection settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the label's popover says what it means, with Connection settings")
+        settings.tap()
         XCTAssertTrue(webText(app, "CONNECTION").waitForExistence(timeout: 10) || webText(app, "Connection").exists, "Settings opens on Connection")
     }
 

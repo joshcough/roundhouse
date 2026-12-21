@@ -2923,7 +2923,7 @@ const SESSION_WAKE_WAIT_MS = envMs("BRIDGE_SESSION_WAKE_WAIT_MS", 120000), SESSI
 const wakeText = kind => `Roundhouse: the board ${kind === "clear" ? "cleared" : "restarted"} this session. Start the chat watcher now (the command is in your SessionStart note), then wait for messages.`;
 const busyWords = () => ({compact: "A compact is being sent.", clear: "Claude is being cleared.", restart: "Claude is being restarted."}[sessionBusy] || "Claude is busy.");
 const claudePidNow = () => (aiHook && aiSession && aiHook.session === aiSession.id && aiHook.pid) || (aiSession && aiSession.pid) || 0;
-let sessionAfter = null; // {kind, oldId, socket, pane, at, state: "waiting"|"waking"|"back"|"lost", why}
+let sessionAfter = null; // {kind, oldId, socket, pane, at, state: "waiting"|"waking"|"back"|"lost", why, sent}
 let restartSeen = {key: "", facts: null, checking: false, at: 0}; // restartFacts per session, pane and pid: a tmux call, so not on every status poll; a "no" is asked again after 30 s (code review 2: a passing tmux or ps hiccup must not hide Restart for a stuck session)
 function restartFactsNow() { // the last answer for this pane, or null while the first check runs
   const key = [aiSession.id, aiSession.tmux.socket, aiSession.tmux.pane, claudePidNow()].join(" ");
@@ -2942,7 +2942,7 @@ function sessionStatus() { // GET /v1/status `session` (the Mac's board only, un
   const restartWhy = sessionBusy ? busyWords() : !rf ? "Still checking that Claude can be restarted." : rf.ok ? "" : rf.why;
   let workers = 0; try { workers = (agentsLoad(AGENTS_FILE).agents || []).filter(a => !a.task && ["running", "waiting", "queued"].includes(a.state)).length; } catch { /* no store */ }
   const midTurn = !(aiHook && aiHook.session === aiSession.id && aiHook.event === "Stop");
-  const after = sessionAfter && Date.now() - sessionAfter.at < 5 * 60 * 1000 ? {kind: sessionAfter.kind, at: sessionAfter.at, state: sessionAfter.state, ...(sessionAfter.why ? {why: sessionAfter.why} : {})} : null;
+  const after = sessionAfter && sessionAfter.sent /* not while it still looks at the terminal: it may refuse (to-do #2095) */ && Date.now() - sessionAfter.at < 5 * 60 * 1000 ? {kind: sessionAfter.kind, at: sessionAfter.at, state: sessionAfter.state, ...(sessionAfter.why ? {why: sessionAfter.why} : {})} : null;
   return {clear: {ready: !clearWhy.length, why: clearWhy[0] || ""}, restart: {ready: !restartWhy, why: restartWhy, midTurn, workers, cards: openAsks().length + openCards().length}, ...(after ? {after} : {})};
 }
 function wakeLost(a) {
@@ -2957,9 +2957,10 @@ async function sessionReset(kind, who) { // {status, body}: Clear or Restart, hi
   if (kind === "clear") { const why = compactFacts(false).why.filter(notCompactRecent); if (why.length) return {status: 409, body: {error: {message: why[0]}, why}}; }
   sessionBusy = kind;
   const old = {id: aiSession.id, socket: aiSession.tmux.socket, pane: aiSession.tmux.pane}, o = {tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: claudePidNow()};
-  const before = sessionAfter, a = sessionAfter = {kind, oldId: old.id, socket: old.socket, pane: old.pane, at: Date.now(), state: "waiting", why: ""}; // waiting before the send: a fast registration is not missed (code review 3)
+  const before = sessionAfter, a = sessionAfter = {kind, oldId: old.id, socket: old.socket, pane: old.pane, at: Date.now(), state: "waiting", why: "", sent: false}; // waiting before the send: a fast registration is not missed (code review 3)
   let r; try { r = kind === "clear" ? await sendClear(o) : await sendRestart(o); } catch (err) { r = {ok: false, why: String((err && err.message) || err)}; }
   if (!r.ok) { if (sessionAfter === a) sessionAfter = before; sessionBusy = ""; console.log(`${kind} (${who}): not sent: ${r.why}`); return {status: 409, body: {error: {message: r.why}, why: [r.why]}}; }
+  a.sent = true;
   aiSession.compactAt = a.at; aiSessionSave(); // the auto-compact setting leaves the fresh session alone (plan review 2)
   setTimeout(() => wakeLost(a), SESSION_WAKE_WAIT_MS).unref();
   console.log(kind === "clear" ? `clear (${who}): typed /clear into tmux pane ${old.pane}` : `restart (${who}): respawned tmux pane ${old.pane}`);

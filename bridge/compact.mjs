@@ -119,14 +119,17 @@ export function promptBox(screen) {
   return {text: lines.slice(start + 1, end).join("\n").replace(/^\s*❯/, "").trim(), typed: ((/❯([^\x1b]*)/.exec(raw[start + 1]) || [])[1] || "").trim(), more};
 }
 const NOT_AT_PROMPT = "Nothing was sent: Claude's terminal is not at an empty prompt. It may be asking something, or hold half-typed words. Look at the terminal window Claude runs in, then try again.";
-const NOT_AS_TYPED = "The note was not sent: Claude's terminal did not take it as typed. Look at the terminal window Claude runs in, then try again.";
+const notAsTyped = text => (text.includes(" ") ? "The note" : text) + " was not sent: Claude's terminal did not take it as typed. Look at the terminal window Claude runs in, then try again.";
 const letters = s => s.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, ""); // how the box wraps and spaces a long line does not count
-const holds = (b, text) => !!b && (b.more ? letters(b.text) !== "" && letters(text).endsWith(letters(b.text)) : b.text.startsWith(text.split(" ")[0]) && letters(b.text) === letters(text));
+// A command without a note: Claude may draw its grey hint after it ("/compact <optional …>"), which is not typed text.
+const holdsCommand = (b, text) => !!b && !b.more && b.text.startsWith(text) && /^(\s*(<[^>]*>?|\[[^\]]*\]?))?$/.test(b.text.slice(text.length));
+const holds = (b, text) => !text.includes(" ") ? holdsCommand(b, text) : !!b && (b.more ? letters(b.text) !== "" && letters(text).endsWith(letters(b.text)) : b.text.startsWith(text.split(" ")[0]) && letters(b.text) === letters(text));
 
 // Check the pane once more and type text + Return (/compact, /clear, the wake line). Answers {ok: true} or {ok: false, why}.
 // Never into copy mode, never over a key typed in an attached tmux client in the last minute (his half-typed words).
-// look (a compact's note, to-do #2064: his own words, which a dialog would take as its answer): type only when the
-// screen shows Claude's empty prompt, and press Return only once the prompt holds exactly this text.
+// look (Compact and Clear, to-dos #2064 and #2095: a dialog would take the keys as its answer): type only when the screen
+// shows Claude's empty prompt, and press Return only once the prompt holds exactly this text. A known slash command is
+// coloured, so promptBox's `typed` misses a left-over "/compact": a box that starts with "/" is not empty either.
 export async function sendKeys({text, look = false, tmux, target, claudePid, run = execRun, ppidOf = psParent, now = Date.now(), pauseMs = 300}) {
   const p = await paneCheck({tmux, target, claudePid, run, ppidOf});
   if (!p.ok) return p;
@@ -136,17 +139,17 @@ export async function sendKeys({text, look = false, tmux, target, claudePid, run
   if (typed && now - typed < COMPACT_TYPED_MS) return {ok: false, why: "Someone typed in Claude's terminal in the last minute."};
   const box = async () => promptBox(await run(tmux, [...p.S, "capture-pane", "-e", "-p", "-t", target.pane]));
   try {
-    if (look) { const b = await box(); if (!b || b.typed || b.more) return {ok: false, why: NOT_AT_PROMPT}; }
+    if (look) { const b = await box(); if (!b || b.typed || b.more || b.text.startsWith("/")) return {ok: false, why: NOT_AT_PROMPT}; }
     await run(tmux, [...p.S, "send-keys", "-t", target.pane, "-l", String(text)]);
     await sleep(pauseMs); // the slash menu opens; Return then runs the one it shows
-    if (look) for (let i = 0; !holds(await box(), String(text)); i++) { if (i >= 5) return {ok: false, why: NOT_AS_TYPED}; await sleep(pauseMs); } // a busy Mac draws late
+    if (look) for (let i = 0; !holds(await box(), String(text)); i++) { if (i >= 5) return {ok: false, why: notAsTyped(String(text))}; await sleep(pauseMs); } // a busy Mac draws late
     await run(tmux, [...p.S, "send-keys", "-t", target.pane, "Enter"]);
   } catch (err) { return {ok: false, why: "tmux refused: " + String((err && err.message) || err).slice(0, 200)}; }
   return {ok: true};
 }
-export const sendCompact = ({note = "", ...o}) => sendKeys({...o, text: compactText(note), look: !!note}); // note: from compactNote()
+export const sendCompact = ({note = "", ...o}) => sendKeys({...o, text: compactText(note), look: true}); // note: from compactNote()
 export const CLEAR_TEXT = "/clear";
-export const sendClear = o => sendKeys({...o, text: CLEAR_TEXT});
+export const sendClear = o => sendKeys({...o, text: CLEAR_TEXT, look: true});
 
 // Restart (story #357): only a pane a Roundhouse launcher started (tools/tmux-launch.mjs: `exec env … claude …`), so the
 // bridge never kills a shell or a Claude it did not start; then `respawn-pane -k` reruns that same command, with its

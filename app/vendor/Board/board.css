@@ -46,6 +46,7 @@ a { color: var(--accent); }
 .compact-btn.waiting { color: var(--dim); border-style: dashed; cursor: default; }
 @media (pointer: coarse) { .compact-btn { min-height: 44px; } }
 /* story #357: the header's Claude menu (Compact, Clear, Restart) and its confirm, under the header at the right */
+.compact-note { white-space: normal; overflow-wrap: anywhere; } /* a long refusal is read whole, on more lines, never cut at the edge (to-do #2095) */
 .compact-note.bad { color: var(--bad); }
 .session-chip { font-size: calc(12px * var(--ts, 1)); flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--text); min-height: 32px; padding: 5px 10px; } /* as tall as the header chips beside it (UI review 5) */
 .session-backdrop { position: fixed; inset: 0; z-index: 7; background: transparent; } /* a press outside the menu closes it and goes no further (UI review 1) */

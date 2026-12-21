@@ -65,6 +65,8 @@ export const pointerButtons = e => typeof e.buttons === "number" ? e.buttons : 1
 // Enter presses a focused control only inside a lane's ⋯ menu (Move to by keyboard), or on the ⋯ itself; elsewhere a
 // button keeps the focus a click left there and Enter stays the row cursor's Open.
 export const inLaneMenu = e => { const t = e.target; return !!(t && t.closest && (t.closest(".lane-menu") || t.closest(".lane-btn[aria-expanded]"))); };
+// to-do #2015: a tap inside the reactions bar or on what opens it (the open bar closes on any other tap)
+export const inReactBar = e => { const t = e.target; return !!(t && t.closest && t.closest(".react-bar, .react-btn, .reaction-badge")); };
 export const keyboardFocused = e => { const t = e.target; try { return !!(t && t.matches && t.matches(":focus-visible")); } catch (_) { return false; } };
 // A Copy button (Component.Markdown): the exact text on the clipboard. navigator.clipboard where the page has it (a
 // secure context; WKWebView and Safari want the click's user activation, so this runs in the click's own turn), else
@@ -103,10 +105,27 @@ export const copyText = text => e => () => {
 // input and paste events, focus, a wrapped value setter (script or dictation setting .value), and while focused a 250 ms
 // check of scrollHeight (dictation that inserts text with no event at all). The height goes through the CSSOM (the CSP
 // refuses a style attribute). `rule` is Component.ChatHelpers.composerHeight.
+// To-do #2015: scroll a text box so its caret shows. At the end: its end. Elsewhere: where the caret's line is, measured
+// on a hidden copy of the box with the text up to the caret (a textarea cannot say where its caret is drawn).
+const caretIntoView = el => {
+  const at = el.selectionEnd == null ? el.value.length : el.selectionEnd;
+  if (at >= el.value.length) { el.scrollTop = el.scrollHeight; return; }
+  const cs = getComputedStyle(el), m = document.createElement("div");
+  for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "borderStyle", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "wordSpacing", "tabSize", "overflowWrap", "wordBreak"]) m.style[p] = cs[p];
+  m.style.position = "absolute"; m.style.visibility = "hidden"; m.style.top = "0"; m.style.left = "-9999px"; m.style.whiteSpace = "pre-wrap"; m.style.height = "auto";
+  m.textContent = el.value.slice(0, at) + "\u200b";
+  document.body.appendChild(m);
+  const y = m.scrollHeight, line = parseFloat(cs.lineHeight) || 20;
+  m.remove();
+  if (y > el.scrollTop + el.clientHeight) el.scrollTop = y - el.clientHeight + 4;
+  else if (y - line < el.scrollTop) el.scrollTop = Math.max(0, y - line - 4);
+};
+
 export const growComposer = rule => () => {
   const fit = el => {
     if (!el || el.id !== "composer") return;
     if (!el.offsetParent) { el.style.height = ""; return; } // hidden pane: nothing to measure (it is fitted on focus)
+    const top = el.scrollTop;
     el.style.height = "auto"; // natural one-row height, so scrollHeight is the content's
     // story #277 review: with pictures or files in the tray the box gives up more room, so on a phone at Huge text the
     // paperclip and Send stay on screen
@@ -115,6 +134,10 @@ export const growComposer = rule => () => {
     const want = rule(el.scrollHeight + edge)(cap);
     el.style.height = want + "px";
     el.style.overflowY = el.scrollHeight + edge > cap ? "auto" : "hidden";
+    // to-do #2015: the "auto" above took the box back to its top, so after a long paste he saw its first lines and not
+    // where he was typing. The box keeps its place and, while he is in it, brings the caret into view.
+    el.scrollTop = top;
+    if (document.activeElement === el && el.scrollHeight > el.clientHeight) caretIntoView(el);
   };
   // story #281: while the app's dictation writes the box (read-only then), its newest words stay in view: a box past its
   // cap scrolls to its end on every write, as the words arrive (they were landing below its visible part)

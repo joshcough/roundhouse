@@ -56,6 +56,7 @@ import Test.NoteQuestionsSpec as NoteQuestions
 import Test.OutboxSpec as Outbox
 import Test.PhoneCardsSpec as PhoneCards
 import Test.PhonePolishSpec as PhonePolish
+import Test.PhoneNitsSpec as PhoneNits
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
 import Test.StarsSpec as Stars
@@ -124,6 +125,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Outbox.spec
   PhoneCards.spec
   PhonePolish.spec
+  PhoneNits.spec
   ShouldFix.spec
   AgentLinks.spec
   Wrong.spec

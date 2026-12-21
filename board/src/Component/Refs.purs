@@ -7,6 +7,7 @@ module Component.Refs
   ( RefCtx
   , noRefs
   , refCtx
+  , msgRefs
   , refsHtml
   , refChips
   , target
@@ -33,10 +34,11 @@ type RefCtx =
   , changesLoaded :: Boolean
   , todo :: Int -> Maybe String -- its title
   , mr :: Int -> Maybe { id :: String, title :: String } -- the one change with that ref (none when several repos have it)
+  , hashMsg :: Boolean -- to-do #2015: in this text a `#n` is one of his messages (the bridge's away note), not a to-do
   }
 
 noRefs :: RefCtx
-noRefs = { todosLoaded: false, changesLoaded: false, todo: const Nothing, mr: const Nothing }
+noRefs = { todosLoaded: false, changesLoaded: false, todo: const Nothing, mr: const Nothing, hashMsg: false }
 
 refCtx :: Boolean -> Array Todo -> Boolean -> Array Change -> RefCtx
 refCtx todosLoaded todos changesLoaded changes =
@@ -46,15 +48,21 @@ refCtx todosLoaded todos changesLoaded changes =
   , mr: \n -> case filter (\c -> c.ref == "!" <> show n) changes of
       [ c ] -> Just { id: c.id, title: c.title }
       _ -> Nothing
+  , hashMsg: false
   }
 
-data Target = ToTodo Int String | ToMr String String | Missing String | Plain
+-- | To-do #2015: the same, for a text whose `#n` are his messages (ChatHelpers.isAwayNote): each links to that message.
+msgRefs :: RefCtx -> RefCtx
+msgRefs c = c { hashMsg = true }
+
+data Target = ToTodo Int String | ToMsg Int | ToMr String String | Missing String | Plain
 
 derive instance Eq Target
 
 instance Show Target where
   show = case _ of
     ToTodo n t -> "ToTodo " <> show n <> " " <> show t
+    ToMsg n -> "ToMsg " <> show n
     ToMr i t -> "ToMr " <> show i <> " " <> show t
     Missing r -> "Missing " <> show r
     Plain -> "Plain"
@@ -62,6 +70,7 @@ instance Show Target where
 -- | What one piece becomes: a link, "not on this board", or plain text.
 target :: RefCtx -> Piece -> Target
 target ctx = case _ of
+  Todo n _ | ctx.hashMsg -> ToMsg n
   Todo n raw -> case ctx.todo n of
     Just t -> ToTodo n t
     Nothing -> if ctx.todosLoaded then Missing raw else Plain
@@ -84,6 +93,7 @@ refsHtml ctx s = Links.cut s >>= \l -> case l.href of
     Msg _ raw -> HH.text raw
   draw raw = case _ of
     ToTodo n t -> link ("todo:" <> show n) ("ai.ref.todo." <> show n) ("To-do #" <> show n <> ": " <> t) raw
+    ToMsg n -> link ("msg:" <> show n) ("ai.ref.msg." <> show n) ("Your message #" <> show n <> ": show it in Chat") raw
     ToMr cid t -> link ("change:" <> cid) ("ai.ref.mr." <> cid) (raw <> ": " <> t) raw
     Missing r -> HH.span [ cls [ "ref", "missing" ], HP.title "not on this board", testId ("ai.ref.missing." <> r) ] [ HH.text r ]
     Plain -> HH.text raw

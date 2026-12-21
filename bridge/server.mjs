@@ -2218,8 +2218,14 @@ function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) te
 function ackText(id, state, quickComing) {
   if (state === "live") return `Got it (#${id}).`; // routine: marked routine:true, the app shows ticks instead
   if (state === "busy") return `Claude is busy and will see #${id} shortly.`;
-  if (state === "deaf") return `Claude on the Mac isn't listening right now (${aiSeenAt ? "last heard " + clock(aiSeenAt) : "not heard since the bridge started"}). #${id} is saved and Claude gets it at its next turn.` + (quickComing ? " A quick read-only answer is coming." : "");
-  return `Claude isn't running on the Mac (${aiSeenAt ? "last seen " + clock(aiSeenAt) : "not seen since the bridge started"}). #${id} is saved and Claude will get it when it starts.` + (quickComing ? " A quick read-only answer is coming." : "");
+  return awayText(state === "deaf" ? "deaf" : "offline", id) + (quickComing ? " A quick read-only answer is coming." : "");
+}
+// To-do #2015: the one sentence for a message saved while Claude is away, the instant answer (ackText) and the alarm a
+// minute later (alarmText) alike: they said the same thing in two wordings (the board draws a run of them as one note).
+function awayText(state, id) {
+  const at = lastHeard();
+  if (state === "deaf") return `Claude on the Mac isn't listening right now (${at ? "last heard " + clock(at) : "not heard since the bridge started"}). #${id} is saved and Claude gets it at its next turn.`;
+  return `Claude isn't running on the Mac (${at ? "last seen " + clock(at) : "not seen since the bridge started"}). #${id} is saved and Claude will get it when it starts.`;
 }
 function startQuickAnswer(row) { // the offline answer: one read-only one-off, written into the row's own app by jobEnd
   const job = newJob("quick_" + row.id + "_" + Date.now().toString(36), MODEL_CLAUDE);
@@ -2411,9 +2417,9 @@ const OUTAGE_WORDS = {deaf: "not listening", busy: "mid-task", offline: "stopped
 function alarmText(kind, id) {
   const heard = lastHeard() ? "last heard " + clock(lastHeard()) : "not heard since the bridge started";
   if (kind === "busy") return `Claude on the Mac is mid-task and hasn't picked up #${id} for ${Math.round(ALARM_MS.busy / 60000)} min. It is saved.`;
-  if (kind === "offline") return `Claude on the Mac has stopped (${heard}). #${id} is saved for when it starts again.`;
+  if (kind === "offline") return awayText("offline", id);
   if (kind === "stalled") return `Claude on the Mac got #${id} but has done nothing for ${Math.round(ALARM_MS.stalled / 60000)} min.`;
-  return `Claude on the Mac is not listening (${heard}). #${id} is saved and waits for its next turn.`;
+  return awayText("deaf", id);
 }
 function earSweep() {
   const now = Date.now(), state = aiStateOf();

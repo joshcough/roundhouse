@@ -194,6 +194,7 @@ data Action
   | HandsFreeTick
   -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
   | ReactMenu Int
+  | TapAnywhere Event -- to-do #2015: a tap anywhere on the board; outside the open reactions bar it closes it
   | React Int String
   -- | Story #212: star or unstar one message ("msg:<id>" his, "note:<id>" Claude's; true stars it); the Chat lane's Chat |
   -- | Starred switch; a row of the Starred list opens its message in the chat

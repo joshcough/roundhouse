@@ -22,6 +22,7 @@
 //   node board/tools/shots.mjs <port> --scroll <out dir>  (to-do #1257: the chat at 390 touch with notes arriving: no touch listener a scroll waits on, no redraw on the touch that starts a drag on a note, every drag moves the list; to-do #1290: with a question card up the log keeps its room and a drag on the card moves it, the New messages pill covers nothing, a small pull from the end stays put, the reactions bar stays open after the lift; to-do #1338: the 1 s redraw under 16 ms at 340 and 520 notes, a long press with 520 in the normal press time, at Huge the newest note above the card and the log kept at its end; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --phone-cards <out dir>  (to-do #2005: Chat at 390 touch: the Claude-asks card folded under 160 px with his newest message and tick in view after Send, an "Answered:" line, empty Send says why, Claude's state once in the header, a question note's reply quote, an option tapped offline queued and sent once; exit 1 on a failure)
 //   node board/tools/shots.mjs <page port> --phone-cards <out dir> --relay <mac port>  (to-do #2010: the same over the relay, with relay-dev.mjs: the browser pairs first; plus the wordmark whole, 44 px stars, no Notify chip under the box, a tap on the connection chip says what it means, typing hides the Project row and All / Starred, three messages while Claude is off leave one note, the Answered line after a reload, "Replying to Claude:", the Notify switch in Settings)
+//   node board/tools/shots.mjs <page port> --phone-nits <out dir> [--relay <mac port>]  (to-dos #1957, #2015: Work at 390 touch: Stop, Resume and Reply 44 px and inside the card, the opener 44 px, Show chips on with a mark and a fill; the header notices close on a tap outside; the away note's #n goes to his message; tapbacks named in words; no sticky hover; a long paste shows the caret; blocked notifications say why; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -787,8 +788,9 @@ async function touchRun(port, out) {
     const small = !coarse ? [] : [...document.querySelectorAll("button, a[href], summary, select, [role=button]")].filter(vis)
       .filter(e => { const a = getComputedStyle(e, "::after"); const hit = a.content !== "none" && a.position === "absolute" ? Math.min(parseFloat(a.height) || 0, parseFloat(a.width) || 0) : 0; return !e.closest(".md, .bubble > :not(.meta)") && !e.matches(".row-reply, .row-extra") && Math.max(e.getBoundingClientRect().height, hit) < 43.5; })
       .map(e => (e.className || e.tagName) + " [" + (e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 18) + "] " + Math.round(e.getBoundingClientRect().height) + " px");
-    // msg #1067: a row's own buttons are drawn small (its hit area is the invisible ::after); a question's answers (Cancel, Stop it) are not row buttons
-    const big = [...document.querySelectorAll(".row button.chip, .row .q-submit")].filter(vis).filter(e => { if (e.closest(".fix-ask")) return false; const r = document.createRange(); r.selectNodeContents(e); return e.getBoundingClientRect().height - r.getBoundingClientRect().height > 16; }).map(e => e.textContent.trim().slice(0, 18) + " " + Math.round(e.getBoundingClientRect().height) + " px");
+    // msg #1067: a row's own buttons are drawn small (its hit area is the invisible ::after); a question's answers (Cancel, Stop it) are not row buttons;
+    // to-do #1957 (the review of PR #411): an agent row's Stop, Resume, Ask Claude and Reply are drawn 44 px under a finger
+    const big = [...document.querySelectorAll(".row button.chip, .row .q-submit")].filter(vis).filter(e => { if (e.closest(".fix-ask, .row.agent .row-side, .row.agent .details-actions, .row.agent .details, .row.agent .row-refs")) return false; const r = document.createRange(); r.selectNodeContents(e); return e.getBoundingClientRect().height - r.getBoundingClientRect().height > 16; }).map(e => e.textContent.trim().slice(0, 18) + " " + Math.round(e.getBoundingClientRect().height) + " px");
     const stacked = [...document.querySelectorAll(".row.agent")].filter(vis).filter(r => { const t = [...r.querySelectorAll(":scope > .agent-taps")].filter(vis).map(x => Math.round(x.getBoundingClientRect().top)); return new Set(t).size > 1 && r.getBoundingClientRect().width > 300; }).length;
     const tabs = document.querySelector(".tabs"); const cut = !!tabs && tabs.scrollWidth > tabs.clientWidth + 1;
     const titles = [...document.querySelectorAll(".pane-title")].filter(vis).filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.textContent);
@@ -841,7 +843,10 @@ export const ROW_CHECK = `JSON.stringify((() => {
     const id = row.getAttribute("data-testid") || "";
     const head = (row.querySelector(".row-head") || {getBoundingClientRect: () => ({bottom: row.getBoundingClientRect().top})}).getBoundingClientRect();
     const rr = row.getBoundingClientRect();
-    const btns = [...row.querySelectorAll("button.chip, button.destructive, button.send")].filter(vis).filter(b => !b.closest(".row-head, .fix-ask, .details .links, .details .same-wait"));
+    const btns = [...row.querySelectorAll("button.chip, button.destructive, button.send")].filter(vis).filter(b => !b.closest(".row-head, .fix-ask, .details .links, .details .same-wait, .details .diff-chips")); // an opened row's Changes is the first line of its details, a line of its own by design (story #322)
+    // to-do #1957: under a finger an agent row's buttons are 44 px; when they do not all fit beside the words they wrap among
+    // themselves, the first one still on the words' line (so no line of buttons starts the row's buttons)
+    const coarse = matchMedia("(pointer: coarse)").matches;
     // the text of the row outside its buttons, as line boxes
     const texts = [];
     const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -849,7 +854,8 @@ export const ROW_CHECK = `JSON.stringify((() => {
     const pbars = [...row.querySelectorAll("progress")].filter(vis).map(p => p.getBoundingClientRect());
     for (const b of btns) {
       const r = b.getBoundingClientRect();
-      if (!texts.concat(pbars).some(t => t.bottom > r.top + 2 && t.top < r.bottom - 2)) out.alone.push(id + " [" + b.textContent.trim() + "]");
+      const box = b.closest(".status-text .row-side, .details-actions"), wrapsOk = coarse && row.matches(".agent") && !!box && b !== [...box.querySelectorAll("button.chip")].filter(vis)[0];
+      if (!wrapsOk && !texts.concat(pbars).some(t => t.bottom > r.top + 2 && t.top < r.bottom - 2)) out.alone.push(id + " [" + b.textContent.trim() + "]");
       if (r.right > rr.right - 1 || r.left < rr.left + 1) out.over.push(id + " [" + b.textContent.trim() + "] past the row's edge");
       if (rr.width >= 520 && row.matches(".agent") && (r.top < head.bottom - 2 || r.left < rr.left + rr.width / 2)) out.left.push(id + " [" + b.textContent.trim() + "] " + Math.round(r.left) + "-" + Math.round(r.right) + " of " + Math.round(rr.right));
     }
@@ -1639,6 +1645,111 @@ async function phoneCardsRun(port, out, mac = 0) {
   return failed;
 }
 
+// To-dos #1957 and #2015 (the Fable reviews of PR #411 and PR #422): the board on a phone (390 px, touch), over the
+// relay when `mac` is given (relay-dev.mjs), as his iPhone away from home. Work: Stop, Resume and Reply 44 px tall and
+// inside the card (no floating "↩" over its corner), the opener with Details 44 px tall, the Show chips on with a mark
+// and a fill; the header's open notices close on a tap outside; Chat: a "#n" in the away note goes to his message, the
+// tapbacks are named in words, a tapped chip is not left drawn hovered, a long paste leaves the caret's end in view;
+// Settings: blocked notifications say why in words. Exit 1 on a failure.
+async function phoneNitsRun(port, out, mac = 0) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const f = path.join(out, name); fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64")); console.log(`       picture ${f}`); };
+  const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
+  const tap = async sel => { const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({block: "center"}); const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`); if (!at) return false; await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(200); return true; };
+  try {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+    if (mac) { const at = await pairRelay(b, port, mac); say(/\?link=/.test(at), `paired with the Mac bridge (${mac}) through the relay (${at})`, at); await sleep(1500); }
+    else { await b.send("Page.navigate", {url}); await sleep(600); await b.evalJs(`localStorage.clear()`); await b.send("Page.reload", {ignoreCache: true}); await sleep(2800); }
+    // 1. Work: the agent rows' buttons and opener under a finger
+    await tap(".tabs .tab-agents"); await sleep(mac ? 3000 : 1200);
+    const work = await js(`(() => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden"; };
+      const rows = [...document.querySelectorAll(".pane.p-agents .row.agent:not(.watcher-row)")].filter(vis);
+      const btns = rows.flatMap(r => [...r.querySelectorAll(".row-side button.chip")].filter(vis).map(x => ({t: x.textContent.trim(), h: Math.round(x.getBoundingClientRect().height), inside: (() => { const a = x.getBoundingClientRect(), c = r.getBoundingClientRect(); return a.left >= c.left && a.right <= c.right && a.top >= c.top && a.bottom <= c.bottom; })()})));
+      const heads = rows.map(r => Math.round(r.querySelector(".row-head > .row-btn").getBoundingClientRect().height));
+      const floating = rows.filter(r => { const a = r.querySelector(".row-head > .row-act"); return a && vis(a); }).length;
+      const replies = rows.filter(r => [...r.querySelectorAll(".side-reply")].some(vis)).length;
+      return {rows: rows.length, btns, heads, floating, replies, coarse: matchMedia("(pointer: coarse)").matches};
+    })()`);
+    say(work.rows > 0 && work.btns.filter(x => /^(Stop|Resume)$/.test(x.t)).length >= 2 && work.btns.every(x => x.h >= 44), `Work at 390 touch: Stop, Resume, Ask Claude and Reply on ${work.rows} agent rows are 44 px tall (${work.btns.map(x => x.t + " " + x.h).join(", ")})`, work);
+    say(work.heads.every(h => h >= 44), `each agent row's opener (title, model, Details) is 44 px tall (${work.heads.join(", ")})`, work.heads);
+    say(work.floating === 0 && work.replies === work.rows && work.btns.every(x => x.inside), `no "↩" floats over a card's corner: each row has a Reply with its word, inside the card (${work.replies} of ${work.rows})`, work);
+    await shot("1-work.png");
+    const replyTap = await tap(".pane.p-agents .row.agent .side-reply"); await sleep(600);
+    const chip = await js(`(() => { const c = document.querySelector('[data-testid="ai.chat.about"]'); return {focus: document.activeElement ? document.activeElement.id : "", chip: c ? c.textContent.trim().slice(0, 60) : ""}; })()`);
+    say(replyTap && chip.chip !== "", `a tap on Reply opens Chat replying about that row (${chip.chip || "no chip text"})`, chip);
+    await shot("1b-reply.png");
+    await b.evalJs(`(() => { const x = document.querySelector("#composer"); if (x) x.blur(); })()`); await sleep(300); // the reply chip stays; the box lets go (as a tap elsewhere on a phone does)
+    await tap(".tabs .tab-agents"); await sleep(800);
+    // 2. the Filters row: on and off told apart by a mark and a fill, not only the border colour
+    if (!await js(`document.querySelector('[data-testid="ai.agents.filters.toggle"]').getAttribute("aria-expanded") === "true"`)) { await tap('[data-testid="ai.agents.filters.toggle"]'); await sleep(500); }
+    await tap('[data-testid="ai.agents.kind.job"]'); await sleep(800);
+    const kinds = await js(`[...document.querySelectorAll(".chip.kind")].map(c => ({k: c.getAttribute("data-testid").split(".").pop(), on: c.getAttribute("aria-pressed") === "true", mark: !!c.querySelector(".kind-mark"), bg: getComputedStyle(c).backgroundColor}))`);
+    const onK = kinds.filter(k => k.on), offK = kinds.filter(k => !k.on);
+    say(onK.length > 0 && offK.length > 0 && onK.every(k => k.mark) && offK.every(k => !k.mark) && onK.every(k => offK.every(o => o.bg !== k.bg)), `Show chips: on ones carry ✓ and a fill, off ones neither (${kinds.map(k => k.k + (k.on ? " on" : " off")).join(", ")})`, kinds);
+    // a tapped chip is not left drawn hovered (sticky :hover on touch): its border is a chip's at rest
+    const border = await js(`(() => { const c = document.querySelector('[data-testid="ai.agents.kind.job"]'); const rest = document.querySelector('.filters-body .subtab:not(.on)'); return {hover: matchMedia("(hover: hover)").matches, tapped: getComputedStyle(c).borderColor, accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()}; })()`);
+    say(!border.hover && border.tapped !== "rgb(91, 120, 232)", `the chip just tapped (now off) is not left lit as hovered (border ${border.tapped})`, border);
+    await shot("2-filters.png");
+    await tap('[data-testid="ai.agents.kind.job"]'); await sleep(500);
+    await tap('[data-testid="ai.agents.filters.toggle"]'); await sleep(300);
+    // 3. the header's notices: open, then a tap outside closes them
+    const opened = await tap('[data-testid="board.notices.open"]'); await sleep(500);
+    const list = await js(`!!document.querySelector('[data-testid="board.noticesList"]')`);
+    await shot("3-notices-open.png");
+    const at = await js(`(() => { const r = document.querySelector(".panes").getBoundingClientRect(); return {x: 195, y: Math.round(r.bottom - 60)}; })()`);
+    await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(500);
+    const shut = await js(`!document.querySelector('[data-testid="board.noticesList"]')`);
+    say(opened && list && shut, `the header's notice opens its list, and a tap outside closes it (open ${list}, closed ${shut})`, {opened, list, shut});
+    // 4. Chat: a message while Claude is off; the away note's "#n" goes to his message
+    await tap(".tabs .tab-chat"); await sleep(800);
+    await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); document.execCommand("insertText", false, "Is the Tuner build up?"); })()`); await sleep(200);
+    await tap('[data-testid="ai.chat.send"]'); await sleep(mac ? 5000 : 2500);
+    await b.evalJs(`document.activeElement && document.activeElement.blur()`); await sleep(300);
+    const ref = await js(`(() => { const n = [...document.querySelectorAll(".chatlog .bubble.theirs")].filter(x => /(is|are) saved and Claude/.test(x.textContent)).pop(); if (!n) return null; const l = n.querySelector("button.ref"); return {text: n.textContent.slice(0, 140), id: l ? l.getAttribute("data-testid") : "", title: l ? l.title : "", todo: !!n.querySelector('[data-testid^="ai.ref.todo."], [data-testid^="ai.ref.missing."]')}; })()`);
+    say(ref && /^ai\.ref\.msg\.\d+$/.test(ref.id) && !ref.todo, `the away note's "#n" links to his message, not a to-do (${ref && ref.id}: ${ref && ref.title})`, ref);
+    if (ref && ref.id) {
+      await b.evalJs(`(() => { const l = document.querySelector(".chatlog"); l.scrollTop = 0; })()`); await sleep(300);
+      await tap(`[data-testid="${ref.id}"]`); await sleep(900);
+      const n = ref.id.split(".").pop();
+      const seen = await js(`(() => { const m = document.querySelector('[data-testid="ai.chat.msg.${n}"]'); if (!m) return null; const r = m.getBoundingClientRect(), l = document.querySelector(".chatlog").getBoundingClientRect(); return {inView: r.bottom > l.top && r.top < l.bottom, text: m.textContent.slice(0, 40)}; })()`);
+      say(seen && seen.inView, `a tap on it shows message #${n} (${seen && seen.text})`, seen);
+      await shot("4-away-link.png");
+    }
+    // 5. the tapbacks are named in words
+    await b.evalJs(`(() => { const r = [...document.querySelectorAll(".chatlog .bubble.theirs .react-btn")].pop(); if (r) { r.scrollIntoView({block: "center"}); r.click(); } })()`); await sleep(500);
+    const names = await js(`[...document.querySelectorAll(".react-bar .react-opt")].map(o => o.getAttribute("aria-label") + "=" + o.textContent)`);
+    say(names.length === 5 && names.every(x => /^[A-Z][a-z]+=/.test(x)), `each tapback has a name in words (${names.join(", ")})`, names);
+    await shot("5-reactions.png");
+    // review round 1: a tap outside the open bar closes it, as the other popovers
+    await tap(".top .brand"); await sleep(400);
+    const barShut = await js(`!document.querySelector(".react-bar")`);
+    say(barShut, "a tap outside the open reactions bar closes it", barShut);
+    // 6. a long paste: the box shows where the caret is (its end), not its first lines
+    const long = Array.from({length: 40}, (_, i) => `Line ${i + 1} of the pasted log`).join("\n");
+    await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); x.value = ""; x.dispatchEvent(new Event("input", {bubbles: true})); })()`); await sleep(300);
+    await b.send("Input.insertText", {text: long}); await sleep(700);
+    const box = await js(`(() => { const x = document.querySelector("#composer"); return {top: Math.round(x.scrollTop), h: x.clientHeight, all: x.scrollHeight, end: x.selectionEnd === x.value.length}; })()`);
+    say(box.all > box.h && box.top + box.h >= box.all - 4 && box.end, `after a 40-line paste the box is scrolled to the caret at its end (${box.top} + ${box.h} of ${box.all})`, box);
+    await shot("6-paste.png");
+    await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.value = ""; x.dispatchEvent(new Event("input", {bubbles: true})); x.blur(); })()`); await sleep(300);
+    // 7. blocked notifications say why in words (Settings > General)
+    await b.send("Browser.setPermission", {permission: {name: "notifications"}, setting: "denied"}).catch(() => {});
+    await b.send("Page.reload", {ignoreCache: false}); await sleep(mac ? 7000 : 3500);
+    await tap("#settings-btn"); await sleep(600);
+    await tap('[data-testid="board.settingsTab.general"]'); await sleep(600);
+    await b.evalJs(`(() => { const s = document.querySelector('[data-testid="board.browserNotify"]'); if (s) s.scrollIntoView({block: "center"}); })()`); await sleep(400);
+    const why = await js(`(() => { const c = document.querySelector('[data-testid="board.browserNotify.slot"] .nr-notify'); const w = document.querySelector('[data-testid="board.browserNotify.why"]'); return {chip: c ? c.textContent : "", why: w && !w.hidden ? w.textContent : ""}; })()`);
+    say(why.chip === "Notifications blocked" && /site settings/.test(why.why), `blocked notifications say why in words beside the chip ("${why.why.slice(0, 70)}…")`, why);
+    await shot("7-notify-blocked.png");
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -1656,6 +1767,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--history") process.exit(await historyRun(port, process.argv[4] || "shots", process.argv[5] || undefined) ? 1 : 0);
   else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--phone-cards") process.exit(await phoneCardsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
+  else if (process.argv[3] === "--phone-nits") process.exit(await phoneNitsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--pair-relay") { // #2010: pair a browser on this page bridge with relay-dev.mjs's Mac, print where it landed
     const b = await launch(); try { console.log(await pairRelay(b, port, +process.argv[4])); } finally { await b.close(); }
   }

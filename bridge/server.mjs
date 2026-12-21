@@ -2378,7 +2378,6 @@ const EAR_WATERMARK_FILE = path.join(STATE_DIR, "ear-watermark");
 const earWatermark = (() => { const w = readJSON(EAR_WATERMARK_FILE, null); if (w && Number.isFinite(+w.id)) return +w.id; const id = terminalAll().last; try { writeJSON(EAR_WATERMARK_FILE, {id, at: Date.now()}); } catch (err) { /* then every restart re-marks: still never history */ } return id; })();
 const OWED_NEW_MS = envMs("BRIDGE_OWED_NEW_MS", 60000), OWED_PRINTED_MS = envMs("BRIDGE_OWED_PRINTED_MS", 10 * 60000), OWED_DAY_MS = 24 * 3600000;
 const ALARM_MS = {deaf: envMs("BRIDGE_ALARM_DEAF_MS", 3 * 60000), busy: envMs("BRIDGE_ALARM_BUSY_MS", 10 * 60000), offline: OWED_NEW_MS, stalled: envMs("BRIDGE_ALARM_STALLED_MS", 5 * 60000)};
-const ALARM_GAP_MS = envMs("BRIDGE_ALARM_GAP_MS", 30 * 60000); // at most one outage push per 30 min (flapping)
 const earListable = (m, now) => m.id > earWatermark && AI_APPS.includes(appIdOf(m.app)) && !m.oneoff && !m.helper && !(m.hold && m.hold > now) && now - m.t < OWED_DAY_MS;
 function notHandedOver(now = Date.now()) { // rows nobody has given the session yet (fyi rows included: the watcher prints them too)
   const cur = earCursor();
@@ -2397,10 +2396,10 @@ function owedRows(now = Date.now()) { // what the Stop guard and the compaction 
   });
 }
 // The ladder: rows not handed over while the AI is not live (or a delivered row nothing has touched) open an outage; past the
-// state's limit the user gets one note in the row's app and one push to every device; the fix gets a recovery note. One line per
+// state's limit the user gets one note in the row's app (never a push: the app shows it, #1916); the fix gets a recovery note. One line per
 // outage in outages.jsonl. The poke (step 3) and the restart card (layer D) are not built.
 const OUTAGES_FILE = path.join(STATE_DIR, "outages.jsonl");
-let outage = null, lastAlarmAt = 0, lastDeliveryBy = ""; // outage: {start, kind, ids: Set, app, alarmedAt}
+let outage = null, lastDeliveryBy = ""; // outage: {start, kind, ids: Set, app, alarmedAt}
 function earDelivered(by) { lastDeliveryBy = by; if (by === "ear") earDeliveredAt = Date.now(); }
 const lastHeard = () => Math.max(aiSeenAt || 0, aiHook && aiSession && aiHook.session === aiSession.id ? aiHook.at : 0);
 function stalledRow(now) { // live, an app's message handed over more than 5 min ago, and no main-thread hook since
@@ -2424,11 +2423,10 @@ function earSweep() {
   if (!outage) outage = {start: now, kind, ids: new Set(), app: appIdOf(rows[0].app), alarmedAt: 0};
   outage.kind = kind; for (const m of rows) outage.ids.add(m.id);
   const first = rows[0], age = now - (kind === "stalled" ? first.deliveredAt : first.t);
-  if (outage.alarmedAt || age < ALARM_MS[kind] || now - lastAlarmAt < ALARM_GAP_MS) return;
+  if (outage.alarmedAt || age < ALARM_MS[kind]) return;
   const text = alarmText(kind, first.id);
   inboxAdd(text, "terminal", first.app, {auto: true, outage: kind}); // shown in quiet apps too: not routine
-  outage.alarmedAt = lastAlarmAt = now;
-  apns.notifyAll({title: "Claude", body: text}, "outage-" + outage.start).catch(err => console.error("APNs: " + err.message));
+  outage.alarmedAt = now;
   console.log(`ear outage (${kind}): #${first.id} waited ${Math.round(age / 1000)} s; the user told`);
 }
 function outageEnd(now) {

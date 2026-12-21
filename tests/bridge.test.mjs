@@ -1749,8 +1749,8 @@ test("ear ladder: deaf past its limit = one note in the row's app (quiet apps to
   assert.equal(lines.length, 1); assert.equal(lines[0].state, "deaf"); assert.equal(lines[0].alarmed, true); assert.deepEqual(lines[0].rows, [r.id, r.id + 1]); assert.equal(lines[0].repairedBy, "ear");
 });
 
-test("ear ladder: busy waits its own longer limit and says mid-task; a stalled row (live, handed over, no hook since) is told; at most one push-worthy alarm per gap", async t => {
-  const b = await plainBridge(t, {BRIDGE_OWED_NEW_MS: "100", BRIDGE_ALARM_BUSY_MS: "600", BRIDGE_ALARM_DEAF_MS: "100", BRIDGE_ALARM_STALLED_MS: "300", BRIDGE_ALARM_GAP_MS: "100", BRIDGE_EAR_SWEEP_MS: "100"});
+test("ear ladder: busy waits its own longer limit and says mid-task; a stalled row (live, handed over, no hook since) is told", async t => {
+  const b = await plainBridge(t, {BRIDGE_OWED_NEW_MS: "100", BRIDGE_ALARM_BUSY_MS: "600", BRIDGE_ALARM_DEAF_MS: "100", BRIDGE_ALARM_STALLED_MS: "300", BRIDGE_EAR_SWEEP_MS: "100"});
   await fetch(b.B + "/v1/ai-session", {method: "POST", headers: b.H, body: JSON.stringify({session: "sess-1", pid: process.pid})});
   await fetch(b.B + "/v1/ai-session/heartbeat", {method: "POST", headers: b.H, body: JSON.stringify({session: "sess-1", event: "PreToolUse", pid: process.pid})});
   const r = await b.post("/v1/terminal", {text: "busy?", app: "chat"});
@@ -1761,6 +1761,29 @@ test("ear ladder: busy waits its own longer limit and says mid-task; a stalled r
   await b.get("/v1/terminal?since=0&app=chat&ear=1"); // live, and #r handed over; no hook after it
   const st = await waitFor(async () => (await b.get("/v1/inbox?app=chat")).notes.find(n => n.outage === "stalled"), 3000);
   assert.equal(st.text, `Claude on the Mac got #${r.id} but has done nothing for 0 min.`);
+});
+
+test("ear ladder: a session silent past every limit tells the app (a note) but sends no push (#1916); a real note still pushes", async t => {
+  const seen = [], h2 = http2.createServer();
+  h2.on("stream", (stream, headers) => { let body = ""; stream.on("data", c => { body += c; }); stream.on("end", () => { seen.push(JSON.parse(body || "{}")); stream.respond({":status": 200}); stream.end(""); }); });
+  await new Promise(r => h2.listen(0, "127.0.0.1", r)); t.after(() => h2.close());
+  const apnsDir = tempDir(t, "nr-outage-apns-");
+  const {privateKey} = crypto.generateKeyPairSync("ec", {namedCurve: "P-256"});
+  writeFileSync(path.join(apnsDir, "AuthKey_KEY1234567.p8"), privateKey.export({type: "pkcs8", format: "pem"}));
+  writeFileSync(path.join(apnsDir, "config.json"), JSON.stringify({keyId: "KEY1234567", teamId: "TEAM123456"}));
+  const b = await plainBridge(t, {BRIDGE_APNS_DIR: apnsDir, BRIDGE_APNS_TEST_HOST: "http://127.0.0.1:" + h2.address().port, BRIDGE_OWED_NEW_MS: "100", BRIDGE_ALARM_DEAF_MS: "300", BRIDGE_EAR_SWEEP_MS: "100", BRIDGE_STOP_GRACE_MS: "100"});
+  assert.equal((await fetch(b.B + "/v1/apns/register", {method: "POST", headers: {...b.H, "x-nr-app": "chat"}, body: JSON.stringify({app: "chat", bundleId: "com.example.chat", token: "ab".repeat(32), env: "development"})})).status, 200);
+  await fetch(b.B + "/v1/ai-session", {method: "POST", headers: b.H, body: JSON.stringify({session: "sess-1", pid: process.pid})});
+  await fetch(b.B + "/v1/ai-session/heartbeat", {method: "POST", headers: b.H, body: JSON.stringify({session: "sess-1", event: "Stop", pid: process.pid})});
+  await sleep(200);
+  await b.post("/v1/terminal", {text: "hello?", app: "chat"});
+  const told = await waitFor(async () => (await b.get("/v1/inbox?app=chat")).notes.find(n => n.outage === "deaf"), 3000);
+  assert.ok(told, "the app still shows the outage note");
+  await sleep(600);
+  assert.equal(seen.length, 0, "no push for it");
+  await b.post("/v1/inbox", {text: "all done", from: "terminal", app: "chat"});
+  await waitFor(async () => seen.length ? true : null, 3000);
+  assert.equal(seen.length, 1, "an ordinary note still pushes");
 });
 
 // ---------------------------------------------------------------- browser lock (work-ready plan B2)

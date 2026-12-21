@@ -1,4 +1,4 @@
-// bridge/apns.mjs — Apple Push for new permission cards (#1093: an Allow card expired unseen), notes, the outage alarm and
+// bridge/apns.mjs — Apple Push for new permission cards (#1093: an Allow card expired unseen), notes and
 // "Your turn" to-dos (O3). Cards carry Allow/Deny (category NR_ASK, O1) and break through a Focus; every push carries the badge (O5),
 // and a badge-only push (notifyBadge, at most one per device per 30 s) follows a decided or expired card and a ticked for-you to-do.
 // Token auth: an ES256 JWT signed with the .p8 key, over HTTP/2 (node:http2 + node:crypto, no deps).
@@ -85,7 +85,7 @@ export const BADGE_GAP_MS = 30000;
 
 // opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests), badge (() => the count of
 // open cards + open question cards + ready for-you to-dos; a throw or a non-number leaves the badge out), badgeGapMs (tests).
-// Returns {register, notifyAsk, notifyNote, notifyAll, notifyTodo, notifyBadge, configured, devices}.
+// Returns {register, notifyAsk, notifyNote, notifyTodo, notifyBadge, configured, devices}.
 export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now, badge = null, badgeGapMs = BADGE_GAP_MS}) {
   const badgeNow = () => { if (!badge) return null; try { const n = badge(); return Number.isInteger(n) && n >= 0 ? n : null; } catch (err) { return null; } };
   const DEV_FILE = path.join(dir, "devices.json");
@@ -190,20 +190,6 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
     const base = {aps: withBadge({alert: noteAlert(n), sound: "default", "thread-id": "notes", "interruption-level": "active", "relevance-score": 0.5}, badgeNow()), note: n.id, app: n.app};
     return pushAll(targets, d => forDevice(base, d), "note-" + n.id, Math.floor(t / 1000) + 86400, t);
-  }
-
-  // The bridge's own alarm (#1753, the "Claude is not listening" outage note): every unmuted device of every app, so it
-  // reaches the user whichever app he has. alert {title, body}; collapseId keeps one banner per outage.
-  async function notifyAll(alert, collapseId) {
-    if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
-    const t = now();
-    const targets = devices().filter(d => !d.muted);
-    if (!targets.length) return {sent: 0, tried: 0};
-    if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
-    if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
-    const body = String(alert && alert.body || "").slice(0, 180);
-    const base = {aps: withBadge({alert: {title: String(alert && alert.title || "Claude").slice(0, 60), body}, sound: "default", "thread-id": "notes"}, badgeNow())};
-    return pushAll(targets, d => forDevice(base, d), String(collapseId || "alarm").slice(0, 64), Math.floor(t / 1000) + 3600, t);
   }
 
   // "Your turn" (O3): a for-you to-do the bridge itself moved from blocked to ready, to the devices of `apps` (the note-push
@@ -322,5 +308,5 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
   }
   // Any device to watch the numbers for (server.mjs skips its tick otherwise).
   const wantsActivity = () => devices().some(d => d.la && (d.la.on || d.la.widget));
-  return {register, notifyAsk, notifyNote, notifyAll, notifyTodo, notifyBadge, notifyActivity, wantsActivity, configured, devices};
+  return {register, notifyAsk, notifyNote, notifyTodo, notifyBadge, notifyActivity, wantsActivity, configured, devices};
 }

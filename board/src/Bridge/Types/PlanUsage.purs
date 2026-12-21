@@ -9,6 +9,7 @@ module Bridge.Types.PlanUsage
   , decodePlanUsage
   , leftPct
   , usedPct
+  , dollarsOf
   , dollarsText
   , nbLabel
   , PlanChip
@@ -92,11 +93,20 @@ windowLenMs w = case w.key of
     _ -> Nothing
   _ -> if take 9 w.key == "seven_day" then Just (7.0 * 86400000.0) else Nothing
 
--- | "$314 of $500 a month used" ("" when the gateway sent no dollars).
-dollarsText :: PlanWindow -> String
-dollarsText w = case w.usedUsd, w.limitUsd of
-  Just u, Just l -> "$" <> show (round u) <> " of $" <> show (round l) <> maybe "" periodWord w.period <> " used"
+-- | "$1,349 of $1,500" ("" when no dollars were sent).
+dollarsOf :: PlanWindow -> String
+dollarsOf w = case w.usedUsd, w.limitUsd of
+  Just u, Just l -> "$" <> thousands (round u) <> " of $" <> thousands (round l)
   _, _ -> ""
+  where
+  thousands n = if n < 1000 then show n else thousands (n / 1000) <> "," <> pad (n `mod` 1000)
+  pad n = (if n < 10 then "00" else if n < 100 then "0" else "") <> show n
+
+-- | "$314 of $500 a month used" ("" when no dollars were sent).
+dollarsText :: PlanWindow -> String
+dollarsText w = case dollarsOf w of
+  "" -> ""
+  d -> d <> maybe "" periodWord w.period <> " used"
   where
   periodWord = case _ of
     "daily" -> " a day"

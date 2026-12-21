@@ -48,8 +48,8 @@ test("AC2: on a GitLab bridge the GitHub-only watchers are off, not served, refu
   for (const id of ["stories", "minutes"]) { assert.equal(cfg[id].on, false, id + " off on GitLab"); assert.equal(cfg[id].offHost, true); assert.equal(watcherOnHost(id, "gitlab"), false); }
   for (const id of ["ci", "issues", "changes", "relay", "disk", "worktrees", "work"]) assert.equal(watcherOnHost(id, "gitlab"), true, id + " works on GitLab");
   assert.equal(cfg.ci.on, true, "to-do #974: CI failures works on GitLab too (its pipelines)");
-  assert.deepEqual(Object.keys(watcherSettingsView(cfg, "gitlab")).sort(), ["changes", "ci", "disk", "issues", "relay", "work", "worktrees"]);
-  assert.deepEqual(watchersViewAll({watchers: {}}, cfg, Date.now()).watchers.map(w => w.id).sort(), ["changes", "ci", "disk", "issues", "relay", "work", "worktrees"]);
+  assert.deepEqual(Object.keys(watcherSettingsView(cfg, "gitlab")).sort(), ["changes", "ci", "disk", "issues", "plan", "relay", "work", "worktrees"]);
+  assert.deepEqual(watchersViewAll({watchers: {}}, cfg, Date.now()).watchers.map(w => w.id).sort(), ["changes", "ci", "disk", "issues", "plan", "relay", "work", "worktrees"]);
   assert.equal(cfg.changes.forge, "gitlab", "the Changes service follows the host");
   assert.throws(() => watchersConfigPatch(dir, "stories", {on: true}, gl), e => e.code === 409 && /Stories works with GitHub only; this bridge's code host is GitLab/.test(e.message));
   assert.throws(() => watchersConfigPatch(dir, "changes", {forge: "github"}, gl), /follows the bridge's code host/);
@@ -171,7 +171,7 @@ test("AC1 AC2 AC4: a throwaway bridge switched to GitLab turns on the Changes wa
   // AC2: nothing GitHub-only is served or accepted
   w = (await b.keyed("GET", "/v1/watchers?settings=1")).json;
   assert.deepEqual([w.host.id, w.glab.login, w.gh], ["gitlab", "labber", undefined]);
-  assert.deepEqual(Object.keys(w.settings).sort(), ["changes", "ci", "disk", "issues", "relay", "work", "worktrees"]);
+  assert.deepEqual(Object.keys(w.settings).sort(), ["changes", "ci", "disk", "issues", "plan", "relay", "work", "worktrees"]);
   assert.ok(!w.watchers.some(x => ["stories", "minutes"].includes(x.id)));
   assert.deepEqual(w.host, {id: "gitlab", label: "GitLab", plan: false, hiddenTabs: [], dismissedFinished: []}, "to-do #974: no Plan lane where stories cannot work");
   assert.deepEqual((await b.keyed("GET", "/v1/watchers")).json.host, {id: "gitlab", label: "GitLab", plan: false, hiddenTabs: [], dismissedFinished: []}, "the plain list the boards poll says it too");

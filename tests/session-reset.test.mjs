@@ -32,10 +32,13 @@ test("launcherCommand: only a Roundhouse launch that starts fresh may be rerun",
   assert.deepEqual(C.shellWords("exec env A=1 claude --model 'opus 4' 'it'\\''s'"), ["exec", "env", "A=1", "claude", "--model", "opus 4", "it's"]);
 });
 
+const promptWith = text => ["─".repeat(40), "❯ " + text, "─".repeat(40)].join("\n"); // Claude's prompt box
 function fakeRun({panePid = 500, start = LAUNCH([]), fail = ""} = {}) {
-  const calls = [];
+  const calls = []; let typed = "";
   const run = async (file, args) => {
     calls.push(args);
+    if (args[2] === "send-keys" && args.includes("-l")) typed += args.at(-1);
+    if (args[2] === "capture-pane") return promptWith(typed);
     if (args[2] === fail) throw new Error(fail + " failed");
     if (args[2] === "display-message") return `${panePid} 0 0 ${start}\n`;
     return "";
@@ -75,10 +78,15 @@ function fakeTmux(dir, start) { // logs each call; display-message answers this 
   writeFileSync(bin, `#!${process.execPath}
 const fs = require("fs"); const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + "\\n");
+const typed = () => fs.readFileSync(${JSON.stringify(log)}, "utf8").trim().split("\\n").map(l => JSON.parse(l)).reduce((s, x) => x[2] !== "send-keys" ? s : x.includes("-l") ? s + x.at(-1) : "", "");
+if (a[2] === "capture-pane") {
+  if (typed() && fs.existsSync(${JSON.stringify(path.join(dir, "slow"))})) process.stdout.write("  Start fresh?\\n  ❯ 1. Yes");
+  else process.stdout.write(["─".repeat(40), "❯ " + typed(), "─".repeat(40)].join("\\n"));
+}
 if (a[2] === "display-message") process.stdout.write(${JSON.stringify(String(process.pid) + " ")} + (fs.existsSync(${JSON.stringify(path.join(dir, "inmode"))}) ? "1" : "0") + ${JSON.stringify(" 0 " + start)} + "\\n");
 `);
   chmodSync(bin, 0o755);
-  return {bin, inMode: on => on ? writeFileSync(path.join(dir, "inmode"), "") : rmSync(path.join(dir, "inmode"), {force: true}), calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []};
+  return {bin, dialogOnType: () => writeFileSync(path.join(dir, "slow"), ""), inMode: on => on ? writeFileSync(path.join(dir, "inmode"), "") : rmSync(path.join(dir, "inmode"), {force: true}), calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []};
 }
 async function bridge(t, {start = LAUNCH([]), env = {}} = {}) {
   const dir = tempDir(t, "nr-reset-");
@@ -142,6 +150,22 @@ test("Clear: greyed mid-turn, his tap only; types /clear when idle, then the wak
   s = await until(async () => { const x = await b.session(); return x.after.state === "back" && x; });
   await b.hook("Stop", "sess-2");
   await until(async () => (await b.session()).clear.ready, 3000);
+});
+
+test("Clear refused after it typed (to-do #2095): while it looks, and after, the status never says Claude is being cleared", async t => {
+  const b = await bridge(t);
+  await b.register(); await b.hook("Stop");
+  await until(async () => { const x = await b.session(); return x.clear.ready && x; });
+  b.tm.dialogOnType(); // a dialog comes up as /clear goes in: no Return, and about 2 s of looking
+  let answer = null; const seen = [];
+  const press = b.keyed("POST", "/v1/session/clear", {}).then(r => { answer = r; });
+  while (!answer) { const x = await b.session(); if (!answer) seen.push(x.after || null); await sleep(100); }
+  await press;
+  assert.equal(answer.status, 409); assert.match(answer.json.error.message, /^\/clear was not sent: /);
+  assert.ok(seen.length > 2); assert.deepEqual(seen.filter(Boolean), [], "no \"Clearing...\" while it looks");
+  assert.equal(b.tm.calls().filter(a => a.at(-1) === "Enter").length, 0);
+  const s = await b.session();
+  assert.equal(s.after, undefined); assert.equal(s.clear.ready, true, "the lock is let go");
 });
 
 test("Restart: works mid-turn, says what stops with it, respawns the pane, closes the old session's cards, wakes the new one", async t => {

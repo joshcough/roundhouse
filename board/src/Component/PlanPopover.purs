@@ -11,7 +11,7 @@ module Component.PlanPopover
 
 import Prelude
 
-import Bridge.Types.PlanUsage (PlanUsage, dollarsText, nbLabel, usedPct, windowLenMs, windowReset)
+import Bridge.Types.PlanUsage (PlanUsage, dollarsOf, nbLabel, usedPct, windowLenMs, windowReset)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -44,7 +44,7 @@ rows tz now p = map row (sortWith rank p.windows)
     , pct: usedPct w
     , elapsed: elapsed w
     , resets: "resets " <> windowReset tz now w
-    , extra: dollarsText w
+    , extra: dollarsOf w
     , tone: if w.used >= 90.0 then "bad" else case elapsed w of
         Just e | w.used > e * 100.0 -> "warn"
         _ -> ""
@@ -87,7 +87,7 @@ popover tz now open = case _ of
           , HH.span [ cls [ "plan-pop-pct", if r.tone == "" then "" else "plan-pop-" <> r.tone ] ] [ HH.text (r.pct <> " used") ]
           ]
       , bar r
-      , HH.div [ cls [ "plan-pop-sub" ] ] [ HH.text (r.resets <> (if r.extra == "" then "" else " · " <> r.extra)) ]
+      , HH.div [ cls [ "plan-pop-sub" ] ] [ HH.text ((if r.extra == "" then "" else r.extra <> " · ") <> r.resets) ]
       ]
   -- an SVG, not a style attribute: the board's CSP allows no inline style
   bar r =

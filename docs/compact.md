@@ -42,7 +42,13 @@ The button is greyed out, with the reason in the header's status words, unless a
 
 Before typing, the bridge checks the tmux pane again. The pane must still exist, it must still hold the registered
 Claude process, and it must not be in copy mode. If anyone has typed in an attached tmux client in the last minute, it
-sends nothing, so your half-typed words are never sent. Only your own tap can press Compact
+sends nothing, so your half-typed words are never sent.
+
+It also reads what the pane shows (to-dos #2064 and #2095). It types only when Claude's empty prompt is showing: not a
+dialog, not your half-typed words. It presses Return only once the prompt holds exactly the command. Otherwise nothing is
+sent and the board says why. The setting below and Clear go through the same check.
+
+Only your own tap can press Compact
 (`POST /v1/session/compact`): the Mac's board, or a paired app's board. A local program such as the CLI cannot.
 
 ## A note on what to keep (to-do #2064)
@@ -54,9 +60,7 @@ Your words are typed into Claude's terminal, so the bridge is careful with them:
 
 - Line breaks, tabs and control characters become one space each run, so a note is always one line and never a second
   command. At most 500 characters; a longer note is refused with the count, never cut.
-- With a note, the bridge also reads the tmux pane. It types only when Claude's empty prompt is showing (not a dialog,
-  not your half-typed words), and presses Return only once the prompt holds exactly `/compact <your note>`. An empty note
-  skips this and works as it always did.
+- Return is pressed only once the prompt holds exactly `/compact <your note>`.
 - The bridge's log says how long a note was, not what it said.
 
 `POST /v1/session/compact` takes `{"instructions": "..."}`, and so does a bridge chat's

@@ -2544,7 +2544,7 @@ const changesFrom = () => {
   if (changesFound) console.log("watcher changes: took over the Changes poll's settings from " + changesFound.from);
   return changesFound;
 };
-const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom, host: codeHostLoad(STATE_DIR).host}); // host: story #175
+const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom, host: codeHostLoad(STATE_DIR).host, claudeOff: CLAUDE_MODE === "off"}); // host: story #175; claudeOff: Plan usage needs the owner's own switch
 const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
 // The Work check (story #170, bridge/workcheck.mjs): a pass's stuck rows are marked in agents.json (each row then says
 // "Stuck: <why>"), and each row that is new or has a new reason gets ONE watcher row of kind "workcheck" (workCheckLine:
@@ -2568,6 +2568,8 @@ let glabHostUsed = ""; // to-do #1069: set by glabInfo below
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
   envFor: id => {
+    // a bridge started without Claude starts it here only while the owner has this watcher on (Run now on an off one asks nothing)
+    if (id === "plan") { let ok = CLAUDE_MODE !== "off"; if (!ok) try { ok = watchersConfigLoad(STATE_DIR, watchersCtx()).plan.on; } catch { ok = false; } return {CLAUDE_BIN, PLAN_CLAUDE: ok ? "on" : "off"}; }
     // to-do #1069: on GitLab with no host set, the watchers ask the host the sign-in check found (glab's own choice)
     if (id !== "relay") { let set = ""; try { set = watchersConfigLoad(STATE_DIR, watchersCtx()).changes.gitlabHost || ""; } catch { set = ""; } return glabHostUsed && !set && !process.env.GITLAB_HOST && codeHostLoad(STATE_DIR).host === "gitlab" ? {GITLAB_HOST: glabHostUsed} : {}; }
     let u = null; try { u = PHONE ? PHONE.status().usage || null : null; } catch { u = null; }
@@ -2925,7 +2927,7 @@ const SESSION_WAKE_WAIT_MS = envMs("BRIDGE_SESSION_WAKE_WAIT_MS", 120000), SESSI
 const wakeText = kind => `Roundhouse: the board ${kind === "clear" ? "cleared" : "restarted"} this session. Start the chat watcher now (the command is in your SessionStart note), then wait for messages.`;
 const busyWords = () => ({compact: "A compact is being sent.", clear: "Claude is being cleared.", restart: "Claude is being restarted."}[sessionBusy] || "Claude is busy.");
 const claudePidNow = () => (aiHook && aiSession && aiHook.session === aiSession.id && aiHook.pid) || (aiSession && aiSession.pid) || 0;
-let sessionAfter = null; // {kind, oldId, socket, pane, at, state: "waiting"|"waking"|"back"|"lost", why}
+let sessionAfter = null; // {kind, oldId, socket, pane, at, state: "waiting"|"waking"|"back"|"lost", why, sent}
 let restartSeen = {key: "", facts: null, checking: false, at: 0}; // restartFacts per session, pane and pid: a tmux call, so not on every status poll; a "no" is asked again after 30 s (code review 2: a passing tmux or ps hiccup must not hide Restart for a stuck session)
 function restartFactsNow() { // the last answer for this pane, or null while the first check runs
   const key = [aiSession.id, aiSession.tmux.socket, aiSession.tmux.pane, claudePidNow()].join(" ");
@@ -2944,7 +2946,7 @@ function sessionStatus() { // GET /v1/status `session` (the Mac's board only, un
   const restartWhy = sessionBusy ? busyWords() : !rf ? "Still checking that Claude can be restarted." : rf.ok ? "" : rf.why;
   let workers = 0; try { workers = (agentsLoad(AGENTS_FILE).agents || []).filter(a => !a.task && ["running", "waiting", "queued"].includes(a.state)).length; } catch { /* no store */ }
   const midTurn = !(aiHook && aiHook.session === aiSession.id && aiHook.event === "Stop");
-  const after = sessionAfter && Date.now() - sessionAfter.at < 5 * 60 * 1000 ? {kind: sessionAfter.kind, at: sessionAfter.at, state: sessionAfter.state, ...(sessionAfter.why ? {why: sessionAfter.why} : {})} : null;
+  const after = sessionAfter && sessionAfter.sent /* not while it still looks at the terminal: it may refuse (to-do #2095) */ && Date.now() - sessionAfter.at < 5 * 60 * 1000 ? {kind: sessionAfter.kind, at: sessionAfter.at, state: sessionAfter.state, ...(sessionAfter.why ? {why: sessionAfter.why} : {})} : null;
   return {clear: {ready: !clearWhy.length, why: clearWhy[0] || ""}, restart: {ready: !restartWhy, why: restartWhy, midTurn, workers, cards: openAsks().length + openCards().length}, ...(after ? {after} : {})};
 }
 function wakeLost(a) {
@@ -2959,9 +2961,10 @@ async function sessionReset(kind, who) { // {status, body}: Clear or Restart, hi
   if (kind === "clear") { const why = compactFacts(false).why.filter(notCompactRecent); if (why.length) return {status: 409, body: {error: {message: why[0]}, why}}; }
   sessionBusy = kind;
   const old = {id: aiSession.id, socket: aiSession.tmux.socket, pane: aiSession.tmux.pane}, o = {tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: claudePidNow()};
-  const before = sessionAfter, a = sessionAfter = {kind, oldId: old.id, socket: old.socket, pane: old.pane, at: Date.now(), state: "waiting", why: ""}; // waiting before the send: a fast registration is not missed (code review 3)
+  const before = sessionAfter, a = sessionAfter = {kind, oldId: old.id, socket: old.socket, pane: old.pane, at: Date.now(), state: "waiting", why: "", sent: false}; // waiting before the send: a fast registration is not missed (code review 3)
   let r; try { r = kind === "clear" ? await sendClear(o) : await sendRestart(o); } catch (err) { r = {ok: false, why: String((err && err.message) || err)}; }
   if (!r.ok) { if (sessionAfter === a) sessionAfter = before; sessionBusy = ""; console.log(`${kind} (${who}): not sent: ${r.why}`); return {status: 409, body: {error: {message: r.why}, why: [r.why]}}; }
+  a.sent = true;
   aiSession.compactAt = a.at; aiSessionSave(); // the auto-compact setting leaves the fresh session alone (plan review 2)
   setTimeout(() => wakeLost(a), SESSION_WAKE_WAIT_MS).unref();
   console.log(kind === "clear" ? `clear (${who}): typed /clear into tmux pane ${old.pane}` : `restart (${who}): respawned tmux pane ${old.pane}`);
@@ -5078,10 +5081,12 @@ const server = http.createServer(async (req, res) => {
     const runNow = sub === "run" || b.runNow === true;
     const patch = {...b}; delete patch.runNow;
     let cfg;
-    try { cfg = Object.keys(patch).length ? watchersConfigPatch(STATE_DIR, id, patch, watchersCtx()) : watchersConfigLoad(STATE_DIR, watchersCtx()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    try { cfg = Object.keys(patch).length ? watchersConfigPatch(STATE_DIR, id, patch, {...watchersCtx(), byOwner: !!req.board}) : watchersConfigLoad(STATE_DIR, watchersCtx()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (Object.keys(patch).length) console.log(`watcher ${id}: settings changed (${Object.keys(patch).join(", ")})`);
     let run = null;
-    if (runNow) { try { run = watchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
+    const firstAsk = patch.on === true && cfg[id].claudeOff; // just switched on without Claude: ask now, and drop the line that said it could not
+    if (firstAsk) watchers.clearRows(id);
+    if (runNow || firstAsk) { try { run = watchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
     else if (patch.on === true) setImmediate(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } });
     if (patch.on === false) watchers.clearRows(id); // nothing watches its rows now: they tick
     const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});

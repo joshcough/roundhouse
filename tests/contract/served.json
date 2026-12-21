@@ -4165,6 +4165,16 @@
      "on": true
     },
     {
+     "id": "plan",
+     "label": "Plan usage",
+     "group": "roundhouse",
+     "everySec": 600,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
      "id": "live-merge",
      "label": "Live merger",
      "group": "outside",
@@ -4229,6 +4239,11 @@
    },
    {
     "id": "decisions",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "plan",
     "tone": "new",
     "error": null
    },

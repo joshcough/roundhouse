@@ -63,6 +63,7 @@ export function watcherAbout(id, settings) {
     case "worktrees": return {about: c.dryRun ? "Finds git worktrees whose work is merged (dry run: it reports, removes nothing)" : "Removes clean git worktrees whose work is merged; a row for one kept too long",
       next: "the worktrees of the live merger's repos" + ((c.repos || []).length ? ", " + plural(c.repos.length, "repo") : "") + ((c.roots || []).length ? ", " + plural(c.roots.length, "folder") : "") + "; idle at least " + plural(c.minIdleHours == null ? 2 : c.minIdleHours, "hour")};
     case "work": return {about: "Judges every row in Now: a dead process, a wait on a job that already ended, an agent that has not moved. A stuck row says why, and Claude gets one line about it", next: "every row in Now"};
+    case "plan": return {about: "How much of the Claude plan is used, for the chip at the top: asks Claude Code for its own usage figures, with no AI turn and no tokens" + (c.claudeOff ? ". This bridge runs without Claude, so it is off until you switch it on; it then asks only for the usage figures and never runs a model" : ""), next: "Claude Code's usage figures, unless they were read in the last 5 minutes"};
     default: {
       const b = BEAT_ABOUT[id];
       return b ? {about: b[0], next: b[1]} : {about: "A job outside the bridge that reports each of its passes here", next: "what its own settings name"};

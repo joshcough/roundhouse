@@ -80,7 +80,7 @@ test("the passes' own words: ci-watch, todo-sources-poll, live-merge, a beat's C
 // A scheduler world with fake children, a history file and an onRows that answers its actions.
 function world(t, cfg) {
   const dir = tempDir(t, "nr-wc-");
-  writeFileSync(path.join(dir, "watchers.json"), JSON.stringify({work: {on: false}, merge: {on: false}, decisions: {on: false}, ...cfg}));
+  writeFileSync(path.join(dir, "watchers.json"), JSON.stringify({work: {on: false}, merge: {on: false}, decisions: {on: false}, plan: {on: false}, ...cfg}));
   const kids = [];
   let clock = T, next = 100;
   const spawnF = () => {

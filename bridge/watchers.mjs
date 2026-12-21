@@ -134,6 +134,8 @@ export const watcherBeatText = w => "watcher " + (w && w.id) + ": " + (w && w.er
 // until he turns it off (true), or on when the thing it watches is set up ("configured": minutes when GitHub owners are
 // named, relay when the phone relay is on); a watcher with neither is off until turned on. `config`: it gets its settings as
 // WATCHER_CONFIG like a row watcher, but reports through the bridge CLI itself (Changes: --change-sync-file).
+// `asksClaude`: the pass starts Claude Code, so on a bridge started without Claude (ctx.claudeOff) it is off whatever its
+// default or a saved `on` says, until the owner switches it on there himself (withoutClaude: watchersConfigPatch).
 // `group` (story #298): the WATCHER_GROUPS heading it sits under on the Work tab; every row must name one (checked below,
 // so a new watcher with none stops the bridge at load).
 export const WATCHER_TABLE = [
@@ -158,6 +160,9 @@ export const WATCHER_TABLE = [
   // The decisions files (story #247, bridge/decisions.mjs): Catch up rows become dated entries in each repo's
   // docs/decisions.md, one PR per repo per day, sent into the merge queue
   {id: "decisions", label: "Decisions files", group: "roundhouse", script: "decisions-pr.mjs", everySec: 3600, timeoutSec: 600, rows: true, defaultOn: true, github: () => true, hosts: ["github"]},
+  // Plan usage (docs/plans/2026-12-21-usage-watcher.md): asks Claude Code for the /usage figures (a control request, no
+  // model turn) and keeps them in plan-usage.json; it files no rows, its note says what it read or why it could not
+  {id: "plan", label: "Plan usage", group: "roundhouse", script: "watch-plan.mjs", everySec: 600, timeoutSec: 90, rows: true, defaultOn: true, asksClaude: true},
 ];
 // Story #298: the Work tab's watcher groups (views/watchers.mjs WATCHER_GROUPS, thin bridge M8: the board names and
 // orders them); a row of WATCHER_TABLE names one, never the outside jobs' own.
@@ -273,6 +278,14 @@ export function watcherConfigCheck(id, c, ctx = {}) {
     if (!Number.isInteger(n) || n < WATCHER_RUN_EVERY_MIN_S || n > WATCHER_RUN_EVERY_MAX_S) throw fail(400, `${id}: every is whole seconds, ${WATCHER_RUN_EVERY_MIN_S} to ${WATCHER_RUN_EVERY_MAX_S}`);
     out.everySec = n;
   }
+  if (t.asksClaude) {
+    if (c.withoutClaude != null && typeof c.withoutClaude !== "boolean") throw fail(400, id + ": withoutClaude is true or false");
+    if (c.on === true && c.withoutClaude === true) out.withoutClaude = true;
+    if (ctx.claudeOff) {
+      out.claudeOff = true;
+      if (!out.withoutClaude) { out.on = false; if (c.on === true) out.keptOn = true; } // an `on` from elsewhere: kept in the file, does not count here
+    }
+  }
   if (id === "ci") {
     const list = (k, rx, what) => {
       const v = c[k] == null ? [] : c[k];
@@ -345,7 +358,7 @@ export function watcherConfigCheck(id, c, ctx = {}) {
     if (c.doneDays != null && (!Number.isInteger(+c.doneDays) || +c.doneDays < 1 || +c.doneDays > STORIES_DONE_DAYS_MAX)) throw fail(400, `stories: doneDays is a whole number, 1 to ${STORIES_DONE_DAYS_MAX}`);
     out.doneDays = c.doneDays == null ? STORIES_DONE_DAYS : +c.doneDays;
     if (out.on && !out.repos.length) throw fail(400, "stories: name the repos that hold stories before turning it on (repos: [owner/repo, ...], order: owner/repo)");
-  } else if (id === "work") {
+  } else if (id === "work" || id === "plan") {
     // on and every only
   } else {
     for (const k of ["github", "gitlab", "plans"]) {
@@ -518,6 +531,7 @@ export function watchersConfigFile(cfg) {
   for (const [k, v] of Object.entries(cfg)) {
     if (k === "bad") continue;
     if (isObj(v) && v.offHost) { const {offHost, keptOn, on, ...rest} = v; out[k] = keptOn == null ? rest : {...rest, on: keptOn}; continue; } // eslint-disable-line no-unused-vars
+    if (isObj(v) && v.claudeOff) { const {claudeOff, keptOn, auto, on, ...rest} = v, own = keptOn != null ? keptOn : auto ? null : on; out[k] = own == null ? rest : {...rest, on: own}; continue; } // eslint-disable-line no-unused-vars
     if (!isObj(v) || !v.auto) { out[k] = v; continue; }
     const {auto, on, ...rest} = v; // eslint-disable-line no-unused-vars
     out[k] = rest;
@@ -574,7 +588,8 @@ export function codeHostPreview(cfg, to, back = null, from = null) {
 }
 
 // A change from the board: {on?, everySec?, owners?, repos?, exclude?, branches?, errorLines?} merged into that watcher's
-// settings, checked, written. Answers the new config.
+// settings, checked, written. Answers the new config. On a bridge without Claude a watcher that asks Claude Code is switched
+// on only by the owner, on the Mac's board (ctx.byOwner): kept as withoutClaude, so no default, script or older `on` counts.
 export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   if (!isObj(patch)) throw fail(400, "a change is {on?, everySec?, ...}");
   const cfg = watchersConfigLoad(dir, ctx);
@@ -586,9 +601,12 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
     : id === "stories" ? ["on", "everySec", "repos", "order", "doneDays"]
     : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots", "skip"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
-  const {auto, offHost, keptOn, ...was} = cfg[id]; // eslint-disable-line no-unused-vars
+  const {auto, offHost, keptOn, claudeOff, ...was} = cfg[id]; // eslint-disable-line no-unused-vars
   if (auto) delete was.on; // still the default unless this change names it
-  const file = watchersConfigFile({...cfg, [id]: watcherConfigCheck(id, {...was, ...patch}, {...ctx, ciOwners: cfg.ci.on ? cfg.ci.owners : []})});
+  if (claudeOff && keptOn != null) was.on = keptOn;
+  if (claudeOff && patch.on === true && !ctx.byOwner) throw fail(403, tableOf(id).label + " asks Claude Code, and this bridge runs without Claude: only its owner switches it on, in Settings > Watchers on the Mac's board");
+  const own = claudeOff && "on" in patch ? {withoutClaude: patch.on === true} : {};
+  const file = watchersConfigFile({...cfg, [id]: watcherConfigCheck(id, {...was, ...patch, ...own}, {...ctx, ciOwners: cfg.ci.on ? cfg.ci.owners : []})});
   watchersSave(path.join(dir, WATCHERS_CONFIG_FILE), file);
   return watchersConfigCheck(file, ctx);
 }
@@ -621,7 +639,7 @@ export function watcherSettingsView(cfg, host = null) {
   for (const t of WATCHER_TABLE) {
     const c = cfg[t.id];
     if (!c || c.offHost) continue; // story #175: only the watchers that work with the bridge's code host
-    const {auto, watchKept, ...shown} = c; // eslint-disable-line no-unused-vars
+    const {auto, watchKept, keptOn, withoutClaude, ...shown} = c; // eslint-disable-line no-unused-vars
     out[t.id] = t.id === "issues" ? {on: c.on, everySec: c.everySec, sources: {github: host === "gitlab" ? 0 : (c.github || []).length, gitlab: host === "github" ? 0 : (c.gitlab || []).length, plans: (c.plans || []).length, jira: !!c.jira}}
       : t.id === "minutes" ? {...shown, watched: minutesOwners(cfg)} : {...shown};
   }

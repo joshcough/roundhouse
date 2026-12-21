@@ -6,7 +6,7 @@ module Test.PlanUsageSpec where
 
 import Prelude
 
-import Bridge.Types.PlanUsage (decodePlanUsage, planChip)
+import Bridge.Types.PlanUsage (decodePlanUsage, dollarsOf, planChip)
 import Component.Board (header, initialState)
 import Component.PlanPopover (rows, updatedText)
 import Data.Argonaut.Parser (jsonParser)
@@ -137,6 +137,18 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
         map _.resets (rows 300.0 now p) `shouldEqual` [ "resets Jan 1" ]
         map _.extra (rows 300.0 now p) `shouldEqual` [ "" ]
       Nothing -> false `shouldEqual` true
+
+  it "a month with its dollars (the Plan usage watcher): in the breakdown, never in the chip" do
+    f <- liftEffect (headerOpen (Just (monthUsd "1349.4" "1500")))
+    elem "text=Month 90% · resets Jan 1" f `shouldEqual` true
+    elem "text=90% used" f `shouldEqual` true
+    elem "text=$1,349 of $1,500 · resets Jan 1" f `shouldEqual` true
+    let dollars u l = parse (monthUsd u l) >>= decodePlanUsage <#> _.windows <#> map dollarsOf
+    dollars "7" "1000" `shouldEqual` Just [ "$7 of $1,000" ]
+    dollars "1005012" "2000000" `shouldEqual` Just [ "$1,005,012 of $2,000,000" ]
+
+monthUsd :: String -> String -> String
+monthUsd u l = """{"windows":[{"key":"spend_limit","used":90,"left":10,"resetsAt":1798761600000,"at":1797854340000,"from":"watcher","period":"monthly","usedUsd":""" <> u <> ",\"limitUsd\":" <> l <> """}],"at":1797854340000,"old":false}"""
 
 -- made-up: 90% of a monthly allotment, resets 2027-01-01 00:00 UTC, no dollars
 monthJson :: String

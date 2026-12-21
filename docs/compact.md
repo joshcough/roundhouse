@@ -45,6 +45,25 @@ Claude process, and it must not be in copy mode. If anyone has typed in an attac
 sends nothing, so your half-typed words are never sent. Only your own tap can press Compact
 (`POST /v1/session/compact`): the Mac's board, or a paired app's board. A local program such as the CLI cannot.
 
+## A note on what to keep (to-do #2064)
+
+Compact opens a small box: "What should Claude keep? (optional)". What you write goes to Claude Code as
+`/compact <your note>`; left empty, it is a plain `/compact`. A failed press keeps your note in the box, with the reason.
+
+Your words are typed into Claude's terminal, so the bridge is careful with them:
+
+- Line breaks, tabs and control characters become one space each run, so a note is always one line and never a second
+  command. At most 500 characters; a longer note is refused with the count, never cut.
+- With a note, the bridge also reads the tmux pane. It types only when Claude's empty prompt is showing (not a dialog,
+  not your half-typed words), and presses Return only once the prompt holds exactly `/compact <your note>`. An empty note
+  skips this and works as it always did.
+- The bridge's log says how long a note was, not what it said.
+
+`POST /v1/session/compact` takes `{"instructions": "..."}`, and so does a bridge chat's
+`POST /v1/sessions/<key>/compact`, where the note is part of one `claude` argument. `GET /v1/status` says
+`compact.noteMax`; a board that does not see it (an older bridge) compacts at once, without the box. The setting below
+never sends a note.
+
 ## Clear and Restart (story #357)
 
 With tmux, the header shows one **Claude** chip, left of the gear, instead of the Compact button. It opens a small

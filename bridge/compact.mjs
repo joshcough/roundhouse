@@ -15,6 +15,20 @@ import path from "node:path";
 import {execFile} from "node:child_process";
 
 export const COMPACT_TEXT = "/compact";
+// His note on what to keep (to-do #2064), passed on as `/compact <note>`. It is typed into Claude's prompt box, so it must
+// stay one line of plain words: every run of white space and control characters (a line break or Esc is a key press)
+// becomes one space. Over the limit it is refused, never cut (Claude Code turns a long burst into a paste placeholder).
+export const COMPACT_NOTE_MAX = 500;
+export function compactNote(v) { // {note} or {error}: a plain sentence for the board
+  if (v == null) return {note: ""};
+  if (typeof v !== "string") return {error: "The note on what to keep must be text."};
+  const note = v.replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
+  if (note.length > COMPACT_NOTE_MAX) return {error: `The note is too long: ${note.length} characters, and at most ${COMPACT_NOTE_MAX} fit.`};
+  return {note};
+}
+// The space after the note ends it: Return right after "\" would make a new line and right after "@word" pick a file, and
+// tmux reads an argument ending in ";" as the end of a command.
+export const compactText = note => note ? `${COMPACT_TEXT} ${note} ` : COMPACT_TEXT;
 export const COMPACT_IDLE_MS = 10 * 1000;      // the board button: the last Stop at least this long ago
 export const COMPACT_AUTO_IDLE_MS = 60 * 1000; // the setting: everything quiet at least this long
 export const COMPACT_TYPED_MS = 60 * 1000;     // a key typed in an attached tmux client this recently: never send
@@ -92,23 +106,45 @@ async function paneCheck({tmux, target, claudePid, run, ppidOf}) {
   return {ok: true, S, inMode: !!inMode, start: String(m[4] || "")};
 }
 
+// Claude's prompt box on this screen (`tmux capture-pane -e -p`), or null: a dialog or anything else is up. The box is the
+// "❯" line(s) between the last two "────" rules; a menu's "❯ 1. Yes" has no rules around it. text: all of it; typed: what
+// someone typed on its first line (the cursor and Claude's own grey suggestion start with a colour code, typed words do
+// not); more: a small window shows only its end ("↑ 7 more" in the upper rule).
+export function promptBox(screen) {
+  const raw = String(screen || "").split("\n"), lines = raw.map(l => l.replace(/\x1b\[[0-9;:]*m/g, "")), rule = l => /^\s*─{3,}.*─{3,}\s*$/.test(l);
+  const end = lines.findLastIndex(rule), start = end < 1 ? -1 : lines.slice(0, end).findLastIndex(rule);
+  if (start < 0 || end - start < 2) return null;
+  const more = /↑ \d+ more/.test(lines[start]);
+  if (!more && !/^\s*❯/.test(lines[start + 1])) return null;
+  return {text: lines.slice(start + 1, end).join("\n").replace(/^\s*❯/, "").trim(), typed: ((/❯([^\x1b]*)/.exec(raw[start + 1]) || [])[1] || "").trim(), more};
+}
+const NOT_AT_PROMPT = "Nothing was sent: Claude's terminal is not at an empty prompt. It may be asking something, or hold half-typed words. Look at the terminal window Claude runs in, then try again.";
+const NOT_AS_TYPED = "The note was not sent: Claude's terminal did not take it as typed. Look at the terminal window Claude runs in, then try again.";
+const letters = s => s.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, ""); // how the box wraps and spaces a long line does not count
+const holds = (b, text) => !!b && (b.more ? letters(b.text) !== "" && letters(text).endsWith(letters(b.text)) : b.text.startsWith(text.split(" ")[0]) && letters(b.text) === letters(text));
+
 // Check the pane once more and type text + Return (/compact, /clear, the wake line). Answers {ok: true} or {ok: false, why}.
 // Never into copy mode, never over a key typed in an attached tmux client in the last minute (his half-typed words).
-export async function sendKeys({text, tmux, target, claudePid, run = execRun, ppidOf = psParent, now = Date.now(), pauseMs = 300}) {
+// look (a compact's note, to-do #2064: his own words, which a dialog would take as its answer): type only when the
+// screen shows Claude's empty prompt, and press Return only once the prompt holds exactly this text.
+export async function sendKeys({text, look = false, tmux, target, claudePid, run = execRun, ppidOf = psParent, now = Date.now(), pauseMs = 300}) {
   const p = await paneCheck({tmux, target, claudePid, run, ppidOf});
   if (!p.ok) return p;
   if (p.inMode) return {ok: false, why: "The tmux pane is in copy mode; leave it (q) first."};
   let typed = 0;
   try { typed = Math.max(0, ...(await run(tmux, [...p.S, "list-clients", "-F", "#{client_activity}"])).split("\n").map(Number).filter(x => x > 0)) * 1000; } catch { /* no clients: nobody is typing */ }
   if (typed && now - typed < COMPACT_TYPED_MS) return {ok: false, why: "Someone typed in Claude's terminal in the last minute."};
+  const box = async () => promptBox(await run(tmux, [...p.S, "capture-pane", "-e", "-p", "-t", target.pane]));
   try {
+    if (look) { const b = await box(); if (!b || b.typed || b.more) return {ok: false, why: NOT_AT_PROMPT}; }
     await run(tmux, [...p.S, "send-keys", "-t", target.pane, "-l", String(text)]);
     await sleep(pauseMs); // the slash menu opens; Return then runs the one it shows
+    if (look) for (let i = 0; !holds(await box(), String(text)); i++) { if (i >= 5) return {ok: false, why: NOT_AS_TYPED}; await sleep(pauseMs); } // a busy Mac draws late
     await run(tmux, [...p.S, "send-keys", "-t", target.pane, "Enter"]);
   } catch (err) { return {ok: false, why: "tmux refused: " + String((err && err.message) || err).slice(0, 200)}; }
   return {ok: true};
 }
-export const sendCompact = o => sendKeys({...o, text: COMPACT_TEXT});
+export const sendCompact = ({note = "", ...o}) => sendKeys({...o, text: compactText(note), look: !!note}); // note: from compactNote()
 export const CLEAR_TEXT = "/clear";
 export const sendClear = o => sendKeys({...o, text: CLEAR_TEXT});
 

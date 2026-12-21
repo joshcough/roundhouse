@@ -273,8 +273,9 @@
 // {turns, tokens, cost, lastCompact}; DELETE drops the session id so the
 // next turn starts fresh; ?turns=1 adds `ring`, the last 50 turns'
 // {t, gapS, in, out, cacheRead, cacheCreate, ctxTokens, apiCalls, parts}) ·
-// POST /v1/sessions/:key/compact (runs `/compact` non-interactively on
-// that chat's Claude Code session; {preTokens, postTokens, cost,
+// POST /v1/sessions/:key/compact {model?, instructions?} (runs `/compact`
+// non-interactively on that chat's Claude Code session, with a note on what
+// to keep when instructions is given, docs/compact.md; {preTokens, postTokens, cost,
 // turnsBefore, turnsAfter}) · GET /health · optionally, whatever
 // profile.shapes mounts (a read-only static-file route for an
 // app-specific tool; omit profile.shapes to disable it entirely).
@@ -420,7 +421,7 @@ import {runTermBoard} from "./termboard.mjs";
 import {queueLiveWorkers, queueLiveIds, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
-import {compactBlockers, autoCompactDue, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
+import {compactBlockers, autoCompactDue, compactNote, compactText, COMPACT_NOTE_MAX, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
 import {boardLocalRouteOk, TERMINAL_TEXT_MAX} from "./board.mjs";
 import {FILE_MAX, FILES_PER_MIN, FILE_TYPE, FILE_LINE_RE, keepFile, pathsAsk, dropPaths} from "./files.mjs"; // story #277
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
@@ -2876,19 +2877,27 @@ function compactFacts(auto) {
 function compactStatus() { // GET /v1/status `compact`, or null (no button)
   if (!compactShown()) return null;
   const {why} = compactFacts(false);
-  return {ready: !why.length, why: why[0] || "", ...(aiSession.compactAt ? {lastAt: aiSession.compactAt} : {})};
+  return {ready: !why.length, why: why[0] || "", noteMax: COMPACT_NOTE_MAX /* this bridge takes a note on what to keep (to-do #2064) */, ...(aiSession.compactAt ? {lastAt: aiSession.compactAt} : {})};
 }
-async function compactNow(who, auto = false) { // {status, body}
+async function compactBody(req, res) { // the compact routes' optional JSON body with its note checked: {b, note}, or null (answered: 400 or 413)
+  let b;
+  try { b = JSON.parse(await readBodyCapped(req, 16 * 1024) || "{}"); }
+  catch (err) { json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? `The note is too long: at most ${COMPACT_NOTE_MAX} characters fit.` : "bad JSON"}}); return null; }
+  const {note, error} = compactNote(b && b.instructions);
+  if (error) { json(res, 400, {error: {message: error, field: "instructions"}}); return null; }
+  return {b: b || {}, note};
+}
+async function compactNow(who, {auto = false, note = ""} = {}) { // {status, body}
   if (!compactShown()) return {status: 409, body: {error: {message: "Claude is not running inside tmux, so the bridge cannot compact it (docs/compact.md)."}}};
   const {why} = compactFacts(auto);
   if (why.length) return {status: 409, body: {error: {message: why[0]}, why}};
   sessionBusy = "compact";
   try {
     const pid = (aiHook && aiHook.session === aiSession.id && aiHook.pid) || aiSession.pid;
-    const r = await sendCompact({tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: pid});
+    const r = await sendCompact({tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: pid, note});
     if (!r.ok) { console.log(`compact (${who}): not sent: ${r.why}`); return {status: 409, body: {error: {message: r.why}, why: [r.why]}}; }
     aiSession.compactAt = Date.now(); aiSessionSave();
-    console.log(`compact (${who}): typed /compact into tmux pane ${aiSession.tmux.pane}`);
+    console.log(`compact (${who}): typed /compact${note ? ` with a note (${note.length} characters)` : ""} into tmux pane ${aiSession.tmux.pane}`);
     return {status: 200, body: {ok: true, at: aiSession.compactAt}};
   } finally { if (sessionBusy === "compact") sessionBusy = ""; }
 }
@@ -2900,7 +2909,7 @@ setInterval(() => {
     if (!on) return;
     const {why, agents} = compactFacts(true);
     if (why.length || !autoCompactDue({session: aiSession, hook: aiHook, agents, lastCompactAt: aiSession.compactAt || 0, gapMs: COMPACT_GAP_MS})) return;
-    compactNow("all work finished", true).catch(err => console.error("compact: " + err.message));
+    compactNow("all work finished", {auto: true}).catch(err => console.error("compact: " + err.message));
   } catch (err) { console.error("compact: " + err.message); }
 }, COMPACT_TICK_MS).unref();
 
@@ -4421,10 +4430,10 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
 // closing "result" line with total_cost_usd for this compaction turn. Not
 // a chat job (nothing to stream to a client; the caller awaits this
 // directly).
-function runCompact(sessionId, model, key) {
+function runCompact(sessionId, model, key, note = "") { // note: from compactNote(); one argument with /compact, never a shell's
   return new Promise((resolve, reject) => {
     const lean = !!addons.chatKind(key || ""); // a lean chat compacts as it runs: no CLAUDE.md/memory re-attached after the compact
-    const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, ...(lean ? LEAN_CHAT_ARGS : []), "/compact"]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
+    const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, ...(lean ? LEAN_CHAT_ARGS : []), compactText(note)]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
     const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env: lean ? leanChatEnv() : childEnv()});
     let buf = "", err = "", pre = null, post = null, cost = 0, sawResult = false;
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("compact took longer than 3 min")); }, 3 * 60 * 1000);
@@ -4732,10 +4741,10 @@ const server = http.createServer(async (req, res) => {
       const all = readJSON(SESSIONS_FILE, {});
       const sess = all[key];
       if (!sess) return json(res, 404, {error: {message: "no session yet for this chat — nothing to compact"}});
-      let b = {}; try { b = JSON.parse(await readBody(req) || "{}"); } catch (err) { /* default model */ }
+      const c = await compactBody(req, res); if (!c) return;
       const before = sessionUsageView(sess);
       try {
-        const r = await runCompact(sess.id, b.model, key);
+        const r = await runCompact(sess.id, c.b.model, key, c.note);
         sessionUpdate(key, {id: sess.id /* the compacted session — never lost to a concurrent rewrite */, turns: 1, tokensIn: 0, tokensOut: 0, cacheRead: 0, cacheCreate: 0, costUsd: (sess.costUsd || 0) + r.cost, lastCompact: {at: Date.now(), preTokens: r.preTokens, postTokens: r.postTokens, cost: r.cost}});
         return json(res, 200, {ok: true, turnsBefore: before.turns, turnsAfter: 1, tokensBefore: r.preTokens != null ? r.preTokens : before.tokens, tokensAfter: r.postTokens, cost: r.cost});
       } catch (err) { return json(res, 500, {error: {message: String((err && err.message) || err).slice(0, 500)}}); }
@@ -5603,7 +5612,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/session/compact") { // Compact on the board (to-do #516): the Mac's keyed board or the app's (#1492), his own tap; acts only when idle
     if (req.method !== "POST") return json(res, 405, {error: {message: "POST to compact"}});
     if (!allows("compact", actor(req))) { console.log(`compact refused (403): not his tap (${actor(req)})`); return personRefused(res, "Compact is the user's own tap on the board or in a paired app"); }
-    const r = await compactNow(req.appBoard ? "app board" : "board");
+    const c = await compactBody(req, res); if (!c) return; // {instructions?}: what Claude should keep
+    const r = await compactNow(req.appBoard ? "app board" : "board", {note: c.note});
     return json(res, r.status, r.body);
   }
   if (url.pathname === "/v1/session/clear" || url.pathname === "/v1/session/restart") { // story #357: Clear and Restart beside Compact, his own tap after the board's confirm

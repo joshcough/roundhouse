@@ -66,5 +66,20 @@ spec = describe "Compact in the header (#1492)" do
     elem "text=Claude quits and starts again in the same folder and profile, with an empty conversation. It is in the middle of a turn: that turn stops. 2 running workers stop with it. 1 waiting card closes. To-dos, stories and files stay." g `shouldEqual` true
     elem "text=Restart Claude" g `shouldEqual` true
     elem "text=Cancel" g `shouldEqual` true
+  -- to-do #2064: Compact asks what Claude should keep
+  it "Compact's box: the question, Cancel and Compact; no menu items behind it; the note and the bridge's reason stay after a failure" do
+    ref <- liftEffect (Ref.new "")
+    let
+      st c = hush (jsonParser ("""{"aiState":"live","compact":""" <> c <> "}")) >>= decodeStatus
+      idle = """{"ready":true,"why":"","noteMax":10}"""
+      base = (initialState { key: "k", token: ref, native: false }) { status = st idle, sessionMenu = true, sessionAsk = Just "compact" } -- the apps' board: no `session`
+      facts s note busy error = htmlFacts (header (s { compactBox = { note, busy, error } }))
+      f = facts base "" false Nothing
+      failed = facts base "the plan" false (Just "tmux refused")
+    map (\x -> elem x f) [ "text=What should Claude keep? (optional)", "testid=board.compact.note", "text=Cancel", "testid=board.compact.send", "testid=board.session.clear" ] `shouldEqual` [ true, true, true, true, false ]
+    elem "text=tmux refused" failed `shouldEqual` true
+    elem "text=Compacting..." (facts base "the plan" true Nothing) `shouldEqual` true
+    elem "text=The note is too long: take out 2 characters." (facts base "123456789012" false Nothing) `shouldEqual` true
+    elem "text=Not now: Claude is in the middle of a turn." (facts (base { status = st """{"ready":false,"why":"Claude is in the middle of a turn.","noteMax":10}""" }) "" false Nothing) `shouldEqual` true
   where
   sessionJson = """{"aiState":"live","compact":{"ready":false,"why":"Claude is in the middle of a turn."},"session":{"clear":{"ready":false,"why":"Claude is in the middle of a turn."},"restart":{"ready":true,"why":"","midTurn":true,"workers":2,"cards":1}}}"""

@@ -16,7 +16,7 @@ module Component.AgentsPanel
 
 import Prelude
 
-import Bridge.Types.Agent (Agent, AgentCounts, NowCounts)
+import Bridge.Types.Agent (Agent, AgentCounts, NowCounts, isFinished)
 import Bridge.Types.AgentOutput (OutputItem, OutputView(..), outputFail)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
@@ -37,8 +37,9 @@ import Component.PlanHelpers (StoryTag)
 import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
+import Component.ChatHelpers (cardReply)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
@@ -87,6 +88,7 @@ type Props =
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
   , outputs :: Map String OutputView -- story #306: rows whose Show output was tapped; no key: nothing read
   , diffDrafts :: Map String Int -- story #322: per agent id, its Changes comments not sent yet (the chip says how many)
+  , changeOne :: String -- to-do #2017: the word for a change, as the tab says it (PR on GitHub, MR on GitLab)
   }
 
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
@@ -368,10 +370,45 @@ renderOpen filtersOpen folds ws p =
       meta = todoLinks <> catMaybes
         [ (\x -> HH.span [ cls [ "ticket-extra" ], testId (tid <> ".extra") ] [ HH.text x ]) <$> (if t.kind == "jira" then Nothing else cardExtra c)
         , (\x -> HH.span [ cls [ "ticket-count" ], testId (tid <> ".count") ] [ HH.text x ]) <$> cardCount c
-        , (\x -> HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text x.text ]) <$> (case cardState c of
-            Nothing | shut -> Just { text: groupWord g, tone: if g == "working" then "green" else "grey" } -- folded: still says how it stands
-            st -> st)
+        , if g == "finished" || isJust cardCauseNow then Nothing else Just replyBtn -- UI review: on the meta line, so the title keeps its room (with a cause: at the end of the cause's line)
+        , case cardCause p.tz p.now c of
+            -- issue #435: the cause, named, a link to its row ("Stuck: job Start isolated stack… · quiet 22m")
+            Just x | g /= "finished" ->
+              Just $ HH.span [ cls [ "ticket-cause" ], testId (tid <> ".cause") ]
+                [ HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text (x.word <> ":") ]
+                , HH.text " "
+                , HH.button
+                    [ cls [ "linkish", "ticket-cause-link" ]
+                    , HP.type_ HP.ButtonButton
+                    , HE.onClick \_ -> Jump ("agent:" <> x.row.id)
+                    , HP.title ("Go to the " <> kindOf x.row <> " " <> x.row.label)
+                    , HP.attr (HH.AttrName "aria-label") (x.word <> ": " <> x.what <> ". Go to it")
+                    , testId (tid <> ".causeLink")
+                    ]
+                    [ HH.text (causeText x) ]
+                , replyBtn
+                ]
+            st -> (\x -> HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text x.text ]) <$> (case cardState c of
+              Nothing | shut -> Just { text: groupWord g, tone: if g == "working" then "green" else "grey" } -- folded: still says how it stands
+              _ -> (\x -> { text: x.word, tone: x.tone }) <$> st)
         ]
+      -- issue #435 (#1986: "we need a top-level reply ... for each story or each main item in the work column"): the card's
+      -- own Reply asks Claude about the whole item, quoting its to-do and the row its header names
+      -- UI review: "Stuck: agent quiet 36m" when the row's name is the card's own title again
+      causeText x = if Just x.row.label == title || Just x.row.label == map (\y -> y <> " story") title then kindOf x.row <> (if x.detail == "" then "" else " " <> x.detail) else x.what
+      cardCauseNow = if g == "finished" then Nothing else cardCause p.tz p.now c
+      leadId = maybe "" (_.head.fold.lead.id) (A.uncons c.entries)
+      cardReplyTo = cardReply (if t.kind == "todo" then t.num else 0) (maybe leadId (_.row.id) cardCauseNow) (maybe "" _.why cardCauseNow) (maybe "" _.detail cardCauseNow)
+      replyBtn =
+        HH.button
+          [ cls [ "chip", "ticket-reply" ]
+          , HP.type_ HP.ButtonButton
+          , HE.onClick \_ -> ReplyTo cardReplyTo
+          , HP.title ("Ask Claude about " <> name <> " as a whole" <> maybe "" (\x -> ": your message quotes it and says what is " <> toLower x.word) cardCauseNow)
+          , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> name)
+          , testId (tid <> ".reply")
+          ]
+          [ HH.text (if t.kind == "todo" then "Ask about #" <> show t.num else "Ask about it") ] -- UI review: says what happens, never a second "Reply"
       -- msg #1840: a Finished card opens for this session only (FoldTicket's folds are kept)
       foldAct = if g == "finished" then OpenFinished t.key else FoldTicket t.key
       foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"
@@ -539,7 +576,8 @@ renderOpen filtersOpen folds ws p =
   -- story #170: ❓ Ask Claude on any Work row, among its buttons (never only on hover): on a row that needs a look always,
   -- on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
   askChip a isOpen
-    | RowActions.askSent p.ask a = []
+    -- to-do #2017 (UI review): once sent it stays, disabled ("Asked"), never gone from under his finger (style guide)
+    | RowActions.askSent p.ask a = [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled true, HP.title "Sent: Claude answers in Chat", testId ("ai.agents.askSent." <> a.id) ] [ HH.text "Asked" ] ]
     | a.show.group == "look" || isOpen =
         [ HH.button
             [ cls [ "chip" ]
@@ -553,7 +591,7 @@ renderOpen filtersOpen folds ws p =
         ]
     | otherwise = []
   asks a _ =
-    (if RowActions.askSent p.ask a then [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("❓ Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ] else [])
+    (if RowActions.askSent p.ask a then [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ] else [])
       <> case p.askNote of
         Just n | n.id == a.id -> [ HH.div [ cls [ "line", "tone-orange" ], testId ("ai.agents.ask.note." <> a.id) ] [ HH.text n.text ] ]
         _ -> []
@@ -592,7 +630,15 @@ renderOpen filtersOpen folds ws p =
               Nothing -> [ jobStatusSpan a end ]
           , rest: maybe [] (\l -> [ failLine a l ]) (jobFailLine a)
           }
-    | otherwise = { status: Just (withMeta a end (\e -> [ sentence a e ] <> stepPart a)), rest: progressBar a }
+    | otherwise = { status: Just (withMeta a end (\e -> [ sentence a e ] <> stepPart a)), rest: progressBar a <> commitEl a <> sentBack a }
+  -- issue #435: its newest commit and how long ago, so a quiet-looking card still shows the agent at work
+  commitEl a = case commitLine p.now a of
+    Just t | a.show.group /= "finished" -> [ HH.div [ cls [ "commit-line", "dim" ], HP.title (maybe "" (\k -> "Commit " <> k.sha <> " in its worktree") a.commit), testId ("ai.agents.commit." <> a.id) ] [ HH.text t ] ]
+    _ -> []
+  -- issue #434: why the coordinator sent this finished worker back ("Sent back 2:14 PM: CI failed on lint")
+  sentBack a = case sentBackLine p.tz p.now a of
+    Just t -> [ HH.div [ cls [ "sent-back" ], testId ("ai.agents.sentBack." <> a.id) ] [ HH.text t ] ]
+    Nothing -> []
   -- the line's parts with its times last; the buttons go with the times, or with the words before when it has none
   withMeta a end before = if null (metaParts a []) then before end else before [] <> metaParts a end
   jobStatusSpan a end = HH.span [ cls [ "jobstatus", "tone-" <> a.show.tone ], testId ("ai.agents.jobstatus." <> a.id), HP.title (times p.tz p.now a).title ] (endText end (jobStatus p.now a))
@@ -622,7 +668,9 @@ renderOpen filtersOpen folds ws p =
   storyTag a = case M.lookup ("agent:" <> a.id) p.stories of
     Just t | Just k <- tk a, k.kind == "story", toLower k.ref == toLower t.ref -> Nothing
     x -> x
-  sentence a end = HH.span [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (sentenceHtml end (line p.tz p.now a))
+  sentence a end = HH.span [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (stuckWord a <> sentenceHtml end (line p.tz p.now a))
+  -- issue #435 (UI review: the header said Stuck, the row only "Quiet for"): an agent's own silent stall says the same word
+  stuckWord a = if a.show.kind == "stalled" && not (isJob a) && a.show.group == "working" then [ HH.span [ cls [ "stuck-word" ], testId ("ai.agents.stuck." <> a.id) ] [ HH.text "Stuck" ], sep ] else []
   -- to-do #932: a short later part (a time) never breaks inside; the last part carries the buttons, if any
   sentenceHtml end t =
     let
@@ -665,14 +713,18 @@ renderOpen filtersOpen folds ws p =
                 <> maybe [] (\q -> [ HH.text " · ", HH.span [ cls [ "quiet", "nb" ], testId ("ai.agents.quiet." <> a.id) ] (words "quiet" ("quiet " <> q)) ]) t.quiet
             )
         ]
-  stepItem st =
+  -- issue #434: ✓ done, a turning ring on the step it is on now ("in progress"), ○ waiting
+  stepItem a i st =
     let
-      m = stepMark st
+      m = stepMarkNow (currentStep a == Just i) st
     in
-      HH.li [ cls [ m.cls ] ]
-        ( [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "aria-label") m.label ] [ HH.text m.glyph ], HH.text (" " <> st.text) ]
+      HH.li ([ cls [ m.cls ] ] <> (if m.cls == "now" then [ HP.attr (HH.AttrName "aria-current") "step", testId ("ai.agents.stepNow." <> a.id) ] else []))
+        ( [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "role") "img", HP.attr (HH.AttrName "aria-label") m.label ] [ HH.text m.glyph ], HH.text (" " <> st.text) ]
             <> (if m.cls == "missed" then [ HH.span [ cls [ "missed-tag" ] ] [ HH.text " · not reported" ] ] else [])
+            <> (if m.cls == "now" then [ HH.span [ cls [ "now-tag" ] ] [ HH.text " · in progress" ] ] else [])
         )
+  -- the steps of its run before the last send-back: what it had done then
+  pastItem st = HH.li [ cls [ if st.done then "done" else "past" ] ] ([ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "role") "img", HP.attr (HH.AttrName "aria-label") (if st.done then "done" else "not finished") ] [ HH.text (if st.done then "✓" else "–") ], HH.text (" " <> st.text) ] <> (if st.done then [] else [ HH.span [ cls [ "missed-tag" ] ] [ HH.text " · not finished" ] ]))
   details a =
     let
       acts = hideLike a <> wrongChip a
@@ -687,7 +739,10 @@ renderOpen filtersOpen folds ws p =
       ( (if hasChanges a then [ HH.div [ cls [ "chips", "diff-chips" ] ] (changesChip a false) ] else [])
           <> where_ a
           <> (if firstHead0 == "" && not (null acts) then [ section "This row" ] else [])
-          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (map stepItem a.steps) ])
+          <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (mapWithIndex (stepItem a) a.steps) ])
+          <> (case A.last a.pastRuns of
+                Just r | a.sentBack /= Nothing, not (null r.steps) -> [ section "Before it was sent back", HH.ol [ cls [ "agent-steps", "past-steps" ], testId ("ai.agents.pastSteps." <> a.id) ] (map pastItem r.steps) ]
+                _ -> [])
           <> (if a.brief == "" then [] else [ section "Brief", HH.div [ cls [ "brief" ], testId ("ai.agents.brief." <> a.id) ] [ HH.text a.brief ] ])
           <>
             ( if null a.messages then []
@@ -699,7 +754,7 @@ renderOpen filtersOpen folds ws p =
             )
           <> outputSection a
           <> case a.report of
-            Just r -> [ section "Report", HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
+            Just r -> [ section (if a.sentBack /= Nothing && not (isFinished a) then "Report before it was sent back" else "Report"), HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
             Nothing -> []
           <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images p.zoomed ("Picture from " <> a.label)) a.images) ])
           <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) && not a.output then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
@@ -855,13 +910,13 @@ renderOpen filtersOpen folds ws p =
       mr = case l.changeId of
         Nothing -> []
         Just cid ->
-          [ fact "MR"
+          [ fact p.changeOne
               ( [ case l.change of
                     Just c -> button [ "linkish", "chip" ] ("ai.agents.links.change." <> a.id) (Jump ("change:" <> cid)) (c.ref <> " " <> c.title <> (if c.state == "merged" || c.state == "closed" || c.state == "draft" then " · " <> c.state else ""))
                     Nothing -> HH.span [ cls [ "mono", "dim" ], testId ("ai.agents.links.change." <> a.id) ] [ HH.text cid ]
                 ]
                   <> case l.mrUrl of
-                    Just u -> [ HH.a [ cls [ "openmr" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId ("ai.agents.links.openmr." <> a.id) ] [ HH.text "Open MR ↗" ] ]
+                    Just u -> [ HH.a [ cls [ "openmr" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId ("ai.agents.links.openmr." <> a.id) ] [ HH.text ("Open " <> p.changeOne <> " ↗") ] ]
                     Nothing -> []
               )
           ]

@@ -1,0 +1,1 @@
+- A send-back (the coordinator's SendMessage to a finished worker) must carry a numbered steps list; the hook refuses one without it, and with one the worker's row runs again with the new steps, a "Sent back" note and its earlier steps kept (issue #434).

@@ -14,6 +14,8 @@ import Test.AskSpec as Ask
 import Test.AgentOutputSpec as AgentOutput
 import Test.DiffSpec as Diff
 import Test.ResumeSpec as Resume
+import Test.SendBackSpec as SendBack
+import Test.WorkCauseSpec as WorkCause
 import Test.HideTabsSpec as HideTabs
 import Test.WorkTidySpec as WorkTidy
 import Test.PhoneSpec as Phone
@@ -38,6 +40,7 @@ import Test.GraphLayoutSpec as GraphLayout
 import Test.HelpersSpec as Helpers
 import Test.JiraSpec as Jira
 import Test.JiraGraphSpec as JiraGraph
+import Test.JiraEpicsSpec as JiraEpics
 import Test.PlanSpec as Plan
 import Test.PlanLiveSpec as PlanLive
 import Test.PlanOrderSpec as PlanOrder
@@ -57,6 +60,7 @@ import Test.OutboxSpec as Outbox
 import Test.PhoneCardsSpec as PhoneCards
 import Test.PhonePolishSpec as PhonePolish
 import Test.PhoneNitsSpec as PhoneNits
+import Test.PhoneLeftSpec as PhoneLeft
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
 import Test.StarsSpec as Stars
@@ -126,6 +130,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   PhoneCards.spec
   PhonePolish.spec
   PhoneNits.spec
+  PhoneLeft.spec
   ShouldFix.spec
   AgentLinks.spec
   Wrong.spec
@@ -136,6 +141,8 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   AgentOutput.spec
   Diff.spec
   Resume.spec
+  SendBack.spec
+  WorkCause.spec
   WorkTidy.spec
   Phone.spec
   BridgeSettings.spec
@@ -170,6 +177,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Reconnect.spec
   Jira.spec
   JiraGraph.spec
+  JiraEpics.spec
   Plan.spec
   PlanLive.spec
   PlanOrder.spec

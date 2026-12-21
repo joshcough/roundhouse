@@ -273,8 +273,9 @@
 // {turns, tokens, cost, lastCompact}; DELETE drops the session id so the
 // next turn starts fresh; ?turns=1 adds `ring`, the last 50 turns'
 // {t, gapS, in, out, cacheRead, cacheCreate, ctxTokens, apiCalls, parts}) ·
-// POST /v1/sessions/:key/compact (runs `/compact` non-interactively on
-// that chat's Claude Code session; {preTokens, postTokens, cost,
+// POST /v1/sessions/:key/compact {model?, instructions?} (runs `/compact`
+// non-interactively on that chat's Claude Code session, with a note on what
+// to keep when instructions is given, docs/compact.md; {preTokens, postTokens, cost,
 // turnsBefore, turnsAfter}) · GET /health · optionally, whatever
 // profile.shapes mounts (a read-only static-file route for an
 // app-specific tool; omit profile.shapes to disable it entirely).
@@ -417,10 +418,10 @@ const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when e
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {AUTOFIX_FILE, autofixLoad, autofixSave, autofixSet, autofixCovers, autofixPass, autofixServed, autofixOverlay} from "./autofix.mjs"; // story #327
 import {runTermBoard} from "./termboard.mjs";
-import {queueLiveWorkers, queueLiveIds, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
+import {queueWorkers, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
-import {compactBlockers, autoCompactDue, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
+import {compactBlockers, autoCompactDue, compactNote, compactText, COMPACT_NOTE_MAX, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
 import {boardLocalRouteOk, TERMINAL_TEXT_MAX} from "./board.mjs";
 import {FILE_MAX, FILES_PER_MIN, FILE_TYPE, FILE_LINE_RE, keepFile, pathsAsk, dropPaths} from "./files.mjs"; // story #277
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
@@ -430,7 +431,7 @@ import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
 import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, commitsOffRemote, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, agentsSendBack, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, worktreeCommit, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 import {agentOutput, OUTPUT_FAIL} from "./agent-output.mjs"; // story #306: Show output on an agent row
 import {diffList, diffFile, diffRepos, whereForAgent, whereForChange, DIFF_PER_MIN} from "./diff.mjs"; // story #322: Changes on a Work or MRs row
 import {CHANGE_ID} from "./changes.mjs";
@@ -2045,7 +2046,24 @@ function replyRef(r) {
   if (x.kind === "change") try { names = changesLoad(CHANGES_FILE).names || null; } catch (err) { /* none: "Change" */ }
   return {...x, who: replyWho(x, names)};
 }
+// Issue #435: a Work card's own Reply quotes its to-do (or its lead agent) and `about` {agent: <row id>, why}: the row
+// the card's header names as Stuck, Waiting, Needs you or Failed. Kept only for a row in the store and one of those
+// words; its id, work kind and label are the store's. The watcher prints "  about: stuck job <id> "<label>"".
+const REPLY_ABOUT_WHY = ["stuck", "waiting", "needs-you", "failed"];
+function replyAbout(r) {
+  const x = r && r.about;
+  if (!x || typeof x !== "object" || !REPLY_ABOUT_WHY.includes(x.why)) return null;
+  const id = String(x.agent || "").trim().slice(0, 120);
+  if (!id) return null;
+  let a = null; try { a = agentsFind(agentsLoad(AGENTS_FILE), id); } catch (err) { /* no store: no about */ }
+  if (!a) return null;
+  return {why: x.why, agent: String(a.id).slice(0, 120), work: a.task ? (a.task.service ? "service" : "job") : "agent", snippet: rowTitle(a.label || a.id)};
+}
 function replyRefOf(r) {
+  const x = replyRefOne(r), about = x && (x.kind === "todo" || x.kind === "agent") ? replyAbout(r) : null;
+  return about ? {...x, about} : x;
+}
+function replyRefOne(r) {
   if (!r || typeof r !== "object") return undefined;
   if (r.kind === "agent") { // a Work row he asks about (#1842; Reply on any row, "reply everywhere"): its id for the AI, its label as the quote
     const agent = String(r.agent || "").replace(/\s+/g, " ").trim().slice(0, 120), snippet = replySnippet(r.snippet).slice(0, 200);
@@ -2859,19 +2877,27 @@ function compactFacts(auto) {
 function compactStatus() { // GET /v1/status `compact`, or null (no button)
   if (!compactShown()) return null;
   const {why} = compactFacts(false);
-  return {ready: !why.length, why: why[0] || "", ...(aiSession.compactAt ? {lastAt: aiSession.compactAt} : {})};
+  return {ready: !why.length, why: why[0] || "", noteMax: COMPACT_NOTE_MAX /* this bridge takes a note on what to keep (to-do #2064) */, ...(aiSession.compactAt ? {lastAt: aiSession.compactAt} : {})};
 }
-async function compactNow(who, auto = false) { // {status, body}
+async function compactBody(req, res) { // the compact routes' optional JSON body with its note checked: {b, note}, or null (answered: 400 or 413)
+  let b;
+  try { b = JSON.parse(await readBodyCapped(req, 16 * 1024) || "{}"); }
+  catch (err) { json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? `The note is too long: at most ${COMPACT_NOTE_MAX} characters fit.` : "bad JSON"}}); return null; }
+  const {note, error} = compactNote(b && b.instructions);
+  if (error) { json(res, 400, {error: {message: error, field: "instructions"}}); return null; }
+  return {b: b || {}, note};
+}
+async function compactNow(who, {auto = false, note = ""} = {}) { // {status, body}
   if (!compactShown()) return {status: 409, body: {error: {message: "Claude is not running inside tmux, so the bridge cannot compact it (docs/compact.md)."}}};
   const {why} = compactFacts(auto);
   if (why.length) return {status: 409, body: {error: {message: why[0]}, why}};
   sessionBusy = "compact";
   try {
     const pid = (aiHook && aiHook.session === aiSession.id && aiHook.pid) || aiSession.pid;
-    const r = await sendCompact({tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: pid});
+    const r = await sendCompact({tmux: TMUX_BIN(), target: aiSession.tmux, claudePid: pid, note});
     if (!r.ok) { console.log(`compact (${who}): not sent: ${r.why}`); return {status: 409, body: {error: {message: r.why}, why: [r.why]}}; }
     aiSession.compactAt = Date.now(); aiSessionSave();
-    console.log(`compact (${who}): typed /compact into tmux pane ${aiSession.tmux.pane}`);
+    console.log(`compact (${who}): typed /compact${note ? ` with a note (${note.length} characters)` : ""} into tmux pane ${aiSession.tmux.pane}`);
     return {status: 200, body: {ok: true, at: aiSession.compactAt}};
   } finally { if (sessionBusy === "compact") sessionBusy = ""; }
 }
@@ -2883,7 +2909,7 @@ setInterval(() => {
     if (!on) return;
     const {why, agents} = compactFacts(true);
     if (why.length || !autoCompactDue({session: aiSession, hook: aiHook, agents, lastCompactAt: aiSession.compactAt || 0, gapMs: COMPACT_GAP_MS})) return;
-    compactNow("all work finished", true).catch(err => console.error("compact: " + err.message));
+    compactNow("all work finished", {auto: true}).catch(err => console.error("compact: " + err.message));
   } catch (err) { console.error("compact: " + err.message); }
 }, COMPACT_TICK_MS).unref();
 
@@ -3726,16 +3752,16 @@ function stallRows(fresh) {
   if (fresh.length && wake) terminalNotify();
 }
 setInterval(() => {
-  let rows = null, listed = null;
+  let rows = null, abox = null;
   try {
     const box = agentsLoad(AGENTS_FILE), now = Date.now(), due = agentsPromptNotes(box, now, PROMPT_NOTE_MS), swept = agentsSweep(box, now);
-    const st = agentsLoaded(box) ? agentsStalls(box, now, {promptMs: STALL_PROMPT_MS, silentMs: STALL_SILENT_MS, facts: {commitAt: worktreeCommitAt}}) : {changed: false, fresh: []};
+    const st = agentsLoaded(box) ? agentsStalls(box, now, {promptMs: STALL_PROMPT_MS, silentMs: STALL_SILENT_MS, facts: {commitAt: worktreeCommitAt, commit: worktreeCommit}}) : {changed: false, fresh: []};
     if (swept || due.length || st.changed) saveAgents(box);
     promptNotes(due); stallRows(st.fresh.filter(n => n.reason !== "silent")); // after the save: a line is never sent twice. A silent agent is the Work check's to wake Claude about (to-do #1054: only one with no live child, counted per week); its row still shows it, grey
 
-    if (agentsLoaded(box)) { rows = [...box.agents, ...box.young]; listed = box.agents; }
+    if (agentsLoaded(box)) { rows = [...box.agents, ...box.young]; abox = box; }
   } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
-  try { changesPruned(); const tbox = todosSettled(rows); if (listed) queueReadyCheck(listed, tbox); } catch (err) { console.error("to-do settle: " + err.message); }
+  try { changesPruned(); const tbox = todosSettled(rows); if (abox) queueReadyCheck(abox, tbox); } catch (err) { console.error("to-do settle: " + err.message); }
   worktreeTick();
   decisionsSweep();
   catchUpDigestNote(); // rows turn ready on time with no app open (#1953); old merged changes go (#1977); rows that grew old go (#1998)
@@ -3889,8 +3915,8 @@ function todoIdleSettled(box) {
 // QUEUE READY (bridge/queue.mjs, to-do #75): when a worker leaves the Work column (or, once an hour, when nothing runs)
 // and ready for-claude rows wait, one terminal row of kind "queueready" wakes the main session through the watcher
 // ("QUEUE READY: #12 Title (high); ..."). The bridge's own row: never owed, never an outage. Not while an earlier one is
-// still unread by the watcher (a session that is away gets one line, not one an hour). `rows`: agents.json's rows the
-// caller holds, young ones left out (else read here); `tbox`: a settled todos.json the caller holds (else settled here).
+// still unread by the watcher (a session that is away gets one line, not one an hour). `abox`: the agents.json the
+// caller holds (else read here); queueWorkers counts it, young rows included (#417); `tbox`: a settled todos.json the caller holds (else settled here).
 const queueState = {prev: null, idleSince: null, readySince: null, lastAt: 0, dropAt: null};
 const QUEUE_REMIND = envMs("BRIDGE_QUEUE_REMIND_MS", QUEUE_REMIND_MS);
 const QUEUE_GRACE = envMs("BRIDGE_QUEUE_GRACE_MS", QUEUE_GRACE_MS); // a drop is said this much later (to-do #221)
@@ -3909,26 +3935,27 @@ function queueStoriesNow(todos, agents) {
 }
 // The work available now, for the Stop hook (GET /v1/queue-ready): the same lists the QUEUE READY line names.
 function queueNow() {
-  const a = agentsLoad(AGENTS_FILE), rows = agentsLoaded(a) ? a.agents : [];
+  const {rows, live} = queueWorkers(agentsLoad(AGENTS_FILE)); // the QUEUE READY line's own count
   const now = Date.now(), box = todosReadable(TODOS_FILE) ? todosSettled(null) : {todos: []}, ready = todosReadable(TODOS_FILE) ? queueReadyRows(box, now) : [];
-  const stories = queueStoriesNow(box.todos, rows), {limit, paced} = queueLimitNow(), live = queueLiveWorkers(rows);
+  const stories = queueStoriesNow(box.todos, rows), {limit, paced} = queueLimitNow();
   const slots = {free: Math.max(0, limit - live), limit, ...(paced ? {paced: true} : {})};
   const any = ready.length + stories.length > 0;
   return {live, limit, free: slots.free, todos: ready.slice(0, QUEUE_IDS_MAX).map(t => ({id: t.id, title: t.title})), stories: stories.slice(0, QUEUE_IDS_MAX), sig: queueSig(ready, stories), text: any ? queueText(ready, {...slots, free: Math.max(1, slots.free)}, stories) : ""};
 }
-function queueReadyCheck(rows, tbox) {
+function queueReadyCheck(abox, tbox) {
   try {
-    if (!rows) { const a = agentsLoad(AGENTS_FILE); if (!agentsLoaded(a)) return; rows = a.agents; } // not loaded: no count, no drop
+    if (!abox) { abox = agentsLoad(AGENTS_FILE); if (!agentsLoaded(abox)) return; } // not loaded: no count, no drop
+    const {rows, live, ids} = queueWorkers(abox);
     if (!todosReadable(TODOS_FILE)) return;
     const now = Date.now(), box = tbox || todosSettled(null), ready = queueReadyRows(box, now);
     const stories = queueStoriesNow(box.todos, rows);
     const {limit, paced} = queueLimitNow(); // plan pacing on: the paced limit (story #191); 0 (plan used up): no line
     const n = ready.length + stories.length;
-    const why = queueStep(queueState, {running: queueLiveWorkers(rows), live: queueLiveIds(rows), limit, ready: limit > 0 ? n : 0, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE, idleSince: queueIdleSince(), idleMs: QUEUE_IDLE, repeatMs: QUEUE_REPEAT, sig: queueSig(ready, stories)});
+    const why = queueStep(queueState, {running: live, live: ids, limit, ready: limit > 0 ? n : 0, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE, idleSince: queueIdleSince(), idleMs: QUEUE_IDLE, repeatMs: QUEUE_REPEAT, sig: queueSig(ready, stories)});
     if (!why || !wakeOn("wakeReady")) return; // token switch wakeReady off (story #194): no QUEUE READY line
     const cur = earCursor();
     if (terminalAll().msgs.some(m => m.kind === "queueready" && (cur == null ? !m.deliveredAt : m.id > cur) && now - m.t < OWED_DAY_MS && queueStill(m, ready) !== "")) return; // the last one is still unread (a moot one, every row it named started since, does not count)
-    const slots = {free: Math.max(0, limit - queueLiveWorkers(rows)), limit, ...(paced ? {paced: true} : {})};
+    const slots = {free: Math.max(0, limit - live), limit, ...(paced ? {paced: true} : {})};
     terminalAdd(queueText(ready, slots, stories), null, DEFAULT_APP, null, {kind: "queueready", queue: ready.map(t => t.id), stories: stories.slice(0, Math.max(QUEUE_TOP, Math.min(slots.free, QUEUE_IDS_MAX))), slots});
     terminalNotify();
     console.log(`queue ready (${why}): ${[...ready.slice(0, 3).map(t => "#" + t.id), ...stories.slice(0, 3).map(s => s.ref)].join(", ")}`);
@@ -4404,10 +4431,10 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
 // closing "result" line with total_cost_usd for this compaction turn. Not
 // a chat job (nothing to stream to a client; the caller awaits this
 // directly).
-function runCompact(sessionId, model, key) {
+function runCompact(sessionId, model, key, note = "") { // note: from compactNote(); one argument with /compact, never a shell's
   return new Promise((resolve, reject) => {
     const lean = !!addons.chatKind(key || ""); // a lean chat compacts as it runs: no CLAUDE.md/memory re-attached after the compact
-    const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, ...(lean ? LEAN_CHAT_ARGS : []), "/compact"]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
+    const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, ...(lean ? LEAN_CHAT_ARGS : []), compactText(note)]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
     const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env: lean ? leanChatEnv() : childEnv()});
     let buf = "", err = "", pre = null, post = null, cost = 0, sawResult = false;
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("compact took longer than 3 min")); }, 3 * 60 * 1000);
@@ -4715,10 +4742,10 @@ const server = http.createServer(async (req, res) => {
       const all = readJSON(SESSIONS_FILE, {});
       const sess = all[key];
       if (!sess) return json(res, 404, {error: {message: "no session yet for this chat — nothing to compact"}});
-      let b = {}; try { b = JSON.parse(await readBody(req) || "{}"); } catch (err) { /* default model */ }
+      const c = await compactBody(req, res); if (!c) return;
       const before = sessionUsageView(sess);
       try {
-        const r = await runCompact(sess.id, b.model, key);
+        const r = await runCompact(sess.id, c.b.model, key, c.note);
         sessionUpdate(key, {id: sess.id /* the compacted session — never lost to a concurrent rewrite */, turns: 1, tokensIn: 0, tokensOut: 0, cacheRead: 0, cacheCreate: 0, costUsd: (sess.costUsd || 0) + r.cost, lastCompact: {at: Date.now(), preTokens: r.preTokens, postTokens: r.postTokens, cost: r.cost}});
         return json(res, 200, {ok: true, turnsBefore: before.turns, turnsAfter: 1, tokensBefore: r.preTokens != null ? r.preTokens : before.tokens, tokensAfter: r.postTokens, cost: r.cost});
       } catch (err) { return json(res, 500, {error: {message: String((err && err.message) || err).slice(0, 500)}}); }
@@ -5432,6 +5459,24 @@ const server = http.createServer(async (req, res) => {
     json(res, 200, {last: box.last, changed: !!r.changed});
     return agentDirt(b);
   }
+  if (url.pathname === "/v1/agents/send-back" && req.method === "POST") { // issue #434: the hook asks before the main session's SendMessage; a finished worker's row takes the message's steps and runs again, or {deny} when it has none
+    const why = localCallerError(req);
+    if (why) return json(res, why[0], {error: {message: why[1]}});
+    if (fs.existsSync(path.join(STATE_DIR, "auto-agents.off"))) return json(res, 200, {});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const id = String((b && b.agentId) || "");
+    if (!id) return json(res, 400, {error: {message: "agentId is required"}});
+    try {
+      const now = Date.now(), box = agentsLoad(AGENTS_FILE);
+      if (![...box.agents, ...(box.young || [])].some(x => x.id === id || x.aka === id)) { const old = agentsArchiveRead(AGENTS_FILE).reverse().find(x => x.id === id); if (old) agentsUnarchive(box, old); } // an archived worker sent back keeps its own row (to-do #990)
+      const r = agentsSendBack(box, {agentId: id, text: String(b.text || "")}, now);
+      if (r.deny) { console.log(`send-back to ${id} refused: no steps list`); return json(res, 200, {deny: r.deny}); }
+      if (!r.changed) return json(res, 200, {});
+      saveAgents(box);
+      console.log(`agent ${r.agent.id} sent back: ${r.agent.steps ? r.agent.steps.length : 0} new steps`);
+      return json(res, 200, {ok: true, last: box.last});
+    } catch (err) { return json(res, 200, {error: String(err.message).slice(0, 200)}); } // never in the way of a message
+  }
   if (url.pathname === "/v1/handback-check" && req.method === "POST") { // to-do #1354: the hook asks before a worker's hand-back; {deny} when the worker can fix what would wake the coordinator
     const why = localCallerError(req);
     if (why) return json(res, why[0], {error: {message: why[1]}});
@@ -5568,7 +5613,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/session/compact") { // Compact on the board (to-do #516): the Mac's keyed board or the app's (#1492), his own tap; acts only when idle
     if (req.method !== "POST") return json(res, 405, {error: {message: "POST to compact"}});
     if (!allows("compact", actor(req))) { console.log(`compact refused (403): not his tap (${actor(req)})`); return personRefused(res, "Compact is the user's own tap on the board or in a paired app"); }
-    const r = await compactNow(req.appBoard ? "app board" : "board");
+    const c = await compactBody(req, res); if (!c) return; // {instructions?}: what Claude should keep
+    const r = await compactNow(req.appBoard ? "app board" : "board", {note: c.note});
     return json(res, r.status, r.body);
   }
   if (url.pathname === "/v1/session/clear" || url.pathname === "/v1/session/restart") { // story #357: Clear and Restart beside Compact, his own tap after the board's confirm

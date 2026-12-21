@@ -76,6 +76,7 @@ import { slowForeground, SLOW_FG_TEXT, subagentWait, subagentWaitText } from "./
 import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
 import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper, runningAgents, withSpawnLock, claimSpawn } from "./token-gate.mjs";
 import { helperKind } from "./helper-kind.mjs";
+import { isService } from "./service-cmd.mjs";
 import { readTail, lastTurn, outputFileOf } from "./reply-guard.mjs";
 import * as EG from "./ear-guard.mjs";
 import { tokenSwitchValues } from "../bridge/token-switches.mjs";
@@ -501,6 +502,13 @@ async function preToolUse(ev) {
     if (g && g.status === 200 && g.json && typeof g.json.deny === "string" && g.json.deny) return pre("deny", g.json.deny.slice(0, 2000));
     return;
   }
+  if (tool === "SendMessage" && !ev.agent_id) { // a send-back (issue #434): the bridge refuses one to a finished worker with no steps list, else sets its row running with the new steps
+    const to = [input.to, input.recipient, input.agent_id, input.agentId, input.target].find(okId);
+    if (to) {
+      const g = await bridge("POST", "/v1/agents/send-back", {agentId: to, text: clipB(textOf(input.message != null ? input.message : input.text != null ? input.text : input.content), 8192)}, 1500);
+      if (g && g.status === 200 && g.json && typeof g.json.deny === "string" && g.json.deny) return pre("deny", g.json.deny.slice(0, 2000));
+    }
+  }
   if (badDescription(tool, input)) return pre("deny", "Add a plain description saying what this does and what it waits for, e.g. 'Wait for the CI run to finish'. It needs at least 3 words, not a generic one like 'Run command' or 'Polling', and not the command text.");
   if (SPAWN.has(tool) && aloneTickBrief(input.prompt)) return pre("deny", briefAlone(CLI)); // ticks ride along (to-do #1043)
   if (SPAWN.has(tool) && untickedBrief(input.prompt)) return pre("deny", briefTick(CLI)); // a brief with steps carries its tick line, or no worker starts (msgs #761-#762)
@@ -823,14 +831,8 @@ const isWatcher = (command, description) => WATCHER.test(String(command || "")) 
 const SYSTEM_CMD = /changes[-_]poll|todo-sources-poll|term-watch\.sh|nr-watch|(?:^|[\s\/"'])tools\/(?:bridge|claude-bridge|bridge-agent)\.mjs\b|(?:^|[\s\/"'])bridge\/server\.mjs\b|update-bridges\.sh|launchctl\s+kickstart\b.*\b(?:com\.roundhouse\.|com\.nrchat\.|com\.nightroll\.bridge)|\bhome-bridge\/|\bclaude-bridge(?:-wt\/[\w.-]+)?\/(?:tools|bridge)\/[\w.\/-]+\.(?:mjs|sh)\b/;
 const SYSTEM_DESC = /\bchanges? poll\b|\bto-?do sources poll\b|\bbridge watcher\b/i;
 const isSystemJob = (command, description) => SYSTEM_CMD.test(String(command || "")) || SYSTEM_DESC.test(String(description || ""));
-// A job meant to run until stopped (2026-12-11: a long-running poller or server versus a one-off that ends): tagged
-// "Service" instead of "Job". Servers (http.server, npm/yarn/pnpm dev|serve|start, vite, a listen or --port), watchers
-// (--watch, tail -f, fswatch, nodemon) and poll loops (a *poll* script, while true). A Monitor by the same rules (to-do
-// #958: most Monitors are waits, `until … done`, and read as a Job; one that tails a log or polls is still a Service).
-// The bridge falls back to the label's words (serve, poll, watch, listen, daemon). Sent as `service: true` (decided here from the whole command).
-const SERVICE_CMD = /\bhttp\.server\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?(?:dev|serve|start)\b|\bvite\b(?!\s+build)|\bserve\b|\blisten\b|--port\b|\bports?[= ]\d{2,5}\b|\s-p\s?\d{3,5}\b|\.(?:mjs|cjs|js|ts|py)\s+\d{4,5}\b|\bdev\.mjs\b|--watch\b|\btail\s+-[fF]\b|\bfswatch\b|\bnodemon\b|\bwatchman\b|\bpoll\b|\bwhile\s+(?:true|:)\b|term-watch\.sh|server\.(?:mjs|js|py)\b/;
-const SERVICE_DESC = /\b(?:serve[rs]?|serving|poll(?:s|er|ing)?|watch(?:es|er|ing)?|listen(?:s|er|ing)?|daemons?|on port \d+|ports? \d{2,5}|dev (?:server|bridge)|bridge server)\b/i;
-const isService = (tool, command, description) => (tool !== "Workflow" && (SERVICE_CMD.test(String(command || "")) || SERVICE_DESC.test(String(description || ""))));
+// A job meant to run until stopped is tagged "Service" instead of "Job": tools/service-cmd.mjs (isService) decides from
+// the whole command and its description; sent as `service: true`.
 // a session that ever started background work (STATE/tasks-seen/<session>): only its Stops send an empty list (which ends rows)
 const seenFile = session => path.join(STATE, "tasks-seen", session);
 function markSeen(session) {

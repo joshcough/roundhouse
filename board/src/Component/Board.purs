@@ -52,7 +52,7 @@ import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
 import Bridge.Types.Tokens (TokensPage, decodeTokensPage)
 import Component.AddonsHelpers (addonsDue)
 import Component.PlanGraph (storyGraph)
-import Component.JiraGraph (graphNote, jiraKey, jiraNone, readyLead, jiraWork, ticketGraph)
+import Component.JiraGraph (epicReady, focusEpic, graphNote, jiraKey, jiraNone, jiraWork, ticketGraph)
 import Graph.Zoom (ZoomOp(..), clampZoom, fitZoom, stepZoom)
 import Graph.Zoom as Zoom
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, filterRows, issues, jiraAvailable, jiraDue, jiraPath, noJira, pickedLists)
@@ -86,7 +86,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketFolded, ticketIn, jiraKnown, toggleJobsFold, toggleKind, toggleTicketFold, toggleFinishedOpen, workRows)
 import Component.AgentsPanel as AgentsPanel
-import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
+import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, questionsLine, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab, tabsOffOf, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
 import Component.Lanes as Lanes
 import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
@@ -321,7 +321,8 @@ type State =
   , planPop :: Boolean -- msg #1854: the plan chip's popover is open
   , connPop :: Boolean -- #2010: the connection chip's popover is open
   , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
-  , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"
+  , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"; "compact": the box for a note (to-do #2064)
+  , compactBox :: SessionMenu.CompactBox -- to-do #2064: the note is kept until it is sent or cancelled
   , sessionAfterSeen :: Number -- story #357: the last Clear or Restart whose result line he has seen (the menu opened since)
   , settingsOpen :: Boolean -- the Settings sheet (the header gear, msgs #456 / #458)
   , settingsTab :: SettingsTab.Tab -- its open tab (to-do #761); the gear opens it on the one picked last
@@ -391,6 +392,7 @@ type State =
   , jiraOpen :: Maybe String -- story #177: the issue whose page the Jira lane shows
   , jiraDoneOpen :: Boolean
   , jiraZoom :: Number -- to-do #1907: the Jira graph's scale (1.0: 100%)
+  , jiraEpic :: Maybe String -- story #428: the Jira graph's epic chip (Nothing: All epics), saved as board.jiraEpic
   , jiraShowDone :: Boolean -- to-do #1928: the Jira graph draws done tickets too (saved per bridge as board.jiraShowDone)
   , jiraPinch :: Maybe Number -- a pinch under way: the scale when it began
   , plan :: PlanState -- story #149: GET /v1/stories, the Plan lane
@@ -568,6 +570,7 @@ initialState i =
   , connPop: false
   , sessionMenu: false
   , sessionAsk: Nothing
+  , compactBox: { note: "", busy: false, error: Nothing }
   , sessionAfterSeen: 0.0
   , settingsOpen: false
   , settingsTab: SettingsTab.General
@@ -624,6 +627,7 @@ initialState i =
   , jiraOpen: Nothing
   , jiraDoneOpen: false
   , jiraZoom: 1.0
+  , jiraEpic: Nothing
   , jiraShowDone: false
   , jiraPinch: Nothing
   , plan: noPlan
@@ -727,7 +731,7 @@ compactButton s = case s.status >>= _.compact of
     let
       tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Can't compact yet: " <> c.why
     in
-      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
+      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -}, HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
 
 -- | Compact's answer in the status line for 20 s after a press (a blocked press says why; no standing line, #1559).
 compactWords :: forall w. State -> HH.HTML w Action
@@ -753,7 +757,7 @@ notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ 
 
 -- | Story #357: what the header's Claude menu reads.
 sessionIn :: State -> SessionMenu.SessionIn
-sessionIn s = { compact: s.status >>= _.compact, session: s.status >>= _.session, open: s.sessionMenu, ask: s.sessionAsk }
+sessionIn s = { compact: s.status >>= _.compact, session: s.status >>= _.session, open: s.sessionMenu, ask: s.sessionAsk, box: s.compactBox }
 
 header :: forall w. State -> HH.HTML w Action
 header s =
@@ -763,13 +767,9 @@ header s =
         [ if not (connWordsShown st (map _.id (noticesOf s))) then HH.text "" else HH.span [ cls [ "conn-words", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.connWords", HP.title st.tip ] [ HH.text st.label ]
         , compactWords s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
-        , let
-            qs = length (openCards s)
-          in
-            if qs > 0 then
-              HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions" ]
-                [ HH.text (show qs <> (if qs == 1 then " question for you: answer in Chat" else " questions for you: answer in Chat")) ]
-            else HH.text ""
+        , case questionsLine (length (openCards s)) (chatOn s) of -- to-do #2017: not while Chat (and its card) is on screen
+            Just t -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions" ] [ HH.text t ]
+            Nothing -> HH.text ""
         , case s.status of
             Just st | st.macConfirm && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny: in Chat" else " cards to allow or deny: in Chat")) ]
             Just _ | s.native && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AppCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny" else " cards to allow or deny")) ]
@@ -1151,23 +1151,26 @@ graphProps s l room =
     let
       sg = storyGraph (projPlanFilter s) (maybe [] _.stories (projPlan s).page)
     in
-      { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", badge: \id -> M.lookup id sg.badges, ordered: true, lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
+      { readyList: Nothing, epics: [], chips: [], epicPick: Nothing, graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", badge: \id -> M.lookup id sg.badges, ordered: true, lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
   else if l == LJira then
     -- story #363: the tickets the Jira tab shows (its list chip and filter box), an arrow from blocker to blocked and a
     -- dashed one to a parent or epic; a box opens the ticket in Jira
     let
       shown = issues (map (\x -> x { rows = filterRows (if s.tab == Jira then s.filter else "") x.rows }) (pickedLists s.jiraPick s.jira.lists))
-      tg = ticketGraph s.jiraShowDone s.jira.host shown (jiraWork s.todos s.agents.agents)
+      all = ticketGraph s.jiraShowDone s.jira.host shown (jiraWork s.todos s.agents.agents)
+      -- story #428: an epic picked shows its frame first, with what links to it (a saved pick no list holds: All)
+      pick = s.jiraEpic >>= \k -> if isJust (find (\e -> e.key == k) all.epics) then Just k else Nothing
+      tg = maybe all (\k -> focusEpic k all) pick
     in
-      { graph: if s.jira.loaded then Just tg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links: nothing blocks these or waits on them", none: jiraNone tg, wide: wideOf, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just s.jiraZoom, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just s.jiraShowDone, lead: readyLead tg }
+      { readyList: pick >>= \k -> epicReady k tg, epics: tg.epics, chips: all.epics, epicPick: pick, graph: if s.jira.loaded then Just tg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links: nothing blocks these or waits on them", none: jiraNone tg, wide: wideOf, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just s.jiraZoom, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just s.jiraShowDone, lead: Nothing }
   else if l == LMrs then
-    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded (projChanges s)) (projTodos s)) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", badge: const Nothing, ordered: false, lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: if Proj.narrowed s.project then Nothing else hiddenText s.changesHidden, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
+    { readyList: Nothing, epics: [], chips: [], epicPick: Nothing, graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded (projChanges s)) (projTodos s)) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", badge: const Nothing, ordered: false, lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: if Proj.narrowed s.project then Nothing else hiddenText s.changesHidden, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
   else
     -- #2032: the lane's tab filters it; the rows kept only for a link are dimmed; lone rows group by kind
     let
       tg = tabGraph s.todoTab <<< projGraph s <$> s.graph
     in
-      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", badge: const Nothing, ordered: false, lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
+      { readyList: Nothing, epics: [], chips: [], epicPick: Nothing, graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", badge: const Nothing, ordered: false, lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
   where
   -- to-do #960: Wide only where the sheet is wider than the lane
   wideOf = if GraphPanel.wideHelps s.width room then Just (GraphWide (Just l)) else Nothing
@@ -1266,7 +1269,7 @@ projectEntries s =
     Proj.entries c s.project (map (Proj.todoProject c) s.todos <> map (Proj.agentProject c) s.agents.agents <> map Proj.changeProject s.changes <> maybe [] (\pg -> map Proj.storyProject pg.stories) s.plan.page)
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, jira: { host: s.jira.host, rows: concatMap _.rows s.jira.lists }, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s) }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, jira: { host: s.jira.host, rows: concatMap _.rows s.jira.lists }, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s), changeOne: (changeWordsOf s).one }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1396,6 +1399,7 @@ handleAction = case _ of
     proj <- liftEffect (Prefs.get "project")
     jl <- liftEffect (Prefs.get "jiraList")
     jsd <- liftEffect (Prefs.get "jiraShowDone")
+    je <- liftEffect (Prefs.get "jiraEpic")
     pReady <- liftEffect (Prefs.get "planReady")
     bf <- liftEffect (Prefs.get "blockedFolded")
     tgf <- liftEffect (Prefs.get "todoGroupFolds")
@@ -1440,6 +1444,7 @@ handleAction = case _ of
           }
       , jiraPick = jl
       , jiraShowDone = jsd == Just "1"
+      , jiraEpic = je
       , planFilter = noPlanFilter { ready = pReady == Just "1" }
       , project = Proj.parseProject proj
       , blockedFolded = bf == Just "1"
@@ -1920,6 +1925,10 @@ handleAction = case _ of
   JiraShowDone on -> do
     H.modify_ _ { jiraShowDone = on }
     liftEffect (if on then Prefs.set "jiraShowDone" "1" else Prefs.remove "jiraShowDone")
+  JiraEpic x -> do
+    H.modify_ _ { jiraEpic = x }
+    liftEffect Zoom.placeAgain
+    liftEffect (maybe (Prefs.remove "jiraEpic") (Prefs.set "jiraEpic") x)
   JiraPick x -> do
     H.modify_ _ { jiraPick = x }
     liftEffect Zoom.placeNew
@@ -2344,9 +2353,8 @@ handleAction = case _ of
       case r of
         Right _ -> round [ PollAgents ]
         Left e -> do
-          -- to-do #2015 (UI review): through the relay the board may not send this one; say so and what to do instead
-          let relayNo = contains (Pattern "may not do this") (errorText e)
-          H.modify_ _ { askNote = Just { id, text: if relayNo then "Not sent: Ask Claude does not work through the relay yet. Tap Reply on this row and ask in Chat instead." else "Not sent: " <> errorText e } }
+          -- to-do #2017: through the relay too it goes to the bridge (Link.js passes POST /v1/agents/<id>/react)
+          H.modify_ _ { askNote = Just { id, text: "Not sent: " <> errorText e } }
           when (e == StaleKey) staleKey
       H.modify_ \st -> st { askSending = filter (_ /= id) st.askSending } -- after the poll: the row's own asked.at says "sent" from here
   WrongAsk id -> H.modify_ \st -> if elem id st.wrongSending then st else st { wrongAsk = Just id, stopAsk = Nothing, wrongNote = Nothing }
@@ -2707,12 +2715,36 @@ handleAction = case _ of
     case blocked of
       Just text -> H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
       Nothing -> do
-        r <- compactSession
-        let
-          text = case r of
-            Right _ -> "Compacting Claude's conversation..."
-            Left e -> errorText e
-        H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+        takesNote <- H.gets \st -> maybe false (\c -> c.noteMax > 0) (st.status >>= _.compact)
+        if takesNote then do -- to-do #2064: first, what Claude should keep
+          H.modify_ \st -> st { sessionMenu = true, sessionAsk = Just "compact", compactNote = Nothing, compactBox = st.compactBox { error = Nothing } }
+          liftEffect (focusById "compact-note")
+        else do -- an older bridge takes no note: at once, as it always did
+          r <- compactSession ""
+          H.modify_ \st -> st { compactNote = Just { text: either errorText (const "Compacting Claude's conversation...") r, at: st.now } }
+  CompactDraft t -> H.modify_ \st -> st { compactBox = st.compactBox { note = t, error = Nothing } }
+  CompactKey e -> when (KE.key e == "Enter" && (KE.metaKey e || KE.ctrlKey e)) do
+    liftEffect (preventDefault (KE.toEvent e))
+    handleAction CompactSend
+  CompactCancel -> do
+    H.modify_ \st -> st { compactBox = st.compactBox { note = "", error = Nothing } }
+    handleAction SessionCancel
+  CompactSend -> do
+    s <- H.get
+    let
+      note = s.compactBox.note
+      can = maybe false (\c -> c.ready && SCU.length (trim note) <= c.noteMax) (s.status >>= _.compact)
+    when (can && not s.compactBox.busy) do
+      H.modify_ \st -> st { compactBox = st.compactBox { busy = true, error = Nothing } }
+      r <- compactSession note
+      open <- H.gets \st -> st.sessionMenu && st.sessionAsk == Just "compact"
+      case r of
+        Right _ -> do
+          H.modify_ \st -> st { compactBox = { note: "", busy: false, error: Nothing }, compactNote = Just { text: if trim note == "" then "Asked Claude to compact." else "Asked Claude to compact, with your note.", at: st.now } }
+          when open (handleAction SessionCancel)
+        Left e -> do -- the note stays; closed meanwhile: the reason goes in the status words
+          H.modify_ \st -> st { compactBox = st.compactBox { busy = false, error = Just (errorText e) }, compactNote = if open then st.compactNote else Just { text: errorText e, at: st.now } }
+          when open (liftEffect (focusById "compact-note"))
   PlanPopover open -> do
     H.modify_ _ { planPop = open }
     liftEffect (focusById (if open then "plan-settings-link" else "plan-chip-btn"))
@@ -2740,7 +2772,7 @@ handleAction = case _ of
     else if k == "compact" then do
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")
-      handleAction CompactSession
+      handleAction CompactSession -- opens the box in the menu's place
     else case ready of
       Just _ -> pure unit -- the item already says why (UI review 7: no line pushing the open menu down)
       Nothing -> do

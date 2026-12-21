@@ -60,6 +60,11 @@ export const panBox = e => () => {
   const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
   return {w: p.clientWidth - padX - 4, h: (isFinite(mh) ? Math.min(mh, p.clientHeight) : p.clientHeight) - padY - 4};
 };
+// Story #428: place the Jira graph again (an epic chip picked: its frame comes first)
+export const placeAgain = () => {
+  for (const p of document.querySelectorAll('.graph-pan[data-testid="ai.jira.graph.pan"][data-placed]')) p.removeAttribute("data-placed");
+  placeNew();
+};
 export const placeNew = () => {
   watchPinch();
   requestAnimationFrame(() => {
@@ -68,6 +73,9 @@ export const placeNew = () => {
       if (!boxes.length) continue;
       p.setAttribute("data-placed", "");
       const r = p.getBoundingClientRect(), top = Math.min(...boxes.map(b => b.top));
+      // story #428: frames per epic: the first frame's header at the top left (its name is what he looks for)
+      const frame = p.querySelector("rect.epic-frame");
+      if (frame) { const f = frame.getBoundingClientRect(); p.scrollLeft = Math.max(0, f.left - r.left + p.scrollLeft - 8); p.scrollTop = 0; continue; }
       const row = boxes.filter(b => b.top <= top + 4);
       // to-do #1940: the layered drawing puts a box over the ones it blocks, so its left column may start lower down:
       // from the drawing's left edge, moved right only as far as the first box of the top row needs to be in view

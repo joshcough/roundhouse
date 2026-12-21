@@ -58,6 +58,38 @@ test("AC2: the recorded rate_limit_event (utilization 0-1, only the week sent) g
   assert.equal(fromRateLimitEvent({status: "allowed"}, NOW), null);
 });
 
+// made-up numbers in the shape an Enterprise login with a monthly allotment sends: no unifiedWindows
+const MONTH_RESET = 1798761600; // 2027-01-01 00:00 UTC
+const monthly = (extra = {}) => ({rateLimitType: "overage", status: "allowed_warning", utilization: 0.4, surpassedThreshold: 0.25, resetsAt: MONTH_RESET, overageStatus: "allowed_warning", overageResetsAt: MONTH_RESET, isUsingOverage: false, overageInUse: true, usageScopes: {others: {"000000000000": {utilization: 0.4}}}, ...extra});
+
+test("month: a rate_limit_info with only a top-level overage figure is one monthly spend window; other types ignored", t => {
+  const r = fromRateLimitEvent(monthly(), NOW);
+  assert.deepEqual(r, {windows: {spend_limit: {used: 40, resetsAt: MONTH_RESET * 1000, at: NOW, from: "bridge", period: "monthly"}}}, "no dollars, no scopes");
+  for (const rateLimitType of ["five_hour", "seven_day", "seven_day_opus", "something_new", undefined]) assert.equal(fromRateLimitEvent(monthly({rateLimitType}), NOW), null, String(rateLimitType));
+  assert.equal(fromRateLimitEvent(monthly({utilization: undefined}), NOW), null, "no figure");
+  assert.equal(fromRateLimitEvent(monthly({resetsAt: undefined}), NOW), null, "no reset");
+  assert.equal(fromRateLimitEvent(monthly({resetsAt: NOW / 1000 + 40 * 86400}), NOW), null, "resets over a month away: not a month");
+  assert.equal(fromRateLimitEvent(monthly({resetsAt: NOW / 1000 - 60}), NOW), null, "already reset");
+  assert.deepEqual(Object.keys(fromRateLimitEvent(monthly({unifiedWindows: event().unifiedWindows}), NOW).windows), ["seven_day"], "unifiedWindows win");
+  assert.equal(fromRateLimitEvent(monthly({unifiedWindows: {}}), NOW), null, "sent but empty: still theirs");
+  assert.equal(windowLabel("spend_limit", "monthly"), "This month"); assert.equal(windowLabel("spend_limit", "daily"), "Spend limit");
+  const dir = tempDir(t, "rh-plan-usage-month-");
+  recordUsage(dir, r, NOW);
+  assert.deepEqual(readUsage(dir), r);
+  recordUsage(dir, fromRateLimitEvent(monthly({utilization: 0.3}), NOW + 5000), NOW + 5000);
+  assert.equal(readUsage(dir).windows.spend_limit.used, 30, "a raised allotment lowers the percent at once");
+  assert.equal(mergeUsage(readUsage(dir), r).windows.spend_limit.used, 30, "an older reading does not come back");
+  assert.equal(quotaCompat(r, NOW), null, "no week or 5-hour window for older clients");
+});
+
+test("month: pacing on, the month alone sets the worker limit; no weekly form is asked for", () => {
+  const at = u => pacePlan({pace: {on: true, reading: null}, base: 3, now: NOW, auto: fromRateLimitEvent(monthly({utilization: u}), NOW)});
+  const p = at(0.95); // about 5 days left, 5% left: 1 of 3
+  assert.equal(p.limit, 1); assert.equal(p.by, "spend_limit"); assert.equal(p.source, "auto");
+  assert.match(p.line, /^This month: 5% left, resets in 5d\. Limit now: 1 worker at once \(normally 3\)\.$/);
+  assert.equal(at(0.4).limit, 3, "room to spare: the base"); assert.equal(at(1).limit, 0, "used up");
+});
+
 test("AC2: within one window the higher figure wins (an idle session re-sends an old one); a new reset replaces it", () => {
   const fresh = win(60, 3 * DAY_MS, "seven_day", NOW), stale = win(30, 3 * DAY_MS, "seven_day", NOW + 5000);
   assert.equal(mergeUsage(fresh, stale).windows.seven_day.used, 60, "stale after fresh: the fresh 60% stays");

@@ -1,0 +1,1 @@
+- The plan usage chip and its breakdown now work on an account with a monthly allotment instead of a weekly one: "Month 40% · resets Jan 1". The figure comes from the bridge's own Claude turns, at no extra cost; no dollar amounts are shown because Claude Code does not send them there.

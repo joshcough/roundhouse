@@ -294,6 +294,7 @@ data Action
   | JiraDone Boolean
   -- | To-do #1907: the Jira graph's zoom (a button, the wheel with ctrl/cmd, a pinch), with the event it came from
   | JiraZoom ZoomOp Event
+  | JiraShowDone Boolean -- to-do #1928: the Jira graph's Show done checkbox
   | JiraSettings
   -- | Story #149: the Plan lane. A story's page (Nothing: the list; a tag on a Work or To do row opens it on the Plan
   -- | lane), its repo chip (Nothing: All), Ready only, Done lately unfolded, and Stories settings opened from the lane

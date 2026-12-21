@@ -15,6 +15,7 @@ module Graph.Layout
   , loneHeader
   , make
   , makeGrouped
+  , makeRanked
   , loneSub
   , rank
   , roundAway
@@ -28,7 +29,7 @@ import Data.Foldable (maximum, minimum, sum)
 import Data.Int (ceil, floor, toNumber)
 import Data.Map (Map)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Number (round)
 import Data.Number as N
 import Data.Set (Set)
@@ -156,7 +157,7 @@ makeGrouped g columns room group
           { parts: [], partOf: M.empty }
           linkedNodes
         parts = map snd (sortBy (\(Tuple i a) (Tuple j b) -> if length a /= length b then compare (length b) (length a) else compare i j) (mapWithIndex Tuple grouped.parts))
-        rs = map (\part -> let set = S.fromFoldable part in layoutPart part (filter (\e -> S.member e.from set) edges) byId) parts
+        rs = map (\part -> let set = S.fromFoldable part in layoutPart Nothing part (filter (\e -> S.member e.from set) edges) byId) parts
         -- parts side by side while they fit `room` (a wide window), else stacked (a phone); each row of parts centred in the widest
         rowsAcc = foldl
           ( \acc (Tuple i r) -> case A.last acc.rows of
@@ -229,10 +230,65 @@ makeGrouped g columns room group
         Just q | q /= x -> find p q
         _ -> x
 
+-- | To-do #1928 (the Jira graph; the app does not draw it, so tests/fixtures/graph-layout.json does not pin it): every
+-- | box in one drawing, its row given by `ranks` (0 at the top; a box it does not name: 0), not by the longest path,
+-- | and no grid of boxes with no link: a box free to start is in the top row whatever else. An arrow that goes up or
+-- | stays in its row is drawn as a back arrow. Ordering inside a row and the x placement are `make`'s, but the top row
+-- | is packed from the left edge.
+makeRanked :: Graph -> Map String Int -> Layout
+makeRanked g ranks
+  | A.null g.nodes = empty
+  | otherwise =
+      let
+        nodes = sortBy (\a b -> compare (rank a) (rank b)) g.nodes
+        ids = S.fromFoldable (map _.id nodes)
+        edges = (foldl dedupe { seen: S.empty, out: [] } g.edges).out
+        dedupe acc e =
+          let
+            k = e.from <> "\x01" <> e.to
+          in
+            if e.from /= e.to && S.member e.from ids && S.member e.to ids && not (S.member k acc.seen) then { seen: S.insert k acc.seen, out: snoc acc.out e }
+            else acc
+        byId = foldl (\m n -> if M.member n.id m then m else M.insert n.id n m) M.empty nodes
+        part = A.nub (map _.id nodes)
+        r = layoutPart (Just ranks) part edges byId
+        -- the top row packed from the left, in the order the layout gave it: every story free to start side by side,
+        -- the first screen shows as many as fit (no hunting sideways for the next one)
+        -- (its nodes' `order` first: the Jira graph puts stories not started before ones in progress)
+        orderOf id = maybe 99999 (\n -> fromMaybe 99999 n.order) (M.lookup id byId)
+        topIds = map (\(Tuple id _) -> id) (sortBy (\(Tuple a f) (Tuple b g) -> compare (Tuple (orderOf a) f.x) (Tuple (orderOf b) g.x)) (filter (\(Tuple _ f) -> f.y == 0.0) r.boxes))
+        topX = M.fromFoldable (mapWithIndex (\i id -> Tuple id (toNumber i * (boxW + gapX))) topIds)
+        boxes0 = map (\(Tuple id f) -> Tuple id (case M.lookup id topX of
+          Just x -> f { x = x }
+          Nothing -> f)) r.boxes
+        mid id = (\x -> x + boxW / 2.0) <$> M.lookup id topX
+        moveEnds l =
+          let
+            pts = case mid l.from, A.uncons l.points of
+              Just x, Just { head, tail } -> cons (head { x = x }) tail
+              _, _ -> l.points
+            pts' = case (if l.back then mid l.to else Nothing), A.unsnoc pts of
+              Just x, Just { init, last } -> snoc init (last { x = x })
+              _, _ -> pts
+          in
+            l { points = pts' }
+        w = max r.w (toNumber (length topIds) * (boxW + gapX) - gapX)
+        shift p = { x: p.x + margin, y: p.y + margin }
+      in
+        { boxes: M.fromFoldable (map (\(Tuple id f) -> Tuple id (f { x = f.x + margin, y = f.y + margin })) boxes0)
+        , lines: map (\l -> let l' = moveEnds l in l' { points = map shift l'.points }) r.lines
+        , lone: []
+        , loneHeaderY: Nothing
+        , loneGroups: []
+        , size: { w: N.ceil (w + 2.0 * margin), h: N.ceil (r.h + 2.0 * margin) }
+        , crossings: r.crossings
+        }
+
 type DState = { layer :: Map String Int, visiting :: Set String }
 
-layoutPart :: Array String -> Array Edge -> Map String Node -> Part
-layoutPart part edges byId =
+-- | `fixed`: each box's layer given (makeRanked), else the longest path from the part's sources.
+layoutPart :: Maybe (Map String Int) -> Array String -> Array Edge -> Map String Node -> Part
+layoutPart fixed part edges byId =
   let
     -- layers: longest path from the part's sources; a loop is cut where it closes (visited set)
     preds = foldl (\m e -> M.alter (\v -> Just (snoc (fromMaybe [] v) e.from)) e.to m) M.empty edges
@@ -251,7 +307,9 @@ layoutPart part edges byId =
                 (fromMaybe [] (M.lookup id preds))
             in
               Tuple d (st2 { visiting = S.delete id st2.visiting, layer = M.insert id d st2.layer })
-    layer = (foldl (\st id -> snd (depth id st)) { layer: M.empty, visiting: S.empty } part).layer
+    layer = case fixed of
+      Just given -> M.fromFoldable (map (\id -> Tuple id (max 0 (fromMaybe 0 (M.lookup id given)))) part)
+      Nothing -> (foldl (\st id -> snd (depth id st)) { layer: M.empty, visiting: S.empty } part).layer
     layerOf s = fromMaybe 0 (M.lookup s layer)
     count = fromMaybe 0 (maximum (M.values layer)) + 1
     -- slots: the boxes plus a bend slot per layer an arrow passes through

@@ -169,7 +169,7 @@ jiraNone tg = if tg.hiddenDone > 0 then "Nothing open. Show done to see finished
 
 -- | #1907: what the boxes and arrows mean (over the graph in the lane and in the Wide sheet).
 jiraKey :: String
-jiraKey = "Stories only. Top row: nothing open blocks them, start there (green outline). Arrow: from the story that blocks to the one that waits (direct links only). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
+jiraKey = "Stories only. Top row: nothing open blocks them, start there. Green outline: nothing open blocks it. Ready: not started. Arrow: from the story that blocks to the one that waits (direct links only). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
 
 -- | #1907: an issue type above a story (Epic; Initiative, a level above it in Jira's plans). Its tickets are no box.
 isParentKind :: Maybe String -> Boolean

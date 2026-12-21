@@ -233,7 +233,8 @@ makeGrouped g columns room group
 -- | To-do #1928 (the Jira graph; the app does not draw it, so tests/fixtures/graph-layout.json does not pin it): every
 -- | box in one drawing, its row given by `ranks` (0 at the top; a box it does not name: 0), not by the longest path,
 -- | and no grid of boxes with no link: a box free to start is in the top row whatever else. An arrow that goes up or
--- | stays in its row is drawn as a back arrow. Ordering inside a row and the x placement are `make`'s.
+-- | stays in its row is drawn as a back arrow. Ordering inside a row and the x placement are `make`'s, but the top row
+-- | is packed from the left edge.
 makeRanked :: Graph -> Map String Int -> Layout
 makeRanked g ranks
   | A.null g.nodes = empty
@@ -251,14 +252,33 @@ makeRanked g ranks
         byId = foldl (\m n -> if M.member n.id m then m else M.insert n.id n m) M.empty nodes
         part = A.nub (map _.id nodes)
         r = layoutPart (Just ranks) part edges byId
+        -- the top row packed from the left, in the order the layout gave it: every story free to start side by side,
+        -- the first screen shows as many as fit (no hunting sideways for the next one)
+        topIds = map (\(Tuple id _) -> id) (sortBy (\(Tuple _ a) (Tuple _ b) -> compare a.x b.x) (filter (\(Tuple _ f) -> f.y == 0.0) r.boxes))
+        topX = M.fromFoldable (mapWithIndex (\i id -> Tuple id (toNumber i * (boxW + gapX))) topIds)
+        boxes0 = map (\(Tuple id f) -> Tuple id (case M.lookup id topX of
+          Just x -> f { x = x }
+          Nothing -> f)) r.boxes
+        mid id = (\x -> x + boxW / 2.0) <$> M.lookup id topX
+        moveEnds l =
+          let
+            pts = case mid l.from, A.uncons l.points of
+              Just x, Just { head, tail } -> cons (head { x = x }) tail
+              _, _ -> l.points
+            pts' = case (if l.back then mid l.to else Nothing), A.unsnoc pts of
+              Just x, Just { init, last } -> snoc init (last { x = x })
+              _, _ -> pts
+          in
+            l { points = pts' }
+        w = max r.w (toNumber (length topIds) * (boxW + gapX) - gapX)
         shift p = { x: p.x + margin, y: p.y + margin }
       in
-        { boxes: M.fromFoldable (map (\(Tuple id f) -> Tuple id (f { x = f.x + margin, y = f.y + margin })) r.boxes)
-        , lines: map (\l -> l { points = map shift l.points }) r.lines
+        { boxes: M.fromFoldable (map (\(Tuple id f) -> Tuple id (f { x = f.x + margin, y = f.y + margin })) boxes0)
+        , lines: map (\l -> let l' = moveEnds l in l' { points = map shift l'.points }) r.lines
         , lone: []
         , loneHeaderY: Nothing
         , loneGroups: []
-        , size: { w: N.ceil (r.w + 2.0 * margin), h: N.ceil (r.h + 2.0 * margin) }
+        , size: { w: N.ceil (w + 2.0 * margin), h: N.ceil (r.h + 2.0 * margin) }
         , crossings: r.crossings
         }
 

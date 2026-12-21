@@ -246,8 +246,12 @@ spec = describe "the Jira tab's graph (story #363)" do
       cues = filter (\c -> S.contains (S.Pattern "ready-go") c) (classFacts h)
     ready tg `shouldEqual` [ "SDPC-51", "SDPC-52", "SDPC-63", "SDPC-64" ]
     ready on `shouldEqual` [ "SDPC-51", "SDPC-52", "SDPC-63", "SDPC-64" ] -- never a done one, nor one a done ticket blocked
-    hasText "SDPC-52 · Ready" f `shouldEqual` true -- Backlog in Jira
-    hasText "SDPC-64 · In Progress" f `shouldEqual` true -- in progress keeps its words (the outline still marks it)
+    -- the status word alone in green (the key and its dot stay dim): "Ready" for Backlog, In Progress keeps its words
+    has "text=SDPC-52 · " f `shouldEqual` true
+    has "text=SDPC-64 · " f `shouldEqual` true
+    has "text=In Progress" f `shouldEqual` true
+    length (filter (_ == "text=Ready") f) `shouldEqual` 2 -- SDPC-51 and SDPC-52 (63 and 64 are in progress)
+    length (filter (_ == "class=go") (classFacts h)) `shouldEqual` 4
     hasText "SDPC-43 · Backlog" f `shouldEqual` true -- blocked: Jira's words
     length cues `shouldEqual` 4
 

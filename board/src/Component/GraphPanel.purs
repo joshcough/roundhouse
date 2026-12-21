@@ -207,6 +207,10 @@ render p = case p.graph of
       jUrl = jb >>= _.url
       -- to-do #1928: nothing open blocks it; while Jira calls it new (Backlog, To Do) its status reads "Ready"
       jReady = maybe false _.ready jb
+      -- the status word alone in green (Fable's pick, to-do #1928): the key and its dot stay dim
+      subParts t = case S.lastIndexOf (Pattern " · ") t of
+        Just i | jReady -> [ HH.text (S.take (i + 3) t), HH.elementNS svgNS (HH.ElemName "tspan") [ SA.classes [ HH.ClassName "go" ] ] [ HH.text (S.drop (i + 3) t) ] ]
+        _ -> [ HH.text t ]
       jStatus x = if jReady && maybe "" _.cat jb == "new" then "Ready" else fromMaybe "" x.status
       problem = (n >>= _.problem) /= Nothing
       maybeProblem = case n >>= _.problem of
@@ -257,11 +261,11 @@ render p = case p.graph of
             -- story #363 AC3: one title line, then who works on it ("+2" for more)
             mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 22.0 + 17.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) (wrap 27 1 title)
               <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 39.0), SA.classes [ HH.ClassName "w" ], testId (p.ids <> ".work." <> id) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text (A.intercalate "; " jWork) ], HH.text (fit (if A.length jWork > 1 then 23 else 27) (fromMaybe "" (A.head jWork)) <> (if A.length jWork > 1 then " +" <> show (A.length jWork - 1) else "")) ]
-                 , SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text (fit 28 sub) ]
+                 , SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] (subParts (fit 28 sub))
                  ]
         | otherwise =
             mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 22.0 + 17.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) lines
-              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] [ HH.text sub ] ]
+              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] (subParts sub) ]
       strip = { x: r.x, y: r.y, w: r.w }
       isJiraBox = (_.type <$> n) == Just "jira"
       jiraLabel = "Jira " <> id <> ": " <> title <> ", " <> fromMaybe "" (n >>= _.status) <> (if jReady then ", ready: nothing open blocks it" else "") <> (if maybe false _.outside jb then ", linked from a ticket in the query" else "") <> (if null jWork then "" else ". " <> S.joinWith ". " jWork) <> (if isJust jUrl then ". Opens in Jira" else "")

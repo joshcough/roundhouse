@@ -1,4 +1,7 @@
--- | GET /v1/changes (bridge/changes.mjs changesView): one flat list in tree order; `depth` is the indent.
+-- | GET /v1/changes (bridge/changes.mjs changesView): the rows as stored, with the bridge's role, Fix it, pins and
+-- | auto-fix. Thin bridge M4: the board makes the tree itself (the order, `depth` the indent, kids, orphan, retarget,
+-- | look) with the shared views/changes.mjs (by FFI, Change.js); the served tree fields are left for the bridge's other
+-- | clients (the CLI's --change-list, termboard, the legacy Swift panels).
 module Bridge.Types.Change where
 
 import Prelude
@@ -6,6 +9,10 @@ import Prelude
 import Data.Argonaut.Core (Json)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, many, num, obj, str, strOr, strs)
+
+-- | Thin bridge M4 (views/changes.mjs changesDrawn, by FFI): the served rows in the order drawn, each with the tree's
+-- | fields made by the board (a served row's own depth, kids, orphan, then, retarget and look are not read).
+foreign import changesTreeJson :: Array Json -> Array Json
 
 type Change =
   { id :: String
@@ -108,7 +115,7 @@ decodeChangesPage j = do
     { last: intOr 0 o "last"
     , unchanged: fromMaybe false (bool o "unchanged")
     , checkedAt: num o "checkedAt"
-    , changes: many decodeChange (arr o "changes")
+    , changes: many decodeChange (changesTreeJson (arr o "changes"))
     , reviewName: field o "names" >>= obj >>= \n -> str n "review"
     , names: field o "names" >>= obj >>= \n -> { one: _, many: _ } <$> str n "one" <*> str n "many"
     , hidden: case field o "hidden" >>= obj of

@@ -1,8 +1,8 @@
 // bridge/changes.mjs — the Changes panel (#1977, docs/plans/2026-12-09-changes-panel.md): one row per merge request or pull
 // request, written by the coordinator (its CLI calls, or the poll script it starts) and read by the apps. The bridge only
 // stores and serves: it holds no forge login, makes no outgoing call and never runs the poll. This file is pure: its
-// imports are node:fs and node:path only (tests/changes.test.mjs holds the allow-list), so a way out cannot be added
-// without that test being edited.
+// imports are node:fs, node:path and views/changes.mjs (which imports nothing) only (tests/changes.test.mjs holds the
+// allow-list), so a way out cannot be added without that test being edited.
 //   - written only from a process on this Mac: --change-upsert / --change-sync-file / --changes-names → POST /v1/changes,
 //     --change-remove → POST /v1/changes/<id>/action {action: "remove"} (server.mjs localCallerError)
 //   - read: GET /v1/changes[?since=last] → {last, changes, checkedAt?, names?} or {last, unchanged: true, checkedAt?}
@@ -15,9 +15,9 @@
 // ?since=last is the apps' cheap "anything new?". Upsert is a merge: a field left out keeps its value; `comments` given
 // replaces the whole object; parent: null and agent: null clear. Bounded: 100 draft or open rows (a 101st is 409),
 // merged and closed rows kept 30 days after endedAt and at most 100 (the oldest go): they are a copy of the forge's data.
-// Served (changesView), decided once for every client: one flat list in tree order with depth, kids, orphan, then,
-// retarget and look (see changesView). Forge text (titles, branches, comments) lives here and in GET /v1/changes only:
-// a to-do wait keeps the id and the ref, the log the id and the state.
+// Served (changesView): one flat list in tree order with depth, kids, orphan, then, retarget and look, made by
+// views/changes.mjs, which the board runs itself (thin bridge M4; see changesView). Forge text (titles, branches,
+// comments) lives here and in GET /v1/changes only: a to-do wait keeps the id and the ref, the log the id and the state.
 // Filters (#1998, the plan's "Filters" and "Review (Filters)"): changes.json may hold filters: {ignoreRepos, maxAgeDays}
 // (absent = CHANGE_FILTER_DEFAULTS) and hidden: {repo?, age?} (counts only), and swept: [{row, at, why}] (a swept row's
 // tombstone for 24 h, never served: changesRestore brings it back when a to-do waits on it again). A change a filter matches is not stored: a
@@ -25,18 +25,18 @@
 // waits on it, an agent is on it, the coordinator kept it, a hand-set stack, or a kept live change is drawn under it).
 import fs from "node:fs";
 import path from "node:path";
+import {LIVE, changeRef, changesParents, changesTree} from "../views/changes.mjs"; // thin bridge M4: the tree is the board's too
 
+export {changeRef};
 export const CHANGE_STATES = ["draft", "open", "merged", "closed"];
 export const CHANGE_PIPELINES = ["running", "passed", "failed", "canceled", "none"];
 export const CHANGE_ROLES = ["mine", "review", "watch"];
-const ROLE_RANK = {mine: 0, review: 1, watch: 2};
 export const CHANGES_OPEN_MAX = 100;
 export const CHANGES_ENDED_MAX = 100;
 export const CHANGES_ENDED_KEEP_MS = 30 * 24 * 3600 * 1000;
 export const CHANGE_COMMENTS_MAX = 10;
 export const CHANGE_BATCH_MAX = 100;
 export const CHANGE_ID = /^[A-Za-z0-9._!#/-]{1,80}$/;
-const LIVE = s => s === "draft" || s === "open";
 export const CHANGE_FILTER_DEFAULTS = Object.freeze({ignoreRepos: Object.freeze([]), maxAgeDays: 365});
 export const CHANGE_IGNORE_MAX = 50;
 export const CHANGE_AGE_DAYS_MAX = 3650;
@@ -64,8 +64,6 @@ function when(v, name) { // ms, or an ISO time
 }
 const count = (v, name) => { const n = typeof v === "number" ? v : /^\s*\d+\s*$/.test(String(v)) ? +v : NaN; if (!Number.isInteger(n) || n < 0 || n > 99999) throw fail(400, name + " is a whole number"); return n; };
 
-// The short name on screen: the stored ref, else the id's trailing !<n> or #<n>, else the id.
-export const changeRef = row => row.ref || ((/[!#]\d+$/.exec(row.id) || [])[0]) || row.id;
 // The repo a change belongs to, as auto-fix keys it (story #327, bridge/autofix.mjs): the lowercased path of its link before
 // /pull/<n> or /-/merge_requests/<n> (owner/name, or group/sub/name); no such link: its lowercased repo.
 // "" when neither gives a key of the ignore entries' alphabet.
@@ -425,114 +423,32 @@ export function changesHiddenSet(box, h, bump = true) {
   return true;
 }
 
-// The parent each row is drawn under (see changesView), loops cut: {byId, parentOf: Map(id → parent id), kids: Map(id → rows)}.
-function changesParents(rows) {
-  const byId = new Map(rows.map(c => [c.id, c]));
-  const parentOf = new Map();
-  for (const c of rows) {
-    if (c.parent) { if (byId.has(c.parent) && c.parent !== c.id) parentOf.set(c.id, c.parent); continue; }
-    if (!c.target) continue;
-    const cand = rows.filter(x => x.id !== c.id && x.source === c.target && x.source !== x.target && (x.repo || "") === (c.repo || "")); // source = target: a fork's change (its main into main), never a branch to stack on
-    const pick = cand.filter(x => LIVE(x.state)).sort(newestFirst)[0] || cand.filter(x => x.state === "merged").sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0))[0];
-    if (pick) parentOf.set(c.id, pick.id);
-  }
-  for (const c of rows) { // cut every loop: walk up; the first row seen twice loses its parent
-    const seen = new Set();
-    for (let at = c.id; parentOf.has(at);) {
-      seen.add(at);
-      const up = parentOf.get(at);
-      if (seen.has(up)) { parentOf.delete(at); break; }
-      at = up;
-    }
-  }
-  const kids = new Map();
-  for (const [k, p] of parentOf) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(byId.get(k)); }
-  return {byId, parentOf, kids};
-}
-
 // GET /v1/changes[?since=n]. Each served row is the stored row plus ref (always), and:
-//   depth   its place under its tracked ancestors (0 = a root)
-//   kids    tracked rows drawn under it (served order)
-//   orphan  its stored parent's id when that parent is not tracked (drawn as a root)
-//   then    where it lands once its tracked parents are in: base, else the parent's own landing, else its target
-//   retarget {to?}  its tracked parent is merged and it is still draft or open
-//   look    why it needs a look (draft and open rows only): comments, pipeline, conflicts, retarget, parent-closed
 //   role    mine, review or watch (#1997; a row stored with none is mine)
+//   depth, kids, orphan, then, retarget, look: the tree (views/changes.mjs changesTree, thin bridge M4), in its order.
+//           The board makes them itself from the rows; they are served for the CLI's --change-list, termboard and the
+//           legacy Swift panels.
 //   fix     {text}: the "Fix it" message for his own live row with a failed pipeline or open comments (changeFix)
 //   pin, filtered  (#1998) only on a row a filter matches that a pin keeps: why it is still here (changePins)
 // The answer carries filters (the effective ones) and hidden (when not zero) only while the store holds a row, stored
 // filters or a hidden count, so a bridge that never had a change answers exactly as before. opts.waited: the change ids
 // open to-dos wait on (for the pins; the caller reads the to-dos only when some row matches a filter).
-// The parent: the stored one when tracked; with none stored, the tracked row in the same repo whose source is this row's
-// target (an open one first, else the newest merged one; never a row whose own source is its target, which is a fork's
-// change: with watched repos (#1997) a fork's main into main would take every change into main as its kid). A loop (a hand-edited file, two rows whose branches name each
-// other) is cut: the row reached again is drawn as a root. Order: roots with a look in their subtree first, then newest
-// (updated, else created); roots with nothing draft or open in their subtree last, newest endedAt first. Kids the same way.
-// Live roots come grouped by role first (mine, then review, then watch), so a client draws one header per group: a row
-// belongs to its root's group (a kid of another role stays in its tree).
 export function changesView(box, since, {waited = null, now = Date.now(), agentHolds = null} = {}) {
   const head = {last: box.last, ...(box.checkedAt ? {checkedAt: box.checkedAt} : {})};
   if (since != null && since !== "" && +since === box.last) return {...head, unchanged: true};
-  const rows = box.changes, {byId, parentOf, kids} = changesParents(rows), pins = changePins(box, waited, now, agentHolds);
-  const lookOf = new Map();
-  const landing = (c, seen = new Set()) => { // where c's work ends up once its tracked parents are in
-    if (seen.has(c.id)) return c.target;
-    seen.add(c.id);
-    const p = parentOf.has(c.id) ? byId.get(parentOf.get(c.id)) : null;
-    return p ? c.base || landing(p, seen) : c.target;
-  };
-  for (const c of rows) {
-    const look = [], p = parentOf.has(c.id) ? byId.get(parentOf.get(c.id)) : null;
-    if (LIVE(c.state)) {
-      if (c.comments && c.comments.open > 0) look.push("comments");
-      if (c.pipeline === "failed") look.push("pipeline");
-      if (c.conflicts) look.push("conflicts");
-      if (p && p.state === "merged") look.push("retarget");
-      if (p && p.state === "closed") look.push("parent-closed");
-    }
-    lookOf.set(c.id, look);
-  }
-  const sub = new Map(); // id → {look, live} over its subtree
-  const subOf = c => {
-    if (sub.has(c.id)) return sub.get(c.id);
-    const s = {look: lookOf.get(c.id).length > 0, live: LIVE(c.state)};
-    sub.set(c.id, s);
-    for (const k of kids.get(c.id) || []) { const t = subOf(k); s.look = s.look || t.look; s.live = s.live || t.live; }
-    return s;
-  };
-  const order = (a, b) => {
-    const sa = subOf(a), sb = subOf(b);
-    if (sa.live !== sb.live) return sa.live ? -1 : 1;
-    if (!sa.live) return (b.endedAt || 0) - (a.endedAt || 0) || newestFirst(a, b);
-    const ra = ROLE_RANK[a.role] || 0, rb = ROLE_RANK[b.role] || 0;
-    if (ra !== rb) return ra - rb;
-    if (sa.look !== sb.look) return sa.look ? -1 : 1;
-    return newestFirst(a, b);
-  };
-  const out = [], placed = new Set();
-  const place = (c, depth) => {
-    if (placed.has(c.id)) return;
-    placed.add(c.id);
-    const {...r} = c;
+  const rows = box.changes, pins = changePins(box, waited, now, agentHolds);
+  const out = changesTree(rows).map(t => {
+    const c = t.row, {...r} = c;
     r.ref = changeRef(c);
     r.role = c.role || "mine";
-    r.depth = depth;
-    const ks = (kids.get(c.id) || []).slice().sort(order);
-    if (ks.length) r.kids = ks.map(k => k.id);
-    if (c.parent && !byId.has(c.parent)) r.orphan = c.parent;
-    const p = parentOf.has(c.id) ? byId.get(parentOf.get(c.id)) : null;
-    if (p) { const then = landing(c); if (then) r.then = then; }
-    if (p && p.state === "merged" && LIVE(c.state)) { const to = c.base || landing(p); r.retarget = to ? {to} : {}; }
-    const look = lookOf.get(c.id);
-    if (look.length) r.look = look;
+    r.depth = t.depth;
+    for (const k of ["kids", "orphan", "then", "retarget", "look"]) if (t[k]) r[k] = t[k];
     const fix = changeFix(c);
     if (fix) r.fix = fix;
     const pin = pins.get(c.id);
     if (pin && pin.pin) { r.pin = pin.pin; r.filtered = pin.filtered; }
-    out.push(r);
-    for (const k of ks) place(k, depth + 1);
-  };
-  for (const root of rows.filter(c => !parentOf.has(c.id)).sort(order)) place(root, 0);
+    return r;
+  });
   const filtered = rows.length || box.filters || changesHiddenCount(box) ? {filters: changesFilters(box), ...(changesHiddenCount(box) ? {hidden: {...box.hidden}} : {})} : {};
   return {...head, changes: out, ...(box.names ? {names: box.names} : {}), ...filtered};
 }
@@ -547,7 +463,6 @@ export function changeFix(c) {
   if (n > 0) why.push(n + " new comment" + (n === 1 ? "" : "s"));
   return why.length ? {text: "Fix change " + c.id + ": " + why.join(", ")} : null;
 }
-const newestFirst = (a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // The CLI's --change-list lines, one a row, two spaces of indent a level (rows in the view's order):
 //   shop-api!41 [open] Add rate limiter · → !40, then main · pipeline failed · comments 3/7 · agent "Rate limiter build"

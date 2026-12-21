@@ -132,7 +132,7 @@ split :: Array Change -> { live :: Array Change, ended :: Array Change }
 split cs = { live: filter isLive cs, ended: filter (not <<< isLive) cs }
 
 -- | #1997: the live rows grouped by their tree's root role (a row of depth > 0 stays with its root), in the order mine,
--- | review, watch; empty groups left out. The bridge serves the roots grouped already; this only cuts the list.
+-- | review, watch; empty groups left out. The tree (views/changes.mjs, thin bridge M4) puts the roots grouped already; this only cuts the list.
 groups :: Array Change -> Array { role :: String, rows :: Array Change }
 groups cs = filter (\g -> not (null g.rows)) [ pick "mine", pick "review", pick "watch", pick "unknown" ]
   where

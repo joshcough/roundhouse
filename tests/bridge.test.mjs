@@ -747,13 +747,17 @@ test("bridge: a countdown names its app — --deploy-in --app guitar shows in ?a
 
 // ---- Front Desk (Fable amendments §E/§F, 2026-10-13): the shared session's queue, thread window, hand-offs, one-offs and archives
 
+// A GET on a kept-alive connection the bridge closed meanwhile (idle 5 s: the Mac slept 12 s mid-suite, to-do #2145) is
+// refused with a reset before any answer: it is asked once more on a new one, as a browser does. A bridge that is gone
+// refuses that one too, and any other failure is thrown as it is.
+const getAgain = async url => { try { return await fetch(url); } catch (e) { if (!["ECONNRESET", "UND_ERR_SOCKET"].includes(e.cause && e.cause.code)) throw e; return await fetch(url); } };
 async function plainBridge(t, extraEnv, extraArgs) {
   const dir = tempDir(t, "nr-bridge-desk-");
   const {port, out} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), ...(extraArgs || ["--no-claude"])], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", ...(extraEnv || {})}});
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   return {dir, port, B, H, state: path.join(dir, "jobs", "state"), out,
     post: (p, o, h) => fetch(B + p, {method: "POST", headers: {...H, ...(h || {})}, body: JSON.stringify(o)}).then(r => r.json()),
-    get: p => fetch(B + p).then(r => r.json())};
+    get: p => getAgain(B + p).then(r => r.json())};
 }
 
 test("front desk: with nobody reading the queue a post is a one-off (live:false), hidden from the watcher, visible in /v1/desk; /v1/desk never makes the desk live; the watcher's GET does", async t => {

@@ -8,6 +8,7 @@ import Prelude
 
 import Bridge.Types.PlanUsage (decodePlanUsage, planChip, planLine, planTone)
 import Component.Board (header, initialState)
+import Component.PlanPopover (rows, updatedText)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (elemIndex, filter)
 import Data.Either (hush)
@@ -109,7 +110,36 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
   it "hidden with no reading" do
     f <- liftEffect (headerFacts Nothing)
     elem "testid=board.planChip" f `shouldEqual` false
-  it "a tap opens Settings > Tokens" do
+  it "a tap opens the breakdown popover, not Settings: closed, no popover or backdrop" do
     f <- liftEffect (headerFacts (Just (chipJson 10.0 1798361200000.0 12.0)))
-    -- the button's click is SettingsShow Tokens (Board.header); facts show the button and its spelled-out label
     elem "testid=board.planChip" f `shouldEqual` true
+    elem "testid=board.planPopover" f `shouldEqual` false
+    elem "testid=board.planBackdrop" f `shouldEqual` false
+  it "open: a row per window incl. a per-model week, the spend limit, updated, a Usage settings link, and a backdrop" do
+    f <- liftEffect (headerOpen (Just fableJson))
+    elem "testid=board.planPopover" f `shouldEqual` true
+    elem "testid=board.planBackdrop" f `shouldEqual` true
+    elem "testid=board.planPopover.row.seven_day" f `shouldEqual` true
+    elem "testid=board.planPopover.row.five_hour" f `shouldEqual` true
+    elem "testid=board.planPopover.row.seven_day_fable" f `shouldEqual` true
+    elem "testid=board.planPopover.row.spend_limit" f `shouldEqual` true
+    elem "text=This week\x2c Fable" f `shouldEqual` true
+    elem "text=Updated 5m ago" f `shouldEqual` true
+    elem "text=Usage settings" f `shouldEqual` true
+  it "rows: fixed order, and the time-gone tick per window" do
+    case parse fableJson >>= decodePlanUsage of
+      Just p -> do
+        map _.key (rows 0.0 now p) `shouldEqual` [ "seven_day", "five_hour", "seven_day_fable", "spend_limit" ]
+        map _.elapsed (rows 0.0 now p) `shouldEqual` [ Just 0.5, Just 0.5, Just 0.5, Just 0.5 ]
+        updatedText now p `shouldEqual` "Updated 5m ago"
+      Nothing -> false `shouldEqual` true
+
+fableJson :: String
+fableJson = "{\"at\":" <> show (now - 300000.0) <> ",\"windows\":[{\"key\":\"spend_limit\",\"label\":\"Spend limit\",\"used\":62.8,\"resetsAt\":" <> show (now + 15.0 * 86400000.0) <> ",\"usedUsd\":314.12,\"limitUsd\":500,\"period\":\"monthly\"},{\"key\":\"seven_day_fable\",\"label\":\"This week, Fable\",\"used\":30,\"resetsAt\":" <> show (now + 3.5 * 86400000.0) <> "},{\"key\":\"seven_day\",\"label\":\"This week\",\"used\":41,\"resetsAt\":" <> show (now + 3.5 * 86400000.0) <> "},{\"key\":\"five_hour\",\"label\":\"5-hour\",\"used\":12,\"resetsAt\":" <> show (now + 2.5 * 3600000.0) <> "}]}"
+
+headerOpen :: Maybe String -> Effect (Array String)
+headerOpen plan = do
+  ref <- Ref.new ""
+  let
+    st = hush (jsonParser ("{\"aiState\":\"live\"" <> maybe "" (\p -> ",\"plan\":" <> p) plan <> "}")) >>= decodeStatus
+  pure (htmlFacts (header ((initialState { key: "k", token: ref, native: false }) { status = st, now = now, planPop = true })))

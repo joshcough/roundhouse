@@ -40,6 +40,8 @@ serves the same fields, made by the same file, for its other clients. No UI chan
   the row stored first). Both now take the rows in id order, on the bridge and the board alike, so the tree is the same
   whatever order the rows come in. The served tree changes the same way, only in those cases (1 of 2000 seeded random
   boxes; 0 of 2000 when stored in id order).
+- Rows the bridge never sends: two with one id are drawn once (the bridge's own tree keeps one too); an entry with no
+  string id goes after the rows (it never decoded before either).
 - Against an older bridge that served the tree by an older rule (before #1997's fork rule, say), the board now draws
   this board's tree. The row's role stays the served one (none served: "unknown", as before).
 

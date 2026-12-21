@@ -102,6 +102,11 @@ test("CI: every job on a push to main, on every pull request and by hand; each S
   assert.match(job("ios-app"), /\.\.\/tools\/unittest\.sh/, "the app's unit tests run on a simulator (to-do #316)");
 });
 
+test("CI: installing zsh reads only Ubuntu's own apt sources, so another source being down cannot fail the tests (#442)", () => {
+  const step = read(".github/workflows/test.yml").split("if ! command -v zsh; then")[1].split("\n          fi\n")[0];
+  assert.match(step, /find \/etc\/apt\/sources\.list\.d -type f ! -name 'ubuntu\*' -delete\n[^]*apt-get [^\n]*update[^]*apt-get [^\n]*install [^\n]*zsh/);
+});
+
 test("CI: macOS runners only when needed, so a job GitHub never places cannot paint an untouched run red", () => {
   const yml = read(".github/workflows/test.yml");
   const job = name => yml.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
@@ -161,11 +166,27 @@ test("shots.mjs: killed mid-run (a timeout, Ctrl-C), it takes its browser and th
     const child = spawn(process.execPath, ["--input-type=module", "-e", `import {launch} from ${JSON.stringify(shots)}; await launch([${JSON.stringify(f.bin)}], 30000);`], {stdio: "ignore"});
     const {pid, profile} = await f.read();
     assert.ok(alive(pid) && fs.existsSync(profile), "running, with its profile");
-    const gone = new Promise(r => child.once("exit", r));
+    const gone = new Promise(r => child.once("exit", (code, sig) => r([code, sig])));
     child.kill("SIGTERM");
-    await gone;
+    assert.deepEqual(await gone, [1, null], "it ended by its own handler, which cleans up; killed outright it could not");
     assert.ok(await until(() => !alive(pid)), "the browser is gone");
     assert.equal(fs.existsSync(profile), false, "the profile is gone");
+  } finally { fs.rmSync(f.dir, {recursive: true, force: true, maxRetries: 10}); }
+});
+
+// The Linux failure (to-do #2094): the fake wrote its line, and the test sent its SIGTERM, before launch had set its signal
+// handlers, so the process died with nothing cleaned up. The handlers must be there when the browser starts.
+test("shots.mjs: its signal handlers are set before the browser starts, so a kill at any moment cleans up", () => {
+  const f = fakeBrowser();
+  try {
+    const script = `import cp from "node:child_process"; import {syncBuiltinESMExports} from "node:module";
+      cp.spawn = () => { console.log(["SIGTERM", "SIGINT", "SIGHUP"].map(s => process.listenerCount(s)).join()); throw new Error("no browser"); };
+      syncBuiltinESMExports();
+      const {launch} = await import(${JSON.stringify(path.join(ROOT, "board/tools/shots.mjs"))});
+      await launch([${JSON.stringify(f.bin)}]).catch(e => console.log(e.message, process.listenerCount("SIGTERM")));`;
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], {encoding: "utf8", env: {...process.env, TMPDIR: f.dir}});
+    assert.equal(r.stdout, "1,1,1\nno browser 0\n", r.stderr);
+    assert.deepEqual(fs.readdirSync(f.dir).filter(n => n.startsWith("nr-shots-")), [], "a browser that cannot start leaves no profile");
   } finally { fs.rmSync(f.dir, {recursive: true, force: true, maxRetries: 10}); }
 });
 

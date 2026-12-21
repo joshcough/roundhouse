@@ -335,7 +335,8 @@ Workers never wait on GitHub. Two loops land their PRs:
   plus every PR branch whose head passed the repo's tests on this Mac. The bridge and the apps can run `live`, so a
   change reaches you as soon as its local tests pass; GitHub's checks and the merge come after.
 - **The merge queue** (`--merge-queue`, `tools/merge-queue.mjs`): for repos without a live branch. A queued PR is
-  squash-merged once every check is green; a red check becomes a For Claude row with its log tail.
+  squash-merged once every check is green; a check that is red, and red again after one rerun, becomes a For Claude row
+  with its log tail.
 
 ```mermaid
 flowchart TB
@@ -343,7 +344,7 @@ flowchart TB
   CHOOSE -- no --> MQ["bridge.mjs --merge-queue PR<br/>worker reports and stops"]
   MQ --> MQPASS["merge watcher, every 2 min:<br/>gh pr view, gh pr checks"]
   MQPASS -- green --> MERGE
-  MQPASS -- red --> REDROW["For Claude row: failing check + log tail<br/>PR stays queued"]
+  MQPASS -- "red: one rerun, red again" --> REDROW["For Claude row: failing check + log tail<br/>PR stays queued"]
   REDROW -. "fix pushed" .-> MQPASS
   CHOOSE -- yes --> TRY["live.sh --try branch sha<br/>fast tier: board build, swift build,<br/>tests for the changed files, contract tests"]
   TRY -- pass --> REC[("passed.json: trying")]
@@ -355,7 +356,10 @@ flowchart TB
   SUITE -- fail --> DROP["dropped from live,<br/>For Claude row names the tests"]
   PASSED --> LM["live-merge.mjs, every 2 min:<br/>GitHub checks on that sha"]
   LM -- green --> MERGE["gh pr merge --squash --match-head-commit"]
-  LM -- "red" --> DROP
+  LM -- "red the first time" --> ONCE["gh run rerun --failed, once per commit;<br/>stays in live"]
+  ONCE --> LM
+  LM -- "red again" --> DROP
+  DROP -. "green at the same commit" .-> REC
   LM -- "runner never started" --> RERUN["gh run rerun, up to 3 times"]
   RERUN --> LM
   LM -- "not mergeable: main moved" --> CATCH["catch-up: merge origin/main in,<br/>regenerate, whole suite, push"]

@@ -5,7 +5,7 @@
 // self-update after a merge to the bridge's own repo, which kills the bridge's whole process group as launchd would.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {spawnSync} from "node:child_process";
+import {spawn, spawnSync} from "node:child_process";
 import http from "node:http";
 import * as httpx from "./helpers/http-request.mjs";
 import {writeFileSync, readFileSync, symlinkSync, existsSync, chmodSync} from "node:fs";
@@ -15,6 +15,7 @@ import {reportTriage, reportVerify, reportChange, reportNote, notDoneRow, queueS
 import {proofRefusal} from "../bridge/proof-note.mjs";
 import {formatRows, wakes} from "../tools/ear-core.mjs";
 import {startBridgeProc, RUN_BRIDGE_PROFILE} from "./helpers/bridge-proc.mjs";
+import {readState} from "./helpers/read-state.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), TOOLS = path.join(HERE, "..", "tools");
@@ -124,9 +125,7 @@ async function bridge(t, {dir, tools, prs, env = {}}) {
     await ev({event: "start", session: "s1", agentId: id, agentType: "general-purpose"});
     await ev({event: "handback", agentId: id, phase: "post", text: "report\n" + JSON.stringify(result), result});
   };
-  // The bridge writes its state files in place (writeFileSync), so a read can land mid-write and see half a file: read
-  // again until it parses (CI run 50754875029 read an empty terminal.json right after a wake row was written).
-  const read = f => { for (let i = 0; i < 50; i++) { let s; try { s = readFileSync(path.join(st, f), "utf8"); } catch { return null; } try { return JSON.parse(s); } catch { /* torn: read again */ } } return null; };
+  const read = f => readState(path.join(st, f)); // waits out a file the bridge is in the middle of writing
   const handled = id => ((read("reports.json") || {agents: {}}).agents || {})[id];
   const settled = id => until(() => id + " handled\n" + B.out(), () => { const h = handled(id); return h && h.state !== "checking" ? h : null; });
   const terms = () => ((read("terminal.json") || {}).msgs || []);
@@ -139,6 +138,17 @@ async function bridge(t, {dir, tools, prs, env = {}}) {
   return {B, st, cli, worker, handled, settled, terms, notes, runMerge, todos, ghFile};
 }
 const wakeRows = (terms, id) => terms.filter(m => m.kind === "report" && m.text.includes(`agent ${id} `));
+
+test("readState waits out a writer stopped between truncating a file and writing it; no file is null; a broken one is named", async t => {
+  const f = path.join(tempDir(t, "rh-rs-"), "terminal.json");
+  assert.equal(readState(f), null);
+  writeFileSync(f, '{"msgs": [1]}');
+  const child = spawn(process.execPath, ["-e", `const fs = require("fs"), fd = fs.openSync(process.argv[1], "w"); console.log("torn"); setTimeout(() => fs.writeSync(fd, '{"msgs": [1, 2]}'), 300);`, f], {stdio: ["ignore", "pipe", "inherit"]});
+  await new Promise(r => child.stdout.once("data", r));
+  assert.deepEqual(readState(f), {msgs: [1, 2]});
+  writeFileSync(f, '{"msgs": [');
+  assert.throws(() => readState(f, {tries: 3}), /terminal\.json never became whole JSON/);
+});
 
 test("bridge: a clean report is handled with 0 wakes (one note, the not_done row); each judgment case wakes the coordinator once", async t => {
   const dir = tempDir(t, "rh-rpb-"), tools = tempDir(t, "rh-rpt-");

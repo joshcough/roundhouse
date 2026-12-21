@@ -35,6 +35,7 @@ import {fastTier, fastFile} from "./live-fast.mjs";
 import {spawnSuite} from "./live-suite.mjs";
 import {acquireLock} from "./file-lock.mjs";
 import {spawnAutoCatchUp} from "./live-catchup.mjs";
+import {forgetPulled} from "./live-reds.mjs";
 
 const run = (cmd, args, cwd) => {
   const r = spawnSync(cmd, args, {cwd, encoding: "utf8"});
@@ -285,7 +286,8 @@ export function main(argv) {
         : `recorded ${pos[0]} passed at ${rec.sha.slice(0, 9)} (the whole suite had already passed on it); run --build to put it in live`);
     } else if (cmd === "--drop") {
       if (!pos[0]) throw new Error("--drop needs <branch>");
-      console.log(liveDrop(repo, pos[0]) ? `dropped ${pos[0]}` : `${pos[0]} was not recorded`);
+      const watched = forgetPulled(repo, pos[0]); // pulled for a red check: a later green no longer puts it back
+      console.log(liveDrop(repo, pos[0]) || watched ? `dropped ${pos[0]}` : `${pos[0]} was not recorded`);
     } else if (cmd === "--build") {
       if (recordList(repo).length) registerRepo(repo);
       liveBuild(repo, {fetch: !rest.includes("--no-fetch"), log: s => console.log(s), onConflict: list => spawnAutoCatchUp(repo, list, {log: s => console.log(s)})});

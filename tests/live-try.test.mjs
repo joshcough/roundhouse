@@ -35,6 +35,7 @@ writeFileSync(FAKE_BRIDGE, `import fs from "node:fs"; fs.appendFileSync(${JSON.s
 process.env.PATH = BIN + path.delimiter + process.env.PATH;
 process.env.FAKE_GH_STATE = GH_STATE;
 process.env.LIVE_REPOS_FILE = path.join(BASE, "live-repos.json");
+process.env.LIGHT_DIR = path.join(BASE, "light"); // never the Mac's own heavy-job slots: with both taken, runLocalChecks waited for one
 const setGh = st => { writeFileSync(GH_STATE, JSON.stringify(st)); rmSync(GH_STATE + ".log", {force: true}); };
 const ghCalls = () => existsSync(GH_STATE + ".log") ? readFileSync(GH_STATE + ".log", "utf8").trim().split("\n").map(l => JSON.parse(l)) : [];
 const bridgeCalls = () => existsSync(BRIDGE_LOG) ? readFileSync(BRIDGE_LOG, "utf8").trim().split("\n").map(l => JSON.parse(l)) : [];

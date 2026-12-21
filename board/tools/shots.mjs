@@ -50,15 +50,20 @@ const WIDTHS = [390, 640, 834, 940, 1024, 1194, 1240, 1366, 1500, 1920];
 export async function launch(browsers = BROWSERS, waitMs = 10000) {
   const bin = browsers.find(b => fs.existsSync(b));
   if (!bin) throw new Error("no Brave or Chrome in /Applications");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nr-shots-"));
-  const child = spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars", "about:blank"], {stdio: "ignore"});
-  let ws = null;
-  const wipe = () => { try { fs.rmSync(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100}); } catch {} };
-  // however this process ends (an error, Ctrl-C, a kill, a caller's timeout), the browser and its profile go with it
-  const atExit = () => { try { child.kill("SIGKILL"); } catch {} wipe(); };
+  let dir = "", child = null;
+  const wipe = () => { try { if (dir) fs.rmSync(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100}); } catch {} };
+  // however this process ends (an error, Ctrl-C, a kill, a caller's timeout), the browser and its profile go with it. Set
+  // before either exists: a kill that came between the spawn and these handlers left both behind (Linux CI, to-do #2094)
+  const atExit = () => { try { if (child) child.kill("SIGKILL"); } catch {} wipe(); };
   const onSignal = () => process.exit(1);
+  const unhook = () => { process.removeListener("exit", atExit); for (const sig of SIGNALS) process.removeListener(sig, onSignal); };
   process.once("exit", atExit);
   for (const sig of SIGNALS) process.once(sig, onSignal);
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "nr-shots-"));
+    child = spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars", "about:blank"], {stdio: "ignore"});
+  } catch (e) { wipe(); unhook(); throw e; }
+  let ws = null;
   // the throwaway profile goes with the browser (awaited: a caller that exits next leaves nothing behind)
   const close = async () => {
     try { if (ws) ws.close(); } catch {}
@@ -68,8 +73,7 @@ export async function launch(browsers = BROWSERS, waitMs = 10000) {
       if (!await Promise.race([gone, sleep(3000).then(() => false)])) { child.kill("SIGKILL"); await Promise.race([gone, sleep(2000)]); }
     }
     wipe();
-    process.removeListener("exit", atExit);
-    for (const sig of SIGNALS) process.removeListener(sig, onSignal);
+    unhook();
   };
   let send, evalJs; const events = [];
   try {

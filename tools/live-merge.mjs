@@ -15,8 +15,11 @@
 //   - a check GitHub's runners never ran to an end (to-do #431): cancelled, "not acquired by Runner", timed out waiting
 //     for a runner (macOS capacity): `gh run rerun <run> --failed`, MAX_RETRIES times RETRY_WAIT_MS apart, then one
 //     for-claude to-do and a rerun every SLOW_RETRY_WAIT_MS until a runner takes it; the PR stays in live either way;
-//   - a check really failed: add a for-claude to-do "PR #n failed on GitHub: <check>; fix or drop from live" through the
-//     bridge CLI and drop the record;
+//   - a check really failed (to-dos #2094, #2088): the first time at a commit its failed jobs are rerun once
+//     (tools/rerun-once.mjs) and the change stays in live, with no to-do, until that rerun ends. Red again at that commit,
+//     a refused rerun, or a check outside Actions: add one for-claude to-do "PR #n failed on GitHub: <check>; fix or drop
+//     from live" through the bridge CLI and drop the record. The change is then watched (tools/live-reds.mjs): when the
+//     checks turn green at the same commit, its record goes back and its to-do is ticked;
 //   - merged already: tick the step and drop the record; closed: drop it;
 //   - checks still running, or the head moved: leave it for the next pass;
 //   - trying (tools/live.sh --try, to-do #545): never merged, only dropped on a real failure as above; a trying record
@@ -45,6 +48,8 @@ import {serviceBeat} from "./service-beat.mjs";
 import {spawnAutoCatchUp} from "./live-catchup.mjs";
 import {claudeMarked} from "./stories-format.mjs";
 import {readLimit, noteLimit, limitText, isRateLimited} from "./github-limit.mjs";
+import {rerunOnce, runIdOf} from "./rerun-once.mjs";
+import {readReds, redOf, patchRed, restoreRecord, WATCH_MS, CLOSE_TRIES} from "./live-reds.mjs";
 
 export const MIN_EVERY_S = 120;
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000;
@@ -67,7 +72,8 @@ const run = (cmd, args, cwd) => {
 };
 const json = s => { try { return JSON.parse(s); } catch { return undefined; } };
 
-// The PR's checks, folded: {state, failed: [names], runs?: [run ids]}. state is "pass", "fail" (a real failure), "pending",
+// The PR's checks, folded: {state, failed: [names], runs?: [run ids]}. state is "pass", "fail" (a real failure; runs: what
+// to rerun, [] when one of the failures is outside Actions and cannot be), "pending",
 // "none" (gh reports no checks at all), "never-ran" (the only failures are jobs GitHub never started: their annotations say
 // "The job was not started", as with a billing block) or "retry" (the only bad checks never got a runner to an end:
 // cancelled, "not acquired by Runner", timed out without running too long; runs: the Actions runs to rerun). gh's bucket
@@ -81,21 +87,20 @@ export function checksOf(repo, number) {
   if (bad.length) {
     const kinds = bad.map(c => badKind(repo, c));
     const failed = bad.map(c => c.name);
-    if (kinds.includes("real")) return {state: "fail", failed};
+    if (kinds.includes("real")) return {state: "fail", failed, runs: bad.some((c, i) => kinds[i] === "real" && !runIdOf(c.link)) ? [] : [...new Set(bad.map(c => runIdOf(c.link)).filter(Boolean))]};
     if (list.some(c => c.bucket === "pending")) return {state: "pending", failed: []};
-    if (kinds.includes("retry")) return {state: "retry", failed, runs: [...new Set(bad.map(c => runOf(c.link)).filter(Boolean))]};
+    if (kinds.includes("retry")) return {state: "retry", failed, runs: [...new Set(bad.map(c => runIdOf(c.link)).filter(Boolean))]};
     return {state: "never-ran", failed};
   }
   if (list.every(c => c.bucket === "pass" || c.bucket === "skipping")) return {state: "pass", failed: []};
   return {state: "pending", failed: []};
 }
-const runOf = link => (/\/actions\/runs\/(\d{1,20})\//.exec(String(link || "")) || [])[1];
 // One bad check: "never" (GitHub never started the job), "retry" (no runner got it to an end; it has an Actions run to
 // rerun) or "real". A check outside Actions (no run in its link) cannot be rerun, so its bad bucket is real.
 function badKind(repo, c) {
   const notes = annotations(repo, c.link);
   if (c.bucket === "fail" && notes.some(m => NOT_STARTED.test(m))) return "never";
-  if (!runOf(c.link)) return "real";
+  if (!runIdOf(c.link)) return "real";
   const conclusion = String(c.state || "").toUpperCase();
   if (c.bucket === "cancel" || conclusion === "CANCELLED") return "retry";
   if (notes.some(m => NO_RUNNER.test(m))) return "retry";
@@ -137,7 +142,8 @@ function markRecord(repo, branch, key, value) {
 // onConflict: for the rebuild of live after a merge (tools/live.mjs liveBuild): main() passes spawnAutoCatchUp, so a branch
 // the merge made conflict (a stacked branch after the squash of the one under it) is caught up in the background.
 export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch = true, log = () => {}, now = new Date(), catchUp = liveCatchUp, startSuite = (r, b, s) => spawnSuite(r, b, s, {bridge}), onConflict, limitDir = null} = {}) {
-  const cli = (...args) => { const r = run(process.execPath, [bridge, ...args]); if (!r.ok) log(`bridge ${args[0]} failed: ${r.err || r.out}`); return r.ok; };
+  const cliRun = (...args) => { const r = run(process.execPath, [bridge, ...args]); if (!r.ok) log(`bridge ${args[0]} failed: ${r.err || r.out}`); return r; };
+  const cli = (...args) => cliRun(...args).ok;
   const tick = rec => { if (rec.worktree && rec.step) cli("--agent-step", rec.worktree, String(rec.step)); };
   const done = [];
   const landed = (rec, pr, what) => {
@@ -147,6 +153,7 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
     done.push({branch: rec.branch, pr: pr.number, what, ...(pr.url ? {url: pr.url} : {})});
     log(`${rec.branch}: PR #${pr.number} ${what}`);
   };
+  watchPulled(repo, {cliRun, log, now, limitDir, done}); // first: what it puts back is looked at below like the rest
   const stuck = [];        // green PRs GitHub cannot merge: candidates for a catch-up
   let catching = false;    // a PR caught up earlier still has checks running on its new head
   for (const rec of recordList(repo)) {
@@ -186,11 +193,15 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
       continue;
     }
     if (c.state === "fail") {
-      cli("--todo-add", `PR #${pr.number} failed on GitHub: ${c.failed.join(", ")}; fix or drop from live`, "--kind", "for-claude",
-        "--why", `${rec.branch} ${rec.state === "trying" ? "passed the fast tier (tools/live.sh --try)" : "passed locally"} at ${rec.sha.slice(0, 9)} and went into live, then failed on GitHub; it is out of live now`);
+      const r = rerunOnce({gh: args => run("gh", args, repo), runs: c.runs, mark: (redOf(repo, rec.branch, rec.sha) || {}).rerun, now: now.getTime(),
+        save: m => patchRed(repo, rec.branch, rec.sha, {pr: pr.number, rerun: m}, now.getTime())});
+      if (r.state === "limited") { log(`${rec.branch}: ${limitText(noteLimit(limitDir, r.err, {now: now.getTime()}).until)}`); break; }
+      if (r.state === "wait") { if (rec.caughtUpAt) catching = true; log(`${rec.branch}: PR #${pr.number}: ${c.failed.join(", ")} ${r.why}; kept in live`); continue; }
+      // written down before the drop, so a restart in between loses neither the record nor the to-do
+      fileRedTodo(repo, patchRed(repo, rec.branch, rec.sha, {pr: pr.number, pulledAt: now.getTime(), checks: c.failed, why: r.why, rec}, now.getTime()), {cliRun, now});
       liveDrop(repo, rec.branch);
       done.push({branch: rec.branch, pr: pr.number, what: "failed: " + c.failed.join(", "), ...(pr.url ? {url: pr.url} : {})});
-      log(`${rec.branch}: PR #${pr.number} failed on GitHub (${c.failed.join(", ")}); dropped from live`);
+      log(`${rec.branch}: PR #${pr.number} failed on GitHub (${c.failed.join(", ")}: ${r.why}); dropped from live`);
       continue;
     }
     // trying (tools/live.sh --try): in live, but merged only once the full suite made it passed
@@ -223,6 +234,50 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
   const moved = stuck.length > 0 && !catching && catchUpOldest(repo, stuck, {cli, log, now, catchUp, fetch});
   if (done.length || moved) liveBuild(repo, {fetch, log, onConflict});
   return done;
+}
+
+// The one to-do of a pulled change. Its id comes from the CLI's own line ("to-do #12 added: ..." or "already #12: ...").
+function fileRedTodo(repo, e, {cliRun, now}) {
+  if (e.todoAt) return; // pulled before at this commit and recorded again by hand: its to-do stands
+  const r = cliRun("--todo-add", `PR #${e.pr} failed on GitHub: ${e.checks.join(", ")}; fix or drop from live`, "--kind", "for-claude",
+    "--why", `${e.branch} ${e.rec.state === "trying" ? "passed the fast tier (tools/live.sh --try)" : "passed locally"} at ${e.sha.slice(0, 9)} and went into live, then failed on GitHub (${e.why}); it is out of live now. If its checks turn green at this commit, live-merge puts it back and ticks this`);
+  if (!r.ok) return; // the bridge is down: watchPulled files it on the next pass
+  const id = +(/^(?:to-do|already) #(\d+)\b/m.exec(r.out) || [])[1];
+  patchRed(repo, e.branch, e.sha, {todoAt: now.getTime(), todo: id || undefined}, now.getTime());
+}
+
+// The changes pulled for a red check: green at the same commit puts one back in live and ticks its to-do; a merged or
+// closed PR ticks it too. A new commit on the PR is the worker's to record; the old one is watched until the PR ends.
+function watchPulled(repo, {cliRun, log, now, limitDir, done}) {
+  const t = now.getTime();
+  for (const e of Object.values(readReds(repo))) {
+    const patch = p => patchRed(repo, e.branch, e.sha, p, t);
+    const settled = {pulledAt: undefined, rec: undefined, todo: undefined, todoAt: undefined};
+    const tickTodo = id => {
+      if (!id) return;
+      const tries = (e.closeTries || 0) + 1; // --force: also when a worker has started on it
+      const over = cliRun("--todo-done", String(id), "--force").ok || tries >= CLOSE_TRIES;
+      patch(over ? {closeTodo: undefined, closeTries: undefined} : {closeTodo: id, closeTries: tries});
+    };
+    if (e.closeTodo) tickTodo(e.closeTodo);
+    if (!e.pulledAt) continue;
+    if (readLimit(limitDir, t)) return;
+    fileRedTodo(repo, e, {cliRun, now});
+    if (t - e.pulledAt > WATCH_MS) { patch({pulledAt: undefined, rec: undefined}); log(`${e.branch}: out of live for ${Math.round(WATCH_MS / 86400000)} days; no longer watched`); continue; }
+    const rec = readRecords(repo)[e.branch];
+    if (rec && rec.sha !== e.sha) continue; // a newer commit is in live
+    const pr = prOf(repo, e.branch);
+    if (pr.error) { if (isRateLimited(pr.error)) { log(`${e.branch}: ${limitText(noteLimit(limitDir, pr.error, {now: t}).until)}`); return; } log(`${e.branch}: ${pr.error}`); continue; }
+    const todo = (redOf(repo, e.branch, e.sha) || {}).todo;
+    if (pr.state === "MERGED" || pr.state === "CLOSED") { patch({...settled, closeTodo: todo}); tickTodo(todo); log(`${e.branch}: PR #${pr.number} ${pr.state.toLowerCase()}; no longer watched`); continue; }
+    if (pr.headRefOid !== e.sha || checksOf(repo, pr.number).state !== "pass") continue;
+    // before the entry is settled: after a restart in between, the next pass finds the record there, settles and rebuilds live
+    restoreRecord(repo, e);
+    patch({...settled, closeTodo: todo});
+    tickTodo(todo);
+    done.push({branch: e.branch, pr: pr.number, what: "back in live: its checks turned green", ...(pr.url ? {url: pr.url} : {})});
+    log(`${e.branch}: PR #${pr.number}: checks green at ${e.sha.slice(0, 9)}; back in live`);
+  }
 }
 
 // Catch up the oldest stuck PR whose head was not given up on and was not tried within CATCH_UP_WAIT_MS (see the top).

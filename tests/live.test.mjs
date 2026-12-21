@@ -9,6 +9,9 @@ import {execFileSync, spawnSync, spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {livePassed, liveBuild, liveFile, lockFile, readRecords, recordList, registeredRepos} from "../tools/live.mjs";
 import {mergePass, checksOf, MIN_EVERY_S, NO_CHECKS_GRACE_MS, MAX_RETRIES, RETRY_WAIT_MS, SLOW_RETRY_WAIT_MS, CATCH_UP_WAIT_MS, reposFor} from "../tools/live-merge.mjs";
+import {readReds, redOf, patchRed, redsFile} from "../tools/live-reds.mjs";
+import {mergerBranches} from "../tools/ci-watch.mjs";
+import {RERUN_START_MS, RERUN_END_MS} from "../tools/rerun-once.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,13 +31,16 @@ else if (a[0] === "pr" && a[1] === "checks") { const c = (st.checks || {})[a[2]]
 else if (a[0] === "pr" && a[1] === "merge" && (st.unmergeable || []).includes(Number(a[2]))) { console.error("X Pull request o/r#" + a[2] + " is not mergeable: the merge commit cannot be cleanly created."); process.exit(1); }
 else if (a[0] === "pr" && a[1] === "merge") { for (const p of Object.values(st.prs)) if (String(p.number) === a[2]) p.state = "MERGED"; fs.writeFileSync(f, JSON.stringify(st)); }
 else if (a[0] === "pr" && a[1] === "comment") { }
+else if (a[0] === "run" && a[1] === "view") { const r = (st.runs || {})[a[2]]; if (!r) { console.error("could not find any workflow run with ID " + a[2]); process.exit(1); } console.log(JSON.stringify(r)); }
 else if (a[0] === "run" && a[1] === "rerun") { if (st.rerunFails) { console.error("run 1 cannot be rerun; its workflow file may be broken"); process.exit(1); } }
 else if (a[0] === "api") { const r = (st.api || {})[a[1]]; if (!r || r.code) { console.error((r && r.err) || "gh: Not Found (HTTP 404)"); process.exit(1); } console.log(JSON.stringify(r.out)); }
 else { console.error("fake gh: unknown " + a.join(" ")); process.exit(1); }
 `);
 chmodSync(path.join(BIN, "gh"), 0o755);
 const FAKE_BRIDGE = path.join(BASE, "fake-bridge.mjs");
-writeFileSync(FAKE_BRIDGE, `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(BRIDGE_LOG)}, JSON.stringify(process.argv.slice(2)) + "\\n");`);
+writeFileSync(FAKE_BRIDGE, `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(BRIDGE_LOG)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (fs.existsSync(${JSON.stringify(BRIDGE_LOG + ".down")})) { console.error("could not reach the bridge"); process.exit(1); }
+if (process.argv[2] === "--todo-add") console.log("to-do #77 added: " + process.argv[3]);`);
 process.env.PATH = BIN + path.delimiter + process.env.PATH;
 process.env.FAKE_GH_STATE = GH_STATE;
 const REG = path.join(BASE, "live-repos.json");
@@ -316,7 +322,7 @@ test("live-merge: no checks will ever run and none are required: merged on the l
   livePassed(repo, "b", b, {now: at(2)});
   livePassed(repo, "c", c, {now: at(3)});
   const notStarted = {out: [{message: "The job was not started because recent account payments have failed or your spending limit needs to be increased."}]};
-  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a, baseRefName: "main"}, b: {number: 2, state: "OPEN", headRefOid: b, baseRefName: "main"}, c: {number: 3, state: "OPEN", headRefOid: c, baseRefName: "main"}},
+  setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a, baseRefName: "main"}, b: {number: 2, state: "OPEN", headRefOid: b, baseRefName: "main"}, c: {number: 3, state: "OPEN", headRefOid: c, baseRefName: "main"}}, rerunFails: true,
     checks: {2: [{name: "changelog", bucket: "fail", link: "https://github.com/o/r/actions/runs/9/job/77"}], 3: [{name: "changelog", bucket: "fail", link: "https://github.com/o/r/actions/runs/9/job/77"}, {name: "test", bucket: "fail", link: "https://github.com/o/r/actions/runs/9/job/78"}]},
     api: {"repos/{owner}/{repo}/check-runs/77/annotations": notStarted, "repos/{owner}/{repo}/check-runs/78/annotations": {out: [{message: "Process completed with exit code 1."}]},
       "repos/{owner}/{repo}/rules/branches/main": {out: []}, "repos/{owner}/{repo}/branches/main/protection/required_status_checks": {code: 1, err: "gh: Branch not protected (HTTP 404)"}}});
@@ -442,6 +448,7 @@ test("live-merge: a job cancelled, not acquired by a runner or timed out waiting
       5: [{name: "test", bucket: "fail", state: "FAILURE", link: job(105, 206)}, {name: "ios-app", bucket: "cancel", state: "CANCELLED", link: job(105, 207)}],
       6: [{name: "vendor-check", bucket: "cancel", state: "CANCELLED", link: "https://ci.example/build/9"}],
       7: [{name: "ios-app", bucket: "cancel", state: "CANCELLED", link: job(107, 208)}, {name: "test", bucket: "pending", state: "IN_PROGRESS", link: job(108, 209)}]},
+    runs: {104: {status: "completed", conclusion: "failure", attempt: 2}, 105: {status: "completed", conclusion: "failure", attempt: 2}},
     api: {"repos/{owner}/{repo}/check-runs/203/annotations": {out: [{message: "The job was not acquired by Runner of type hosted even after multiple attempts"}]},
       "repos/{owner}/{repo}/check-runs/205/annotations": {out: [{message: "The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 30 minutes."}]},
       "repos/{owner}/{repo}/check-runs/206/annotations": {out: [{message: "Process completed with exit code 1."}]}}});
@@ -449,10 +456,12 @@ test("live-merge: a job cancelled, not acquired by a runner or timed out waiting
   assert.equal(checksOf(repo, 4).state, "fail", "a job that ran past its time limit is a real failure");
   assert.equal(checksOf(repo, 7).state, "pending", "a cancelled job next to a running one waits for the run");
   rmSync(BRIDGE_LOG, {force: true}); rmSync(GH_STATE + ".log", {force: true});
+  // hung and red had their one rerun (tests below) and are red again
+  for (const [b, id] of [["hung", 104], ["red", 105]]) patchRed(repo, b, sha[b], {rerun: {at: +at(1), runs: {[id]: 1}}}, +at(1));
   const t0 = new Date(+at(30));
   const done = mergePass(repo, {bridge: FAKE_BRIDGE, now: t0});
   assert.deepEqual(done.map(d => [d.branch, d.what]), [["hung", "failed: test"], ["red", "failed: test, ios-app"], ["external", "failed: vendor-check"]]);
-  assert.deepEqual(ghCalls().filter(x => x[0] === "run"), [["run", "rerun", "101", "--failed"], ["run", "rerun", "102", "--failed"], ["run", "rerun", "103", "--failed"]]);
+  assert.deepEqual(ghCalls().filter(x => x[1] === "rerun"), [["run", "rerun", "101", "--failed"], ["run", "rerun", "102", "--failed"], ["run", "rerun", "103", "--failed"]]);
   assert.deepEqual(bridgeCalls().map(c => c[1]), ["PR #4 failed on GitHub: test; fix or drop from live", "PR #5 failed on GitHub: test, ios-app; fix or drop from live", "PR #6 failed on GitHub: vendor-check; fix or drop from live"]);
   assert.deepEqual(recordList(repo).map(r => r.branch).sort(), ["cancelled", "noRunner", "queuedOut", "waiting"]);
   for (const b of ["cancelled", "noRunner", "queuedOut", "waiting"]) assert.equal(spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", sha[b], "live"]).status, 0, b + " is still in live");
@@ -579,4 +588,129 @@ test("live-merge: the real catch-up merges origin/main into a stuck PR, keeps bo
   assert.match(G(origin, "show", "x:CHANGELOG.md"), /- x\n- y\n- old|- y\n- x\n- old/);
   assert.deepEqual({...readRecords(repo).x, at: 0, caughtUpAt: 0}, {sha: head, worktree: "/wt/x", step: 6, at: 0, caughtUpAt: 0});
   assert.ok(lines.some(l => /caught up: pushed/.test(l)), lines.join("\n"));
+});
+
+// ---- one red check does not take a change out of live (to-dos #2094, #2088)
+const RUN_LINK = "https://github.com/o/r/actions/runs/500/job/600";
+const redCheck = [{name: "test (3)", bucket: "fail", state: "FAILURE", link: RUN_LINK}, {name: "lint", bucket: "pass"}], greenCheck = [{name: "test (3)", bucket: "pass", state: "SUCCESS", link: RUN_LINK}];
+// One branch "a" in live as PR #9; look(minute, checks, run, over) sets what gh shows and runs one pass (a pass keeps
+// nothing in memory, so each one is also a restart).
+function redWorld() {
+  const {repo} = world(), sha = branch(repo, "a", "a.txt", "a\n");
+  livePassed(repo, "a", sha, {worktree: "/wt/a", step: 8, now: at(1)});
+  setGh({prs: {a: {number: 9, state: "OPEN", headRefOid: sha}}});
+  liveBuild(repo);
+  rmSync(BRIDGE_LOG, {force: true}); rmSync(BRIDGE_LOG + ".down", {force: true});
+  const look = (minute, checks, run, over = {}) => {
+    setGh({prs: {a: {number: 9, state: "OPEN", headRefOid: sha, baseRefName: "main", ...over.pr}}, checks: {9: checks}, runs: run ? {500: run} : {}, rerunFails: over.rerunFails});
+    return mergePass(repo, {bridge: FAKE_BRIDGE, now: at(minute)}).map(d => d.what);
+  };
+  const reruns = () => ghCalls().filter(x => x[1] === "rerun");
+  const inLive = () => spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", sha, "live"]).status === 0;
+  const adds = () => bridgeCalls().filter(c => c[0] === "--todo-add"), ticks = () => bridgeCalls().filter(c => c[0] === "--todo-done");
+  return {repo, sha, look, reruns, inLive, adds, ticks};
+}
+const ended = (attempt, conclusion = "failure") => ({status: "completed", conclusion, attempt});
+
+test("live-merge: a one-off red is rerun once when its run has ended, stays in live with no to-do, and merges when the rerun is green", () => {
+  const w = redWorld();
+  assert.deepEqual(w.look(10, redCheck, {status: "in_progress", conclusion: "", attempt: 1}), []);
+  assert.deepEqual(w.reruns(), [], "GitHub refuses a rerun while the run is going: not asked, the one rerun is not spent");
+  assert.deepEqual(w.look(12, redCheck, ended(1)), []);
+  assert.deepEqual(w.reruns(), [["run", "rerun", "500", "--failed"]]);
+  assert.deepEqual(w.look(14, redCheck, ended(1)), [], "gh still shows the old attempt");
+  assert.deepEqual(w.reruns(), []);
+  assert.deepEqual(w.look(16, redCheck, {status: "in_progress", conclusion: "", attempt: 2}), []);
+  assert.deepEqual(w.look(18, [{...redCheck[0], bucket: "pending"}], null), []);
+  assert.ok(w.inLive()); assert.deepEqual(recordList(w.repo).map(r => r.branch), ["a"]);
+  assert.deepEqual(w.look(20, greenCheck, ended(2, "success")), ["merged"]);
+  assert.deepEqual(bridgeCalls(), [["--agent-step", "/wt/a", "8"]], "no to-do at any point");
+});
+
+test("live-merge: red twice at one commit is pulled with one to-do; recording the same commit again gives neither a rerun nor a second to-do", () => {
+  const w = redWorld();
+  w.look(10, redCheck, ended(1));
+  assert.deepEqual(w.look(20, redCheck, ended(2)), ["failed: test (3)"]);
+  assert.deepEqual(w.reruns(), []); assert.ok(!w.inLive()); assert.deepEqual(recordList(w.repo), []);
+  assert.equal(w.adds().length, 1);
+  assert.equal(w.adds()[0][1], "PR #9 failed on GitHub: test (3); fix or drop from live");
+  assert.match(w.adds()[0][5], /red again after one rerun/);
+  // the CI watcher files no second row for it while it is watched
+  const origin = G(w.repo, "remote", "get-url", "origin"), reg = path.join(BASE, "reds-reg.json");
+  G(w.repo, "remote", "set-url", "origin", "git@github.com:O/R.git");
+  writeFileSync(reg, JSON.stringify({repos: {[w.repo]: {}}}));
+  assert.deepEqual([...mergerBranches(reg)["o/r"]], ["a"]);
+  G(w.repo, "remote", "set-url", "origin", origin);
+  assert.deepEqual(w.look(30, redCheck, ended(2)), []);
+  livePassed(w.repo, "a", w.sha, {now: at(40)});
+  assert.deepEqual(w.look(41, redCheck, ended(2)), ["failed: test (3)"]);
+  assert.deepEqual(w.reruns(), [], "one rerun per commit, ever");
+  assert.equal(w.adds().length, 1);
+});
+
+test("live-merge: a pulled change whose checks turn green at the same commit goes back into live and its to-do is ticked; not after a new commit or a drop by hand", () => {
+  const w = redWorld();
+  w.look(10, redCheck, ended(1)); w.look(20, redCheck, ended(2));
+  assert.deepEqual(w.look(30, greenCheck, null, {pr: {headRefOid: "0".repeat(40)}}), [], "green, but another commit");
+  assert.ok(!w.inLive());
+  assert.deepEqual(w.look(32, greenCheck, null), ["back in live: its checks turned green", "merged"], "a passed record then merges as usual");
+  assert.deepEqual(w.ticks(), [["--todo-done", "77", "--force"]]);
+  assert.deepEqual(bridgeCalls().at(-1), ["--agent-step", "/wt/a", "8"], "its worktree and step came back with it");
+  assert.deepEqual(w.look(34, greenCheck, null, {pr: {state: "MERGED"}}), []);
+  assert.equal(w.ticks().length, 1);
+
+  // still trying (its full suite not done): back in live, not merged
+  const t = redWorld();
+  const all = readRecords(t.repo); all.a.state = "trying"; all.a.suitePid = process.pid; writeFileSync(liveFile(t.repo), JSON.stringify({branches: all}));
+  t.look(10, redCheck, ended(1)); t.look(20, redCheck, ended(2));
+  assert.ok(!t.inLive());
+  setGh({prs: {a: {number: 9, state: "OPEN", headRefOid: t.sha}}, checks: {9: greenCheck}});
+  const started = [];
+  assert.deepEqual(mergePass(t.repo, {bridge: FAKE_BRIDGE, now: at(30), startSuite: (r, b) => { started.push(b); return 1; }}).map(d => d.what), ["back in live: its checks turned green"]);
+  assert.ok(t.inLive()); assert.equal(readRecords(t.repo).a.state, "trying"); assert.deepEqual(started, ["a"]);
+
+  const d = redWorld();
+  d.look(10, redCheck, ended(1)); d.look(20, redCheck, ended(2));
+  const cli = spawnSync(process.execPath, [path.join(ROOT, "tools", "live.mjs"), d.repo, "--drop", "a"], {encoding: "utf8"});
+  assert.match(cli.stdout, /dropped a/, cli.stderr);
+  assert.deepEqual(d.look(30, greenCheck, null), []);
+  assert.ok(!d.inLive());
+});
+
+test("live-merge: a refused rerun counts as red, and a rerun that never starts or never ends stops holding the change", () => {
+  const w = redWorld();
+  assert.deepEqual(w.look(10, redCheck, ended(1), {rerunFails: true}), ["failed: test (3)"]);
+  assert.ok(!w.inLive());
+  assert.match(w.adds()[0][5], /its rerun was refused: run 1 cannot be rerun/);
+
+  const s = redWorld();
+  s.look(10, redCheck, ended(1));
+  assert.deepEqual(s.look(9 + RERUN_START_MS / 60000, redCheck, ended(1)), []);
+  assert.deepEqual(s.look(10 + RERUN_START_MS / 60000, redCheck, ended(1)), ["failed: test (3)"]);
+
+  const e = redWorld();
+  e.look(10, redCheck, ended(1));
+  const {rerun} = redOf(e.repo, "a", e.sha);
+  patchRed(e.repo, "a", e.sha, {rerun: {...rerun, at: rerun.at - RERUN_END_MS}});
+  assert.deepEqual(e.look(11, redCheck, {status: "queued", conclusion: "", attempt: 2}), ["failed: test (3)"]);
+});
+
+test("live-merge: a restart between the mark and the rerun, or between the pull and its to-do, neither reruns twice nor loses the to-do", () => {
+  const w = redWorld();
+  // killed inside the first pass: the mark is written, the rerun call may or may not have gone out
+  patchRed(w.repo, "a", w.sha, {pr: 9, rerun: {at: +at(10), runs: {500: 1}}}, +at(10));
+  assert.deepEqual(w.look(12, redCheck, ended(1)), []); assert.deepEqual(w.reruns(), []);
+  // the bridge is down when it is pulled: the to-do is filed by a later pass, once
+  writeFileSync(BRIDGE_LOG + ".down", "");
+  assert.deepEqual(w.look(20, redCheck, ended(2)), ["failed: test (3)"]);
+  rmSync(BRIDGE_LOG + ".down"); rmSync(BRIDGE_LOG, {force: true});
+  w.look(22, redCheck, ended(2)); w.look(24, redCheck, ended(2));
+  assert.equal(w.adds().length, 1);
+  // and a tick that could not be delivered is sent again
+  writeFileSync(BRIDGE_LOG + ".down", "");
+  w.look(26, greenCheck, null);
+  rmSync(BRIDGE_LOG + ".down"); rmSync(BRIDGE_LOG, {force: true});
+  w.look(28, greenCheck, null, {pr: {state: "MERGED"}}); w.look(30, greenCheck, null, {pr: {state: "MERGED"}});
+  assert.equal(w.ticks().length, 1);
+  assert.ok(existsSync(redsFile(w.repo))); assert.equal(Object.keys(readReds(w.repo)).length, 1);
 });

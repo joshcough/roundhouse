@@ -31,7 +31,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       # The watcher tests run the real tools/term-watch.sh, a zsh script (the Mac's shell); without zsh they skip.
-      - run: command -v zsh || (sudo apt-get update -qq && sudo apt-get install -y -qq zsh)
+      # Only Ubuntu's own apt sources: zsh needs no other, and packages.microsoft.com answering 403 once failed this step (#442).
+      - run: |
+          if ! command -v zsh; then
+            sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get -o Acquire::Retries=3 install -y -qq zsh
+          fi
       # Run with an empty env, an empty HOME and only the system folders on PATH (tools/test-clean-home.sh): no test may lean on a per-user install.
       - run: tools/test-clean-home.sh --test-concurrency=4 --test-shard=${{ matrix.shard }}/3
   install:

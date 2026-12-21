@@ -6,7 +6,9 @@
 // For each queued PR, one `gh pr view` and, once it is ready, one `gh pr checks`:
 //   - merged or closed elsewhere: dropped, with one line to the main session;
 //   - a draft, or a hold label (wip, do-not-merge, hold): held, nothing filed (take the label off and it goes on);
-//   - a check failed (or was cancelled): one For Claude row "CI red: <repo>#n <check>" with the failing checks, the
+//   - a check failed (or was cancelled) for the first time at this head: its failed jobs are rerun once (tools/rerun-once.mjs;
+//     to-dos #2094, #2088), nothing is filed, and the entry waits until that rerun ends;
+//   - red again at that head, a refused rerun, or a check outside Actions: one For Claude row "CI red: <repo>#n <check>" with the failing checks, the
 //     first failing run's log tail (`gh run view --log-failed`, read once per head), the branch, the worktree and the
 //     steps. The PR stays queued: a fix pushed to the branch is merged when it is green, and the row ticks itself;
 //   - checks still running: wait. No checks at all 15 minutes after it was queued: one For Claude row (never merged on none);
@@ -20,6 +22,7 @@ import {spawnSync} from "node:child_process";
 import {watcherMain} from "./watcher-pass.mjs";
 import {queueLoad, withQueue, HOLD_LABELS, SIGNOFF_LABEL} from "../bridge/mergequeue.mjs";
 import {RATE_RX} from "./github-limit.mjs";
+import {rerunOnce, runIdOf} from "./rerun-once.mjs";
 
 export const NO_CHECKS_GRACE_MS = 15 * 60 * 1000, LOG_TAIL_LINES = 40, MERGE_FAILS_ROW = 3;
 const json = s => { try { return JSON.parse(s); } catch { return undefined; } };
@@ -39,11 +42,6 @@ export function checksState(list) {
   if (list.every(c => c.bucket === "pass" || c.bucket === "skipping")) return {state: "pass", failed: []};
   return {state: "pending", failed: []};
 }
-// A job GitHub never gave a runner ("The job was not acquired by Runner of type hosted even after multiple attempts") says
-// nothing about the code: it is re-run once per head by the queue itself, not filed as a red row.
-export const NO_RUNNER_RX = /was not acquired by Runner/i;
-const jobOf = link => (/\/job\/(\d{1,20})/.exec(link) || [])[1];
-const runOf = link => (/\/actions\/runs\/(\d{1,20})/.exec(link) || [])[1];
 
 const where = e => [e.branch ? `Branch: ${e.branch}` : "", e.worktree ? `Worktree: ${e.worktree}` : "", e.agent ? `Job: ${e.agent}` : "", `PR: ${e.url}`].filter(Boolean);
 const fixSteps = e => ["Steps:", `1. In the worktree (${e.worktree || "a new worktree of " + (e.branch || "the PR's branch")}), fix it and push to the same branch.`,
@@ -55,8 +53,9 @@ export function redRow(e, pr, red) {
 }
 const rowKey = (e, why) => `pr:${e.repo}:${e.number}:${why}`;
 
-// One pass over the queue. gh: ghRunner(). Answers {rows, lines, note, changes: {key: patch}}.
-export function mergePass(entries, {gh, now = Date.now()} = {}) {
+// One pass over the queue. gh: ghRunner(); save(key, patch): writes an entry's rerun mark at once, before the rerun is asked
+// for. Answers {rows, lines, note, changes: {key: patch}}.
+export function mergePass(entries, {gh, now = Date.now(), save = () => {}} = {}) {
   const rows = [], lines = [], changes = {};
   let merged = 0, waiting = 0, limited = "";
   for (const e of entries.filter(x => x.status === "queued")) {
@@ -84,25 +83,17 @@ export function mergePass(entries, {gh, now = Date.now()} = {}) {
       rows.push({key: rowKey(e, "nochecks"), kind: "for-claude", title: `No CI ran on ${e.key}: merge it by hand or add checks`, detail: [`The merge queue merges only on green checks, and ${e.key} has none ${Math.round(NO_CHECKS_GRACE_MS / 60000)} minutes after it was queued.`, ...where(e), "", "Steps:", "1. Run its tests, then merge it by hand (gh pr merge --squash), or add CI to the repo."].join("\n")});
       continue;
     }
-    if (st.state === "fail" && !(e.rerun && e.rerun.sha === sha) && !(e.red && e.red.sha === sha)) {
-      const runs = [...new Set(st.failed.map(f => runOf(f.link)).filter(Boolean))];
-      const unacquired = st.failed.every(f => {
-        const run = runOf(f.link), job = jobOf(f.link);
-        if (!run) return false;
-        if (job) { const a = gh(["api", `repos/${e.repo}/check-runs/${job}/annotations`]); if (a.ok && NO_RUNNER_RX.test(a.out)) return true; }
-        const l = gh(["run", "view", run, "-R", e.repo, "--log-failed"]);
-        return l.ok && NO_RUNNER_RX.test(l.out);
-      });
-      if (unacquired && runs.length) {
-        const rr = runs.map(r => gh(["run", "rerun", r, "-R", e.repo, "--failed"]));
-        set({rerun: {sha, at: now}});
-        if (rr.every(x => x.ok)) { set({state: "waiting", why: "re-running: no runner picked up " + st.failed.map(f => f.name).join(", ")}); lines.push(`${e.key}: no runner picked up ${st.failed.map(f => f.name).join(", ")}; re-ran it once`); waiting++; continue; }
-      }
+    if (st.state === "fail" && !(e.red && e.red.sha === sha)) {
+      const ids = st.failed.map(f => runIdOf(f.link));
+      const r = rerunOnce({gh, repoArgs: ["-R", e.repo], runs: ids.every(Boolean) ? [...new Set(ids)] : [], mark: e.rerun && e.rerun.sha === sha ? e.rerun : null, now,
+        save: m => { const rerun = {sha, ...m}; set({rerun}); save(e.key, {rerun}); }});
+      if (r.state === "limited") { limited = short(r.err); break; }
+      if (r.state === "wait") { set({state: "waiting", why: `${st.failed.map(f => f.name).join(", ")}: ${r.why}`.slice(0, 200)}); waiting++; continue; }
     }
     if (st.state === "fail") {
       let red = e.red && e.red.sha === sha ? e.red : null;
       if (!red) { // read the log once per head
-        const run = st.failed.map(f => runOf(f.link)).find(Boolean);
+        const run = st.failed.map(f => runIdOf(f.link)).find(Boolean);
         let tail = "";
         if (run) { const l = gh(["run", "view", run, "-R", e.repo, "--log-failed"]); if (l.ok) tail = l.out.split("\n").filter(x => x.trim()).slice(-LOG_TAIL_LINES).join("\n").slice(-3000); }
         red = {sha, checks: st.failed.map(f => f.name).slice(0, 8), tail};
@@ -140,7 +131,8 @@ export function mergePass(entries, {gh, now = Date.now()} = {}) {
 // CLI queued again meanwhile keeps its new `at` and status).
 export function queuePass(dir, {gh = ghRunner(), now = Date.now()} = {}) {
   const entries = queueLoad(dir).entries;
-  const r = mergePass(entries, {gh, now});
+  const save = (key, patch) => withQueue(dir, "merge-queue rerun", box => { const e = box.entries.find(x => x.key === key); if (e) Object.assign(e, patch); }, now);
+  const r = mergePass(entries, {gh, now, save});
   if (Object.keys(r.changes).length) withQueue(dir, "merge-queue pass", box => {
     for (const e of box.entries) { const p = r.changes[e.key]; if (!p) continue; const before = entries.find(x => x.key === e.key); if (before && before.at !== e.at) continue; Object.assign(e, p); }
   }, now);

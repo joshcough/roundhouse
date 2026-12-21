@@ -33,6 +33,8 @@ function fakeGh(prs) {
     const p = prs[key];
     if (args[0] === "pr" && args[1] === "view") return p ? {ok: true, out: JSON.stringify(p.view), err: ""} : {ok: false, out: "", err: "no pull requests found"};
     if (args[0] === "pr" && args[1] === "checks") return p.checks && p.checks.length ? {ok: true, out: JSON.stringify(p.checks), err: ""} : {ok: false, out: "", err: "no checks reported on the 'b' branch"};
+    if (args[0] === "run" && args.includes("--json")) return {ok: true, out: JSON.stringify(Object.values(prs).find(x => x.run)?.run || {status: "completed", conclusion: "failure", attempt: 1}), err: ""};
+    if (args[0] === "run" && args[1] === "rerun") return Object.values(prs).some(x => x.canRerun) ? {ok: true, out: "", err: ""} : {ok: false, out: "", err: "run 11 cannot be rerun"};
     if (args[0] === "run" && args[1] === "view") return {ok: true, out: "noise\n" + (Object.values(prs).find(x => x.log) || {}).log, err: ""};
     if (args[0] === "pr" && args[1] === "merge") { const r = p.merge || "ok"; if (r === "ok") { p.view.state = "MERGED"; return {ok: true, out: "", err: ""}; } return {ok: false, out: "", err: r}; }
     return {ok: false, out: "", err: "unknown " + args.join(" ")};
@@ -82,37 +84,48 @@ test("queueAdd: one entry per PR, queued again on a second add; UI jobs are mark
   assert.equal(briefHasUiReview("Tiny UI: one CSS rule\nUI review: skipped\n"), false, "a Tiny UI brief needs no sign-off");
 });
 
-test("a job no runner picked up is re-run once by the queue (annotation or log), not filed as CI red; a second failure on the same head files the row", () => {
-  const NOT = "The job was not acquired by Runner of type hosted even after multiple attempts";
-  for (const where of ["annotation", "log"]) {
-    const prs = {"o/r#7": {view: view(), checks: [{name: "swift", bucket: "fail", link: "https://github.com/o/r/actions/runs/11/job/22"}, {name: "test", bucket: "pass"}]}};
-    const calls = [];
-    const gh = args => {
-      calls.push(args.join(" "));
-      if (args[0] === "pr" && args[1] === "view") return {ok: true, out: JSON.stringify(prs["o/r#7"].view), err: ""};
-      if (args[0] === "pr" && args[1] === "checks") return {ok: true, out: JSON.stringify(prs["o/r#7"].checks), err: ""};
-      if (args[0] === "api") return where === "annotation" ? {ok: true, out: JSON.stringify([{message: NOT}]), err: ""} : {ok: true, out: "[]", err: ""};
-      if (args[0] === "run" && args[1] === "view") return {ok: true, out: where === "log" ? NOT : "", err: ""};
-      if (args[0] === "run" && args[1] === "rerun") return {ok: true, out: "", err: ""};
-      return {ok: false, out: "", err: "unknown"};
-    };
+test("a red check is rerun once per head (to-dos #2094, #2088): nothing filed while it runs; green merges, red again files the row", () => {
+  const e8 = () => entry({key: "o/r#8", number: 8, url: "https://github.com/o/r/pull/8"});
+  const p = {view: view({number: 8}), checks: RED, log: "FAIL 1 test", canRerun: true, run: {status: "in_progress", conclusion: "", attempt: 1}};
+  const {gh, calls} = fakeGh({"o/r#8": p});
+  const reruns = () => calls.filter(c => c.startsWith("run rerun"));
+  let es = [e8()];
+  const saved = [];
+  const pass = min => mergePass(es, {gh, now: T + min * 60000, save: (k, patch) => saved.push([k, patch, reruns().length])});
+  assert.equal(pass(0).rows.length, 0); assert.deepEqual(reruns(), [], "the run is still going");
+  p.run = {status: "completed", conclusion: "failure", attempt: 1};
+  const r = pass(2);
+  assert.deepEqual(reruns(), ["run rerun 11 -R o/r --failed"]); assert.deepEqual([r.rows, r.lines], [[], []]);
+  assert.deepEqual(saved, [["o/r#8", {rerun: {sha: "abc1234def", at: T + 120000, runs: {11: 1}}}, 0]], "written down before the rerun is asked for");
+  assert.equal(es[0].state, "waiting"); assert.match(es[0].why, /^test: red once; rerunning/);
+  // a restart: the entry as it was stored
+  es = [{...e8(), ...saved[0][1]}];
+  assert.equal(pass(4).rows.length, 0); assert.equal(reruns().length, 1);
+  p.run = {status: "completed", conclusion: "failure", attempt: 2};
+  const r3 = pass(20);
+  assert.equal(r3.rows.length, 1); assert.equal(r3.rows[0].title, "CI red: o/r#8 test"); assert.equal(reruns().length, 1);
+  assert.equal(pass(22).rows.length, 1, "the row stays while it is red");
+  p.checks = GREEN;
+  assert.equal(pass(24).rows.length, 0); assert.equal(es[0].status, "merged");
+});
+
+test("a refused rerun, or a red check outside Actions, is filed at once and stays filed", () => {
+  for (const checks of [RED, [{name: "ext", bucket: "fail", link: "https://ci.example/9"}]]) {
+    const {gh, calls} = fakeGh({"o/r#7": {view: view(), checks, log: "FAIL"}});
     const es = [entry()];
-    const r = mergePass(es, {gh, now: T});
-    assert.deepEqual(calls.filter(c => c.startsWith("run rerun")), ["run rerun 11 -R o/r --failed"], where);
-    assert.equal(r.rows.length, 0, where); assert.match(r.lines[0], /no runner picked up swift; re-ran it once/);
-    assert.equal(es[0].status, "queued"); assert.equal(es[0].rerun.sha, "abc1234def");
-    const r2 = mergePass(es, {gh, now: T + 1});   // still red on the same head: one re-run only, now it is filed
-    assert.equal(calls.filter(c => c.startsWith("run rerun")).length, 1, "re-run once per head");
-    assert.equal(r2.rows.length, 1); assert.equal(r2.rows[0].title, "CI red: o/r#7 swift");
+    assert.equal(mergePass(es, {gh, now: T}).rows.length, 1); assert.equal(mergePass(es, {gh, now: T + 120000}).rows.length, 1);
+    assert.equal(calls.filter(c => c.startsWith("run rerun")).length, checks === RED ? 1 : 0);
   }
 });
 
-test("a real failure is never re-run", () => {
-  const prs = {"o/r#8": {view: view({number: 8}), checks: RED, log: "FAIL 1 test"}};
-  const {gh, calls} = fakeGh(prs);
-  const r = mergePass([entry({key: "o/r#8", number: 8, url: "https://github.com/o/r/pull/8"})], {gh, now: T});
-  assert.ok(!calls.some(c => c.startsWith("run rerun")));
-  assert.equal(r.rows.length, 1);
+test("queuePass writes the rerun mark to the queue file, so the next process does not rerun", t => {
+  const d = tempDir(t, "rh-mq-");
+  withQueue(d, "seed", box => { box.entries.push(entry()); }, T);
+  const p = {view: view(), checks: RED, log: "FAIL", canRerun: true}, {gh, calls} = fakeGh({"o/r#7": p});
+  queuePass(d, {gh: args => { if (args[1] === "rerun") assert.equal(queueLoad(d).entries[0].rerun.sha, "abc1234def"); return gh(args); }, now: T});
+  queuePass(d, {gh, now: T + 120000});
+  assert.equal(calls.filter(c => c.startsWith("run rerun")).length, 1);
+  assert.equal(queueLoad(d).entries[0].state, "waiting");
 });
 
 test("the pass: green merges (squash, pinned to the head); red files a For Claude row with the check, log tail, branch and worktree", () => {
@@ -133,9 +146,9 @@ test("the pass: green merges (squash, pinned to the head); red files a For Claud
   // the row is a valid watcher result (kind and lines pass the bridge's check)
   assert.deepEqual(watcherResultParse(watcherResultLine({rows: r.rows, lines: r.lines})).rows[0].kind, "for-claude");
   // the next pass reads no log again for the same head; a fix pushed and green merges, and the row leaves the result
-  const before = calls.filter(c => c.startsWith("run view")).length;
+  const before = calls.filter(c => c.endsWith("--log-failed")).length;
   mergePass(es, {gh, now: T + 1});
-  assert.equal(calls.filter(c => c.startsWith("run view")).length, before, "one log read per head");
+  assert.equal(calls.filter(c => c.endsWith("--log-failed")).length, before, "one log read per head");
   Object.assign(prs["o/r#8"], {view: view({number: 8, title: "Break it", headRefOid: "fixed00"}), checks: GREEN});
   const r3 = mergePass(es, {gh, now: T + 2});
   assert.equal(r3.rows.length, 0); assert.equal(es[1].status, "merged");

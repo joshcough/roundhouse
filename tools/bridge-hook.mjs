@@ -349,7 +349,7 @@ async function workGuard(ev) {
 // registered AI's turn that ends with text but sent nothing to the chat since its last input (a chat message, GRANT,
 // REPORT, a worker's hand-back, a task notice: tools/reply-guard.mjs) is refused ONCE, naming the --say fix; if the next
 // stop of that same turn still sent nothing, the hook posts the text itself (POST /v1/inbox, as --say does), line breaks
-// and all. A housekeeping turn stays silent (reply-guard.mjs quiet, #367): WATCH RENEW/DUPLICATE or a dead watcher restarted, QUEUE READY with no worker started, MERGE QUEUE. stopGuard "remind" in hook.json
+// and all. A turn counts as sent when a CLI call printed the bridge's receipt "note #N delivered" (#387: any form, e.g. --todo-add --reply-text). A housekeeping turn stays silent (reply-guard.mjs quiet, #367): WATCH RENEW/DUPLICATE or a dead watcher restarted, QUEUE READY with no worker started, MERGE QUEUE, a worker waiting on its own background work (#384). stopGuard "remind" in hook.json
 // never refuses: it posts at once. hook.json guards.replyToChat: false
 // turns it off. <state>/reply-guard.json {session, turn, step: "refused"|"posted", text} keeps it to once per turn; a refused turn
 // overtaken by a new input (a task notice) before its second stop gets its post then. A failed post refuses once with the --say fix.

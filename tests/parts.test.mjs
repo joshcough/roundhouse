@@ -213,7 +213,9 @@ test("parts: DELETE kills the whole process group → cancelled; the timeout doe
 });
 
 test("parts: the Claude writer — flags, marked child, prompt on stdin, four fields kept, take 2 asks for a different take", async t => {
-  const b = await bridge(t);
+  // this test is about answers, not the time limit (the next one is): the limit is far off, so a stall of this Mac (it
+  // slept 12 s mid-suite, to-do #2145) does not turn a usage limit into "took longer". Nothing here waits for it.
+  const b = await bridge(t, {BRIDGE_PARTS_CLAUDE_MS: "30000"});
   assert.equal((await b.req("POST", "/v1/parts/" + ID(), CLAUDE("claude-sonnet", "ASKED FOR: bass", {takes: 2}))).status, 200);
   const j = await b.poll(ID(), x => x.status !== "running");
   assert.equal(j.status, "done", JSON.stringify(j)); assert.equal(j.writer, "claude-sonnet"); assert.equal(j.stage, "done");

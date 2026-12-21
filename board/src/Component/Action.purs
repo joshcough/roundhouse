@@ -114,7 +114,11 @@ data Action
   | ConnPopSettings -- its "Connection settings" link: close it, open Settings > Connection
   | KeepBoxFocus Event -- #2010 review: a press on Send keeps the focus (and a phone's keyboard) in the message box
   | SessionMenu Boolean -- story #357: the header's Claude menu (Compact, Clear, Restart) opens or closes
-  | SessionPick String -- a pick in it: "compact" runs at once; "clear" and "restart" ask first
+  | SessionPick String -- a pick in it: "compact" asks what to keep; "clear" and "restart" ask first
+  | CompactDraft String -- to-do #2064: Compact's box, the note being typed
+  | CompactKey KeyboardEvent -- Cmd or Ctrl+Return in it compacts
+  | CompactSend -- its Compact: POST /v1/session/compact with the note; the box stays, note kept, when it fails
+  | CompactCancel -- its Cancel: closed, the note dropped
   | SessionCancel -- the confirm's Cancel: the menu closes, nothing is sent
   | SessionConfirm String -- the confirm's answer: POST /v1/session/clear or /v1/session/restart
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)

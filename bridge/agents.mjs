@@ -2501,7 +2501,8 @@ export function agentsCounts(box, now = Date.now()) {
 }
 // Live workers: agent rows (no task: a job, service or workflow has one) that no other agent started (`parent`), running,
 // waiting or paused (queued is held back: no slot yet). ONE rule for the worker limit, QUEUE READY (bridge/queue.mjs) and
-// the Work tab's headline, so the board and the queue can never disagree.
+// the Work tab's headline, so the board and the queue never disagree (but for a new row's young time: queue.mjs queueWorkers
+// counts it from its start, the headline once it is listed).
 const WORKER_LIVE = ["running", "waiting", "paused"];
 export const liveWorkerRows = rows => (rows || []).filter(a => a && !a.task && !a.parent && WORKER_LIVE.includes(a.state));
 // The Work tab's headline and pills (docs/plans/2026-12-15-lanes-and-counts.md, part 2: "Now 20" was every unfinished

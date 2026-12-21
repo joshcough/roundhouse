@@ -50,13 +50,14 @@ decodeAiText j = do
   pure { label: strOr "" o "label", tip, warning: str o "warning" }
 
 -- | Compact (to-do #516, bridge/compact.mjs): sent to both boards (the Mac's and the apps', #1492), only while the main Claude runs inside
--- | tmux (no field: no button). ready: it is idle, so Compact types /compact now; why: the first reason it is not.
-type Compact = { ready :: Boolean, why :: String }
+-- | tmux (no field: no button). ready: it is idle, so Compact types /compact now; why: the first reason it is not. noteMax:
+-- | the longest note on what to keep this bridge takes (to-do #2064); 0 from an older bridge, which takes none.
+type Compact = { ready :: Boolean, why :: String, noteMax :: Int }
 
 decodeCompact :: Json -> Maybe Compact
 decodeCompact j = do
   o <- obj j
-  pure { ready: boolOr false o "ready", why: strOr "" o "why" }
+  pure { ready: boolOr false o "ready", why: strOr "" o "why", noteMax: intOr 0 o "noteMax" }
 
 -- | Clear and Restart (story #357, bridge/server.mjs sessionStatus): sent with compact, so only inside tmux. clear: Compact's
 -- | idle rules; restart: ready unless the pane was not started by a Roundhouse launcher (why), plus what stops with it

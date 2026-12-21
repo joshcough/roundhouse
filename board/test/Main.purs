@@ -40,6 +40,7 @@ import Test.JiraSpec as Jira
 import Test.JiraGraphSpec as JiraGraph
 import Test.PlanSpec as Plan
 import Test.PlanLiveSpec as PlanLive
+import Test.PlanOrderSpec as PlanOrder
 import Test.TodoDetailSpec as TodoDetail
 import Test.TodoPicturesSpec as TodoPictures
 import Test.TodoStepsSpec as TodoSteps
@@ -160,6 +161,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   JiraGraph.spec
   Plan.spec
   PlanLive.spec
+  PlanOrder.spec
   Shots.spec
   Links.spec
   Refs.spec

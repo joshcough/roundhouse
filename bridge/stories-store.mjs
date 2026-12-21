@@ -128,6 +128,19 @@ function story(s, where, repos) {
   return out;
 }
 
+// The served order: ranked (by rank), then not ranked (oldest first), then closed (closed lately first); ties keep
+// the order given.
+function rankSort(stories) {
+  const at = s => String(s.createdAt || ""), closed = s => String(s.closedAt || "");
+  return stories.map((s, i) => [s, i]).sort(([a, i], [c, j]) => {
+    const group = s => !s.open ? 2 : s.rank != null ? 0 : 1, ga = group(a), gc = group(c);
+    if (ga !== gc) return ga - gc;
+    if (ga === 0) return a.rank - c.rank || i - j;
+    if (ga === 1) return at(a).localeCompare(at(c)) || i - j;
+    return closed(c).localeCompare(closed(a)) || i - j;
+  }).map(([s]) => s);
+}
+
 // POST /v1/stories's snapshot → {repos, order, orderError?, stories, errors, more?} (all checked), or throws a 400.
 export function storiesParse(b, old) {
   if (!isObj(b)) throw fail(400, "a stories sync is {repos, order, stories, errors}");
@@ -164,21 +177,16 @@ export function storiesParse(b, old) {
   if (orderError) for (const s of fresh) { const w = was.get(key(s.ref)); if (s.open && s.rank == null && w && w.rank != null) s.rank = w.rank; }
   // a repo whose read failed keeps the stories the stored snapshot had for it
   const kept = ((old && old.stories) || []).filter(s => failed.has(key(repoOf(s.ref))) && !seen.has(key(s.ref)));
-  const at = s => String(s.createdAt || ""), closed = s => String(s.closedAt || "");
-  const ranked = [...fresh, ...kept].map((s, i) => [s, i]).sort(([a, i], [c, j]) => {
-    const group = s => !s.open ? 2 : s.rank != null ? 0 : 1, ga = group(a), gc = group(c);
-    if (ga !== gc) return ga - gc;
-    if (ga === 0) return a.rank - c.rank || i - j;
-    if (ga === 1) return at(a).localeCompare(at(c)) || i - j;
-    return closed(c).localeCompare(closed(a)) || i - j;
-  }).map(([s]) => s).slice(0, STORIES_MAX);
+  const ranked = rankSort([...fresh, ...kept]).slice(0, STORIES_MAX);
   const errors = list(b.errors, 200, "", "errors").slice(0, STORIES_ERRORS_MAX).map(e => line(e, STORY_CAPS.error)).filter(Boolean);
   return {repos, order, ...(orderError ? {orderError} : {}), stories: ranked, errors, ...(more ? {more: true} : {})};
 }
 
-// Apply a post to the box (mutates; answers whether anything changed).
-export function storiesSync(box, b, now = Date.now()) {
+// Apply a post to the box (mutates; answers whether anything changed). talk: his moves not yet written to the order
+// issue (story #399) go in again before the compare.
+export function storiesSync(box, b, now = Date.now(), talk = null) {
   const next = storiesParse(b, box);
+  if (talk) storiesMovesApply(next, talk, now);
   const shape = x => JSON.stringify({repos: (x.repos || []).map(r => ({...r, at: undefined})), order: x.order || null, orderError: x.orderError || "", stories: x.stories || [], errors: x.errors || [], more: !!x.more});
   const changed = shape(box) !== shape(next);
   box.repos = next.repos.map(r => (r.error ? r : {...r, at: now}));
@@ -248,9 +256,10 @@ export function storiesText(j) {
 export function storiesTalkLoad(file, now = Date.now()) {
   try {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (isObj(j) && Number.isFinite(+j.since)) return {since: +j.since, seen: Array.isArray(j.seen) ? j.seen.map(String).slice(-STORY_SEEN_MAX) : [], replies: Array.isArray(j.replies) ? j.replies.filter(r => isObj(r) && Number.isInteger(r.id) && storyRef(r.ref) && typeof r.text === "string") : []};
+    if (isObj(j) && Number.isFinite(+j.since)) return {since: +j.since, seen: Array.isArray(j.seen) ? j.seen.map(String).slice(-STORY_SEEN_MAX) : [], replies: Array.isArray(j.replies) ? j.replies.filter(r => isObj(r) && Number.isInteger(r.id) && storyRef(r.ref) && typeof r.text === "string") : [],
+      moves: Array.isArray(j.moves) ? j.moves.filter(m => isObj(m) && Number.isInteger(m.id) && storyRef(m.ref) && isObj(m.place) && Number.isFinite(+m.at)) : [], moveNext: Number.isInteger(j.moveNext) && j.moveNext > 0 ? j.moveNext : 1};
   } catch { /* none yet */ }
-  return {since: now, seen: [], replies: []};
+  return {since: now, seen: [], replies: [], moves: [], moveNext: 1};
 }
 export const storiesTalkSave = save;
 
@@ -290,4 +299,80 @@ export function storiesPosted(talk, ids) {
   const gone = new Set((Array.isArray(ids) ? ids : []).map(Number)), n = talk.replies.length;
   talk.replies = talk.replies.filter(r => !gone.has(r.id));
   return n - talk.replies.length;
+}
+
+// ---------------------------------------------------------------- his order (story #399)
+// A drag on the Plan's Up next (POST /v1/stories/order {ref, before | after: ref} or {ref, top: true}, his tap only).
+// The bridge never writes the order issue: the move is put into the stored snapshot at once (the boards and the queue's
+// "ready stories" read that order) and waits in stories-talk.json's `moves` until the Stories watcher has written it to
+// the order issue (stories.mjs rank, the same write) and said so ({moved: [id]}). Until then each sync is given the
+// moves again, so a pass that read the issue before the write does not undo them. One older than a day is dropped.
+export const STORY_MOVES_MAX = 50, STORY_MOVE_KEEP_MS = 24 * 3600 * 1000;
+
+// A move as POST /v1/stories/order sends it → {ref, place: {top: true} | {before: ref} | {after: ref}}, or throws a 400.
+export function storiesMoveParse(b) {
+  if (!isObj(b)) throw fail(400, "a move is {ref, before | after: ref} or {ref, top: true}");
+  const ref = storyRef(b.ref);
+  if (!ref) throw fail(400, "ref is owner/repo#12");
+  const given = ["top", "before", "after"].filter(k => b[k] != null && b[k] !== false);
+  if (given.length !== 1) throw fail(400, "give one of top, before, after");
+  if (given[0] === "top") { if (b.top !== true) throw fail(400, "top is true"); return {ref, place: {top: true}}; }
+  const anchor = storyRef(b[given[0]]);
+  if (!anchor) throw fail(400, given[0] + " is owner/repo#12");
+  if (key(anchor) === key(ref)) throw fail(400, "a story is not moved next to itself");
+  return {ref, place: {[given[0]]: anchor}};
+}
+
+// Put one move into the stories (mutates their ranks and order). → true, or a reason it cannot (the story is not open,
+// or the anchor is not an open story in the order).
+function applyMove(box, m) {
+  const ranked = box.stories.filter(s => s.open && s.rank != null).sort((a, c) => a.rank - c.rank);
+  const me = box.stories.find(s => key(s.ref) === key(m.ref));
+  if (!me || !me.open) return m.ref + " is not an open story on the list";
+  const rest = ranked.filter(s => s !== me);
+  let at = 0;
+  if (!m.place.top) {
+    const anchor = m.place.before || m.place.after, i = rest.findIndex(s => key(s.ref) === key(anchor));
+    if (i < 0) return anchor + " is not a ranked open story";
+    at = m.place.before ? i : i + 1;
+  }
+  rest.splice(at, 0, me);
+  rest.forEach((s, i) => { s.rank = i + 1; });
+  box.stories = rankSort(box.stories);
+  return true;
+}
+
+// His move: checked against the snapshot, put into it and kept for the watcher. → the move kept ({id, ref, place, at}),
+// or throws (404: no such open story; 409: the anchor is not ranked).
+export function storiesMoveAdd(box, talk, move, now = Date.now()) {
+  if (!box || box.bad || !Array.isArray(box.stories)) throw fail(404, "there is no stories list yet");
+  const why = applyMove(box, move);
+  if (why !== true) throw fail(/is not an open story/.test(why) ? 404 : 409, why);
+  const id = talk.moveNext || 1;
+  talk.moveNext = id + 1;
+  const e = {id, ref: move.ref, place: move.place, at: now};
+  // a later move of the same story replaces the earlier one (the last place is what he wants)
+  talk.moves = [...(talk.moves || []).filter(x => key(x.ref) !== key(move.ref)), e].slice(-STORY_MOVES_MAX);
+  box.last = (+box.last || 0) + 1;
+  return e;
+}
+
+// The moves still to write, in the order he made them (one older than a day is given up). → [{id, ref, top?|before?|after?}]
+export function storiesMoves(talk, now = Date.now()) {
+  talk.moves = (talk.moves || []).filter(m => now - m.at < STORY_MOVE_KEEP_MS);
+  return talk.moves.map(m => ({id: m.id, ref: m.ref, ...m.place}));
+}
+
+// A fresh snapshot from the watcher: his moves not yet written go in again. → how many applied.
+export function storiesMovesApply(box, talk, now = Date.now()) {
+  let n = 0;
+  for (const m of (talk.moves || []).filter(x => now - x.at < STORY_MOVE_KEEP_MS)) if (applyMove(box, m) === true) n++;
+  return n;
+}
+
+// The watcher wrote these (move ids), or gave them up. Answers how many left the list.
+export function storiesMoved(talk, ids) {
+  const gone = new Set((Array.isArray(ids) ? ids : []).map(Number)), n = (talk.moves || []).length;
+  talk.moves = (talk.moves || []).filter(m => !gone.has(m.id));
+  return n - talk.moves.length;
 }

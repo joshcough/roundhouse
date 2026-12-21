@@ -33,13 +33,22 @@ module Component.PlanHelpers
   , planCount
   , flagWords
   , storyRepoCheck
+  , workOrder
+  , orderOf
+  , Ahead
+  , aheadOfBlocker
+  , aheadLine
+  , Place(..)
+  , movePlace
+  , moveBy
   ) where
 
 import Prelude
 
 import Bridge.Types.Story (Criterion, OnIt, StoriesPage, Story)
 import Control.Alt ((<|>))
-import Data.Array (any, filter, find, foldl, head, length, nub, null)
+import Data.Array (any, deleteAt, filter, find, findIndex, foldl, head, index, insertAt, length, mapWithIndex, nub, null, reverse, take, drop)
+import Data.Tuple (Tuple(..))
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing)
@@ -281,3 +290,68 @@ branchUrl u b
       Nothing -> case lastIndexOf (Pattern "/pull/") u of
         Just i -> Just (SCU.take i u <> "/tree/" <> b)
         Nothing -> Nothing
+
+-- | Story #399: the work order, the Up next group's stories in the served order (ranked first, then not ranked oldest
+-- | first; nobody on them yet), whatever the lane's filters: the numbers 1, 2, 3 the list and the graph both show.
+workOrder :: Array Story -> Array String
+workOrder all' = map _.ref (groups noPlanFilter all').upNext
+
+-- | A story's number in the work order (1 is next), by its reference (any case).
+orderOf :: Array Story -> Map String Int
+orderOf all' = M.fromFoldable (mapWithIndex (\i r -> Tuple (toLower r) (i + 1)) (workOrder all'))
+
+-- | A story planned before one of its own open blockers: the blocker later in the work order (the first such).
+type Ahead = { ref :: String, title :: String, n :: Int }
+
+aheadOfBlocker :: Map String Int -> Story -> Maybe Ahead
+aheadOfBlocker nums s = do
+  mine <- M.lookup (toLower s.ref) nums
+  head
+    ( foldl
+        ( \acc b -> case M.lookup (toLower b.ref) nums of
+            Just n | b.open && n > mine -> acc <> [ { ref: b.ref, title: fromMaybe b.ref b.title, n } ]
+            _ -> acc
+        )
+        []
+        s.blockedBy
+    )
+
+-- | "Planned before its blocker: Index songs (number 6). Claude skips it until that one is done." (the queue lists only
+-- | ready stories, so a blocked one is passed over, never waited on).
+aheadLine :: Ahead -> String
+aheadLine a = "Planned before its blocker: " <> a.title <> " (number " <> show a.n <> "). Claude skips it until that one is done."
+
+-- | Where a move puts a story, as POST /v1/stories/order takes it (the order issue's anchors are ranked stories).
+data Place = Top | Before String | After String
+
+derive instance eqPlace :: Eq Place
+
+instance showPlace :: Show Place where
+  show Top = "Top"
+  show (Before r) = "Before " <> r
+  show (After r) = "After " <> r
+
+-- | The story `ref` dropped at index `to` of Up next (counted without it): before the first ranked story after that
+-- | spot, else after the last ranked one before it, else the top. Nothing when it would not move.
+movePlace :: Array Story -> String -> Int -> Maybe Place
+movePlace up ref to = do
+  from <- findIndex (\s -> toLower s.ref == toLower ref) up
+  me <- index up from
+  rest <- deleteAt from up
+  let at = max 0 (min (length rest) to)
+  if at == from then Nothing else pure unit
+  moved <- insertAt at me rest
+  let
+    after = drop (at + 1) moved
+    before = reverse (take at moved)
+    ranked x = isJust x.rank
+  pure case find ranked after, find ranked before of
+    Just a, _ -> Before a.ref
+    _, Just b -> After b.ref
+    _, _ -> Top
+
+-- | A move of one place up (-1) or down (+1), from the keyboard: Nothing at an end.
+moveBy :: Array Story -> String -> Int -> Maybe Place
+moveBy up ref d = do
+  from <- findIndex (\x -> toLower x.ref == toLower ref) up
+  movePlace up ref (from + d)

@@ -57,8 +57,10 @@ import Graph.Zoom (ZoomOp(..), clampZoom, fitZoom, stepZoom)
 import Graph.Zoom as Zoom
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, filterRows, issues, jiraAvailable, jiraDue, jiraPath, noJira, pickedLists)
 import Component.JiraPanel as JiraPanel
-import Bridge.Types.Story (decodeStoriesPage)
-import Component.PlanHelpers (PlanFilter, PlanState, applyStories, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
+import Bridge.Types.Story (Story, decodeStoriesPage)
+import Component.PlanHelpers (PlanFilter, PlanState, Place(..), applyStories, moveBy, movePlace, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
+import Component.PlanHelpers (groups) as PlanGroups
+import Bridge.MonadBridge (storyOrderPost) -- story #399
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.PlanUsage (planChip)
 import Component.PlanPopover as PlanPopover
@@ -131,7 +133,7 @@ import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Number as Number
 import Data.String (Pattern(..), contains, joinWith, split, stripPrefix, toLower, trim)
 import Data.Int (fromString, round) as Int
-import Data.Tuple (Tuple(..))
+import Data.Tuple (Tuple(..), snd)
 import Effect (Effect)
 import Effect.Aff (Milliseconds(..), attempt, delay, message)
 import Effect.Aff.Class (class MonadAff, liftAff)
@@ -148,7 +150,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -379,6 +381,9 @@ type State =
   , planTrail :: Array String -- the stories a jump came from (Back returns to the last one)
   , planFilter :: PlanFilter -- its repo chip (board.planRepo) and Ready only (board.planReady); the text is the lane bar's filter
   , planDoneOpen :: Boolean -- Done lately unfolded
+  , planDrag :: Maybe { ref :: String, from :: Number, over :: Maybe Int, moved :: Boolean } -- story #399: a story dragged in Up next
+  , planOrderBusy :: Boolean -- story #399: a move being saved
+  , planOrderNote :: Maybe { ref :: String, text :: String, bad :: Boolean } -- story #399: what the last move did, shown under that story
   , storyRepoDraft :: String -- Settings > Watchers > Stories: the repo being typed
   , storyRepoError :: Maybe String -- why Add refused it (shown under the field)
   , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (both boards)
@@ -596,6 +601,9 @@ initialState i =
   , planTrail: []
   , planFilter: noPlanFilter
   , planDoneOpen: false
+  , planDrag: Nothing
+  , planOrderBusy: false
+  , planOrderNote: Nothing
   , storyRepoDraft: ""
   , storyRepoError: Nothing
   , watchers: []
@@ -1026,7 +1034,7 @@ panesView s =
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
-    Plan -> PlanPanel.render { scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
+    Plan -> PlanPanel.render { order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
     Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   maybe' :: forall a. a -> Maybe a -> a
@@ -1091,7 +1099,7 @@ graphProps s l room =
     let
       sg = storyGraph (projPlanFilter s) (maybe [] _.stories (projPlan s).page)
     in
-      { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
+      { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", badge: \id -> M.lookup id sg.badges, ordered: true, lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
   else if l == LJira then
     -- story #363: the tickets the Jira tab shows (its list chip and filter box), an arrow from blocker to blocked and a
     -- dashed one to a parent or epic; a box opens the ticket in Jira
@@ -1099,15 +1107,15 @@ graphProps s l room =
       shown = issues (map (\x -> x { rows = filterRows (if s.tab == Jira then s.filter else "") x.rows }) (pickedLists s.jiraPick s.jira.lists))
       tg = ticketGraph s.jiraShowDone s.jira.host shown (jiraWork s.todos s.agents.agents)
     in
-      { graph: if s.jira.loaded then Just tg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.jira.graph", lone: "No links", none: jiraNone tg, wide: wideOf, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just s.jiraZoom, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just s.jiraShowDone, lead: readyLead tg }
+      { graph: if s.jira.loaded then Just tg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: jiraNone tg, wide: wideOf, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just s.jiraZoom, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just s.jiraShowDone, lead: readyLead tg }
   else if l == LMrs then
-    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded (projChanges s)) (projTodos s)) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: if Proj.narrowed s.project then Nothing else hiddenText s.changesHidden, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
+    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded (projChanges s)) (projTodos s)) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", badge: const Nothing, ordered: false, lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: if Proj.narrowed s.project then Nothing else hiddenText s.changesHidden, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
   else
     -- #2032: the lane's tab filters it; the rows kept only for a link are dimmed; lone rows group by kind
     let
       tg = tabGraph s.todoTab <<< projGraph s <$> s.graph
     in
-      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
+      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", badge: const Nothing, ordered: false, lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
   where
   -- to-do #960: Wide only where the sheet is wider than the lane
   wideOf = if GraphPanel.wideHelps s.width room then Just (GraphWide (Just l)) else Nothing
@@ -1728,6 +1736,38 @@ handleAction = case _ of
     H.modify_ \st -> st { planFilter = st.planFilter { ready = b } }
     liftEffect (if b then Prefs.set "planReady" "1" else Prefs.remove "planReady")
   PlanDone b -> H.modify_ _ { planDoneOpen = b }
+  -- story #399: a drag in Up next (past 3 px it is a drag; the drop spot is how many of the other rows' middles are above
+  -- the pointer), or the arrow keys on a grip; either sends one move to the bridge
+  PlanDragStart ref e -> do
+    s <- H.get
+    unless (s.native || s.planOrderBusy || pointerButton e /= 0) do
+      liftEffect (capturePointer e)
+      liftEffect (preventDefault e)
+      H.modify_ _ { planDrag = Just { ref, from: pointerY e, over: Nothing, moved: false } }
+  PlanDragMove e -> do
+    s <- H.get
+    for_ s.planDrag \d -> when (d.moved || pastSlop d.from (pointerY e)) do
+      liftEffect (edgeScroll ".plan-upnext" (pointerY e)) -- near the lane's top or bottom edge, the list scrolls
+      mids <- liftEffect (midsOf ".plan-upnext .plan-drag-row")
+      let
+        me = fromMaybe (-1) (findIndex (\x -> x.ref == d.ref) (planUpNext s))
+        others = map snd (filter (\(Tuple i _) -> i /= me) (mapWithIndex Tuple mids))
+      H.modify_ _ { planDrag = Just d { moved = true, over = Just (length (filter (_ < pointerY e) others)) } }
+  PlanDragEnd -> do
+    s <- H.get
+    H.modify_ _ { planDrag = Nothing }
+    for_ s.planDrag \d -> when d.moved do
+      for_ (d.over >>= movePlace (planUpNext s) d.ref) (planMove d.ref)
+  PlanDragCancel -> H.modify_ _ { planDrag = Nothing }
+  PlanMoveKey ref e -> do
+    let d = if KE.key e == "ArrowUp" then Just (-1) else if KE.key e == "ArrowDown" then Just 1 else Nothing
+    for_ d \step -> do
+      liftEffect (preventDefault (KE.toEvent e))
+      s <- H.get
+      unless s.planOrderBusy do
+        for_ (moveBy (planUpNext s) ref step) \place -> do
+          planMove ref place
+          liftEffect (focusById ("plan-grip-" <> ref))
   ShowEnded b -> do
     H.modify_ _ { showEnded = b }
     liftEffect (if b then Prefs.set "changesShowEnded" "1" else Prefs.remove "changesShowEnded")
@@ -4079,3 +4119,23 @@ applyHost h = for_ h \x -> do
     when (t /= s1.tab) do
       H.modify_ _ { tab = t, cursor = Nothing }
       liftEffect (setHash ("/" <> paneSlug t))
+
+-- | Story #399: the Up next stories the Plan lane shows (its project and filters), in order.
+planUpNext :: State -> Array Story
+planUpNext s = (PlanGroups.groups (projPlanFilter s) (maybe [] _.stories (projPlan s).page)).upNext
+
+-- | Story #399: one move to the bridge (POST /v1/stories/order); its answer is the list in the new order.
+planMove :: forall o m. MonadAff m => MonadBridge m => String -> Place -> H.HalogenM State Action () o m Unit
+planMove ref place = do
+  H.modify_ _ { planOrderBusy = true, planOrderNote = Nothing }
+  r <- case place of
+    Top -> storyOrderPost ref "top" Nothing
+    Before a -> storyOrderPost ref "before" (Just a)
+    After a -> storyOrderPost ref "after" (Just a)
+  case r of
+    Right j -> do
+      for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
+      s <- H.get
+      let watcherOn = maybe false _.on (find (\w -> w.id == "stories") s.watchers)
+      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { ref, bad: false, text: "Moved. Claude follows this order from now on" <> (if watcherOn then "; GitHub's order issue is updated at the Stories watcher's next check." else "; GitHub's order issue is updated once the Stories watcher is on.") } }
+    Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { ref, text: "Not moved: " <> errorText e, bad: true } }

@@ -237,6 +237,14 @@ spec = describe "the Jira tab's graph (story #363)" do
     filter (\(Tuple k _) -> k /= "SDPC-49" && k /= "SDPC-50" && k /= "SDPC-66" && k /= "SDPC-58") (M.toUnfoldable on.ranks) `shouldEqual` (M.toUnfoldable tg.ranks :: Array (Tuple String Int))
     map (\k -> M.lookup k on.ranks) [ "SDPC-49", "SDPC-50", "SDPC-66" ] `shouldEqual` map Just [ 5, 5, 5 ]
 
+  it "#1937: top row: stories with an arrow first, stories with none at the right end (each side in its order)" do
+    let
+      nd k = { id: k, type: "jira", todo: Nothing, kind: Nothing, title: Just k, status: Just "", order: Just 0, agent: Nothing, change: Nothing, label: Just k, problem: Nothing, unseen: false }
+      g = { last: 0, days: 0, nodes: map nd [ "A", "B", "C", "D" ], edges: [ { from: "C", to: "D", done: false, problem: false } ] }
+      lay = L.makeRanked g (M.fromFoldable [ Tuple "A" 0, Tuple "B" 0, Tuple "C" 0, Tuple "D" 1 ])
+      xs = map _.x <$> traverseKeys lay [ "C", "A", "B" ]
+    xs `shouldEqual` Just (map (\i -> L.margin + i * (L.boxW + L.gapX)) [ 0.0, 1.0, 2.0 ])
+
   it "#1928: ready: a green cue and \"Ready\" for its status on exactly the open stories nothing open blocks" do
     p <- loadBig
     let

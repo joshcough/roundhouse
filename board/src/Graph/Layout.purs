@@ -256,7 +256,10 @@ makeRanked g ranks
         -- the first screen shows as many as fit (no hunting sideways for the next one)
         -- (its nodes' `order` first: the Jira graph puts stories not started before ones in progress)
         orderOf id = maybe 99999 (\n -> fromMaybe 99999 n.order) (M.lookup id byId)
-        topIds = map (\(Tuple id _) -> id) (sortBy (\(Tuple a f) (Tuple b g) -> compare (Tuple (orderOf a) f.x) (Tuple (orderOf b) g.x)) (filter (\(Tuple _ f) -> f.y == 0.0) r.boxes))
+        -- a box with a visible arrow (it blocks one or waits on one) goes before one with none, which sits at the right end
+        linkedIds = S.fromFoldable (concat (map (\e -> [ e.from, e.to ]) edges))
+        isolated id = if S.member id linkedIds then 0 else 1
+        topIds = map (\(Tuple id _) -> id) (sortBy (\(Tuple a f) (Tuple b g) -> compare (Tuple (isolated a) (Tuple (orderOf a) f.x)) (Tuple (isolated b) (Tuple (orderOf b) g.x))) (filter (\(Tuple _ f) -> f.y == 0.0) r.boxes))
         topX = M.fromFoldable (mapWithIndex (\i id -> Tuple id (toNumber i * (boxW + gapX))) topIds)
         boxes0 = map (\(Tuple id f) -> Tuple id (case M.lookup id topX of
           Just x -> f { x = x }

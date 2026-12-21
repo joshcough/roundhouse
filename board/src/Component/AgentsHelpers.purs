@@ -920,8 +920,14 @@ keyed todos t = mapMaybe (\n -> find (\y -> y.id == n && todoJiraKey true y == J
 type Card = { key :: String, ticket :: Maybe Ticket, entries :: Array Entry, todos :: Array Int }
 
 ticketCards :: (Agent -> Maybe Ticket) -> Array Entry -> Array Card
-ticketCards tk es = otherLast (cardsBy tk (const "") es)
+ticketCards tk es = A.sortWith urgency (otherLast (cardsBy tk (const "") es))
   where
+  -- issue #435 (UI review: the stuck card was last, below the fold): a card that needs him, then a stuck one, first;
+  -- the rest keep their order (sortWith is stable)
+  urgency c = case _.why <$> cardCause 0.0 0.0 c of
+    Just "needs-you" -> 0
+    Just "stuck" -> 1
+    _ -> 2
   -- the UI review: the rows with no ticket come after the cards, unless one of them needs him
   otherLast cs = filter (not <<< plainOther) cs <> filter plainOther cs
   plainOther c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
@@ -1019,17 +1025,18 @@ cardCause tz now c =
   stuckJobs e = filter (\a -> stalled a && isJob a) (own e.fold) <> filter (\a -> stalled a && (isJust a.check || not (active e.fold.lead))) (concatMap own e.kids)
   cut t = if S.length t > 32 then trim (S.take 31 t) <> "…" else t
   name a = kindOf a <> " " <> cut a.label
-  plain a = name a
-  quiet a = name a <> maybe "" (\t -> " · quiet " <> span (now - t)) a.lastAt
+  plain _ = ""
+  quiet a = maybe "" (\t -> "quiet " <> span (now - t)) a.lastAt
   -- the first part of its own line ("Waiting on main CI" → "on main CI"), its tokens filled
   waitWhat a =
     let
       first = fromMaybe "" (A.head (split (Pattern " · ") (line tz now a)))
     in
-      name a <> (if first == "" then "" else " · " <> fromMaybe first (stripPrefix (Pattern "Waiting ") first))
-  cause word why tone what a = { word, why, tone, row: a, what: what a }
+      fromMaybe first (stripPrefix (Pattern "Waiting ") first)
+  cause word why tone detailOf a = let d = detailOf a in { word, why, tone, row: a, detail: d, what: name a <> (if d == "" then "" else " · " <> d) }
 
-type Cause = { word :: String, why :: String, tone :: String, row :: Agent, what :: String }
+-- | what: "job Start isolated stack… · quiet 22m"; detail: the part after the row's name ("quiet 22m", "on CI", "").
+type Cause = { word :: String, why :: String, tone :: String, row :: Agent, what :: String, detail :: String }
 
 -- | Issue #435: an agent's newest commit in its worktree, on its card ("Last commit 4m ago: Board: card cause").
 commitLine :: Number -> Agent -> Maybe String

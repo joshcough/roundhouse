@@ -458,9 +458,10 @@ replyChip rows r = case r.kind of
   "card" ->
     let
       row = find (\a -> a.id == r.ref) rows.agents
-      about = if r.snippet == "" then "" else maybe "" (\a -> " · " <> aboutWord r.snippet <> ": " <> kindOf a <> " " <> a.label) row
+      -- UI review: the row's name only when it is not the to-do's own title again
+      about t = if r.snippet == "" then "" else maybe "" (\a -> " · " <> aboutWord r.snippet <> ": " <> kindOf a <> (if a.label == t.title then "" else " " <> a.label)) row
     in
-      if r.id > 0 then (\t -> "Re: to-do #" <> show r.id <> " " <> t.title <> about) <$> find (\t -> t.id == r.id) rows.todos
+      if r.id > 0 then (\t -> "Re: to-do #" <> show r.id <> " " <> t.title <> about t) <$> find (\t -> t.id == r.id) rows.todos
       else (\a -> "Re: " <> kindOf a <> " " <> a.label <> (if r.snippet == "" then "" else " · " <> aboutWord r.snippet)) <$> row
   -- #2010: "Re: Claude: …" read as a double colon; the chip says who in words
   "msg" -> Just ("Replying to you: " <> r.snippet)

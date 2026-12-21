@@ -370,6 +370,7 @@ renderOpen filtersOpen folds ws p =
       meta = todoLinks <> catMaybes
         [ (\x -> HH.span [ cls [ "ticket-extra" ], testId (tid <> ".extra") ] [ HH.text x ]) <$> (if t.kind == "jira" then Nothing else cardExtra c)
         , (\x -> HH.span [ cls [ "ticket-count" ], testId (tid <> ".count") ] [ HH.text x ]) <$> cardCount c
+        , if g == "finished" || isJust cardCauseNow then Nothing else Just replyBtn -- UI review: on the meta line, so the title keeps its room (with a cause: at the end of the cause's line)
         , case cardCause p.tz p.now c of
             -- issue #435: the cause, named, a link to its row ("Stuck: job Start isolated stack… · quiet 22m")
             Just x | g /= "finished" ->
@@ -384,7 +385,8 @@ renderOpen filtersOpen folds ws p =
                     , HP.attr (HH.AttrName "aria-label") (x.word <> ": " <> x.what <> ". Go to it")
                     , testId (tid <> ".causeLink")
                     ]
-                    [ HH.text x.what ]
+                    [ HH.text (causeText x) ]
+                , replyBtn
                 ]
             st -> (\x -> HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text x.text ]) <$> (case cardState c of
               Nothing | shut -> Just { text: groupWord g, tone: if g == "working" then "green" else "grey" } -- folded: still says how it stands
@@ -392,6 +394,8 @@ renderOpen filtersOpen folds ws p =
         ]
       -- issue #435 (#1986: "we need a top-level reply ... for each story or each main item in the work column"): the card's
       -- own Reply asks Claude about the whole item, quoting its to-do and the row its header names
+      -- UI review: "Stuck: agent quiet 36m" when the row's name is the card's own title again
+      causeText x = if Just x.row.label == title || Just x.row.label == map (\y -> y <> " story") title then kindOf x.row <> (if x.detail == "" then "" else " " <> x.detail) else x.what
       cardCauseNow = if g == "finished" then Nothing else cardCause p.tz p.now c
       leadId = maybe "" (_.head.fold.lead.id) (A.uncons c.entries)
       cardReplyTo = cardReply (if t.kind == "todo" then t.num else 0) (maybe leadId (_.row.id) cardCauseNow) (maybe "" _.why cardCauseNow)
@@ -401,10 +405,10 @@ renderOpen filtersOpen folds ws p =
           , HP.type_ HP.ButtonButton
           , HE.onClick \_ -> ReplyTo cardReplyTo
           , HP.title ("Ask Claude about " <> name <> " as a whole" <> maybe "" (\x -> ": your message quotes it and says what is " <> toLower x.word) cardCauseNow)
-          , HP.attr (HH.AttrName "aria-label") ("Reply to Claude about " <> name)
+          , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> name)
           , testId (tid <> ".reply")
           ]
-          [ HH.text "Reply" ]
+          [ HH.text (if t.kind == "todo" then "Ask about #" <> show t.num else "Ask about it") ] -- UI review: says what happens, never a second "Reply"
       -- msg #1840: a Finished card opens for this session only (FoldTicket's folds are kept)
       foldAct = if g == "finished" then OpenFinished t.key else FoldTicket t.key
       foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"
@@ -435,7 +439,6 @@ renderOpen filtersOpen folds ws p =
                         Nothing -> HH.span [ cls [ "ticket-name" ], testId (tid <> ".name") ] [ HH.text name ]
                     ]
                       <> map (\x -> HH.span [ cls [ "ticket-title", "ticket-title-tap" ], HE.onClick \_ -> foldAct, HP.title (maybe "" identity title <> "\n" <> foldWords), testId (tid <> ".title") ] [ HH.text x ]) (maybe [] pure title)
-                      <> (if g == "finished" then [] else [ replyBtn ])
                   )
               ]
                 <> metaHtml
@@ -458,7 +461,6 @@ renderOpen filtersOpen folds ws p =
                 ]
                   <> metaHtml
                   <> (if t.kind == "story" && title == Nothing then [] else [ HH.button [ cls [ "chip", "ticket-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> opener, HP.title (openWord <> " " <> t.ref <> (if t.kind == "story" then " on the Plan" else " in the To do list")), HP.attr (HH.AttrName "aria-label") (openWord <> " " <> name), testId (tid <> ".open") ] [ HH.text openWord ] ]) -- a story the Plan has not loaded would open the bare list: no button
-                  <> (if g == "finished" then [] else [ replyBtn ])
               )
 
   -- msg #806: an agent's Job rows fold into one line under it (its chevron; from 2 jobs up unless he chose otherwise);
@@ -666,7 +668,9 @@ renderOpen filtersOpen folds ws p =
   storyTag a = case M.lookup ("agent:" <> a.id) p.stories of
     Just t | Just k <- tk a, k.kind == "story", toLower k.ref == toLower t.ref -> Nothing
     x -> x
-  sentence a end = HH.span [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (sentenceHtml end (line p.tz p.now a))
+  sentence a end = HH.span [ cls [ "line", "tone-" <> a.show.tone ], testId ((if a.show.group == "finished" then "ai.agents.finishedAt." else "ai.agents.line.") <> a.id) ] (stuckWord a <> sentenceHtml end (line p.tz p.now a))
+  -- issue #435 (UI review: the header said Stuck, the row only "Quiet for"): an agent's own silent stall says the same word
+  stuckWord a = if a.show.kind == "stalled" && not (isJob a) && a.show.group == "working" then [ HH.span [ cls [ "stuck-word" ], testId ("ai.agents.stuck." <> a.id) ] [ HH.text "Stuck" ], sep ] else []
   -- to-do #932: a short later part (a time) never breaks inside; the last part carries the buttons, if any
   sentenceHtml end t =
     let

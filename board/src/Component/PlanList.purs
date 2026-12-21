@@ -6,6 +6,10 @@
 module Component.PlanList
   ( Item
   , Line
+  , AskView
+  , askButton
+  , askBox
+  , askNote
   , row
   , group
   , fold
@@ -19,9 +23,10 @@ import Prelude
 
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.PlanHelpers (Work)
+import Component.PlanHelpers (Work, askBtnId)
 import Component.View (empty, testId)
 import Data.Array (length, null)
+import Data.String (toLower, trim)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), maybe)
 import Halogen.HTML as HH
@@ -52,7 +57,52 @@ type Item =
   , work :: Array Work
   , open :: Action
   , label :: String
+  , ask :: Maybe AskView -- story #414: Ask Claude about this row (Nothing: the Jira rows)
   }
+
+-- | Story #414: Ask Claude about a story. ref and title name it; section is the page section it was asked from (Nothing:
+-- | from the story as a whole); open: its box is showing here; text: the words typed; busy: Ask Claude is sending; note:
+-- | what the last Ask did, in words.
+type AskView = { ref :: String, title :: String, section :: Maybe String, open :: Boolean, text :: String, busy :: Boolean, note :: Maybe { text :: String, bad :: Boolean } }
+
+-- | The Ask button: a Secondary chip at 44 px on a touch screen, naming the story (and section) to a screen reader.
+askButton :: forall w. String -> AskView -> HH.HTML w Action
+askButton tid a =
+  HH.button
+    [ cls [ "chip", "plan-ask-btn" ], HP.type_ HP.ButtonButton, HP.id (askBtnId a.ref a.section), HE.onClick \_ -> PlanAskOpen a.ref a.section, testId tid
+    , HP.attr (HH.AttrName "aria-expanded") (if a.open then "true" else "false")
+    , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> a.title <> maybe "" (\s -> ", " <> s) a.section)
+    ]
+    [ HH.text "Ask Claude" ]
+
+-- | The box under it: the tag it sends in words, the question, Ask Claude (Primary) and Cancel. The tag is shown, not
+-- | typed, so deleting it can never turn the question into a plain chat message.
+askBox :: forall w. String -> AskView -> Array (HH.HTML w Action)
+askBox tid a =
+  if not a.open then []
+  else
+    [ HH.div [ cls [ "plan-askbox" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> a.title) ]
+        [ HH.p [ cls [ "plan-ask-re", "dim" ], testId (tid <> ".re") ]
+            [ HH.text ("Re: story " <> a.ref <> maybe "" (\s -> " · from " <> s) a.section) ]
+        , HH.textarea
+            [ cls [ "plan-ask-input" ], HP.id "plan-ask-input", HP.rows 3, HP.value a.text, HP.disabled a.busy
+            , HP.placeholder ("Your question about " <> maybe "this story" (\s -> "the " <> toLower s) a.section)
+            , HP.attr (HH.AttrName "aria-label") ("Your question about " <> a.title <> maybe "" (\s -> ", " <> s) a.section)
+            , HE.onValueInput PlanAskInput, HE.onKeyDown PlanAskKey, testId (tid <> ".input")
+            ]
+        , HH.p [ cls [ "plan-ask-hint", "dim" ] ] [ HH.text "Claude answers in Chat and posts the answer under the story on GitHub. Cmd or Ctrl+Return sends; Escape closes." ]
+        , HH.div [ cls [ "plan-ask-btns" ] ]
+            [ HH.button [ cls [ "send", "plan-ask-send" ], HP.type_ HP.ButtonButton, HP.disabled (a.busy || trim a.text == ""), HE.onClick \_ -> PlanAskSend, testId (tid <> ".send") ] [ HH.text (if a.busy then "Sending…" else "Send question") ]
+            , HH.button [ cls [ "chip", "plan-ask-cancel" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PlanAskCancel, testId (tid <> ".cancel") ] [ HH.text "Cancel" ]
+            ]
+        ]
+    ]
+
+-- | What the last Ask did (sent, or not sent and why), under the story it was for.
+askNote :: forall w. String -> AskView -> Array (HH.HTML w Action)
+askNote tid a = case a.note of
+  Just n | not a.open -> [ HH.p [ cls [ "plan-ask-note", clsIf n.bad "plan-warn" ], testId tid, HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+  _ -> []
 
 row :: forall w. String -> Item -> HH.HTML w Action
 row ids it =
@@ -76,6 +126,7 @@ row ids it =
           )
       ]
         <> (if null it.work then [] else [ workStrip (ids <> ".work." <> it.key) it.work ])
+        <> maybe [] (\a -> [ HH.div [ cls [ "plan-row-ask" ] ] [ askButton (ids <> ".ask." <> it.key) a ] ] <> askBox (ids <> ".askbox." <> it.key) a <> askNote (ids <> ".asknote." <> it.key) a) it.ask
     )
 
 -- | A group: its heading with the count, a note when it has one, the rows.

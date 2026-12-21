@@ -1,0 +1,1020 @@
+{
+ "configured": true,
+ "last": 1,
+ "checkedAt": 1796855055315,
+ "host": "acme.atlassian.net",
+ "lists": [
+  {
+   "name": "Person and cases",
+   "jql": "project = SDPC AND (parent in (SDPC-70, SDPC-80) OR key in (SDPC-70, SDPC-80))",
+   "rows": [
+    {
+     "key": "SDPC-70",
+     "summary": "Person — PPP-70",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-70",
+     "type": "Epic",
+     "links": []
+    },
+    {
+     "key": "SDPC-80",
+     "summary": "Cases — PPP-72",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-80",
+     "type": "Epic",
+     "links": []
+    },
+    {
+     "key": "SDPC-71",
+     "summary": "The Person record: identity, names and audit fields",
+     "status": "Complete",
+     "cat": "done",
+     "assignee": "Dana Ruiz",
+     "url": "https://acme.atlassian.net/browse/SDPC-71",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-72",
+       "rel": "blocks",
+       "summary": "Search people by name, email or phone",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-73",
+       "rel": "blocks",
+       "summary": "Create a Person",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-77",
+       "rel": "blocks",
+       "summary": "A Person's contact channels: email, phone and mail",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-72",
+     "summary": "Search people by name, email or phone",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "assignee": "Dana Ruiz",
+     "url": "https://acme.atlassian.net/browse/SDPC-72",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-71",
+       "rel": "blockedBy",
+       "summary": "The Person record: identity, names and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-101",
+       "rel": "blockedBy",
+       "summary": "Upgrade the database driver",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-75",
+       "rel": "blocks",
+       "summary": "Merge duplicate people",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-97",
+       "rel": "blocks",
+       "summary": "Export people to CSV",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-73",
+     "summary": "Create a Person",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-73",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-71",
+       "rel": "blockedBy",
+       "summary": "The Person record: identity, names and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-74",
+       "rel": "blocks",
+       "summary": "Edit a Person's details",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-76",
+       "rel": "blocks",
+       "summary": "Link a Person to an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-82",
+       "rel": "blocks",
+       "summary": "Open a Case for a Person",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-74",
+     "summary": "Edit a Person's details",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-74",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-73",
+       "rel": "blockedBy",
+       "summary": "Create a Person",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-75",
+       "rel": "blocks",
+       "summary": "Merge duplicate people",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-79",
+       "rel": "blocks",
+       "summary": "Archive and restore a Person",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-75",
+     "summary": "Merge duplicate people",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-75",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-72",
+       "rel": "blockedBy",
+       "summary": "Search people by name, email or phone",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-74",
+       "rel": "blockedBy",
+       "summary": "Edit a Person's details",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-103",
+       "rel": "blockedBy",
+       "summary": "Set up the staging seed data",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-76",
+     "summary": "Link a Person to an Organization",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-76",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-73",
+       "rel": "blockedBy",
+       "summary": "Create a Person",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blockedBy",
+       "summary": "Create an Organization",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-77",
+     "summary": "A Person's contact channels: email, phone and mail",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-77",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-71",
+       "rel": "blockedBy",
+       "summary": "The Person record: identity, names and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-93",
+       "rel": "blocks",
+       "summary": "Notify a Person when their Case changes",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-78",
+     "summary": "Person permissions and client-side gating",
+     "status": "In Review",
+     "cat": "indeterminate",
+     "assignee": "Sam Okafor",
+     "url": "https://acme.atlassian.net/browse/SDPC-78",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-88",
+       "rel": "blocks",
+       "summary": "Case permissions",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-79",
+     "summary": "Archive and restore a Person",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-79",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-70",
+       "rel": "parent",
+       "summary": "Person — PPP-70",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-74",
+       "rel": "blockedBy",
+       "summary": "Edit a Person's details",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-60",
+       "rel": "blockedBy",
+       "summary": "Audit log service",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-81",
+     "summary": "The Case record and its statuses",
+     "status": "Complete",
+     "cat": "done",
+     "assignee": "Lee Park",
+     "url": "https://acme.atlassian.net/browse/SDPC-81",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-80",
+       "rel": "parent",
+       "summary": "Cases — PPP-72",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-82",
+       "rel": "blocks",
+       "summary": "Open a Case for a Person",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-84",
+       "rel": "blocks",
+       "summary": "Case timeline: notes and events",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-82",
+     "summary": "Open a Case for a Person",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-82",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-80",
+       "rel": "parent",
+       "summary": "Cases — PPP-72",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-73",
+       "rel": "blockedBy",
+       "summary": "Create a Person",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-81",
+       "rel": "blockedBy",
+       "summary": "The Case record and its statuses",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-83",
+       "rel": "blocks",
+       "summary": "Assign a Case to a caseworker",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-93",
+       "rel": "blocks",
+       "summary": "Notify a Person when their Case changes",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-96",
+       "rel": "blocks",
+       "summary": "Cases opened per week report",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-83",
+     "summary": "Assign a Case to a caseworker",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-83",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-80",
+       "rel": "parent",
+       "summary": "Cases — PPP-72",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-82",
+       "rel": "blockedBy",
+       "summary": "Open a Case for a Person",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-86",
+       "rel": "blocks",
+       "summary": "Close and reopen a Case",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-92",
+       "rel": "blocks",
+       "summary": "Remind a caseworker of a Case due date",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-84",
+     "summary": "Case timeline: notes and events",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "assignee": "Lee Park",
+     "url": "https://acme.atlassian.net/browse/SDPC-84",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-80",
+       "rel": "parent",
+       "summary": "Cases — PPP-72",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-81",
+       "rel": "blockedBy",
+       "summary": "The Case record and its statuses",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-85",
+       "rel": "blocks",
+       "summary": "Attach documents to a Case",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-85",
+     "summary": "Attach documents to a Case",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-85",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-80",
+       "rel": "parent",
+       "summary": "Cases — PPP-72",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-84",
+       "rel": "blockedBy",
+       "summary": "Case timeline: notes and events",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-86",
+     "summary": "Close and reopen a Case",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-86",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-80",
+       "rel": "parent",
+       "summary": "Cases — PPP-72",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-83",
+       "rel": "blockedBy",
+       "summary": "Assign a Case to a caseworker",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-87",
+     "summary": "Cases list with filters and saved views",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-87",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-80",
+       "rel": "parent",
+       "summary": "Cases — PPP-72",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-88",
+     "summary": "Case permissions",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-88",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-80",
+       "rel": "parent",
+       "summary": "Cases — PPP-72",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-78",
+       "rel": "blockedBy",
+       "summary": "Person permissions and client-side gating",
+       "status": "In Review",
+       "cat": "indeterminate"
+      }
+     ]
+    }
+   ],
+   "at": 1796855055315
+  },
+  {
+   "name": "Everything else",
+   "jql": "project = SDPC AND NOT (parent in (SDPC-70, SDPC-80) OR key in (SDPC-70, SDPC-80))",
+   "rows": [
+    {
+     "key": "SDPC-41",
+     "summary": "Organizations — PPP-66",
+     "status": "Ready For Roadmap",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-41",
+     "type": "Epic",
+     "links": []
+    },
+    {
+     "key": "SDPC-90",
+     "summary": "Notifications and reminders — PPP-75",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-90",
+     "type": "Epic",
+     "links": []
+    },
+    {
+     "key": "SDPC-95",
+     "summary": "Reporting — PPP-78",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-95",
+     "type": "Epic",
+     "links": []
+    },
+    {
+     "key": "SDPC-49",
+     "summary": "The Organization record: identity, name, Type, status and audit fields",
+     "status": "Complete",
+     "cat": "done",
+     "assignee": "Sam Okafor",
+     "url": "https://acme.atlassian.net/browse/SDPC-49",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blocks",
+       "summary": "Create an Organization",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-43",
+     "summary": "Create an Organization",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "assignee": "Sam Okafor",
+     "url": "https://acme.atlassian.net/browse/SDPC-43",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-49",
+       "rel": "blockedBy",
+       "summary": "The Organization record: identity, name, Type, status and audit fields",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-52",
+       "rel": "blockedBy",
+       "summary": "Name comparison: normalization, fuzzy match and the threshold",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-76",
+       "rel": "blocks",
+       "summary": "Link a Person to an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-57",
+       "rel": "blocks",
+       "summary": "Edit an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-52",
+     "summary": "Name comparison: normalization, fuzzy match and the threshold",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-52",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blocks",
+       "summary": "Create an Organization",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-57",
+     "summary": "Edit an Organization",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-57",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-43",
+       "rel": "blockedBy",
+       "summary": "Create an Organization",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-59",
+       "rel": "blocks",
+       "summary": "Deactivate an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-58",
+     "summary": "Organization types and statuses admin",
+     "status": "Ready For Dev",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-58",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-59",
+     "summary": "Deactivate an Organization",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-59",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Organizations — PPP-66",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-57",
+       "rel": "blockedBy",
+       "summary": "Edit an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-91",
+     "summary": "Email delivery service",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "assignee": "Ana Silva",
+     "url": "https://acme.atlassian.net/browse/SDPC-91",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-90",
+       "rel": "parent",
+       "summary": "Notifications and reminders — PPP-75",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-92",
+       "rel": "blocks",
+       "summary": "Remind a caseworker of a Case due date",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-93",
+       "rel": "blocks",
+       "summary": "Notify a Person when their Case changes",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-92",
+     "summary": "Remind a caseworker of a Case due date",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-92",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-90",
+       "rel": "parent",
+       "summary": "Notifications and reminders — PPP-75",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-91",
+       "rel": "blockedBy",
+       "summary": "Email delivery service",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-83",
+       "rel": "blockedBy",
+       "summary": "Assign a Case to a caseworker",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-93",
+     "summary": "Notify a Person when their Case changes",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-93",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-90",
+       "rel": "parent",
+       "summary": "Notifications and reminders — PPP-75",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-91",
+       "rel": "blockedBy",
+       "summary": "Email delivery service",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-82",
+       "rel": "blockedBy",
+       "summary": "Open a Case for a Person",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-77",
+       "rel": "blockedBy",
+       "summary": "A Person's contact channels: email, phone and mail",
+       "status": "Ready For Dev",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-94",
+     "summary": "Notification preferences",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-94",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-90",
+       "rel": "parent",
+       "summary": "Notifications and reminders — PPP-75",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-96",
+     "summary": "Cases opened per week report",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-96",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-95",
+       "rel": "parent",
+       "summary": "Reporting — PPP-78",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-82",
+       "rel": "blockedBy",
+       "summary": "Open a Case for a Person",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-97",
+     "summary": "Export people to CSV",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-97",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-95",
+       "rel": "parent",
+       "summary": "Reporting — PPP-78",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-72",
+       "rel": "blockedBy",
+       "summary": "Search people by name, email or phone",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-101",
+     "summary": "Upgrade the database driver",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "assignee": "Ana Silva",
+     "url": "https://acme.atlassian.net/browse/SDPC-101",
+     "type": "Task",
+     "links": [
+      {
+       "key": "SDPC-72",
+       "rel": "blocks",
+       "summary": "Search people by name, email or phone",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-102",
+     "summary": "Login page times out on Safari",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-102",
+     "type": "Bug",
+     "links": []
+    },
+    {
+     "key": "SDPC-103",
+     "summary": "Set up the staging seed data",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-103",
+     "type": "Task",
+     "links": [
+      {
+       "key": "SDPC-75",
+       "rel": "blocks",
+       "summary": "Merge duplicate people",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-104",
+     "summary": "Dates on exports use the wrong format",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-104",
+     "type": "Bug",
+     "links": []
+    }
+   ],
+   "at": 1796855055315
+  }
+ ]
+}

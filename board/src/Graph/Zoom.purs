@@ -16,6 +16,7 @@ module Graph.Zoom
   , scrollHome
   , panBox
   , placeNew
+  , placeAgain
   , ladder
   ) where
 
@@ -84,6 +85,9 @@ foreign import scrollHome :: Event -> Effect Unit
 -- | redraw, scrolled to the drawing's left edge, or right just enough that the first box of its top row is in view
 -- | (to-do #1940: the layered drawing may start its left column lower down). A frame is placed once; a later redraw leaves where he scrolled alone.
 foreign import placeNew :: Effect Unit
+
+-- | Story #428: the Jira graph placed again (its frames changed: an epic chip).
+foreign import placeAgain :: Effect Unit
 
 -- | The frame's size (the room the drawing has before it scrolls).
 foreign import panBox :: Event -> Effect { w :: Number, h :: Number }

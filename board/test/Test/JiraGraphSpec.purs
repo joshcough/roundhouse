@@ -80,7 +80,7 @@ agents = mapMaybe (\s -> hush (jsonParser s) >>= decodeAgent)
   ]
 
 props :: TicketGraph -> GraphPanel.Props
-props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just true, lead: readyLead tg }
+props tg = { epics: [], chips: [], epicPick: Nothing, graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just true, lead: readyLead tg }
 
 ids :: Graph -> Array String
 ids g = map _.id g.nodes
@@ -101,7 +101,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     tg.dim `shouldEqual` [ "OPS-7" ]
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual` [ "ABC-12>ABC-14", "ABC-13>ABC-12", "OPS-7>ABC-13" ]
     tg.parents `shouldEqual` [ "ABC-10" ]
-    graphNote tg `shouldEqual` Just "1 epic not drawn (ABC-10)."
+    graphNote tg `shouldEqual` Nothing -- #428: the epics are frames now, not a note
     map _.done (filter (\e -> e.from == "OPS-7") tg.graph.edges) `shouldEqual` [ true ]
     (find (\n -> n.id == "ABC-13") tg.graph.nodes >>= _.status) `shouldEqual` Just "In Review"
     (_.url <$> find (\b -> b.id == "OPS-7") tg.jira) `shouldEqual` Just (Just "https://acme.atlassian.net/browse/OPS-7")
@@ -134,7 +134,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual`
       [ "SDPC-43>SDPC-55", "SDPC-43>SDPC-57", "SDPC-49>SDPC-51", "SDPC-49>SDPC-52", "SDPC-49>SDPC-64", "SDPC-50>SDPC-43", "SDPC-50>SDPC-51", "SDPC-50>SDPC-58", "SDPC-50>SDPC-64", "SDPC-51>SDPC-42", "SDPC-51>SDPC-68", "SDPC-51>SDPC-70", "SDPC-52>SDPC-43", "SDPC-52>SDPC-56", "SDPC-52>SDPC-67", "SDPC-55>SDPC-59", "SDPC-55>SDPC-60", "SDPC-55>SDPC-62", "SDPC-57>SDPC-61", "SDPC-59>SDPC-78", "SDPC-63>SDPC-65", "SDPC-63>SDPC-66", "SDPC-64>SDPC-55", "SDPC-64>SDPC-65", "SDPC-64>SDPC-72", "SDPC-64>SDPC-73", "SDPC-66>SDPC-43", "SDPC-68>SDPC-69", "SDPC-70>SDPC-71" ]
     tg.implied `shouldEqual` 18
-    graphNote tg `shouldEqual` Just "2 epics not drawn (SDPC-41, SDPC-45). 18 links not drawn: a longer chain of arrows already shows them."
+    graphNote tg `shouldEqual` Just "18 links not drawn: a longer chain of arrows already shows them."
 
   it "#1907: the transitive reduction: a chain, a diamond, a cycle (never two links dropping each other), order kept" do
     let
@@ -192,7 +192,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     sort tg.dim `shouldEqual` [ "SDPC-42", "SDPC-55", "SDPC-56" ]
     length tg.graph.nodes `shouldEqual` 22 -- 19 open stories and 3 linked ones
     tg.hiddenDone `shouldEqual` 3
-    graphNote tg `shouldEqual` Just "3 done tickets hidden. 2 epics not drawn (SDPC-41, SDPC-45). 8 links not drawn: a longer chain of arrows already shows them."
+    graphNote tg `shouldEqual` Just "3 done tickets hidden. 8 links not drawn: a longer chain of arrows already shows them."
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual` sort (map (\e -> e.from <> ">" <> e.to) (directLinks tg.graph.edges))
 
   it "#1928: Show done brings them back (the checkbox in the bar, ticked or not), and every story done says so" do
@@ -217,7 +217,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     jiraNone none `shouldEqual` "Nothing open. Show done to see finished work."
     hasText "Nothing open. Show done to see finished work." f `shouldEqual` true
     has "testid=ai.jira.graph.showDone.box" f `shouldEqual` true
-    jiraNone (ticketGraph false p.host [] (const [])) `shouldEqual` "No stories to draw (epics are not drawn)."
+    jiraNone (ticketGraph false p.host [] (const [])) `shouldEqual` "No stories to draw."
 
   it "#1928: rows: the top row is exactly the open stories with no open blocker; the rest by their longest open chain" do
     p <- loadBig
@@ -372,7 +372,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     has "testid=ai.jira.graph.link.ABC-13" g `shouldEqual` true
     has "testid=ai.jira.group.upNext" g `shouldEqual` false
     hasText "Tap a box to open it in Jira" g `shouldEqual` true
-    hasText "Stories only" g `shouldEqual` true
+    hasText "Each frame is an epic" g `shouldEqual` true
     hasText "Dashed arrow" g `shouldEqual` false
     has "testid=ai.jira.issue" (draw (Just "ABC-13") (Just (props tg)) st) `shouldEqual` true
     has "testid=ai.jira.group.upNext" (draw Nothing Nothing st) `shouldEqual` true

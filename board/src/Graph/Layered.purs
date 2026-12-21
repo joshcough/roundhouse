@@ -14,7 +14,9 @@
 -- |    priority aside but never one of higher. Seven passes, down then up, ending down, so most arrows are vertical.
 module Graph.Layered
   ( makeRanked
+  , makeRankedIn
   , gridCols
+  , gridColsIn
   ) where
 
 import Prelude
@@ -55,10 +57,27 @@ gridCols graphW n
       in
         ceil (toNumber n / toNumber rows)
 
+-- | Story #428: the grid's columns in a room `room` wide (an epic's frame in a lane or on a phone): as many as fit
+-- | the room or the drawing over it, 1 to 6, evened out the same way.
+gridColsIn :: Number -> Number -> Int -> Int
+gridColsIn room graphW n
+  | n <= 0 = 1
+  | otherwise =
+      let
+        fitsIn w = floor ((w + gapX) / (boxW + gapX))
+        fit = min n (max 1 (min 6 (max (fitsIn (room - 2.0 * margin)) (fitsIn graphW))))
+        rows = ceil (toNumber n / toNumber fit)
+      in
+        ceil (toNumber n / toNumber rows)
+
 type Comp = { boxes :: Array (Tuple String Rect), lines :: Array Line, w :: Number, crossings :: Int }
 
 makeRanked :: Graph -> Map String Int -> Layout
-makeRanked g ranks
+makeRanked = makeRankedIn 0.0
+
+-- | Story #428: makeRanked with the grid of boxes with no link fitted to `room` (0: the drawing's width, 4 to 6).
+makeRankedIn :: Number -> Graph -> Map String Int -> Layout
+makeRankedIn room g ranks
   | A.null g.nodes = { boxes: M.empty, lines: [], lone: [], loneHeaderY: Nothing, loneGroups: [], size: { w: 0.0, h: 0.0 }, crossings: 0 }
   | otherwise =
       let
@@ -89,7 +108,7 @@ makeRanked g ranks
           laid
         graphW = if A.null laid then 0.0 else placed.x - partGap
         graphH = if A.null linked then 0.0 else rowY (fromMaybe 0 (maximum (map layerOf linked))) + boxH
-        cols = gridCols graphW (length lone)
+        cols = if room > 0.0 then gridColsIn room graphW (length lone) else gridCols graphW (length lone)
         headY = if A.null linked then 0.0 else graphH + gapY / 2.0
         gridTop = headY + loneHeader
         loneBoxes = mapWithIndex (\i id -> Tuple id { x: toNumber (i `mod` cols) * (boxW + gapX), y: gridTop + toNumber (i / cols) * (boxH + gapX), w: boxW, h: boxH }) lone

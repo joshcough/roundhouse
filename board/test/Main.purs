@@ -38,6 +38,7 @@ import Test.GraphLayoutSpec as GraphLayout
 import Test.HelpersSpec as Helpers
 import Test.JiraSpec as Jira
 import Test.JiraGraphSpec as JiraGraph
+import Test.JiraEpicsSpec as JiraEpics
 import Test.PlanSpec as Plan
 import Test.PlanLiveSpec as PlanLive
 import Test.PlanOrderSpec as PlanOrder
@@ -170,6 +171,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Reconnect.spec
   Jira.spec
   JiraGraph.spec
+  JiraEpics.spec
   Plan.spec
   PlanLive.spec
   PlanOrder.spec

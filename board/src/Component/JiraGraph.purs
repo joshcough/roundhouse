@@ -5,9 +5,17 @@
 -- | live work on it (agents and to-dos carrying its key).
 -- | To-do #1907 (msgs #1833-#1838): stories only, direct links only. An epic (or any ticket a shown story names as its
 -- | parent) is no box and has no arrow; an arrow a longer chain of arrows already implies is not drawn (directLinks).
+-- | Story #428 (docs/plans/2026-12-21-jira-epics.md): each box names its epic (its parent; a sub-task its story's), and
+-- | the graph lists the epics, so GraphPanel draws a frame per epic (Graph.Framed) and a chip per epic over it.
 module Component.JiraGraph
   ( JiraBox
   , TicketGraph
+  , EpicGroup
+  , noEpic
+  , linkedGroup
+  , epicName
+  , focusEpic
+  , epicLead
   , ticketGraph
   , openRanks
   , directLinks
@@ -51,12 +59,30 @@ import Data.Tuple (Tuple(..), snd)
 -- | whether the tab shows it (outside: only a link names it) and its live work, one short line each. ready (to-do
 -- | #1928): a story the tab shows, not done, that no open ticket blocks: start it now (a green outline; "Ready" for
 -- | its status while Jira calls it new).
-type JiraBox = { id :: String, url :: Maybe String, cat :: String, outside :: Boolean, work :: Array String, ready :: Boolean }
+type JiraBox = { id :: String, url :: Maybe String, cat :: String, outside :: Boolean, work :: Array String, ready :: Boolean, epic :: String }
+
+-- | Story #428: a frame of the graph. key: the epic's key, noEpic ("") for stories with no epic, linkedGroup for the
+-- | tickets only a link names. name: the title up to its first " — " (the chip's word). ready / open: its boxes
+-- | free to start / not done. note: what the frame leaves out (an epic picked: the other frames show only what links
+-- | to it).
+type EpicGroup = { key :: String, title :: String, name :: String, url :: Maybe String, ready :: Int, open :: Int, note :: Maybe String }
+
+noEpic :: String
+noEpic = ""
+
+linkedGroup :: String
+linkedGroup = "~linked"
+
+-- | "Person — PPP-70" is "Person"; a title with no " — " is itself.
+epicName :: String -> String
+epicName t = case S.indexOf (S.Pattern " — ") t of
+  Just i | i > 0 -> S.take i t
+  _ -> t
 
 -- | parents: the epics and parents left out (keys, in the order first met); implied: how many blocks links a longer
 -- | chain already implies (not drawn). ranks (to-do #1928): each box's row, 0 at the top; hiddenDone: how many done
 -- | tickets were left out (Show done off).
-type TicketGraph = { graph :: Graph, dim :: Array String, jira :: Array JiraBox, parents :: Array String, implied :: Int, ranks :: Map String Int, hiddenDone :: Int }
+type TicketGraph = { graph :: Graph, dim :: Array String, jira :: Array JiraBox, parents :: Array String, implied :: Int, ranks :: Map String Int, hiddenDone :: Int, epics :: Array EpicGroup }
 
 -- | A ticket's page in Jira from the bridge's host (https; http only for a loopback host, the tests' fake Jira).
 ticketUrl :: Maybe String -> String -> Maybe String
@@ -79,6 +105,14 @@ ticketGraph showDone host shown' workOf =
       Just i -> i.row.cat == "done"
       Nothing -> any (\i -> any (\l -> l.key == k && l.cat == "done") i.row.links) stories
     keep k = showDone || not (isDoneKey k)
+    -- #428: a story's epic is its parent; a sub-task goes with its story's epic (when a list holds the story)
+    parentOf i = map _.key (find (\l -> l.rel == "parent") i.row.links)
+    epicOf i =
+      if isSubTask i.row.kind then fromMaybe noEpic (parentOf i >>= \p -> find (\x -> x.row.key == p) shown' >>= \x -> if isSubTask x.row.kind then Nothing else parentOf x)
+      else fromMaybe noEpic (parentOf i)
+    epicTitle k = case find (\x -> x.row.key == k) shown' of
+      Just x -> x.row.summary
+      Nothing -> fromMaybe k (find (\l -> l.rel == "parent" && l.key == k) (concatMap _.row.links shown') <#> _.summary)
     shown = filter (\i -> keep i.row.key) stories
     keys = map _.row.key shown
     isShown k = elem k keys
@@ -102,17 +136,29 @@ ticketGraph showDone host shown' workOf =
     allKeys = keys <> map _.key outside
     ranks = openRanks (\k -> catOf k == "done") allKeys arrows
     hasOpenBlocker k = any (\a -> a.to == k && catOf a.from /= "done") arrows
+    boxes = map (\i -> { id: i.row.key, url: safeLink i.row.url, cat: i.row.cat, outside: false, work: workOf i.row.key, ready: i.row.cat /= "done" && not (hasOpenBlocker i.row.key), epic: epicOf i }) shown
+      <> map (\l -> { id: l.key, url: ticketUrl host l.key, cat: l.cat, outside: true, work: workOf l.key, ready: false, epic: linkedGroup }) outside
+    -- #428: the epics in the order first met, then the stories with no epic, then the linked tickets
+    epicKeys = foldl (\acc b -> if b.epic == noEpic || b.epic == linkedGroup || elem b.epic acc then acc else snoc acc b.epic) [] boxes
+    group k title url =
+      let
+        bs = filter (\b -> b.epic == k) boxes
+      in
+        { key: k, title, name: epicName title, url, ready: length (filter _.ready bs), open: length (filter (\b -> b.cat /= "done" && not b.outside) bs), note: Nothing }
+    epics = map (\k -> group k (epicTitle k) (ticketUrl host k)) epicKeys
+      <> (if any (\b -> b.epic == noEpic) boxes then [ group noEpic "No epic" Nothing ] else [])
+      <> (if any (\b -> b.epic == linkedGroup) boxes then [ group linkedGroup "Linked, not in these lists" Nothing ] else [])
     hidden = foldl (\acc k -> if elem k acc then acc else snoc acc k) []
       (map _.row.key (filter (\i -> not (keep i.row.key)) stories) <> concatMap (\i -> map _.key (filter (\l -> l.rel /= "parent" && not (elem l.key parents) && not (keep l.key)) i.row.links)) stories)
   in
     { graph: { last: 0, days: 0, nodes: map rowNode shown <> map linkNode outside, edges: map edge direct }
     , dim: map _.key outside
-    , jira: map (\i -> { id: i.row.key, url: safeLink i.row.url, cat: i.row.cat, outside: false, work: workOf i.row.key, ready: i.row.cat /= "done" && not (hasOpenBlocker i.row.key) }) shown
-        <> map (\l -> { id: l.key, url: ticketUrl host l.key, cat: l.cat, outside: true, work: workOf l.key, ready: false }) outside
+    , jira: boxes
     , parents
     , implied: length arrows - length direct
     , ranks
     , hiddenDone: if showDone then 0 else length hidden
+    , epics
     }
   where
   node :: String -> String -> String -> Int -> Node
@@ -158,17 +204,47 @@ longest keys edges = (foldl (\st k -> snd (depth k st)) { memo: M.empty, visitin
 graphNote :: TicketGraph -> Maybe String
 graphNote tg =
   let
-    n = length tg.parents
-    eps = if n == 0 then [] else [ (if n == 1 then "1 epic" else show n <> " epics") <> " not drawn (" <> S.joinWith ", " tg.parents <> ")." ]
     imp = if tg.implied == 0 then [] else [ (if tg.implied == 1 then "1 link" else show tg.implied <> " links") <> " not drawn: a longer chain of arrows already shows " <> (if tg.implied == 1 then "it." else "them.") ]
     done = if tg.hiddenDone == 0 then [] else [ (if tg.hiddenDone == 1 then "1 done ticket" else show tg.hiddenDone <> " done tickets") <> " hidden." ]
-    all = done <> eps <> imp
+    all = done <> imp
   in
     if A.null all then Nothing else Just (S.joinWith " " all)
 
 -- | To-do #1928: the line drawn instead of an empty graph: every story done (and hidden), or none to draw at all.
 jiraNone :: TicketGraph -> String
-jiraNone tg = if tg.hiddenDone > 0 then "Nothing open. Show done to see finished work." else "No stories to draw (epics are not drawn)."
+jiraNone tg = if tg.hiddenDone > 0 then "Nothing open. Show done to see finished work." else "No stories to draw."
+
+-- | Story #428: one epic picked (its key; noEpic for the stories with no epic): its stories, and the boxes in other
+-- | frames that block them or wait on them, with only those arrows. Its frame comes first; the others say they show
+-- | only what links to it. A key the graph has no frame for: the whole graph.
+focusEpic :: String -> TicketGraph -> TicketGraph
+focusEpic k tg = case find (\e -> e.key == k) tg.epics of
+  Nothing -> tg
+  Just picked ->
+    let
+      mine = map _.id (filter (\b -> b.epic == k) tg.jira)
+      edges = filter (\e -> elem e.from mine || elem e.to mine) tg.graph.edges
+      keepIds = mine <> concatMap (\e -> [ e.from, e.to ]) edges
+      keepIt id = elem id keepIds
+      others = filter (\e -> e.key /= k && any (\b -> b.epic == e.key && keepIt b.id) tg.jira) tg.epics
+    in
+      tg
+        { graph = tg.graph { nodes = filter (\n -> keepIt n.id) tg.graph.nodes, edges = edges }
+        , dim = filter keepIt tg.dim
+        , jira = filter (\b -> keepIt b.id) tg.jira
+        , epics = [ picked ] <> map (\e -> e { note = Just ("only what links to " <> picked.name) }) others
+        }
+
+-- | Story #428: the line over the graph with one epic picked: its stories free to start (Nothing: no such epic).
+epicLead :: String -> TicketGraph -> Maybe String
+epicLead k tg = find (\e -> e.key == k) tg.epics <#> \e ->
+  let
+    ready = filter (\b -> b.ready && b.epic == k) tg.jira
+    keys c = map _.id (filter (\b -> (b.cat == "new") == c) ready)
+    part w ks = if A.null ks then [] else [ w <> S.joinWith ", " ks <> "." ]
+    ws = part ("Free to start in " <> e.name <> ": ") (keys true) <> part "Unblocked, in progress: " (keys false)
+  in
+    if A.null ws then "Nothing in " <> e.name <> " is free to start: each open story waits on another." else S.joinWith " " ws
 
 -- | #1928: the stories free to start, named over the graph (a phone shows one or two boxes of the top row): not
 -- | started first, then in progress.
@@ -187,7 +263,7 @@ readyLead tg = let ws = readyLine tg in if A.null ws then Nothing else Just (S.j
 
 -- | #1907: what the boxes and arrows mean (over the graph in the lane and in the Wide sheet).
 jiraKey :: String
-jiraKey = "Green outline: nothing open blocks it (\"Ready\": not started yet; one in progress keeps its status). Arrow: blocker to the story that waits. Dashed: linked, not in these lists. Faded: done. Tap a box to open it in Jira. Stories only."
+jiraKey = "Each frame is an epic: its key, title and how many stories are ready. Green: nothing open blocks it (\"Ready\": not started yet). Grey arrow: blocker to the story that waits, in one epic. Blue arrow: across epics, along the left edge. Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
 
 -- | #1907: an issue type above a story (Epic; Initiative, a level above it in Jira's plans). Its tickets are no box.
 isParentKind :: Maybe String -> Boolean

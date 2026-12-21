@@ -1,0 +1,1 @@
+- Jira graph: each story sits in a frame for its epic, with the epic's key, title and "ready · open" counts above it; stories with no epic get a "No epic" frame. Chips over the graph pick one epic (its frame first, with only the linked stories from other epics) and say how many are ready; arrows across epics run in blue along the left edge.

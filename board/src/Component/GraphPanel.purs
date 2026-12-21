@@ -21,12 +21,12 @@ import Bridge.Types.Graph (Graph, Node, isBlocked, isDone, isTodo)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions as RowActions
-import Component.JiraGraph (JiraBox)
+import Component.JiraGraph (EpicGroup, JiraBox, linkedGroup, noEpic)
 import Component.TodoGraph (groupName, groupOf, kindClass)
 import Component.View (empty, testId)
 import Data.Array (elem, foldl, index, last, mapWithIndex, null, snoc, take, uncons)
 import Data.Array as A
-import Data.Int (toNumber)
+import Data.Int (floor, toNumber)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
@@ -38,6 +38,7 @@ import Graph.Zoom (ZoomOp(..), maxZoom, minZoom, percent)
 import Web.Event.Event (EventType(..))
 import Graph.Layout as L
 import Graph.Layered as Layered
+import Graph.Framed as Framed
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -56,7 +57,9 @@ import Web.UIEvent.KeyboardEvent as KE
 -- | Jira graph: the stories free to start).
 -- | `badge` (story #399): a box's work-order badge by its id; `ordered`: inside a row the boxes keep their order
 -- | (Graph.Layout makeOrdered).
-type Props = { badge :: String -> Maybe Badge, ordered :: Boolean, graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean, lead :: Maybe String }
+-- | Story #428: `epics` (the Jira graph): a frame per group, in this order, each box in its JiraBox's epic's frame
+-- | (Graph.Framed; [] draws no frames); `chips`: the epics' chips over the graph (All first), `epicPick` the one on.
+type Props = { epics :: Array EpicGroup, chips :: Array EpicGroup, epicPick :: Maybe String,  badge :: String -> Maybe Badge, ordered :: Boolean, graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean, lead :: Maybe String }
 
 -- | Story #399: a box's badge on its top-left corner. tone: "num" (its number in the work order, gold), "warn" (planned
 -- | before its own blocker: a warning mark and the number), "now" (being worked on). next: the next one up (the ok
@@ -111,18 +114,23 @@ render p = case p.graph of
     Nothing -> empty (p.ids <> ".empty") p.none
   Just g ->
     let
-      lay = if p.ordered then L.makeOrdered g 3 (max 0.0 p.room) else if isJust p.ranks then Layered.makeRanked g (fromMaybe M.empty p.ranks) else if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
+      framed = if null p.epics then Nothing else Just (Framed.makeFramed (max 0.0 p.room) g (fromMaybe M.empty p.ranks) epicOfBox (map _.key p.epics))
+      lay = case framed of
+        Just fr -> fr.layout
+        Nothing -> if p.ordered then L.makeOrdered g 3 (max 0.0 p.room) else if isJust p.ranks then Layered.makeRanked g (fromMaybe M.empty p.ranks) else if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
       byId = M.fromFoldable (map (\n -> Tuple n.id n) g.nodes)
     in
       HH.div [ cls [ "graph-wrap", clsIf (isJust p.zoom) "zoomable" ], testId (p.ids <> ".view") ]
         [ case p.wide of
             Just a | lay.size.w * z > p.room + 1.0 -> HH.button [ cls [ "chip", "graph-wide" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> a, testId (p.ids <> ".wide"), HP.title "Wider than the lane: open it over the board (Esc closes)" ] [ HH.text "Wide ⤢" ]
             _ -> HH.text ""
+        , chipRow
         , if p.mr then legend else HH.text ""
         , case p.lead of
             Just t -> HH.p [ cls [ "graph-lead" ], testId (p.ids <> ".lead") ] [ HH.text t ]
             Nothing -> HH.text ""
         , case p.key of
+            Just t | not (null p.epics) -> HH.details [ cls [ "graph-key" ], testId (p.ids <> ".keyBox") ] [ HH.summary [ testId (p.ids <> ".keyOpen") ] [ HH.text "What the colours and arrows mean" ], HH.p [ cls [ "dim", "plan-legend" ], testId (p.ids <> ".legend") ] [ HH.text t ] ]
             Just t -> HH.p [ cls [ "dim", "plan-legend" ], testId (p.ids <> ".legend") ] [ HH.text t ]
             Nothing -> HH.text ""
         , case p.note of
@@ -132,7 +140,8 @@ render p = case p.graph of
             Just _ -> zoomBar lay.size
             Nothing -> HH.text ""
         , pan lay $ SE.svg [ SA.viewBox 0.0 0.0 lay.size.w lay.size.h, SA.width (lay.size.w * z), SA.height (lay.size.h * z), SA.classes [ HH.ClassName "graph" ], testId (p.ids <> ".drawing") ]
-            ( map line lay.lines
+            ( maybe [] (map frameSvg <<< _.frames) framed
+                <> map (line (maybe [] _.cross framed)) lay.lines
                 <>
                   ( case lay.loneHeaderY of
                       Just y -> [ SE.text [ SA.x L.margin, SA.y (y + 24.0), SA.classes [ HH.ClassName "lone-head" ], testId (p.ids <> ".lone") ] [ HH.text p.lone ] ]
@@ -144,6 +153,51 @@ render p = case p.graph of
         ]
   where
   z = fromMaybe 1.0 p.zoom
+  -- #428: a box's frame (a box the Jira boxes do not name: none, so not drawn)
+  epicOfBox id = maybe "\x00" _.epic (A.find (\j -> j.id == id) p.jira)
+  -- #428: All, then a chip per epic with its ready count (the linked tickets get none)
+  chipRow = if null p.chips then HH.text "" else
+    HH.div [ cls [ "subtabs", "epic-chips" ], testId (p.ids <> ".epics"), HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Epics" ]
+      ( [ HH.button [ cls [ "subtab", clsIf (p.epicPick == Nothing) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> JiraEpic Nothing, testId (p.ids <> ".epic.all"), HP.attr (HH.AttrName "aria-pressed") (if p.epicPick == Nothing then "true" else "false") ] [ HH.text "All epics" ] ]
+          <> mapWithIndex
+            ( \i e -> HH.button
+                [ cls [ "subtab", clsIf (p.epicPick == Just e.key) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> JiraEpic (Just e.key), testId (p.ids <> ".epic." <> show i)
+                , HP.attr (HH.AttrName "aria-pressed") (if p.epicPick == Just e.key then "true" else "false")
+                , HP.title ((if e.key == noEpic then "" else e.key <> " ") <> e.title)
+                , HP.attr (HH.AttrName "aria-label") ((if e.key == noEpic then "No epic" else e.name <> " epic, " <> e.key) <> ": " <> show e.ready <> " ready")
+                ]
+                [ HH.text (e.name <> " "), HH.span [ cls [ "epic-count", clsIf (e.ready > 0) "go" ] ] [ HH.text (show e.ready) ] ]
+            )
+            (A.filter (\e -> e.key /= linkedGroup) p.chips)
+      )
+  -- #428: a frame and the header over it: the epic's key (a link to it in Jira), its title, its counts
+  frameSvg fr = case A.find (\e -> e.key == fr.key) p.epics of
+    Nothing -> HH.text ""
+    Just e ->
+      let
+        r = fr.rect
+        y = r.y - 11.0
+        keyW = if e.key == noEpic || e.key == linkedGroup then 0.0 else 7.4 * toNumber (length e.key) + 8.0
+        counts = case e.note of
+          Just t -> t
+          Nothing | e.key == linkedGroup -> ""
+          Nothing -> show e.ready <> " ready · " <> show e.open <> " open"
+        countsW = 6.6 * toNumber (length counts)
+        room = max 6 (fromCharCount ((r.w - keyW - countsW - 20.0) / 7.6))
+        keyText = SE.text [ SA.x (r.x + 2.0), SA.y y, SA.classes [ HH.ClassName "epic-key" ] ] [ HH.text e.key ]
+        keyLink = case e.url of
+          Just u | keyW > 0.0 -> [ HH.elementNS svgNS (HH.ElemName "a") [ HP.attr (HH.AttrName "href") u, HP.attr (HH.AttrName "target") "_blank", HP.attr (HH.AttrName "rel") "noopener noreferrer", HP.attr (HH.AttrName "aria-label") ("Epic " <> e.key <> ": " <> e.title <> ". Opens in Jira"), testId (p.ids <> ".epicLink." <> e.key) ] [ keyText ] ]
+          _ | keyW > 0.0 -> [ keyText ]
+          _ -> []
+      in
+        SE.g [ SA.classes (map HH.ClassName [ "epic", clsIf (e.key == linkedGroup) "linked", clsIf (e.key == noEpic) "no-epic" ]), testId (p.ids <> ".frame." <> (if e.key == noEpic then "none" else e.key)) ]
+          ( [ SE.rect [ SA.x r.x, SA.y r.y, SA.width r.w, SA.height r.h, SA.rx 12.0, SA.classes [ HH.ClassName "epic-frame" ] ] ]
+              <> keyLink
+              <> [ SE.text [ SA.x (r.x + 2.0 + keyW), SA.y y, SA.classes [ HH.ClassName "epic-title" ], testId (p.ids <> ".frameTitle." <> (if e.key == noEpic then "none" else e.key)) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text e.title ], HH.text (fit room e.title) ]
+                 , SE.text [ SA.x (r.x + r.w - 2.0), SA.y y, SA.classes [ HH.ClassName "epic-counts", HH.ClassName (if e.ready > 0 && e.note == Nothing then "go" else "") ], HP.attr (HH.AttrName "text-anchor") "end", testId (p.ids <> ".frameCounts." <> (if e.key == noEpic then "none" else e.key)) ] [ HH.text counts ]
+                 ]
+          )
+  fromCharCount n = if n < 0.0 then 0 else floor n
   -- #1907: the drawing in its own frame (it scrolls both ways); a pinch or ctrl/cmd + wheel on it zooms
   pan lay svg = case p.zoom of
     Nothing -> svg
@@ -183,9 +237,9 @@ render p = case p.graph of
     1 -> "kind-claude"
     2 -> "kind-open"
     _ -> ""
-  line ln =
+  line cross ln =
     let
-      klass = SA.classes (map HH.ClassName [ "edge", clsIf ln.done "done", clsIf ln.problem "problem", clsIf ln.back "back", clsIf (elem (ln.from <> " " <> ln.to) p.dashed) "mention", clsIf (elem (ln.from <> " " <> ln.to) p.dashed && isJira ln.from) "parent" ])
+      klass = SA.classes (map HH.ClassName [ "edge", clsIf (elem (ln.from <> " " <> ln.to) cross) "cross", clsIf ln.done "done", clsIf ln.problem "problem", clsIf ln.back "back", clsIf (elem (ln.from <> " " <> ln.to) p.dashed) "mention", clsIf (elem (ln.from <> " " <> ln.to) p.dashed && isJira ln.from) "parent" ])
     in
       SE.g [] case uncons ln.points of
         Nothing -> []

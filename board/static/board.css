@@ -234,14 +234,6 @@ a { color: var(--accent); }
 .chip.kind .n + .watcher-dot, .chip.kind .watcher-dot:last-child { margin-right: 0; margin-left: 5px; }
 .finished-line { font-size: 12px; margin: 0 0 8px; }
 /* story #364: the plan's share left under the Work tabs; a 3px left rule in the state colour, the words say it too */
-.usage-line { font-size: 13px; margin: 0 0 8px; padding: 2px 0 2px 8px; border-left: 3px solid var(--grid); color: var(--text); line-height: 1.5; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-.usage-line .usage-text { display: flex; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
-.usage-line .usage-part { white-space: nowrap; max-width: 100%; overflow-wrap: anywhere; }
-.usage-line .usage-sep { display: none; } /* parts are spaced by the gap: no dot left hanging at a line's end */
-.usage-line.usage-warn { border-left-color: var(--warn); }
-.usage-line.usage-bad { border-left-color: var(--bad); }
-.usage-line .linkish { font-size: inherit; white-space: nowrap; }
-@media (pointer: coarse) { .usage-line .linkish { min-height: 44px; padding: 0 12px 0 0; } }
 @media (max-width: 600px) { .work-bar .kinds { margin-left: 0; flex-basis: 100%; } } /* a phone: the pills take the second line */
 @media (pointer: coarse) { .work-bar .subtab { min-height: 44px; } } /* to-do #942: Now and Finished under a finger */
 @media (pointer: coarse) { .chip.kind, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }

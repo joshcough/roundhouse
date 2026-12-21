@@ -6,13 +6,10 @@ module Bridge.Types.PlanUsage
   ( PlanUsage
   , PlanWindow
   , decodePlanUsage
-  , planLine
-  , planParts
   , leftPct
   , usedPct
   , dollarsText
   , nbLabel
-  , planTone
   , PlanChip
   , planChip
   , resetText
@@ -67,34 +64,6 @@ resetText tz now ms =
   in
     (if d == "Today" then "today" else if tomorrow then "tomorrow" else d) <> " " <> clock tz ms
 
--- | The Agents panel's line: "Plan: 59% left this week, resets Dec 27 9:20 AM · 5-hour: 88% left · pacing: up to 2
--- | workers (normally 3)". The week (else the first window) leads; the 5-hour window and a spend limit follow.
-planLine :: Number -> Number -> PlanUsage -> String
-planLine tz now p = joinWith " · " (planParts tz now p)
-
--- | The line's parts (drawn each unbroken, so "5-hour" or "(normally 3)" never wraps alone).
-planParts :: Number -> Number -> PlanUsage -> Array String
-planParts tz now p =
-  let
-    lead = case find (\w -> w.key == "seven_day") p.windows of
-      Just w -> Just w
-      Nothing -> find (const true) p.windows
-    rest = filter (\w -> Just w.key /= map _.key lead && (w.key == "five_hour" || w.key == "spend_limit")) p.windows
-    word w = if w.used >= 100.0 then "Plan used up: " else if w.used > 80.0 then "Plan low: " else "Plan: "
-    head = case lead of
-      Just w -> [ word w <> leftPct w <> " left " <> (if w.key == "seven_day" then "this week" else "of the " <> toLower (nbLabel w.label) <> (if w.key == "five_hour" then " window" else "")), "resets " <> resetText tz now w.resetsAt ] <> dollarsPart w
-      Nothing -> [ "Plan" ]
-    tail = concatMap (\w -> [ nbLabel w.label <> ": " <> leftPct w <> " left, resets in " <> span (w.resetsAt - now) ] <> dollarsPart w) rest
-    pace = case p.limit, p.base of
-      Just 0, _ -> [ "pacing: no new workers until the reset" ]
-      Just l, Just b -> [ "pacing: up to " <> show l <> " worker" <> (if l == 1 then "" else "s") <> (if l == b then "" else " (normally " <> show b <> ")") ]
-      _, _ -> []
-    old = if p.old then [ "read over 6 h ago" ] else []
-  in
-    head <> tail <> pace <> old
-  where
-  dollarsPart w = let d = dollarsText w in if d == "" then [] else [ d ]
-
 -- | "$314 of $500 a month used" ("" when the gateway sent no dollars).
 dollarsText :: PlanWindow -> String
 dollarsText w = case w.usedUsd, w.limitUsd of
@@ -118,13 +87,7 @@ leftPct w = show (max 0 (100 - round w.used)) <> "%"
 nbLabel :: String -> String
 nbLabel = replaceAll (Pattern "-") (Replacement "\x2011")
 
--- | "bad" when a paced window is used up (or pacing allows no new worker), "warn" under 20% left, else "".
-planTone :: PlanUsage -> String
-planTone p =
-  let
-    least = fromMaybe 100.0 (minimum (map _.left (filter (\w -> w.key == "seven_day" || w.key == "five_hour" || w.key == "spend_limit") p.windows)))
-  in
-    if p.limit == Just 0 || least <= 0.0 then "bad" else if least < 20.0 then "warn" else ""
+
 
 -- | The header's chip (always visible): the week's percent USED ("Week 19%"), then the 5-hour window's when there is
 -- | one ("5h 12%"); `short` is the lead window's percent alone, for a phone. `tone` is "bad" from 90% used, "warn" when

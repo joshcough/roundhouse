@@ -1,0 +1,1 @@
+- The Work tab no longer repeats the plan line (plan left, 5-hour window, pacing); the header chip, its popover and Settings > Tokens still show it.

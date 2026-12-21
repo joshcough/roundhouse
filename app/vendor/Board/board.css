@@ -234,14 +234,6 @@ a { color: var(--accent); }
 .chip.kind .n + .watcher-dot, .chip.kind .watcher-dot:last-child { margin-right: 0; margin-left: 5px; }
 .finished-line { font-size: calc(12px * var(--ts, 1)); margin: 0 0 8px; }
 /* story #364: the plan's share left under the Work tabs; a 3px left rule in the state colour, the words say it too */
-.usage-line { font-size: calc(13px * var(--ts, 1)); margin: 0 0 8px; padding: 2px 0 2px 8px; border-left: 3px solid var(--grid); color: var(--text); line-height: 1.5; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-.usage-line .usage-text { display: flex; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
-.usage-line .usage-part { white-space: nowrap; max-width: 100%; overflow-wrap: anywhere; }
-.usage-line .usage-sep { display: none; } /* parts are spaced by the gap: no dot left hanging at a line's end */
-.usage-line.usage-warn { border-left-color: var(--warn); }
-.usage-line.usage-bad { border-left-color: var(--bad); }
-.usage-line .linkish { font-size: inherit; white-space: nowrap; }
-@media (pointer: coarse) { .usage-line .linkish { min-height: 44px; padding: 0 12px 0 0; } }
 @media (max-width: 600px) { .work-bar .kinds { margin-left: 0; flex-basis: 100%; } } /* a phone: the pills take the second line */
 @media (pointer: coarse) { .work-bar .subtab { min-height: 44px; } } /* to-do #942: Now and Finished under a finger */
 @media (pointer: coarse) { .chip.kind, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
@@ -1840,3 +1832,38 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-pop-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--grid); padding-top: 8px; }
 .plan-pop-foot .linkish { min-height: 32px; }
 @media (pointer: coarse) { .plan-pop-foot .linkish { min-height: 44px; } }
+/* story #399: the work order. The graph: each Up next box's number in a gold capsule astride its top-left corner (the
+   list's numbers), "Now" on a story being worked on, a warning mark and "Blocked by N" on one planned before its own
+   blocker, and the next one up drawn with the ok border, a raised fill and "Next up" */
+.graph .node.story .ord-badge rect.badge-box { fill: var(--gold); stroke: var(--bg); stroke-width: 2; }
+.graph .node.story .ord-badge.ob-now rect.badge-box { fill: var(--panel2); stroke: var(--grid); stroke-width: 1; }
+.graph .node.story .ord-badge.ob-warn rect.badge-box { fill: var(--warn); }
+.graph .ord-badge text.badge-t { fill: var(--bg); font: 500 11px var(--mono); }
+.graph .ord-badge.ob-now text.badge-t { fill: var(--text); }
+.graph .ord-badge .badge-mark { fill: var(--bg); stroke: var(--bg); stroke-width: 1.5; stroke-linejoin: round; }
+.graph .node.story.next-up rect.box { stroke: var(--ok); stroke-width: 2; fill: var(--panel2); }
+.graph text.s.s-next { fill: var(--ok); }
+.graph text.s.s-warn { fill: var(--warn); }
+/* the list: the same numbers, and in Up next a grip to drag a story (or the arrow keys on it) */
+.plan-upnext .plan-rank { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; margin-right: 8px; border-radius: 10px; background: var(--gold); color: var(--bg); font: 500 calc(11px * var(--ts, 1)) var(--mono); text-align: center; align-self: flex-start; margin-top: 1px; }
+.plan-upnext .plan-rank.warn { background: var(--warn); }
+.plan-rank .rank-mark { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid var(--bg); }
+.plan-drag-hint, .plan-order-note { margin: 2px 0 8px; font-size: calc(13px * var(--ts, 1)); }
+.plan-order-note { color: var(--ok); }
+.plan-order-note.plan-warn { color: var(--warn); }
+.plan-drag-row { position: relative; display: flex; align-items: stretch; gap: 4px; }
+.plan-drag-body { flex: 1; min-width: 0; }
+.plan-drag-body > .plan-order-note { margin: 4px 0 2px 12px; }
+.plan-now { margin: 4px 0; font-size: calc(13px * var(--ts, 1)); color: var(--text); }
+.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: none; border: 1px solid transparent; border-radius: 10px; color: var(--dim); cursor: grab; touch-action: none; }
+.plan-grip:hover { background: var(--panel2); color: var(--text); border-color: var(--grid); }
+.plan-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--text); }
+.plan-grip[aria-disabled="true"] { cursor: progress; }
+.grip-dots { width: 8px; height: 14px; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); background-size: 4px 5px; background-position: 0 0; }
+.plan-upnext.dragging-on, .plan-upnext.dragging-on .plan-grip { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.plan-drag-row.dragging { opacity: .5; }
+.plan-drag-row.dragging .row { border-style: dashed; }
+.plan-drag-row.drop-before::before, .plan-drag-row.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--accent); }
+.plan-drag-row.drop-before::before { top: -4px; }
+.plan-drag-row.drop-after::after { bottom: -4px; }
+@media (pointer: coarse), (max-width: 500px) { .plan-grip { width: 44px; min-height: 44px; } }

@@ -22,7 +22,6 @@ import Bridge.Types.Todo (Todo)
 import Bridge.Types.Story (Story)
 import Bridge.Types.Jira (JiraRow)
 import Bridge.Types.Watcher (Watcher)
-import Bridge.Types.PlanUsage (PlanUsage, planParts, planTone)
 import Component.SettingsTab as SettingsTab
 import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
@@ -87,7 +86,6 @@ type Props =
   , askNote :: Maybe { id :: String, text :: String } -- a ❓ that did not go, on its row
   , outputs :: Map String OutputView -- story #306: rows whose Show output was tapped; no key: nothing read
   , diffDrafts :: Map String Int -- story #322: per agent id, its Changes comments not sent yet (the chip says how many)
-  , plan :: Maybe PlanUsage -- story #364: how much of the Claude plan is left (GET /v1/status `plan`); Nothing: no line
   }
 
 -- | The Watchers group (to-do #480; msg #681: a pill like Agents / Jobs / Services, board.workKindsOff "watcher"): one
@@ -232,23 +230,11 @@ renderOpen folds ws p =
         , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ]
             ([ HH.span [ cls [ "kinds-label", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Show:" ] ] <> map (kindChip nowCounts ws p.work tabRows) pillKinds)
         ]
-    , if p.tab == "finished" then HH.text "" else planBar
+    , if p.tab == "finished" then HH.text "" else HH.text ""
     , if p.tab == "finished" then finished else now
     , hiddenLine
     ]
   where
-  -- story #364: "Plan: 59% left this week, resets … · 5-hour: 88% left · pacing: up to 2 workers"; Details opens
-  -- Settings > Tokens. The colour never says it alone: the words carry the numbers.
-  planBar = case p.plan of
-    Nothing -> HH.text ""
-    Just pl ->
-      let
-        tone = planTone pl
-      in
-        HH.div [ cls [ "usage-line", clsIf (tone /= "") ("usage-" <> tone) ], HP.attr (HH.AttrName "role") "status", testId "ai.agents.plan" ]
-          [ HH.span [ cls [ "usage-text" ], testId "ai.agents.plan.text" ] (A.intercalate [ HH.span [ cls [ "usage-sep" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text " · " ] ] (map (\t -> [ HH.span [ cls [ "usage-part" ] ] [ HH.text t ] ]) (planParts p.tz p.now pl)))
-          , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SettingsShow SettingsTab.Tokens, testId "ai.agents.plan.details" ] [ HH.text "Details" ]
-          ]
   nowCounts = p.counts >>= _.now
   -- "Now · 4 agents · 1 needs you": the bridge's counts (agents only; jobs sit under their agent). An older bridge with
   -- no counts keeps "Now 20", every unfinished row.

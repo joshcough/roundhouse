@@ -1899,3 +1899,18 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 @media (pointer: coarse), (max-width: 500px) { .chip.plan-ask-btn, .plan-ask-btns .send, .plan-ask-btns .chip, .plan-ask-pick { min-height: 44px; } .plan-ask-input { font-size: 16px; } }
 .plan-ask-hint { margin: 6px 0 0; font-size: 12px; }
 .plan-ask-btns .send:disabled { border: 1px solid var(--grid); }
+/* #1999: a question Claude asked in a note (--ask): its options as buttons while open, how it ended once it has. The
+   options are the question card's own (.option), 44 px under a finger; a settled card keeps the words, loses the buttons. */
+.note-qs { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; white-space: normal; }
+.note-q { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px; background: var(--panel); }
+.note-q.settled { border-color: var(--grid); }
+.note-q .cq-text { font-weight: 600; }
+.note-q-options { display: flex; flex-direction: column; gap: 6px; }
+.note-q-options .option { min-height: 44px; align-items: center; justify-content: space-between; color: var(--text); font: inherit; }
+.note-q-options .option .q-status { flex: none; }
+.note-q-status { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.note-q-status .q-status { font-size: 12px; }
+/* #1999: a message Send queued that has not landed: his bubble, dashed, with what it waits for in words (no ticks yet) */
+.bubble.mine.pending { border-style: dashed; }
+.bubble.mine.pending .pending-line { display: block; margin-top: 4px; line-height: 1.35; color: var(--dim); white-space: normal; text-align: left; } /* review: its own line under the words, never on them */
+.send-note { margin-bottom: 6px; }

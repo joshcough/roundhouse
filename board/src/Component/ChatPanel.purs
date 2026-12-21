@@ -35,7 +35,8 @@ import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Bridge.NativeHelpers (maxDraft)
-import Component.ShotHelpers (FileRef, Shot, canSendWith, fileLines, fileType, outgoingAll, ready, room, sizeText)
+import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, sizeText)
+import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
 import Web.Event.Event (EventType(..))
 import Utils.DataFold (quoteText, segments, Seg(..))
 import Utils.Links as Links
@@ -69,8 +70,14 @@ type Props =
   , shots :: Array Shot
   , shotNote :: Maybe String
   , dropping :: Boolean
-  , sending :: Boolean
+  , sending :: Boolean -- P3-R1: the app waits for dictated words before the box goes (Send then sends at once)
   , sendError :: Maybe String
+  -- | #1999 (Component.Outbox): what Send queued and has not landed, each with the words of what it waits for; the line
+  -- | over the box while Send waits for a picture to upload
+  , pending :: Array { key :: Int, words :: String, pics :: Int, chip :: Maybe String, line :: String }
+  , sendNote :: Maybe String
+  -- | #1999 (Component.NoteQuestions): each note's questions (--ask), drawn as a card in the note
+  , noteQs :: Map Int (Array NoteQ)
   , newPill :: Boolean
   , backPill :: Boolean -- story #326: an old note a search opened is on screen: a pill back to the newest
   , loaded :: Boolean
@@ -169,6 +176,7 @@ render p =
         [ HK.div [ cls [ "chatlog-notes" ] ]
             ( (if p.more then [ Tuple "more" (button [ "more" ] "ai.chat.older" OlderThread "Show older") ] else [])
                 <> (if null p.rows then [ Tuple "empty" (HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ]) ] else cells p)
+                <> map (\o -> Tuple ("pending:" <> show o.key) (pendingBubble o)) p.pending
                 <> (if typing p.now p.rows then [ Tuple "typing" typingBubble ] else [])
             )
         , if null p.cards && null p.holds then HH.text "" else HH.div [ cls [ "cards" ], testId "ai.chat.cards" ] (map hold p.holds <> map card p.cards)
@@ -178,7 +186,10 @@ render p =
     , HH.div [ cls [ "composer" ] ]
         [ handsFreeRow p.handsFree
         , case p.sendError of
-            Just e -> HH.div [ cls [ "send-error" ], testId "ai.chat.notSent" ] [ HH.text ("Not sent: " <> e <> " "), button [ "retry" ] "ai.chat.retry" Send "Retry" ]
+            Just e -> HH.div [ cls [ "send-error" ], testId "ai.chat.notSent", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not sent: " <> e <> " "), button [ "retry" ] "ai.chat.retry" Send "Retry" ]
+            Nothing -> HH.text ""
+        , case p.sendNote of
+            Just n -> HH.div [ cls [ "send-note", "dim", "small" ], testId "ai.chat.sendNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n ]
             Nothing -> HH.text ""
         , case p.about of
             Just a -> HH.div [ cls [ "about" ], testId "ai.chat.about" ] [ HH.span [ cls [ "about-text" ] ] [ HH.text a ], HH.text " ", HH.button [ cls [ "about-clear" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ClearAsk, HP.title "Cancel the reply", HP.attr (HH.AttrName "aria-label") "Cancel the reply", testId "ai.chat.about.clear" ] [ HH.text "✕" ] ]
@@ -248,8 +259,9 @@ render p =
                 , testId "ai.chat.composer"
                 , HP.attr (HH.AttrName "aria-label") "Message"
                 ]
-            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (not (canSendWith { draft: p.draft, sending: p.sending, shots: p.shots, maxChars })), HE.onClick \_ -> Send, testId "ai.chat.send" ]
-                [ HH.text (if p.sending then "Sending…" else "Send") ]
+            -- #1999 (chat #1947): grey only with nothing to send; a message on its way never holds it (the queue takes it)
+            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (trim p.draft == "" && null p.shots), HE.onClick \_ -> Send, HP.title (if trim p.draft == "" && null p.shots then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
+                [ HH.text "Send" ]
             ]
         , if p.speak && (p.dictNote /= "" || p.refining) then
             HH.div [ cls [ "dict-note", "dim", "small" ], testId "ai.chat.dictation.note", HP.attr (HH.AttrName "role") "status" ]
@@ -368,16 +380,26 @@ render p =
         ( (if onTap then [] else [ HH.span [ cls [ "mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if multi then (if on then "☑" else "☐") else (if on then "◉" else "○")) ] ])
             <> [ HH.span [ cls [ "opt" ] ] ([ HH.span [ cls [ "opt-label" ] ] [ HH.text o.label ] ] <> (if o.description == "" || o.description == o.label then [] else [ HH.span [ cls [ "opt-desc", "dim" ] ] [ HH.text o.description ] ])) ]
         )
+  -- #1999: a message Send queued that has not landed: his bubble, with what it waits for in words (no ticks yet)
+  pendingBubble o =
+    HH.div [ cls [ "bubble", "mine", "pending" ], testId ("ai.chat.pending." <> show o.key) ]
+      [ case o.chip of
+          Just c -> HH.div [ cls [ "quote", "dim", "small" ] ] [ HH.text c ]
+          Nothing -> HH.text ""
+      , if o.words == "" then HH.text "" else HH.div [ cls [ "text" ] ] [ HH.text o.words ]
+      , if o.pics > 0 then HH.div [ cls [ "dim", "small" ] ] [ HH.text (show o.pics <> (if o.pics == 1 then " attachment" else " attachments")) ] else HH.text ""
+      , HH.div [ cls [ "meta", "pending-line" ], HP.attr (HH.AttrName "role") "status", testId ("ai.chat.pending." <> show o.key <> ".line") ] [ HH.text o.line ]
+      ]
   -- Roundhouse's TypingBubble: three dots that rise in turn, in an incoming bubble (the animation is CSS; still under reduced motion)
   typingBubble =
     HH.div [ cls [ "bubble", "theirs", "typing" ], testId "ai.chat.typing", HP.attr (HH.AttrName "role") "status", HP.attr (HH.AttrName "aria-label") "Claude is typing" ]
       [ HH.span [] [], HH.span [] [], HH.span [] [] ]
 -- | To-do #1338: one note (or time line) and what its drawing reads besides the note itself. `look` sums up that part:
 -- | its pictures' addresses and zoom, and its references' targets.
-type Cell = { it :: Item, refs :: RefCtx, images :: Map String String, zoomed :: Array String, open :: Boolean, busy :: Boolean, look :: String }
+type Cell = { it :: Item, refs :: RefCtx, images :: Map String String, zoomed :: Array String, open :: Boolean, busy :: Boolean, look :: String, qs :: Array NoteQ }
 
 sameCell :: Cell -> Cell -> Boolean
-sameCell a b = a.it == b.it && a.open == b.open && a.busy == b.busy && a.look == b.look
+sameCell a b = a.it == b.it && a.open == b.open && a.busy == b.busy && a.look == b.look && a.qs == b.qs
 
 -- | The log's notes, each keyed (a note that came first stays its own element) and drawn by Halogen.HTML.lazy from a cell
 -- | kept while it is equal (Utils.Memo.keep): the board's 1 s tick redrew every note, Markdown and all (about 85 ms with
@@ -397,10 +419,10 @@ cells p = mapWithIndex cell its
     Mine x -> x.key
     Theirs x -> x.key
   cellOf it = case it of
-    Separator _ -> base it false false ""
-    Mine x -> base it false false (pics x.shots)
-    Theirs x -> base it (p.reactOpen == Just x.id) (elem x.id p.reacting) (pics x.images <> "|" <> refLook x.key x.text)
-  base it open busy look = { it, refs: p.refs, images: p.images, zoomed: p.zoomed, open, busy, look }
+    Separator _ -> base it false false "" []
+    Mine x -> base it false false (pics x.shots) []
+    Theirs x -> base it (p.reactOpen == Just x.id) (elem x.id p.reacting) (pics x.images <> "|" <> refLook x.key x.text) (fromMaybe [] (M.lookup x.id p.noteQs))
+  base it open busy look qs = { it, refs: p.refs, images: p.images, zoomed: p.zoomed, open, busy, look, qs }
   pics ims = joinWith "," (ims <#> \im -> im.id <> "=" <> fromMaybe "-" (M.lookup im.id p.images) <> (if elem im.id p.zoomed then "+" else ""))
   refLook key text = joinWith "," (map (show <<< target p.refs) (keepOn ("refs:" <> key) text \_ -> refsIn text))
 
@@ -450,7 +472,9 @@ itemView c = case c.it of
           , HP.attr (HH.AttrName "data-press") (show x.id) -- its long press: Utils.Dom.watchLongPress (to-do #1257: no touch listener here)
           ]
           [ quote nid x.replyTo
-          , Markdown.renderRefs c.refs x.text
+          , if null c.qs then Markdown.renderRefs c.refs x.text
+            else let rest = withoutQuestionLines x.text in if trim rest == "" then HH.text "" else Markdown.renderRefs c.refs rest
+          , if null c.qs then HH.text "" else HH.div [ cls [ "note-qs" ] ] (map (noteQ nid) c.qs)
           , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture c.images c.zoomed "Picture from Claude") x.images)
           , HH.div [ cls [ "meta" ] ]
               [ case x.reaction of
@@ -476,6 +500,34 @@ itemView c = case c.it of
             else HH.text ""
           ]
   where
+  -- #1999: a question Claude asked in this note (--ask): its options while open, how it ended once it has
+  noteQ nid q =
+    let
+      qid = nid <> ".q." <> show q.id
+      opts busy = HH.div [ cls [ "note-q-options" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") q.question ]
+        ( mapWithIndex
+            ( \k o -> HH.button
+                [ cls [ "option" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> AnswerNote q.id o.value
+                , HP.title ("Answer \"" <> o.label <> "\""), testId (qid <> "." <> show k)
+                ]
+                ([ HH.span [ cls [ "opt" ] ] [ HH.span [ cls [ "opt-label" ] ] [ HH.text o.label ] ] ] <> (if o.recommended then [ HH.span [ cls [ "q-status", "q-rec" ] ] [ HH.text "Recommended" ] ] else []))
+            )
+            q.options
+        )
+      status word wcls line = HH.div [ cls [ "note-q-status" ], testId (qid <> ".status"), HP.attr (HH.AttrName "role") "status" ]
+        [ HH.span [ cls [ "q-status", wcls ] ] [ HH.text word ], HH.span [ cls [ "note-q-line" ] ] [ HH.text line ] ]
+    in
+      HH.div [ cls [ "note-q", clsIf (settled q.look) "settled" ], testId qid ]
+        ( [ HH.div [ cls [ "cq-text" ] ] [ HH.text q.question ] ]
+            <> case q.look of
+              Open line -> [ opts false, HH.div [ cls [ "note-q-line", "dim", "small" ], testId (qid <> ".when") ] [ HH.text line ] ]
+              Sending -> [ opts true, HH.div [ cls [ "note-q-line", "dim", "small" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text "Sending your answer…" ] ]
+              Sent o -> [ status "Sent" "q-ok" ("Your answer: " <> o) ]
+              Settled st -> [ status st.word st.cls st.line ]
+            <> case q.error of
+              Just e -> [ HH.div [ cls [ "send-error" ], testId (qid <> ".error") ] [ HH.text ("Not sent: " <> e <> ". Tap an answer to try again.") ] ]
+              Nothing -> []
+        )
   -- story #212: one tap stars the message, the same tap takes the star off (shown on hover with a mouse, always on a
   -- touch screen, and always while it is starred)
   starBtn tid key on =
@@ -669,3 +721,9 @@ noteLine :: forall w i. String -> HH.HTML w i
 noteLine l
   | isJust (Str.stripPrefix (Str.Pattern "Couldn't") l) || isJust (Str.stripPrefix (Str.Pattern "Can't") l) = HH.div [ cls [ "note-line", "warn" ] ] [ HH.span [ cls [ "note-sign" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "⚠ " ], HH.text l ]
   | otherwise = HH.div [ cls [ "note-line" ] ] [ HH.text l ]
+
+-- | #1999: a note's question that has ended (answered, expired, closed): no buttons, how it ended.
+settled :: QLook -> Boolean
+settled = case _ of
+  Settled _ -> true
+  _ -> false

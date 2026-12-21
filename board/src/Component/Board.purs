@@ -24,7 +24,7 @@ import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString,
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
-import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
+import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
 import Data.String.Regex (test) as R277
@@ -96,7 +96,9 @@ import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, installDe
 import Utils.Meta (nativeShell)
 import Component.ChangesPanel as ChangesPanel
 import Component.ConnHelpers (connState, liveRoad, offline, roadWord)
-import Component.Reconnect (refetchAfter)
+import Component.Reconnect (refetchAfter, reconnecting, retryDelay)
+import Component.Outbox (Outgoing, SendCheck(..), decodeOutbox, encodeOutbox, landed, pendingLine, retryable, sendCheck)
+import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
 import Component.ChatHelpers (Reply, agentReply, changeReply, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
@@ -243,8 +245,14 @@ type State =
   , shotN :: Int
   , shotNote :: Maybe { text :: String, at :: Number } -- "only 4 fit", "only pictures": a line over the box for 8 s
   , dropping :: Boolean -- files dragged over the chat pane
-  , sending :: Boolean
+  , sending :: Boolean -- #1999: the outbox's head is on its way (Send stays live: the queue takes more)
   , sendError :: Maybe String
+  -- | #1999 (Component.Outbox): what Send queued and has not landed yet, in order; the next key; Send tapped while a
+  -- | picture uploads (it goes by itself once it is up); the note question rows his tap answered (until the row closes)
+  , outbox :: Array Outgoing
+  , outboxKey :: Int
+  , sendWhenUp :: Boolean
+  , qSent :: Array { id :: Int, option :: String }
   , seenNoteT :: Number
   , atBottom :: Boolean
   , newPill :: Boolean
@@ -488,6 +496,10 @@ initialState i =
   , dropping: false
   , sending: false
   , sendError: Nothing
+  , outbox: []
+  , outboxKey: 0
+  , sendWhenUp: false
+  , qSent: []
   , seenNoteT: 0.0
   , atBottom: true
   , newPill: false
@@ -1045,7 +1057,15 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: s.sending || isJust s.sendWaiting, sendError: s.sendError, newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: if s.sendWhenUp then Just "Sends by itself once the upload finishes" else Nothing, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+
+  -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
+  pendingOf st =
+    let
+      c = { failures: st.failures, lastOk: st.lastOk, now: st.now, aiState: _.aiState <$> st.status, aiText: st.status >>= _.aiText, problem: st.problem, keyStale: st.keyStale, native: st.native, down: st.down, kept: st.fromKept }
+      pin = { offline: offline c, reconnecting: reconnecting { failures: st.failures, lastOk: st.lastOk, now: st.now, keyStale: st.keyStale, native: st.native }, now: st.now }
+    in
+      map (\o -> { key: o.key, words: o.words, pics: o.pics, chip: o.chip, line: pendingLine pin o }) st.outbox
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -1373,6 +1393,9 @@ handleAction = case _ of
       liftEffect (Prefs.remove "watchersFolded")
     ot <- liftEffect (Prefs.get "openTodos")
     draft <- liftEffect (Prefs.get "draft")
+    kept <- liftEffect (Prefs.get "outbox") -- #1999: what was queued and had not landed when the page closed
+    let outbox0 = maybe [] decodeOutbox kept
+    H.modify_ _ { outbox = outbox0, outboxKey = foldl (\k o -> max k o.key) 0 outbox0 }
     appBarHidden <- liftEffect (Prefs.get "appBarHidden")
     seen <- liftEffect (Prefs.get "seenNoteT")
     s0 <- H.get
@@ -1449,6 +1472,9 @@ handleAction = case _ of
         handleAction Tick
   Tick -> do
     clock
+    flushOutbox -- #1999: the queue's next try, when it is due
+    up <- H.gets \st -> st.sendWhenUp && sendCheck { draft: st.draft, shots: st.shots, maxChars } /= WaitUpload
+    when up (handleAction SendNow)
     barClosed
     followCatchUp
     liftEffect watchChatEnd
@@ -1908,6 +1934,9 @@ handleAction = case _ of
     liftEffect (focusById "composer")
   ClearAsk -> H.modify_ _ { replying = Nothing, replyComment = false }
   ReplyAnswers on -> H.modify_ _ { replyComment = not on }
+  AnswerNote id o -> do -- #1999: a tap on an option of a question in a note: his answer, at once (the row's own send)
+    H.modify_ _ { qPick = Just { id, option: o }, qPickError = Nothing }
+    handleAction SendPick
   PickOption id o -> H.modify_ \st -> st { qPickAt = st.now, qPick = if st.qPick == Just { id, option: o } then Nothing else Just { id, option: o }, qPickError = Nothing }
   CancelPick -> H.modify_ _ { qPick = Nothing, qPickError = Nothing }
   SendPick -> do
@@ -1931,7 +1960,8 @@ handleAction = case _ of
           r <- sendReply pk.option "todo" t.id
           case r of
             Right _ -> do
-              H.modify_ \st -> st { qPicking = delete t.id st.qPicking, qPick = Nothing }
+              -- #1999: the note's card says Sent until the row closes at the next read
+              H.modify_ \st -> st { qPicking = delete t.id st.qPicking, qPick = Nothing, qSent = takeEnd 20 (filter (\x -> x.id /= t.id) st.qSent <> [ { id: t.id, option: pk.option } ]) }
               round [ PollTodos, PollThread ]
             Left e -> do
               H.modify_ \st -> st { qPicking = delete t.id st.qPicking, qPickError = Just { id: t.id, text: errorText e } }
@@ -1953,7 +1983,12 @@ handleAction = case _ of
       _ -> when (KE.key e == "Escape") blur
   Send -> do
     s0 <- H.get
-    if not s0.native || s0.sending then handleAction SendNow
+    -- #1999: a second Send while the app waits for dictated words sends the box now (Send is never a dead button)
+    if not s0.native then handleAction SendNow
+    else if isJust s0.sendWaiting then do
+      liftEffect (Native.post (dictationMessage "cancel" ""))
+      H.modify_ _ { listening = false, refining = false, micPending = Nothing, dictated = Nothing }
+      handleAction SendNow
     else case sendPlan { listening: s0.listening || isJust s0.micPending, refining: s0.refining, draft: s0.draft, dictated: s0.dictated } of
       SendAtOnce -> handleAction SendNow
       CancelThenSend -> do
@@ -1967,27 +2002,29 @@ handleAction = case _ of
         now <- liftEffect nowMs
         when (s0.sendWaiting == Nothing) (H.modify_ _ { sendWaiting = Just (now + 65000.0) })
   SendNow -> do
+    -- #1999 (chat #1947): Send queues. The message leaves the box at once as a pending bubble and goes to the bridge in
+    -- order (flushOutbox), again until it lands; the ticks then show Claude picked it up. Send is grey only with
+    -- nothing to send; anything else that holds it says why in words.
     H.modify_ _ { sendWaiting = Nothing }
     s <- H.get
-    when (canSendWith { draft: s.draft, sending: s.sending, shots: s.shots, maxChars }) do
-      H.modify_ _ { sending = true, sendError = Nothing }
-      let text = outgoingAll (trim s.draft) (ready s.shots) (fileLines s.shots) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
-      r <- case s.replying of
-        Just q | isJust (replyingChip s) -> case replyAnswers s of
-          Just a -> sendReplyAnswers text (replyBody q) a.on -- story #361: his explicit answer-or-comment
-          Nothing -> sendReplyTo text (replyBody q)
-        _ -> sendMessage text
-      case r of
-        Right _ -> do
-          for_ s.shots \sh -> when (sh.url /= "") (dropImageUrl sh.url)
-          -- msg #660: only what went leaves the box; words typed while it was on its way stay
-          st' <- H.modify \st -> st { sending = false, draft = afterSent s.draft st.draft, sendError = Nothing, atBottom = true, replying = Nothing, replyComment = false, shots = filter (\x -> not (elem x.n (map _.n s.shots))) st.shots, shotNote = Nothing }
-          liftEffect (Prefs.set "draft" st'.draft)
-          round [ PollThread ]
-          toBottom
-        Left e -> do
-          H.modify_ _ { sending = false, sendError = Just (errorText e) }
-          when (e == StaleKey) staleKey
+    case sendCheck { draft: s.draft, shots: s.shots, maxChars } of
+      Empty -> pure unit
+      Fix why -> H.modify_ _ { sendError = Just why, sendWhenUp = false }
+      WaitUpload -> H.modify_ _ { sendWhenUp = true, sendError = Nothing } -- Tick sends it once the pictures are up
+      Go -> do
+        now <- liftEffect nowMs
+        let
+          text = outgoingAll (trim s.draft) (ready s.shots) (fileLines s.shots) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
+          reply = case s.replying of
+            Just q | isJust (replyingChip s) -> Just (replyBody q)
+            _ -> Nothing
+          o = { key: s.outboxKey + 1, text, words: trim s.draft, pics: length (ready s.shots) + length (fileLines s.shots), reply, answers: if isJust reply then _.on <$> replyAnswers s else Nothing, chip: if isJust reply then replyingChip s else Nothing, at: now, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+        for_ s.shots \sh -> when (sh.url /= "") (dropImageUrl sh.url)
+        st' <- H.modify \st -> st { outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", sendError = Nothing, sendWhenUp = false, atBottom = true, replying = Nothing, replyComment = false, shots = [], shotNote = Nothing }
+        liftEffect (Prefs.set "draft" "")
+        liftEffect (Prefs.set "outbox" (encodeOutbox st'.outbox))
+        toBottom
+        flushOutbox
   ComposerPaste e -> do -- the files are read now, before anything async: the clipboard is empty after
     -- #1493, #1509: a paste with any words on the clipboard is never taken; the browser puts the words in the box
     only <- liftEffect (Paste.filesOnly e)
@@ -2018,7 +2055,7 @@ handleAction = case _ of
   CopyText t e -> liftEffect (copyText t e) -- a draft's or code block's Copy: on the clipboard now, in the click's turn
   RemoveShot n -> do
     s <- H.get
-    unless s.sending do -- the message with it is on its way: the tray stays as sent (the ✕ is off meanwhile)
+    do -- #1999: a message leaves the tray when it is queued, so the tray is always his to change
       for_ (find (\x -> x.n == n) s.shots) \sh -> when (sh.url /= "") (dropImageUrl sh.url)
       H.modify_ \st -> st { shots = filter (\x -> x.n /= n) st.shots, shotNote = Nothing } -- story #277 review: a note about the tray is stale once he changes it
   ChatScrolled -> do
@@ -3256,7 +3293,7 @@ hfRow s
 -- | Story #323: the switch may come on when the app offers hands-free, the bridge has answered once in this page load,
 -- | and the box is empty (no words, no pictures): what he typed is never sent or read over.
 hfCanStart :: State -> Boolean
-hfCanStart s = s.hfOffered && s.threadLive && trim s.draft == "" && null s.shots && not s.sending
+hfCanStart s = s.hfOffered && s.threadLive && trim s.draft == "" && null s.shots && null s.outbox
   && not s.listening && isNothing s.micPending && not s.refining   -- code review 6: not while a plain Speak runs
 
 -- | Story #323: one input to the hands-free loop, then its effects, each turned into what exists: the app's `nrNative`
@@ -3712,6 +3749,49 @@ followCatchUp = do
       fb <- chatFromBottom
       for_ fb \d -> when (d > 1.0) toBottom
 
+-- | #1999 (Component.Outbox): the queue's head goes to the bridge when it is due, one at a time and in order. It lands:
+-- | it leaves the queue (the thread's row with its ticks takes its place). The road did not answer: it stays, tried again
+-- | 1, 2, 4, 8 then every 10 s, and a retry first looks in the thread so a send whose answer was lost is never sent
+-- | twice. The bridge said no: it leaves the queue and its words come back to the box with why.
+flushOutbox :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+flushOutbox = do
+  s <- H.get
+  now <- liftEffect nowMs
+  case head s.outbox of
+    Just o | not s.sending && now >= o.nextAt -> do
+      H.modify_ \st -> st { sending = true, outbox = map (\x -> if x.key == o.key then x { inFlight = true } else x) st.outbox }
+      void $ H.fork (deliver o)
+    _ -> pure unit
+  where
+  deliver o = do
+    already <-
+      if o.tries > 0 then do
+        round [ PollThread ]
+        H.gets \st -> landed o st.rows
+      else pure false
+    r <-
+      if already then pure (Right unit)
+      else map void case o.reply of
+        Just q -> case o.answers of
+          Just on -> sendReplyAnswers o.text q on -- story #361: his explicit answer-or-comment
+          Nothing -> sendReplyTo o.text q
+        Nothing -> sendMessage o.text
+    now <- liftEffect nowMs
+    case r of
+      Right _ -> do
+        st' <- H.modify \st -> st { sending = false, outbox = filter (\x -> x.key /= o.key) st.outbox }
+        liftEffect (Prefs.set "outbox" (encodeOutbox st'.outbox))
+        round [ PollThread ]
+        when st'.atBottom toBottom
+      Left e | retryable e || e == StaleKey -> do
+        H.modify_ \st -> st { sending = false, outbox = map (\x -> if x.key == o.key then x { inFlight = false, tries = x.tries + 1, nextAt = now + retryDelay (x.tries + 1), error = Just (errorText e) } else x) st.outbox }
+        when (e == StaleKey) staleKey
+      Left e -> do
+        let back = if o.pics > 0 then o.text else o.words
+        st' <- H.modify \st -> st { sending = false, outbox = filter (\x -> x.key /= o.key) st.outbox, draft = if trim st.draft == "" then back else back <> "\n" <> st.draft, sendError = Just (errorText e) }
+        liftEffect (Prefs.set "outbox" (encodeOutbox st'.outbox))
+        liftEffect (Prefs.set "draft" st'.draft)
+
 toBottom :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 toBottom = do
   el <- H.getHTMLElementRef (H.RefLabel "chatlog")
@@ -3931,7 +4011,8 @@ round polls = do
   -- #141: the first good round after failed ones (a bridge restart, the Mac waking): everything again, in place. The
   -- cursors are dropped so each lane comes back whole; nothing of his (composer, reply, tab, scroll) is touched.
   when (refetchAfter { failuresBefore: s0.failures, ok: roundOk }) do
-    s1 <- H.modify _ { agentsAllAt = 0.0, changesAt = 0.0, todosLast = -1 }
+    -- #1999 review: an answer tapped while the bridge was away said "Not sent"; the bridge answers again: the buttons are back, the old line goes
+    s1 <- H.modify _ { agentsAllAt = 0.0, changesAt = 0.0, todosLast = -1, qPickError = Nothing }
     void $ roundOnce s1 ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges ] <> (if todoGraphOn s1 then [ PollGraph ] else []))
   -- Restart bridge: the first good round a few seconds after it was pressed is the bridge back (a missed outage too)
   for_ s0.bridgeRestarting \at -> when (roundOk && s0.now - at > 4000.0) do

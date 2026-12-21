@@ -1154,3 +1154,24 @@ test("rpc ON (story #277): a PDF goes through the relay in pieces to POST /v1/fi
   const wrong = await until(() => rpcReply(relay, phone, r3));
   assert.equal(wrong.status, 403); assert.match(wrong.json.error.message, /a file is application\/octet-stream/);
 });
+
+// To-do #1999 (chat #1946, his iPhone over the relay): a question Claude asked (--ask: a note and its [question] row) is
+// answered from the phone through the relay with one of its options, and one that expires settles: the row the app's
+// board reads through the relay is closed, "timed out", with the default Claude went with.
+test("rpc ON (#1999): an --ask question is answered over the relay with an option; an expired one reads back settled with its default", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on", BRIDGE_QUESTION_MIN_MS: "500"}, before: plantPairing(phone)});
+  const ask = async (text, expires) => (await b.req("POST", "/v1/questions", local, {text, options: ["Blue", "Gold"], recommended: "Blue", default: "Blue", expires, from: "claude"})).json;
+  const a = await ask("Which colour for the header?", "30m"), e = await ask("Ship the fix tonight?", "1s");
+  assert.ok(a.todo && a.todo.id > 0 && e.todo && e.todo.id > 0, JSON.stringify([a, e]));
+  const rpc = async body => { const r = await rpcCall(relay, phone, body); return until(() => rpcReply(relay, phone, r)); };
+  // his tap on "Gold": the board's own send, a reply to the question's row carrying the option's words
+  const w = await rpc({method: "POST", path: "/v1/terminal", body: JSON.stringify({text: "Gold", replyTo: {kind: "todo", id: a.todo.id}})});
+  assert.equal(w.status, 200, JSON.stringify(w.json));
+  await sleep(1200); // past the second question's expiry
+  const rows = await until(async () => { const r = await rpc({method: "GET", path: "/v1/todos"}); const x = r.json && r.json.todos; return x && x.find(t => t.id === e.todo.id && t.done) ? x : null; });
+  const answered = rows.find(t => t.id === a.todo.id), expired = rows.find(t => t.id === e.todo.id);
+  assert.equal(answered.done, true); assert.equal(answered.outcome, "answered"); assert.match(answered.doneNote, /Gold/);
+  assert.equal(expired.done, true); assert.equal(expired.outcome, "timed out"); assert.equal(expired.doneNote, "Claude went with: Blue");
+  assert.equal(expired.note, e.note.id, "the row still names its note: the chat card finds it");
+});

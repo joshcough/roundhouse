@@ -378,7 +378,6 @@ import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch, lanUrls} from "./phonerelay.mjs";
-import {qrMatrix} from "./qr.mjs";
 import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
 import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
@@ -5591,7 +5590,7 @@ const server = http.createServer(async (req, res) => {
       if (!phonePairOk()) return json(res, 429, {error: {message: "slow down: at most 3 pairing codes a minute"}});
       const p = PHONE.startPairing();
       if (process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE) fs.writeFileSync(process.env.BRIDGE_PHONE_TEST_PAYLOAD_FILE, p.payload, {mode: 0o600}); // tests only: the phone's camera
-      return json(res, 200, {rows: qrMatrix(p.payload), text: p.payload, expiresAt: p.expiresAt}); // text: the same code, to paste into a browser board (to-do #351)
+      return json(res, 200, {text: p.payload, expiresAt: p.expiresAt}); // text: the pairing code; the board draws the QR from it (views/qr.mjs, thin bridge), and a browser board can paste it (to-do #351)
     }
     if (url.pathname === "/v1/phone/forget" && req.method === "POST") { // {id}: that device (to-do #341); no id: the one device, when only one is paired
       let b; try { b = JSON.parse(await readBodyCapped(req, 4096) || "{}"); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }

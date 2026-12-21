@@ -11,7 +11,7 @@ import {spawn} from "node:child_process";
 import {mkdirSync, writeFileSync, existsSync, readFileSync, statSync, readdirSync} from "node:fs";
 import path from "node:path";
 import * as R from "../bridge/phonerelay.mjs";
-import {qrMatrix} from "../bridge/qr.mjs";
+import {qrMatrix} from "../views/qr.mjs";
 import {codeEntered, CODE_SCRIPT} from "../bridge/macconfirm.mjs";
 import {BOARD_PHONE_ROUTES, APP_BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {testPort} from "./helpers/port.mjs";
@@ -291,9 +291,9 @@ async function pairedBridge(t, {phone = fakePhone(), typed, env = {}} = {}) {
   assert.equal((await b.req("POST", "/v1/phone/pair", local, {})).status, 403, "not from outside the keyed board");
   const p = await b.keyed("POST", "/v1/phone/pair", {});
   assert.equal(p.status, 200);
-  assert.ok(p.json.rows.length >= 21 && p.json.expiresAt > Date.now());
+  assert.ok(p.json.expiresAt > Date.now() && !("rows" in p.json), "the board draws the QR from the text");
   assert.match(p.json.text, /^rhpair1:/, "the same code as text, for a browser board (to-do #351): the keyed board could read it from the picture anyway");
-  return {relay, b, phone, rows: p.json.rows};
+  return {relay, b, phone, rows: qrMatrix(p.json.text)};
 }
 // The pairing payload as the phone's camera reads it from the QR code: BRIDGE_PHONE_TEST_PAYLOAD_FILE (tests only) makes
 // the bridge write it there too.

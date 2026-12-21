@@ -36,6 +36,7 @@ import Test.ConnSpec as Conn
 import Test.ReconnectSpec as Reconnect
 import Test.FixturesSpec as Fixtures
 import Test.ServedContractSpec as ServedContract
+import Test.ChangeTreeSpec as ChangeTree
 import Test.GraphLayoutSpec as GraphLayout
 import Test.HelpersSpec as Helpers
 import Test.JiraSpec as Jira
@@ -111,6 +112,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   DataFold.spec
   Fixtures.spec
   ServedContract.spec
+  ChangeTree.spec
   Helpers.spec
   Batch2.spec
   Notice.spec

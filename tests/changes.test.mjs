@@ -305,11 +305,12 @@ test("changes role (#1997 code review): a fork's change (source = target, main i
 });
 
 // Privacy rule 1: the store is pure. A new import or a way out fails here, so it cannot be added without this test changing.
-test("changes privacy lint: no network, no child processes, no forge names; imports exactly node:fs and node:path", () => {
-  const src = readFileSync(new URL("../bridge/changes.mjs", import.meta.url), "utf8");
-  for (const bad of ["fetch(", "node:http", "node:https", "node:net", "child_process", "gitlab", "github", "glab"]) assert.ok(!src.toLowerCase().includes(bad), "changes.mjs holds " + bad);
-  const imports = src.split("\n").filter(l => /^\s*import\b|\bimport\s*\(|\brequire\s*\(/.test(l)).map(l => l.trim());
-  assert.deepEqual(imports, ['import fs from "node:fs";', 'import path from "node:path";']);
+test("changes privacy lint: no network, no child processes, no forge names; imports exactly node:fs, node:path and views/changes.mjs, which imports nothing", () => {
+  const importsOf = src => src.split("\n").filter(l => /^\s*import\b|\bimport\s*\(|\brequire\s*\(/.test(l)).map(l => l.trim());
+  const src = readFileSync(new URL("../bridge/changes.mjs", import.meta.url), "utf8"), view = readFileSync(new URL("../views/changes.mjs", import.meta.url), "utf8");
+  for (const [name, s] of [["changes.mjs", src], ["views/changes.mjs", view]]) for (const bad of ["fetch(", "node:http", "node:https", "node:net", "child_process", "gitlab", "github", "glab"]) assert.ok(!s.toLowerCase().includes(bad), name + " holds " + bad);
+  assert.deepEqual(importsOf(src).map(l => l.replace(/\s*\/\/.*$/, "")), ['import fs from "node:fs";', 'import path from "node:path";', 'import {LIVE, changeRef, changesParents, changesTree} from "../views/changes.mjs";']);
+  assert.deepEqual(importsOf(view), [], "views/changes.mjs (thin bridge M4) imports nothing");
 });
 
 // ---- Filters (#1998, the plan's "Filters" and "Review (Filters)")

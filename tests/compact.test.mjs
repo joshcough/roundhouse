@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import * as httpx from "./helpers/http-request.mjs";
 import {spawn, execFile} from "node:child_process";
-import {mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync} from "node:fs";
+import {mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import * as C from "../bridge/compact.mjs";
@@ -137,9 +137,28 @@ test("a note is typed only at Claude's empty prompt, and Return pressed only onc
   assert.deepEqual((await go(x => boxed(x && n++ < 3 ? "" : x))).keys, ["/compact keep the plan ", "Enter"], "a slow redraw is waited for");
   assert.equal((await go(x => x ? ["─── ↑ 7 more ─────", "  the plan", RULE].join("\n") : boxed(""))).r.ok, true, "a small window shows only its end");
   assert.equal((await go(x => boxed(x.replace(/the /, "\n  the ")))).r.ok, true, "wrapped by the box");
-  const plain = fakeRun({screen: () => dialog});
-  assert.equal((await C.sendCompact({tmux: "/bin/tmux", target: T, claudePid: 900, run: plain.run, ppidOf, pauseMs: 0})).ok, true);
-  assert.ok(!plain.calls.some(c => c.includes("capture-pane")), "an empty note: exactly as before");
+});
+
+test("a plain Compact and Clear look first too (to-do #2095): a dialog or half-typed words type nothing; Return only on the command itself", async () => {
+  const dialog = "  Add to them, or start fresh?\n  ❯ 1. Add\n    2. Start fresh";
+  for (const [send, text] of [[C.sendCompact, "/compact"], [C.sendClear, "/clear"]]) {
+    const go = async screen => {
+      const f = fakeRun({screen}), r = await send({tmux: "/bin/tmux", target: T, claudePid: 900, run: f.run, ppidOf, pauseMs: 0});
+      return {r, keys: f.calls.filter(c => c.includes("send-keys")).map(c => c.at(-1))};
+    };
+    for (const s of [() => dialog, () => "", () => boxed("half typed"), () => boxed("\x1b[38;5;153m/compact\x1b[39m"), () => ["─── ↑ 7 more ─────", "  the end", RULE].join("\n")]) {
+      const {r, keys} = await go(s);
+      assert.equal(r.ok, false, text); assert.match(r.why, /^Nothing was sent: .* not at an empty prompt/); assert.deepEqual(keys, [], text);
+    }
+    for (const s of [x => x ? dialog : boxed(""), x => boxed(x && "oops " + x), x => boxed(x && x + "x"), x => boxed(x && x + " more words")]) {
+      const {r, keys} = await go(s);
+      assert.equal(r.ok, false); assert.ok(r.why.startsWith(text + " was not sent: Claude's terminal did not take it as typed"), r.why); assert.deepEqual(keys, [text], "typed, no Return");
+    }
+    for (const s of [boxed, x => boxed(x && "\x1b[38;5;153m" + x + "\x1b[39m"), x => boxed(x && x + " \x1b[2m<optional custom summarization instructions>\x1b[22m"), x => boxed(x && x + "\x1b[2m [name]\x1b[22m"), x => boxed(x) + "\n  " + text + "   What it does"]) {
+      const {r, keys} = await go(s);
+      assert.deepEqual(r, {ok: true}, text); assert.deepEqual(keys, [text, "Enter"]);
+    }
+  }
 });
 
 test("sendCompact refuses: no tmux, not Claude's pane, pane gone, copy mode, someone typing; never a key sent", async () => {
@@ -211,11 +230,12 @@ function fakeTmux(dir) { // logs each call; display-message answers this test's 
 const fs = require("fs"); const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + "\\n");
 const typed = () => fs.readFileSync(${JSON.stringify(log)}, "utf8").trim().split("\\n").map(l => JSON.parse(l)).reduce((s, x) => x[2] !== "send-keys" ? s : x.includes("-l") ? s + x.at(-1) : "", "");
-if (a[2] === "capture-pane") process.stdout.write(["─".repeat(40), "❯ " + typed(), "─".repeat(40)].join("\\n"));
+const screen = ${JSON.stringify(path.join(dir, "screen"))};
+if (a[2] === "capture-pane") process.stdout.write(fs.existsSync(screen) ? fs.readFileSync(screen, "utf8") : ["─".repeat(40), "❯ " + typed(), "─".repeat(40)].join("\\n"));
 if (a[2] === "display-message") process.stdout.write(${JSON.stringify(String(process.pid))} + " 0 0\\n");
 `);
   chmodSync(bin, 0o755);
-  return {bin, log, calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []};
+  return {bin, log, screen: s => s ? writeFileSync(path.join(dir, "screen"), s) : rmSync(path.join(dir, "screen"), {force: true}), calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)) : []};
 }
 async function bridge(t, {env = {}, settings = null} = {}) {
   const dir = tempDir(t, "nr-compact-"), state = path.join(dir, "jobs", "state");
@@ -277,6 +297,26 @@ test("inside tmux: the button is greyed with the reason mid-turn, types /compact
   assert.equal(r.status, 200, r.text); assert.equal(r.json.ok, true);
   assert.deepEqual(b.sends().map(a => a.slice(0, 2).concat(a.slice(3))), [["-S", "/tmp/fake-tmux-sock", "-t", "%3", "-l", "/compact"], ["-S", "/tmp/fake-tmux-sock", "-t", "%3", "Enter"]]);
   await until(() => /compact \(board\): typed \/compact into tmux pane %3/.test(b.out())); // stdout can trail the HTTP answer
+});
+
+test("a dialog or half-typed words on Claude's terminal (to-do #2095): plain Compact and Clear answer 409 with the reason and type nothing", async t => {
+  const b = await bridge(t);
+  await b.register({socket: "/tmp/fake-tmux-sock", pane: "%3"});
+  await b.hook("Stop");
+  await until(async () => (await b.compact()).ready);
+  for (const s of ["  Start fresh?\n  ❯ 1. Yes\n    2. No", ["─".repeat(40), "❯ half typed", "─".repeat(40)].join("\n")]) {
+    b.tm.screen(s);
+    for (const p of ["compact", "clear"]) {
+      const r = await b.keyed("POST", "/v1/session/" + p, {});
+      assert.equal(r.status, 409, p); assert.match(r.json.error.message, /^Nothing was sent: Claude's terminal is not at an empty prompt/);
+    }
+  }
+  assert.deepEqual(b.sends(), [], "nothing typed");
+  const s = (await b.keyed("GET", "/v1/status")).json;
+  assert.equal(s.compact.lastAt, undefined, "not counted as compacted"); assert.equal(s.session.after, undefined, "never \"Clearing...\""); assert.equal(s.session.clear.ready, true, "free to try again");
+  b.tm.screen("");
+  assert.equal((await b.keyed("POST", "/v1/session/compact", {})).status, 200);
+  assert.deepEqual(b.sends().map(a => a.at(-1)), ["/compact", "Enter"]);
 });
 
 test("a note (to-do #2064): typed after /compact as one line; an empty one is a plain /compact; too long, not text or not JSON types nothing", async t => {

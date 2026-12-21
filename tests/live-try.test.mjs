@@ -328,7 +328,7 @@ test("--try in a repo with .roundhouse.json checks runs them on the head, record
 
 test("runLocalChecks runs each command in the checkout and stops at the first failure with its output tail", () => {
   const dir = path.join(BASE, "rl"); mkdirSync(dir);
-  assert.deepEqual(runLocalChecks(dir, [{name: "a", command: "echo hi > out.txt"}, {name: "b", command: "test -f out.txt"}]), {ok: true});
+  assert.deepEqual(runLocalChecks(dir, [{name: "a", command: "echo hi > out.txt"}, {name: "b", command: "test -f out.txt; echo done"}]), {ok: true, tail: "done"});
   const r = runLocalChecks(dir, [{name: "bad", command: "echo boom 1>&2; exit 3"}, {name: "never", command: "touch never.txt"}]);
   assert.equal(r.ok, false);
   assert.match(r.why, /"bad" failed \(exit 3\): boom/);

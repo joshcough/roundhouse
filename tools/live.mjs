@@ -150,6 +150,7 @@ export function localChecks(repo, sha) {
   return checks;
 }
 export function runLocalChecks(dir, checks, {log = () => {}, spawn = spawnSync} = {}) {
+  let tail = "";
   for (const c of checks) {
     log(`local check ${c.name}: ${c.command}`);
     const r = spawn(LIGHT, ["sh", "-c", c.command], {cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024});
@@ -157,8 +158,9 @@ export function runLocalChecks(dir, checks, {log = () => {}, spawn = spawnSync} 
       const tail = ((r.stdout || "") + "\n" + (r.stderr || "")).split("\n").filter(l => l.trim() && l.length < 400).slice(-15).join("\n");
       return {ok: false, failed: c.name, why: `local check "${c.name}" failed (exit ${r.status}): ${tail}`};
     }
+    tail = ((r.stdout || "") + "\n" + (r.stderr || "")).split("\n").filter(l => l.trim()).slice(-3).join(" | ");
   }
-  return {ok: true};
+  return {ok: true, tail};
 }
 // --try: answers {rec, fast?} (rec.state "trying", or no state when the head needs no suite run). When the head has no fast
 // stamp yet, it runs the fast tier in the worktree (or the repo) whose HEAD is that commit, then records. fast(dir) and

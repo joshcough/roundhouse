@@ -29,10 +29,10 @@ todo :: String -> Maybe Todo
 todo s = parse s >>= decodeTodo
 
 armed :: Maybe Todo
-armed = todo """{"id": 31, "title": "Look at last night's CI", "kind": "for-claude", "detail": "d", "tab": "forClaude", "blocked": true, "repeat": {"text": "daily 07:00", "next": 5000, "runs": 2}, "waits": [{"notBefore": 5000, "label": "next Dec 19 07:00"}], "chips": [{"kind": "repeat", "id": "31", "role": "repeats", "text": "daily 07:00 · next Dec 19 07:00", "tone": "plain"}], "actions": ["delete", "foryou", "later", "pause", "drop"]}"""
+armed = todo """{"id": 31, "title": "Look at last night's CI", "kind": "for-claude", "detail": "d", "tab": "forClaude", "blocked": true, "notBefore": 5000, "repeat": {"text": "daily 07:00", "next": 5000, "runs": 2}, "waits": [{"notBefore": 5000, "label": "next Dec 19 07:00"}], "chips": [{"kind": "repeat", "id": "31", "role": "repeats", "text": "daily 07:00 · next Dec 19 07:00", "tone": "plain"}], "actions": ["delete", "foryou", "later", "pause", "drop"]}"""
 
 paused :: Maybe Todo
-paused = todo """{"id": 33, "title": "Weekly deps", "kind": "for-you", "detail": "d", "tab": "forYou", "blocked": true, "repeat": {"text": "mon 09:00", "paused": true, "runs": 0}, "chips": [{"kind": "repeat", "id": "33", "role": "repeats", "text": "mon 09:00 · paused", "tone": "plain"}], "actions": ["delete", "later", "resume", "drop"]}"""
+paused = todo """{"id": 33, "title": "Weekly deps", "kind": "for-you", "detail": "d", "tab": "forYou", "blocked": true, "notBefore": 9000, "repeat": {"text": "mon 09:00", "paused": true, "runs": 0}, "chips": [{"kind": "repeat", "id": "33", "role": "repeats", "text": "mon 09:00 · paused", "tone": "plain"}], "actions": ["delete", "later", "resume", "drop"]}"""
 
 due :: Maybe Todo
 due = todo """{"id": 32, "title": "Morning summary", "kind": "for-claude", "detail": "d", "tab": "forClaude", "repeat": {"text": "24h", "due": 900, "runs": 1}, "chips": [{"kind": "repeat", "id": "32", "role": "repeats", "text": "24h · due since Dec 18 07:00", "tone": "plain"}], "actions": ["done", "delete", "foryou", "later", "pause", "drop"]}"""

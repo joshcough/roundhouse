@@ -80,7 +80,7 @@ agents = mapMaybe (\s -> hush (jsonParser s) >>= decodeAgent)
   ]
 
 props :: TicketGraph -> GraphPanel.Props
-props tg = { epics: [], chips: [], epicPick: Nothing, graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just true, lead: readyLead tg }
+props tg = { readyList: Nothing, epics: [], chips: [], epicPick: Nothing, graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just true, lead: readyLead tg }
 
 ids :: Graph -> Array String
 ids g = map _.id g.nodes
@@ -359,7 +359,9 @@ spec = describe "the Jira tab's graph (story #363)" do
     has "text=ABC-14 · To Do" f `shouldEqual` true
     has "testid=ai.jira.graph.work.ABC-12" f `shouldEqual` true
     has "text=Agent: fix ABC-12 limi… +1" f `shouldEqual` true -- cut to fit the box; "+1": a to-do too
-    has "testid=ai.jira.graph.work.ABC-14" f `shouldEqual` false
+    has "testid=ai.jira.graph.work.ABC-14" f `shouldEqual` true -- #428: no work on it, but it waits on a story in another epic
+    hasText "Waits on ABC-12" f `shouldEqual` true
+    has "testid=ai.jira.graph.work.ABC-15" f `shouldEqual` false
 
   it "the tab in Graph mode keeps its chips and lines and draws the graph; a ticket's page still wins; the sample never draws one" do
     p <- loadPage

@@ -7,7 +7,7 @@ module Test.JiraEpicsSpec where
 import Prelude
 
 import Component.GraphPanel as GraphPanel
-import Component.JiraGraph (TicketGraph, epicLead, epicName, focusEpic, jiraKey, linkedGroup, noEpic, ticketGraph)
+import Component.JiraGraph (TicketGraph, epicLead, epicReady, epicName, focusEpic, jiraKey, linkedGroup, noEpic, ticketGraph)
 import Component.JiraHelpers (issues)
 import Data.Array (all, any, concatMap, filter, find, length, mapWithIndex, nub, sort, zip)
 import Data.Array as A
@@ -29,7 +29,7 @@ load :: Aff JiraPage
 load = loadFile "test/fixtures/jira-graph-epics.json"
 
 framedProps :: Number -> Maybe String -> TicketGraph -> TicketGraph -> GraphPanel.Props
-framedProps room pick whole tg = { epics: tg.epics, chips: whole.epics, epicPick: pick, graph: Just tg.graph, missing: false, room, flash: Nothing, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just false, lead: pick >>= \k -> epicLead k tg }
+framedProps room pick whole tg = { readyList: pick >>= \k -> epicReady k tg, epics: tg.epics, chips: whole.epics, epicPick: pick, graph: Just tg.graph, missing: false, room, flash: Nothing, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just false, lead: Nothing }
 
 epicOf :: TicketGraph -> String -> String
 epicOf tg id = fromMaybe "?" (_.epic <$> find (\b -> b.id == id) tg.jira)
@@ -80,12 +80,16 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     map _.title tg.epics `shouldEqual` [ "Billing — PPP-9" ]
     map _.epic tg.jira `shouldEqual` [ "B-1", "B-1" ]
 
-  it "AC3, AC5: each frame's ready and open counts are its green boxes and its stories not done (Person: 3 ready of 8 open)" do
+  it "AC3, AC5: each frame's counts: ready to start (green, not started) and open (not done); Person: 2 of 8" do
     p <- load
     let tg = ticketGraph false p.host (issues p.lists) (const [])
     map (\e -> Tuple e.key (Tuple e.ready e.open)) tg.epics `shouldEqual`
-      [ Tuple "SDPC-70" (Tuple 3 8), Tuple "SDPC-80" (Tuple 2 7), Tuple "SDPC-41" (Tuple 2 5), Tuple "SDPC-90" (Tuple 2 4), Tuple "SDPC-95" (Tuple 0 2), Tuple noEpic (Tuple 4 4), Tuple linkedGroup (Tuple 0 0) ]
-    all (\e -> e.ready == length (filter (\b -> b.epic == e.key && b.ready) tg.jira)) tg.epics `shouldEqual` true
+      [ Tuple "SDPC-70" (Tuple 2 8), Tuple "SDPC-80" (Tuple 1 7), Tuple "SDPC-41" (Tuple 2 5), Tuple "SDPC-90" (Tuple 1 4), Tuple "SDPC-95" (Tuple 0 2), Tuple noEpic (Tuple 3 4), Tuple linkedGroup (Tuple 0 0) ]
+    all (\e -> e.ready == length (filter (\b -> b.epic == e.key && b.ready && b.cat == "new") tg.jira)) tg.epics `shouldEqual` true
+    -- review: a box names its open blockers in other epics (SDPC-76 waits on Organizations' SDPC-43; SDPC-82 on Person's SDPC-73)
+    (_.waits <$> find (\b -> b.id == "SDPC-76") tg.jira) `shouldEqual` Just [ "Waits on SDPC-43 · Organizations" ]
+    (_.waits <$> find (\b -> b.id == "SDPC-82") tg.jira) `shouldEqual` Just [ "Waits on SDPC-73 · Person" ]
+    (_.waits <$> find (\b -> b.id == "SDPC-74") tg.jira) `shouldEqual` Just []
     sort (map _.id (filter (\b -> b.epic == "SDPC-70" && b.ready) tg.jira)) `shouldEqual` [ "SDPC-73", "SDPC-77", "SDPC-78" ]
 
   it "AC1, AC2, AC5: the box layout: every box inside its epic's frame, frames apart in one column, every arrow drawn, an arrow across frames never through a box" do
@@ -125,13 +129,14 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     let all' = ticketGraph false p.host (issues p.lists) (const [])
     let tg = focusEpic "SDPC-70" all'
     map _.key tg.epics `shouldEqual` [ "SDPC-70", "SDPC-80", "SDPC-41", "SDPC-90", "SDPC-95", noEpic, linkedGroup ]
-    map _.note tg.epics `shouldEqual` [ Nothing, Just "only what links to Person", Just "only what links to Person", Just "only what links to Person", Just "only what links to Person", Just "only what links to Person", Just "only what links to Person" ]
+    map _.note tg.epics `shouldEqual` [ Nothing, Just "showing only stories linked to Person", Just "showing only stories linked to Person", Just "showing only stories linked to Person", Just "showing only stories linked to Person", Just "showing only stories linked to Person", Just "showing only stories linked to Person" ]
     let mine = map _.id (filter (\b -> b.epic == "SDPC-70") tg.jira)
     length mine `shouldEqual` 8
     all (\b -> b.epic == "SDPC-70" || any (\e -> (e.from == b.id && A.elem e.to mine) || (e.to == b.id && A.elem e.from mine)) tg.graph.edges) tg.jira `shouldEqual` true
     all (\e -> A.elem e.from mine || A.elem e.to mine) tg.graph.edges `shouldEqual` true
-    epicLead "SDPC-70" tg `shouldEqual` Just "Free to start in Person: SDPC-73, SDPC-77. Unblocked, in progress: SDPC-78."
-    epicLead "SDPC-95" (focusEpic "SDPC-95" all') `shouldEqual` Just "Nothing in Reporting is free to start: each open story waits on another."
+    epicLead "SDPC-70" tg `shouldEqual` Just "Ready to start in Person: SDPC-73, SDPC-77. In progress, nothing blocks it: SDPC-78."
+    epicLead "SDPC-95" (focusEpic "SDPC-95" all') `shouldEqual` Just "Nothing in Reporting is ready to start: each open story waits on another."
+    (map (\x -> x.key <> " " <> x.title) <<< _.start <$> epicReady "SDPC-70" tg) `shouldEqual` Just [ "SDPC-73 Create a Person", "SDPC-77 A Person's contact channels: email, phone and mail" ]
     -- a key the graph has no frame for: the whole graph
     map _.key (focusEpic "NOPE-1" all').epics `shouldEqual` map _.key all'.epics
 
@@ -142,19 +147,25 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     all (\k -> has ("testid=ai.jira.graph.frame." <> k) f) [ "SDPC-70", "SDPC-80", "SDPC-41", "SDPC-90", "SDPC-95", "none", "~linked" ] `shouldEqual` true
     has "testid=ai.jira.graph.epicLink.SDPC-70" f `shouldEqual` true
     has "text=Person — PPP-70" f `shouldEqual` true
-    has "text=3 ready · 8 open" f `shouldEqual` true
+    has "text=2 ready to start · 8 open" f `shouldEqual` true
     has "text=No epic" f `shouldEqual` true
     has "testid=ai.jira.graph.epic.all" f `shouldEqual` true
     has "testid=ai.jira.graph.epic.0" f `shouldEqual` true
-    has "text=Person " f `shouldEqual` true
+    has "text=Person · " f `shouldEqual` true
+    has "text=2 ready" f `shouldEqual` true
     has "testid=ai.jira.graph.epic.6" f `shouldEqual` false -- no chip for the linked tickets
     hasText "epics not drawn" f `shouldEqual` false
     has "testid=ai.jira.graph.keyBox" f `shouldEqual` true
     any (\c -> S.contains (S.Pattern " cross") c && S.contains (S.Pattern "edge") c) (classFacts (GraphPanel.render (framedProps 1180.0 Nothing tg tg))) `shouldEqual` true
     -- picked: its lead, the other frames say what they leave out
     let g = htmlFacts (GraphPanel.render (framedProps 1180.0 (Just "SDPC-70") tg (focusEpic "SDPC-70" tg)))
-    has "text=Free to start in Person: SDPC-73, SDPC-77. Unblocked, in progress: SDPC-78." g `shouldEqual` true
-    has "text=only what links to Person" g `shouldEqual` true
+    has "text=Ready to start in Person (2):" g `shouldEqual` true
+    has "testid=ai.jira.graph.ready.SDPC-73" g `shouldEqual` true
+    has "text= Create a Person" g `shouldEqual` true
+    has "href=https://acme.atlassian.net/browse/SDPC-73" g `shouldEqual` true
+    has "testid=ai.jira.graph.ready.SDPC-78" g `shouldEqual` true
+    has "text=showing only stories linked to Person" g `shouldEqual` true
+    has "testid=ai.jira.graph.readyList" f `shouldEqual` false -- All epics: no list
     -- no epics given (the other graphs): no frame, no chip
     let h = htmlFacts (GraphPanel.render ((framedProps 1180.0 Nothing tg tg) { epics = [], chips = [] }))
     any (\x -> x == "testid=ai.jira.graph.epics" || x == "testid=ai.jira.graph.frame.SDPC-70") h `shouldEqual` false

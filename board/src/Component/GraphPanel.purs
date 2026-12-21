@@ -21,7 +21,7 @@ import Bridge.Types.Graph (Graph, Node, isBlocked, isDone, isTodo)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions as RowActions
-import Component.JiraGraph (EpicGroup, JiraBox, linkedGroup, noEpic)
+import Component.JiraGraph (EpicGroup, EpicReady, JiraBox, linkedGroup, noEpic)
 import Component.TodoGraph (groupName, groupOf, kindClass)
 import Component.View (empty, testId)
 import Data.Array (elem, foldl, index, last, mapWithIndex, null, snoc, take, uncons)
@@ -59,7 +59,7 @@ import Web.UIEvent.KeyboardEvent as KE
 -- | (Graph.Layout makeOrdered).
 -- | Story #428: `epics` (the Jira graph): a frame per group, in this order, each box in its JiraBox's epic's frame
 -- | (Graph.Framed; [] draws no frames); `chips`: the epics' chips over the graph (All first), `epicPick` the one on.
-type Props = { epics :: Array EpicGroup, chips :: Array EpicGroup, epicPick :: Maybe String,  badge :: String -> Maybe Badge, ordered :: Boolean, graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean, lead :: Maybe String }
+type Props = { readyList :: Maybe EpicReady, epics :: Array EpicGroup, chips :: Array EpicGroup, epicPick :: Maybe String,  badge :: String -> Maybe Badge, ordered :: Boolean, graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean, lead :: Maybe String }
 
 -- | Story #399: a box's badge on its top-left corner. tone: "num" (its number in the work order, gold), "warn" (planned
 -- | before its own blocker: a warning mark and the number), "now" (being worked on). next: the next one up (the ok
@@ -126,6 +126,7 @@ render p = case p.graph of
             _ -> HH.text ""
         , chipRow
         , if p.mr then legend else HH.text ""
+        , readyBox
         , case p.lead of
             Just t -> HH.p [ cls [ "graph-lead" ], testId (p.ids <> ".lead") ] [ HH.text t ]
             Nothing -> HH.text ""
@@ -155,6 +156,21 @@ render p = case p.graph of
   z = fromMaybe 1.0 p.zoom
   -- #428: a box's frame (a box the Jira boxes do not name: none, so not drawn)
   epicOfBox id = maybe "\x00" _.epic (A.find (\j -> j.id == id) p.jira)
+  -- #428 (review): the picked epic's stories free to start, by title, each a link to it in Jira
+  readyBox = case p.readyList of
+    Nothing -> HH.text ""
+    Just r ->
+      let
+        item x = HH.li_ [ case x.url of
+          Just u -> HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", testId (p.ids <> ".ready." <> x.key) ] [ HH.span [ cls [ "mono" ] ] [ HH.text x.key ], HH.text (" " <> x.title) ]
+          Nothing -> HH.span [ testId (p.ids <> ".ready." <> x.key) ] [ HH.span [ cls [ "mono" ] ] [ HH.text x.key ], HH.text (" " <> x.title) ]
+          ]
+        part tid words xs = if null xs then [] else [ HH.p [ cls [ "epic-ready-head" ], testId (p.ids <> tid) ] [ HH.text words ], HH.ul [ cls [ "epic-ready-list" ] ] (map item xs) ]
+      in
+        HH.div [ cls [ "epic-ready" ], testId (p.ids <> ".readyList") ]
+          ( if null r.start && null r.going then [ HH.p [ cls [ "epic-ready-head" ], testId (p.ids <> ".readyNone") ] [ HH.text ("Nothing in " <> r.name <> " is ready to start: each open story waits on another.") ] ]
+            else part ".readyStart" ("Ready to start in " <> r.name <> " (" <> show (A.length r.start) <> "):") r.start <> part ".readyGoing" ("In progress, nothing blocks it (" <> show (A.length r.going) <> "):") r.going
+          )
   -- #428: All, then a chip per epic with its ready count (the linked tickets get none)
   chipRow = if null p.chips then HH.text "" else
     HH.div [ cls [ "subtabs", "epic-chips" ], testId (p.ids <> ".epics"), HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Epics" ]
@@ -164,39 +180,40 @@ render p = case p.graph of
                 [ cls [ "subtab", clsIf (p.epicPick == Just e.key) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> JiraEpic (Just e.key), testId (p.ids <> ".epic." <> show i)
                 , HP.attr (HH.AttrName "aria-pressed") (if p.epicPick == Just e.key then "true" else "false")
                 , HP.title ((if e.key == noEpic then "" else e.key <> " ") <> e.title)
-                , HP.attr (HH.AttrName "aria-label") ((if e.key == noEpic then "No epic" else e.name <> " epic, " <> e.key) <> ": " <> show e.ready <> " ready")
+                , HP.attr (HH.AttrName "aria-label") ((if e.key == noEpic then "No epic" else e.name <> " epic, " <> e.key) <> ": " <> show e.ready <> " ready to start")
                 ]
-                [ HH.text (e.name <> " "), HH.span [ cls [ "epic-count", clsIf (e.ready > 0) "go" ] ] [ HH.text (show e.ready) ] ]
+                [ HH.text (e.name <> " · "), HH.span [ cls [ "epic-count", clsIf (e.ready > 0) "go" ] ] [ HH.text (show e.ready <> " ready") ] ]
             )
             (A.filter (\e -> e.key /= linkedGroup) p.chips)
       )
-  -- #428: a frame and the header over it: the epic's key (a link to it in Jira), its title, its counts
+  -- #428: a frame and the header over it, left-aligned (a lane or a phone shows its left edge): the epic's title,
+  -- then its key and counts; the header is a link to the epic in Jira
   frameSvg fr = case A.find (\e -> e.key == fr.key) p.epics of
     Nothing -> HH.text ""
     Just e ->
       let
         r = fr.rect
-        y = r.y - 11.0
-        keyW = if e.key == noEpic || e.key == linkedGroup then 0.0 else 7.4 * toNumber (length e.key) + 8.0
+        tid = if e.key == noEpic then "none" else e.key
         counts = case e.note of
           Just t -> t
-          Nothing | e.key == linkedGroup -> ""
-          Nothing -> show e.ready <> " ready · " <> show e.open <> " open"
-        countsW = 6.6 * toNumber (length counts)
-        room = max 6 (fromCharCount ((r.w - keyW - countsW - 20.0) / 7.6))
-        keyText = SE.text [ SA.x (r.x + 2.0), SA.y y, SA.classes [ HH.ClassName "epic-key" ] ] [ HH.text e.key ]
-        keyLink = case e.url of
-          Just u | keyW > 0.0 -> [ HH.elementNS svgNS (HH.ElemName "a") [ HP.attr (HH.AttrName "href") u, HP.attr (HH.AttrName "target") "_blank", HP.attr (HH.AttrName "rel") "noopener noreferrer", HP.attr (HH.AttrName "aria-label") ("Epic " <> e.key <> ": " <> e.title <> ". Opens in Jira"), testId (p.ids <> ".epicLink." <> e.key) ] [ keyText ] ]
-          _ | keyW > 0.0 -> [ keyText ]
-          _ -> []
+          Nothing | e.key == linkedGroup -> "only a link from a story names these"
+          Nothing -> show e.ready <> " ready to start · " <> show e.open <> " open"
+        hasKey = e.key /= noEpic && e.key /= linkedGroup
+        seen = min r.w (if p.room > 0.0 then p.room - 24.0 else r.w)
+        room = max 8 (fromCharCount ((seen - 8.0) / 8.2))
+        keyW = if hasKey then 7.4 * toNumber (length e.key) else 0.0
+        head =
+          [ SE.rect [ SA.x r.x, SA.y (r.y - 44.0), SA.width (min r.w seen), SA.height 42.0, SA.classes [ HH.ClassName "epic-hit" ] ]
+          , SE.text [ SA.x (r.x + 2.0), SA.y (r.y - 26.0), SA.classes [ HH.ClassName "epic-title" ], testId (p.ids <> ".frameTitle." <> tid) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text e.title ], HH.text (fit room e.title) ]
+          ]
+            <> (if hasKey then [ SE.text [ SA.x (r.x + 2.0), SA.y (r.y - 8.0), SA.classes [ HH.ClassName "epic-key" ] ] [ HH.text e.key ] ] else [])
+            <> [ SE.text [ SA.x (r.x + 2.0 + (if hasKey then keyW + 10.0 else 0.0)), SA.y (r.y - 8.0), SA.classes [ HH.ClassName "epic-counts", HH.ClassName (if e.ready > 0 && e.note == Nothing then "go" else "") ], testId (p.ids <> ".frameCounts." <> tid) ] [ HH.text counts ] ]
+        headLink = case e.url of
+          Just u | hasKey -> [ HH.elementNS svgNS (HH.ElemName "a") [ HP.attr (HH.AttrName "href") u, HP.attr (HH.AttrName "target") "_blank", HP.attr (HH.AttrName "rel") "noopener noreferrer", HP.attr (HH.AttrName "aria-label") ("Epic " <> e.key <> ": " <> e.title <> ", " <> counts <> ". Opens in Jira"), SA.classes [ HH.ClassName "epic-link" ], testId (p.ids <> ".epicLink." <> e.key) ] head ]
+          _ -> head
       in
-        SE.g [ SA.classes (map HH.ClassName [ "epic", clsIf (e.key == linkedGroup) "linked", clsIf (e.key == noEpic) "no-epic" ]), testId (p.ids <> ".frame." <> (if e.key == noEpic then "none" else e.key)) ]
-          ( [ SE.rect [ SA.x r.x, SA.y r.y, SA.width r.w, SA.height r.h, SA.rx 12.0, SA.classes [ HH.ClassName "epic-frame" ] ] ]
-              <> keyLink
-              <> [ SE.text [ SA.x (r.x + 2.0 + keyW), SA.y y, SA.classes [ HH.ClassName "epic-title" ], testId (p.ids <> ".frameTitle." <> (if e.key == noEpic then "none" else e.key)) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text e.title ], HH.text (fit room e.title) ]
-                 , SE.text [ SA.x (r.x + r.w - 2.0), SA.y y, SA.classes [ HH.ClassName "epic-counts", HH.ClassName (if e.ready > 0 && e.note == Nothing then "go" else "") ], HP.attr (HH.AttrName "text-anchor") "end", testId (p.ids <> ".frameCounts." <> (if e.key == noEpic then "none" else e.key)) ] [ HH.text counts ]
-                 ]
-          )
+        SE.g [ SA.classes (map HH.ClassName [ "epic", clsIf (e.key == linkedGroup) "linked", clsIf (e.key == noEpic) "no-epic" ]), testId (p.ids <> ".frame." <> tid) ]
+          ( [ SE.rect [ SA.x r.x, SA.y r.y, SA.width r.w, SA.height r.h, SA.rx 12.0, SA.classes [ HH.ClassName "epic-frame" ] ] ] <> headLink )
   fromCharCount n = if n < 0.0 then 0 else floor n
   -- #1907: the drawing in its own frame (it scrolls both ways); a pinch or ctrl/cmd + wheel on it zooms
   pan lay svg = case p.zoom of
@@ -278,7 +295,7 @@ render p = case p.graph of
       bd = p.badge id
       isNext = maybe false _.next bd
       ahead = maybe false (\b -> b.tone == "warn") bd
-      jWork = maybe [] _.work jb
+      jWork = maybe [] _.work jb <> maybe [] _.waits jb -- #428 (review): its blockers in other epics too
       jUrl = jb >>= _.url
       -- to-do #1928: nothing open blocks it; while Jira calls it new (Backlog, To Do) its status reads "Ready"
       jReady = maybe false _.ready jb

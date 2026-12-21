@@ -16,6 +16,9 @@ module Component.JiraGraph
   , epicName
   , focusEpic
   , epicLead
+  , EpicReady
+  , ReadyItem
+  , epicReady
   , ticketGraph
   , openRanks
   , directLinks
@@ -59,11 +62,17 @@ import Data.Tuple (Tuple(..), snd)
 -- | whether the tab shows it (outside: only a link names it) and its live work, one short line each. ready (to-do
 -- | #1928): a story the tab shows, not done, that no open ticket blocks: start it now (a green outline; "Ready" for
 -- | its status while Jira calls it new).
-type JiraBox = { id :: String, url :: Maybe String, cat :: String, outside :: Boolean, work :: Array String, ready :: Boolean, epic :: String }
+-- | epic (story #428): its frame's key; waits: one line per open blocker in another frame ("Waits on SDPC-43 · Organizations").
+type JiraBox = { id :: String, url :: Maybe String, cat :: String, outside :: Boolean, work :: Array String, ready :: Boolean, epic :: String, waits :: Array String }
+
+-- | Story #428 (review): an epic's stories free to start, by title, over the graph: start (not started), going (in
+-- | progress, nothing open blocks it).
+type ReadyItem = { key :: String, title :: String, url :: Maybe String }
+type EpicReady = { name :: String, start :: Array ReadyItem, going :: Array ReadyItem }
 
 -- | Story #428: a frame of the graph. key: the epic's key, noEpic ("") for stories with no epic, linkedGroup for the
 -- | tickets only a link names. name: the title up to its first " — " (the chip's word). ready / open: its boxes
--- | free to start / not done. note: what the frame leaves out (an epic picked: the other frames show only what links
+-- | free to start and not started (review: an unblocked one in progress is not counted as ready) / not done. note: what the frame leaves out (an epic picked: the other frames show only what links
 -- | to it).
 type EpicGroup = { key :: String, title :: String, name :: String, url :: Maybe String, ready :: Int, open :: Int, note :: Maybe String }
 
@@ -136,15 +145,19 @@ ticketGraph showDone host shown' workOf =
     allKeys = keys <> map _.key outside
     ranks = openRanks (\k -> catOf k == "done") allKeys arrows
     hasOpenBlocker k = any (\a -> a.to == k && catOf a.from /= "done") arrows
-    boxes = map (\i -> { id: i.row.key, url: safeLink i.row.url, cat: i.row.cat, outside: false, work: workOf i.row.key, ready: i.row.cat /= "done" && not (hasOpenBlocker i.row.key), epic: epicOf i }) shown
-      <> map (\l -> { id: l.key, url: ticketUrl host l.key, cat: l.cat, outside: true, work: workOf l.key, ready: false, epic: linkedGroup }) outside
+    boxes0 = map (\i -> { id: i.row.key, url: safeLink i.row.url, cat: i.row.cat, outside: false, work: workOf i.row.key, ready: i.row.cat /= "done" && not (hasOpenBlocker i.row.key), epic: epicOf i, waits: [] :: Array String }) shown
+      <> map (\l -> { id: l.key, url: ticketUrl host l.key, cat: l.cat, outside: true, work: workOf l.key, ready: false, epic: linkedGroup, waits: [] }) outside
+    -- review: a box names its open blockers in other frames (the blue arrows are hard to trace)
+    epicOfBox k = maybe noEpic _.epic (find (\b -> b.id == k) boxes0)
+    groupWord k = if k == noEpic then "no epic" else if k == linkedGroup then "not in these lists" else epicName (epicTitle k)
+    boxes = map (\b -> b { waits = map (\a -> "Waits on " <> a.from <> " · " <> groupWord (epicOfBox a.from)) (filter (\a -> a.to == b.id && epicOfBox a.from /= b.epic && catOf a.from /= "done") direct) }) boxes0
     -- #428: the epics in the order first met, then the stories with no epic, then the linked tickets
     epicKeys = foldl (\acc b -> if b.epic == noEpic || b.epic == linkedGroup || elem b.epic acc then acc else snoc acc b.epic) [] boxes
     group k title url =
       let
         bs = filter (\b -> b.epic == k) boxes
       in
-        { key: k, title, name: epicName title, url, ready: length (filter _.ready bs), open: length (filter (\b -> b.cat /= "done" && not b.outside) bs), note: Nothing }
+        { key: k, title, name: epicName title, url, ready: length (filter (\b -> b.ready && b.cat == "new") bs), open: length (filter (\b -> b.cat /= "done" && not b.outside) bs), note: Nothing }
     epics = map (\k -> group k (epicTitle k) (ticketUrl host k)) epicKeys
       <> (if any (\b -> b.epic == noEpic) boxes then [ group noEpic "No epic" Nothing ] else [])
       <> (if any (\b -> b.epic == linkedGroup) boxes then [ group linkedGroup "Linked, not in these lists" Nothing ] else [])
@@ -232,19 +245,26 @@ focusEpic k tg = case find (\e -> e.key == k) tg.epics of
         { graph = tg.graph { nodes = filter (\n -> keepIt n.id) tg.graph.nodes, edges = edges }
         , dim = filter keepIt tg.dim
         , jira = filter (\b -> keepIt b.id) tg.jira
-        , epics = [ picked ] <> map (\e -> e { note = Just ("only what links to " <> picked.name) }) others
+        , epics = [ picked ] <> map (\e -> e { note = Just ("showing only stories linked to " <> picked.name) }) others
         }
 
 -- | Story #428: the line over the graph with one epic picked: its stories free to start (Nothing: no such epic).
 epicLead :: String -> TicketGraph -> Maybe String
-epicLead k tg = find (\e -> e.key == k) tg.epics <#> \e ->
+epicLead k tg = epicReady k tg <#> \r ->
+  let
+    part w xs = if A.null xs then [] else [ w <> S.joinWith ", " (map _.key xs) <> "." ]
+    ws = part ("Ready to start in " <> r.name <> ": ") r.start <> part "In progress, nothing blocks it: " r.going
+  in
+    if A.null ws then "Nothing in " <> r.name <> " is ready to start: each open story waits on another." else S.joinWith " " ws
+
+-- | Story #428 (review): one epic's stories free to start, with their titles and links (Nothing: no such frame).
+epicReady :: String -> TicketGraph -> Maybe EpicReady
+epicReady k tg = find (\e -> e.key == k) tg.epics <#> \e ->
   let
     ready = filter (\b -> b.ready && b.epic == k) tg.jira
-    keys c = map _.id (filter (\b -> (b.cat == "new") == c) ready)
-    part w ks = if A.null ks then [] else [ w <> S.joinWith ", " ks <> "." ]
-    ws = part ("Free to start in " <> e.name <> ": ") (keys true) <> part "Unblocked, in progress: " (keys false)
+    item b = { key: b.id, title: fromMaybe b.id (find (\n -> n.id == b.id) tg.graph.nodes >>= _.title), url: b.url }
   in
-    if A.null ws then "Nothing in " <> e.name <> " is free to start: each open story waits on another." else S.joinWith " " ws
+    { name: e.name, start: map item (filter (\b -> b.cat == "new") ready), going: map item (filter (\b -> b.cat /= "new") ready) }
 
 -- | #1928: the stories free to start, named over the graph (a phone shows one or two boxes of the top row): not
 -- | started first, then in progress.

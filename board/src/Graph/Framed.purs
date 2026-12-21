@@ -37,7 +37,7 @@ type Frame = { key :: String, rect :: Rect }
 type Framed = { layout :: Layout, frames :: Array Frame, cross :: Array String }
 
 headH :: Number
-headH = 34.0
+headH = 46.0
 
 frameGap :: Number
 frameGap = 22.0

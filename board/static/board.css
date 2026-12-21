@@ -2030,7 +2030,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph text.epic-counts { fill: var(--dim); font: 12px var(--sans); }
 .graph text.epic-counts.go { fill: var(--ok); }
 .graph path.edge.cross { stroke: var(--accent); stroke-width: 1.5; fill: none; }
-.graph .node.jira.ready-go rect.box { fill: color-mix(in srgb, var(--ok) 9%, var(--panel)); }
+.graph .node.jira.cat-new.ready-go rect.box { fill: color-mix(in srgb, var(--ok) 9%, var(--panel)); }
 .epic-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
 .epic-chips .subtab { white-space: nowrap; flex: none; }
 .epic-chips .epic-count { color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -2038,4 +2038,21 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 @media (pointer: coarse) { .epic-chips .subtab { min-height: 44px; } }
 .graph-key { margin: 6px 0; font-size: 13px; color: var(--dim); }
 .graph-key summary { cursor: pointer; }
-@media (pointer: coarse) { .graph-key summary { min-height: 44px; display: flex; align-items: center; } }
+@media (pointer: coarse) { .graph-key summary { min-height: 44px; line-height: 44px; } }
+/* #428 review: the header is one link (a 42 px tall target); ready-to-start fill only on stories not started; chips wrap */
+.graph .epic-hit { fill: transparent; }
+.graph a.epic-link:hover text.epic-title, .graph a.epic-link:focus-visible text.epic-title { fill: var(--accent); text-decoration: underline; }
+.graph a.epic-link:focus { outline: none; }
+.graph a.epic-link:focus-visible .epic-hit { stroke: var(--text); stroke-width: 2; }
+.graph text.epic-title { font: 600 15px var(--sans); }
+.epic-chips { flex-wrap: wrap; overflow-x: visible; }
+.epic-chips .subtab { min-height: 36px; }
+.epic-ready { margin: 8px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--grid)); border-radius: 10px; background: color-mix(in srgb, var(--ok) 6%, var(--panel)); }
+.epic-ready-head { margin: 4px 0; font-weight: 600; }
+.epic-ready-list { margin: 0 0 6px; padding-left: 0; list-style: none; }
+.epic-ready-list li { margin: 2px 0; }
+.epic-ready-list a { display: inline-block; padding: 4px 0; color: var(--text); text-decoration: none; }
+.epic-ready-list a:hover { text-decoration: underline; }
+.epic-ready-list .mono { color: var(--ok); }
+@media (pointer: coarse) { .epic-ready-list a { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0; } }
+.epic-ready-list .mono { white-space: nowrap; flex: none; }

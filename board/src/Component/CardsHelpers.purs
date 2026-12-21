@@ -11,6 +11,7 @@ module Component.CardsHelpers
   , answers
   , complete
   , answerBody
+  , answeredText
   , armMs
   , armCards
   , armed
@@ -20,7 +21,7 @@ import Prelude
 
 import Bridge.Types.Status (QuestionCard)
 import Data.Argonaut.Core (Json, fromArray, fromObject, fromString, jsonNull)
-import Data.Array (delete, elem, filter, length, mapWithIndex, snoc)
+import Data.Array (delete, elem, filter, length, mapMaybe, mapWithIndex, snoc)
 import Data.Array as A
 import Data.Foldable (foldl)
 import Data.Map (Map)
@@ -28,7 +29,7 @@ import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Set (Set)
 import Data.Set as Set
-import Data.String (trim)
+import Data.String (joinWith, trim)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
 
@@ -117,3 +118,10 @@ armed :: Number -> Map String Number -> String -> Boolean
 armed now m id = case M.lookup id m of
   Just at -> now - at >= armMs
   Nothing -> false
+
+-- | #2005: the words of the bridge's note for this answer (server.mjs cardAnswered: "Answered: <question> → <answer>",
+-- | several joined by "; "), so the log can show the line before that note comes.
+answeredText :: QuestionCard -> Map Int (Array String) -> String
+answeredText c a = "Answered: " <> joinWith "; " (mapMaybe one (mapWithIndex Tuple c.questions))
+  where
+  one (Tuple i q) = M.lookup i a <#> \vs -> q.question <> " \x2192 " <> joinWith "," vs

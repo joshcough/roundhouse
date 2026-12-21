@@ -54,6 +54,7 @@ import Test.AutofixSpec as Autofix
 import Test.TodoQuestionsSpec as TodoQuestions
 import Test.NoteQuestionsSpec as NoteQuestions
 import Test.OutboxSpec as Outbox
+import Test.PhoneCardsSpec as PhoneCards
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
 import Test.StarsSpec as Stars
@@ -120,6 +121,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoQuestions.spec
   NoteQuestions.spec
   Outbox.spec
+  PhoneCards.spec
   ShouldFix.spec
   AgentLinks.spec
   Wrong.spec

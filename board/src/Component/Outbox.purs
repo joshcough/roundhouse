@@ -17,6 +17,10 @@ module Component.Outbox
   , landedWindow
   , encodeOutbox
   , decodeOutbox
+  , queuedAnswers
+  , answerOf
+  , sendNoteOf
+  , emptyHintMs
   ) where
 
 import Prelude
@@ -45,6 +49,8 @@ type Outgoing =
   , reply :: Maybe Json
   , answers :: Maybe Boolean
   , chip :: Maybe String
+  -- | #2005: the note question row (--ask) this answers: an option tapped in a note goes through the queue too
+  , qid :: Maybe Int
   , at :: Number
   , tries :: Int
   , nextAt :: Number
@@ -118,6 +124,7 @@ encodeOutbox q = stringify (fromArray (map one q))
       <> maybe [] (\r -> [ Tuple "reply" r ]) o.reply
       <> maybe [] (\a -> [ Tuple "answers" (fromBoolean a) ]) o.answers
       <> maybe [] (\c -> [ Tuple "chip" (fromString c) ]) o.chip
+      <> maybe [] (\q -> [ Tuple "qid" (fromNumber (toNumber q)) ]) o.qid
 
 decodeOutbox :: String -> Array Outgoing
 decodeOutbox s = fromMaybe [] (parse s >>= toArray) # map one # catMaybes # filter (\o -> o.text /= "")
@@ -127,4 +134,28 @@ decodeOutbox s = fromMaybe [] (parse s >>= toArray) # map one # catMaybes # filt
     key <- int o "key"
     text <- str o "text"
     at <- num o "at"
-    pure { key, text, words: fromMaybe text (str o "words"), pics: fromMaybe 0 (int o "pics"), reply: field o "reply", answers: bool o "answers", chip: str o "chip", at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+    pure { key, text, words: fromMaybe text (str o "words"), pics: fromMaybe 0 (int o "pics"), reply: field o "reply", answers: bool o "answers", chip: str o "chip", qid: int o "qid", at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+
+-- | #2005: the note questions whose answer waits in the queue, with the option (the note's card says so, no buttons:
+-- | a second tap can never send it twice).
+queuedAnswers :: Array Outgoing -> Array { id :: Int, option :: String }
+queuedAnswers = catMaybes <<< map \o -> o.qid <#> \id -> { id, option: o.words }
+
+-- | #2005: an option tapped in a note's question (row `id`) as a message in the queue: the option's words replying to
+-- | the row (the bridge closes the row as answered, as the To do lane's own send). Nothing when one already waits.
+answerOf :: { key :: Int, id :: Int, option :: String, question :: String, reply :: Json, at :: Number } -> Array Outgoing -> Maybe Outgoing
+answerOf a q
+  | any (\o -> o.qid == Just a.id) q = Nothing
+  | otherwise = Just { key: a.key, text: a.option, words: a.option, pics: 0, reply: Just a.reply, answers: Nothing, chip: Just ("Re: " <> a.question), qid: Just a.id, at: a.at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+
+-- | #2005: how long the empty-box line stays after a tap on Send.
+emptyHintMs :: Number
+emptyHintMs = 5000.0
+
+-- | The line over the box about Send: a picture still uploading (it goes by itself), or (#2005) Send tapped with
+-- | nothing in the box, in words: Send looks disabled then, but a tap is never a dead button.
+sendNoteOf :: { waitUpload :: Boolean, hintAt :: Number, now :: Number } -> Maybe String
+sendNoteOf c
+  | c.waitUpload = Just "Sends by itself once the upload finishes"
+  | c.hintAt > 0.0 && c.now - c.hintAt < emptyHintMs = Just "Nothing to send yet: type a message or attach a picture first"
+  | otherwise = Nothing

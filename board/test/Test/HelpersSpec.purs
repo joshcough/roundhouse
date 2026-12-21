@@ -91,6 +91,7 @@ spec = do
               Mine x -> x.at <> " | " <> x.full
               Theirs x -> x.at <> " | " <> x.full
               Separator s -> "-- " <> s <> " --"
+              Trace x -> "~ " <> x.text
           )
       times (items 0.0 now [ msg 1 (now - 3600000.0) "a", note 2 (now - 3540000.0) "b" false ])
         `shouldEqual` [ "-- Today 9:42 AM --", "9:42 AM | Fri Dec 11 2026, 9:42 AM", "9:43 AM | Fri Dec 11 2026, 9:43 AM" ]

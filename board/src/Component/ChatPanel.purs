@@ -43,10 +43,11 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, quoteWho, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, questionQuote, quoteWho, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
 import Data.Array (elem, filter, index, mapWithIndex, null)
+import Data.Array as Data.Array
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (joinWith, trim)
 import Data.String.CodeUnits (length) -- UTF-16 units, as the bridge counts (to-do #195)
@@ -82,6 +83,10 @@ type Props =
   , backPill :: Boolean -- story #326: an old note a search opened is on screen: a pill back to the newest
   , loaded :: Boolean
   , cards :: Array QuestionCard
+  -- | #2005: the question cards he opened whole (on a phone a card is folded until he does)
+  , cardsOpen :: Array String
+  -- | #2005: "Answered: …" lines for cards answered here whose bridge note has not come yet
+  , traces :: Array { key :: String, text :: String, full :: String }
   , holds :: Array Hold
   , decide :: Boolean
   -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app's bundled board. `app`: a card's Allow / Deny is the app's
@@ -176,6 +181,7 @@ render p =
         [ HK.div [ cls [ "chatlog-notes" ] ]
             ( (if p.more then [ Tuple "more" (button [ "more" ] "ai.chat.older" OlderThread "Show older") ] else [])
                 <> (if null p.rows then [ Tuple "empty" (HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ]) ] else cells p)
+                <> map (\t -> Tuple ("trace:" <> t.key) (itemView { it: Trace t, refs: p.refs, images: p.images, zoomed: p.zoomed, open: false, busy: false, look: "", qs: [] })) p.traces
                 <> map (\o -> Tuple ("pending:" <> show o.key) (pendingBubble o)) p.pending
                 <> (if typing p.now p.rows then [ Tuple "typing" typingBubble ] else [])
             )
@@ -260,7 +266,9 @@ render p =
                 , HP.attr (HH.AttrName "aria-label") "Message"
                 ]
             -- #1999 (chat #1947): grey only with nothing to send; a message on its way never holds it (the queue takes it)
-            , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (trim p.draft == "" && null p.shots), HE.onClick \_ -> Send, HP.title (if trim p.draft == "" && null p.shots then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
+            -- #2005: an empty box draws Send as disabled (the style guide's look) but a tap still answers, with why in words
+            -- over the box (Board: Empty sets the line), never a dead grey button with only a hover title
+            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf empty "idle" ], HP.type_ HP.ButtonButton, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
                 [ HH.text "Send" ]
             ]
         , if p.speak && (p.dictNote /= "" || p.refining) then
@@ -326,9 +334,21 @@ render p =
       pk = fromMaybe emptyPick (M.lookup c.id p.picks)
       busy = elem c.id p.answering
       onTap = answersOnTap c
+      opened = elem c.id p.cardsOpen
+      many = Data.Array.length c.questions > 1
     in
-      HH.div [ cls [ "card", "question" ], testId ("ai.chat.question." <> c.id), HP.id (domId ("ask:" <> c.id)) ]
-        ( [ HH.div [ cls [ "card-head" ] ] [ HH.text "Claude asks" ] ]
+      HH.div [ cls [ "card", "question", clsIf (not opened) "fold", clsIf many "many" ], testId ("ai.chat.question." <> c.id), HP.id (domId ("ask:" <> c.id)) ]
+        ( [ HH.div [ cls [ "card-head" ] ]
+              [ HH.span [] [ HH.text (if many then "Claude asks " <> show (Data.Array.length c.questions) <> " questions" else "Claude asks") ]
+              -- #2005: on a phone the card is folded to its question on one line and its options (under 160 px), so his
+              -- newest message and its ticks stay in view above it; this opens it whole (CSS shows it only on a phone)
+              , HH.button
+                  [ cls [ "card-fold", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CardFold c.id
+                  , HP.attr (HH.AttrName "aria-expanded") (if opened then "true" else "false"), testId ("ai.chat.question." <> c.id <> ".fold")
+                  ]
+                  [ HH.text (if opened then "Show less" else if many then "Answer" else "Show all") ]
+              ]
+          ]
             <> mapWithIndex (question c pk busy onTap) c.questions
             <>
               [ if not onTap || Set.member 0 pk.otherOpen then
@@ -418,8 +438,10 @@ cells p = mapWithIndex cell its
     Separator s -> "sep:" <> s <> ":" <> maybe "" (keyOf (i + 1)) (index its (i + 1))
     Mine x -> x.key
     Theirs x -> x.key
+    Trace x -> x.key
   cellOf it = case it of
     Separator _ -> base it false false "" []
+    Trace _ -> base it false false "" []
     Mine x -> base it false false (pics x.shots) []
     Theirs x -> base it (p.reactOpen == Just x.id) (elem x.id p.reacting) (pics x.images <> "|" <> refLook x.key x.text) (fromMaybe [] (M.lookup x.id p.noteQs))
   base it open busy look qs = { it, refs: p.refs, images: p.images, zoomed: p.zoomed, open, busy, look, qs }
@@ -433,6 +455,8 @@ refsIn s = Links.cut s >>= \l -> if isJust l.href then [] else filter R.isRef (R
 itemView :: forall m. Cell -> H.ComponentHTML Action () m
 itemView c = case c.it of
     Separator s -> HH.div [ cls [ "sep" ] ] [ HH.text s ]
+    -- #2005: where a question card he answered was: what he answered, the question on its hover
+    Trace x -> HH.div [ cls [ "sep", "trace" ], HP.title x.full, testId ("ai.chat.trace." <> x.key), HP.attr (HH.AttrName "role") "note" ] [ HH.text x.text ]
     Mine x ->
       HH.div [ cls [ "bubble", "mine", clsIf x.starred "starred" ], testId ("ai.chat.msg." <> show x.id), HP.id (domId ("msg:" <> show x.id)) ]
         [ quote ("ai.chat.msg." <> show x.id) x.replyTo
@@ -522,6 +546,7 @@ itemView c = case c.it of
             <> case q.look of
               Open line -> [ opts false, HH.div [ cls [ "note-q-line", "dim", "small" ], testId (qid <> ".when") ] [ HH.text line ] ]
               Sending -> [ opts true, HH.div [ cls [ "note-q-line", "dim", "small" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text "Sending your answer…" ] ]
+              Queued o -> [ status "Waiting to send" "q-info" ("Your answer: " <> o <> ". It goes by itself, once, when the bridge answers") ]
               Sent o -> [ status "Sent" "q-ok" ("Your answer: " <> o) ]
               Settled st -> [ status st.word st.cls st.line ]
             <> case q.error of
@@ -551,7 +576,7 @@ itemView c = case c.it of
   quote tid = case _ of
     Just q | q.snippet /= "" || q.id > 0 ->
       HH.div [ cls [ "quote" ], testId (tid <> ".quote") ]
-        [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteWho q) ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText q.snippet) ] ]
+        [ HH.span [ cls [ "quote-who" ] ] [ HH.text (quoteWho q) ], HH.span [ cls [ "quote-text" ] ] [ HH.text (quoteText (questionQuote q.snippet)) ] ]
     _ -> HH.text ""
   reactOpt nid id was k e =
     let

@@ -430,7 +430,7 @@ import {blockingStdio} from "./stdio.mjs";
 import {createDeltas} from "./delta.mjs";
 import {reportsLoad, reportsSave, reportHandled, reportTriage, reportChange, queueEntryOf, reportVerify, queueSettled, notDoneRow, reportNote, noteRefusal, reportWakeText, commitsOffRemote, selfUpdateLoad, selfUpdateSave, repoOfRemote, SELF_UPDATE_GRACE_MS, redTail, handbackFixes, handbackGateText, HANDBACK_GATE_MAX} from "./reports.mjs";
 import {queueLoad as mergeQueueLoad, prRef, withQueue as mergeQueueWith, queueAdd as mergeQueueAdd, queueSignoff as mergeQueueSignoff, repoMergeRule, briefHasUiReview, queuedText as mergeQueuedText, listText as mergeQueueListText, entryText as mergeEntryText} from "./mergequeue.mjs";
-import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentYoungMsSet, agentYoungMs, agentsYoungDue, agentsLoad, agentsSave, agentsApply, agentsSelf, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsStopCheck, agentsStopClose, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsUnarchive, agentsUnarchiveWanted, agentsSendBack, psParse, procTrees, jobBusy, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, agentTranscriptFile, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, cleanText, agentChangeFor, agentReportLinks, resultChange, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 import {agentOutput, OUTPUT_FAIL} from "./agent-output.mjs"; // story #306: Show output on an agent row
 import {diffList, diffFile, diffRepos, whereForAgent, whereForChange, DIFF_PER_MIN} from "./diff.mjs"; // story #322: Changes on a Work or MRs row
 import {CHANGE_ID} from "./changes.mjs";
@@ -5431,6 +5431,24 @@ const server = http.createServer(async (req, res) => {
     if (r.changed && r.agent && b.event === "refused" && r.agent.refused) refusedNote(r.agent); // one note per refusal (the hook sends one per denial)
     json(res, 200, {last: box.last, changed: !!r.changed});
     return agentDirt(b);
+  }
+  if (url.pathname === "/v1/agents/send-back" && req.method === "POST") { // issue #434: the hook asks before the main session's SendMessage; a finished worker's row takes the message's steps and runs again, or {deny} when it has none
+    const why = localCallerError(req);
+    if (why) return json(res, why[0], {error: {message: why[1]}});
+    if (fs.existsSync(path.join(STATE_DIR, "auto-agents.off"))) return json(res, 200, {});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const id = String((b && b.agentId) || "");
+    if (!id) return json(res, 400, {error: {message: "agentId is required"}});
+    try {
+      const now = Date.now(), box = agentsLoad(AGENTS_FILE);
+      if (![...box.agents, ...(box.young || [])].some(x => x.id === id || x.aka === id)) { const old = agentsArchiveRead(AGENTS_FILE).reverse().find(x => x.id === id); if (old) agentsUnarchive(box, old); } // an archived worker sent back keeps its own row (to-do #990)
+      const r = agentsSendBack(box, {agentId: id, text: String(b.text || "")}, now);
+      if (r.deny) { console.log(`send-back to ${id} refused: no steps list`); return json(res, 200, {deny: r.deny}); }
+      if (!r.changed) return json(res, 200, {});
+      saveAgents(box);
+      console.log(`agent ${r.agent.id} sent back: ${r.agent.steps ? r.agent.steps.length : 0} new steps`);
+      return json(res, 200, {ok: true, last: box.last});
+    } catch (err) { return json(res, 200, {error: String(err.message).slice(0, 200)}); } // never in the way of a message
   }
   if (url.pathname === "/v1/handback-check" && req.method === "POST") { // to-do #1354: the hook asks before a worker's hand-back; {deny} when the worker can fix what would wake the coordinator
     const why = localCallerError(req);

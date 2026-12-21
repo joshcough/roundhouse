@@ -44,7 +44,9 @@
 //                                                   AGENT_STALL_SILENT_MS reads "Working · quiet for {last} · ..." in orange,
 //                                                   until the sweep's stall turns it into "Stuck: ...". Only then: a stale tick
 //                                                   with recent activity is never a warning.
-//   {images?: [{id, w, h, at}]}                     pictures it made (#1653, to-do #20): --agent-image <id> <png>, the newest
+//   {sentBack?: {at, why}, pastRuns?: [{endedAt, steps}]}  a send-back (issue #434, agentsSendBack): why the coordinator
+//                                                   sent a finished worker back, and its earlier runs' steps
+//   {images?: [{id, w, h, at}]}                   pictures it made (#1653, to-do #20): --agent-image <id> <png>, the newest
 //                                                   AGENT_IMAGES_MAX; ids are the note store's (POST /v1/images), served by GET /v1/images/<id>
 // What a row SHOWS is decided here, once, for both clients (#1702 to #1704): agentShow answers
 //   show: {group: look|working|idle|finished, kind, tone: green|orange|red|grey, line, step, bar?: {done, total}, rank?}
@@ -951,6 +953,32 @@ function resumeBrief(a, text) {
   if (label && label !== a.label) a.label = label;
   return true;
 }
+// A send-back (issue #434): the main session's SendMessage to a worker whose row is finished. The hook asks before the
+// message goes (POST /v1/agents/send-back); a row still running, waiting, queued or paused is left as it is ({}), and so
+// is an unknown id. A finished one must carry a numbered steps list (briefSteps, as in a brief), else {deny}. With one,
+// the row is live again at once: the old steps go to pastRuns (the newest AGENT_PAST_RUNS), the new ones replace them
+// unticked, the message is its brief (resumeBrief, which also relabels "Plan ..." to "Build ..."), its state is running,
+// and sentBack {at, why: the message's first line} says why it came back. The message event after the call (PostToolUse)
+// finds the same list and leaves the ticks alone.
+export const AGENT_PAST_RUNS = 5;
+export const SENT_BACK_WHY_MAX = 160;
+export const sendBackRefusal = label => `Refused: ${label ? `"${label}"` : "this worker"} has finished, so this message sends it back to work, and its card would keep the old run's ticked steps. Put a numbered steps list in the message, as in a brief ("Steps:" then "1. ...", "2. ..."), saying what it does now; its card shows them as it ticks. Then send it again.`;
+export function agentsSendBack(box, {agentId, text} = {}, now = Date.now()) {
+  ensure(box);
+  const id = String(agentId || "");
+  const a = ID_RE.test(id) ? [...box.agents, ...box.young].find(x => !x.task && (x.aka === id || x.id === id)) : null;
+  if (!a || !finished(a)) return {changed: false};
+  const body = String(text == null ? "" : text);
+  if (!briefSteps(body)) return {changed: false, deny: sendBackRefusal(cleanText(a.label, 80, true).replace(/"/g, "'"))};
+  if (Array.isArray(a.steps) && a.steps.length) a.pastRuns = [...(Array.isArray(a.pastRuns) ? a.pastRuns : []), {endedAt: finishTime(a) || now, steps: a.steps}].slice(-AGENT_PAST_RUNS);
+  resumeBrief(a, body);
+  const why = cleanText(body.split("\n").find(l => l.trim()) || "", SENT_BACK_WHY_MAX, true);
+  a.sentBack = {at: now, ...(why ? {why} : {})};
+  delete a.hb; delete a.stopBy; delete a.ciAt; delete a.quietAt; delete a.stall; delete a.tq;
+  autoState(a, "running", "Sent back to work", now);
+  a.lastAt = now; a.rev = ++box.last;
+  return {changed: true, agent: a};
+}
 const ownerEndedAt = (box, id) => box.ownerEnded && typeof box.ownerEnded === "object" && Object.hasOwn(box.ownerEnded, id) ? box.ownerEnded[id] : null;
 // An archived agent that works again (to-do #990: its own tool call or report after a wake): its archived row `row`
 // (agentsArchiveRead's newest with its id) goes back into the hot list, so it keeps its label, report and result instead
@@ -1463,7 +1491,9 @@ function autoEvent(box, ev, now) {
     if (!text) return {changed: false};
     a.messages.push({at: now, from: ev.from === "main" ? "main" : "agent", text});
     a.messages = a.messages.slice(-AGENT_MSGS_MAX);
-    if (ev.from === "main" && !a.task) resumeBrief(a, String(ev.text || ""));
+    const st = ev.from === "main" && !a.task ? briefSteps(String(ev.text || "")) : null;
+    const same = st && Array.isArray(a.steps) && st.length === a.steps.length && st.every((t, i) => cleanText(t, STEP_TEXT_MAX, true) === a.steps[i].text);
+    if (st && !same) resumeBrief(a, String(ev.text || "")); // the same list again (a send-back already took it: issue #434) keeps its ticks
     return touch(a);
   }
   if (event === "handback") { // pre = an attempt; only post (PostToolUse, which fires: capture 049) is a delivery (code review F1)
@@ -2155,6 +2185,8 @@ const shown = (a, now = Date.now(), box = null) => {
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at, ...(!x.at && a.state === "done" ? {missed: true} : {})})); // to-do #301: data, never the tick times; missed: the row is done and this step was never ticked (msgs #761-#762: "not reported")
   if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)
+  if (Array.isArray(a.pastRuns)) v.pastRuns = a.pastRuns.map(r => ({endedAt: +r.endedAt || 0, steps: (r.steps || []).map(x => ({text: x.text, done: !!x.at}))})); // a send-back's earlier steps (issue #434), as data
+  if (a.sentBack) v.sentBack = {at: +a.sentBack.at || 0, why: a.sentBack.why || ""};
   v.worker = a.task ? (a.task.type === "workflow" ? "workflow" : a.task.service ? "service" : "job") : "agent"; // the row's tag: Agent, Job, Service, Workflow
   if (a.task && a.task.system) v.system = true; // the Roundhouse's own plumbing: the board hides it unless "Show system jobs"
   if (a.task && Array.isArray(a.task.tail) && a.task.tail.length) v.tail = a.task.tail; // the output's last lines, as data (never the output path)

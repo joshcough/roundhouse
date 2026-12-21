@@ -59,6 +59,7 @@ module Component.ChatHelpers
   , reactionName
   , agentReply
   , cardReply
+  , cardNamed
   , aboutWord
   , changeReply
   , quoteWho
@@ -434,14 +435,19 @@ agentReply a = { kind: "agent", id: 0, ref: a.id, snippet: a.label }
 -- | Issue #435: a Work card's own Reply. kind "card": `id` its to-do (0: a story or no-ticket card), `ref` the row its
 -- | header names (Stuck, Waiting, ...; for a card with no cause on no to-do, its lead agent), `snippet` the word why
 -- | ("stuck", "waiting", "needs-you", "failed"; "" for none). Sent as a to-do or agent reply with `about` (replyBody).
--- | `detail` ("quiet 36m", "on CI"): the cause's own words for the chip only, kept after a "|" (never sent).
+-- | `detail` ("quiet 36m", "on CI"): the cause's own words for the chip only, kept after a "|" (never sent); after a
+-- | second one, cardNamed's name of the card ("ABC-12"), so the chip says the ticket he pressed Reply on, not its agent alone.
 cardReply :: Int -> String -> String -> String -> Reply
 cardReply todo row why detail = { kind: "card", id: todo, ref: row, snippet: if why == "" || detail == "" then why else why <> "|" <> detail }
 
-cardWhy :: Reply -> { why :: String, detail :: String }
-cardWhy r = case S.indexOf (Pattern "|") r.snippet of
-  Just i -> { why: S.take i r.snippet, detail: S.drop (i + 1) r.snippet }
-  Nothing -> { why: r.snippet, detail: "" }
+cardNamed :: String -> Reply -> Reply
+cardNamed name r = let w = cardWhy r in r { snippet = w.why <> "|" <> w.detail <> "|" <> name }
+
+cardWhy :: Reply -> { why :: String, detail :: String, name :: String }
+cardWhy r = case S.split (Pattern "|") r.snippet of
+  [ why, detail, name ] -> { why, detail, name }
+  [ why, detail ] -> { why, detail, name: "" }
+  _ -> { why: r.snippet, detail: "", name: "" }
 
 -- | A card cause's word as the reply chip says it.
 aboutWord :: String -> String
@@ -473,7 +479,7 @@ replyChip rows r = case r.kind of
       if r.id > 0 then (\t -> "Re: to-do #" <> show r.id <> (case row of
           Just a | w.why /= "" -> about t a
           _ -> " " <> t.title)) <$> find (\t -> t.id == r.id) rows.todos
-      else (\a -> "Re: " <> kindOf a <> " " <> a.label <> (if w.why == "" then "" else " · " <> aboutWord w.why <> tail)) <$> row
+      else (\a -> "Re: " <> (if w.name == "" then "" else w.name <> " · ") <> kindOf a <> " " <> a.label <> (if w.why == "" then "" else " · " <> aboutWord w.why <> tail)) <$> row
   -- #2010: "Re: Claude: …" read as a double colon; the chip says who in words
   "msg" -> Just ("Replying to you: " <> r.snippet)
   _ -> Just ("Replying to Claude: " <> r.snippet)

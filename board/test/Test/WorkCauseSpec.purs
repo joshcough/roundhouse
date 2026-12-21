@@ -8,7 +8,7 @@ import Prelude
 import Bridge.Types.Agent (Agent, decodeAgent)
 import Component.AgentsHelpers (cardCause, cardState, commitLine, ticketCards, ticketOf, tree)
 import Component.AgentsPanel as AgentsPanel
-import Component.ChatHelpers (cardReply, replyBody, replyChip)
+import Component.ChatHelpers (cardNamed, cardReply, replyBody, replyChip)
 import Data.Argonaut.Core (stringify)
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..))
@@ -69,6 +69,9 @@ spec = describe "Work card cause (issue #435)" do
     let rows = [ agent "w1" "waiting" "grey", quietJob "j1" "w1" "job" "" ]
     replyChip { todos, agents: rows, changes: [], one: "MR" } (cardReply 41 "j1" "stuck" "quiet 22m") `shouldEqual` Just "Re: to-do #41 · stuck: job Start isolated stack; wait for it quiet 22m"
     replyChip { todos, agents: rows, changes: [], one: "MR" } (cardReply 41 "w1" "" "") `shouldEqual` Just "Re: to-do #41 Fix the tick"
+    -- to-do #2143: a story's or Jira ticket's card says the ticket as well as the agent it quotes; the name is never sent
+    replyChip { todos, agents: rows, changes: [], one: "MR" } (cardNamed "ABC-12" (cardReply 0 "w1" "" "")) `shouldEqual` Just "Re: ABC-12 · agent Build SDPC-126 Person data"
+    stringify (replyBody (cardNamed "ABC-12" (cardReply 0 "w1" "waiting" "on CI"))) `shouldEqual` """{"kind":"agent","agent":"w1","snippet":"","about":{"agent":"w1","why":"waiting"}}"""
   it "the panel: the header names the cause as a link to its row, and the card has its own Reply" do
     let
       f = htmlFacts (AgentsPanel.render [] ((props [ agent "w1" "waiting" "grey", quietJob "j1" "w1" "job" "" ]) { now = now }))

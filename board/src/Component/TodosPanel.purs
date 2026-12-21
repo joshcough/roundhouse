@@ -89,7 +89,7 @@ stripWith more p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs <> more)
     let
       n = tabCount p t
     in
-      button [ "subtab", clsIf (t == p.tab) "on", tabKind t ] ("ai.todos.tab." <> tabId t) (TodoTab t) (tabName t <> (if t == Done then "" else " " <> show n) <> (if idleCount p t > 0 then " · " <> show (idleCount p t) <> " idle" else ""))
+      toggle [ "subtab", clsIf (t == p.tab) "on", tabKind t ] (t == p.tab) ("ai.todos.tab." <> tabId t) (TodoTab t) (tabName t <> (if t == Done then "" else " " <> show n) <> (if idleCount p t > 0 then " · " <> show (idleCount p t) <> " idle" else ""))
   tabKind = case _ of
     ForYou -> "kind-you"
     ForClaude -> "kind-claude"
@@ -108,6 +108,10 @@ tabCount p t = case p.counts of
     CatchUp -> c.catchUp
     Done -> 0
   _ -> readyCount t (shown p)
+
+-- | A button that is on or off, saying so to a screen reader too.
+toggle :: forall w. Array String -> Boolean -> String -> Action -> String -> HH.HTML w Action
+toggle classes on id act label = HH.button [ cls classes, HP.type_ HP.ButtonButton, testId id, HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false"), HE.onClick \_ -> act ] [ HH.text label ]
 
 -- | How many of a tab's rows the bridge calls idle (Claude's work; Later too, for a row whose date has passed).
 idleCount :: Props -> Tab -> Int
@@ -325,7 +329,7 @@ renderWithFilters filtersOpen p =
                         , HP.attr (HH.AttrName "aria-checked") (if sel == Just o then "true" else "false")
                         , HP.disabled busy
                         , HE.onClick \_ -> PickOption t.id o
-                        , HP.title "Select this answer; Submit sends it"
+                        , HP.title "Select this answer; Send answer sends it"
                         , testId ("ai.todos.option." <> show t.id <> "." <> show i)
                         ]
                         ([ HH.text ((if sel == Just o then "◉ " else "○ ") <> optionLabel o) ] <> recBadge t o)
@@ -333,7 +337,7 @@ renderWithFilters filtersOpen p =
                     t.options
                     <>
                       [ HH.button [ cls [ "q-submit" ], HP.type_ HP.ButtonButton, HP.disabled (sel == Nothing || busy), HE.onClick \_ -> SendPick, HP.title (maybe "Select an answer first" (\o -> "Send \"" <> o <> "\" as your answer") sel), testId ("ai.todos.submit." <> show t.id) ] [ HH.text (if busy then "Sending…" else "Send answer") ]
-                      , if isCardQuestion t then HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, HP.title "Its card is in Chat: answer it there", testId ("ai.todos.answer." <> show t.id) ] [ HH.text "Other…" ]
+                      , if isCardQuestion t then HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> RowActions.showCard t, HP.title "Its card is in Chat: answer it there", testId ("ai.todos.answer." <> show t.id) ] [ HH.text "Other…" ]
                         else HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Type your own answer: the reply box", testId ("ai.todos.other." <> show t.id) ] [ HH.text "Other…" ]
                       ]
                     <> case p.pickError of
@@ -691,7 +695,7 @@ renderWithFilters filtersOpen p =
         Just target -> HH.button [ cls klass, HP.type_ HP.ButtonButton, testId tid, HE.onClick \_ -> Jump target ] [ label, words ]
         Nothing -> HH.span [ cls klass, testId tid ] [ label, words ]
 
--- | The From chips (All / Quick / Issues / Plans), over the tabs in a wide lane, under them in a folded one (story #248: the repo is the lane bar's Project menu).
+-- | The From chips (All / Quick / Issues / Plans), under the tabs (story #248: the repo is the lane bar's Project menu).
 sources :: forall w. Boolean -> Props -> HH.HTML w Action
 sources filtersOpen p =
   HH.div [ cls [ "src-bar", "filters-body", clsIf filtersOpen "open" ], HP.id "todo-filters-body", testId "ai.todos.sources" ]
@@ -704,4 +708,4 @@ sources filtersOpen p =
           Nothing -> []
     )
   where
-  chip x = button [ "subtab", "src-chip", clsIf (srcId x == srcId p.src.from) "on" ] ("ai.todos.from." <> srcId x) (TodoFrom x) (srcName x)
+  chip x = toggle [ "subtab", "src-chip", clsIf (srcId x == srcId p.src.from) "on" ] (srcId x == srcId p.src.from) ("ai.todos.from." <> srcId x) (TodoFrom x) (srcName x)

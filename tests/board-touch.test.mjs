@@ -171,7 +171,7 @@ test("to-dos #2138, #2143: a narrow or touch To do lane folds its From chips beh
   assert.ok(has(top, ".panel-body:has(> .src-bar)", /container:\s*todo-lane \/ inline-size/), "the lane's own width decides, not the window's");
   assert.ok(has(top, ".subtab.todo-filters", /display:\s*flex/), "the button is drawn");
   assert.ok(has(top, ".src-bar.filters-body:not(.open)", /display:\s*none/), "the chips are shut until opened");
-  assert.ok(has(wide, ".subtab.todo-filters", /display:\s*none/) && has(wide, ".panel-body > .src-bar.filters-body", /display:\s*flex/), "a wide lane: the chips, no button");
+  assert.ok(has(wide, ".subtab.todo-filters", /display:\s*none/) && has(wide, ".src-bar.filters-body:not(.open)", /display:\s*flex/), "a wide lane: the chips, no button");
   assert.match(css, /@media not all and \(pointer: coarse\) \{\s*@container todo-lane \(min-width: 481px\)/, "never under a finger, however wide");
   assert.match(read("board/src/Component/TodosPanel.purs"), /cls \[ "src-bar", "filters-body", clsIf filtersOpen "open" \]/, "the From chips are what it folds");
   assert.ok(has(top, ".todo-filters.on", /background/), "it is lit while a filter is on");

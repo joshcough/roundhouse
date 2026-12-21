@@ -954,7 +954,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 /* to-dos #2138, #2143: the From chips sit behind one Filters button in the room the tabs' last line leaves, so the first
    to-do is right under the tabs. It names the filter that is on, and is lit while one is; opened, the chips are under it.
    The lane's own width decides, never the window's: only a lane over 480 px (as work-rows' narrow rule: the tabs fit
-   on one line from there) without a finger has its chips always out, over the tabs, and no button. */
+   on one line from there) without a finger has its chips always out and no button. Folded or not they are under the tabs, as Tab reaches them. */
 .panel-body:has(> .src-bar) { container: todo-lane / inline-size; display: flex; flex-direction: column; }
 .panel-body:has(> .src-bar) > * { flex: none; }
 .panel-body > .src-bar { margin: 0 0 10px; }
@@ -963,7 +963,8 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .todo-filters.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); }
 .todo-filters .filters-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .todo-filters .filters-chev { margin-left: 6px; font-size: 15px; line-height: 1; }
-@container todo-lane (max-width: 480px) { .subtab.todo-filters { flex-grow: 1; } } /* it fills the tabs' last line */
+.panel-body:has(> .src-bar) > .subtabs > .subtab.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); } /* the chosen tab is filled, as Work's: not its border's colour alone (UI review) */
+@container todo-lane (max-width: 400px) { .subtab.todo-filters { flex-grow: 1; } } /* it fills the tabs' last line */
 @container todo-lane (max-width: 340px) { /* a third of an iPad: the tabs and the button on two lines, not three */
   .panel-body > .subtabs { gap: 6px 4px; }
   .panel-body > .subtabs > .subtab { padding-left: 8px; padding-right: 8px; }
@@ -973,7 +974,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 @media not all and (pointer: coarse) {
   @container todo-lane (min-width: 481px) {
     .subtab.todo-filters { display: none; }
-    .panel-body > .src-bar.filters-body { display: flex; order: -1; margin: 10px 0 0; }
+    .src-bar.filters-body:not(.open) { display: flex; }
   }
 }
 /* Priority (msg 183): a to-do's priority chip, one click to the next level. The word always names the level; High
@@ -1888,6 +1889,7 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; min-width: 0; color: var(--text); font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 600; }
 .todo-group-fold .caret { color: var(--dim); }
 .todo-group-kind { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+@container todo-rows (max-width: 340px) { .todo-group-kind { display: none; } } /* to-do #2143: room for its Move button on the name's line, so the first to-do is a line higher */
 .todo-group-name { min-width: 0; overflow-wrap: anywhere; }
 .todo-group-count { font-family: var(--mono); font-size: 11px; color: var(--gold); border: 1px solid var(--grid); border-radius: 10px; padding: 0 8px; }
 .todo-group-move { font-size: 12px; }

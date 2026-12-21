@@ -29,6 +29,7 @@ module Component.RowActions
   , changeBar
   , todoReply
   , render
+  , showCard
   , renderSvg
   , nodeBar
   , barWidth
@@ -66,6 +67,10 @@ type Bar = { reply :: ReplyBtn, extras :: Array Extra }
 todoReply :: Todo -> Maybe Reply
 todoReply t = Just { kind: "todo", id: t.id, ref: "", snippet: "" }
 
+-- | Chat with this question's card in view and lit for a moment (UI review: with Chat already on screen nothing moved).
+showCard :: Todo -> Action
+showCard t = maybe ShowCards (\a -> Jump ("ask:" <> a)) t.ask
+
 todoBar :: Todo -> Bar
 todoBar t =
   { reply:
@@ -79,7 +84,7 @@ todoBar t =
       , reply: { kind: "todo", id: t.id, ref: "", snippet: "" }
       }
   , extras:
-      (if card && not t.done then [ { key: "answer", label: "Answer in Chat", title: "Its card is in Chat: answer it there", action: ShowCards, disabled: false } ] else [])
+      (if card && not t.done then [ { key: "answer", label: "Answer in Chat", title: "Its card is in Chat: answer it there", action: showCard t, disabled: false } ] else [])
         <> (if elem "back" (handActions t) then [ { key: "back", label: "Bring back", title: "Back to " <> backTo <> " (it stays " <> backWhose <> ")", action: LaterTodo t.id false, disabled: false } ] else [])
         <> (if elem "dismiss" (handActions t) then [ { key: "dismiss", label: "Dismiss", title: "Hide it until its " <> t.source <> " reports something new (Undo brings it back)", action: DismissTodo t.id, disabled: false } ] else [])
   }

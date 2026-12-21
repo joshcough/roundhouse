@@ -221,7 +221,7 @@ login is read: the status line hands over the numbers from Claude's own last ans
 (`<state>/plan-usage.json`). Already have a status line? Pipe the same input to `statusline-usage.mjs --quiet` from it.
 An account with a monthly allotment may send its status line nothing: there the **Plan usage** watcher (Settings >
 Watchers, on by default) asks Claude Code for the figures behind `/usage` every 10 minutes, dollars included, with no
-model turn and no tokens.
+model turn and no tokens. On a bridge started without Claude (`--no-claude`) it is off until you switch it on there.
 To size the worker count from it, add `- pace by plan: on` under `## Limits` in coordinator.md: the number of workers
 at once then follows the share left against the time left to each reset (never above `workers:`, none when a limit is
 used up). Without that line the fixed `workers:` count applies. Sources and reliability:

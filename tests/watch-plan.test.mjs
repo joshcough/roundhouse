@@ -4,12 +4,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {spawnSync} from "node:child_process";
+import http from "node:http";
+import {spawn, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {CLAUDE_ARGS, REQUEST, askUsage, planPass} from "../tools/watch-plan.mjs";
 import {DAY_MS, fromGetUsage, fromRateLimitEvent, mergeUsage, readUsage, recordUsage, usageView, writeUsage} from "../bridge/plan-usage.mjs";
-import {WATCHER_TABLE, watcherAbout, watcherConfigCheck, watcherResultParse} from "../bridge/watchers.mjs";
-import {tempDir} from "./helpers/temp.mjs";
+import {WATCHER_TABLE, watcherAbout, watcherConfigCheck, watcherResultParse, watcherSettingsView, watchersConfigLoad, watchersConfigPatch} from "../bridge/watchers.mjs";
+import {testPort} from "./helpers/port.mjs";
+import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = Date.UTC(2026, 11, 21, 12), JAN = Date.UTC(2027, 0, 1);
@@ -112,7 +115,7 @@ test("no figures is a quiet pass that says why, in our own words; the last readi
   assert.equal(await note("silent", null, {ask: o => askUsage({...o, timeoutMs: 1000})}), head + "Claude Code did not answer in 1 s");
   const f = fakeClaude(t, "ok", month());
   assert.equal((await planPass({dir: f.state, env: env(f, {CLAUDE_BIN: path.join(f.dir, "none")})})).note, head + "Claude Code was not found on this Mac");
-  assert.equal((await planPass({dir: f.state, env: env(f, {PLAN_CLAUDE: "off"})})).note, head + "this bridge runs without Claude"); assert.ok(!f.ran());
+  assert.equal((await planPass({dir: f.state, env: env(f, {PLAN_CLAUDE: "off"})})).note, head + "this bridge runs without Claude, and Plan usage is not switched on in Settings > Watchers"); assert.ok(!f.ran());
 });
 
 test("a claude that stays after its answer is ended; a model turn or a cost fails the pass out loud", async t => {
@@ -132,4 +135,65 @@ test("the table: on by default every 10 minutes, on and every only; its card say
   assert.deepEqual(watcherConfigCheck("plan", {}), {on: true, everySec: 600, auto: true});
   assert.equal(watcherConfigCheck("plan", {on: false}).on, false);
   assert.match(watcherAbout("plan", {}).about, /no tokens/);
+});
+
+// ---------------------------------------------------------------- a bridge started without Claude (to-do #2087)
+const OFF = {claudeOff: true}, OWNER = {claudeOff: true, byOwner: true};
+const cfgFile = (t, j) => { const dir = tempDir(t, "nr-planoff-"); if (j) fs.writeFileSync(path.join(dir, "watchers.json"), JSON.stringify(j)); return {dir, saved: () => JSON.parse(fs.readFileSync(path.join(dir, "watchers.json"), "utf8")).plan, on: ctx => watchersConfigLoad(dir, ctx).plan.on}; };
+
+test("without Claude: off by default, and a saved on from before does not count; only the owner's own switch does", t => {
+  const none = cfgFile(t); assert.equal(none.on(OFF), false); assert.equal(none.on({}), true, "a normal bridge: on, as before");
+  const old = cfgFile(t, {plan: {on: true, everySec: 600}, changes: {}});
+  assert.equal(old.on(OFF), false); assert.equal(old.on({}), true);
+  watchersConfigPatch(old.dir, "plan", {everySec: 1200}, OWNER);
+  assert.deepEqual(old.saved(), {on: true, everySec: 1200}, "another setting saved there: the old on is kept as it was and still does not count"); assert.equal(old.on(OFF), false);
+  assert.throws(() => watchersConfigPatch(old.dir, "plan", {on: true}, OFF), e => e.code === 403 && /only its owner switches it on/.test(e.message));
+  assert.throws(() => watchersConfigPatch(old.dir, "plan", {withoutClaude: true}, OWNER), /not a setting here/);
+  watchersConfigPatch(none.dir, "disk", {on: false}, OFF); assert.equal(none.saved().on, undefined, "another watcher's change writes no choice for this one");
+  watchersConfigPatch(old.dir, "plan", {on: true}, OWNER); assert.equal(old.on(OFF), true);
+  watchersConfigPatch(old.dir, "disk", {on: false}, OFF); assert.equal(old.on(OFF), true, "his choice stays");
+  assert.deepEqual(watcherSettingsView(watchersConfigLoad(old.dir, OFF)).plan, {on: true, everySec: 1200, claudeOff: true});
+  watchersConfigPatch(old.dir, "plan", {on: false}, OFF); assert.equal(old.on(OFF), false); assert.equal(old.on({}), false);
+  watchersConfigPatch(old.dir, "plan", {on: true}, {}); assert.equal(old.on({}), true); assert.equal(old.on(OFF), false, "switched on where Claude runs: no word about a bridge without it");
+  assert.equal(watchersConfigLoad(none.dir, OFF).work.on, true, "the other watchers follow their own defaults");
+  assert.match(watcherAbout("plan", watchersConfigLoad(old.dir, OFF)).about, /runs without Claude, so it is off until you switch it on.*never runs a model/);
+});
+
+async function bridge(t, f, ...args) {
+  const port = testPort(), jobs = path.join(f.dir, "jobs"), st = path.join(jobs, "state");
+  fs.mkdirSync(st, {recursive: true});
+  const off = {on: false}; fs.writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: off, worktrees: off, work: off, merge: off, decisions: off, changes: off, plan: {on: true}}));
+  const child = spawn(process.execPath, [path.join(ROOT, "tools", "bridge.mjs"), "--port", String(port), "--jobs-dir", jobs, ...args],
+    {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TICK_MS: "200", CLAUDE_BIN: f.bin}, stdio: ["ignore", "pipe", "pipe"]});
+  stopFirst(t, child);
+  let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
+  await bridgeUp(child, () => out);
+  const raw = (method, p, headers = {}, body = null) => new Promise((resolve, reject) => {
+    const data = body && JSON.stringify(body);
+    const r = http.request({host: "127.0.0.1", port, method, path: p, headers: {...(data ? {"content-type": "application/json", "content-length": Buffer.byteLength(data)} : {}), ...headers}}, res => { let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* a page */ } resolve({status: res.statusCode, text, json}); }); });
+    r.on("error", reject); r.end(data || undefined);
+  });
+  const key = (/name="board-key" content="([^"]*)"/.exec((await raw("GET", "/board/")).text) || [])[1];
+  const plan = async () => (await raw("GET", "/v1/watchers")).json.watchers.find(w => w.id === "plan");
+  const until = async (f2, ms = 20000) => { const end = Date.now() + ms; for (;;) { const v = await f2(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  return {st, raw, plan, until, board: {"x-board-key": key, "sec-fetch-site": "same-origin"}};
+}
+
+test("bridge without Claude: Plan usage never starts claude until switched on from the board; then it reads the figures, and the rest stays blocked", async t => {
+  const f = fakeClaude(t, "ok", month()), B = await bridge(t, f, "--no-claude");
+  assert.equal((await B.plan()).on, false, "the saved on does not count");
+  const no = await B.raw("POST", "/v1/watchers/plan", {}, {on: true});
+  assert.equal(no.status, 403, "a script cannot switch it on"); assert.equal((await B.plan()).on, false);
+  assert.equal((await B.raw("POST", "/v1/watchers/plan/run", B.board, {})).status, 200);
+  await B.until(async () => (await B.plan()).at);
+  assert.ok(!f.ran(), "off: even Run now starts no claude"); assert.ok(!fs.existsSync(path.join(B.st, "plan-usage.json")));
+  const yes = await B.raw("POST", "/v1/watchers/plan", B.board, {on: true});
+  assert.equal(yes.status, 200, yes.text); assert.equal(yes.json.settings.claudeOff, true);
+  assert.equal((await B.until(async () => { const w = await B.plan(); return w.note && w; })).note, "This month 40%");
+  assert.deepEqual(f.got().stdin.split("\n").filter(Boolean).map(l => JSON.parse(l)), [REQUEST], "the usage question only");
+  assert.equal(readUsage(B.st).windows.spend_limit.used, 40);
+  fs.rmSync(path.join(f.dir, "got.json"), {force: true});
+  const chat = await B.raw("POST", "/v1/chat/completions", {}, {model: "claude-code", messages: [{role: "user", content: "hi"}]});
+  assert.equal(chat.status, 503); assert.match(chat.text, /the Claude helper is off on this bridge/); assert.ok(!f.ran(), "a chat starts no claude");
+  assert.ok(!/"claude-code/.test((await B.raw("GET", "/v1/models")).text));
 });

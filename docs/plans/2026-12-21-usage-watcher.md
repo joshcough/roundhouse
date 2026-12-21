@@ -48,6 +48,20 @@ and Settings shows "Can't read". An assistant message, a result with a turn, or 
 
 Breakdown row: "This month", "90% used", then "$1,349 of $1,500 · resets Jan 1". The chip stays "Month 90% · resets Jan 1".
 
+## A bridge started without Claude (to-do #2087)
+
+Claude mode "off" stays as it is and blocks all it blocked. Plan usage alone has its own switch there.
+
+- How a switch is stored: `watchers.json` holds `on` only when somebody set it; a default is left out (`auto`). An `on`
+  that is there may still date from a bridge with Claude, so it proves nothing about this one.
+- So `watchersCtx().claudeOff` makes a table row with `asksClaude` off, unless the file has both `on: true` and
+  `withoutClaude: true`. An older `on` is kept in the file and does not count here.
+- `withoutClaude` is written only when the switch is turned on from the Mac's board on such a bridge (`ctx.byOwner`); the
+  same change from a script or another process is refused (403). It is no setting a request can name.
+- Turning it on makes the first check at once. Run now on the switched-off watcher still starts nothing (`PLAN_CLAUDE`).
+- The row: "Asks Claude Code only for its usage figures. Never runs a model." Its page says the bridge runs without Claude.
+- With Claude on, nothing changes.
+
 ## Not proved here
 
 The answer of an account with a monthly allotment: untried, only its `rate_limit_event` has been seen.

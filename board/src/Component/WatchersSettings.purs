@@ -30,7 +30,7 @@ module Component.WatchersSettings
 
 import Prelude
 
-import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, GhLine, IssuesSettings, MinutesSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorkSettings, WorktreesSettings)
+import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, GhLine, IssuesSettings, MinutesSettings, PlanSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorkSettings, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -62,8 +62,9 @@ ciPatch k v = fromObject (O.fromFoldable [ Tuple k v ])
 
 -- | One watcher of the list: its id, its name here, whether it is switched on, its served state (Nothing: the bridge
 -- | sent its settings but no row), and what it still needs before it can do anything (Nothing: nothing).
--- | host and cli: the bridge's code host and its command (story #175), for the sign-in words.
-type Entry = { id :: String, name :: String, on :: Boolean, watcher :: Maybe Watcher, setup :: Maybe String, host :: String, cli :: String }
+-- | host and cli: the bridge's code host and its command (story #175), for the sign-in words. claudeOff: it asks Claude
+-- | Code, and this bridge runs without Claude (Plan usage).
+type Entry = { id :: String, name :: String, on :: Boolean, watcher :: Maybe Watcher, setup :: Maybe String, host :: String, cli :: String, claudeOff :: Boolean }
 
 -- | A row's word and its tone (ok, warn, bad, running, off): the colour never stands alone.
 type RowState = { word :: String, tone :: String }
@@ -152,6 +153,12 @@ purpose host = case _ of
   "plan" -> "Keeps the plan usage at the top fresh"
   _ -> ""
 
+-- | The same for a row: on a bridge without Claude, Plan usage says what switching it on does, and what it never does.
+purposeOf :: Entry -> String
+purposeOf e
+  | e.claudeOff = "Asks Claude Code only for its usage figures. Never runs a model."
+  | otherwise = purpose e.host e.id
+
 -- | The watchers the page has settings for, in a fixed order (a row never moves when its state changes).
 entries :: WatchersPage -> Array Entry
 entries p = catMaybes
@@ -167,10 +174,14 @@ entries p = catMaybes
   , p.plan <#> \c -> entry "plan" c.on Nothing
   ]
   where
-  entry id on setup = { id, name: watcherNameOn (hostLogin p).id id, on, watcher: find (\w -> w.id == id) p.watchers, setup: if on then setup else Nothing, host: (hostLogin p).label, cli: (hostLogin p).cli }
-  ghMissing = let h = hostLogin p in case h.line of
-    Just g | g.login == Nothing -> Just (if h.id == "gitlab" then glabShort g else h.label <> " is not signed in on the Mac")
-    _ -> Nothing
+  entry id on setup = { id, name: watcherNameOn (hostLogin p).id id, on, watcher: find (\w -> w.id == id) p.watchers, setup: if on then setup else Nothing, host: (hostLogin p).label, cli: (hostLogin p).cli, claudeOff: id == "plan" && maybe false _.claudeOff p.plan }
+  ghMissing =
+    let
+      h = hostLogin p
+    in
+      case h.line of
+        Just g | g.login == Nothing -> Just (if h.id == "gitlab" then glabShort g else h.label <> " is not signed in on the Mac")
+        _ -> Nothing
 
 rowState :: Entry -> RowState
 rowState e
@@ -215,7 +226,7 @@ failWords e raw
 -- | words when it left some ("318 GB free (34%)"), else when it last checked and when it will again.
 rowLine :: Number -> Entry -> String
 rowLine now e
-  | not e.on = purpose e.host e.id
+  | not e.on = purposeOf e
   | Just s <- e.setup = s
   | otherwise = case e.watcher of
       Nothing -> "Not checked yet"
@@ -273,7 +284,8 @@ watchersBody page err open draft now = case page of
         <> maybe [] (\b -> [ HH.p [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert" ] [ HH.text b ] ]) p.bad
         <> errLine
         <> maybe [] (\h -> [ HH.p [ cls [ "settings-fact", "settings-host-line" ], testId "board.watchersHost" ] [ HH.text ("Code host: " <> h.label <> ". These are the watchers that work with it; the host is set under General.") ] ]) p.host
-        <> [ HH.p [ cls [ "settings-count" ], testId "board.watchersCount", HP.attr (HH.AttrName "role") "status" ] [ HH.text (countLine es) ]
+        <>
+          [ HH.p [ cls [ "settings-count" ], testId "board.watchersCount", HP.attr (HH.AttrName "role") "status" ] [ HH.text (countLine es) ]
           , HH.div [ cls [ "settings-card", "settings-list" ], testId "board.watchersList" ] (map row es)
           ]
         <> (if p.editable then [] else [ HH.p [ cls [ "settings-intro" ], testId "board.watchersReadOnly" ] [ HH.text "To change a watcher, open Settings on the Mac's own board." ] ])
@@ -288,7 +300,7 @@ watchersBody page err open draft now = case page of
         [ HH.span [ cls [ "settings-list-main" ] ]
             ( [ HH.span [ cls [ "settings-list-name" ] ] [ HH.text e.name ] ]
                 -- to-do #958: what it does, while it is on too (an off row's line already says it)
-                <> (if e.on && purpose e.host e.id /= "" then [ HH.span [ cls [ "settings-list-about" ], testId ("board.watcherAbout." <> e.id) ] [ HH.text (purpose e.host e.id) ] ] else [])
+                <> (if e.on && purposeOf e /= "" then [ HH.span [ cls [ "settings-list-about" ], testId ("board.watcherAbout." <> e.id) ] [ HH.text (purposeOf e) ] ] else [])
                 <> [ HH.span [ cls [ "settings-list-line" ], testId ("board.watcherLine." <> e.id) ] [ HH.text (rowLine now e) ] ]
             )
         , stateChip st
@@ -404,6 +416,7 @@ watchersBody page err open draft now = case page of
         Nothing -> "Not checked yet."
         Just w -> case w.state of
           "error" -> failWords e (maybe "" identity w.error)
+          _ | blind e && e.id == "plan" -> "Claude Code gave no usage figures. The reason is under \"Last check\" below. It tries again by itself."
           _ | blind e -> "GitHub did not give the numbers for an account, so it is not watched. The reason is under \"Last check\" below; if it names a command, run it in a terminal on the Mac. It tries again by itself."
           _ -> checkedLine now w <> "."
 
@@ -430,11 +443,15 @@ watchersBody page err open draft now = case page of
       ([ HH.summary_ [ HH.text "Set on the Mac" ] ] <> map (\l -> HH.p [ cls [ "settings-more-line" ] ] [ HH.text l ]) lines)
 
   ghFact :: WatchersPage -> String -> Array (HH.HTML w Action)
-  ghFact p tid = let h = hostLogin p in case h.line of
-    Just g | Just l <- g.login -> [ fact tid ("Signed in to " <> h.label <> maybe "" (" at " <> _) g.host <> " as " <> l <> ".") ]
-    Just g | h.id == "gitlab" -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text (glabWords g <> (if g.why == Just "pick" then " Choose it under Code host in General." else "")) ] ]
-    Just g -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text (h.label <> " is not signed in on the Mac (" <> maybe (h.cli <> " is not signed in") identity g.error <> "). In a terminal there, run: " <> h.cli <> " auth login") ] ]
-    Nothing -> []
+  ghFact p tid =
+    let
+      h = hostLogin p
+    in
+      case h.line of
+        Just g | Just l <- g.login -> [ fact tid ("Signed in to " <> h.label <> maybe "" (" at " <> _) g.host <> " as " <> l <> ".") ]
+        Just g | h.id == "gitlab" -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text (glabWords g <> (if g.why == Just "pick" then " Choose it under Code host in General." else "")) ] ]
+        Just g -> [ HH.p [ cls [ "settings-warn" ], testId tid ] [ HH.text (h.label <> " is not signed in on the Mac (" <> maybe (h.cli <> " is not signed in") identity g.error <> "). In a terminal there, run: " <> h.cli <> " auth login") ] ]
+        Nothing -> []
 
   ciPage :: WatchersPage -> Entry -> CiSettings -> Array (HH.HTML w Action)
   ciPage p e c =
@@ -442,12 +459,13 @@ watchersBody page err open draft now = case page of
     , top p e c.everySec "Check now" (ghFact p "board.watcherGh")
     ]
       <> (if gitlab then gitlabWatch else githubWatch)
-      <> [ card "Options"
-        [ switch p "board.watcherErrorLines" "ci" "errorLines" "Include the first lines of the failed log" c.errorLines
-        , hint (if c.errorLines then "Up to 12 lines in the to-do; secrets are hidden." else "The to-do has a link to the failed " <> (if gitlab then "pipeline" else "run") <> " only.")
-        , hint (if gitlab then "With this watcher on, you can turn off GitLab's own pipeline emails." else "With this watcher on, you can turn off GitHub's own Actions emails.")
+      <>
+        [ card "Options"
+            [ switch p "board.watcherErrorLines" "ci" "errorLines" "Include the first lines of the failed log" c.errorLines
+            , hint (if c.errorLines then "Up to 12 lines in the to-do; secrets are hidden." else "The to-do has a link to the failed " <> (if gitlab then "pipeline" else "run") <> " only.")
+            , hint (if gitlab then "With this watcher on, you can turn off GitLab's own pipeline emails." else "With this watcher on, you can turn off GitHub's own Actions emails.")
+            ]
         ]
-    ]
       <>
         ( if null c.repos && null c.exclude then []
           else
@@ -469,17 +487,17 @@ watchersBody page err open draft now = case page of
       ]
     githubWatch =
       [ card "What to watch"
-        ( owners
-            <>
-              [ HH.label [ cls [ "settings-pick" ] ]
-                  [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Branches" ]
-                  , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "ci" (ciPatch "branches" (fromString s))), testId "board.watcherBranches" ]
-                      [ HH.option [ HP.value "all", HP.selected (c.branches /= "default") ] [ HH.text "All branches" ]
-                      , HH.option [ HP.value "default", HP.selected (c.branches == "default") ] [ HH.text "Default branch only" ]
-                      ]
-                  ]
-              ]
-        )
+          ( owners
+              <>
+                [ HH.label [ cls [ "settings-pick" ] ]
+                    [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Branches" ]
+                    , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "ci" (ciPatch "branches" (fromString s))), testId "board.watcherBranches" ]
+                        [ HH.option [ HP.value "all", HP.selected (c.branches /= "default") ] [ HH.text "All branches" ]
+                        , HH.option [ HP.value "default", HP.selected (c.branches == "default") ] [ HH.text "Default branch only" ]
+                        ]
+                    ]
+                ]
+          )
       ]
     seen = maybe [] _.owners p.gh
     choices = ownerChoices (Just c) seen
@@ -584,7 +602,9 @@ watchersBody page err open draft now = case page of
             <>
               ( if p.editable then
                   [ HH.button
-                      [ cls [ "chip", "settings-repo-remove" ], HP.type_ HP.ButtonButton, HP.disabled lastOne
+                      [ cls [ "chip", "settings-repo-remove" ]
+                      , HP.type_ HP.ButtonButton
+                      , HP.disabled lastOne
                       , HE.onClick \_ -> WatcherSet "stories" (ciPatch "repos" (fromArray (map fromString (filter (_ /= r) c.repos))))
                       , HP.title (if lastOne then "Switch the watcher off to remove its last repo" else "Stop reading stories from " <> r)
                       , HP.attr (HH.AttrName "aria-label") ("Remove " <> r)
@@ -600,10 +620,18 @@ watchersBody page err open draft now = case page of
         [ HH.label [ cls [ "settings-add-label" ], HP.for "story-repo" ] [ HH.text "Add a repo" ]
         , HH.div [ cls [ "settings-add-row" ] ]
             [ HH.input
-                [ HP.id "story-repo", cls [ "settings-input" ], HP.type_ HP.InputText, HP.value draft.text, HP.placeholder "owner/repo"
-                , HP.attr (HH.AttrName "autocomplete") "off", HP.attr (HH.AttrName "autocapitalize") "off", HP.attr (HH.AttrName "spellcheck") "false"
-                , HE.onValueInput StoryRepoInput, HE.onKeyDown (\k -> if KE.key k == "Enter" then StoryRepoAdd else StoryRepoInput draft.text)
-                , HP.attr (HH.AttrName "aria-describedby") "story-repo-note", HP.attr (HH.AttrName "aria-invalid") (if isJust draft.error then "true" else "false")
+                [ HP.id "story-repo"
+                , cls [ "settings-input" ]
+                , HP.type_ HP.InputText
+                , HP.value draft.text
+                , HP.placeholder "owner/repo"
+                , HP.attr (HH.AttrName "autocomplete") "off"
+                , HP.attr (HH.AttrName "autocapitalize") "off"
+                , HP.attr (HH.AttrName "spellcheck") "false"
+                , HE.onValueInput StoryRepoInput
+                , HE.onKeyDown (\k -> if KE.key k == "Enter" then StoryRepoAdd else StoryRepoInput draft.text)
+                , HP.attr (HH.AttrName "aria-describedby") "story-repo-note"
+                , HP.attr (HH.AttrName "aria-invalid") (if isJust draft.error then "true" else "false")
                 , testId "board.watcherStoriesInput"
                 ]
             , HH.button [ cls [ "chip", "settings-add-btn" ], HP.type_ HP.ButtonButton, HP.disabled (draft.text == ""), HE.onClick \_ -> StoryRepoAdd, testId "board.watcherStoriesAdd" ] [ HH.text "Add" ]
@@ -661,10 +689,10 @@ watchersBody page err open draft now = case page of
     , top p e c.everySec "Check now" []
     ]
 
-  planPage :: WatchersPage -> Entry -> WorkSettings -> Array (HH.HTML w Action)
+  planPage :: WatchersPage -> Entry -> PlanSettings -> Array (HH.HTML w Action)
   planPage p e c =
     [ about "Asks Claude Code on the Mac how much of your plan is used, and keeps the figure at the top of the board fresh. It uses no tokens. It skips a check when the figure is under 5 minutes old."
-    , top p e c.everySec "Check now" []
+    , top p e c.everySec "Check now" (if c.claudeOff then [ fact "board.watcherPlanClaudeOff" "This bridge runs without Claude. Switching this on asks Claude Code only for its usage figures and never runs a model. Everything else stays without Claude." ] else [])
     ]
 
   diskPage :: WatchersPage -> Entry -> DiskSettings -> Array (HH.HTML w Action)

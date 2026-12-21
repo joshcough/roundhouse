@@ -4,7 +4,8 @@
 // its windows in <state>/plan-usage.json (bridge/plan-usage.mjs recordUsage) and end the process. No message is sent, so
 // no model turn runs and no tokens are spent; a pass that sees a turn or a cost fails. Skipped while every figure is
 // under 5 minutes old. When Claude Code gives no figures the note says why, and the next pass asks again.
-//   node tools/watch-plan.mjs [--once]      (the bridge runs it; CLAUDE_BIN, PLAN_CLAUDE=off: never start Claude)
+//   node tools/watch-plan.mjs [--once]      (the bridge runs it; CLAUDE_BIN, PLAN_CLAUDE=off: a bridge
+//   without Claude whose owner has not switched this watcher on: never start Claude)
 // Prints percents only: no account, session or dollar data, and nothing of what Claude Code wrote. Exit 0 with one
 // WATCHER-RESULT line (tools/watcher-pass.mjs), no rows; 1 when a model turn ran.
 import {spawn} from "node:child_process";
@@ -59,7 +60,7 @@ const cannot = why => ({rows: [], note: `Plan usage not available for now: ${why
 export async function planPass({dir, env = process.env}, {now = Date.now, ask = askUsage} = {}) {
   const t = now(), had = {windows: liveWindows(readUsage(dir), t)}, ws = Object.values(had.windows);
   if (ws.length && ws.every(w => t - w.at < FRESH_MS)) return {rows: [], note: `${words(had)} (read moments ago, not asked again)`};
-  if (env.PLAN_CLAUDE === "off") return cannot("this bridge runs without Claude");
+  if (env.PLAN_CLAUDE === "off") return cannot("this bridge runs without Claude, and Plan usage is not switched on in Settings > Watchers");
   const r = await ask({bin: env.CLAUDE_BIN || "claude", cwd: dir, env});
   if (r.why) return cannot(r.why);
   const read = fromGetUsage(r.answer, now());

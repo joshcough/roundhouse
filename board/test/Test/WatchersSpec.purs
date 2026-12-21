@@ -266,6 +266,15 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
     for' [ "testid=board.watcher.plan", "testid=board.watcherToggle.plan", "testid=board.watcherEvery.plan", "testid=board.watcherRun.plan" ] \x -> elem x (page' "plan" (p none)) `shouldEqual` true
     state "This month 90%" `shouldEqual` Just { word: "On", tone: "ok" }
     state none `shouldEqual` Just { word: "Can't read", tone: "warn" }
+  it "Plan usage on a bridge without Claude: off, its row and page say it asks for the usage figures only and never runs a model" do
+    let
+      p on = parse ("""{"watchers": [{"id": "plan", "label": "Plan usage", "everySec": 600, "nextAt": 1800000300000, "state": """ <> show (if on then "new" else "off") <> """, "by": "bridge", "on": """ <> show on <> """}], "settings": {"plan": {"on": """ <> show on <> """, "everySec": 600, "claudeOff": true}}, "editable": true}""") >>= decodeWatchersPage
+      says = "text=Asks Claude Code only for its usage figures. Never runs a model."
+      fact = "testid=board.watcherPlanClaudeOff"
+    map rowState (find (\e -> e.id == "plan") (maybe [] entries (p false))) `shouldEqual` Just { word: "Off", tone: "off" }
+    map (\on -> elem says (facts (p on))) [ false, true ] `shouldEqual` [ true, true ]
+    map (\on -> elem fact (page' "plan" (p on))) [ false, true ] `shouldEqual` [ true, true ]
+    elem fact (page' "plan" (parse """{"watchers": [], "settings": {"plan": {"on": true, "everySec": 600}}, "editable": true}""" >>= decodeWatchersPage)) `shouldEqual` false
   it "the row watchers (to-do #485): minutes, relay and disk, each with its threshold and its last note" do
     let p = rowPage
     map (\x -> map _.threshold x.minutes) p `shouldEqual` Just (Just 90.0)
@@ -318,5 +327,6 @@ changesPage forge = parse body >>= decodeWatchersPage
   body =
     """{"watchers": [
       {"id": "changes", "label": "Changes", "at": 1799999000000, "everySec": 300, "nextAt": 1800000300000, "state": "ok", "by": "bridge", "on": true}],
-    "settings": {"changes": {"on": true, "everySec": 300, "forge": """" <> forge <> """", "review": false, "recentDays": 7, "watch": ["group/sub/api"], "gitlabHost": "git.example.com"}},
+    "settings": {"changes": {"on": true, "everySec": 300, "forge": """" <> forge <>
+      """", "review": false, "recentDays": 7, "watch": ["group/sub/api"], "gitlabHost": "git.example.com"}},
     "gh": {"login": "me", "owners": ["me"]}, "editable": true}"""

@@ -2543,7 +2543,7 @@ const changesFrom = () => {
   if (changesFound) console.log("watcher changes: took over the Changes poll's settings from " + changesFound.from);
   return changesFound;
 };
-const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom, host: codeHostLoad(STATE_DIR).host}); // host: story #175
+const watchersCtx = () => ({relay: !!opts.PHONE_RELAY, changesFrom, host: codeHostLoad(STATE_DIR).host, claudeOff: CLAUDE_MODE === "off"}); // host: story #175; claudeOff: Plan usage needs the owner's own switch
 const changesWatcherOn = () => { try { return !!watchersConfigLoad(STATE_DIR, watchersCtx()).changes.on; } catch { return false; } };
 // The Work check (story #170, bridge/workcheck.mjs): a pass's stuck rows are marked in agents.json (each row then says
 // "Stuck: <why>"), and each row that is new or has a new reason gets ONE watcher row of kind "workcheck" (workCheckLine:
@@ -2567,7 +2567,8 @@ let glabHostUsed = ""; // to-do #1069: set by glabInfo below
 const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
   envFor: id => {
-    if (id === "plan") return {CLAUDE_BIN, PLAN_CLAUDE: CLAUDE_MODE === "off" ? "off" : "on"}; // a bridge started without Claude never starts it here either
+    // a bridge started without Claude starts it here only while the owner has this watcher on (Run now on an off one asks nothing)
+    if (id === "plan") { let ok = CLAUDE_MODE !== "off"; if (!ok) try { ok = watchersConfigLoad(STATE_DIR, watchersCtx()).plan.on; } catch { ok = false; } return {CLAUDE_BIN, PLAN_CLAUDE: ok ? "on" : "off"}; }
     // to-do #1069: on GitLab with no host set, the watchers ask the host the sign-in check found (glab's own choice)
     if (id !== "relay") { let set = ""; try { set = watchersConfigLoad(STATE_DIR, watchersCtx()).changes.gitlabHost || ""; } catch { set = ""; } return glabHostUsed && !set && !process.env.GITLAB_HOST && codeHostLoad(STATE_DIR).host === "gitlab" ? {GITLAB_HOST: glabHostUsed} : {}; }
     let u = null; try { u = PHONE ? PHONE.status().usage || null : null; } catch { u = null; }
@@ -5067,10 +5068,12 @@ const server = http.createServer(async (req, res) => {
     const runNow = sub === "run" || b.runNow === true;
     const patch = {...b}; delete patch.runNow;
     let cfg;
-    try { cfg = Object.keys(patch).length ? watchersConfigPatch(STATE_DIR, id, patch, watchersCtx()) : watchersConfigLoad(STATE_DIR, watchersCtx()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    try { cfg = Object.keys(patch).length ? watchersConfigPatch(STATE_DIR, id, patch, {...watchersCtx(), byOwner: !!req.board}) : watchersConfigLoad(STATE_DIR, watchersCtx()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (Object.keys(patch).length) console.log(`watcher ${id}: settings changed (${Object.keys(patch).join(", ")})`);
     let run = null;
-    if (runNow) { try { run = watchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
+    const firstAsk = patch.on === true && cfg[id].claudeOff; // just switched on without Claude: ask now, and drop the line that said it could not
+    if (firstAsk) watchers.clearRows(id);
+    if (runNow || firstAsk) { try { run = watchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
     else if (patch.on === true) setImmediate(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } });
     if (patch.on === false) watchers.clearRows(id); // nothing watches its rows now: they tick
     const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});

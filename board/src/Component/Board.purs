@@ -150,7 +150,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, setVar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -382,7 +382,7 @@ type State =
   , planDoneOpen :: Boolean -- Done lately unfolded
   , planDrag :: Maybe { ref :: String, from :: Number, over :: Maybe Int, moved :: Boolean } -- story #399: a story dragged in Up next
   , planOrderBusy :: Boolean -- story #399: a move being saved
-  , planOrderNote :: Maybe { text :: String, bad :: Boolean } -- story #399: what the last move did
+  , planOrderNote :: Maybe { ref :: String, text :: String, bad :: Boolean } -- story #399: what the last move did, shown under that story
   , storyRepoDraft :: String -- Settings > Watchers > Stories: the repo being typed
   , storyRepoError :: Maybe String -- why Add refused it (shown under the field)
   , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (both boards)
@@ -1743,6 +1743,7 @@ handleAction = case _ of
   PlanDragMove e -> do
     s <- H.get
     for_ s.planDrag \d -> when (d.moved || pastSlop d.from (pointerY e)) do
+      liftEffect (edgeScroll ".plan-upnext" (pointerY e)) -- near the lane's top or bottom edge, the list scrolls
       mids <- liftEffect (midsOf ".plan-upnext .plan-drag-row")
       let
         me = fromMaybe (-1) (findIndex (\x -> x.ref == d.ref) (planUpNext s))
@@ -4127,5 +4128,7 @@ planMove ref place = do
   case r of
     Right j -> do
       for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
-      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { text: "Order saved. Claude starts the top story first.", bad: false } }
-    Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { text: "Not moved: " <> errorText e, bad: true } }
+      s <- H.get
+      let watcherOn = maybe false _.on (find (\w -> w.id == "stories") s.watchers)
+      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { ref, bad: false, text: "Moved. Claude follows this order from now on" <> (if watcherOn then "; GitHub's order issue is updated at the Stories watcher's next check." else "; GitHub's order issue is updated once the Stories watcher is on.") } }
+    Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { ref, text: "Not moved: " <> errorText e, bad: true } }

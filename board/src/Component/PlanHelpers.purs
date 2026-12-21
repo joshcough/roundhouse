@@ -316,9 +316,10 @@ aheadOfBlocker nums s = do
         s.blockedBy
     )
 
--- | "Planned before its blocker: Index songs (number 6)".
+-- | "Planned before its blocker: Index songs (number 6). Claude skips it until that one is done." (the queue lists only
+-- | ready stories, so a blocked one is passed over, never waited on).
 aheadLine :: Ahead -> String
-aheadLine a = "Planned before its blocker: " <> a.title <> " (number " <> show a.n <> ")"
+aheadLine a = "Planned before its blocker: " <> a.title <> " (number " <> show a.n <> "). Claude skips it until that one is done."
 
 -- | Where a move puts a story, as POST /v1/stories/order takes it (the order issue's anchors are ranked stories).
 data Place = Top | Before String | After String

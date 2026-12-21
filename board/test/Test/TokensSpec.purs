@@ -11,9 +11,9 @@ import Bridge.Types.Tokens (TokensPage, decodeTokensPage, moneyFine, moneyText, 
 import Component.Settings (SettingsView, sheet)
 import Component.SettingsTab (Tab(..))
 import Component.WatchersSettings (gitlabHostIdle)
-import Data.Array (elem, filter, length)
+import Data.Array (concatMap, elem, filter, length, take)
 import Data.Foldable (for_)
-import Data.Maybe (Maybe(..), isJust)
+import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.String (Pattern(..), contains)
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
@@ -88,6 +88,24 @@ spec = describe "Settings, Tokens (story #194)" do
     (length (filter (contains (Pattern "Cuts: Extra review rounds, ")) f) > 0) `shouldEqual` true
     has "testid=board.tokensNoSwitch.main" f `shouldEqual` true
     has "testid=board.tokensLegend" f `shouldEqual` true
+  it "thin bridge M11: the bridge serves ids; the board names parts, items and the method (views/tokens.mjs); a served word still wins" do
+    p <- page
+    let parts = maybe [] _.parts (p >>= _.report)
+    map _.label parts `shouldEqual` [ "Main session", "Workers", "Reviewers", "Watchers" ]
+    map _.help (filter (\pt -> pt.id == "reviewers") parts) `shouldEqual` [ "Agents that check a worker's code, plan or screen before it lands." ]
+    map _.label (filter (\i -> i.id == "watchers.ready") (concatMap _.items parts)) `shouldEqual` [ "Ready to-dos (TODO READY, QUEUE READY)" ]
+    (p >>= _.report <#> \r -> take 1 r.measured) `shouldEqual` Just [ "Tokens of every API call, from the usage Claude Code records in this profile's transcripts (input, cache writes, cache reads, output)." ]
+    let f = settingsFacts (sheet (view false p))
+    has "text=Main session" f `shouldEqual` true
+    has "text=Building" f `shouldEqual` true
+    let
+      older = parse """{"report": {"total": {}, "overhead": {}, "baseline": {}, "method": {"measured": ["Old words"], "estimated": []}, "parts": [{"id": "main", "label": "Old main", "help": "Old help", "items": [{"id": "main.answer", "label": "Old answering"}, {"id": "main.new"}]}]}}""" >>= decodeTokensPage >>= _.report
+      op = older <#> _.parts
+    (op <#> map _.label) `shouldEqual` Just [ "Old main" ]
+    (op <#> map _.help) `shouldEqual` Just [ "Old help" ]
+    (op <#> concatMap (map _.label <<< _.items)) `shouldEqual` Just [ "Old answering", "main.new" ]
+    (older <#> _.measured) `shouldEqual` Just [ "Old words" ]
+    (older <#> \r -> length r.estimated) `shouldEqual` Just 3
   it "the app's board shows them read-only and says where to change them" do
     p <- page
     has "testid=board.tokensReadOnly" (settingsFacts (sheet (view true p))) `shouldEqual` true

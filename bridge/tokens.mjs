@@ -1,6 +1,6 @@
 // bridge/tokens.mjs — where this bridge's profile's tokens go (story #194, docs/plans/2026-12-16-token-report.md;
 // reworked by to-do #1041 to count calls, not text). Reads ONLY the Claude Code transcripts of this bridge's own
-// profile (projectsDirOf) and returns counts under fixed labels: never a line of transcript text, a file name or a path
+// profile (projectsDirOf) and returns counts under fixed ids (their words are views/tokens.mjs): never a line of transcript text, a file name or a path
 // from inside a transcript.
 //
 // Every API call is booked in full to exactly ONE item of one part, by why the call happened (the method of the
@@ -35,67 +35,50 @@ export const WINDOW_DAYS = 7;
 export const REBUILD_GAP_MS = 5 * 60000, REBUILD_MIN_CTX = 40000;
 const CACHE_V = 4; // the shape of a file's account: a cached account of another version is read again
 
-export const PARTS = [
-  {id: "main", label: "Main session", help: "The one Claude session you talk to (the coordinator): it answers you, relays for workers and runs bridge commands."},
-  {id: "workers", label: "Workers", help: "Background agents that do the jobs: write code, fix bugs, research, write plans."},
-  {id: "reviewers", label: "Reviewers", help: "Agents that check a worker's code, plan or screen before it lands."},
-  {id: "watchers", label: "Watchers", help: "Main-session turns woken by a bridge line when you did not write anything."},
-];
+// The parts in the report's order. Their names and help are the board's words (views/tokens.mjs, thin bridge M11).
+export const PARTS = ["main", "workers", "reviewers", "watchers"].map(id => ({id}));
 
 // [low, best, high]: how much of an item counts as overhead in each estimate.
 const ALL = [1, 1, 1], NONE = [0, 0, 0];
 // Fixed items. switch: the token switch (bridge/token-switches.mjs) that cuts it. wakes: the count of wakes is kept.
 export const ITEMS = {
-  "main.answer": {part: "main", label: "Answering you: calls in your turns that do work", weight: [0, 1, 1]},
-  "main.relay": {part: "main", label: "Relaying in your turns: calls that only ran bridge commands, the watcher or a wait", weight: ALL},
-  "main.reports": {part: "main", label: "Relaying: reading worker reports and waits", weight: ALL},
-  "main.jobs": {part: "main", label: "Background commands finishing", weight: ALL},
-  "main.start": {part: "main", label: "Session start and compactions", weight: ALL},
-  "main.other": {part: "main", label: "Other main-session work", weight: ALL},
-  "main.plain": {part: "main", label: "Sessions that never ran Roundhouse", weight: NONE},
-  "workers.build": {part: "workers", label: "Building", weight: NONE},
-  "workers.fix": {part: "workers", label: "Fixing bugs", weight: NONE},
-  "workers.test": {part: "workers", label: "Testing", weight: NONE},
-  "workers.docs": {part: "workers", label: "Docs", weight: NONE},
-  "workers.research": {part: "workers", label: "Research", weight: NONE},
-  "workers.other": {part: "workers", label: "Other jobs", weight: NONE},
-  "workers.plan": {part: "workers", label: "Writing plans", weight: NONE},
-  "workers.extra": {part: "workers", label: "Helpers a worker started", weight: [0, 0.5, 1], switch: "extraHelpers"},
-  "workers.chat": {part: "workers", label: "The bridge's own chat helper", weight: ALL},
-  "workers.cli": {part: "workers", label: "Calls that only ran bridge commands (step ticks, receipts)", weight: ALL},
-  "workers.poll": {part: "workers", label: "Warm-wait check-ins: calls that only waited again on a running command or helper", weight: ALL},
-  "workers.rebuild-idle": {part: "workers", label: "Cache rebuilt after going idle (5+ min pause)", weight: [0, 1, 1]},
-  "workers.rebuild-wait": {part: "workers", label: "Cache rebuilt after a slow command or wait (5+ min)", weight: [0, 0, 1]},
-  "reviewers.code": {part: "reviewers", label: "Code review, first round", weight: NONE},
-  "reviewers.rounds": {part: "reviewers", label: "Extra review rounds", weight: NONE, switch: "reviewRounds"},
-  "reviewers.plan": {part: "reviewers", label: "Plan reviews", weight: NONE, switch: "planReview"},
-  "reviewers.ui": {part: "reviewers", label: "UI reviews", weight: NONE, switch: "uiReview"},
-  "reviewers.cli": {part: "reviewers", label: "Calls that only ran bridge commands (step ticks, receipts)", weight: ALL},
-  "reviewers.poll": {part: "reviewers", label: "Warm-wait check-ins: calls that only waited again on a running command or helper", weight: ALL},
-  "reviewers.rebuild-idle": {part: "reviewers", label: "Cache rebuilt after going idle (5+ min pause)", weight: [0, 1, 1]},
-  "reviewers.rebuild-wait": {part: "reviewers", label: "Cache rebuilt after a slow command or wait (5+ min)", weight: [0, 0, 1]},
-  "watchers.ready": {part: "watchers", label: "Ready to-dos (TODO READY, QUEUE READY)", weight: ALL, switch: "wakeReady", wakes: true},
-  "watchers.idle": {part: "watchers", label: "Idle and stalled work (TODO IDLE, STALLED)", weight: ALL, switch: "wakeIdle", wakes: true},
-  "watchers.workcheck": {part: "watchers", label: "Work check (WORK CHECK)", weight: ALL, switch: "workCheck", wakes: true},
-  "watchers.peer": {part: "watchers", label: "Messages from another bridge (PEER MSG)", weight: ALL, wakes: true},
-  "watchers.upkeep": {part: "watchers", label: "Watcher restarts (when its wait runs out)", weight: ALL, wakes: true},
+  "main.answer": {part: "main", weight: [0, 1, 1]},
+  "main.relay": {part: "main", weight: ALL},
+  "main.reports": {part: "main", weight: ALL},
+  "main.jobs": {part: "main", weight: ALL},
+  "main.start": {part: "main", weight: ALL},
+  "main.other": {part: "main", weight: ALL},
+  "main.plain": {part: "main", weight: NONE},
+  "workers.build": {part: "workers", weight: NONE},
+  "workers.fix": {part: "workers", weight: NONE},
+  "workers.test": {part: "workers", weight: NONE},
+  "workers.docs": {part: "workers", weight: NONE},
+  "workers.research": {part: "workers", weight: NONE},
+  "workers.other": {part: "workers", weight: NONE},
+  "workers.plan": {part: "workers", weight: NONE},
+  "workers.extra": {part: "workers", weight: [0, 0.5, 1], switch: "extraHelpers"},
+  "workers.chat": {part: "workers", weight: ALL},
+  "workers.cli": {part: "workers", weight: ALL},
+  "workers.poll": {part: "workers", weight: ALL},
+  "workers.rebuild-idle": {part: "workers", weight: [0, 1, 1]},
+  "workers.rebuild-wait": {part: "workers", weight: [0, 0, 1]},
+  "reviewers.code": {part: "reviewers", weight: NONE},
+  "reviewers.rounds": {part: "reviewers", weight: NONE, switch: "reviewRounds"},
+  "reviewers.plan": {part: "reviewers", weight: NONE, switch: "planReview"},
+  "reviewers.ui": {part: "reviewers", weight: NONE, switch: "uiReview"},
+  "reviewers.cli": {part: "reviewers", weight: ALL},
+  "reviewers.poll": {part: "reviewers", weight: ALL},
+  "reviewers.rebuild-idle": {part: "reviewers", weight: [0, 1, 1]},
+  "reviewers.rebuild-wait": {part: "reviewers", weight: [0, 0, 1]},
+  "watchers.ready": {part: "watchers", weight: ALL, switch: "wakeReady", wakes: true},
+  "watchers.idle": {part: "watchers", weight: ALL, switch: "wakeIdle", wakes: true},
+  "watchers.workcheck": {part: "watchers", weight: ALL, switch: "workCheck", wakes: true},
+  "watchers.peer": {part: "watchers", weight: ALL, wakes: true},
+  "watchers.upkeep": {part: "watchers", weight: ALL, wakes: true},
 };
 for (const it of Object.values(ITEMS)) it.overhead = it.weight[1] > 0;
-export const itemOf = id => ITEMS[id] || {part: id.split(".")[0], label: id, weight: NONE, overhead: false};
+export const itemOf = id => ITEMS[id] || {part: id.split(".")[0], weight: NONE, overhead: false};
 export const ESTIMATES = ["low", "best", "high"];
-
-export const METHOD = {
-  measured: [
-    "Tokens of every API call, from the usage Claude Code records in this profile's transcripts (input, cache writes, cache reads, output).",
-    "Cost: those tokens at list prices per model (bridge/token-prices.json).",
-    "Which session or agent made each call, which tools each call ran, the pause before it and how much cache it rewrote.",
-  ],
-  estimated: [
-    "Which wake a main-session call belongs to: the last message or line before it (a long turn may also finish earlier work).",
-    "Whether an agent is a worker, a reviewer or a plan writer, and its kind of job: from the words of its description.",
-    "How much of each item is overhead: the low, best and high estimates weigh the coordinator's answering, rebuilds and helpers differently.",
-  ],
-};
 
 // ---- the profile's projects folder (AC5)
 // First match: the bridge's own CLAUDE_CONFIG_DIR, else the folder its registered session's hook reported (that hook
@@ -407,12 +390,12 @@ export function summarize(accts, {now, since, days, from, dir}) {
   const parts = PARTS.map(p => {
     const items = Object.entries(byItem).filter(([id]) => itemOf(id).part === p.id).map(([id, x]) => {
       const it = itemOf(id), n = wakes[id] || 0;
-      return {id, label: it.label, overhead: !!it.overhead, weight: Object.fromEntries(ESTIMATES.map((e, k) => [e, it.weight[k]])), ...(it.switch ? {switch: it.switch} : {}), calls: x.calls, week: wk(x), perDay: avg(x), share: share(x.tokens, total.tokens), costShare: share(x.usd, total.usd),
+      return {id, overhead: !!it.overhead, weight: Object.fromEntries(ESTIMATES.map((e, k) => [e, it.weight[k]])), ...(it.switch ? {switch: it.switch} : {}), calls: x.calls, week: wk(x), perDay: avg(x), share: share(x.tokens, total.tokens), costShare: share(x.usd, total.usd),
         ...(it.wakes ? {wakes: n, perWake: n ? {tokens: Math.round(x.tokens / n), usd: Math.round(x.usd / n * 1000) / 1000} : null} : {})};
     }).filter(i => i.week.tokens > 0 || i.week.usd > 0).sort((a, b) => b.week.usd - a.week.usd || b.week.tokens - a.week.tokens);
     const sum = items.reduce((s, i) => ({tokens: s.tokens + i.week.tokens, usd: s.usd + i.week.usd}), zero());
     const ov = items.reduce((s, i) => ({tokens: s.tokens + i.week.tokens * i.weight.best, usd: s.usd + i.week.usd * i.weight.best}), zero());
-    return {id: p.id, label: p.label, help: p.help, week: wk(sum), perDay: avg(sum), share: share(sum.tokens, total.tokens), costShare: share(sum.usd, total.usd), overhead: wk(ov), items,
+    return {id: p.id, week: wk(sum), perDay: avg(sum), share: share(sum.tokens, total.tokens), costShare: share(sum.usd, total.usd), overhead: wk(ov), items,
       ...(p.id === "reviewers" ? {fable: {week: {usd: round2(fable)}}} : {})};
   });
   // the audit's rows: what the coordinator, bridge-only calls, rebuilds and extra helpers cost
@@ -436,6 +419,7 @@ export function summarize(accts, {now, since, days, from, dir}) {
     sources,
     byDay: dayKeys.map(d => ({day: d, tokens: Math.round(perDay[d].tokens), usd: round2(perDay[d].usd), overhead: {tokens: Math.round(perDay[d].best.tokens), usd: round2(perDay[d].best.usd)}})),
     byHour: Object.keys(hours).map(Number).sort((a, b) => a - b).map(h => ({at: h, tokens: Math.round(hours[h][0]), usd: Math.round(hours[h][1] * 10000) / 10000})), // plan pacing (story #191, bridge/pace.mjs)
-    parts, method: METHOD, prices: "list prices per million tokens, bridge/token-prices.json",
+    // method: its sentences are views/tokens.mjs; the empty key keeps an app's older bundled board decoding the report
+    parts, method: {}, prices: "list prices per million tokens, bridge/token-prices.json",
   };
 }

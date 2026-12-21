@@ -561,8 +561,14 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
 - `tools/live-merge.mjs` checks each recorded PR at most every 2 minutes with `gh`. All checks green: it squash-merges
   the PR pinned to the sha that passed (`gh pr merge --squash --match-head-commit`), ticks the worker's "GitHub's
   tests and merge" step (`--agent-step <worktree> <step>` from the record) and removes the worker's worktree when it
-  is clean and still at that sha. A check failed: it adds a for-claude to-do "PR #n failed on GitHub: <check>; fix or
-  drop from live" and drops the PR. Then it rebuilds `live`.
+  is clean and still at that sha. Then it rebuilds `live`.
+- A check failed: the first time at a commit, live-merge reruns that run's failed jobs once (when the run has ended) and
+  the PR stays in `live` with no to-do until the rerun ends, so one flaky test or a runner's network trouble takes
+  nothing out. Red again at that commit, a rerun GitHub refuses, or a failed check outside GitHub Actions: it adds one
+  for-claude to-do "PR #n failed on GitHub: <check>; fix or drop from live" and drops the PR. It goes on watching a
+  dropped PR (30 days): checks green at the same commit put it back in `live` and tick the to-do. `--drop` by hand ends
+  that. What it knows is in `.git/live/reds.json`, one entry per commit, so a commit is rerun once, ever. The merge
+  queue follows the same rule (`tools/rerun-once.mjs`).
 - A check that never ran to an end because of GitHub's runners (cancelled, "not acquired by Runner", timed out without
   hitting the job's time limit) is no failure: the PR stays in `live` and live-merge reruns it (`gh run rerun <run>
   --failed`, 3 times for one head, 5 minutes apart at least). After 3 reruns it adds one for-claude to-do, keeps the PR

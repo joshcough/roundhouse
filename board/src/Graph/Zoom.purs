@@ -16,6 +16,7 @@ module Graph.Zoom
   , scrollHome
   , panBox
   , placeNew
+  , placeAgain
   , ladder
   ) where
 
@@ -56,11 +57,19 @@ stepZoom up z =
 clampZoom :: Number -> Number
 clampZoom z = toNumber (round (max minZoom (min maxZoom z) * 100.0)) / 100.0
 
--- | The scale that shows the whole drawing in its frame, never above 100% (a small graph is not blown up).
+-- | The scale that shows the whole drawing in its frame, never above 100% (a small graph is not blown up). A drawing
+-- | far taller than its frame (epic frames stacked on a phone or in a lane, #2053) fits its width instead and scrolls
+-- | down: whole, it would be a sliver.
 fitZoom :: { w :: Number, h :: Number } -> { w :: Number, h :: Number } -> Number
 fitZoom frame drawing
   | drawing.w <= 0.0 || drawing.h <= 0.0 = 1.0
-  | otherwise = max minZoom (toNumber (floor (min 1.0 (min (frame.w / drawing.w) (frame.h / drawing.h)) * 100.0)) / 100.0) -- down: it fits
+  | otherwise =
+      let
+        byW = frame.w / drawing.w
+        whole = min byW (frame.h / drawing.h)
+        z = if whole < byW / 2.0 then byW else whole
+      in
+        max minZoom (toNumber (floor (min 1.0 z * 100.0)) / 100.0) -- down: it fits
 
 percent :: Number -> String
 percent z = show (round (z * 100.0)) <> "%"
@@ -84,6 +93,9 @@ foreign import scrollHome :: Event -> Effect Unit
 -- | redraw, scrolled to the drawing's left edge, or right just enough that the first box of its top row is in view
 -- | (to-do #1940: the layered drawing may start its left column lower down). A frame is placed once; a later redraw leaves where he scrolled alone.
 foreign import placeNew :: Effect Unit
+
+-- | Story #428: the Jira graph placed again (its frames changed: an epic chip).
+foreign import placeAgain :: Effect Unit
 
 -- | The frame's size (the room the drawing has before it scrolls).
 foreign import panBox :: Event -> Effect { w :: Number, h :: Number }

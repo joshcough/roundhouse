@@ -881,6 +881,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
    its word (Reply, Answer, Ask Claude). An opened to-do has its Reply in its detail, so its head draws none. */
 .row { position: relative; }
 .row-act { flex: none; align-self: center; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.row-reply, .row-extra, .row-back { position: relative; } /* drawn over the title's invisible 44 px area, so a tap on their edge is theirs (UI review) */
 .row-reply, .row-extra { border: 1px solid var(--grid); background: var(--panel2); color: var(--text); cursor: pointer; font: inherit; font-size: 13px; white-space: nowrap; }
 .row-reply { width: 28px; height: 24px; padding: 0; border-radius: 10px; font-size: 15px; line-height: 1; color: var(--dim); background: none; border-color: transparent; margin: -2px -6px -2px 0; }
 .row-reply .reply-word { display: none; }
@@ -893,6 +894,8 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
   .row-reply, .row:hover > .row-head .row-reply { width: auto; min-width: 44px; height: auto; min-height: 44px; margin: 0; padding: 0 12px; font-size: 13px; color: var(--text); background: var(--panel2); border-color: var(--grid); }
   .row-reply .reply-mark { display: none; } .row-reply .reply-word { display: inline; }
   .row-extra { min-height: 44px; }
+  .row.todo:not(.open) .row-head:has(> .row-back, .row-extra) > .lead { min-height: 44px; } /* the title's own 44 px, clear of the buttons under it */
+  .row.todo .detail-none .ask { min-height: 44px; border-radius: 10px; margin-top: 0; margin-bottom: 0; padding: 0 12px; } /* an opened row's Reply looks like the closed one's (UI review) */
   /* a PR's card: Reply in room kept for it at the head's right, so its number and tags never push it to a line of its own */
   .row.change > .row-head { position: relative; min-height: 44px; align-content: center; padding-right: calc(72px * var(--ts, 1)); }
   .row.change > .row-head > .row-act { position: absolute; top: 0; right: 0; }
@@ -945,6 +948,9 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
    has its box (never ticked by hand). */
 .src-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; font-size: 12px; }
 .src-bar .subtab { font-size: 12px; padding: 1px 10px; }
+/* UI review: the chosen source has a fill and a mark, as Work's Show chips do, never the border's colour alone */
+.src-chip.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); }
+.src-chip.on::before { content: "✓ "; }
 /* to-do #2138: a phone folds the From chips behind one Filters button in the room the tabs' last line leaves, so the first
    to-do sits right under the tabs. It names the filter that is on, and is lit while one is; opened, the chips are under it. */
 .todo-filters { display: none; }

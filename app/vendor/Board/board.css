@@ -61,7 +61,17 @@ a { color: var(--accent); }
 .session-ask p { margin: 0; font-size: calc(13px * var(--ts, 1)); line-height: calc(18px * var(--ts, 1)); }
 .session-ask-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .session-ask-actions .chip, .session-ask-actions .destructive { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); }
-@media (pointer: coarse) { .session-chip { min-height: 44px; } .session-ask-actions .chip, .session-ask-actions .destructive { min-height: 44px; } }
+/* to-do #2064: Compact's box for a note */
+.compact-input { display: block; width: 100%; box-sizing: border-box; min-height: 72px; resize: vertical; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; font-size: calc(15px * var(--ts, 1)); }
+.compact-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.compact-input::placeholder { color: var(--dim); opacity: 1; }
+.session-ask .compact-keys { font-size: calc(12px * var(--ts, 1)); }
+.compact-keys .for-touch { display: none; }
+.session-ask .compact-problem { color: var(--warn); overflow-wrap: anywhere; }
+.compact-problem:empty { display: none; }
+.session-ask-actions .send { min-height: 36px; padding: 0 14px; font-size: calc(14px * var(--ts, 1)); }
+.session-ask-actions .send:disabled { border: 1px solid var(--grid); }
+@media (pointer: coarse) { .session-chip { min-height: 44px; } .session-ask-actions .chip, .session-ask-actions .destructive, .session-ask-actions .send { min-height: 44px; } .compact-input { font-size: calc(16px * var(--ts, 1)); } .compact-keys .for-keys { display: none; } .compact-keys .for-touch { display: inline; } }
 /* msg #750: the connection label beside the gear: the dot with how this device reaches the bridge ("Direct",
    "Direct · VPN", "Relay", "Offline"; never colour alone); a tap opens Settings, Connection first */
 .conn { font-size: calc(12px * var(--ts, 1)); color: var(--text); display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
@@ -389,6 +399,15 @@ button.group { cursor: pointer; }
 .details ol.agent-steps li.done { color: var(--dim); }
 .details ol.agent-steps li.done .tick { color: var(--ok); }
 .details ol.agent-steps li.missed .tick, .details ol.agent-steps li.missed .missed-tag { color: var(--warn); } /* done, never ticked: "not reported" (msgs #761-#762) */
+/* issue #434: the step it is on now, a turning ring (still with reduced motion); ✓ only ever means done */
+.details ol.agent-steps li.now { color: var(--text); font-weight: 600; }
+.details ol.agent-steps li.now .tick { vertical-align: -1px; }
+.details ol.agent-steps li.now .tick::before { content: ""; display: inline-block; box-sizing: border-box; width: 0.85em; height: 0.85em; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); border-right-color: var(--accent); border-radius: 50%; animation: step-spin 1s linear infinite; }
+.details ol.agent-steps li.now .now-tag { color: var(--dim); font-weight: 400; }
+@keyframes step-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .details ol.agent-steps li.now .tick::before { animation: none; } }
+.details ol.past-steps li { color: var(--dim); }
+.row .sent-back { font-size: calc(12px * var(--ts, 1)); font-weight: 600; margin-top: 6px; color: var(--text); overflow-wrap: anywhere; }
 .row .meta .quiet { color: var(--warn); } /* quiet 15 min or more: the time a stale claim has been sitting */
 .icon { width: 16px; text-align: center; flex: none; }
 .tone-green { color: var(--ok); } .tone-orange { color: var(--warn); } .tone-red { color: var(--bad); }
@@ -1389,6 +1408,13 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-state { font-weight: 600; }
 .ticket-state.tone-orange { color: var(--warn); } .ticket-state.tone-red { color: var(--bad); } .ticket-state.tone-green { color: var(--ok); } .ticket-state.tone-grey { color: var(--text); }
 .ticket-open { flex: none; }
+/* issue #435: the header names its cause, a link to that row; the card's own Reply */
+.ticket-meta > .ticket-cause { white-space: normal; min-width: 0; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; } .ticket-meta > .ticket-cause::before { content: none; } /* its own line: a wrapped dot never leads it */
+.ticket-cause-link { font: inherit; font-size: calc(13px * var(--ts, 1)); color: var(--link, #7D95F0); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.ticket-reply { flex: none; } .ticket-meta > .ticket-reply::before { content: none; } .ticket-meta .ticket-reply { margin-left: auto; color: var(--text); }
+.row .stuck-word { color: var(--bad); font-weight: 600; }
+.row .commit-line { font-size: calc(12px * var(--ts, 1)); margin-top: 4px; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .ticket-reply { min-height: 44px; } .ticket-cause-link { min-height: 44px; padding: 0; } }
 .ticket-other { font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: var(--dim); margin: 4px 0 0 2px; }
 .agent-group { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 8px; } /* Finished: an agent on no ticket with the helpers it started (msg #1824) */
 .ticket-helper { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--grid); } /* an agent another agent in the card started */
@@ -1827,6 +1853,45 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph .node.jira.ready-go rect.box { stroke: color-mix(in srgb, var(--ok) 75%, var(--grid)); stroke-width: 2; }
 .graph .node.jira.ready-go text.s tspan.go { fill: var(--ok); }
 .graph-lead { margin: 8px 0 0; font-size: calc(14px * var(--ts, 1)); color: var(--text); } /* to-do #1928: the stories free to start, over the key */
+/* Story #428: the Jira graph in a frame per epic (Graph.Framed). The frame: a grid hairline, radius-lg, a faint panel2
+   fill; its header above it: the key (mono, dim, a link to the epic), the title, "2 ready · 9 open" (ready in ok). */
+.graph .epic-frame { fill: color-mix(in srgb, var(--panel2) 45%, transparent); stroke: var(--grid); stroke-width: 1; }
+.graph .epic.linked .epic-frame { fill: none; stroke-dasharray: 5 4; }
+.graph text.epic-key { fill: var(--dim); font: 12px var(--mono); }
+.graph a:hover text.epic-key { fill: var(--accent); text-decoration: underline; }
+.graph text.epic-title { fill: var(--text); font: 600 14px var(--sans); }
+.graph text.epic-counts { fill: var(--dim); font: 12px var(--sans); }
+.graph text.epic-counts.go { fill: var(--ok); }
+.graph text.w.waits { font: 11.5px var(--sans); fill: var(--text); } /* to-do #2046: the link to another epic, in words */
+.graph .node.jira.cat-new.ready-go rect.box { fill: color-mix(in srgb, var(--ok) 9%, var(--panel)); }
+.epic-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.epic-chips .subtab { white-space: nowrap; flex: none; }
+.epic-chips .epic-count { color: var(--dim); font-variant-numeric: tabular-nums; }
+.epic-chips .epic-count.go { color: var(--ok); font-weight: 600; }
+@media (pointer: coarse) { .epic-chips .subtab { min-height: 44px; } }
+.graph-key { margin: 6px 0; font-size: calc(13px * var(--ts, 1)); color: var(--dim); }
+.graph-key summary { cursor: pointer; }
+@media (pointer: coarse) { .graph-key summary { min-height: 44px; line-height: calc(44px * var(--ts, 1)); } }
+/* #428 review: the header is one link (a 42 px tall target); ready-to-start fill only on stories not started; chips wrap */
+.graph .epic-hit { fill: transparent; }
+.graph a.epic-link:hover text.epic-title, .graph a.epic-link:focus-visible text.epic-title { fill: var(--accent); text-decoration: underline; }
+.graph a.epic-link:focus { outline: none; }
+.graph a.epic-link:focus-visible .epic-hit { stroke: var(--text); stroke-width: 2; }
+.graph text.epic-title { font: 600 15px var(--sans); }
+.epic-chips { flex-wrap: wrap; overflow-x: visible; }
+.epic-chips .subtab { min-height: 36px; }
+.epic-ready { margin: 8px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--grid)); border-radius: 10px; background: color-mix(in srgb, var(--ok) 6%, var(--panel)); }
+.epic-ready-head { margin: 4px 0; font-weight: 600; }
+.epic-ready-list { margin: 0 0 6px; padding-left: 0; list-style: none; }
+.epic-ready-list li { margin: 2px 0; }
+.epic-ready-list a { display: inline-block; padding: 4px 0; color: var(--text); text-decoration: none; }
+.epic-ready-list a:hover { text-decoration: underline; }
+.epic-ready-list .mono { color: var(--ok); }
+@media (pointer: coarse) { .epic-ready-list a { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0; } }
+.epic-ready-list .mono { white-space: nowrap; flex: none; }
+/* #428 review 2: chips 44 px under a finger (after the 36 px rule); only the ready-to-start keys green */
+@media (pointer: coarse) { .epic-chips .subtab { min-height: 44px; } }
+.epic-ready-list.ready-going .mono { color: var(--accent); }
 /* msg #1854: the plan chip's popover, under the header like the Claude menu: a bar per window with a tick for the time gone */
 .plan-pop { position: absolute; z-index: 8; top: calc(100% + 4px); right: 16px; width: min(360px, calc(100% - 32px)); box-sizing: border-box; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 .plan-pop-row { display: flex; flex-direction: column; gap: 4px; }
@@ -2020,3 +2085,20 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 }
 /* review round 1: Now / Finished say which is shown by a ✓ too, as the Show chips do */
 .work-bar .subtab.on::before { content: "✓ "; }
+/* To-do #2017 (the review of PR #424): Chat's lane head on a phone has no ⋯ (cap1 hides it), so All / Starred is not
+   pulled into the edge as the ⋯ is (its 44 px area): it keeps the lane head's own 16 px */
+.cap1 .lane-head.has-mode .lane-ctrls { margin-right: 0; }
+/* To-do #2017: an agent row's buttons under a finger in a narrow Work lane wrapped raggedly, each row's first button
+   wherever the status words ended. Now its times ("started 6:38 PM · ran 3m") start a line of their own under the
+   words, and the buttons follow on that line at the right, wrapping among themselves right-aligned; the first is still
+   beside the times, so no line of buttons stands alone (to-do #1003). The spans around the times step aside
+   (display: contents) so the times are one item and the buttons another. */
+@media (pointer: coarse) {
+  @container work-rows (max-width: 420px) {
+    .row.agent .status-text .meta:has(.row-side) { display: flex; flex-wrap: nowrap; align-items: baseline; column-gap: 8px; margin-top: 2px; }
+    .row.agent .status-text .meta:has(.row-side) .nb, .row.agent .status-text .meta:has(.row-side) .end, .row.agent .status-text .meta:has(.row-side) .end2 { display: contents; }
+    .row.agent .status-text .sep:has(+ .meta .row-side) { display: none; }
+    .row.agent .status-text .meta .row-side { display: flex; flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; min-width: min-content; }
+    .row.agent .status-text .meta .row-side > * { margin-left: 0; }
+  }
+}

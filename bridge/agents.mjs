@@ -44,7 +44,9 @@
 //                                                   AGENT_STALL_SILENT_MS reads "Working · quiet for {last} · ..." in orange,
 //                                                   until the sweep's stall turns it into "Stuck: ...". Only then: a stale tick
 //                                                   with recent activity is never a warning.
-//   {images?: [{id, w, h, at}]}                     pictures it made (#1653, to-do #20): --agent-image <id> <png>, the newest
+//   {sentBack?: {at, why}, pastRuns?: [{endedAt, steps}]}  a send-back (issue #434, agentsSendBack): why the coordinator
+//                                                   sent a finished worker back, and its earlier runs' steps
+//   {images?: [{id, w, h, at}]}                   pictures it made (#1653, to-do #20): --agent-image <id> <png>, the newest
 //                                                   AGENT_IMAGES_MAX; ids are the note store's (POST /v1/images), served by GET /v1/images/<id>
 // What a row SHOWS is decided here, once, for both clients (#1702 to #1704): agentShow answers
 //   show: {group: look|working|idle|finished, kind, tone: green|orange|red|grey, line, step, bar?: {done, total}, rank?}
@@ -169,7 +171,8 @@ export const AGENT_STUCK_MS = AGENT_STALL_SILENT_MS;
 // A running automatic agent row (not a job; a waiting one waits on its own tests, quiet by design) whose own last
 // activity (lastAt: hook events, ticks, hand steps) is AGENT_STALL_SILENT_MS old: its Working line says "quiet for
 // {last}" in orange (to-do #532). Pure, from the row alone.
-export const activityQuiet = (a, now = Date.now()) => !!(a && a.state === "running" && (a.auto || a.aka) && !a.task && +a.lastAt > 0 && now - +a.lastAt >= AGENT_STALL_SILENT_MS);
+// A new commit in its worktree (a.commit, agentsStalls' facts; issue #435) is activity too.
+export const activityQuiet = (a, now = Date.now()) => !!(a && a.state === "running" && (a.auto || a.aka) && !a.task && +a.lastAt > 0 && now - Math.max(+a.lastAt, a.commit ? +a.commit.at || 0 : 0) >= AGENT_STALL_SILENT_MS);
 export const STALL_REASONS = ["waiting-permission", "silent"];
 // ---- a worker's call refused by auto mode's classifier that stands (refusal cards: no card could be offered, it went
 // unanswered, or the bridge was down). The hook sends {event: "refused", agentId, what, reason, why} (tools/bridge-hook.mjs
@@ -951,6 +954,32 @@ function resumeBrief(a, text) {
   if (label && label !== a.label) a.label = label;
   return true;
 }
+// A send-back (issue #434): the main session's SendMessage to a worker whose row is finished. The hook asks before the
+// message goes (POST /v1/agents/send-back); a row still running, waiting, queued or paused is left as it is ({}), and so
+// is an unknown id. A finished one must carry a numbered steps list (briefSteps, as in a brief), else {deny}. With one,
+// the row is live again at once: the old steps go to pastRuns (the newest AGENT_PAST_RUNS), the new ones replace them
+// unticked, the message is its brief (resumeBrief, which also relabels "Plan ..." to "Build ..."), its state is running,
+// and sentBack {at, why: the message's first line} says why it came back. The message event after the call (PostToolUse)
+// finds the same list and leaves the ticks alone.
+export const AGENT_PAST_RUNS = 5;
+export const SENT_BACK_WHY_MAX = 160;
+export const sendBackRefusal = label => `Refused: ${label ? `"${label}"` : "this worker"} has finished, so this message sends it back to work, and its card would keep the old run's ticked steps. Put a numbered steps list in the message, as in a brief ("Steps:" then "1. ...", "2. ..."), saying what it does now; its card shows them as it ticks. Then send it again.`;
+export function agentsSendBack(box, {agentId, text} = {}, now = Date.now()) {
+  ensure(box);
+  const id = String(agentId || "");
+  const a = ID_RE.test(id) ? [...box.agents, ...box.young].find(x => !x.task && (x.aka === id || x.id === id)) : null;
+  if (!a || !finished(a)) return {changed: false};
+  const body = String(text == null ? "" : text);
+  if (!briefSteps(body)) return {changed: false, deny: sendBackRefusal(cleanText(a.label, 80, true).replace(/"/g, "'"))};
+  if (Array.isArray(a.steps) && a.steps.length) a.pastRuns = [...(Array.isArray(a.pastRuns) ? a.pastRuns : []), {endedAt: finishTime(a) || now, steps: a.steps}].slice(-AGENT_PAST_RUNS);
+  resumeBrief(a, body);
+  const why = cleanText(body.split("\n").find(l => l.trim()) || "", SENT_BACK_WHY_MAX, true);
+  a.sentBack = {at: now, ...(why ? {why} : {})};
+  delete a.hb; delete a.stopBy; delete a.ciAt; delete a.quietAt; delete a.stall; delete a.tq;
+  autoState(a, "running", "Sent back to work", now);
+  a.lastAt = now; a.rev = ++box.last;
+  return {changed: true, agent: a};
+}
 const ownerEndedAt = (box, id) => box.ownerEnded && typeof box.ownerEnded === "object" && Object.hasOwn(box.ownerEnded, id) ? box.ownerEnded[id] : null;
 // An archived agent that works again (to-do #990: its own tool call or report after a wake): its archived row `row`
 // (agentsArchiveRead's newest with its id) goes back into the hot list, so it keeps its label, report and result instead
@@ -1028,14 +1057,16 @@ export const stallTool = what => { const m = /^([\w.-]{1,60})(?::|$)/.exec(Strin
 // and the newest output or event of its own live background work.
 export function lifeOf(box, a, facts) {
   let t = Math.max(+a.lastAt || 0, +a.startedAt || 0, +a.statusAt || 0, a.progress ? +a.progress.at || 0 : 0, +(facts && typeof facts.commitAt === "function" ? facts.commitAt(a) : 0) || 0);
-  if (box) for (const x of [...box.agents, ...box.young]) if (x !== a && sameRun(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) t = Math.max(t, x.task ? jobLife(x) : +x.lastAt || 0);
+  if (box) for (const x of [...box.agents, ...box.young]) if (x !== a && sameRun(x) && !serviceRow(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) t = Math.max(t, x.task ? jobLife(x) : +x.lastAt || 0);
   return t;
 }
 // A live row this agent started (a job, a Monitor, a helper agent), or null (to-do #1054: an agent waiting on one is not
-// silent; the child itself says whether it is stuck).
+// silent; the child itself says whether it is stuck). Never a service (issue #435, the Fable review): a server it left up
+// runs on by design, so a worker whose only live child is its server can still be silent, and Stuck.
+const serviceRow = x => !!(x && x.task && x.task.service);
 export function liveChildOf(box, a) {
   if (!box || !a) return null;
-  return [...(box.agents || []), ...(box.young || [])].find(x => x !== a && sameRun(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) || null;
+  return [...(box.agents || []), ...(box.young || [])].find(x => x !== a && sameRun(x) && !serviceRow(x) && (x.parent === a.id || (a.aka && x.parent === a.aka) || (a.bg || []).includes(x.id))) || null;
 }
 const childName = x => (x.task ? jobWaitOn(null, x) : "") || cleanText(x.label, 60, true) || (x.task ? "its job" : "its helper");
 // A job's last sign of life: its start, or the last time its output's last lines changed (task.outAt, agentsTasksPoll);
@@ -1220,6 +1251,7 @@ export function agentsStalls(box, now = Date.now(), opts = {}) {
   const fresh = [];
   let changed = false;
   for (const a of [...box.agents, ...box.young]) {
+    if (!a.task && sameRun(a) && opts.facts && typeof opts.facts.commit === "function" && commitSet(a, opts.facts.commit(a))) { a.rev = ++box.last; changed = true; } // issue #435: its newest commit, served on the card
     const s = agentStallOf(a, now, {...opts, box});
     if (!s) { if (unstall(a)) { a.rev = ++box.last; changed = true; } continue; }
     if (a.stall && a.stall.reason === s.reason && a.stall.since === s.since) continue;
@@ -1239,6 +1271,36 @@ export function worktreeCommitAt(a) {
     if (fs.statSync(g).isFile()) { const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(g, "utf8").slice(0, 2000)); if (!m) return 0; g = path.resolve(wt, m[1].trim()); }
     return fs.statSync(path.join(g, "logs", "HEAD")).mtimeMs;
   } catch { return 0; }
+}
+// The newest commit in a row's worktree (issue #435), from the tail of its reflog (no git process): {at (ms), sha (7),
+// subject} or null. Only "commit…" entries (commit, amend, merge, initial) count: a checkout or reset is no commit.
+export const COMMIT_SUBJECT_MAX = 120;
+export function worktreeCommit(a) {
+  const wt = a && typeof a.worktree === "string" ? a.worktree : "";
+  if (!wt || !path.isAbsolute(wt)) return null;
+  try {
+    let g = path.join(wt, ".git");
+    if (fs.statSync(g).isFile()) { const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(g, "utf8").slice(0, 2000)); if (!m) return null; g = path.resolve(wt, m[1].trim()); }
+    const file = path.join(g, "logs", "HEAD"), size = fs.statSync(file).size, n = Math.min(size, 16384), buf = Buffer.alloc(n);
+    const fd = fs.openSync(file, "r"); try { fs.readSync(fd, buf, 0, n, size - n); } finally { fs.closeSync(fd); }
+    return reflogCommit(buf.toString("utf8"));
+  } catch { return null; }
+}
+// Pure: the newest commit entry of reflog text, or null. A line: "<old> <new> <who> <<email>> <unix s> <tz>\t<message>".
+export function reflogCommit(text) {
+  const lines = String(text || "").split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /^[0-9a-f]{40,64} ([0-9a-f]{40,64}) .*? (\d{9,11}) [+-]\d{4}\tcommit\b[^:]*: ?(.*)$/.exec(lines[i]);
+    if (m) return {at: +m[2] * 1000, sha: m[1].slice(0, 7), subject: cleanText(m[3], COMMIT_SUBJECT_MAX, true)};
+  }
+  return null;
+}
+// Stores a row's newest commit; true when it changed (none: the field goes).
+function commitSet(a, c) {
+  if (!c || !(+c.at > 0)) { if (!a.commit) return false; delete a.commit; return true; }
+  if (a.commit && a.commit.sha === c.sha && a.commit.at === c.at) return false;
+  a.commit = {at: +c.at, sha: String(c.sha), subject: String(c.subject || "")};
+  return true;
 }
 // "14:05": the Mac's local clock (the bridge and its clients are the same person's).
 export const stallClock = t => { const d = new Date(+t || 0); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
@@ -1463,7 +1525,9 @@ function autoEvent(box, ev, now) {
     if (!text) return {changed: false};
     a.messages.push({at: now, from: ev.from === "main" ? "main" : "agent", text});
     a.messages = a.messages.slice(-AGENT_MSGS_MAX);
-    if (ev.from === "main" && !a.task) resumeBrief(a, String(ev.text || ""));
+    const st = ev.from === "main" && !a.task ? briefSteps(String(ev.text || "")) : null;
+    const same = st && Array.isArray(a.steps) && st.length === a.steps.length && st.every((t, i) => cleanText(t, STEP_TEXT_MAX, true) === a.steps[i].text);
+    if (st && !same) resumeBrief(a, String(ev.text || "")); // the same list again (a send-back already took it: issue #434) keeps its ticks
     return touch(a);
   }
   if (event === "handback") { // pre = an attempt; only post (PostToolUse, which fires: capture 049) is a delivery (code review F1)
@@ -2155,6 +2219,9 @@ const shown = (a, now = Date.now(), box = null) => {
   if (a.wt && a.wt.state === "kept" && a.wt.note) v.worktreeNote = a.wt.note; // "worktree <path> kept: unpushed work" (to-do #133) // session ids stay on the Mac (F9)
   if (Array.isArray(a.steps)) v.steps = a.steps.map(x => ({text: x.text, done: !!x.at, ...(!x.at && a.state === "done" ? {missed: true} : {})})); // to-do #301: data, never the tick times; missed: the row is done and this step was never ticked (msgs #761-#762: "not reported")
   if (tickAt(a)) v.tickAt = tickAt(a); // the newest tick only: the {tick} token (to-do #313)
+  if (Array.isArray(a.pastRuns)) v.pastRuns = a.pastRuns.map(r => ({endedAt: +r.endedAt || 0, steps: (r.steps || []).map(x => ({text: x.text, done: !!x.at}))})); // a send-back's earlier steps (issue #434), as data
+  if (!a.task && a.commit && +a.commit.at > 0) v.commit = {at: +a.commit.at, sha: a.commit.sha, subject: a.commit.subject}; // issue #435: the newest commit in its worktree, as data
+  if (a.sentBack) v.sentBack = {at: +a.sentBack.at || 0, why: a.sentBack.why || ""};
   v.worker = a.task ? (a.task.type === "workflow" ? "workflow" : a.task.service ? "service" : "job") : "agent"; // the row's tag: Agent, Job, Service, Workflow
   if (a.task && a.task.system) v.system = true; // the Roundhouse's own plumbing: the board hides it unless "Show system jobs"
   if (a.task && Array.isArray(a.task.tail) && a.task.tail.length) v.tail = a.task.tail; // the output's last lines, as data (never the output path)
@@ -2434,7 +2501,8 @@ export function agentsCounts(box, now = Date.now()) {
 }
 // Live workers: agent rows (no task: a job, service or workflow has one) that no other agent started (`parent`), running,
 // waiting or paused (queued is held back: no slot yet). ONE rule for the worker limit, QUEUE READY (bridge/queue.mjs) and
-// the Work tab's headline, so the board and the queue can never disagree.
+// the Work tab's headline, so the board and the queue never disagree (but for a new row's young time: queue.mjs queueWorkers
+// counts it from its start, the headline once it is listed).
 const WORKER_LIVE = ["running", "waiting", "paused"];
 export const liveWorkerRows = rows => (rows || []).filter(a => a && !a.task && !a.parent && WORKER_LIVE.includes(a.state));
 // The Work tab's headline and pills (docs/plans/2026-12-15-lanes-and-counts.md, part 2: "Now 20" was every unfinished

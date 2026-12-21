@@ -69,6 +69,9 @@ module Component.AgentsHelpers
   , times
   , stepLine
   , stepMark
+  , stepMarkNow
+  , currentStep
+  , sentBackLine
   , Fold
   , Entry
   , folds
@@ -96,6 +99,9 @@ module Component.AgentsHelpers
   , cardRows
   , cardCount
   , cardState
+  , Cause
+  , cardCause
+  , commitLine
   , cardExtra
   , ticketFolded
   , toggleTicketFold
@@ -120,6 +126,7 @@ import Component.JiraHelpers (safeLink)
 import Control.Alt ((<|>))
 import Data.Int as Int
 import Data.String as S
+import Data.Array as A
 import Data.Array (all, any, catMaybes, concatMap, foldl, dropWhile, elem, filter, find, findIndex, fromFoldable, last, length, mapMaybe, mapWithIndex, modifyAt, nub, nubByEq, null, snoc, sort, sortBy, takeEnd, uncons)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
@@ -729,10 +736,28 @@ times tz now a
 -- | A step's mark in the opened card's Steps list: ticked ✓ (green), never ticked on a finished row "not reported" (a warn
 -- | dash with the words, msgs #761-#762), else an open circle (still to do).
 stepMark :: forall r. { done :: Boolean, missed :: Boolean | r } -> { glyph :: String, label :: String, cls :: String }
-stepMark st
+stepMark = stepMarkNow false
+
+-- | Issue #434 (#1984: "We have nothing that indicates something is currently in progress"): the step it is on now
+-- | (currentStep) gets a third mark, "in progress", drawn as a turning ring by the CSS (a still one with reduced motion).
+-- | So ✓ only ever means done, ○ waiting.
+stepMarkNow :: forall r. Boolean -> { done :: Boolean, missed :: Boolean | r } -> { glyph :: String, label :: String, cls :: String }
+stepMarkNow now st
   | st.done = { glyph: "✓", label: "done", cls: "done" }
   | st.missed = { glyph: "–", label: "not reported", cls: "missed" }
-  | otherwise = { glyph: "○", label: "not done", cls: "" }
+  | now = { glyph: "", label: "in progress", cls: "now" }
+  | otherwise = { glyph: "○", label: "waiting", cls: "" }
+
+-- | The step a live worker is on: its first unticked one, while it runs (or waits on its own tests or jobs). Nothing for a
+-- | finished, queued or paused row, or one with every step ticked.
+currentStep :: Agent -> Maybe Int
+currentStep a
+  | a.state == "running" || a.state == "waiting" = findIndex (not <<< _.done) a.steps
+  | otherwise = Nothing
+
+-- | Issue #434: why the coordinator sent this finished worker back, and when ("Sent back 2:14 PM: CI failed on lint").
+sentBackLine :: Number -> Number -> Agent -> Maybe String
+sentBackLine tz now a = a.sentBack <#> \sb -> "Sent back by Claude " <> clockAt tz now sb.at <> (if sb.why == "" then "" else ": " <> sb.why)
 
 stepLine :: Number -> Number -> Agent -> String -> String
 stepLine tz now a s = s <> maybe "" (\t -> " · set " <> atText tz now t) a.stepAt
@@ -895,8 +920,14 @@ keyed todos t = mapMaybe (\n -> find (\y -> y.id == n && todoJiraKey true y == J
 type Card = { key :: String, ticket :: Maybe Ticket, entries :: Array Entry, todos :: Array Int }
 
 ticketCards :: (Agent -> Maybe Ticket) -> Array Entry -> Array Card
-ticketCards tk es = otherLast (cardsBy tk (const "") es)
+ticketCards tk es = A.sortWith urgency (otherLast (cardsBy tk (const "") es))
   where
+  -- issue #435 (UI review: the stuck card was last, below the fold): a card that needs him, then a stuck one, first;
+  -- the rest keep their order (sortWith is stable)
+  urgency c = case _.why <$> cardCause 0.0 0.0 c of
+    Just "needs-you" -> 0
+    Just "stuck" -> 1
+    _ -> 2
   -- the UI review: the rows with no ticket come after the cards, unless one of them needs him
   otherLast cs = filter (not <<< plainOther) cs <> filter plainOther cs
   plainOther c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
@@ -963,15 +994,53 @@ cardCount c =
   part w n = if n == 0 then Nothing else Just (show n <> " " <> w <> (if n == 1 then "" else "s"))
 
 -- | The card's loudest state, worded (never colour alone): a row that needs him, else a stuck one; else none (the group
--- | heading already says Working, Paused or Queued).
+-- | heading already says Working, Paused or Queued). The word of cardCause.
 cardState :: Card -> Maybe { text :: String, tone :: String }
-cardState c =
-  if any (\a -> a.show.group == "look") rs then Just { text: "Needs you", tone: "orange" }
-  else if any (\a -> a.show.kind == "stalled") rs then Just { text: "Stuck", tone: "red" }
-  else if any failedJob rs then Just { text: "Failed", tone: "red" }
-  else Nothing
+cardState c = (\x -> { text: x.word, tone: x.tone }) <$> cardCause 0.0 0.0 c
+
+-- | Issue #435 (#1986: "there's no reply at the top level for the story, even though the story is the one that says
+-- | stuck"): the card's state and the row that causes it, for its header ("Stuck: job Start isolated stack… · quiet
+-- | 22m", a link to that row) and its own Reply (`why` is the reply's word). First match wins:
+-- |   Needs you  a row that needs him (group "look")
+-- |   Stuck      an agent's own stall (no tool call, step or commit for 20 m), or a quiet job whose agent is not active
+-- |              (not green: it is itself waiting or quiet) or that has no agent in the card, or a job the Work check
+-- |              marked (dead, past its deadline). A quiet job under a green agent only greys its own row (#1986: the
+-- |              agent made 2 commits while the card said Stuck); a service never makes anything Stuck (#1988).
+-- |   Failed     a failed job
+-- |   Waiting    no agent in the card is active and one waits ("Waiting: agent Build it · on main CI")
+cardCause :: Number -> Number -> Card -> Maybe Cause
+cardCause tz now c =
+  (cause "Needs you" "needs-you" "orange" plain <$> find (\a -> a.show.group == "look") rs)
+    <|> (cause "Stuck" "stuck" "red" quiet <$> A.head (concatMap stuckAgents c.entries <> concatMap stuckJobs c.entries))
+    <|> (cause "Failed" "failed" "red" plain <$> find failedJob rs)
+    <|> (if any active agents then Nothing else cause "Waiting" "waiting" "grey" waitWhat <$> find (\a -> a.show.kind == "waiting") agents)
   where
   rs = cardRows c
+  agents = filter (not <<< isJob) rs
+  active a = a.show.tone == "green" && not (isFinished a)
+  stalled a = a.show.kind == "stalled" && a.worker /= "service"
+  own f = [ f.lead ] <> f.same
+  stuckAgents e = filter (\a -> stalled a && not (isJob a)) (own e.fold)
+  -- a job that leads its entry has no agent above it in this card; one under an agent counts while that agent is not active
+  stuckJobs e = filter (\a -> stalled a && isJob a) (own e.fold) <> filter (\a -> stalled a && (isJust a.check || not (active e.fold.lead))) (concatMap own e.kids)
+  cut t = if S.length t > 32 then trim (S.take 31 t) <> "…" else t
+  name a = kindOf a <> " " <> cut a.label
+  plain _ = ""
+  quiet a = maybe "" (\t -> "quiet " <> span (now - t)) a.lastAt
+  -- the first part of its own line ("Waiting on main CI" → "on main CI"), its tokens filled
+  waitWhat a =
+    let
+      first = fromMaybe "" (A.head (split (Pattern " · ") (line tz now a)))
+    in
+      fromMaybe first (stripPrefix (Pattern "Waiting ") first)
+  cause word why tone detailOf a = let d = detailOf a in { word, why, tone, row: a, detail: d, what: name a <> (if d == "" then "" else " · " <> d) }
+
+-- | what: "job Start isolated stack… · quiet 22m"; detail: the part after the row's name ("quiet 22m", "on CI", "").
+type Cause = { word :: String, why :: String, tone :: String, row :: Agent, what :: String, detail :: String }
+
+-- | Issue #435: an agent's newest commit in its worktree, on its card ("Last commit 4m ago: Board: card cause").
+commitLine :: Number -> Agent -> Maybe String
+commitLine now a = a.commit <#> \k -> "Last commit " <> ago (now - k.at) <> (if k.subject == "" then "" else ": " <> k.subject)
 
 -- | The other to-dos a card names after its own: a to-do card's "+ #42", a story card's "To-dos #41, #42".
 cardExtra :: Card -> Maybe String

@@ -122,6 +122,26 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
         updatedText now p `shouldEqual` "Updated 5m ago"
       Nothing -> false `shouldEqual` true
 
+  it "a monthly allotment alone: Month 90% · resets Jan 1 (the UTC day), red, no dollars; the popover row the same" do
+    f <- liftEffect (headerOpen (Just monthJson))
+    elem "text=Month 90% · resets Jan 1" f `shouldEqual` true
+    elem "text=90%" f `shouldEqual` true
+    elem "text=This month" f `shouldEqual` true
+    elem "text=90% used" f `shouldEqual` true
+    elem "text=resets Jan 1" f `shouldEqual` true
+    case parse monthJson >>= decodePlanUsage of
+      Just p -> do
+        -- 300 minutes west of UTC: the reset is the evening of Dec 31 there, and still says Jan 1
+        (planChip 300.0 now p <#> _.long) `shouldEqual` Just "Month 90% · resets Jan 1"
+        (planChip 300.0 now p <#> _.tip) `shouldEqual` Just "90% of this month's plan used, resets Jan 1. Almost used up."
+        map _.resets (rows 300.0 now p) `shouldEqual` [ "resets Jan 1" ]
+        map _.extra (rows 300.0 now p) `shouldEqual` [ "" ]
+      Nothing -> false `shouldEqual` true
+
+-- made-up: 90% of a monthly allotment, resets 2027-01-01 00:00 UTC, no dollars
+monthJson :: String
+monthJson = """{"windows":[{"key":"spend_limit","used":90,"left":10,"resetsAt":1798761600000,"at":1797854340000,"from":"bridge","period":"monthly"}],"at":1797854340000,"old":false}"""
+
 fableJson :: String
 fableJson = "{\"at\":" <> show (now - 300000.0) <> ",\"windows\":[{\"key\":\"spend_limit\",\"label\":\"Spend limit\",\"used\":62.8,\"resetsAt\":" <> show (now + 15.0 * 86400000.0) <> ",\"usedUsd\":314.12,\"limitUsd\":500,\"period\":\"monthly\"},{\"key\":\"seven_day_fable\",\"label\":\"This week, Fable\",\"used\":30,\"resetsAt\":" <> show (now + 3.5 * 86400000.0) <> "},{\"key\":\"seven_day\",\"label\":\"This week\",\"used\":41,\"resetsAt\":" <> show (now + 3.5 * 86400000.0) <> "},{\"key\":\"five_hour\",\"label\":\"5-hour\",\"used\":12,\"resetsAt\":" <> show (now + 2.5 * 3600000.0) <> "}]}"
 

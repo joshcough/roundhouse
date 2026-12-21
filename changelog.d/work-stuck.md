@@ -1,0 +1,2 @@
+- Work cards: Stuck now comes from the agent's own activity. A quiet job under an active agent no longer marks the whole card Stuck, and a service never does. The header names the cause as a link ("Stuck: job Start isolated stack… · quiet 22m", same for Waiting), each card has its own Reply that quotes its to-do and that row, and an agent shows its newest commit (issue #435).
+- Service tagging: `make|just run|serve|dev|start` and `docker compose up` in the foreground are Services; a test run's port or poll words no longer make it one (tools/service-cmd.mjs).

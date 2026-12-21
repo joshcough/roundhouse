@@ -6,7 +6,10 @@
 //     (can pass 100), resets_at, used_usd?, limit_usd?, period?};
 //   - the bridge's own `claude -p` turns (`from: "bridge"`): stream-json `rate_limit_event`,
 //     `rate_limit_info.unifiedWindows.<key>` {utilization 0-1, resetsAt Unix s}. They run on this bridge's own login,
-//     set up for this profile; the status line's numbers win for a window both send.
+//     set up for this profile; the status line's numbers win for a window both send. An Enterprise login with a monthly
+//     allotment sends no unifiedWindows (and its status line no rate_limits): its one figure is the event's own
+//     `utilization` + `resetsAt` with rateLimitType "overage", kept as a monthly spend_limit window, with no dollars
+//     (docs/plans/2026-12-21-month-usage.md).
 // Only the windows named in KEY are kept, and of each only its numbers, when they were read and which feed sent them:
 // no session, path, model or account data, never usageScopes.
 // Pure but for readUsage / writeUsage / recordUsage (no clock: callers pass now).
@@ -53,10 +56,22 @@ export function fromStatusLine(j, now) {
   return Object.keys(windows).length ? {windows} : null;
 }
 
+// rateLimitTypes whose top-level figure is a monthly spend window. The others Claude Code names (five_hour, seven_day,
+// seven_day_*) are windows of their own, sent in unifiedWindows; a type not listed here is ignored, never guessed at.
+const MONTHLY_TYPES = ["overage"];
+const MONTH_MAX_MS = 32 * DAY_MS; // a reset further off than a month (and a day of slack) is no monthly window
+function monthlyFigure(info, now) {
+  if (!MONTHLY_TYPES.includes(info.rateLimitType) || num(info.utilization) == null) return null;
+  const c = cleanWindow({used: info.utilization * 100, resetsAt: secs(info.resetsAt), period: "monthly"}, now, "bridge");
+  return c && c.resetsAt > now && c.resetsAt - now <= MONTH_MAX_MS ? {windows: {spend_limit: c}} : null;
+}
+
 /** stream-json rate_limit_event's rate_limit_info -> {windows} or null. utilization is a 0-1 fraction. */
 export function fromRateLimitEvent(info, now) {
-  const u = info && typeof info === "object" ? info.unifiedWindows : null;
-  if (!u || typeof u !== "object") return null;
+  if (!info || typeof info !== "object") return null;
+  const u = info.unifiedWindows;
+  if (u == null) return monthlyFigure(info, now); // unifiedWindows win whenever they are sent
+  if (typeof u !== "object") return null;
   const windows = {};
   for (const [k, w] of Object.entries(u)) {
     if (!KEY.test(k) || !w || typeof w !== "object" || num(w.utilization) == null) continue;
@@ -70,13 +85,16 @@ export function fromRateLimitEvent(info, now) {
  * cur + next, window by window. Every session's status line re-sends ITS last response's numbers, so an idle session
  * can run late with an old, lower figure: within one window (the same reset) the higher `used` wins, whenever it was
  * read. A later reset is a new window and replaces it; an earlier one is an old window and is ignored. The status
- * line's figure wins over the bridge's for the same window unless the bridge saw more used.
+ * line's figure wins over the bridge's for the same window unless the bridge saw more used. A spend window the bridge
+ * read twice takes the newer figure even when lower: each comes from a live turn, never a re-send, and an allotment
+ * raised mid-month must not stay at the old percent until the reset.
  */
 export function mergeOne(cur, next) {
   if (!cur) return next;
   if (!next) return cur;
   if (next.resetsAt > cur.resetsAt + SAME_RESET_MS) return next;
   if (next.resetsAt < cur.resetsAt - SAME_RESET_MS) return cur;
+  if (next.period && cur.from === "bridge" && next.from === "bridge") return next.at >= cur.at ? next : cur;
   const hi = next.used > cur.used ? next : next.used < cur.used ? cur : (cur.from === "statusline" && next.from !== "statusline" ? cur : next);
   const out = {...hi, at: next.used >= cur.used ? Math.max(cur.at, next.at) : cur.at}; // a lower re-send is an old figure: it never makes the reading look fresh
   if (out.usedUsd == null && (next.usedUsd != null || cur.usedUsd != null)) { const d = next.usedUsd != null ? next : cur; out.usedUsd = d.usedUsd; if (d.limitUsd != null) out.limitUsd = d.limitUsd; if (d.period) out.period = d.period; }

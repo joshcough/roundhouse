@@ -116,13 +116,14 @@ spec = do
       map _.listenNotice (decodeStatus (json """{"aiState":"live"}""")) `shouldEqual` Just Nothing
   describe "Compact (to-do #516)" do
     it "the status's compact: ready and the reason; no field (no tmux, the app's board, an older bridge) is no button" do
-      map _.compact (decodeStatus (json """{"aiState":"live","compact":{"ready":false,"why":"1 worker is still running."}}""")) `shouldEqual` Just (Just { ready: false, why: "1 worker is still running." })
-      map _.compact (decodeStatus (json """{"aiState":"live","compact":{"ready":true,"why":""}}""")) `shouldEqual` Just (Just { ready: true, why: "" })
+      map _.compact (decodeStatus (json """{"aiState":"live","compact":{"ready":false,"why":"1 worker is still running."}}""")) `shouldEqual` Just (Just { ready: false, why: "1 worker is still running.", noteMax: 0 })
+      map _.compact (decodeStatus (json """{"aiState":"live","compact":{"ready":true,"why":"","noteMax":500}}""")) `shouldEqual` Just (Just { ready: true, why: "", noteMax: 500 })
       map _.compact (decodeStatus (json """{"aiState":"live"}""")) `shouldEqual` Just Nothing
-    it "pressing it posts {} to ../v1/session/compact" do
-      let Tuple _ w = runMock (world [ Tuple "session/compact" (Right (fromObject O.empty)) ]) compactSession
-      w.calls `shouldEqual` [ "POST ../v1/session/compact" ]
-      map stringify w.posted `shouldEqual` [ "{}" ]
+    it "it posts {} to ../v1/session/compact, and his note as instructions when there is one (to-do #2064)" do
+      let sent note = let Tuple _ w = runMock (world [ Tuple "session/compact" (Right (fromObject O.empty)) ]) (compactSession note) in Tuple w.calls (map stringify w.posted)
+      sent "" `shouldEqual` Tuple [ "POST ../v1/session/compact" ] [ "{}" ]
+      sent " \n " `shouldEqual` Tuple [ "POST ../v1/session/compact" ] [ "{}" ]
+      sent "keep the plan" `shouldEqual` Tuple [ "POST ../v1/session/compact" ] [ """{"instructions":"keep the plan"}""" ]
   describe "board approvals (--mac-confirm)" do
     it "the status says approvals on/off and whether a refusal has no card because of it; the banner says how to fix it" do
       let off = decodeStatus (json """{"aiState":"live","approvals":"off","approvalsOffRefusal":true}""")

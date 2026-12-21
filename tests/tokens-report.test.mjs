@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {buildReport, projectsDirOf, transcriptFiles, newAccount, wakeOfLine, wakeOfNotification, callKind, toolKind, PARTS, ITEMS} from "../bridge/tokens.mjs";
 import {helperKind} from "../tools/helper-kind.mjs";
+import {itemLabel, itemIds, partLabel, partHelp, wordedReport} from "../views/tokens.mjs";
 import {writeTokenFixture, CHAT_HELPER} from "./helpers/token-fixture.mjs";
 import {writeAuditFixture, AUDIT} from "./helpers/token-audit-fixture.mjs";
 import {tempDir} from "./helpers/temp.mjs";
@@ -24,7 +25,7 @@ const item = (r, id) => r.parts.flatMap(p => p.items).find(i => i.id === id);
 test("AC1: tokens and cost per day and per week, split into the main session, workers, reviewers and watchers", async t => {
   const {report: r} = await fixtureReport(t);
   assert.deepEqual(r.parts.map(p => p.id), ["main", "workers", "reviewers", "watchers"]);
-  assert.deepEqual(r.parts.map(p => p.label), ["Main session", "Workers", "Reviewers", "Watchers"]);
+  assert.deepEqual(r.parts.map(p => partLabel(p.id)), ["Main session", "Workers", "Reviewers", "Watchers"]);
   for (const p of r.parts) assert.ok(p.week.tokens > 0 && p.week.usd > 0, p.id + " has tokens and cost");
   const sum = r.parts.reduce((s, p) => s + p.week.tokens, 0);
   assert.ok(Math.abs(sum - r.total.week.tokens) <= r.parts.length * 2, `the parts add up to the total (${sum} vs ${r.total.week.tokens})`);
@@ -41,7 +42,7 @@ test("AC2: each part lists its top items (which watcher, which kind of job) with
   const {report: r} = await fixtureReport(t);
   for (const p of r.parts) {
     assert.ok(p.items.length > 0, p.id + " lists items");
-    for (const i of p.items) { assert.ok(i.week.tokens >= 0 && typeof i.week.usd === "number" && typeof i.share === "number" && typeof i.costShare === "number" && i.calls >= 0, i.id); assert.ok(i.label && !/^\w+\.\w/.test(i.label), "a label in words: " + i.label); }
+    for (const i of p.items) { assert.ok(i.week.tokens >= 0 && typeof i.week.usd === "number" && typeof i.share === "number" && typeof i.costShare === "number" && i.calls >= 0, i.id); assert.ok(itemLabel(i.id) && !/^\w+\.\w/.test(itemLabel(i.id)), "a label in words: " + itemLabel(i.id)); }
     for (let k = 1; k < p.items.length; k++) assert.ok(p.items[k - 1].week.usd >= p.items[k].week.usd, p.id + ": costliest first");
   }
   // which watcher, with its wakes (2 days x: TODO READY + QUEUE READY, STALLED + TODO IDLE, two WORK CHECKs)
@@ -50,8 +51,9 @@ test("AC2: each part lists its top items (which watcher, which kind of job) with
   // which kind of job
   for (const id of ["workers.build", "workers.fix", "workers.plan", "workers.extra", "workers.chat", "workers.cli", "reviewers.code", "reviewers.rounds", "reviewers.ui", "reviewers.plan", "main.answer", "main.relay", "main.reports"]) assert.ok(item(r, id) && item(r, id).week.tokens > 0, id);
   assert.ok(r.parts.find(p => p.id === "reviewers").fable.week.usd > 0, "the reviewers' Fable cost is named");
-  assert.ok(r.method.measured.length >= 2 && r.method.estimated.length >= 2);
-  assert.match(r.method.measured.join(" "), /usage/); assert.match(r.method.estimated.join(" "), /split|description/);
+  const m = wordedReport(r).method; // the method's words are the board's (views/tokens.mjs, thin bridge M11)
+  assert.ok(m.measured.length >= 2 && m.estimated.length >= 2);
+  assert.match(m.measured.join(" "), /usage/); assert.match(m.estimated.join(" "), /split|description/);
 });
 
 test("AC6: the headline is the overhead beyond plain terminal work; coding agents, plan writers and every review are baseline", async t => {
@@ -186,6 +188,20 @@ test("AC5 bridge: the report comes from the bridge's own CLAUDE_CONFIG_DIR; with
 test("every fixed item names a part of the four", () => {
   const ids = new Set(PARTS.map(p => p.id));
   for (const [id, it] of Object.entries(ITEMS)) assert.ok(ids.has(it.part) && id.startsWith(it.part + "."), id);
+});
+
+test("thin bridge M11: the report serves ids, not words; views/tokens.mjs names every part, item and the method", async t => {
+  const {report: r} = await fixtureReport(t);
+  for (const p of r.parts) { assert.equal(p.label, undefined, p.id); assert.equal(p.help, undefined, p.id); for (const i of p.items) assert.equal(i.label, undefined, i.id); }
+  assert.deepEqual(r.method, {}, "the key stays (an older app board needs it), its sentences do not");
+  assert.deepEqual(itemIds().sort(), Object.keys(ITEMS).sort(), "a name for every fixed item, and no other");
+  for (const p of PARTS) assert.ok(partLabel(p.id) !== p.id && partHelp(p.id).length > 20, p.id);
+  assert.equal(itemLabel("workers.someday"), "workers.someday", "an id with no words shows as the id");
+  assert.equal(itemLabel("toString"), "toString");
+  const w = wordedReport(r);
+  assert.ok(w.parts.every(p => p.label && p.help && p.items.every(i => i.label)));
+  const older = {...w, parts: [{...w.parts[0], label: "Old", items: [{...w.parts[0].items[0], label: "Old item"}]}]};
+  assert.deepEqual([wordedReport(older).parts[0].label, wordedReport(older).parts[0].items[0].label], ["Old", "Old item"], "a served word (an older bridge) wins");
 });
 
 // ---- the overhead audit of 2026-12-16 (to-do #1041): a call is booked in full by why it happened, not by text length

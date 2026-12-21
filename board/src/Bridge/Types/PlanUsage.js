@@ -3,5 +3,5 @@
 // copied to and bundled from), not this file's own place in src/.
 import {windowLabel as label, windowRank as rank} from "../../../views/plan-usage.mjs";
 
-export const windowLabel = label;
+export const windowLabel = key => period => label(key, period);
 export const windowRank = rank;

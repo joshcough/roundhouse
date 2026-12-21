@@ -64,6 +64,7 @@ import Bridge.MonadBridge (storyOrderPost) -- story #399
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.PlanUsage (planChip)
 import Component.PlanPopover as PlanPopover
+import Component.ConnPopover as ConnPopover
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession, resetSession) -- to-do #516, story #357
 import Component.SessionMenu as SessionMenu -- story #357
@@ -78,7 +79,7 @@ import Bridge.MonadBridge (autofixPost) -- story #327
 import Component.ChangesAutofix as ChangesAutofix -- story #327
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
 import Bridge.Types.Thread (Star, ThreadRow, decodeStars, decodeThread, rowKey, rowT, starKey, starParts)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -101,7 +102,7 @@ import Component.Outbox (Outgoing, SendCheck(..), answerOf, decodeOutbox, encode
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, agentReply, answeredWords, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
+import Component.ChatHelpers (Reply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -317,6 +318,7 @@ type State =
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
   , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s; Clear's and Restart's too (story #357)
   , planPop :: Boolean -- msg #1854: the plan chip's popover is open
+  , connPop :: Boolean -- #2010: the connection chip's popover is open
   , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
   , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"
   , sessionAfterSeen :: Number -- story #357: the last Clear or Restart whose result line he has seen (the menu opened since)
@@ -562,6 +564,7 @@ initialState i =
   , bridgeRestarting: Nothing
   , compactNote: Nothing
   , planPop: false
+  , connPop: false
   , sessionMenu: false
   , sessionAsk: Nothing
   , sessionAfterSeen: 0.0
@@ -785,6 +788,8 @@ header s =
     , SessionMenu.menu (sessionIn s)
     , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
     , PlanPopover.popover s.tz s.now s.planPop (s.status >>= _.plan)
+    , if s.connPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ConnPopover false, testId "board.connBackdrop" ] [] else HH.text ""
+    , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell }
     ]
   where
   cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, aiText: s.status >>= _.aiText, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
@@ -808,19 +813,24 @@ header s =
         [ HH.span [ cls [ "plan-chip-long" ], testId "board.planChip.long" ] [ HH.text c.long ], HH.span [ cls [ "plan-chip-short" ], testId "board.planChip.short" ] [ HH.text c.short ] ]
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings on its Connection tab
+  connRoad = liveRoad s.road (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
   connChip =
     let
-      r = liveRoad s.road (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
+      r = connRoad
       word = roadWord { offline: offline cin, road: r.road, host: r.host }
       tip = word <> " · " <> st.tip
     in
       HH.button
         [ cls [ "chip", "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ]
         , HP.type_ HP.ButtonButton
-        , HE.onClick \_ -> SettingsShow SettingsTab.Connection
+        -- #2010: a tap says what the word means (a popover), with Connection settings one more tap away
+        , HE.onClick \_ -> ConnPopover (not s.connPop)
+        , HP.id "conn-chip-btn"
         , testId "board.conn"
         , HP.title tip
-        , HP.attr (HH.AttrName "aria-label") ("Connection: " <> word <> ". Open Settings")
+        , HP.attr (HH.AttrName "aria-label") ("Connection: " <> word <> ". What it means")
+        , HP.attr (HH.AttrName "aria-expanded") (if s.connPop then "true" else "false")
+        , HP.attr (HH.AttrName "aria-controls") "conn-popover"
         ]
         [ HH.span [ cls [ "dot", st.cls ] ] [], HH.span [ cls [ "conn-word" ], testId "board.connWord" ] [ HH.text word ] ]
 
@@ -1404,6 +1414,8 @@ handleAction = case _ of
     kept <- liftEffect (Prefs.get "outbox") -- #1999: what was queued and had not landed when the page closed
     let outbox0 = maybe [] decodeOutbox kept
     H.modify_ _ { outbox = outbox0, outboxKey = foldl (\k o -> max k o.key) 0 outbox0 }
+    traces0 <- liftEffect (Prefs.get "cardTraces") -- #2010: his "Answered: …" lines survive a reload
+    H.modify_ _ { cardTraces = maybe [] decodeTraces traces0 }
     appBarHidden <- liftEffect (Prefs.get "appBarHidden")
     seen <- liftEffect (Prefs.get "seenNoteT")
     s0 <- H.get
@@ -2698,6 +2710,12 @@ handleAction = case _ of
   PlanPopSettings -> do
     H.modify_ _ { planPop = false }
     handleAction (SettingsShow SettingsTab.Tokens)
+  ConnPopover open -> do
+    H.modify_ _ { connPop = open }
+    liftEffect (focusById (if open then "conn-settings-link" else "conn-chip-btn"))
+  ConnPopSettings -> do
+    H.modify_ _ { connPop = false }
+    handleAction (SettingsShow SettingsTab.Connection)
   SessionMenu open -> do
     H.modify_ \st -> st { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing, sessionAfterSeen = if open then maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) else st.sessionAfterSeen } -- a stale answer or result never sits beside the menu (UI review 3)
     liftEffect (focusById (if open then "session-item-compact" else "session-btn"))
@@ -2789,6 +2807,7 @@ handleAction = case _ of
     trapped <-
       if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e))
       else if KE.key e == "Tab" && st0.planPop then liftEffect (trapTabIn "#plan-popover" (KE.toEvent e))
+      else if KE.key e == "Tab" && st0.connPop then liftEffect (trapTabIn "#conn-popover" (KE.toEvent e))
       else if KE.key e == "Tab" && st0.sessionMenu then liftEffect (trapTabIn "#session-menu" (KE.toEvent e)) -- story #357: Tab stays in the Claude menu or its confirm
       else pure false
     unless trapped do
@@ -2853,6 +2872,9 @@ key = case _ of
     if s.planPop then do -- msg #1854: the plan popover closes, the focus back on its chip
       H.modify_ _ { planPop = false }
       liftEffect (focusById "plan-chip-btn")
+    else if s.connPop then do -- #2010: the connection popover closes, the focus back on its chip
+      H.modify_ _ { connPop = false }
+      liftEffect (focusById "conn-chip-btn")
     else if s.sessionMenu then do -- story #357: the Claude menu or its confirm closes, the focus back on its chip
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")
@@ -2881,6 +2903,7 @@ escape :: forall o m. MonadAff m => State -> H.HalogenM State Action () o m Unit
 escape s = do
   if isJust s.dockDrag then H.modify_ _ { dockDrag = Nothing }
   else if s.planPop then H.modify_ _ { planPop = false }
+  else if s.connPop then H.modify_ _ { connPop = false }
   else if s.sessionMenu then H.modify_ _ { sessionMenu = false, sessionAsk = Nothing } -- story #357: the Claude menu or its confirm
   else if s.keysOpen then H.modify_ _ { keysOpen = false }
   else if s.updateOpen then H.modify_ _ { updateOpen = false }
@@ -3303,7 +3326,8 @@ answer c a = do
   done = do
     now <- liftEffect nowMs
     let full = answeredText c a
-    H.modify_ \st -> st { answering = delete c.id st.answering, answered = cons c.id st.answered, picks = M.delete c.id st.picks, cardTraces = takeEnd 20 (filter (\x -> x.key /= c.id) st.cardTraces <> [ { key: c.id, text: answeredWords full, full, at: now } ]) }
+    st' <- H.modify \st -> st { answering = delete c.id st.answering, answered = cons c.id st.answered, picks = M.delete c.id st.picks, cardTraces = takeEnd 20 (filter (\x -> x.key /= c.id) st.cardTraces <> [ { key: c.id, text: answeredWords full, full, at: now } ]) }
+    liftEffect (Prefs.set "cardTraces" (encodeTraces st'.cardTraces))
     round [ PollStatus, PollThread ]
 
 -- | Story #323: the row over the box (none when the app does not offer hands-free), and why the switch cannot come on yet.

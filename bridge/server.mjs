@@ -6275,3 +6275,20 @@ server.listen(PORT, HOST, async () => {
 });
 return server;
 } // startBridge
+
+// To-do #2010: run directly (`node bridge/server.mjs --say "text" --port N`), this file used to load as a library and
+// exit 0 having sent nothing. Now a client command (--say, --done, --status...) runs as through any shim, with a
+// neutral profile (no app's prompts; the bridge it talks to is --port/--host, else this profile's environment or
+// bridge.json, else refused with exit 2). The server form (no command, or --serve) is refused, exit 2, naming the
+// shim that starts one: a bridge started from here would have no profile of its own.
+export const DIRECT_PROFILE = Object.freeze({label: "bridge CLI", stateDirName: ".roundhouse-bridge", sys: {}});
+const runDirect = (() => { try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
+if (runDirect) {
+  let spec = null;
+  try { spec = cliParse(process.argv).spec; } catch { /* main prints the parse error with the usage line, exit 2 */ }
+  if (spec && spec.serve) {
+    console.error("bridge/server.mjs is the bridge's library: it starts no server by itself. Start one with node tools/bridge.mjs (the chat-only profile) or bin/roundhouse-claude; client commands (--say, --done, --status...) work here as there. Nothing was started.");
+    process.exit(2);
+  }
+  main(process.argv, DIRECT_PROFILE);
+}

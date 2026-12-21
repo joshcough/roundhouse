@@ -38,8 +38,8 @@ spec = describe "reply (#2013)" do
     let ts = catMaybes [ todo """{"id": 3, "title": "Sign in to Xcode"}""" ]
     replyChip (rows ts) { kind: "todo", id: 3, ref: "", snippet: "" } `shouldEqual` Just "Re: to-do #3 Sign in to Xcode"
     replyChip (rows ts) { kind: "todo", id: 9, ref: "", snippet: "" } `shouldEqual` Nothing
-    replyChip (rows []) { kind: "msg", id: 4, ref: "", snippet: "is it signed?" } `shouldEqual` Just "Re: you: is it signed?"
-    replyChip (rows []) { kind: "note", id: 5, ref: "", snippet: "Yes." } `shouldEqual` Just "Re: Claude: Yes."
+    replyChip (rows []) { kind: "msg", id: 4, ref: "", snippet: "is it signed?" } `shouldEqual` Just "Replying to you: is it signed?"
+    replyChip (rows []) { kind: "note", id: 5, ref: "", snippet: "Yes." } `shouldEqual` Just "Replying to Claude: Yes."
   it "the send carries only text and replyTo {kind, id}: never a title or snippet" do
     let Tuple _ w = runMock (world [ Tuple "terminal" (Right (fromObject O.empty)) ]) (sendReply "start this" "todo" 3)
     w.calls `shouldEqual` [ "POST ../v1/terminal" ]

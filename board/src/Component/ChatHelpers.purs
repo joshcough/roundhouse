@@ -47,6 +47,12 @@ module Component.ChatHelpers
   , answeredWords
   , isAnsweredNote
   , localTraces
+  , LocalTrace
+  , itemsWith
+  , encodeTraces
+  , decodeTraces
+  , collapseAcks
+  , awayAck
   , agentReply
   , changeReply
   , quoteWho
@@ -69,8 +75,11 @@ import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Status (QuestionCard)
 import Component.AgentsHelpers (kindOf)
-import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString)
+import Data.Argonaut.Core (Json, fromArray, fromNumber, fromObject, fromString, stringify, toArray)
+import Utils.Json (num, obj, parse, str)
+import Data.Either (Either(..))
 import Data.Int (toNumber)
+import Data.Int as Int
 import Foreign.Object as O
 import Data.Array (any, concat, elem, filter, find, foldl, fromFoldable, head, index, last, length, mapMaybe, mapWithIndex, null, sortBy)
 import Data.Array as A
@@ -141,27 +150,83 @@ instance Show Item where
 -- | each bubble carries its own time (`at`, Utils.Time.stamp) and its full date and time for the hover (`full`); routine
 -- | notes ("Got it (#12).") are not bubbles.
 items :: Number -> Number -> Array ThreadRow -> Array Item
-items tz now rows = concat (mapWithIndex step shown)
+items tz now rows = itemsWith tz now [] rows
+
+-- | #2010: the log with this device's own "Answered: …" lines (LocalTrace, kept across a reload) each in its place in
+-- | time, and a run of the bridge's "Claude isn't running… #n is saved" notes drawn as one (collapseAcks).
+itemsWith :: Number -> Number -> Array LocalTrace -> Array ThreadRow -> Array Item
+itemsWith tz now traces rows = concat (mapWithIndex step shown)
   where
   -- to-do #1338: each row looks back at the one before it (the fold that grew the array a row at a time copied it
   -- every time: with 500 notes, 125,000 copies on every 1 s tick)
   -- #2005: a routine note is a tick, not a bubble, except "Answered: …" (a question card he answered): it stays as a line
-  shown = filter (not <<< routine) rows
+  shown = foldl placeTrace (map Left (collapseAcks (filter (not <<< routine) rows))) traces
   routine = case _ of
     Note n -> n.routine && not (isAnsweredNote n.text)
     _ -> false
-  step i r =
+  -- the rows are in time order: a line goes after every row from its time or before (at most 20 lines)
+  placeTrace acc tr = fromMaybe (acc <> [ Right tr ]) (A.insertAt (length (A.takeWhile (\e -> entryT e <= tr.at) acc)) (Right tr) acc)
+  entryT = case _ of
+    Left r -> rowT r
+    Right tr -> tr.at
+  step i e =
     let
-      t = rowT r
-      sep = case rowT <$> (if i == 0 then Nothing else index shown (i - 1)) of
+      t = entryT e
+      sep = case entryT <$> (if i == 0 then Nothing else index shown (i - 1)) of
         Just l | t - l < 600000.0 && sameDay tz l t -> []
         _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
-      item = case r of
-        Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, files: msgFiles m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
-        Note n | n.routine -> Trace { key: rowKey r, text: answeredWords n.text, full: n.text }
-        Note n -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo, starred: n.starred }
+      item = case e of
+        Right tr -> Trace { key: "trace:" <> tr.key, text: tr.text, full: tr.full }
+        Left r@(Msg m) -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, files: msgFiles m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
+        Left r@(Note n) | n.routine -> Trace { key: rowKey r, text: answeredWords n.text, full: n.text }
+        Left r@(Note n) -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo, starred: n.starred }
     in
       sep <> [ item ]
+
+-- | #2010: the message id in the bridge's canned answer to a message sent while Claude is away (server.mjs ackText:
+-- | "Claude isn't running on the Mac (…). #12 is saved and Claude will get it when it starts.", or "Claude on the Mac
+-- | isn't listening right now (…). #12 is saved and Claude gets it at its next turn.").
+awayAck :: String -> Maybe Int
+awayAck t
+  | isJust (S.stripPrefix (Pattern "Claude isn't running on the Mac (") t) || isJust (S.stripPrefix (Pattern "Claude on the Mac isn't listening right now (") t) =
+      case S.split (Pattern " is saved") t of
+        [ before, _ ] -> last (S.split (Pattern "#") before) >>= Int.fromString
+        _ -> Nothing
+  | otherwise = Nothing
+
+-- | #2010: on a phone with the keyboard up the log is about 60 px, and one of these notes after each message pushed his
+-- | newest message out. A run of them, with only his messages (and ticks) between, is drawn as the newest one naming
+-- | every message it saved: "#12, #13 and #14 are saved and Claude will get them when it starts." A note of any other
+-- | kind ends the run. Two passes (each row's run so far, and whether a later one follows in its run), no copying.
+collapseAcks :: Array ThreadRow -> Array ThreadRow
+collapseAcks rows = A.catMaybes (mapWithIndex one rows)
+  where
+  kind = case _ of
+    Note n | not n.routine -> maybe Other Ack (awayAck n.text)
+    _ -> Pass
+  sofar = A.scanl (\acc r -> case kind r of
+    Ack i -> acc <> [ i ]
+    Pass -> acc
+    Other -> []) [] rows
+  ahead = A.scanr (\r b -> case kind r of
+    Ack _ -> true
+    Pass -> b
+    Other -> false) false rows
+  one i r = case kind r, r of
+    Ack _, _ | fromMaybe false (index ahead (i + 1)) -> Nothing
+    Ack _, Note n | Just ids <- index sofar i, length ids > 1 -> Just (Note n { text = savedAll ids n.text })
+    _, _ -> Just r
+  savedAll ids t =
+    let
+      named = map (\x -> "#" <> show x) ids
+      list = S.joinWith ", " (A.dropEnd 1 named) <> " and " <> fromMaybe "" (last named)
+      own = fromMaybe 0 (last ids)
+    in
+      S.replace (Pattern " gets it at its") (S.Replacement " gets them at its")
+        (S.replace (Pattern " will get it when") (S.Replacement " will get them when")
+          (S.replace (Pattern ("#" <> show own <> " is saved")) (S.Replacement (list <> " are saved")) t))
+
+data AckKind = Ack Int | Pass | Other
 
 data Piece = Text String | Link String
 
@@ -322,14 +387,15 @@ changeReply :: Change -> Reply
 changeReply c = { kind: "change", id: 0, ref: c.id, snippet: "" }
 
 -- | The chip over the box: "Re: to-do #3 Sign in to Xcode", "Re: job npm test", "Re: MR !69 Reply chips" while that row
--- | is still on the board (else Nothing: the send goes plain), "Re: you: …" / "Re: Claude: …" for a message.
+-- | is still on the board (else Nothing: the send goes plain), "Replying to you: …" / "Replying to Claude: …" for a message.
 replyChip :: ReplyRows -> Reply -> Maybe String
 replyChip rows r = case r.kind of
   "todo" -> (\t -> "Re: to-do #" <> show r.id <> " " <> (if t.source == "question" then questionWords t.title else t.title)) <$> find (\t -> t.id == r.id) rows.todos
   "agent" -> (\a -> "Re: " <> kindOf a <> " " <> a.label) <$> find (\a -> a.id == r.ref) rows.agents
   "change" -> (\c -> "Re: " <> rows.one <> " " <> c.ref <> " " <> c.title) <$> find (\c -> c.id == r.ref) rows.changes
-  "msg" -> Just ("Re: you: " <> r.snippet)
-  _ -> Just ("Re: Claude: " <> r.snippet)
+  -- #2010: "Re: Claude: …" read as a double colon; the chip says who in words
+  "msg" -> Just ("Replying to you: " <> r.snippet)
+  _ -> Just ("Replying to Claude: " <> r.snippet)
 
 -- | The send's replyTo: {kind, id} for a to-do or a message, {kind: "agent", agent, snippet} for a Work row and
 -- | {kind: "change", change} for an MR. Never a to-do's or an MR's title.
@@ -407,9 +473,14 @@ answeredWords t = case S.stripPrefix (Pattern "Answered: ") t of
 
 -- | #2005: the "Answered: …" lines this device made for cards it answered, until the bridge's own note with the same
 -- | words is in the thread (then that note is the line, in its place in time).
-localTraces :: Array ThreadRow -> Array { key :: String, text :: String, full :: String, at :: Number } -> Array { key :: String, text :: String, full :: String }
-localTraces rows ts = map (\t -> { key: t.key, text: t.text, full: t.full }) (filter (\t -> not (any (noted t) rows)) ts)
+-- | #2010: kept with its time (the log places it there) and across a reload (Board: Prefs "cardTraces").
+type LocalTrace = { key :: String, text :: String, full :: String, at :: Number }
+
+localTraces :: Array ThreadRow -> Array LocalTrace -> Array LocalTrace
+localTraces rows ts = filter (\t -> not (any (noted t) rows) && inView t) ts
   where
+  -- #2010: one from before the oldest note loaded stays out (it would sit at the log's top, out of its place)
+  inView t = maybe true (\r -> t.at >= rowT r) (head rows)
   -- the same words, from about then (a phone's clock and the Mac's may differ a little)
   noted t = case _ of
     Note n -> n.routine && answeredWords n.text == t.text && n.t >= t.at - 300000.0
@@ -490,3 +561,20 @@ starWho st
 -- | A starred message's line in the list: who, and its time (today: the clock; else the day too), as the chat's own stamp.
 starLine :: Number -> Number -> Star -> { who :: String, at :: String, full :: String }
 starLine tz now st = { who: starWho st, at: stamp tz now st.t, full: fullText tz st.t }
+
+-- | #2010: his "Answered: …" lines on this device (Prefs "cardTraces"): a reload kept the card answered but lost the
+-- | line, when the bridge sends no note of its own for it. The newest 20.
+encodeTraces :: Array LocalTrace -> String
+encodeTraces ts = stringify (fromArray (map one (A.takeEnd 20 ts)))
+  where
+  one t = fromObject (O.fromFoldable [ Tuple "key" (fromString t.key), Tuple "text" (fromString t.text), Tuple "full" (fromString t.full), Tuple "at" (fromNumber t.at) ])
+
+decodeTraces :: String -> Array LocalTrace
+decodeTraces s = A.takeEnd 20 (A.catMaybes (map one (fromMaybe [] (parse s >>= toArray))))
+  where
+  one j = do
+    o <- obj j
+    key <- str o "key"
+    text <- str o "text"
+    at <- num o "at"
+    pure { key, text, full: fromMaybe text (str o "full"), at }

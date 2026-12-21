@@ -43,7 +43,7 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (Item(..), Piece(..), items, maxChars, pieces, quoteShown, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), itemsWith, maxChars, pieces, quoteShown, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
 import Data.Array (elem, filter, index, mapWithIndex, null)
@@ -86,7 +86,7 @@ type Props =
   -- | #2005: the question cards he opened whole (on a phone a card is folded until he does)
   , cardsOpen :: Array String
   -- | #2005: "Answered: …" lines for cards answered here whose bridge note has not come yet
-  , traces :: Array { key :: String, text :: String, full :: String }
+  , traces :: Array LocalTrace
   , holds :: Array Hold
   , decide :: Boolean
   -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app's bundled board. `app`: a card's Allow / Deny is the app's
@@ -181,7 +181,6 @@ render p =
         [ HK.div [ cls [ "chatlog-notes" ] ]
             ( (if p.more then [ Tuple "more" (button [ "more" ] "ai.chat.older" OlderThread "Show older") ] else [])
                 <> (if null p.rows then [ Tuple "empty" (HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ]) ] else cells p)
-                <> map (\t -> Tuple ("trace:" <> t.key) (itemView { it: Trace t, refs: p.refs, images: p.images, zoomed: p.zoomed, open: false, busy: false, look: "", qs: [] })) p.traces
                 <> map (\o -> Tuple ("pending:" <> show o.key) (pendingBubble o)) p.pending
                 <> (if typing p.now p.rows then [ Tuple "typing" typingBubble ] else [])
             )
@@ -427,7 +426,7 @@ sameCell a b = a.it == b.it && a.open == b.open && a.busy == b.busy && a.look ==
 cells :: forall m. Props -> Array (Tuple String (H.ComponentHTML Action () m))
 cells p = mapWithIndex cell its
   where
-  its = items p.tz p.now p.rows
+  its = itemsWith p.tz p.now p.traces p.rows -- #2010: his "Answered: …" lines in their place in time
   cell i it =
     let
       k = keyOf i it

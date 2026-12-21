@@ -369,7 +369,7 @@ type State =
   , jiraOpen :: Maybe String -- story #177: the issue whose page the Jira lane shows
   , jiraDoneOpen :: Boolean
   , jiraZoom :: Number -- to-do #1907: the Jira graph's scale (1.0: 100%)
-  , jiraPinch :: Maybe { gap :: Number, zoom :: Number } -- a pinch under way: the fingers' first gap and the scale then
+  , jiraPinch :: Maybe Number -- a pinch under way: the scale when it began
   , plan :: PlanState -- story #149: GET /v1/stories, the Plan lane
   , planOpen :: Maybe String -- the story whose page is open in the Plan lane (Nothing: the list)
   , planTrail :: Array String -- the stories a jump came from (Back returns to the last one)
@@ -1746,17 +1746,12 @@ handleAction = case _ of
       ZoomWheel -> do
         f <- liftEffect (Zoom.wheelFactor e)
         when (f > 0.0) (setZoom (z0 * f))
-      PinchStart -> do
-        g <- liftEffect (Zoom.pinchGap e)
-        when (g > 0.0) (H.modify_ _ { jiraPinch = Just { gap: g, zoom: z0 } })
+      PinchStart -> H.modify_ _ { jiraPinch = Just z0 }
       PinchMove -> do
-        g <- liftEffect (Zoom.pinchGap e)
+        r <- liftEffect (Zoom.pinchRatio e)
         case s.jiraPinch of
-          Just p | g > 0.0 -> setZoom (p.zoom * g / p.gap)
+          Just z1 | r > 0.0 -> setZoom (z1 * r)
           _ -> pure unit
-      PinchEnd -> do
-        g <- liftEffect (Zoom.pinchGap e)
-        when (g <= 0.0) (H.modify_ _ { jiraPinch = Nothing })
   JiraSettings -> do
     handleAction (SettingsShow SettingsTab.Watchers)
     handleAction (WatcherPick (Just "issues"))

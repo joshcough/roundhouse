@@ -11,7 +11,7 @@ module Graph.Zoom
   , fitZoom
   , percent
   , wheelFactor
-  , pinchGap
+  , pinchRatio
   , keepPoint
   , scrollHome
   , panBox
@@ -28,7 +28,7 @@ import Effect (Effect)
 import Web.Event.Event (Event)
 
 -- | ZoomFit carries the drawing's own size (at 100%).
-data ZoomOp = ZoomIn | ZoomOut | ZoomReset | ZoomFit Number Number | ZoomWheel | PinchStart | PinchMove | PinchEnd
+data ZoomOp = ZoomIn | ZoomOut | ZoomReset | ZoomFit Number Number | ZoomWheel | PinchStart | PinchMove
 
 derive instance Eq ZoomOp
 
@@ -69,8 +69,9 @@ percent z = show (round (z * 100.0)) <> "%"
 -- | stopped, and the factor to scale by; 0.0 for a plain wheel (it scrolls as ever).
 foreign import wheelFactor :: Event -> Effect Number
 
--- | The gap between the first two fingers of a touch event (a touchmove's default stopped), -1.0 under two fingers.
-foreign import pinchGap :: Event -> Effect Number
+-- | A "graphpinch" event's fingers' gap over their gap at the start (-1.0: none). The touch listeners are passive ones
+-- | on the document (Zoom.js), never Halogen's: a scroll must never wait on the page (to-do #1257).
+foreign import pinchRatio :: Event -> Effect Number
 
 -- | Called before the drawing changes scale (old, new): after the redraw, scroll its frame so the point under the
 -- | pointer or the fingers (a button: the frame's middle) is where it was.

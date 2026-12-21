@@ -129,10 +129,8 @@ render p = case p.graph of
         [ cls [ "graph-pan", clsIf (lay.size.h > 320.0) "tall" ]
         , testId (p.ids <> ".pan")
         , HE.handler (EventType "wheel") (JiraZoom ZoomWheel)
-        , HE.handler (EventType "touchstart") (JiraZoom PinchStart)
-        , HE.handler (EventType "touchmove") (JiraZoom PinchMove)
-        , HE.handler (EventType "touchend") (JiraZoom PinchEnd)
-        , HE.handler (EventType "touchcancel") (JiraZoom PinchEnd)
+        , HE.handler (EventType "graphpinchstart") (JiraZoom PinchStart)
+        , HE.handler (EventType "graphpinch") (JiraZoom PinchMove)
         ]
         [ svg ]
   zoomBar size =

@@ -52,7 +52,7 @@ import Bridge.Types.Addon (AddonsPage, decodeAddonsPage)
 import Bridge.Types.Tokens (TokensPage, decodeTokensPage)
 import Component.AddonsHelpers (addonsDue)
 import Component.PlanGraph (storyGraph)
-import Component.JiraGraph (graphNote, jiraWork, ticketGraph)
+import Component.JiraGraph (graphNote, jiraKey, jiraWork, ticketGraph)
 import Graph.Zoom (ZoomOp(..), clampZoom, fitZoom, stepZoom)
 import Graph.Zoom as Zoom
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, filterRows, issues, jiraAvailable, jiraDue, jiraPath, noJira, pickedLists)
@@ -1069,7 +1069,7 @@ graphProps s l room =
     let
       sg = storyGraph (projPlanFilter s) (maybe [] _.stories (projPlan s).page)
     in
-      { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing }
+      { graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing }
   else if l == LJira then
     -- story #363: the tickets the Jira tab shows (its list chip and filter box), an arrow from blocker to blocked and a
     -- dashed one to a parent or epic; a box opens the ticket in Jira
@@ -1077,15 +1077,15 @@ graphProps s l room =
       shown = issues (map (\x -> x { rows = filterRows (if s.tab == Jira then s.filter else "") x.rows }) (pickedLists s.jiraPick s.jira.lists))
       tg = ticketGraph s.jira.host shown (jiraWork s.todos s.agents.agents)
     in
-      { graph: if s.jira.loaded then Just tg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.jira.graph", lone: "No links", none: "No stories to draw (epics are not drawn).", wide: wideOf, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just s.jiraZoom }
+      { graph: if s.jira.loaded then Just tg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.jira.graph", lone: "No links", none: "No stories to draw (epics are not drawn).", wide: wideOf, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just s.jiraZoom, key: Just jiraKey }
   else if l == LMrs then
-    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded (projChanges s)) (projTodos s)) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: if Proj.narrowed s.project then Nothing else hiddenText s.changesHidden, jira: [], zoom: Nothing }
+    { graph: if s.changesLoaded then Just (mrGraph (visible (changesProps s).filter s.showEnded (projChanges s)) (projTodos s)) else Nothing, missing: false, room, flash: s.flash, ids: "ai.changes.graph", lone: "Other MRs", none: noChangesText s, wide: wideOf, dim: [], group: false, mr: true, dashed: map mentionKey (mentions s.changes s.todos), bar: graphBar s, note: if Proj.narrowed s.project then Nothing else hiddenText s.changesHidden, jira: [], zoom: Nothing, key: Nothing }
   else
     -- #2032: the lane's tab filters it; the rows kept only for a link are dimmed; lone rows group by kind
     let
       tg = tabGraph s.todoTab <<< projGraph s <$> s.graph
     in
-      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing, jira: [], zoom: Nothing }
+      { graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing, jira: [], zoom: Nothing, key: Nothing }
   where
   -- to-do #960: Wide only where the sheet is wider than the lane
   wideOf = if GraphPanel.wideHelps s.width room then Just (GraphWide (Just l)) else Nothing
@@ -1501,9 +1501,12 @@ handleAction = case _ of
     -- back on the bar and on screen, as its chip would bring it
     ok <- H.gets \st -> not (elem l (tabsOff st))
     when ok (setLayout true (showLane l))
-  LaneGraph l on -> laneGraph l on
+  LaneGraph l on -> do
+    laneGraph l on
+    liftEffect Zoom.placeNew
   GraphWide w -> do
     H.modify_ _ { graphWide = w }
+    liftEffect Zoom.placeNew
     s <- H.get
     when (w == Just LTodos && isNothing s.graph) (round [ PollGraph ])
   LaneMenu l -> H.modify_ \st -> st { laneMenu = if st.laneMenu == Just l then Nothing else Just l, moveTarget = Nothing }
@@ -1759,6 +1762,7 @@ handleAction = case _ of
     handleAction (WatcherPick (Just "issues"))
   JiraPick x -> do
     H.modify_ _ { jiraPick = x }
+    liftEffect Zoom.placeNew
     liftEffect (maybe (Prefs.remove "jiraList") (Prefs.set "jiraList") x)
   SetProject v -> do
     let p = Proj.parseProject (Just v)
@@ -3852,6 +3856,7 @@ roundOnce s0 polls = do
           sb <- H.get
           for_ (decodeJiraPage j) \page -> do
             H.modify_ \st -> st { jira = applyPage st.now page st.jira }
+            liftEffect Zoom.placeNew
             unless page.unchanged (liftEffect (Kept.keep "jira" j))
           jiraSettled sb
           pure true

@@ -15,11 +15,15 @@ module Graph.Zoom
   , keepPoint
   , scrollHome
   , panBox
+  , placeNew
+  , ladder
   ) where
 
 import Prelude
 
-import Data.Int (round, toNumber)
+import Data.Array (filter, head, last)
+import Data.Int (floor, round, toNumber)
+import Data.Maybe (fromMaybe)
 import Effect (Effect)
 import Web.Event.Event (Event)
 
@@ -29,22 +33,24 @@ data ZoomOp = ZoomIn | ZoomOut | ZoomReset | ZoomFit Number Number | ZoomWheel |
 derive instance Eq ZoomOp
 
 minZoom :: Number
-minZoom = 0.2
+minZoom = 0.1
 
 maxZoom :: Number
 maxZoom = 2.0
 
--- | One press of + or −.
+-- | One press of + or − at most (the ladder's steps are at most this far apart).
 zoomStep :: Number
 zoomStep = 1.25
 
--- | One press of + (true) or −: a step that would pass 100% stops at it (after Fit at 64%, + + gives 80% then 100%).
+-- | The scales + and − step through (a step is never a 1% nudge: after Fit at 64%, + gives 75%, then 90%, then 100%).
+ladder :: Array Number
+ladder = [ 0.1, 0.15, 0.2, 0.25, 0.33, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0 ]
+
+-- | One press of + (true) or −: the next scale on the ladder at least 5% away.
 stepZoom :: Boolean -> Number -> Number
 stepZoom up z =
-  let
-    n = if up then z * zoomStep else z / zoomStep
-  in
-    clampZoom (if (z < 1.0 && n > 1.0) || (z > 1.0 && n < 1.0) then 1.0 else n)
+  if up then fromMaybe maxZoom (head (filter (\x -> x >= z * 1.05) ladder))
+  else fromMaybe minZoom (last (filter (\x -> x <= z / 1.05) ladder))
 
 -- | In range, and to a whole percent (so 100% after in, out is 100% again).
 clampZoom :: Number -> Number
@@ -54,7 +60,7 @@ clampZoom z = toNumber (round (max minZoom (min maxZoom z) * 100.0)) / 100.0
 fitZoom :: { w :: Number, h :: Number } -> { w :: Number, h :: Number } -> Number
 fitZoom frame drawing
   | drawing.w <= 0.0 || drawing.h <= 0.0 = 1.0
-  | otherwise = clampZoom (min 1.0 (min (frame.w / drawing.w) (frame.h / drawing.h)))
+  | otherwise = max minZoom (toNumber (floor (min 1.0 (min (frame.w / drawing.w) (frame.h / drawing.h)) * 100.0)) / 100.0) -- down: it fits
 
 percent :: Number -> String
 percent z = show (round (z * 100.0)) <> "%"
@@ -72,6 +78,11 @@ foreign import keepPoint :: Event -> Number -> Number -> Effect Unit
 
 -- | After Fit: the frame scrolled back to its top left.
 foreign import scrollHome :: Event -> Effect Unit
+
+-- | A Jira graph's frame drawn for the first time (the lane's Graph switch, Wide, a list chip, a poll): after the
+-- | redraw, scrolled so its top row of boxes is in view (the roots sit in the middle of a wide drawing; its top left
+-- | corner is often empty). A frame is placed once; a later redraw leaves where he scrolled alone.
+foreign import placeNew :: Effect Unit
 
 -- | The frame's size (the room the drawing has before it scrolls).
 foreign import panBox :: Event -> Effect { w :: Number, h :: Number }

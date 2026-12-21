@@ -39,5 +39,19 @@ export const panBox = e => () => {
   if (!p) return {w: 0, h: 0};
   const cs = getComputedStyle(p), mh = parseFloat(cs.maxHeight);
   const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-  return {w: p.clientWidth - padX, h: (isFinite(mh) ? mh : p.clientHeight) - padY};
+  return {w: p.clientWidth - padX - 4, h: (isFinite(mh) ? Math.min(mh, p.clientHeight) : p.clientHeight) - padY - 4};
+};
+export const placeNew = () => {
+  requestAnimationFrame(() => {
+    for (const p of document.querySelectorAll('.graph-pan[data-testid="ai.jira.graph.pan"]:not([data-placed])')) {
+      const boxes = [...p.querySelectorAll("rect.box")].map(b => b.getBoundingClientRect());
+      if (!boxes.length) continue;
+      p.setAttribute("data-placed", "");
+      const r = p.getBoundingClientRect(), top = Math.min(...boxes.map(b => b.top));
+      const row = boxes.filter(b => b.top <= top + 4);
+      const left = Math.min(...row.map(b => b.left)) - r.left + p.scrollLeft, right = Math.max(...row.map(b => b.right)) - r.left + p.scrollLeft;
+      p.scrollLeft = right - left <= p.clientWidth - 32 ? (left + right) / 2 - p.clientWidth / 2 : left - 16;
+      p.scrollTop = Math.max(0, top - r.top + p.scrollTop - 16);
+    }
+  });
 };

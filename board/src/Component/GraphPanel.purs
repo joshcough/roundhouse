@@ -45,8 +45,9 @@ import Web.UIEvent.KeyboardEvent as KE
 -- | `ids`: the test-id prefix ("ai.todos.graph", "ai.changes.graph"); `wide`: the Wide button's action (none: in the
 -- | overlay itself). `jira` (story #363): the Jira graph's boxes (a link to the ticket, its category, its live work).
 -- | `zoom` (to-do #1907): the drawing's scale, with the zoom bar over it and the drawing in a frame of its own that
--- | scrolls both ways and zooms on a pinch or ctrl/cmd + wheel (Nothing: no zoom, as before).
-type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number }
+-- | scrolls both ways and zooms on a pinch or ctrl/cmd + wheel (Nothing: no zoom, as before). `key`: a line saying
+-- | what the boxes and arrows mean, over the drawing (in the lane and in the Wide sheet alike).
+type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String }
 
 targetOf :: Node -> Maybe String
 targetOf n
@@ -98,13 +99,16 @@ render p = case p.graph of
             Just a | lay.size.w * z > p.room + 1.0 -> HH.button [ cls [ "chip", "graph-wide" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> a, testId (p.ids <> ".wide"), HP.title "Wider than the lane: open it over the board (Esc closes)" ] [ HH.text "Wide ⤢" ]
             _ -> HH.text ""
         , if p.mr then legend else HH.text ""
+        , case p.key of
+            Just t -> HH.p [ cls [ "dim", "plan-legend" ], testId (p.ids <> ".legend") ] [ HH.text t ]
+            Nothing -> HH.text ""
         , case p.note of
             Just t -> HH.div [ cls [ "dim", "hidden-count" ], testId (p.ids <> ".hidden") ] [ HH.text t ]
             Nothing -> HH.text ""
         , case p.zoom of
             Just _ -> zoomBar lay.size
             Nothing -> HH.text ""
-        , pan $ SE.svg [ SA.viewBox 0.0 0.0 lay.size.w lay.size.h, SA.width (lay.size.w * z), SA.height (lay.size.h * z), SA.classes [ HH.ClassName "graph" ], testId (p.ids <> ".drawing") ]
+        , pan lay $ SE.svg [ SA.viewBox 0.0 0.0 lay.size.w lay.size.h, SA.width (lay.size.w * z), SA.height (lay.size.h * z), SA.classes [ HH.ClassName "graph" ], testId (p.ids <> ".drawing") ]
             ( map line lay.lines
                 <>
                   ( case lay.loneHeaderY of
@@ -118,11 +122,11 @@ render p = case p.graph of
   where
   z = fromMaybe 1.0 p.zoom
   -- #1907: the drawing in its own frame (it scrolls both ways); a pinch or ctrl/cmd + wheel on it zooms
-  pan svg = case p.zoom of
+  pan lay svg = case p.zoom of
     Nothing -> svg
     Just _ ->
       HH.div
-        [ cls [ "graph-pan" ]
+        [ cls [ "graph-pan", clsIf (lay.size.h > 320.0) "tall" ]
         , testId (p.ids <> ".pan")
         , HE.handler (EventType "wheel") (JiraZoom ZoomWheel)
         , HE.handler (EventType "touchstart") (JiraZoom PinchStart)
@@ -139,11 +143,11 @@ render p = case p.graph of
     in
       HH.div [ cls [ "graph-zoom" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Zoom", testId (p.ids <> ".zoom") ]
         [ btn ZoomOut "−" "Zoom out" "out" (z <= minZoom)
-        , btn ZoomReset (percent z) ("Zoom " <> percent z <> ": back to 100%") "reset" false
+        , btn ZoomReset (percent z) ("Now " <> percent z <> ". Press for 100%") "reset" false
         , btn ZoomIn "+" "Zoom in" "in" (z >= maxZoom)
         , btn (ZoomFit size.w size.h) "Fit" "Fit the whole graph in view" "fit" false
-        , HH.span [ cls [ "dim", "zoom-hint", "hint-mouse" ] ] [ HH.text "Or ctrl/⌘ + scroll, or pinch the trackpad" ]
-        , HH.span [ cls [ "dim", "zoom-hint", "hint-touch" ] ] [ HH.text "Or pinch the graph" ]
+        , HH.span [ cls [ "dim", "zoom-hint", "hint-mouse" ] ] [ HH.text "ctrl/⌘ + scroll or a trackpad pinch zooms too" ]
+        , HH.span [ cls [ "dim", "zoom-hint", "hint-touch" ] ] [ HH.text "Pinch the graph to zoom too" ]
         ]
   groupClass = case _ of
     0 -> "kind-you"

@@ -12,7 +12,7 @@ import Bridge.Types.Todo (Todo, decodeTodo)
 import Component.Action (Action)
 import Halogen.HTML as HH
 import Component.GraphPanel as GraphPanel
-import Component.JiraGraph (TicketGraph, directLinks, graphNote, jiraWork, namesKey, ticketGraph, ticketUrl)
+import Component.JiraGraph (TicketGraph, directLinks, graphNote, jiraKey, jiraWork, namesKey, ticketGraph, ticketUrl)
 import Component.JiraHelpers (applyPage, filterRows, issues, noJira, pickedLists)
 import Component.JiraPanel as JiraPanel
 import Component.Lanes (Lane(..), decode, defaultLayout, encode, graphOn, setGraph)
@@ -67,7 +67,7 @@ agents = mapMaybe (\s -> hush (jsonParser s) >>= decodeAgent)
   ]
 
 props :: TicketGraph -> GraphPanel.Props
-props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0 }
+props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey }
 
 ids :: Graph -> Array String
 ids g = map _.id g.nodes
@@ -121,7 +121,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual`
       [ "SDPC-43>SDPC-55", "SDPC-43>SDPC-57", "SDPC-49>SDPC-51", "SDPC-49>SDPC-52", "SDPC-49>SDPC-64", "SDPC-50>SDPC-43", "SDPC-50>SDPC-51", "SDPC-50>SDPC-58", "SDPC-50>SDPC-64", "SDPC-51>SDPC-42", "SDPC-51>SDPC-68", "SDPC-51>SDPC-70", "SDPC-52>SDPC-43", "SDPC-52>SDPC-56", "SDPC-52>SDPC-67", "SDPC-55>SDPC-59", "SDPC-55>SDPC-60", "SDPC-55>SDPC-62", "SDPC-57>SDPC-61", "SDPC-59>SDPC-78", "SDPC-63>SDPC-65", "SDPC-63>SDPC-66", "SDPC-64>SDPC-55", "SDPC-64>SDPC-65", "SDPC-64>SDPC-72", "SDPC-64>SDPC-73", "SDPC-66>SDPC-43", "SDPC-68>SDPC-69", "SDPC-70>SDPC-71" ]
     tg.implied `shouldEqual` 18
-    graphNote tg `shouldEqual` Just "Stories only: 2 epics not drawn (SDPC-41, SDPC-45). 18 links a longer chain of arrows already shows left out."
+    graphNote tg `shouldEqual` Just "Stories only: 2 epics not drawn (SDPC-41, SDPC-45). 18 links not drawn: a longer chain of arrows already shows them."
 
   it "#1907: the transitive reduction: a chain, a diamond, a cycle (never two links dropping each other), order kept" do
     let
@@ -148,19 +148,21 @@ spec = describe "the Jira tab's graph (story #363)" do
     has ("width=" <> show (lay.size.w * 0.5)) (at 0.5) `shouldEqual` true
     has ("viewBox=0.0 0.0 " <> show lay.size.w <> " " <> show lay.size.h) (at 0.5) `shouldEqual` true
     has "disabled" (at 1.0) `shouldEqual` false
-    has "disabled" (at 0.2) `shouldEqual` true
+    has "disabled" (at 0.1) `shouldEqual` true
     has "disabled" (at 2.0) `shouldEqual` true
     has "testid=ai.jira.graph.zoom" (htmlFacts (GraphPanel.render ((props tg) { zoom = Nothing }))) `shouldEqual` false
-    clampZoom 0.05 `shouldEqual` 0.2
+    clampZoom 0.05 `shouldEqual` 0.1
     clampZoom 9.0 `shouldEqual` 2.0
     clampZoom (1.0 * zoomStep / zoomStep) `shouldEqual` 1.0
     fitZoom { w: 900.0, h: 600.0 } { w: 1800.0, h: 600.0 } `shouldEqual` 0.5
     fitZoom { w: 900.0, h: 600.0 } { w: 900.0, h: 1200.0 } `shouldEqual` 0.5
     fitZoom { w: 900.0, h: 600.0 } { w: 300.0, h: 200.0 } `shouldEqual` 1.0 -- never blown up
     percent 0.64 `shouldEqual` "64%"
-    stepZoom true 0.64 `shouldEqual` 0.8
+    stepZoom true 0.64 `shouldEqual` 0.75 -- after Fit, the ladder
     stepZoom true 0.9 `shouldEqual` 1.0 -- stops at 100% on the way
-    stepZoom false 1.0 `shouldEqual` 0.8
+    stepZoom false 1.0 `shouldEqual` 0.9
+    stepZoom true 0.97 `shouldEqual` 1.25 -- never a 3% nudge
+    stepZoom false 0.1 `shouldEqual` 0.1
     stepZoom false 1.2 `shouldEqual` 1.0
     stepZoom true 2.0 `shouldEqual` 2.0
 

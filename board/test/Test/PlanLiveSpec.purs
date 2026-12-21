@@ -54,7 +54,7 @@ gprops ss =
   let
     sg = storyGraph noPlanFilter ss
   in
-    { graph: Just sg.graph, missing: false, room: 400.0, flash: Nothing, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: Nothing, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing }
+    { graph: Just sg.graph, missing: false, room: 400.0, flash: Nothing, ids: "ai.plan.graph", lone: "No blockers", none: "No open stories to draw.", wide: Nothing, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing }
 
 spec :: Spec Unit
 spec = describe "Plan live (story #177)" do

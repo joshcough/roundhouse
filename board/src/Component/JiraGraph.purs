@@ -11,6 +11,7 @@ module Component.JiraGraph
   , ticketGraph
   , directLinks
   , graphNote
+  , jiraKey
   , isParentKind
   , ticketUrl
   , jiraWork
@@ -95,9 +96,13 @@ graphNote tg =
   let
     n = length tg.parents
     eps = if n == 0 then [] else [ "Stories only: " <> (if n == 1 then "1 epic" else show n <> " epics") <> " not drawn (" <> S.joinWith ", " tg.parents <> ")." ]
-    imp = if tg.implied == 0 then [] else [ (if tg.implied == 1 then "1 link" else show tg.implied <> " links") <> " a longer chain of arrows already shows left out." ]
+    imp = if tg.implied == 0 then [] else [ (if tg.implied == 1 then "1 link" else show tg.implied <> " links") <> " not drawn: a longer chain of arrows already shows " <> (if tg.implied == 1 then "it." else "them.") ]
   in
     if n == 0 && tg.implied == 0 then Nothing else Just (S.joinWith " " (eps <> imp))
+
+-- | #1907: what the boxes and arrows mean (over the graph in the lane and in the Wide sheet).
+jiraKey :: String
+jiraKey = "Stories only. Arrow: from the story that blocks to the one that waits (direct links only). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
 
 -- | #1907: an issue type above a story (Epic; Initiative, a level above it in Jira's plans). Its tickets are no box.
 isParentKind :: Maybe String -> Boolean

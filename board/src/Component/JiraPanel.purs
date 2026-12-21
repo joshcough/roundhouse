@@ -53,9 +53,7 @@ render p =
         else if null picked then [ empty "ai.jira.empty" "No tickets." ]
         else case p.graph of
           Just gp | not sample ->
-            [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.jira.graph.legend" ] [ HH.text "Stories only. Arrow: from the story that blocks to the one that waits (direct links only). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira." ]
-            , GraphPanel.render gp
-            ]
+            [ GraphPanel.render gp ]
           _ ->
             [ PL.group "ai.jira" { key: "upNext", title: "Up next", rows: map item g.upNext, note: if null g.upNext then Just "Nothing waiting to start." else Nothing } []
             , PL.group "ai.jira" { key: "inProgress", title: "In progress", rows: map item g.inProgress, note: if null g.inProgress then Just "Nothing in progress." else Nothing } []

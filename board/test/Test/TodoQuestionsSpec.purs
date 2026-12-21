@@ -5,7 +5,7 @@ module Test.TodoQuestionsSpec where
 import Prelude
 
 import Bridge.Types.Todo (Todo, decodeTodo, isCardQuestion, isExternal)
-import Component.TodosHelpers (Src(..), Tab(..), followUpLine, parseSrc, passes, optionsClickable, pickTarget, optionLabel, isRecommended, recommendedChip, questionStatus, questionStatusClass, questionTimes, readyCount, srcId, tagClass, tagOf)
+import Component.TodosHelpers (Src(..), Tab(..), followUpLine, parseSrc, passes, optionsClickable, pickTarget, optionLabel, isRecommended, recommendedChip, questionStatus, questionStatusClass, questionTimes, rowCount, srcId, tagClass, tagOf)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (catMaybes, filter)
 import Data.Either (hush)
@@ -65,8 +65,8 @@ spec = describe "to-do questions" do
   it "the Questions chip picks them; Quick leaves them out; For you counts them" do
     ids (filter (passes { from: Questions, change: Nothing }) rows) `shouldEqual` [ 2, 3 ]
     ids (filter (passes { from: Quick, change: Nothing }) rows) `shouldEqual` [ 1 ]
-    readyCount ForYou rows `shouldEqual` 4
-    readyCount ForYou (filter (passes { from: Questions, change: Nothing }) rows) `shouldEqual` 2
+    rowCount ForYou "" rows `shouldEqual` 4
+    rowCount ForYou "" (filter (passes { from: Questions, change: Nothing }) rows) `shouldEqual` 2
     parseSrc (srcId Questions) `shouldEqual` Just Questions
   it "a done question row has a status chip from its outcome; an open one and other rows have none" do
     let

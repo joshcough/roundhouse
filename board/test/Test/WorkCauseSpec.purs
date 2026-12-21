@@ -7,8 +7,9 @@ import Prelude
 
 import Bridge.Types.Agent (Agent, decodeAgent)
 import Component.AgentsHelpers (cardCause, cardState, commitLine, ticketCards, ticketOf, tree)
+import Component.AgentsPanel (replyToCard)
 import Component.AgentsPanel as AgentsPanel
-import Component.ChatHelpers (cardNamed, cardReply, replyBody, replyChip)
+import Component.ChatHelpers (agentReply, cardReply, replyBody, replyChip)
 import Data.Argonaut.Core (stringify)
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..))
@@ -65,13 +66,35 @@ spec = describe "Work card cause (issue #435)" do
   it "the card's Reply quotes its to-do and the cause; with no cause, the to-do alone" do
     stringify (replyBody (cardReply 41 "j1" "stuck" "quiet 22m")) `shouldEqual` """{"kind":"todo","id":41,"about":{"agent":"j1","why":"stuck"}}"""
     stringify (replyBody (cardReply 41 "w1" "" "")) `shouldEqual` """{"kind":"todo","id":41}"""
-    stringify (replyBody (cardReply 0 "w1" "waiting" "on CI")) `shouldEqual` """{"kind":"agent","agent":"w1","snippet":"","about":{"agent":"w1","why":"waiting"}}"""
     let rows = [ agent "w1" "waiting" "grey", quietJob "j1" "w1" "job" "" ]
     replyChip { todos, agents: rows, changes: [], one: "MR" } (cardReply 41 "j1" "stuck" "quiet 22m") `shouldEqual` Just "Re: to-do #41 · stuck: job Start isolated stack; wait for it quiet 22m"
     replyChip { todos, agents: rows, changes: [], one: "MR" } (cardReply 41 "w1" "" "") `shouldEqual` Just "Re: to-do #41 Fix the tick"
-    -- to-do #2143: a story's or Jira ticket's card says the ticket as well as the agent it quotes; the name is never sent
-    replyChip { todos, agents: rows, changes: [], one: "MR" } (cardNamed "ABC-12" (cardReply 0 "w1" "" "")) `shouldEqual` Just "Re: ABC-12 · agent Build SDPC-126 Person data"
-    stringify (replyBody (cardNamed "ABC-12" (cardReply 0 "w1" "waiting" "on CI"))) `shouldEqual` """{"kind":"agent","agent":"w1","snippet":"","about":{"agent":"w1","why":"waiting"}}"""
+  it "to-do #2148: a story's card is answered as the story, a Jira card as the ticket, with the row its header names; the chip says the same" do
+    let
+      rows = [ agent "w1" "waiting" "grey" ]
+      cause = case cards rows of
+        [ c ] -> cardCause 0.0 now c
+        _ -> Nothing
+      chip = replyChip { todos, agents: rows, changes: [], one: "MR" }
+      both r = { chip: chip r, sent: stringify (replyBody r) }
+      story = { key: "story:acme/app#14", kind: "story", ref: "acme/app#14", num: 14, todos: [] }
+      jira = { key: "jira:ABC-12", kind: "jira", ref: "ABC-12", num: 0, todos: [] }
+      todo = { key: "todo:41", kind: "todo", ref: "#41", num: 41, todos: [ 41 ] }
+    both (replyToCard story (Just "Export a song | PDF") Nothing) `shouldEqual`
+      { chip: Just "Re: story acme/app#14 Export a song | PDF", sent: """{"kind":"story","ref":"acme/app#14","snippet":"Export a song | PDF"}""" }
+    both (replyToCard story (Just "Export a song") cause) `shouldEqual`
+      { chip: Just "Re: story acme/app#14 · waiting: agent Build SDPC-126 Person data on main CI", sent: """{"kind":"story","ref":"acme/app#14","snippet":"Export a song","about":{"agent":"w1","why":"waiting"}}""" }
+    both (replyToCard jira (Just "Rate limits") Nothing) `shouldEqual`
+      { chip: Just "Re: ticket ABC-12 Rate limits", sent: """{"kind":"ticket","ref":"ABC-12","snippet":"Rate limits"}""" }
+    both (replyToCard jira Nothing cause) `shouldEqual`
+      { chip: Just "Re: ticket ABC-12 · waiting: agent Build SDPC-126 Person data on main CI", sent: """{"kind":"ticket","ref":"ABC-12","snippet":"","about":{"agent":"w1","why":"waiting"}}""" }
+    -- its row left the board: the story is still what he answers
+    replyChip { todos: [], agents: [], changes: [], one: "MR" } (replyToCard story (Just "Export a song") cause) `shouldEqual` Just "Re: story acme/app#14 Export a song"
+    -- a to-do's card and one agent's own Reply are as before
+    both (replyToCard todo (Just "Fix the tick") cause) `shouldEqual`
+      { chip: Just "Re: to-do #41 · waiting: agent Build SDPC-126 Person data on main CI", sent: """{"kind":"todo","id":41,"about":{"agent":"w1","why":"waiting"}}""" }
+    both (agentReply (agent "w1" "waiting" "grey")) `shouldEqual`
+      { chip: Just "Re: agent Build SDPC-126 Person data", sent: """{"kind":"agent","agent":"w1","snippet":"Build SDPC-126 Person data"}""" }
   it "the panel: the header names the cause as a link to its row, and the card has its own Reply" do
     let
       f = htmlFacts (AgentsPanel.render [] ((props [ agent "w1" "waiting" "grey", quietJob "j1" "w1" "job" "" ]) { now = now }))

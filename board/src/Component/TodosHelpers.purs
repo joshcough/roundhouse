@@ -1,6 +1,6 @@
 -- | The To do panel's pure logic: the five tabs (For you, For Claude, Open, Catch up, Done; the app's TodosTab has all but
 -- | Catch up, docs/plans/2026-12-11-todo-catch-up.md), the ready
--- | counts, a tab's ready rows then its blocked group, the chips' targets, the text filter.
+-- | number, a tab's ready rows then its blocked group, the chips' targets, the text filter.
 module Component.TodosHelpers
   ( Tab(..)
   , tabs
@@ -11,7 +11,7 @@ module Component.TodosHelpers
   , tabId
   , tabOf
   , parseTab
-  , readyCount
+  , rowCount
   , rowsOf
   , isIdle
   , Chip
@@ -125,11 +125,9 @@ tabOf t = case t.tab of
     | t.kind == "for-you" || t.kind == "result" -> ForYou
     | otherwise -> Open
 
--- | The ready rows of a tab (blocked ones are not counted; Done counts nothing; Catch up counts its unseen rows).
-readyCount :: Tab -> Array Todo -> Int
-readyCount Done _ = 0
-readyCount CatchUp ts = length (filter (\t -> tabOf t == CatchUp) ts)
-readyCount tab ts = length (filter (\t -> tabOf t == tab && not (isBlocked t)) ts)
+-- | How many rows a tab lists (to-do #2149): its number, from the function that makes the list, so the two never differ.
+rowCount :: Tab -> String -> Array Todo -> Int
+rowCount tab q ts = let r = rowsOf tab q ts in length r.ready + length r.blocked
 
 matches :: String -> Todo -> Boolean
 matches q t = q == "" || contains (Pattern (toLower q)) (toLower (t.title <> " #" <> show t.id <> maybe "" (" " <> _) t.group)) -- story #358: a group's name finds its rows

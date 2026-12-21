@@ -35,7 +35,7 @@ question = row """{"id": 12, "title": "Submit it for review tonight?", "kind": "
 facts :: Tab -> Array Todo -> Array Int -> Array String
 facts tab todos open = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos, tab, folded: false, filter: "", now: 1000.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk: Nothing, groupFolds: [] }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk: Nothing, groupFolds: [] }
 
 spec :: Spec Unit
 spec = describe "compact to-do rows (to-do #1272)" do

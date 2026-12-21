@@ -116,7 +116,7 @@
 // like every other route. A note may be images alone (no caption).
 //
 // Replies (#1448): POST /v1/terminal, /v1/inbox and /v1/terminal/done take
-// replyTo {kind: "msg"|"note"|"todo", id, snippet?}, {kind: "agent", agent, snippet?} or {kind: "change", change} (replyRef): the row, note, to-do or agent it answers or asks about, quoted
+// replyTo {kind: "msg"|"note"|"todo", id, snippet?}, {kind: "agent", agent, snippet?}, {kind: "change", change} or {kind: "story"|"ticket", ref, snippet?} (replyRef): the row, note, to-do or agent it answers or asks about, quoted
 // as a strip in the chat. `--say`/`--done n "text" --reply-to 12` quotes his
 // row #12; `--reply-to note:3190` quotes a note. A missing snippet is filled
 // from the stored text. The watcher prints "(reply to #n: …)". `--done n` without --reply-to
@@ -400,7 +400,7 @@ import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
 import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
-import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
+import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX, JIRA_KEY} from "./jira.mjs";
 import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storyRef, storiesReplies, storiesPosted, storiesMoveParse, storiesMoveAdd, storiesMoves, storiesMoved, STORIES_BODY_MAX} from "./stories-store.mjs";
 import {workCheckApply, workCheckLine, workCheckEnd} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
@@ -2031,7 +2031,9 @@ function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note =
 // "msg" = a terminal row (the person's). {kind: "agent", agent: "<row id>"} (#1842, reply everywhere): a message about a Work
 // row; a row in the store gets its own label and work kind (agent | job | service), the watcher prints
 // "[re agent|job|service <id> "<label>"] text". {kind: "change", change: "<id>"}: an MRs row, stored with its ref and title
-// ("[re change <id> "<title>"] text"; not in the store: no quote). {kind: "todo", id} (#1856, #2013):
+// ("[re change <id> "<title>"] text"; not in the store: no quote). {kind: "story", ref: "owner/repo#n"} and {kind: "ticket",
+// ref: "ABC-12"} (to-do #2148): a Work card for a story or a Jira ticket; the title is the store's, else the client's, else
+// the ref ("[re story owner/repo#n] text", "[re ticket ABC-12 "<title>"] text"). {kind: "todo", id} (#1856, #2013):
 // a To-do row (Reply on it); the id must name a stored row and the snippet is always its stored title (a client's is ignored),
 // else the quote is dropped; the watcher prints "TERMINAL MSG #n [app]: [re to-do #<id> "<title>"] text". A missing
 // msg/note snippet is filled from the stored row/note.
@@ -2046,7 +2048,7 @@ function replyRef(r) {
   if (x.kind === "change") try { names = changesLoad(CHANGES_FILE).names || null; } catch (err) { /* none: "Change" */ }
   return {...x, who: replyWho(x, names)};
 }
-// Issue #435: a Work card's own Reply quotes its to-do (or its lead agent) and `about` {agent: <row id>, why}: the row
+// Issue #435: a Work card's own Reply quotes its to-do, story or Jira ticket and `about` {agent: <row id>, why}: the row
 // the card's header names as Stuck, Waiting, Needs you or Failed. Kept only for a row in the store and one of those
 // words; its id, work kind and label are the store's. The watcher prints "  about: stuck job <id> "<label>"".
 const REPLY_ABOUT_WHY = ["stuck", "waiting", "needs-you", "failed"];
@@ -2060,7 +2062,7 @@ function replyAbout(r) {
   return {why: x.why, agent: String(a.id).slice(0, 120), work: a.task ? (a.task.service ? "service" : "job") : "agent", snippet: rowTitle(a.label || a.id)};
 }
 function replyRefOf(r) {
-  const x = replyRefOne(r), about = x && (x.kind === "todo" || x.kind === "agent") ? replyAbout(r) : null;
+  const x = replyRefOne(r), about = x && ["todo", "agent", "story", "ticket"].includes(x.kind) ? replyAbout(r) : null;
   return about ? {...x, about} : x;
 }
 function replyRefOne(r) {
@@ -2078,6 +2080,14 @@ function replyRefOne(r) {
     if (!id || id.length > 80) return undefined;
     let c = null; try { const box = changesLoad(CHANGES_FILE); c = box && box.changes.find(x => x.id === id); } catch (err) { /* none */ }
     return c ? {kind: "change", id: 0, change: c.id, ref: String(changeRef(c)).slice(0, 40), snippet: rowTitle(c.title || c.id)} : undefined;
+  }
+  if (r.kind === "story" || r.kind === "ticket") { // a Work card for a story or a Jira ticket (to-do #2148)
+    const key = String(r.ref || "").trim().toUpperCase(), ref = r.kind === "story" ? storyRef(r.ref) : JIRA_KEY.test(key) ? key : null;
+    if (!ref) return undefined;
+    let row = null;
+    if (r.kind === "story") { const box = storiesLoad(STORIES_FILE); row = box && box.stories.find(s => s.ref.toLowerCase() === ref.toLowerCase()); }
+    else { const box = jiraLoad(JIRA_FILE); row = box && (box.lists || []).flatMap(l => l.rows || []).find(x => x.key === ref); }
+    return {kind: r.kind, id: 0, ref: r.kind === "story" && row ? row.ref : ref, snippet: rowTitle(row && (row.title || row.summary)) || replySnippet(r.snippet) || ref};
   }
   if (r.kind === "todo") { // a To-do row replied to (#1856, #2013): its number for the AI, its title as the quote
     // The id must be a whole number naming a row in the store, and the title is always the store's: a client's snippet is

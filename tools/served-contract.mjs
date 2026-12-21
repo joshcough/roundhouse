@@ -141,6 +141,8 @@ export function replySeed() {
     {kind: "agent", id: 0, agent: "j1", work: "job", snippet: "npm test"},
     {kind: "agent", id: 0, agent: "s1", work: "service", snippet: "dev server"},
     {kind: "change", id: 0, change: "o/r!69", ref: "!69", snippet: "Reply chips"},
+    {kind: "story", id: 0, ref: "o/r#14", snippet: "Export a song"},
+    {kind: "ticket", id: 0, ref: "ABC-12", snippet: "Rate limits"},
   ];
 }
 // Changes as stored (changes.json): one per role, a row with no role (mine).

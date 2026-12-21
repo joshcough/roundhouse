@@ -5,7 +5,7 @@ module Test.TodoSourcesSpec where
 import Prelude
 
 import Bridge.Types.Todo (Todo, decodeTodo, isExternal)
-import Component.TodosHelpers (Src(..), Tab(..), endedChip, fileName, noFilter, parseSrc, passes, readyCount, srcId, tagOf)
+import Component.TodosHelpers (Src(..), Tab(..), endedChip, fileName, noFilter, parseSrc, passes, rowCount, srcId, tagOf)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (catMaybes, filter)
 import Data.Either (hush)
@@ -45,9 +45,9 @@ spec = describe "to-do sources" do
     ids (filter (passes { from: Plans, change: Nothing }) rows) `shouldEqual` [ 5 ]
   it "the tabs' counts follow the filter" do
     let f x = filter (passes x) rows
-    readyCount ForYou (f noFilter) `shouldEqual` 3
-    readyCount ForYou (f { from: Issues, change: Nothing }) `shouldEqual` 2
-    readyCount ForClaude (f { from: Plans, change: Nothing }) `shouldEqual` 1
+    rowCount ForYou "" (f noFilter) `shouldEqual` 3
+    rowCount ForYou "" (f { from: Issues, change: Nothing }) `shouldEqual` 2
+    rowCount ForClaude "" (f { from: Plans, change: Nothing }) `shouldEqual` 1
   it "a ci row (a workflow red on main) is external, tagged CI, and reads CI green when its source ticks it" do
     let ci = row """{"id": 6, "title": "CI red: o/r tests", "kind": "for-claude", "source": "ci", "ext": "ci:github:o/r:42", "repo": "o/r", "url": "https://github.com/o/r/actions/runs/1"}"""
     (ci <#> _.source) `shouldEqual` Just "ci"

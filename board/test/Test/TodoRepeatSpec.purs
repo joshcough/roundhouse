@@ -29,10 +29,10 @@ todo :: String -> Maybe Todo
 todo s = parse s >>= decodeTodo
 
 armed :: Maybe Todo
-armed = todo """{"id": 31, "title": "Look at last night's CI", "kind": "for-claude", "detail": "d", "tab": "forClaude", "blocked": true, "repeat": {"text": "daily 07:00", "next": 5000, "runs": 2}, "waits": [{"notBefore": 5000, "label": "next Dec 19 07:00"}], "chips": [{"kind": "repeat", "id": "31", "role": "repeats", "text": "daily 07:00 · next Dec 19 07:00", "tone": "plain"}], "actions": ["delete", "foryou", "later", "pause", "drop"]}"""
+armed = todo """{"id": 31, "title": "Look at last night's CI", "kind": "for-claude", "detail": "d", "tab": "forClaude", "blocked": true, "notBefore": 5000, "repeat": {"text": "daily 07:00", "next": 5000, "runs": 2}, "waits": [{"notBefore": 5000, "label": "next Dec 19 07:00"}], "chips": [{"kind": "repeat", "id": "31", "role": "repeats", "text": "daily 07:00 · next Dec 19 07:00", "tone": "plain"}], "actions": ["delete", "foryou", "later", "pause", "drop"]}"""
 
 paused :: Maybe Todo
-paused = todo """{"id": 33, "title": "Weekly deps", "kind": "for-you", "detail": "d", "tab": "forYou", "blocked": true, "repeat": {"text": "mon 09:00", "paused": true, "runs": 0}, "chips": [{"kind": "repeat", "id": "33", "role": "repeats", "text": "mon 09:00 · paused", "tone": "plain"}], "actions": ["delete", "later", "resume", "drop"]}"""
+paused = todo """{"id": 33, "title": "Weekly deps", "kind": "for-you", "detail": "d", "tab": "forYou", "blocked": true, "notBefore": 9000, "repeat": {"text": "mon 09:00", "paused": true, "runs": 0}, "chips": [{"kind": "repeat", "id": "33", "role": "repeats", "text": "mon 09:00 · paused", "tone": "plain"}], "actions": ["delete", "later", "resume", "drop"]}"""
 
 due :: Maybe Todo
 due = todo """{"id": 32, "title": "Morning summary", "kind": "for-claude", "detail": "d", "tab": "forClaude", "repeat": {"text": "24h", "due": 900, "runs": 1}, "chips": [{"kind": "repeat", "id": "32", "role": "repeats", "text": "24h · due since Dec 18 07:00", "tone": "plain"}], "actions": ["done", "delete", "foryou", "later", "pause", "drop"]}"""
@@ -43,7 +43,7 @@ run = todo """{"id": 34, "title": "Look at last night's CI", "kind": "for-claude
 facts :: Tab -> Maybe Todo -> Array Int -> Maybe Int -> Array String
 facts tab t open dropAsk = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos: fromMaybe [] (pure <$> t), tab, folded: false, filter: "", now: 1000.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, counts: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk, groupFolds: [] }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk, groupFolds: [] }
 
 spec :: Spec Unit
 spec = describe "recurring to-dos (story #324)" do

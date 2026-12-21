@@ -63,7 +63,8 @@ final class BoardShellUITests: XCTestCase {
     }
 
     /// msg #750: on a phone the header is one row: the title, the connection label (the dot and how this device reaches
-    /// the bridge, never a dot alone on its own row), the gear and ?; a tap on the label opens Settings on Connection.
+    /// the bridge, never a dot alone on its own row), the gear and ?. To-do #2010 (PR #422): a tap on the label says what
+    /// its word means (a popover), and its "Connection settings" opens Settings on Connection.
     func testThePhoneHeaderIsOneRowWithTheConnectionLabel() {
         let app = launch()
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15), "the board shell")
@@ -71,7 +72,7 @@ final class BoardShellUITests: XCTestCase {
         let conn = any.matching(NSPredicate(format: "label BEGINSWITH %@", "Connection: ")).firstMatch
         XCTAssertTrue(conn.waitForExistence(timeout: 20), "the connection label")
         let words = ["Direct", "Direct · VPN", "Relay", "Offline"]
-        waitFor("the label says how the app reaches the bridge") { words.contains { conn.label == "Connection: \($0). Open Settings" } }
+        waitFor("the label says how the app reaches the bridge") { words.contains { conn.label == "Connection: \($0). What it means" } }
         let gear = any.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
         let help = app.webViews.buttons["?"].firstMatch
         XCTAssertTrue(gear.exists && help.exists, "the gear and ?")
@@ -90,6 +91,9 @@ final class BoardShellUITests: XCTestCase {
             XCTAssertLessThanOrEqual(help.frame.maxX, app.frame.maxX, "? fits on screen")
         }
         conn.tap()
+        let settings = app.webViews.buttons["Connection settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the label's popover says what it means, with Connection settings")
+        settings.tap()
         XCTAssertTrue(webText(app, "CONNECTION").waitForExistence(timeout: 10) || webText(app, "Connection").exists, "Settings opens on Connection")
     }
 

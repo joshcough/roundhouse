@@ -44,7 +44,7 @@ type Props = { order :: Order, plan :: PlanState, open :: Maybe String, back :: 
 -- | Story #399: changing the order. canDrag: the Mac's own board (the app's relay does not pass the move yet); drag: the
 -- | story being dragged and the spot it would land at (an index among the others); busy: a move is being saved; note:
 -- | what the last move did, in words.
-type Order = { canDrag :: Boolean, drag :: Maybe { ref :: String, over :: Maybe Int }, busy :: Boolean, note :: Maybe { text :: String, bad :: Boolean } }
+type Order = { canDrag :: Boolean, drag :: Maybe { ref :: String, over :: Maybe Int }, busy :: Boolean, note :: Maybe { ref :: String, text :: String, bad :: Boolean } }
 
 noOrder :: Order
 noOrder = { canDrag: false, drag: Nothing, busy: false, note: Nothing }
@@ -117,7 +117,7 @@ render p =
             Just w -> [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text ("No stories " <> w) ], say "ai.plan.noneHow" "Pick All projects on the lane bar to see every story." ] ]
             Nothing -> [ HH.div [ cls [ "plan-setup" ], testId "ai.plan.none" ] [ HH.h3 [ cls [ "plan-setup-title" ] ] [ HH.text "No stories yet" ], say "ai.plan.noneHow" "Ask Claude in chat to write the first story. It shows here after the watcher's next check." ] ]
           else case p.graph of
-            Just gp -> [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.plan.graph.legend" ] [ HH.text "Each box is an open story; done ones only when an arrow joins them. An arrow goes from the story that blocks to the story that waits. Tap a box to open it." ], GraphPanel.render gp ]
+            Just gp -> map (\s -> HH.p [ cls [ "plan-now" ], testId ("ai.plan.graph.now." <> s.ref) ] [ HH.span [ cls [ "dim" ] ] [ HH.text "Being worked on now: " ], HH.text s.title ]) g.inProgress <> [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.plan.graph.legend" ] [ HH.text "The number on a box is its place in the work order, as in the list: Claude starts 1 first; to change the order, switch to List and drag a story. A story sits below the stories that block it, and each row reads left to right in work order. An arrow goes from the story that blocks to the story that waits; done ones show only when an arrow joins them. Tap a box to open it." ], GraphPanel.render gp ]
             Nothing | nothing -> [ empty "ai.plan.empty" (emptyWords pg) ]
             Nothing ->
               [ upNextGroup g.upNext (if null g.upNext then Just (if p.filter.ready then "No story is ready." else "Nothing waiting: every open story has someone on it.") else if noRanks then Just (if pg.order == Nothing then "Nothing is ranked yet: there is no order issue. Pick its repo in Stories settings, then ask Claude in chat to rank the stories." else "Nothing is in the order yet. Ask Claude in chat to rank the stories.") else Nothing)
@@ -147,7 +147,6 @@ render p =
       HH.section [ cls [ "plan-group", "plan-upnext", clsIf (isJust dragged) "dragging-on" ], testId "ai.plan.group.upNext" ]
         ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ("Up next " <> show (length up)) ] ]
             <> (if null up then [] else [ HH.p [ cls [ "dim", "plan-drag-hint" ], testId "ai.plan.dragHint" ] [ HH.text (if canDrag then "Claude starts these from the top. To change the order, drag a story by its grip, or focus the grip and press the up or down arrow." else "Claude starts these from the top.") ] ])
-            <> maybe [] (\n -> [ HH.p [ cls [ "plan-order-note", clsIf n.bad "plan-warn" ], testId "ai.plan.orderNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]) p.order.note
             <> maybe [] (\n -> [ empty "ai.plan.group.upNext.empty" n ]) note
             <> after
             <> [ HH.div [ cls [ "rows" ] ] (mapWithIndex (dragRow canDrag dragged (length up)) up) ]
@@ -161,7 +160,11 @@ render p =
       lastOther = maybe (i == n - 1) (\d -> if d.i == n - 1 then i == n - 2 else i == n - 1) dragged
     in
       HH.div [ cls [ "plan-drag-row", clsIf isDragged "dragging", clsIf (not isDragged && over == Just at) "drop-before", clsIf (not isDragged && lastOther && over == Just (at + 1)) "drop-after" ], testId ("ai.plan.drag." <> s.ref) ]
-        ((if canDrag then [ grip s ] else []) <> [ PL.row "ai.plan" (item s) ])
+        ((if canDrag then [ grip s ] else []) <> [ HH.div [ cls [ "plan-drag-body" ] ] ([ PL.row "ai.plan" (item s) ] <> noteFor s) ])
+  -- what the last move did, under the story moved (where the eye is after a drop)
+  noteFor s = case p.order.note of
+    Just n | n.ref == s.ref -> [ HH.p [ cls [ "plan-order-note", clsIf n.bad "plan-warn" ], testId "ai.plan.orderNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
+    _ -> []
   grip s =
     HH.button
       [ cls [ "plan-grip" ]

@@ -1848,7 +1848,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph .node.story .ord-badge.ob-warn rect.badge-box { fill: var(--warn); }
 .graph .ord-badge text.badge-t { fill: var(--bg); font: 500 11px var(--mono); }
 .graph .ord-badge.ob-now text.badge-t { fill: var(--text); }
-.graph .ord-badge .badge-mark { fill: none; stroke: var(--bg); stroke-width: 1.5; stroke-linejoin: round; }
+.graph .ord-badge .badge-mark { fill: var(--bg); stroke: var(--bg); stroke-width: 1.5; stroke-linejoin: round; }
 .graph .node.story.next-up rect.box { stroke: var(--ok); stroke-width: 2; fill: var(--panel2); }
 .graph text.s.s-next { fill: var(--ok); }
 .graph text.s.s-warn { fill: var(--warn); }
@@ -1860,7 +1860,9 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-order-note { color: var(--ok); }
 .plan-order-note.plan-warn { color: var(--warn); }
 .plan-drag-row { position: relative; display: flex; align-items: stretch; gap: 4px; }
-.plan-drag-row > .row { flex: 1; min-width: 0; }
+.plan-drag-body { flex: 1; min-width: 0; }
+.plan-drag-body > .plan-order-note { margin: 4px 0 2px 12px; }
+.plan-now { margin: 4px 0; font-size: 13px; color: var(--text); }
 .plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: none; border: 1px solid transparent; border-radius: 10px; color: var(--dim); cursor: grab; touch-action: none; }
 .plan-grip:hover { background: var(--panel2); color: var(--text); border-color: var(--grid); }
 .plan-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--text); }

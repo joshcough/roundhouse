@@ -365,3 +365,12 @@ export const trapTabIn = sel => e => () => {
 };
 // story #399: the middle (client y) of each row a drag in the Plan's Up next can land between
 export const midsOf = sel => () => [...document.querySelectorAll(sel)].map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+// story #399: a drag held near the top or bottom of the scrolling lane scrolls it (so a far spot can be reached)
+export const edgeScroll = sel => y => () => {
+  let el = document.querySelector(sel);
+  while (el && !(el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+  const box = el ? el.getBoundingClientRect() : {top: 0, bottom: window.innerHeight};
+  const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, window.innerHeight), edge = 48, step = 24;
+  const by = y < top + edge ? -step : y > bottom - edge ? step : 0;
+  if (by) { if (el) el.scrollTop += by; else window.scrollBy(0, by); }
+};

@@ -11,7 +11,7 @@ module Component.PlanPopover
 
 import Prelude
 
-import Bridge.Types.PlanUsage (PlanUsage, dollarsText, nbLabel, resetText, usedPct)
+import Bridge.Types.PlanUsage (PlanUsage, dollarsText, nbLabel, usedPct, windowLenMs, windowReset)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -19,7 +19,6 @@ import Data.Array (filter, sortWith)
 import Data.Foldable (maximum)
 import Data.Int (round)
 import Data.Maybe (Maybe(..))
-import Data.String.CodeUnits (take)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -44,24 +43,16 @@ rows tz now p = map row (sortWith rank p.windows)
     , used: w.used
     , pct: usedPct w
     , elapsed: elapsed w
-    , resets: "resets " <> resetText tz now w.resetsAt
+    , resets: "resets " <> windowReset tz now w
     , extra: dollarsText w
     , tone: if w.used >= 90.0 then "bad" else case elapsed w of
         Just e | w.used > e * 100.0 -> "warn"
         _ -> ""
     }
   -- how much of the window's time has gone (0..1); a spend limit with no known period has no tick
-  elapsed w = case lenMs w of
+  elapsed w = case windowLenMs w of
     Just len -> Just (max 0.0 (min 1.0 (1.0 - (w.resetsAt - now) / len)))
     Nothing -> Nothing
-  lenMs w = case w.key of
-    "five_hour" -> Just (5.0 * 3600000.0)
-    "spend_limit" -> case w.period of
-      Just "daily" -> Just 86400000.0
-      Just "weekly" -> Just (7.0 * 86400000.0)
-      Just "monthly" -> Just (30.0 * 86400000.0)
-      _ -> Nothing
-    _ -> if take 9 w.key == "seven_day" then Just (7.0 * 86400000.0) else Nothing
 
 -- | "Updated 3m ago" from the newest reading; "" when none says when.
 updatedText :: Number -> PlanUsage -> String

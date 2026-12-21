@@ -14,6 +14,8 @@ module Bridge.Types.PlanUsage
   , PlanChip
   , planChip
   , resetText
+  , windowReset
+  , windowLenMs
   ) where
 
 import Prelude
@@ -21,11 +23,11 @@ import Prelude
 import Data.Argonaut.Core (Json)
 import Data.Array (concatMap, filter, find, mapMaybe, null, sortBy)
 import Data.Foldable (maximum, minimum)
-import Data.Int (round)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
-import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, toLower)
+import Data.Int (floor, round, toNumber)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing, maybe)
+import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, take, toLower)
 import Utils.Json (arr, boolOr, num, obj, str)
-import Utils.Time (clock, dayText, span)
+import Utils.Time (clock, dayText, monthDay, span)
 
 type PlanWindow =
   { key :: String
@@ -53,11 +55,11 @@ decodePlanUsage j = do
     key <- str w "key"
     used <- num w "used"
     resetsAt <- num w "resetsAt"
-    pure { key, label: windowLabel key, used, left: fromMaybe (max 0.0 (100.0 - used)) (num w "left"), resetsAt, at: fromMaybe 0.0 (num w "at"), usedUsd: num w "usedUsd", limitUsd: num w "limitUsd", period: str w "period" }
+    pure { key, label: windowLabel key (fromMaybe "" (str w "period")), used, left: fromMaybe (max 0.0 (100.0 - used)) (num w "left"), resetsAt, at: fromMaybe 0.0 (num w "at"), usedUsd: num w "usedUsd", limitUsd: num w "limitUsd", period: str w "period" }
 
 
--- | The window's words and its place in the list, from the shared views/plan-usage.mjs (PlanUsage.js).
-foreign import windowLabel :: String -> String
+-- | The window's words (its key, then its period or "") and its place in the list, from the shared views/plan-usage.mjs (PlanUsage.js).
+foreign import windowLabel :: String -> String -> String
 
 foreign import windowRank :: String -> Int
 
@@ -69,6 +71,26 @@ resetText tz now ms =
     tomorrow = dayText tz (now - 86400000.0) ms == "Today" -- now - 1 day lands on the reset's day: it is tomorrow
   in
     (if d == "Today" then "today" else if tomorrow then "tomorrow" else d) <> " " <> clock tz ms
+
+-- | When a window resets, as its own row says it. A month is a date alone ("Jan 1"), as Claude's own usage page says it:
+-- | it turns at midnight UTC, so that day is read in UTC (in the US the local time is still the evening before).
+windowReset :: Number -> Number -> PlanWindow -> String
+windowReset tz now w =
+  if w.period == Just "monthly" then monthDay (if atUtcMidnight then 0.0 else tz) w.resetsAt
+  else resetText tz now w.resetsAt
+  where
+  atUtcMidnight = toNumber (floor (w.resetsAt / 86400000.0)) * 86400000.0 == w.resetsAt
+
+-- | How long a window runs; Nothing: unknown (a spend limit with no period), so no pace.
+windowLenMs :: PlanWindow -> Maybe Number
+windowLenMs w = case w.key of
+  "five_hour" -> Just (5.0 * 3600000.0)
+  "spend_limit" -> case w.period of
+    Just "daily" -> Just 86400000.0
+    Just "weekly" -> Just (7.0 * 86400000.0)
+    Just "monthly" -> Just (30.0 * 86400000.0)
+    _ -> Nothing
+  _ -> if take 9 w.key == "seven_day" then Just (7.0 * 86400000.0) else Nothing
 
 -- | "$314 of $500 a month used" ("" when the gateway sent no dollars).
 dollarsText :: PlanWindow -> String
@@ -96,7 +118,7 @@ nbLabel = replaceAll (Pattern "-") (Replacement "\x2011")
 
 
 -- | The header's chip (always visible): the week's percent USED ("Week 19%"), then the 5-hour window's when there is
--- | one ("5h 12%"); `short` is the lead window's percent alone, for a phone. `tone` is "bad" from 90% used, "warn" when
+-- | one ("5h 12%"). An account with a monthly allotment and no week: "Month 90% · resets Jan 1". `short` is the lead window's percent alone, for a phone. `tone` is "bad" from 90% used, "warn" when
 -- | a window is used faster than its time has gone (pace), else "". `tip` spells it out for the title and aria-label.
 type PlanChip = { word :: String, long :: String, short :: String, tone :: String, tip :: String }
 
@@ -110,24 +132,21 @@ planChip tz now p = do
     shown = [ lead ] <> maybe [] pure five
     toneOf w = if w.used >= 90.0 then 2 else if paced w then 1 else 0
     worst = fromMaybe 0 (maximum (map toneOf shown))
-    word = if lead.key == "seven_day" then "Week" else nbLabel lead.label
-    what = if lead.key == "seven_day" then "this week's plan" else "the " <> toLower lead.label <> (if lead.key == "five_hour" then " window" else "")
-    tip = usedPct lead <> " of " <> what <> " used, resets " <> resetText tz now lead.resetsAt
+    month = lead.key == "spend_limit" && lead.period == Just "monthly"
+    word = if lead.key == "seven_day" then "Week" else if month then "Month" else nbLabel lead.label
+    what = if lead.key == "seven_day" then "this week's plan" else if month then "this month's plan" else "the " <> toLower lead.label <> (if lead.key == "five_hour" then " window" else "")
+    tip = usedPct lead <> " of " <> what <> " used, resets " <> windowReset tz now lead
       <> maybe "" (\w -> ". 5-hour window: " <> usedPct w <> " used, resets in " <> span (w.resetsAt - now)) five
       <> (if worst == 2 then ". Almost used up." else if worst == 1 then ". Used faster than the time has gone." else "")
   pure
     { word
-    , long: word <> " " <> usedPct lead <> maybe "" (\w -> " · 5h " <> usedPct w) five
+    , long: word <> " " <> usedPct lead <> maybe "" (\w -> " · 5h " <> usedPct w) five <> (if month && isNothing five then " · resets " <> windowReset tz now lead else "")
     , short: usedPct lead
     , tone: if worst == 2 then "bad" else if worst == 1 then "warn" else ""
     , tip
     }
   where
-  -- used ahead of the time elapsed in the window (the week is 7 days, the 5-hour window 5 hours)
-  paced w = case windowMs w.key of
+  -- used ahead of the time elapsed in the window
+  paced w = case windowLenMs w of
     Just len -> let elapsed = max 0.0 (min 1.0 (1.0 - (w.resetsAt - now) / len)) in w.used > elapsed * 100.0
     Nothing -> false
-  windowMs = case _ of
-    "seven_day" -> Just (7.0 * 86400000.0)
-    "five_hour" -> Just (5.0 * 3600000.0)
-    _ -> Nothing

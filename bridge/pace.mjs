@@ -126,7 +126,7 @@ export function pacePlan({pace, report = null, base = 3, now, auto = null, force
       const w = live[other.by];
       out.status = other.limit === 0 ? "spent" : "on track"; out.limit = other.limit; out.by = other.by;
       if (other.by === "spend_limit") out.source = "auto"; // a spend limit is the account's limit: no weekly form. Only a 5-hour window: the weekly form is still wanted
-      out.line = `${windowLabel(other.by)}: ${pct1(other.left)}% left, resets in ${spanText(w.resetsAt - now)}. Limit now: ${other.limit === 0 ? "no new workers until the reset" : workers(other.limit) + " at once"}${other.limit === base || other.limit === 0 ? "" : ` (normally ${base})`}.`;
+      out.line = `${windowLabel(other.by, w.period)}: ${pct1(other.left)}% left, resets in ${spanText(w.resetsAt - now)}. Limit now: ${other.limit === 0 ? "no new workers until the reset" : workers(other.limit) + " at once"}${other.limit === base || other.limit === 0 ? "" : ` (normally ${base})`}.`;
       autoFact(); return out;
     }
     out.line = r ? `The reset has passed: enter this week's reading. Until then: up to ${workers(base)} at once.` : `Enter how much of your weekly plan is used and when it resets. Until then: up to ${workers(base)} at once.`;

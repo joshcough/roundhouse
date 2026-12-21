@@ -6,6 +6,7 @@ module Utils.Time
   , secondsAgo
   , clock
   , dayText
+  , monthDay
   , fullText
   , stamp
   , sameDay
@@ -83,6 +84,10 @@ dayText tz now ms =
     if a.day == n.day then "Today"
     else if a.day == n.day - 1 then "Yesterday"
     else fromMaybe "" (index months (a.month - 1)) <> " " <> show a.date <> (if a.year == n.year then "" else " " <> show a.year)
+
+-- | "Jan 1": a day with no year, for a date known to be near.
+monthDay :: Number -> Number -> String
+monthDay tz ms = let a = local tz ms in fromMaybe "" (index months (a.month - 1)) <> " " <> show a.date
 
 weekdays :: Array String
 weekdays = [ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" ]

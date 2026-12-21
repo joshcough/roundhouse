@@ -20,6 +20,7 @@
 //   node board/tools/shots.mjs <port> --transcript <out dir>  (story #152: Settings > General > Save transcript at 390 touch and 1194, Default and Huge: a new device saves
 //                                         the whole conversation, a second save only the note added since, a third says nothing is new; the button 44 px under a finger; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --scroll <out dir>  (to-do #1257: the chat at 390 touch with notes arriving: no touch listener a scroll waits on, no redraw on the touch that starts a drag on a note, every drag moves the list; to-do #1290: with a question card up the log keeps its room and a drag on the card moves it, the New messages pill covers nothing, a small pull from the end stays put, the reactions bar stays open after the lift; to-do #1338: the 1 s redraw under 16 ms at 340 and 520 notes, a long press with 520 in the normal press time, at Huge the newest note above the card and the log kept at its end; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --phone-cards <out dir>  (to-do #2005: Chat at 390 touch: the Claude-asks card folded under 160 px with his newest message and tick in view after Send, an "Answered:" line, empty Send says why, Claude's state once in the header, a question note's reply quote, an option tapped offline queued and sent once; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -1465,6 +1466,80 @@ async function scrollRun(port, out) {
   return failed;
 }
 
+// To-do #2005: Chat on a phone (390 px, touch) with seed.mjs's rows: the "Claude asks" card folded under 160 px with the
+// newest message and its tick in view above it after Send; a tap on an option leaves an "Answered:" line; Send with an
+// empty box says why; Claude's state once in the header; a reply quote of a --ask note is the question; an option of a
+// note question tapped with the network off waits in the queue and goes once when it is back.
+async function phoneCardsRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, name), Buffer.from(r.data, "base64")); };
+  const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
+  const tap = async sel => { const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({block: "nearest"}); const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`); if (!at) return false; await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(150); return true; };
+  try {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`localStorage.clear()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2800);
+    await tap(".tabs .tab-chat"); await sleep(1200);
+    // 1. the card is folded: one line of question and its options, under 160 px
+    const card = await js(`(() => { const c = document.querySelector(".card.question"); if (!c) return null; const r = c.getBoundingClientRect(); return {h: Math.round(r.height), fold: c.classList.contains("fold"), opts: c.querySelectorAll(".option").length}; })()`);
+    say(card && card.fold && card.h < 160, `the Claude-asks card is folded on a phone (${card && card.h} px, under 160)`, card);
+    await shot("1-card-folded.png");
+    // 2. Send: the newest message and its tick are in view, above the card
+    await b.evalJs(`(() => { const t = document.querySelector("#composer"); t.focus(); document.execCommand("insertText", false, "Is the Piano build signed yet?"); })()`); await sleep(200);
+    await tap('[data-testid="ai.chat.send"]'); await sleep(2500);
+    const seen = await js(`(() => { const l = document.querySelector(".chatlog").getBoundingClientRect(); const bs = [...document.querySelectorAll(".chatlog .bubble.mine")]; const m = bs[bs.length - 1]; if (!m) return null; const r = m.getBoundingClientRect(); const t = m.querySelector(".tick, .pending-line"); const tr = t && t.getBoundingClientRect(); return {text: m.textContent.slice(0, 40), inView: r.top >= l.top - 1 && r.bottom <= l.bottom + 1, tick: !!tr && tr.top >= l.top && tr.bottom <= l.bottom}; })()`);
+    say(seen && seen.inView && seen.tick && /Piano build signed/.test(seen.text), "after Send his newest message and its tick are in view above the card", seen);
+    await shot("2-after-send.png");
+    // 3. "Show all" opens the card whole; a tap on an option answers it and leaves a line
+    await tap('.card.question .card-fold'); await sleep(300);
+    const open = await js(`(() => { const c = document.querySelector(".card.question"); return c && !c.classList.contains("fold") && !!c.querySelector(".opt-desc") && getComputedStyle(c.querySelector(".opt-desc")).display !== "none"; })()`);
+    say(open, "Show all opens the card whole (the options' descriptions show)", open);
+    await shot("3-card-open.png");
+    await tap('.card.question .option'); await sleep(2500);
+    const trace = await js(`(() => { const t = [...document.querySelectorAll(".chatlog .sep.trace")].pop(); return {cards: document.querySelectorAll(".card.question").length, line: t ? t.textContent : null}; })()`);
+    say(trace.cards === 0 && trace.line === "Answered: Moon", `an answered card leaves "Answered: Moon" in the log (${trace.line})`, trace);
+    await shot("4-answered.png");
+    // 4. Send with an empty box says why
+    await tap('[data-testid="ai.chat.send"]'); await sleep(1200);
+    const why = await js(`(() => { const n = document.querySelector('[data-testid="ai.chat.sendNote"]'); return n ? n.textContent : null; })()`);
+    say(/^Nothing to send yet/.test(why || ""), `Send with an empty box says why (${why})`, why);
+    await shot("5-empty-send.png");
+    // 5. the header says Claude's state once
+    const header = await js(`(document.querySelector("header.top").innerText.match(/not running/g) || []).length`);
+    say(header <= 1, `"not running" is in the header at most once (${header})`, header);
+    // 6. a reply quote of the --ask note is the question
+    await b.evalJs(`(() => { const n = [...document.querySelectorAll(".bubble.theirs")].find(x => x.querySelector(".note-qs")); n && n.scrollIntoView({block: "center"}); })()`); await sleep(300);
+    const replied = await js(`(() => { const n = [...document.querySelectorAll(".bubble.theirs")].find(x => x.querySelector(".note-qs")); const r = n && n.querySelector(".reply-btn"); if (!r) return null; r.click(); return true; })()`); await sleep(400);
+    const chip = await js(`(() => { const a = document.querySelector('[data-testid="ai.chat.about"] .about-text'); return a ? a.textContent : null; })()`);
+    say(replied && chip && !/QUESTION|Options:/.test(chip), `a reply quote of a question note is the question (${chip})`, chip);
+    await shot("6-reply-quote.png");
+    await tap('[data-testid="ai.chat.about.clear"]');
+    // 7. offline: a tap on a note question's option waits in the queue; back online it goes once
+    await b.send("Network.enable");
+    await b.send("Network.emulateNetworkConditions", {offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+    await sleep(500);
+    const optSel = '.note-q:not(.settled) .note-q-options .option';
+    const optText = await js(`(() => { const o = document.querySelector(${JSON.stringify(optSel)}); return o ? o.querySelector(".opt-label").textContent : null; })()`);
+    await tap(optSel); await sleep(1500);
+    await tap(optSel); await sleep(500); // a second tap: nothing (no buttons while it waits)
+    const waiting = await js(`(() => { const q = [...document.querySelectorAll(".note-q")].find(x => /Waiting to send/.test(x.textContent)); const p = document.querySelectorAll(".bubble.pending").length; return {card: !!q, pending: p, error: !!document.querySelector(".note-q .send-error")}; })()`);
+    say(waiting.card && waiting.pending === 1 && !waiting.error, "offline, a tapped option waits in the queue: the card says so, one pending bubble, no Not sent", waiting);
+    await b.evalJs(`(() => { const p = document.querySelector(".bubble.pending"); p && p.scrollIntoView({block: "end"}); })()`); await sleep(300);
+    await shot("7-offline-queued.png");
+    await b.send("Network.emulateNetworkConditions", {offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+    await sleep(14000);
+    const after = await js(`(() => ({pending: document.querySelectorAll(".bubble.pending").length, sent: [...document.querySelectorAll(".chatlog .bubble.mine .text")].filter(t => t.textContent.trim() === ${JSON.stringify(optText)}).length}))()`);
+    say(after.pending === 0 && after.sent === 1, `back online the answer went once (${after.sent} message "${optText}", ${after.pending} pending)`, after);
+    await shot("8-online-sent.png");
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -1481,6 +1556,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--diff") process.exit(await diffRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--history") process.exit(await historyRun(port, process.argv[4] || "shots", process.argv[5] || undefined) ? 1 : 0);
   else if (process.argv[3] === "--todos") process.exit(await todosRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--phone-cards") process.exit(await phoneCardsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--scroll") process.exit(await scrollRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--tickets") process.exit(await ticketsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);

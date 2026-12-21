@@ -178,3 +178,29 @@ writes them here from its Catch up list; edit or remove an entry freely.
 - Link back: to-do #1033 (the To-do tab's Catch up)
 
 <!-- decision 2026-12-18 #1033 -->
+
+## 2026-12-21
+
+### Tell the owner: One 'osascript ... System Events' call I ran to list app names timed out after 2 minutes (AppleEvent -1712, a sign an Automation prompt may have been waiting). An 'allow Terminal/Claude to 
+
+- Worth knowing: your to-do, done by Claude
+- Why: Proof: Nothing is proved yet. What I found: in the Mac app the board is the keyed web board (native=false; MacShell.swift sets only nrNativeShell). So a drop the web view passes to the page goes the same way as in a browser: locateFiles, then POST /v1/board/paths, then paths in the box. The open question is only whether the iOS WKWebView ('Designed for iPad') hands Finder files and folders to the 
+- Link back: to-do #1552 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-21 #1552 -->
+
+### Tell the owner: Optional: worker pacing from the plan, by adding one line under ## Limits in ~/.claude-home/coordinator.md (default stays off, fixed 2 workers)
+
+- Worth knowing: your to-do, done by Claude
+- Why: Proof: tests/plan-usage.test.mjs 20/20 pass (recorded status line samples for Max and a gateway plus a real rate_limit_event; includes bridge-level GET /v1/status + /v1/tokens tests); tests/pace.test.mjs 8/8; tests/queue-ready.test.mjs 18/18; docs-check, changelog, scrub, token-overhead, coordinator-attention, dev-skills-words, claude-install all pass; board spago test 728/728 (new PlanUsageSpec).
+- Link back: to-do #1796 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-21 #1796 -->
+
+### Tell the owner: After the update, look at the usage popover on the work board: it should show dollars of the monthly limit. If it does not, the Plan usage row in Settings > Watchers says why.
+
+- Worth knowing: your to-do, done by Claude
+- Why: Proof: No tokens spent: one real pass on the home login took 1.7 s. The only message back was 1 control_response: no assistant message, no result, session cost 0, API time 0 ms, 0 models used. It read the week as 31.4%; the status line's own reading was 31%. Fast tier: 'recorded usage-watcher trying at 7693114c2 (fast tier passed)', 96 test files plus board build and stamp; the full suite was queu
+- Link back: to-do #2079 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-21 #2079 -->

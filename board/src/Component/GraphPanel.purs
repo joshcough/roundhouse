@@ -6,6 +6,8 @@
 -- | smaller, dotted, a checkbox and a "To do" tag), the `dashed` edges (a to-do naming an MR) dashed, and a legend.
 module Component.GraphPanel
   ( Props
+  , Badge
+  , badgeWidth
   , mrBox
   , render
   , targetOf
@@ -51,7 +53,18 @@ import Web.UIEvent.KeyboardEvent as KE
 -- | each box's row, given (Graph.Layout makeRanked; Nothing: the longest path, as before). `showDone`: the Show done
 -- | checkbox in the bar, and whether it is on (Nothing: no checkbox). `lead`: a line in plain text over the key (the
 -- | Jira graph: the stories free to start).
-type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean, lead :: Maybe String }
+-- | `badge` (story #399): a box's work-order badge by its id; `ordered`: inside a row the boxes keep their order
+-- | (Graph.Layout makeOrdered).
+type Props = { badge :: String -> Maybe Badge, ordered :: Boolean, graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean, lead :: Maybe String }
+
+-- | Story #399: a box's badge on its top-left corner. tone: "num" (its number in the work order, gold), "warn" (planned
+-- | before its own blocker: a warning mark and the number), "now" (being worked on). next: the next one up (the ok
+-- | border and "Next up"). sub: words that replace the state on the box's last line; label: read out with the box.
+type Badge = { text :: String, tone :: String, next :: Boolean, sub :: Maybe String, label :: String }
+
+-- | The badge's width: its words in mono 11 (about 6.6 px a character), the warning mark, at least round.
+badgeWidth :: Badge -> Number
+badgeWidth b = max 20.0 (12.0 + 6.6 * toNumber (length b.text) + (if b.tone == "warn" then 12.0 else 0.0))
 
 targetOf :: Node -> Maybe String
 targetOf n
@@ -97,7 +110,7 @@ render p = case p.graph of
     Nothing -> empty (p.ids <> ".empty") p.none
   Just g ->
     let
-      lay = if isJust p.ranks then L.makeRanked g (fromMaybe M.empty p.ranks) else if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
+      lay = if p.ordered then L.makeOrdered g 3 (max 0.0 p.room) else if isJust p.ranks then L.makeRanked g (fromMaybe M.empty p.ranks) else if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
       byId = M.fromFoldable (map (\n -> Tuple n.id n) g.nodes)
     in
       HH.div [ cls [ "graph-wrap", clsIf (isJust p.zoom) "zoomable" ], testId (p.ids <> ".view") ]
@@ -207,6 +220,9 @@ render p = case p.graph of
         _ -> "other"
       -- story #363: a Jira box: its link, category and live work
       jb = A.find (\j -> j.id == id) p.jira
+      bd = p.badge id
+      isNext = maybe false _.next bd
+      ahead = maybe false (\b -> b.tone == "warn") bd
       jWork = maybe [] _.work jb
       jUrl = jb >>= _.url
       -- to-do #1928: nothing open blocks it; while Jira calls it new (Backlog, To Do) its status reads "Ready"
@@ -229,7 +245,7 @@ render p = case p.graph of
         Just x | isTodo x -> "#" <> maybe'' x.todo <> " · " <> kindName x.kind <> (if isBlocked x then " · waits" else if isDone x then " · done" else "")
         Just x | x.type == "agent" -> "agent · " <> fromMaybe "" x.status
         Just x | x.type == "change" -> fit 26 (fromMaybe "merge request" x.status)
-        Just x | x.type == "story" -> fromMaybe "" x.label <> " · " <> storyWord (fromMaybe "" x.status)
+        Just x | x.type == "story" -> fromMaybe "" x.label <> " · " <> fromMaybe (storyWord (fromMaybe "" x.status)) (bd >>= _.sub)
         Just x | x.type == "issue" -> fromMaybe "" x.label <> " · not a story"
         Just x | x.type == "jira" -> fit 26 (fromMaybe "" x.label <> " · " <> jStatus x)
         Just x -> x.type
@@ -269,7 +285,22 @@ render p = case p.graph of
                  ]
         | otherwise =
             mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 22.0 + 17.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) lines
-              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] (subParts sub) ]
+              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes (map HH.ClassName [ "s", clsIf (ahead && isJust (bd >>= _.sub)) "s-warn", clsIf (isNext && not ahead) "s-next" ]) ] (subParts sub) ]
+      -- story #399: the work-order badge, astride the box's top-left corner (clear of the arrows, which land top-centre)
+      badgeSvg = case bd of
+        Nothing -> []
+        Just b ->
+          let
+            w = badgeWidth b
+            x0 = r.x + 2.0
+            warnMark = if b.tone == "warn" then [ SE.path [ SA.classes [ HH.ClassName "badge-mark" ], SA.d [ m Abs (x0 + 5.0) (r.y + 5.0), l Abs (x0 + 10.0) (r.y - 5.0), l Abs (x0 + 15.0) (r.y + 5.0), l Abs (x0 + 5.0) (r.y + 5.0) ] ] ] else []
+          in
+            [ SE.g [ SA.classes (map HH.ClassName [ "ord-badge", "ob-" <> b.tone ]), testId (p.ids <> ".badge." <> id), HP.attr (HH.AttrName "aria-hidden") "true" ]
+                ( [ SE.rect [ SA.x x0, SA.y (r.y - 10.0), SA.width w, SA.height 20.0, SA.rx 10.0, SA.classes [ HH.ClassName "badge-box" ] ] ]
+                    <> warnMark
+                    <> [ SE.text [ SA.x (x0 + w / 2.0 + (if b.tone == "warn" then 6.0 else 0.0)), SA.y (r.y + 4.0), SA.classes [ HH.ClassName "badge-t" ], HP.attr (HH.AttrName "text-anchor") "middle" ] [ HH.text b.text ] ]
+                )
+            ]
       strip = { x: r.x, y: r.y, w: r.w }
       isJiraBox = (_.type <$> n) == Just "jira"
       jiraLabel = "Jira " <> id <> ": " <> title <> ", " <> fromMaybe "" (n >>= _.status) <> (if jReady then ", ready: nothing open blocks it" else "") <> (if maybe false _.outside jb then ", linked from a ticket in the query" else "") <> (if null jWork then "" else ". " <> S.joinWith ". " jWork) <> (if isJust jUrl then ". Opens in Jira" else "")
@@ -283,16 +314,16 @@ render p = case p.graph of
     in
       SE.g [ SA.classes [ HH.ClassName "gwrap" ] ]
         ( [ linkTo $ SE.g
-        ( [ SA.classes (map HH.ClassName [ "node", kind, clsIf mrTodo "mr-todo", clsIf mrChange "mr-change", clsIf problem "problem", clsIf (isJust target && p.flash == target) "flash", clsIf (elem id p.dim) "dim", clsIf jReady "ready-go", maybe "" kindClass n ])
+        ( [ SA.classes (map HH.ClassName [ "node", kind, clsIf isNext "next-up", clsIf ahead "ahead", clsIf mrTodo "mr-todo", clsIf mrChange "mr-change", clsIf problem "problem", clsIf (isJust target && p.flash == target) "flash", clsIf (elem id p.dim) "dim", clsIf jReady "ready-go", maybe "" kindClass n ])
           , testId (p.ids <> ".node." <> id)
           ]
             <> (if target == Nothing then [] else [ HP.tabIndex 0, HP.attr (HH.AttrName "role") "button" ]) -- story #177: an outside issue opens nothing
-            <> (if isJiraBox && isJust jUrl then [] else [ HP.attr (HH.AttrName "aria-label") (if isJiraBox then jiraLabel else (if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem) ]) -- a Jira box's link carries it
+            <> (if isJiraBox && isJust jUrl then [] else [ HP.attr (HH.AttrName "aria-label") (if isJiraBox then jiraLabel else (if mrChange then "MR " else if mrTodo then "To do: " else "") <> title <> ", " <> (if isChange then fromMaybe sub (n >>= _.status) else sub) <> maybeProblem <> maybe "" (\b -> ". " <> b.label) bd) ]) -- a Jira box's link carries it
             <> case target of
               Just t -> [ HE.onClick \_ -> Jump t, HE.onKeyDown \e -> if KE.key e == "Enter" || KE.key e == " " then Jump t else Tick ]
               Nothing -> []
         )
-        ( [ SE.rect [ SA.x ri.x, SA.y ri.y, SA.width ri.w, SA.height ri.h, SA.rx (if mrTodo then 14.0 else 8.0), SA.classes [ HH.ClassName "box" ] ] ] <> body )
+        ( [ SE.rect [ SA.x ri.x, SA.y ri.y, SA.width ri.w, SA.height ri.h, SA.rx (if mrTodo then 14.0 else 8.0), SA.classes [ HH.ClassName "box" ] ] ] <> body <> badgeSvg )
         ]
           <> case n >>= p.bar of
             Just b -> [ RowActions.renderSvg (panelOf p.ids) id b strip ]

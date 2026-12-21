@@ -71,7 +71,7 @@ agents = mapMaybe (\s -> hush (jsonParser s) >>= decodeAgent)
   ]
 
 props :: TicketGraph -> GraphPanel.Props
-props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just true, lead: readyLead tg }
+props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just true, lead: readyLead tg }
 
 ids :: Graph -> Array String
 ids g = map _.id g.nodes

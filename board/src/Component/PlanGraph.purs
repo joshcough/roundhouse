@@ -2,20 +2,28 @@
 -- | that blocks to the story that waits. A closed story or an issue that is not a story on the list is kept only when an
 -- | arrow joins it to a story shown (so a chain is not cut) and is drawn dimmed. Drawn by GraphPanel with the to-do
 -- | graph's layout (Graph.Layout); a story box's target is "story:<ref>", which opens its page (Board.jump).
+-- | Story #399: the work order. Rows stay the dependency layers; inside a row the boxes go left to right in work order
+-- | (the layout keeps it: GraphPanel's `ordered`); each Up next box carries its number (the list's 1, 2, 3), a story being
+-- | worked on "Now", the next one up a "Next up" accent, and a story planned before its own blocker a warning.
 module Component.PlanGraph
   ( storyGraph
   , storyNode
+  , nextUp
   ) where
 
 import Prelude
 
 import Bridge.Types.Graph (Edge, Graph, Node)
 import Bridge.Types.Story (Story, StoryLink)
-import Component.PlanHelpers (PlanFilter, findStory, groups, shortRef)
+import Component.GraphPanel (Badge)
+import Component.PlanHelpers (PlanFilter, aheadOfBlocker, findStory, groups, noPlanFilter, orderOf, shortRef)
 import Control.Alt ((<|>))
-import Data.Array (concatMap, elem, filter, head, nub, nubByEq)
+import Data.Array (concatMap, elem, filter, find, head, mapWithIndex, null, nub, nubByEq)
+import Data.Map (Map)
+import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (toLower)
+import Data.Tuple (Tuple(..))
 
 -- | A story's box: its reference as the id and the label, its title, and its state as the status.
 storyNode :: Story -> Node
@@ -27,12 +35,17 @@ issueNode :: StoryLink -> Node
 issueNode l =
   { id: l.ref, type: "issue", todo: Nothing, kind: Nothing, title: Just (fromMaybe l.ref l.title), status: Just (if l.open then "open" else "closed"), order: Nothing, agent: Nothing, change: Nothing, label: Just (shortRef l.ref), problem: Nothing, unseen: false }
 
--- | The graph of the stories the list shows (its filters apply), and the ids drawn dimmed (kept only for an arrow).
-storyGraph :: PlanFilter -> Array Story -> { graph :: Graph, dim :: Array String }
+-- | The next one up: the first Up next story that is ready and nobody is on (GET /v1/stories's `next`).
+nextUp :: Array Story -> Maybe String
+nextUp all = _.ref <$> find (\s -> s.state == "ready" && null s.on) (groups noPlanFilter all).upNext
+
+-- | The graph of the stories the list shows (its filters apply), the ids drawn dimmed (kept only for an arrow), and each
+-- | story box's badge (story #399), by its id.
+storyGraph :: PlanFilter -> Array Story -> { graph :: Graph, dim :: Array String, badges :: Map String Badge }
 storyGraph f all =
   let
     g = groups f all
-    shown = g.upNext <> g.inProgress -- closed stories only when an arrow joins them (dimmed)
+    shown = g.inProgress <> g.upNext -- closed stories only when an arrow joins them (dimmed); story #399: the ones being worked on first
     shownRefs = map (toLower <<< _.ref) shown
     isShown r = elem (toLower r) shownRefs
     -- arrows: blocker → the story that waits, from each shown story's Blocked by and Blocks
@@ -50,7 +63,28 @@ storyGraph f all =
         ls = filter (\l -> toLower l.ref == toLower r) (concatMap (\s -> s.blockedBy <> s.blocks) shown)
       in
         head (filter (\l -> l.title /= Nothing) ls) <|> head ls
+    -- story #399: the layout's order is the work order: the ones being worked on first, then Up next by number
+    nums = orderOf all
+    next = nextUp all
+    badgeOf s = case M.lookup (toLower s.ref) nums of
+      Just n ->
+        let
+          ahead = aheadOfBlocker nums s
+          isNext = Just s.ref == next
+        in
+          { text: show n
+          , tone: if ahead /= Nothing then "warn" else "num"
+          , next: isNext
+          , sub: case ahead of
+              Just a -> Just ("Blocked by " <> show a.n)
+              Nothing -> if isNext then Just "Next up" else Nothing
+          , label: "Number " <> show n <> " in the work order" <> (if isNext then ", next up" else "") <> case ahead of
+              Just a -> ". Planned before its blocker, " <> a.title <> ", number " <> show a.n
+              Nothing -> ""
+          }
+      Nothing -> { text: "Now", tone: "now", next: false, sub: Nothing, label: "Being worked on now" }
   in
-    { graph: { last: 0, days: 0, nodes: map storyNode shown <> extra, edges }
+    { graph: { last: 0, days: 0, nodes: mapWithIndex (\i s -> (storyNode s) { order = Just i }) shown <> extra, edges }
     , dim: extraRefs
+    , badges: M.fromFoldable (map (\s -> Tuple s.ref (badgeOf s)) (filter _.open shown))
     }

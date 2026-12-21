@@ -20,6 +20,8 @@
 //   5. The answer names Claude's answers that wait to be posted: each is posted under its story as a comment that
 //      starts "(Claude)", and the bridge is told. A posted answer is noted in stories-poll-state.json first, so one
 //      whose report was lost is never posted twice.
+//   6. It also names his drags on the Plan's Up next (story #399, `moves`): each is written to the order issue as
+//      `stories.mjs rank` writes it (rankStory), and the bridge is told ({moved}); a refused one is told too.
 // Exit 0 with a WATCHER-SUMMARY line; 1 when a repo or the bridge failed (the reason is the last stderr line).
 // --bridge defaults to this checkout's tools/bridge.mjs; --gh replaces `gh` (the tests' fake forge). Nothing runs
 // through a shell; what the forge sends back is data.
@@ -29,7 +31,7 @@ import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import * as F from "./stories-format.mjs";
-import {GhError, makeGh, hub, readConfig, world, blockers, ordered} from "./stories.mjs";
+import {GhError, makeGh, hub, readConfig, world, blockers, ordered, rankStory} from "./stories.mjs";
 import {readJson, writeJson} from "./watcher-pass.mjs";
 import {readLimit, waitLine} from "./github-limit.mjs";
 
@@ -109,10 +111,25 @@ export function pass({cfg, gh, bridge, stateDir, now = Date.now()}) {
       if (stateFile) writeJson(stateFile, {posted}); // before the bridge is told: a lost report never posts it twice
     } catch (err) { if (!(err instanceof GhError)) throw err; errors.push(`the answer to message ${r.id} was not posted on ${F.refText(ref)}: ${err.message}`); }
   }
+  // story #399: his drags on the Plan, written to the order issue the way `stories.mjs rank` writes it; each one written
+  // or refused is told back ({moved}), so the bridge stops putting it into the snapshot (a refused one: the next pass's
+  // read puts the order back as the issue has it)
+  const moved = [];
+  let reordered = 0;
+  for (const m of Array.isArray(answer.moves) ? answer.moves : []) {
+    const ref = F.parseRef(m && m.ref), anchor = m && (m.before || m.after);
+    if (!ref || !Number.isInteger(m.id)) continue;
+    const place = m.top === true ? {top: true} : m.before ? {before: String(m.before)} : m.after ? {after: String(m.after)} : null;
+    if (!place || (anchor && !F.parseRef(anchor))) { moved.push(m.id); continue; }
+    try { rankStory(H, cfg, ref, place); reordered++; }
+    catch (err) { if (!(err instanceof GhError || err instanceof F.StoryError)) throw err; errors.push(`the move of ${F.refText(ref)} was not written to the order: ${err.message}`); }
+    moved.push(m.id);
+  }
+  if (moved.length) { try { send(bridge, {moved}); } catch (err) { errors.push("the bridge was not told about the moves written: " + err.message); } }
   if (posted.length) { try { send(bridge, {posted}); posted = []; } catch (err) { errors.push("the bridge was not told about the posted answers: " + err.message); } }
   if (stateFile && (posted.length || told.size)) writeJson(stateFile, {posted});
   const n = (k, one, many = one + "s") => k + " " + (k === 1 ? one : many), fresh = +answer.comments || 0;
-  return {errors, summary: {checked: n(cfg.repos.length, "repo"), found: [n(body.stories.length, "story", "stories"), ...(fresh ? [n(fresh, "new comment")] : []), ...(answered ? [n(answered, "answer") + " posted"] : [])].join(", ")}};
+  return {errors, summary: {checked: n(cfg.repos.length, "repo"), found: [n(body.stories.length, "story", "stories"), ...(fresh ? [n(fresh, "new comment")] : []), ...(answered ? [n(answered, "answer") + " posted"] : []), ...(reordered ? [n(reordered, "move") + " written to the order"] : [])].join(", ")}};
 }
 
 function main(argv) {

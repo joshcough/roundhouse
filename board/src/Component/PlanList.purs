@@ -38,6 +38,7 @@ type Item =
   { key :: String
   , tid :: String
   , rank :: Maybe Int
+  , rankWarn :: Boolean -- story #399: planned before its own blocker (the number drawn with a warning mark)
   , rankWord :: Maybe String
   , title :: String
   , tag :: String
@@ -59,7 +60,7 @@ row ids it =
     ( [ HH.button [ cls [ "plan-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> it.open, testId it.tid, HP.attr (HH.AttrName "aria-label") it.label ]
           ( [ HH.span [ cls [ "row-head" ] ]
                 ( (case it.rank, it.rankWord of
-                    Just n, _ -> [ HH.span [ cls [ "plan-rank", "mono" ], testId (ids <> ".rank." <> it.key) ] [ HH.text (show n) ] ]
+                    Just n, _ -> [ HH.span [ cls [ "plan-rank", "mono", clsIf it.rankWarn "warn" ], testId (ids <> ".rank." <> it.key) ] ((if it.rankWarn then [ HH.span [ cls [ "rank-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [] ] else []) <> [ HH.text (show n) ]) ]
                     _, _ -> [])
                     <> [ HH.span [ cls [ "title" ] ] [ HH.text it.title ] ]
                 )

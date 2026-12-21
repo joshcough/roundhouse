@@ -54,6 +54,7 @@ module Bridge.MonadBridge
   , autofixPost
   , pacePost
   , tabsPost
+  , storyOrderPost
   , dismissFinishedPost
   ) where
 
@@ -310,6 +311,10 @@ addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" t
 
 -- | To-do #1007: the tabs he hides on this bridge, the whole list (POST /v1/board/tabs {hidden: [slug, ...]}); every
 -- | board on the bridge reads it back on GET /v1/watchers (host.hiddenTabs).
+-- | Story #399: move a story in the order (his drag on the Plan's Up next): {ref, top: true} or {ref, before | after: ref}.
+storyOrderPost :: forall m. MonadBridge m => String -> String -> Maybe String -> m (Either ApiError Json)
+storyOrderPost ref how anchor = postJson "../v1/stories/order" (fromObject (O.fromFoldable [ Tuple "ref" (fromString ref), Tuple how (maybe (fromBoolean true) fromString anchor) ]))
+
 tabsPost :: forall m. MonadBridge m => Array String -> m (Either ApiError Json)
 tabsPost hidden = postJson "../v1/board/tabs" (fromObject (O.fromFoldable [ Tuple "hidden" (fromArray (map fromString hidden)) ]))
 

@@ -503,6 +503,16 @@ function writeOrder(H, cfg, w, change, warn) {
     fail("the order issue does not show the change after two tries: look at it on GitHub");
   });
 }
+// Move one story in the order issue: `rank`, and the Stories watcher writing his drag on the Plan (story #399).
+// place: {top: true} | {before: ref} | {after: ref} | {to: n}. → {s, res: writeOrder's answer, above: warnings}
+export function rankStory(H, cfg, ref, place, warn = () => {}) {
+  if (!cfg.order) fail("no order repo is configured (--order <owner/repo>)");
+  const s = writable(H.one(ref));
+  if (!s.open) fail(`${s.ref} is closed: a closed story has no rank`);
+  const c = cfg.repos.length ? cfg : {...cfg, repos: [s.repo]};
+  const res = writeOrder(H, c, world(H, c, () => {}), {move: s.ref, place, story: s}, warn);
+  return {s, res, above: aboveBlocker(H, world(H, c, () => {}), s)};
+}
 function placeOf(o) {
   const given = Object.keys(PLACE).filter(k => o[k] != null);
   if (given.length > 1) throw new UsageError("give one of --top, --before, --after, --to");
@@ -835,13 +845,9 @@ function runCmd(argv, io, labels) {
   if (cmd === "rank") {
     const r = ref(args[0]), place = placeOf(o);
     if (!place) throw new UsageError("rank needs one of --top, --before <ref>, --after <ref>, --to <n>");
-    if (!cfg.order) fail("no order repo is configured (--order <owner/repo>)");
-    const s = writable(H.one(r));
-    if (!s.open) fail(`${s.ref} is closed: a closed story has no rank`);
-    const c = cfg.repos.length ? cfg : {...cfg, repos: [s.repo]};
-    const res = writeOrder(H, c, world(H, c, () => {}), {move: s.ref, place, story: s}, warn);
+    const {s, res, above} = rankStory(H, cfg, r, place, warn);
     io.out(`${s.ref} is rank ${res.rank} in ${res.order}` + (res.written ? "" : " (it was already there)") + (res.removed.length ? `; removed closed: ${res.removed.join(", ")}` : ""));
-    for (const m of aboveBlocker(H, world(H, c, () => {}), s)) warn(m);
+    for (const m of above) warn(m);
     return 0;
   }
 

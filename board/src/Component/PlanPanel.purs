@@ -7,6 +7,8 @@
 -- | node.
 module Component.PlanPanel
   ( Props
+  , Order
+  , noOrder
   , render
   , storyChip
   ) where
@@ -18,10 +20,13 @@ import Bridge.Types.Watcher (Watcher)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.GraphPanel as GraphPanel
-import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, blockedLine, closedWithOpen, findStory, flagWords, groups, liveWork, numberOf, onLink, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine)
+import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, aheadLine, aheadOfBlocker, blockedLine, closedWithOpen, findStory, flagWords, groups, inProgress, liveWork, numberOf, onLink, orderOf, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine)
 import Component.PlanList as PL
 import Component.View (button, empty, testId)
-import Data.Array (concatMap, filter, find, length, null)
+import Data.Array (concatMap, filter, find, findIndex, length, mapWithIndex, null)
+import Data.Map as M
+import Data.String (toLower)
+import Web.Event.Event (EventType(..))
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), contains, joinWith)
@@ -34,7 +39,15 @@ import Utils.Time (ago)
 -- | back: the story a jump came from (its Back returns there; Nothing: to the list).
 -- | changes: the board's Changes rows (an agent's change id → its ref, title and url). graph: the lane in Graph mode
 -- | (story #177 AC3): the groups give way to the story graph, the chips and notes stay.
-type Props = { plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props, scope :: Maybe String }
+type Props = { order :: Order, plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props, scope :: Maybe String }
+
+-- | Story #399: changing the order. canDrag: the Mac's own board (the app's relay does not pass the move yet); drag: the
+-- | story being dragged and the spot it would land at (an index among the others); busy: a move is being saved; note:
+-- | what the last move did, in words.
+type Order = { canDrag :: Boolean, drag :: Maybe { ref :: String, over :: Maybe Int }, busy :: Boolean, note :: Maybe { text :: String, bad :: Boolean } }
+
+noOrder :: Order
+noOrder = { canDrag: false, drag: Nothing, busy: false, note: Nothing }
 
 render :: forall w. Props -> HH.HTML w Action
 render p =
@@ -107,7 +120,7 @@ render p =
             Just gp -> [ HH.p [ cls [ "dim", "plan-legend" ], testId "ai.plan.graph.legend" ] [ HH.text "Each box is an open story; done ones only when an arrow joins them. An arrow goes from the story that blocks to the story that waits. Tap a box to open it." ], GraphPanel.render gp ]
             Nothing | nothing -> [ empty "ai.plan.empty" (emptyWords pg) ]
             Nothing ->
-              [ PL.group "ai.plan" { key: "upNext", title: "Up next", rows: map item g.upNext, note: if null g.upNext then Just (if p.filter.ready then "No story is ready." else "Nothing waiting: every open story has someone on it.") else if noRanks then Just (if pg.order == Nothing then "Nothing is ranked yet: there is no order issue. Pick its repo in Stories settings, then ask Claude in chat to rank the stories." else "Nothing is in the order yet. Ask Claude in chat to rank the stories.") else Nothing }
+              [ upNextGroup g.upNext (if null g.upNext then Just (if p.filter.ready then "No story is ready." else "Nothing waiting: every open story has someone on it.") else if noRanks then Just (if pg.order == Nothing then "Nothing is ranked yet: there is no order issue. Pick its repo in Stories settings, then ask Claude in chat to rank the stories." else "Nothing is in the order yet. Ask Claude in chat to rank the stories.") else Nothing)
                   (if noRanks && pg.order == Nothing then [ settingsBtn "Stories settings" ] else [])
               ]
                 <> (if p.filter.ready then [] else [ PL.group "ai.plan" { key: "inProgress", title: "In progress", rows: map item g.inProgress, note: if null g.inProgress then Just "Nobody is on a story right now." else Nothing } [] ])
@@ -121,15 +134,62 @@ render p =
   nextLine pg = case pg.next >>= \r -> findStory r pg.stories of
     Just s -> [ HH.p [ cls [ "plan-next" ], testId "ai.plan.next" ] [ HH.span [ cls [ "dim" ] ] [ HH.text "Next up: " ], HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PlanOpen (Just s.ref) ] [ HH.text s.title ] ] ]
     Nothing -> []
+  -- story #399: the work order's numbers (the graph's badges), whatever the filters
+  nums = maybe M.empty (orderOf <<< _.stories) p.plan.page
+  numOf s = if s.open && not (inProgress s) then M.lookup (toLower s.ref) nums else Nothing
+  -- Up next: Claude starts them from the top; on the Mac's board each row has a grip to drag it (or arrow keys on it)
+  upNextGroup :: Array Story -> Maybe String -> Array (HH.HTML w Action) -> HH.HTML w Action
+  upNextGroup up note after =
+    let
+      dragged = p.order.drag >>= \d -> findIndex (\s -> s.ref == d.ref) up <#> \i -> { i, over: d.over }
+      canDrag = p.order.canDrag && length up > 1
+    in
+      HH.section [ cls [ "plan-group", "plan-upnext", clsIf (isJust dragged) "dragging-on" ], testId "ai.plan.group.upNext" ]
+        ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ("Up next " <> show (length up)) ] ]
+            <> (if null up then [] else [ HH.p [ cls [ "dim", "plan-drag-hint" ], testId "ai.plan.dragHint" ] [ HH.text (if canDrag then "Claude starts these from the top. To change the order, drag a story by its grip, or focus the grip and press the up or down arrow." else "Claude starts these from the top.") ] ])
+            <> maybe [] (\n -> [ HH.p [ cls [ "plan-order-note", clsIf n.bad "plan-warn" ], testId "ai.plan.orderNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]) p.order.note
+            <> maybe [] (\n -> [ empty "ai.plan.group.upNext.empty" n ]) note
+            <> after
+            <> [ HH.div [ cls [ "rows" ] ] (mapWithIndex (dragRow canDrag dragged (length up)) up) ]
+        )
+  dragRow canDrag dragged n i s =
+    let
+      isDragged = maybe false (\d -> d.i == i) dragged
+      -- this row's place among the others (the dragged one left out), and whether the drop lands before or after it
+      at = maybe i (\d -> if i > d.i then i - 1 else i) dragged
+      over = dragged >>= _.over
+      lastOther = maybe (i == n - 1) (\d -> if d.i == n - 1 then i == n - 2 else i == n - 1) dragged
+    in
+      HH.div [ cls [ "plan-drag-row", clsIf isDragged "dragging", clsIf (not isDragged && over == Just at) "drop-before", clsIf (not isDragged && lastOther && over == Just (at + 1)) "drop-after" ], testId ("ai.plan.drag." <> s.ref) ]
+        ((if canDrag then [ grip s ] else []) <> [ PL.row "ai.plan" (item s) ])
+  grip s =
+    HH.button
+      [ cls [ "plan-grip" ]
+      , HP.type_ HP.ButtonButton
+      , HP.id ("plan-grip-" <> s.ref)
+      , testId ("ai.plan.grip." <> s.ref)
+      , HP.title "Drag to change the order (or the up and down arrow keys)"
+      , HP.attr (HH.AttrName "aria-label") ("Move " <> s.title <> maybe "" (\k -> ", number " <> show k) (numOf s) <> ". Up and down arrow keys move it one place.")
+      , HP.attr (HH.AttrName "aria-disabled") (if p.order.busy then "true" else "false")
+      , HE.handler (EventType "pointerdown") (PlanDragStart s.ref)
+      , HE.handler (EventType "pointermove") PlanDragMove
+      , HE.handler (EventType "pointerup") (const PlanDragEnd)
+      , HE.handler (EventType "pointercancel") (const PlanDragCancel)
+      , HE.handler (EventType "lostpointercapture") (const PlanDragCancel)
+      , HE.onKeyDown (PlanMoveKey s.ref)
+      ]
+      [ HH.span [ cls [ "grip-dots" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [] ]
   -- a story as the shared row (Component.PlanList)
   item :: Story -> PL.Item
   item s =
     let
       work = if s.open then liveWork p.changes s else []
+      ahead = if isJust (numOf s) then aheadOfBlocker nums s else Nothing
     in
       { key: s.ref
       , tid: "ai.plan.row." <> s.ref
-      , rank: if s.open then s.rank else Nothing
+      , rank: numOf s
+      , rankWarn: isJust ahead
       , rankWord: if s.open && s.rank == Nothing && s.trusted then Just "Not ranked yet" else Nothing
       , title: s.title
       , tag: shortRef s.ref
@@ -140,7 +200,8 @@ render p =
       , progress: progress s
       , noProgress: if s.trusted then Just "No criteria" else Nothing
       , lines:
-          maybe [] (\t -> [ { cls: [ "plan-blocked" ], tid: "ai.plan.blocked." <> s.ref, text: t } ]) (if s.open then blockedLine s else Nothing)
+          maybe [] (\a -> [ { cls: [ "plan-blocked", "plan-ahead" ], tid: "ai.plan.ahead." <> s.ref, text: aheadLine a } ]) ahead
+            <> maybe [] (\t -> [ { cls: [ "plan-blocked" ], tid: "ai.plan.blocked." <> s.ref, text: t } ]) (if s.open then blockedLine s else Nothing)
             -- with an agent on it the work strip says who; else the to-do or the pull request
             <> maybe [] (\t -> [ { cls: [ "dim" ], tid: "ai.plan.who." <> s.ref, text: t } ]) (if s.open && null work then whoLine s else Nothing)
             <> (if closedWithOpen s then [ { cls: [ "plan-blocked" ], tid: "ai.plan.closedOpen." <> s.ref, text: "Closed with criteria still open" } ] else [])
@@ -151,7 +212,8 @@ render p =
       }
   rowLabel s work =
     joinWith ". "
-      ( [ maybe "Not ranked" (\n -> "Rank " <> show n) (if s.open then s.rank else Nothing) <> ": " <> s.title, shortRef s.ref, (stateWord s).word ]
+      ( [ maybe (if s.open && inProgress s then "Being worked on" else "Not ranked") (\n -> "Number " <> show n) (numOf s) <> ": " <> s.title, shortRef s.ref, (stateWord s).word ]
+          <> maybe [] (pure <<< aheadLine) (if isJust (numOf s) then aheadOfBlocker nums s else Nothing)
           <> (if progressText s == "" then [] else [ "criteria " <> progressText s ])
           <> maybe [] pure (if s.open then blockedLine s else Nothing)
           <> map (\w -> "Agent: " <> w.agent.label) work
@@ -170,7 +232,7 @@ render p =
           ( [ HH.button [ cls [ "chip", "plan-back" ], HP.id "plan-back", HP.type_ HP.ButtonButton, HE.onClick \_ -> PlanBack, testId "ai.plan.back", HP.attr (HH.AttrName "aria-label") (if isJust p.back then "Back to the story before" else "Back to the plan") ] [ HH.text (if isJust p.back then "‹ Back" else "‹ Plan") ]
             , HH.h3 [ cls [ "plan-story-title" ], testId "ai.plan.story.title" ] [ HH.text s.title ]
             , HH.div [ cls [ "facts", "plan-facts" ] ]
-                ( [ HH.span [ cls [ "plan-rank-word" ] ] [ HH.text (if not s.open then (if s.reason == "completed" then "Closed" else "Closed, not planned") else maybe "Not ranked yet" (\n -> "Rank " <> show n) s.rank) ]
+                ( [ HH.span [ cls [ "plan-rank-word" ] ] [ HH.text (if not s.open then (if s.reason == "completed" then "Closed" else "Closed, not planned") else if inProgress s then "Being worked on" else maybe "Not ranked yet" (\n -> "Number " <> show n <> " in the work order") (numOf s)) ]
                   , HH.span [ cls [ "src-tag", "plan-repo" ] ] [ HH.text s.ref ]
                   , stateChip st
                   ]

@@ -49,8 +49,9 @@ import Web.UIEvent.KeyboardEvent as KE
 -- | scrolls both ways and zooms on a pinch or ctrl/cmd + wheel (Nothing: no zoom, as before). `key`: a line saying
 -- | what the boxes and arrows mean, over the drawing (in the lane and in the Wide sheet alike). `ranks` (to-do #1928):
 -- | each box's row, given (Graph.Layout makeRanked; Nothing: the longest path, as before). `showDone`: the Show done
--- | checkbox in the bar, and whether it is on (Nothing: no checkbox).
-type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean }
+-- | checkbox in the bar, and whether it is on (Nothing: no checkbox). `lead`: a line in plain text over the key (the
+-- | Jira graph: the stories free to start).
+type Props = { graph :: Maybe Graph, missing :: Boolean, room :: Number, flash :: Maybe String, ids :: String, lone :: String, none :: String, wide :: Maybe Action, dim :: Array String, group :: Boolean, mr :: Boolean, dashed :: Array String, bar :: Node -> Maybe RowActions.Bar, note :: Maybe String, jira :: Array JiraBox, zoom :: Maybe Number, key :: Maybe String, ranks :: Maybe (Map String Int), showDone :: Maybe Boolean, lead :: Maybe String }
 
 targetOf :: Node -> Maybe String
 targetOf n
@@ -104,6 +105,9 @@ render p = case p.graph of
             Just a | lay.size.w * z > p.room + 1.0 -> HH.button [ cls [ "chip", "graph-wide" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> a, testId (p.ids <> ".wide"), HP.title "Wider than the lane: open it over the board (Esc closes)" ] [ HH.text "Wide ⤢" ]
             _ -> HH.text ""
         , if p.mr then legend else HH.text ""
+        , case p.lead of
+            Just t -> HH.p [ cls [ "graph-lead" ], testId (p.ids <> ".lead") ] [ HH.text t ]
+            Nothing -> HH.text ""
         , case p.key of
             Just t -> HH.p [ cls [ "dim", "plan-legend" ], testId (p.ids <> ".legend") ] [ HH.text t ]
             Nothing -> HH.text ""
@@ -209,7 +213,7 @@ render p = case p.graph of
       jReady = maybe false _.ready jb
       -- the status word alone in green (Fable's pick, to-do #1928): the key and its dot stay dim
       subParts t = case S.lastIndexOf (Pattern " · ") t of
-        Just i | jReady -> [ HH.text (S.take (i + 3) t), HH.elementNS svgNS (HH.ElemName "tspan") [ SA.classes [ HH.ClassName "go" ] ] [ HH.text (S.drop (i + 3) t) ] ]
+        Just i | jReady && maybe "" _.cat jb == "new" -> [ HH.text (S.take (i + 3) t), HH.elementNS svgNS (HH.ElemName "tspan") [ SA.classes [ HH.ClassName "go" ] ] [ HH.text (S.drop (i + 3) t) ] ]
         _ -> [ HH.text t ]
       jStatus x = if jReady && maybe "" _.cat jb == "new" then "Ready" else fromMaybe "" x.status
       problem = (n >>= _.problem) /= Nothing

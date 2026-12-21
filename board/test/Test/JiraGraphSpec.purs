@@ -12,7 +12,7 @@ import Bridge.Types.Todo (Todo, decodeTodo)
 import Component.Action (Action)
 import Halogen.HTML as HH
 import Component.GraphPanel as GraphPanel
-import Component.JiraGraph (TicketGraph, directLinks, graphNote, jiraKey, jiraNone, jiraWork, namesKey, openRanks, ticketGraph, ticketUrl)
+import Component.JiraGraph (TicketGraph, directLinks, graphNote, jiraKey, jiraNone, jiraWork, readyLead, namesKey, openRanks, ticketGraph, ticketUrl)
 import Component.JiraHelpers (applyPage, filterRows, issues, noJira, pickedLists)
 import Component.JiraPanel as JiraPanel
 import Component.Lanes (Lane(..), decode, defaultLayout, encode, graphOn, setGraph)
@@ -71,7 +71,7 @@ agents = mapMaybe (\s -> hush (jsonParser s) >>= decodeAgent)
   ]
 
 props :: TicketGraph -> GraphPanel.Props
-props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just true }
+props tg = { graph: Just tg.graph, missing: false, room: 900.0, flash: Nothing, ids: "ai.jira.graph", lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: graphNote tg, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just true, lead: readyLead tg }
 
 ids :: Graph -> Array String
 ids g = map _.id g.nodes
@@ -92,7 +92,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     tg.dim `shouldEqual` [ "OPS-7" ]
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual` [ "ABC-12>ABC-14", "ABC-13>ABC-12", "OPS-7>ABC-13" ]
     tg.parents `shouldEqual` [ "ABC-10" ]
-    graphNote tg `shouldEqual` Just "Free to start: ABC-15. Unblocked, in progress: ABC-13. 1 epic not drawn (ABC-10)."
+    graphNote tg `shouldEqual` Just "1 epic not drawn (ABC-10)."
     map _.done (filter (\e -> e.from == "OPS-7") tg.graph.edges) `shouldEqual` [ true ]
     (find (\n -> n.id == "ABC-13") tg.graph.nodes >>= _.status) `shouldEqual` Just "In Review"
     (_.url <$> find (\b -> b.id == "OPS-7") tg.jira) `shouldEqual` Just (Just "https://acme.atlassian.net/browse/OPS-7")
@@ -125,7 +125,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual`
       [ "SDPC-43>SDPC-55", "SDPC-43>SDPC-57", "SDPC-49>SDPC-51", "SDPC-49>SDPC-52", "SDPC-49>SDPC-64", "SDPC-50>SDPC-43", "SDPC-50>SDPC-51", "SDPC-50>SDPC-58", "SDPC-50>SDPC-64", "SDPC-51>SDPC-42", "SDPC-51>SDPC-68", "SDPC-51>SDPC-70", "SDPC-52>SDPC-43", "SDPC-52>SDPC-56", "SDPC-52>SDPC-67", "SDPC-55>SDPC-59", "SDPC-55>SDPC-60", "SDPC-55>SDPC-62", "SDPC-57>SDPC-61", "SDPC-59>SDPC-78", "SDPC-63>SDPC-65", "SDPC-63>SDPC-66", "SDPC-64>SDPC-55", "SDPC-64>SDPC-65", "SDPC-64>SDPC-72", "SDPC-64>SDPC-73", "SDPC-66>SDPC-43", "SDPC-68>SDPC-69", "SDPC-70>SDPC-71" ]
     tg.implied `shouldEqual` 18
-    graphNote tg `shouldEqual` Just "Free to start: SDPC-51, SDPC-52. Unblocked, in progress: SDPC-63, SDPC-64. 2 epics not drawn (SDPC-41, SDPC-45). 18 links not drawn: a longer chain of arrows already shows them."
+    graphNote tg `shouldEqual` Just "2 epics not drawn (SDPC-41, SDPC-45). 18 links not drawn: a longer chain of arrows already shows them."
 
   it "#1907: the transitive reduction: a chain, a diamond, a cycle (never two links dropping each other), order kept" do
     let
@@ -183,7 +183,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     sort tg.dim `shouldEqual` [ "SDPC-42", "SDPC-55", "SDPC-56" ]
     length tg.graph.nodes `shouldEqual` 22 -- 19 open stories and 3 linked ones
     tg.hiddenDone `shouldEqual` 3
-    graphNote tg `shouldEqual` Just "Free to start: SDPC-51, SDPC-52. Unblocked, in progress: SDPC-63, SDPC-64. 3 done tickets hidden. 2 epics not drawn (SDPC-41, SDPC-45). 8 links not drawn: a longer chain of arrows already shows them."
+    graphNote tg `shouldEqual` Just "3 done tickets hidden. 2 epics not drawn (SDPC-41, SDPC-45). 8 links not drawn: a longer chain of arrows already shows them."
     sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges) `shouldEqual` sort (map (\e -> e.from <> ">" <> e.to) (directLinks tg.graph.edges))
 
   it "#1928: Show done brings them back (the checkbox in the bar, ticked or not), and every story done says so" do
@@ -250,10 +250,11 @@ spec = describe "the Jira tab's graph (story #363)" do
     ready on `shouldEqual` [ "SDPC-51", "SDPC-52", "SDPC-63", "SDPC-64" ] -- never a done one, nor one a done ticket blocked
     -- the status word alone in green (the key and its dot stay dim): "Ready" for Backlog, In Progress keeps its words
     has "text=SDPC-52 · " f `shouldEqual` true
-    has "text=SDPC-64 · " f `shouldEqual` true
-    has "text=In Progress" f `shouldEqual` true
+    has "text=SDPC-64 · In Progress" f `shouldEqual` true
     length (filter (_ == "text=Ready") f) `shouldEqual` 2 -- SDPC-51 and SDPC-52 (63 and 64 are in progress)
-    length (filter (_ == "class=go") (classFacts h)) `shouldEqual` 4
+    length (filter (_ == "class=go") (classFacts h)) `shouldEqual` 2 -- only "Ready" is green: an in-progress status stays plain
+    readyLead tg `shouldEqual` Just "Free to start: SDPC-51, SDPC-52. Unblocked, in progress: SDPC-63, SDPC-64."
+    has "text=Free to start: SDPC-51, SDPC-52. Unblocked, in progress: SDPC-63, SDPC-64." f `shouldEqual` true
     hasText "SDPC-43 · Backlog" f `shouldEqual` true -- blocked: Jira's words
     length cues `shouldEqual` 4
 

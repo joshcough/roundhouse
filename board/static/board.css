@@ -1821,3 +1821,4 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 @media (pointer: coarse) { .graph-toggle { min-height: 44px; } }
 .graph .node.jira.ready-go rect.box { stroke: color-mix(in srgb, var(--ok) 75%, var(--grid)); stroke-width: 2; }
 .graph .node.jira.ready-go text.s tspan.go { fill: var(--ok); }
+.graph-lead { margin: 8px 0 0; font-size: 14px; color: var(--text); } /* to-do #1928: the stories free to start, over the key */

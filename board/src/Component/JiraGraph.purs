@@ -13,6 +13,7 @@ module Component.JiraGraph
   , directLinks
   , graphNote
   , jiraNone
+  , readyLead
   , jiraKey
   , isParentKind
   , ticketUrl
@@ -161,7 +162,7 @@ graphNote tg =
     eps = if n == 0 then [] else [ (if n == 1 then "1 epic" else show n <> " epics") <> " not drawn (" <> S.joinWith ", " tg.parents <> ")." ]
     imp = if tg.implied == 0 then [] else [ (if tg.implied == 1 then "1 link" else show tg.implied <> " links") <> " not drawn: a longer chain of arrows already shows " <> (if tg.implied == 1 then "it." else "them.") ]
     done = if tg.hiddenDone == 0 then [] else [ (if tg.hiddenDone == 1 then "1 done ticket" else show tg.hiddenDone <> " done tickets") <> " hidden." ]
-    all = readyLine tg <> done <> eps <> imp
+    all = done <> eps <> imp
   in
     if A.null all then Nothing else Just (S.joinWith " " all)
 
@@ -179,6 +180,10 @@ readyLine tg =
     part w ks = if A.null ks then [] else [ w <> S.joinWith ", " ks <> "." ]
   in
     part "Free to start: " (keys true) <> part "Unblocked, in progress: " (keys false)
+
+-- | #1928: the line naming the stories free to start, over the key in plain text (Nothing: none).
+readyLead :: TicketGraph -> Maybe String
+readyLead tg = let ws = readyLine tg in if A.null ws then Nothing else Just (S.joinWith " " ws)
 
 -- | #1907: what the boxes and arrows mean (over the graph in the lane and in the Wide sheet).
 jiraKey :: String

@@ -42,6 +42,11 @@ module Component.ChatHelpers
   , replyBody
   , replyQuestion
   , questionWords
+  , questionQuote
+  , quoteShown
+  , answeredWords
+  , isAnsweredNote
+  , localTraces
   , agentReply
   , changeReply
   , quoteWho
@@ -67,7 +72,8 @@ import Component.AgentsHelpers (kindOf)
 import Data.Argonaut.Core (Json, fromNumber, fromObject, fromString)
 import Data.Int (toNumber)
 import Foreign.Object as O
-import Data.Array (concat, elem, filter, find, foldl, fromFoldable, head, index, last, length, mapMaybe, mapWithIndex, null, sortBy)
+import Data.Array (any, concat, elem, filter, find, foldl, fromFoldable, head, index, last, length, mapMaybe, mapWithIndex, null, sortBy)
+import Data.Array as A
 import Data.Foldable (maximum)
 import Data.Map as M
 import Utils.DataFold (quoteText)
@@ -122,6 +128,9 @@ data Item
   = Separator String
   | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, files :: Array FileRef, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote, origin :: Maybe String, starred :: Boolean }
   | Theirs { key :: String, id :: Int, at :: String, full :: String, from :: String, text :: String, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote, starred :: Boolean }
+  -- | #2005: a line in the log that is not a bubble: "Answered: Gold" where a question card he answered was (the bridge's
+  -- | routine "Answered: …" note; `full` is its whole text, question and all)
+  | Trace { key :: String, text :: String, full :: String }
 
 derive instance Eq Item
 derive instance Generic Item _
@@ -136,9 +145,10 @@ items tz now rows = concat (mapWithIndex step shown)
   where
   -- to-do #1338: each row looks back at the one before it (the fold that grew the array a row at a time copied it
   -- every time: with 500 notes, 125,000 copies on every 1 s tick)
+  -- #2005: a routine note is a tick, not a bubble, except "Answered: …" (a question card he answered): it stays as a line
   shown = filter (not <<< routine) rows
   routine = case _ of
-    Note n -> n.routine
+    Note n -> n.routine && not (isAnsweredNote n.text)
     _ -> false
   step i r =
     let
@@ -148,6 +158,7 @@ items tz now rows = concat (mapWithIndex step shown)
         _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
       item = case r of
         Msg m -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: shotWords (trim m.text), shots: msgShots m.text, files: msgFiles m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
+        Note n | n.routine -> Trace { key: rowKey r, text: answeredWords n.text, full: n.text }
         Note n -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo, starred: n.starred }
     in
       sep <> [ item ]
@@ -297,8 +308,9 @@ type ReplyRows = { todos :: Array Todo, agents :: Array Agent, changes :: Array 
 replyOf :: Item -> Maybe Reply
 replyOf = case _ of
   Mine x -> Just { kind: "msg", id: x.id, ref: "", snippet: if x.text == "" && not (null x.shots) then "📷 picture" else if x.text == "" && not (null x.files) then "File: " <> S.joinWith ", " (map _.name x.files) else short x.text }
-  Theirs x -> Just { kind: "note", id: x.id, ref: "", snippet: short x.text }
+  Theirs x -> Just { kind: "note", id: x.id, ref: "", snippet: short (questionQuote x.text) }
   Separator _ -> Nothing
+  Trace _ -> Nothing
 
 -- | Reply on a Work row (agent, job or service). The label rides as the snippet: the bridge uses its own for a row in its
 -- | store and this one only for an older row it no longer holds.
@@ -313,7 +325,7 @@ changeReply c = { kind: "change", id: 0, ref: c.id, snippet: "" }
 -- | is still on the board (else Nothing: the send goes plain), "Re: you: …" / "Re: Claude: …" for a message.
 replyChip :: ReplyRows -> Reply -> Maybe String
 replyChip rows r = case r.kind of
-  "todo" -> (\t -> "Re: to-do #" <> show r.id <> " " <> t.title) <$> find (\t -> t.id == r.id) rows.todos
+  "todo" -> (\t -> "Re: to-do #" <> show r.id <> " " <> (if t.source == "question" then questionWords t.title else t.title)) <$> find (\t -> t.id == r.id) rows.todos
   "agent" -> (\a -> "Re: " <> kindOf a <> " " <> a.label) <$> find (\a -> a.id == r.ref) rows.agents
   "change" -> (\c -> "Re: " <> rows.one <> " " <> c.ref <> " " <> c.title) <$> find (\c -> c.id == r.ref) rows.changes
   "msg" -> Just ("Re: you: " <> r.snippet)
@@ -350,6 +362,58 @@ questionWords t =
     bare = trim (fromMaybe t (head (S.split (Pattern " Options:") t)))
   in
     if S.length bare > 80 then trim (S.take 79 bare) <> "…" else bare
+
+-- | #2005: a quote of a note that asked a question (--ask) reads as the question, never the raw line: each
+-- | "QUESTION: Ship it? Options: Yes | No [default: Yes; expires: 1h]" line becomes "Ship it?"; the note's other words stay.
+questionQuote :: String -> String
+-- | Review round 1: the bridge's stored quote joins the note's lines with spaces, so a QUESTION may start mid-line;
+-- | each one keeps its sentence up to " Options:" (the rest of that line goes).
+questionQuote s = case S.split (Pattern "QUESTION:") s of
+  [ _ ] -> s
+  parts -> trim (S.joinWith "" (A.take 1 parts <> map one (A.drop 1 parts)))
+  where
+  one p = case S.split (Pattern "\n") p of
+    [ l ] -> sentence l
+    ls -> S.joinWith "\n" ([ sentence (fromMaybe "" (head ls)) ] <> A.drop 1 ls)
+  sentence l = trim (cut " [default:" (cut " Options:" l))
+  cut p t = fromMaybe t (head (S.split (Pattern p) t))
+
+-- | Review round 1: how a bubble's quote strip reads. A quote of a question row (the bridge stores its title, "Ship it?
+-- | Options: Yes | No", and names it "To-do #31", a row a chat-only user never saw) reads "Claude asked" and the
+-- | question; any other quote has its QUESTION lines cut to their sentence.
+quoteShown :: Quote -> { who :: String, text :: String }
+quoteShown q
+  | q.kind == "todo" && S.contains (Pattern " Options:") q.snippet = { who: "Claude asked", text: questionWords q.snippet }
+  | otherwise = { who: quoteWho q, text: questionQuote q.snippet }
+
+-- | #2005: the bridge's note for an answered question card (server.mjs cardAnswered: "Answered: <question> → <answer>",
+-- | several joined by "; ").
+isAnsweredNote :: String -> Boolean
+isAnsweredNote t = isJust (S.stripPrefix (Pattern "Answered: ") t)
+
+-- | #2005: that note as the log's line: "Answered: Gold" (the question is on the line's hover).
+answeredWords :: String -> String
+answeredWords t = case S.stripPrefix (Pattern "Answered: ") t of
+  Just rest -> case S.split (Pattern "; ") rest of
+    -- review round 1: one question names it after the answer ("Answered: Moon · Which icon?"); several, only the answers
+    [ one ] -> "Answered: " <> pick one <> maybe "" (\q -> " \x00B7 " <> q) (asked one)
+    parts -> "Answered: " <> S.joinWith "; " (map pick parts)
+  Nothing -> t
+  where
+  pick part = fromMaybe part (last (S.split (Pattern " \x2192 ") part))
+  asked part = case S.split (Pattern " \x2192 ") part of
+    [ q, _ ] | trim q /= "" -> Just (trim q)
+    _ -> Nothing
+
+-- | #2005: the "Answered: …" lines this device made for cards it answered, until the bridge's own note with the same
+-- | words is in the thread (then that note is the line, in its place in time).
+localTraces :: Array ThreadRow -> Array { key :: String, text :: String, full :: String, at :: Number } -> Array { key :: String, text :: String, full :: String }
+localTraces rows ts = map (\t -> { key: t.key, text: t.text, full: t.full }) (filter (\t -> not (any (noted t) rows)) ts)
+  where
+  -- the same words, from about then (a phone's clock and the Mac's may differ a little)
+  noted t = case _ of
+    Note n -> n.routine && answeredWords n.text == t.text && n.t >= t.at - 300000.0
+    _ -> false
 
 -- | Who a bubble's quote strip names: the bridge's `who`; a quote stored by an older bridge, the board's own words (a
 -- | kind it does not know: "Unknown", never "Claude").

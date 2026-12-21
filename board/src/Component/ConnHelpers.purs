@@ -12,6 +12,7 @@ module Component.ConnHelpers
   ( Conn
   , ConnIn
   , connState
+  , connWordsShown
   , chatWarning
   , chatWarningOf
   , dotOf
@@ -28,7 +29,7 @@ import Prelude
 import Bridge.Types.Status (AiText)
 import Component.BoardHelpers (Problem(..))
 import Component.Reconnect (reconnecting)
-import Data.Array (all, length)
+import Data.Array (all, any, elem, length)
 import Data.Array as Data.Array
 import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe, isNothing)
@@ -173,3 +174,10 @@ chatWarning = case _ of
   Just "deaf" -> Just "Claude is not listening right now; it gets your message at its next turn"
   Just "offline" -> Just "Claude is not running on the Mac; your message waits for it"
   Just _ -> Just "Claude's state is unknown"
+
+-- | #2005: the words beside the dot, unless a notice in the header already says the same about Claude ("Claude not
+-- | running" was in the header twice: these words and the bridge's ai-offline notice). `notices`: the notices' ids.
+connWordsShown :: Conn -> Array String -> Boolean
+connWordsShown c notices = c.label /= "" && not (c.cls == "ai-deaf" && any (\n -> elem n aiNotices) notices)
+  where
+  aiNotices = [ "ai-offline", "ai-deaf", "ai-unknown", "not-listening" ]

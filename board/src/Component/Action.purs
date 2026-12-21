@@ -101,6 +101,8 @@ data Action
   | CardOther String Int
   | CardOtherInput String Int String
   | CardSend String
+  -- | #2005: a question card opened whole, or folded again (a phone)
+  | CardFold String
   | HoldDecide String Boolean -- a permission / blocked card's Allow (True) or Deny, on a --mac-confirm bridge
   | PhonePair -- phone approvals (Bridge.Types.Phone): show a pairing QR code
   | PhoneForget String -- that device's id ("" for an older bridge's one device)

@@ -30,11 +30,13 @@ import Utils.Time (clock, dayText)
 type QOption = { value :: String, label :: String, recommended :: Boolean }
 
 -- | Open: the buttons, and a line on when it expires and what Claude goes with then. Sending: his tap on its way.
+-- | Queued: his tap waits in the outbox (#2005: the bridge was not answering; it goes by itself, once).
 -- | Sent: it went (the option); the row closes at the next read. Settled: how it ended (word, the bridge's line, the
 -- | status chip's class).
 data QLook
   = Open String
   | Sending
+  | Queued String
   | Sent String
   | Settled { word :: String, line :: String, cls :: String }
 
@@ -43,12 +45,13 @@ instance Show QLook where
   show = case _ of
     Open s -> "Open " <> show s
     Sending -> "Sending"
+    Queued s -> "Queued " <> show s
     Sent s -> "Sent " <> show s
     Settled s -> "Settled " <> show s
 
 type NoteQ = { id :: Int, question :: String, options :: Array QOption, look :: QLook, error :: Maybe String }
 
-type QIn = { now :: Number, tz :: Number, picking :: Array Int, sent :: Array { id :: Int, option :: String }, errors :: Array { id :: Int, text :: String } }
+type QIn = { now :: Number, tz :: Number, picking :: Array Int, queued :: Array { id :: Int, option :: String }, sent :: Array { id :: Int, option :: String }, errors :: Array { id :: Int, text :: String } }
 
 -- | A note's own question rows, by note id: [question] rows from a note's QUESTION line (a card's row has `ask`: its
 -- | card in Chat answers it), in the order they were made.
@@ -78,6 +81,7 @@ noteQuestions c = maybe [] (map one)
           Settled { word, line: said (fromMaybe "" t.doneNote), cls: questionStatusClass w }
     | maybe false (_ <= c.now) t.expiresAt = Settled { word: "Expired", line: goesWith t, cls: "q-miss" }
     | elem t.id c.picking = Sending
+    | Just q <- find (\x -> x.id == t.id) c.queued = Queued q.option
     | Just s <- find (\x -> x.id == t.id) c.sent = Sent s.option
     | otherwise = Open (openLine t)
   -- #1999 review: the chip already says Answered; the line says what he said

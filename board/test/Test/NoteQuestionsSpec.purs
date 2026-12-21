@@ -34,8 +34,8 @@ rows = catMaybes
   , row """{"id": 35, "title": "Sign in", "kind": "for-you", "note": 5}"""
   ]
 
-idle :: { now :: Number, tz :: Number, picking :: Array Int, sent :: Array { id :: Int, option :: String }, errors :: Array { id :: Int, text :: String } }
-idle = { now, tz: 0.0, picking: [], sent: [], errors: [] }
+idle :: { now :: Number, tz :: Number, picking :: Array Int, queued :: Array { id :: Int, option :: String }, sent :: Array { id :: Int, option :: String }, errors :: Array { id :: Int, text :: String } }
+idle = { now, tz: 0.0, picking: [], queued: [], sent: [], errors: [] }
 
 spec :: Spec Unit
 spec = describe "a question in a note (#1999)" do

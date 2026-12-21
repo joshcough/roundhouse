@@ -304,7 +304,7 @@ readyLead tg = let ws = readyLine tg in if A.null ws then Nothing else Just (S.j
 
 -- | #1907: what the boxes and arrows mean (over the graph in the lane and in the Wide sheet).
 jiraKey :: String
-jiraKey = "Each frame is an epic: its title, key and how many stories are ready to start. Green: nothing open blocks it (\"Ready\": not started yet). Arrow: blocker to the story that waits, inside one epic. \"Waits on\" a name: a blocker in that other epic (a key when it has no epic or is not in these lists). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
+jiraKey = "Each frame is an epic: its title, key and how many stories are ready to start. Green: nothing open blocks it (\"Ready\": not started yet). Arrow: blocker to the story that waits, inside one epic. \"Waits on\" a name: a blocker in that other epic (a key when it has no epic or is not in these lists); \"Also waits on\": it waits on a story in its own epic too (the arrow); \"+2\": two more, all named when you point at the box. Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
 
 -- | #1907: an issue type above a story (Epic; Initiative, a level above it in Jira's plans). Its tickets are no box.
 isParentKind :: Maybe String -> Boolean

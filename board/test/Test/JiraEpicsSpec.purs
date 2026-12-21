@@ -14,6 +14,7 @@ import Data.Array as A
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Tuple (Tuple(..))
+import Data.Foldable (maximum)
 import Graph.Framed (Framed, headH, makeFramed)
 import Bridge.Types.Jira (JiraPage)
 import Effect.Aff (Aff)
@@ -133,6 +134,21 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     sort (map (\l -> l.from <> ">" <> l.to) fr.layout.lines) `shouldEqual` sort (map (\e -> e.from <> ">" <> e.to) (filter (\e -> epicOf tg e.from == epicOf tg e.to) tg.graph.edges))
     (length (filter (\e -> epicOf tg e.from /= epicOf tg e.to) tg.graph.edges) > 20) `shouldEqual` true
 
+  it "#2053: wide, the frames fill the panel in columns (no column holds everything) and Fit stays readable; a phone stacks them" do
+    p <- loadBig
+    let tg = ticketGraph false p.host (issues p.lists) (const [])
+    let fr = layoutOf 1180.0 tg
+    let cols = nub (map _.rect.x fr.frames)
+    (length cols >= 3) `shouldEqual` true
+    let most = fromMaybe 0 (maximum (map (\x -> length (filter (\f -> f.rect.x == x) fr.frames)) cols))
+    (most * 2 < length fr.frames) `shouldEqual` true
+    -- Fit in a 1180 x 590 panel: at least 35% here (the frames kept in reading order cost a little), and the drawing
+    -- uses most of the panel's width at that size
+    let fit = min (1180.0 / fr.layout.size.w) (590.0 / fr.layout.size.h)
+    (fit >= 0.35) `shouldEqual` true
+    (fr.layout.size.w * min 1.0 fit >= 0.6 * 1180.0) `shouldEqual` true
+    all (\f -> f.rect.x == 0.0) (layoutOf 358.0 tg).frames `shouldEqual` true
+
   it "#2046: every open blocker in another frame is named on the box (its epic, or its key when it has no epic or is not listed), in words that fit" do
     p <- loadBig
     let tg = ticketGraph false p.host (issues p.lists) (const [])
@@ -150,12 +166,12 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     -- the first line fits the box (the rest are in its label): none is cut
     map _.id (filter (\b -> maybe false (\w -> S.length w > (if length b.waits > 1 then waitsFit - 3 else waitsFit)) (A.head b.waits)) tg.jira) `shouldEqual` []
 
-  it "AC4, AC5: the grid of boxes with no arrow in their frame: one column on a phone; up to four when wide in a frame with no arrow (No epic here)" do
+  it "AC4, AC5: the grid of boxes with no arrow in their frame: one column on a phone; when wide, 2 to 4 columns, the count nearest square (No epic here: 4 boxes, 2 by 2)" do
     p <- load
     let tg = ticketGraph false p.host (issues p.lists) (const [])
     let ys room = nub (map _.y (A.catMaybes (map (\b -> M.lookup b.id (layoutOf room tg).layout.boxes) (filter (\b -> b.epic == noEpic) tg.jira))))
     length (ys 358.0) `shouldEqual` 4
-    length (ys 1180.0) `shouldEqual` 1
+    length (ys 1180.0) `shouldEqual` 2
 
   it "AC3: an epic picked: its frame first, the other frames only what links to it, the lead names its stories free to start" do
     p <- load

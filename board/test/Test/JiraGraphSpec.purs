@@ -170,6 +170,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     fitZoom { w: 900.0, h: 600.0 } { w: 1800.0, h: 600.0 } `shouldEqual` 0.5
     fitZoom { w: 900.0, h: 600.0 } { w: 900.0, h: 1200.0 } `shouldEqual` 0.5
     fitZoom { w: 900.0, h: 600.0 } { w: 300.0, h: 200.0 } `shouldEqual` 1.0 -- never blown up
+    fitZoom { w: 358.0, h: 600.0 } { w: 876.0, h: 6694.0 } `shouldEqual` 0.4 -- #2053: stacked frames fit the width, not a sliver
     percent 0.64 `shouldEqual` "64%"
     stepZoom true 0.64 `shouldEqual` 0.75 -- after Fit, the ladder
     stepZoom true 0.9 `shouldEqual` 1.0 -- stops at 100% on the way

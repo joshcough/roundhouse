@@ -12,15 +12,17 @@ link's. A sub-task goes with its parent story's epic. All grouping is in the boa
 
 ## Design (Fable, 2026-12-21; what was taken)
 
-- **Frames side by side** when wide, wrapping to the next row like words, and one column on a phone (#2046; first
-  built as one column at every width): each epic a frame (1px grid border, radius 12, faint panel2 fill) with a
+- **Frames side by side** when wide, and one column on a phone or in a lane (#2053; first built as one column,
+  then as rows of frames, which on real data still left one narrow column and Fit at 18%). The frames go in columns
+  (tallest first into the shortest column, each column listing its frames in order) or in rows, whichever lets the
+  whole drawing show biggest in a panel half as tall as it is wide: each epic a frame (1px grid border, radius 12, faint panel2 fill) with a
   header above it: the epic key (mono, dim, a link to the epic in Jira), its title, and "2 ready · 9 open" (ready in
   `ok`). Order: as the epics are first met in the lists; then **No epic**; then **Linked, not in these lists** (dashed
   frame) for tickets only a link names.
 - **Inside a frame**: `Graph.Layered` on that epic's stories and the arrows between them, the graph's rows kept (empty
   rows closed up), boxes with no arrow in the frame in a grid under them, ready ones first; the grid's columns fit the
   room (one column on a phone). The rows inside a frame come from its own arrows only, so a chain through another
-  epic leaves no empty gap. A frame with no arrow (often Linked) may use up to four grid columns.
+  epic leaves no empty gap. A frame with no arrow (often Linked) uses 2 to 4 grid columns, whichever is nearest square.
 - **No arrow leaves its frame** (#2046). The first build drew arrows across frames in a blue gutter; on real data
   that was "a million arrows". Now a link to an open story in another frame is a line on the waiting box: "Waits on
   Organizations", "Also waits on Cases" (when it also waits inside its own frame), "Waits on KEY-1 (no epic)" or

@@ -98,11 +98,11 @@ test("the privacy manifest declares every required-reason API the app's Swift us
 });
 
 // Since story #325 the Mac build failed: automatic signing with the App Store Connect key cannot add the App Group to the
-// profiles. The Mac ("Designed for iPad") hosts no iOS widgets, so build-mac.sh generates from project-mac.yml, which drops
-// the widget extension and the App Group from RoundhouseChat. project.yml (iPad, iPhone) keeps both.
+// profiles. The Mac ("Designed for iPad") hosts no iOS widgets, so build-mac.sh generates from project-nowidget.yml, which drops
+// the widget extension and the App Group from RoundhouseChat. project.yml keeps both; build-ipad.sh picks one (tests/build-ipad.test.mjs).
 test("build-mac.sh builds without the widget extension and the App Group", () => {
-  assert.match(read("app/tools/build-mac.sh"), /^xcodegen generate --spec project-mac\.yml\b/m);
-  const mac = read("app/App/project-mac.yml");
+  assert.match(read("app/tools/build-mac.sh"), /^xcodegen generate --spec project-nowidget\.yml\b/m);
+  const mac = read("app/App/project-nowidget.yml");
   assert.match(mac, /^include:\n {2}- project\.yml$/m);
   assert.match(mac, /^ {4}dependencies:REPLACE: \[\]$/m);
   assert.match(mac, /^ {4}entitlements:REPLACE:$/m);

@@ -1808,8 +1808,8 @@ async function phoneLeftRun(port, out, mac = 0) {
     const askSel = await js(`(() => { const r = ${piano}; const a = r && r.querySelector('[data-testid^="ai.agents.ask."]:not([data-testid*=".note."])'); return a ? a.getAttribute("data-testid") : ""; })()`);
     const tapped = askSel ? await tap(`[data-testid="${askSel}"]`) : false;
     await sleep(mac ? 5000 : 2000);
-    const asked = await js(`(() => { const r = ${piano}; const a = r && r.querySelector('[data-testid^="ai.agents.asked."]'); const n = r && r.querySelector('[data-testid^="ai.agents.ask.note."]'); return {asked: a ? a.textContent : "", note: n ? n.textContent : ""}; })()`);
-    say(tapped && /Asked Claude/.test(asked.asked) && asked.note === "", `Ask Claude${mac ? " through the relay" : ""} reaches the bridge: "${asked.asked || asked.note}"`, asked);
+    const asked = await js(`(() => { const r = ${piano}; const a = r && r.querySelector('[data-testid^="ai.agents.asked."]'); const n = r && r.querySelector('[data-testid^="ai.agents.ask.note."]'); const s = r && r.querySelector('[data-testid^="ai.agents.askSent."]'); return {asked: a ? a.textContent : "", note: n ? n.textContent : "", sent: s ? s.textContent + (s.disabled ? " disabled" : "") : ""}; })()`);
+    say(tapped && /^Asked Claude/.test(asked.asked) && asked.note === "" && asked.sent === "Asked disabled", `Ask Claude${mac ? " through the relay" : ""} reaches the bridge: "${asked.asked || asked.note}"; the button stays as a disabled "${asked.sent}"`, asked);
     await b.evalJs(`(() => { const r = ${piano}; const a = r && r.querySelector('[data-testid^="ai.agents.asked."]'); if (a) a.scrollIntoView({block: "center"}); })()`); await sleep(400);
     await shot("4-asked.png");
   } finally { await b.close(); }

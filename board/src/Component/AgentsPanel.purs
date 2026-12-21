@@ -540,7 +540,8 @@ renderOpen filtersOpen folds ws p =
   -- story #170: ❓ Ask Claude on any Work row, among its buttons (never only on hover): on a row that needs a look always,
   -- on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
   askChip a isOpen
-    | RowActions.askSent p.ask a = []
+    -- to-do #2017 (UI review): once sent it stays, disabled ("Asked"), never gone from under his finger (style guide)
+    | RowActions.askSent p.ask a = [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled true, HP.title "Sent: Claude answers in Chat", testId ("ai.agents.askSent." <> a.id) ] [ HH.text "Asked" ] ]
     | a.show.group == "look" || isOpen =
         [ HH.button
             [ cls [ "chip" ]
@@ -554,7 +555,7 @@ renderOpen filtersOpen folds ws p =
         ]
     | otherwise = []
   asks a _ =
-    (if RowActions.askSent p.ask a then [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("❓ Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ] else [])
+    (if RowActions.askSent p.ask a then [ HH.div [ cls [ "line" ], testId ("ai.agents.asked." <> a.id) ] [ HH.text ("Asked Claude about this " <> kindOf a <> " · the answer comes in Chat") ] ] else [])
       <> case p.askNote of
         Just n | n.id == a.id -> [ HH.div [ cls [ "line", "tone-orange" ], testId ("ai.agents.ask.note." <> a.id) ] [ HH.text n.text ] ]
         _ -> []

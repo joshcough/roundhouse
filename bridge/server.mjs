@@ -414,6 +414,7 @@ import {agentsArchivePath} from "./agents.mjs"; // story #326: finished workers 
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
 import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, WATCHER_ID} from "./watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
+import {askText} from "../views/thread.mjs"; // thin bridge M9: the Ask row's words (the Starred list)
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {AUTOFIX_FILE, autofixLoad, autofixSave, autofixSet, autofixCovers, autofixPass, autofixServed, autofixOverlay} from "./autofix.mjs"; // story #327
@@ -4620,7 +4621,7 @@ function starTarget(kind, id, app) {
   if (kind === "msg") {
     const m = terminalAll().msgs.find(x => x && x.id === id && !x.fwd && appIdOf(x.app) === app && (x.acked || (x.kind === "reaction" && x.react && x.react.agent)));
     if (!m) return null;
-    return {t: m.t, from: "you", text: m.acked ? shownText(m.text, m.device) : "\u2753 What is going on with this " + (m.react.work === "job" ? "job" : "agent") + "? (" + String(m.text || m.react.agent) + ")"}; // a ❓ on a Work row is drawn as his message too
+    return {t: m.t, from: "you", text: m.acked ? shownText(m.text, m.device) : askText(m.react.work) + " (" + String(m.text || m.react.agent) + ")"}; // a ❓ on a Work row is drawn as his message too (views/thread.mjs)
   }
   const n = inboxAll().notes.find(x => x && x.id === id && appIdOf(x.app) === app);
   return n ? {t: n.t, from: String(n.from || "terminal"), text: String(n.text || "")} : null;

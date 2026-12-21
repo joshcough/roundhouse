@@ -108,8 +108,8 @@ test("boardThread: his ❓ on a Work row is drawn as his message quoting that ro
   ]};
   const r = boardThread(term, {notes: []}, "chat");
   assert.deepEqual(r.rows, [
-    {kind: "msg", id: 7, t: 100, text: "❓ What is going on with this job?", replyTo: {kind: "agent", id: 0, agent: "bj1", work: "job", snippet: "Run the UI tests", who: "Job"}, receivedAt: 100, deliveredAt: null, readAt: null},
-    {kind: "msg", id: 8, t: 110, text: "❓ What is going on with this agent?", replyTo: {kind: "agent", id: 0, agent: "w1", work: "agent", snippet: "Piano store build", who: "Agent"}, receivedAt: 110, deliveredAt: null, readAt: 115},
+    {kind: "msg", id: 7, t: 100, text: "❓ What is going on with this job?", ask: "job", replyTo: {kind: "agent", id: 0, agent: "bj1", work: "job", snippet: "Run the UI tests", who: "Job"}, receivedAt: 100, deliveredAt: null, readAt: null},
+    {kind: "msg", id: 8, t: 110, text: "❓ What is going on with this agent?", ask: "agent", replyTo: {kind: "agent", id: 0, agent: "w1", work: "agent", snippet: "Piano store build", who: "Agent"}, receivedAt: 110, deliveredAt: null, readAt: 115},
   ]);
 });
 

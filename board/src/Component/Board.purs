@@ -10,6 +10,7 @@ module Component.Board
   , State
   , initialState
   , header
+  , toast
   ) where
 
 import Prelude
@@ -153,7 +154,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, scrollStartById, setVar, inReactBar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -288,6 +289,8 @@ type State =
   , ticking :: Array Int
   , stepDrafts :: Map String String -- to-do #295: input steps' fields as typed, by "<row>:<step>"
   , undo :: Maybe { id :: Int, title :: String, done :: Boolean, dismissed :: Boolean, at :: Number }
+  , moveUndo :: Maybe TH.MoveUndo -- to-do #2133: the last move to Later or back, while its toast (with Undo) shows: 15 s, longer while the mouse or the keyboard is on it
+  , rowMoveAt :: Number -- the last press on a row's Bring back or Move to Later: one within 0.4 s of it is the same double press, now over the next row
   , rowLink :: Maybe { hash :: String, since :: Number } -- #159: the row the address names (#row-agent-<id>...), looked for until the board has it
   , installAskedAt :: Number -- when the app-behind notice's tap last asked Claude to install (0 = never)
   , rowNote :: Maybe { text :: String, at :: Number } -- ... and the note when it is not there
@@ -317,12 +320,12 @@ type State =
   , road :: Maybe { road :: String, host :: String } -- msg #750: the app's road now (its `road` event), for the header's label
   , pageHost :: String -- the page's own host (a browser's board: the bridge that served it)
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
-  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s; Clear's and Restart's too (story #357)
+  , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s; Clear's and Restart's too (story #357); a refusal is sessionRefused
   , planPop :: Boolean -- msg #1854: the plan chip's popover is open
   , connPop :: Boolean -- #2010: the connection chip's popover is open
   , sessionMenu :: Boolean -- story #357: the header's Claude menu is open
   , sessionAskAt :: Number -- when that question was drawn: its answer counts only half a second later, so a double tap on Restart never answers it (UI review, to-do #1834)
-  , sessionRefused :: Maybe String -- why the last Clear or Restart did not happen; stays until he opens the menu again
+  , sessionRefused :: Maybe String -- why the last Compact, Clear or Restart did not happen; stays until he closes it or opens the menu again
   , sessionAsk :: Maybe String -- story #357: its confirm for "clear" or "restart"; "compact": the box for a note (to-do #2064)
   , compactBox :: SessionMenu.CompactBox -- to-do #2064: the note is kept until it is sent or cancelled
   , sessionAfterSeen :: Number -- story #357: the last Clear or Restart whose result line he has seen (the menu opened since)
@@ -543,6 +546,8 @@ initialState i =
   , ticking: []
   , stepDrafts: M.empty
   , undo: Nothing
+  , moveUndo: Nothing
+  , rowMoveAt: 0.0
   , rowLink: Nothing
   , installAskedAt: 0.0
   , rowNote: Nothing
@@ -733,15 +738,16 @@ compactButton s = case s.status >>= _.compact of
   Nothing -> HH.text ""
   Just c ->
     let
-      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Can't compact yet: " <> c.why
+      tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Can't compact yet: " <> SessionMenu.whyText "compact" c.why
     in
       HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -}, HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
 
--- | Compact's answer in the status line for 20 s after a press (a blocked press says why; no standing line, #1559).
+-- | Compact's answer in the status line for 20 s after a press (no standing line, #1559); a refusal stays until it is closed.
 compactWords :: forall w. State -> HH.HTML w Action
-compactWords s = case s.status >>= _.compact of
-  Nothing -> HH.text ""
-  Just _ ->
+compactWords s = case s.sessionRefused, s.status >>= _.compact of
+  Just t, _ -> HH.span [ cls [ "compact" ] ] [ SessionMenu.refused "board.sessionRefused" t ] -- shown even when the buttons went meanwhile (Claude quit)
+  Nothing, Nothing -> HH.text ""
+  Nothing, Just _ ->
     let
       afterW = case s.status >>= _.session >>= SessionMenu.afterWords of
         Just a | (a.until == 0.0 || s.now < a.until) && not (a.done && a.at <= s.sessionAfterSeen) -> Just a -- a result line he has seen (he opened the menu since) goes
@@ -750,14 +756,11 @@ compactWords s = case s.status >>= _.compact of
       note = case s.compactNote of
         Just n | s.now - n.at < 20000.0 && not (pending n && isJust afterW) -> [ HH.span [ cls [ "dim", "compact-note" ], testId "board.compactNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
         _ -> []
-      refused = case s.sessionRefused of
-        Just t -> [ HH.span [ cls [ "compact-note", "bad" ], testId "board.sessionRefused", HP.attr (HH.AttrName "role") "alert" ] [ HH.text t ] ]
-        Nothing -> []
       after = case afterW of
-        Just a | null note && null refused -> [ HH.span [ cls [ "compact-note", if a.bad then "bad" else "" ], testId "board.sessionAfter", HP.attr (HH.AttrName "role") "status" ] [ HH.text a.text ] ]
+        Just a | null note -> [ if a.bad then SessionMenu.refused "board.sessionAfter" a.text else HH.span [ cls [ "compact-note" ], testId "board.sessionAfter", HP.attr (HH.AttrName "role") "status" ] [ HH.text a.text ] ]
         _ -> []
     in
-      if null note && null after && null refused then HH.text "" else HH.span [ cls [ "compact" ] ] (refused <> note <> after)
+      if null note && null after then HH.text "" else HH.span [ cls [ "compact" ] ] (note <> after)
 
 notice :: forall w i. String -> String -> HH.HTML w i
 notice title body = HH.div [ cls [ "notice" ], testId "board.notice" ] [ HH.h2_ [ HH.text title ], HH.p [ cls [ "dim" ] ] [ HH.text body ] ]
@@ -1329,12 +1332,16 @@ toast s = case s.starError of
   Nothing -> toastRest s
 
 toastRest :: forall w. State -> HH.HTML w Action
-toastRest s = case s.reactError, s.tickError, s.undo of
+toastRest s = case s.reactError, s.tickError, (if maybe false (\m -> maybe true (\u -> u.at <= m.at) s.undo) s.moveUndo then Nothing else s.undo) of
   Just e, _, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.reactError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Reaction not sent: " <> e.text) ]
   _, Just e, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.tickError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not changed: " <> e.text) ]
   _, _, Just u -> HH.div [ cls [ "toast" ], testId "board.undo", HP.attr (HH.AttrName "role") "status" ]
     [ HH.span_ [ HH.text ((if u.dismissed then "Dismissed: " else if u.done && review u.id then "Marked handled, not answered: " else if u.done then "Done: " else "Back to do: ") <> u.title) ] -- to-do #1037: ticking a comment only hides it here; "Done" read as answered
     , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UndoTick, testId "board.undo.button" ] [ HH.text "Undo" ]
+    ]
+  _, _, _ | Just m <- s.moveUndo -> HH.div [ cls [ "toast", "toast-move" ], testId "board.moveUndo", HP.attr (HH.AttrName "role") "status" ] -- to-do #2133
+    [ HH.span_ [ HH.text m.text ]
+    , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UndoMove, HP.id "move-undo", HP.attr (HH.AttrName "aria-label") "Undo the move", testId "board.moveUndo.button" ] [ HH.text "Undo" ]
     ]
   _, _, _ -> case s.rowNote of
     Just n -> HH.div [ cls [ "toast" ], testId "board.rowNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ]
@@ -1531,7 +1538,8 @@ handleAction = case _ of
     -- story #197: an open watcher sheet whose pass is running reads again every 1.5 s (its time and output, live)
     when (maybe false (\c -> maybe false (\k -> k.watcher.state == "running" || isJust k.live) c.card && ad.now - c.loadedAt >= 1500.0) ad.watcherCard) (handleAction WatcherCardLoad)
     when (ad.settingsOpen && maybe false _.scanning ad.tokensPage && maybe true (\t -> ad.now - t >= 3000.0) ad.tokensAt) (handleAction (TokensLoad false)) -- Settings > Tokens: every 3 s while the count runs
-    H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
+    held <- if isJust ad.moveUndo then liftEffect (matchesAny ".toast-move:hover, .toast-move :focus-visible") else pure false
+    H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
@@ -2183,8 +2191,28 @@ handleAction = case _ of
     H.modify_ \st -> st { stepDrafts = M.insert (show id <> ":" <> show n) v st.stepDrafts }
     unless (trim v == "") (tickStep id n true (Just (trim v)))
   DismissTodo id -> dismiss id
-  LaterTodo id park -> moveLater [ id ] park false
-  LaterGroup ids park -> moveLater ids park true
+  LaterTodo id park -> do
+    at <- liftEffect nowMs
+    s <- H.get
+    H.modify_ _ { rowMoveAt = at }
+    when (at - s.rowMoveAt >= 400.0) do -- the UI review: the row goes, the next slides under the finger, and a double press (or a held Enter) moved it too
+      r <- moveLater [ id ] park false
+      unless (null r.moved) do
+        now <- liftEffect nowMs
+        let home = if (find (\t -> t.id == id) s.todos >>= _.later <#> _.for) == Just "claude" then "Claude's work" else "Needs you"
+        let one = { ids: [ id ], total: 1, park, text: TH.movedOne park id home, at: now }
+        H.modify_ _ { undo = Nothing, rowNote = Nothing, moveUndo = Just (maybe one (_ { at = now }) (s.moveUndo >>= TH.movedAgain park id)) }
+        liftEffect (focusById "move-undo")
+  LaterGroup ids park -> do -- to-do #2133: how many moved, with an Undo for exactly those
+    H.modify_ _ { undo = Nothing, moveUndo = Nothing, rowNote = Nothing }
+    r <- moveLater ids park true
+    let text = TH.movedWords { park, moved: length r.moved, left: length ids - length r.moved, why: errorText <$> r.err }
+    now <- liftEffect nowMs
+    H.modify_ \st ->
+      if not (null r.moved) then st { moveUndo = Just { ids: r.moved, total: length r.moved, park, text, at: now } }
+      else if isNothing r.err then st { rowNote = Just { text, at: st.now } }
+      else st
+    liftEffect (focusById "move-undo") -- the button he pressed is gone: the keyboard goes on from Undo
   GroupDraft id v -> H.modify_ \st -> st { stepDrafts = M.insert ("group:" <> show id) v st.stepDrafts }
   GroupTodo id g -> setGroup id g
   GroupKey id e -> when (KE.key e == "Enter") do
@@ -2382,6 +2410,17 @@ handleAction = case _ of
   LongPress id -> do -- to-do #1257: Utils.Dom.watchLongPress timed it (a scroll or a lift dropped it there)
     H.modify_ _ { reactOpen = Just id }
     showBar id
+  UndoMove -> do
+    s <- H.get
+    pressed <- liftEffect nowMs
+    for_ (filter (\u -> pressed - u.at >= 400.0 || u.at > pressed) (maybe [] pure s.moveUndo)) \u -> do -- sooner is the second half of the press that moved them
+      H.modify_ _ { moveUndo = Nothing }
+      r <- case TH.undoRows u s.todos of
+        [] -> pure { moved: [], err: Nothing }
+        ids -> moveLater ids (not u.park) true
+      H.modify_ \st ->
+        if null r.moved && isJust r.err then st { moveUndo = Just (u { at = st.now }) } -- not sent: the reason shows first (8 s), then Undo again
+        else st { rowNote = Just { text: TH.undoneWords u (length r.moved), at: st.now } }
   UndoTick -> do
     s <- H.get
     for_ s.undo \u -> do
@@ -2717,18 +2756,20 @@ handleAction = case _ of
     for_ t \u -> bridgeSave "phoneRelayUrl" (fromString u)
   CompactSession -> do
     blocked <- H.gets \st -> case st.status >>= _.compact of
-      Just c | not c.ready -> Just (if c.why == "" then "Can't compact yet." else "Can't compact yet: " <> c.why)
+      Just c | not c.ready -> Just (SessionMenu.refusedText "compact" c.why)
       _ -> Nothing
     case blocked of
-      Just text -> H.modify_ \st -> st { compactNote = Just { text, at: st.now } }
+      Just text -> H.modify_ _ { sessionRefused = Just text, compactNote = Nothing }
       Nothing -> do
         takesNote <- H.gets \st -> maybe false (\c -> c.noteMax > 0) (st.status >>= _.compact)
         if takesNote then do -- to-do #2064: first, what Claude should keep
-          H.modify_ \st -> st { sessionMenu = true, sessionAsk = Just "compact", compactNote = Nothing, compactBox = st.compactBox { error = Nothing } }
+          H.modify_ \st -> st { sessionMenu = true, sessionAsk = Just "compact", compactNote = Nothing, sessionRefused = Nothing, compactBox = st.compactBox { error = Nothing } }
           liftEffect (focusById "compact-note")
         else do -- an older bridge takes no note: at once, as it always did
           r <- compactSession ""
-          H.modify_ \st -> st { compactNote = Just { text: either errorText (const "Compacting Claude's conversation...") r, at: st.now } }
+          H.modify_ \st -> case r of
+            Right _ -> st { sessionRefused = Nothing, compactNote = Just { text: "Compacting Claude's conversation...", at: st.now } }
+            Left e -> st { sessionRefused = Just (SessionMenu.refusedText "compact" (errorText e)), compactNote = Nothing }
   CompactDraft t -> H.modify_ \st -> st { compactBox = st.compactBox { note = t, error = Nothing } }
   CompactKey e -> when (KE.key e == "Enter" && (KE.metaKey e || KE.ctrlKey e)) do
     liftEffect (preventDefault (KE.toEvent e))
@@ -2747,10 +2788,10 @@ handleAction = case _ of
       open <- H.gets \st -> st.sessionMenu && st.sessionAsk == Just "compact"
       case r of
         Right _ -> do
-          H.modify_ \st -> st { compactBox = { note: "", busy: false, error: Nothing }, compactNote = Just { text: if trim note == "" then "Asked Claude to compact." else "Asked Claude to compact, with your note.", at: st.now } }
+          H.modify_ \st -> st { compactBox = { note: "", busy: false, error: Nothing }, sessionRefused = Nothing, compactNote = Just { text: if trim note == "" then "Asked Claude to compact." else "Asked Claude to compact, with your note.", at: st.now } }
           when open (handleAction SessionCancel)
         Left e -> do -- the note stays; closed meanwhile: the reason goes in the status words
-          H.modify_ \st -> st { compactBox = st.compactBox { busy = false, error = Just (errorText e) }, compactNote = if open then st.compactNote else Just { text: errorText e, at: st.now } }
+          H.modify_ \st -> st { compactBox = st.compactBox { busy = false, error = Just (SessionMenu.whyText "compact" (errorText e)) }, sessionRefused = if open then st.sessionRefused else Just (SessionMenu.refusedText "compact" (errorText e)) }
           when open (liftEffect (focusById "compact-note"))
   PlanPopover open -> do
     H.modify_ _ { planPop = open }
@@ -2772,20 +2813,18 @@ handleAction = case _ of
     s <- H.get
     let
       ready = case k, s.status >>= _.session of
-        "clear", Just ctl -> if ctl.clear.ready then Nothing else Just ("Can't clear yet: " <> ctl.clear.why)
-        "restart", Just ctl -> if ctl.restart.ready then Nothing else Just ("Can't restart yet: " <> ctl.restart.why)
-        _, _ -> Nothing
+        "clear", Just ctl -> ctl.clear.ready
+        "restart", Just ctl -> ctl.restart.ready
+        _, _ -> true
     if k == "compact" && maybe false (not <<< _.ready) (s.status >>= _.compact) then pure unit -- greyed: the item says why (UI review round 2)
     else if k == "compact" then do
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")
       handleAction CompactSession -- opens the box in the menu's place
-    else case ready of
-      Just _ -> pure unit -- the item already says why (UI review 7: no line pushing the open menu down)
-      Nothing -> do
-        at <- liftEffect nowMs
-        H.modify_ _ { sessionAsk = Just k, sessionAskAt = at }
-        liftEffect (focusById "session-cancel")
+    else when ready do -- greyed: the item already says why (UI review 7: no line pushing the open menu down)
+      at <- liftEffect nowMs
+      H.modify_ _ { sessionAsk = Just k, sessionAskAt = at }
+      liftEffect (focusById "session-cancel")
   SessionCancel -> do
     H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
     liftEffect (focusById "session-btn")
@@ -2798,7 +2837,11 @@ handleAction = case _ of
     r <- resetSession k
     case r of
       Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
-      Left e -> H.modify_ _ { sessionRefused = Just ((if k == "restart" then "Claude was not restarted: " else "The conversation was not cleared: ") <> errorText e) }
+      Left e -> H.modify_ _ { sessionRefused = Just (SessionMenu.refusedText k (errorText e)) }
+        *> liftEffect (focusById "board.sessionRefused.close")
+  SessionRefusedClose -> do -- the refusal, or the "did not come back" line
+    H.modify_ \st -> if isJust st.sessionRefused then st { sessionRefused = Nothing } else st { sessionAfterSeen = maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) }
+    liftEffect (focusById "session-btn")
   BridgeRestart -> do
     nat <- H.gets _.native
     if nat then liftEffect (Native.post (adminMessage "restart" { key: "", value: Nothing, id: "" })) else bridgeRestartHere
@@ -2932,6 +2975,7 @@ key = case _ of
     else if s.sessionMenu then do -- story #357: the Claude menu or its confirm closes, the focus back on its chip
       H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
       liftEffect (focusById "session-btn")
+    else if isJust s.sessionRefused && not s.search.open && not s.settingsOpen then handleAction SessionRefusedClose -- to-do #2134
     else if s.search.open then handleAction SearchClose -- story #326: the search sheet first (review 7: only Esc reaches the board behind it)
     else if s.settingsOpen && isJust s.profileForm then handleAction ProfileCancel -- to-do #837: the profile sheet first
     else if s.settingsOpen && isNothing s.dockDrag && isJust s.watcherOpen then handleAction (WatcherPick Nothing) -- a watcher's page: back to the list first
@@ -3080,13 +3124,13 @@ dismiss id = do
 -- | `later.for`), are sent, and are put back as they were on a refusal (with the reason). The next poll brings the
 -- | bridge's own view of them. Story #358: a group's button sends its rows in one call (POST /v1/todos/later); where that
 -- | route is not open (an app that never paired, or an older bridge) each row is sent with its own action. A row already in
--- | flight is left to its own request.
-moveLater :: forall o m. MonadAff m => MonadBridge m => Array Int -> Boolean -> Boolean -> H.HalogenM State Action () o m Unit
+-- | flight is left to its own request. Answers the rows that moved (the group toast's count and Undo, to-do #2133).
+moveLater :: forall o m. MonadAff m => MonadBridge m => Array Int -> Boolean -> Boolean -> H.HalogenM State Action () o m { moved :: Array Int, err :: Maybe ApiError }
 moveLater ids park batch = do
   s0 <- H.get
   let rows = filter (\t -> elem t.id ids && not (elem t.id s0.ticking) && not t.done && elem (if park then "later" else "back") (handActions t)) s0.todos
   let sent = map _.id rows
-  unless (null rows) do
+  if null rows then pure { moved: [], err: Nothing } else do
     let
       home row = maybe (if row.kind == "for-claude" then "forClaude" else "forYou") (\l -> if l.for == "claude" then "forClaude" else "forYou") row.later
       moved t =
@@ -3106,12 +3150,13 @@ moveLater ids park batch = do
       Right _ -> pure { moved: sent, err: Nothing }
       Left e -> pure { moved: [], err: Just e }
     now <- H.gets _.now
-    H.modify_ \st -> st { ticking = filter (\x -> not (elem x sent)) st.ticking }
+    H.modify_ \st -> st { ticking = filter (\x -> not (elem x sent)) st.ticking, moveUndo = map (\u -> u { ids = filter (\x -> not (elem x res.moved)) u.ids }) st.moveUndo } -- a row he moved again is no longer the last group move's to undo
     putBack (filter (\x -> not (elem x res.moved)) sent)
     round [ PollTodos ]
     for_ res.err \e -> do
-      H.modify_ _ { tickError = Just { text: errorText e, at: now } }
+      when (null res.moved) (H.modify_ _ { tickError = Just { text: errorText e, at: now } }) -- some moved: the group's toast says how many did not, and why
       failed e
+    pure res
   where
   -- the batch route is not open here (an older bridge, or an app that never paired: "the app's board may not ...")
   routeClosed = case _ of

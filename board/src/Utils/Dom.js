@@ -37,6 +37,7 @@ export const flashById = id => () => {
 export const boxToEnd = id => () => {
   requestAnimationFrame(() => { const el = document.getElementById(id); if (el) { el.scrollTop = el.scrollHeight; try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} } });
 };
+export const matchesAny = sel => () => { try { return document.querySelector(sel) !== null; } catch (_) { return false; } };
 export const focusById = id => () => {
   const el = document.getElementById(id);
   if (el && el.focus) el.focus();

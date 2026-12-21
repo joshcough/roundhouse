@@ -36,7 +36,7 @@ import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
 import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, isIdle, tabOf, detailLines, fileName, kindName, passes, readyCount, rowsOf, srcId, srcName, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
 import Component.View (button, domId, empty, picture, testId)
-import Data.Array (any, catMaybes, concatMap, elem, filter, findMap, length, mapWithIndex, null)
+import Data.Array (any, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -278,7 +278,8 @@ render p =
                       , HH.span [ cls [ "mono", "dim", "id" ] ] [ HH.text ("#" <> show t.id) ]
                       ]
                 )
-            , RowActions.render "todos" (show t.id) (todoBar t)
+            , if opened then HH.text "" else backButton t
+            , RowActions.render "todos" (show t.id) (rowBar t)
             ]
         , if opened then HH.text "" else repeatLine t -- story #324 (UI review): its own line, the title keeps its width
         -- to-do #1272: a closed row is its head only (title at most 2 lines, meta 1); answers, steps, waits, times and
@@ -420,6 +421,11 @@ render p =
                   ]
               )
         )
+  -- to-do #2133: a closed row in Later has its Bring back inside the row, not in the floating bar (opened, its detail has it)
+  rowBar t = let b = todoBar t in b { extras = filter (\e -> e.key /= "back") b.extras }
+  backButton t = case find (\e -> e.key == "back") (todoBar t).extras of
+    Just e -> HH.button [ cls [ "row-back" ], HP.type_ HP.ButtonButton, HP.disabled (elem t.id p.ticking), HE.onClick \_ -> e.action, HP.title e.title, HP.attr (HH.AttrName "aria-label") (e.label <> " #" <> show t.id), testId ("ai.todos.back." <> show t.id) ] [ HH.text e.label ]
+    Nothing -> HH.text ""
   -- story #253: in the open row, "Move to Later" (it keeps whose it is) or "Bring back" to its owner's column
   laterButton t =
     let

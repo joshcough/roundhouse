@@ -130,3 +130,19 @@ test("on a bridge: the board groups a row; Move all to Later moves the rows that
   assert.equal((await b.keyed("POST", "/v1/todos/later", {ids: [x], later: "yes"})).status, 400);
   assert.equal((await b.req("POST", "/v1/todos/later", {"content-type": "text/plain"}, JSON.stringify({ids: [x], later: true}))).status, 415);
 });
+
+test("Undo of a group's move (to-do #2133): the board sends back the ids the move answered; a row already in Later stays, and one ticked or brought back since is left alone", async t => {
+  const b = await bridge(t);
+  const add = async (title, kind) => JSON.parse((await b.req("POST", "/v1/todos", local, {title, detail: "why", kind, group: "Release prep"})).text).todo.id;
+  const act = (id, action) => b.keyed("POST", `/v1/todos/${id}/action`, {action});
+  const later = async (ids, park) => JSON.parse((await b.keyed("POST", "/v1/todos/later", {ids, later: park})).text).moved;
+  const tabs = async ids => { const {todos} = JSON.parse((await b.req("GET", "/v1/todos", local)).text); return ids.map(id => (todos.find(x => x.id === id) || {}).tab); };
+  const before = await add("In Later already", "for-you"), mine = await add("Write the notes", "for-you"), claudes = await add("Tag the build", "for-claude"), ticked = await add("Take shots", "for-you"), back = await add("Outline the post", "for-you");
+  assert.equal((await act(before, "later")).status, 200);
+  const moved = await later([before, mine, claudes, ticked, back], true);
+  assert.deepEqual(moved, [mine, claudes, ticked, back], "the answer names only what this call moved");
+  assert.equal((await act(ticked, "done")).status, 200);
+  assert.equal((await act(back, "back")).status, 200);
+  assert.deepEqual(await later(moved, false), [mine, claudes]);
+  assert.deepEqual(await tabs([before, mine, claudes, ticked, back]), ["open", "forYou", "forClaude", "done", "forYou"]);
+});

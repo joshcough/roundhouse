@@ -7,6 +7,7 @@ module Component.Notices
   , allNotices
   , line
   , list
+  , sign
   ) where
 
 import Prelude

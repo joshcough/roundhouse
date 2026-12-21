@@ -37,12 +37,14 @@ function fitAll() {
     if (open || !m.offsetParent) { plan.push({m, more, hide: [], n: 0}); continue; }
     // the meta's room: what the title does not use (its whole text on one line), never under 40% of the head
     const head = m.parentElement, lead = head.querySelector(":scope > .lead"), tt = lead && lead.querySelector(".title-text");
-    const headW = head.clientWidth, hgap = parseFloat(getComputedStyle(head).columnGap) || 0;
-    const titleW = tt ? textWidth(tt) : 0, lgap = lead ? parseFloat(getComputedStyle(lead).columnGap) || 0 : 0;
+    const back = head.querySelector(":scope > .row-back"), hgap = parseFloat(getComputedStyle(head).columnGap) || 0;
+    const headW = head.clientWidth - (back ? back.getBoundingClientRect().width + hgap : 0);
+    const titleW = tt && !back ? textWidth(tt) : 0, lgap = lead ? parseFloat(getComputedStyle(lead).columnGap) || 0 : 0;
     // the box, the gaps and the caret (the lead itself stretches, so its own width says nothing)
-    const leadRest = !lead ? 0 : [...lead.children].reduce((a, c) => a + lgap + (c.matches(".title") ? 0 : c.getBoundingClientRect().width), 0)
+    const leadRest = !lead || back ? 0 : // to-do #2133: with Bring back in the row, the title has a line of its own
+      [...lead.children].reduce((a, c) => a + lgap + (c.matches(".title") ? 0 : c.getBoundingClientRect().width), 0)
       + [...lead.querySelectorAll(".title > :not(.title-text)")].reduce((a, c) => a + c.getBoundingClientRect().width, 0);
-    const room = Math.max(0.4 * headW, headW - hgap - leadRest - titleW - 1);
+    const room = Math.max(0.4 * headW, headW - (back ? 0 : hgap) - leadRest - titleW - 1);
     const kids = [...m.children].filter(c => c !== more && c.getBoundingClientRect().width > 0);
     const pinned_ = c => c.classList.contains("id") || c.classList.contains("pin"); // .pin: a parked row's owner tag (story #253), never hidden
     const pinnedEls = kids.filter(pinned_);

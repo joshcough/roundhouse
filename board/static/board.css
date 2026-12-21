@@ -47,7 +47,16 @@ a { color: var(--accent); }
 @media (pointer: coarse) { .compact-btn { min-height: 44px; } }
 /* story #357: the header's Claude menu (Compact, Clear, Restart) and its confirm, under the header at the right */
 .compact-note { white-space: normal; overflow-wrap: anywhere; } /* a long refusal is read whole, on more lines, never cut at the edge (to-do #2095) */
-.compact-note.bad { color: var(--bad); }
+/* to-do #2134: a refused Compact, Clear or Restart: the header notice's look (its warning sign and edge), whole on as many lines as it needs, with a close button */
+.session-refused { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 72ch; white-space: normal; overflow-wrap: anywhere; font-size: 13px; line-height: 18px; color: var(--text); background: var(--panel); border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--grid)); border-radius: 10px; padding: 6px 4px 6px 10px; }
+.session-refused .notice-sign { color: var(--warn); padding-top: 2px; }
+.session-refused-text { flex: 1 1 auto; min-width: 0; }
+.session-refused-close { flex: none; width: 28px; height: 28px; margin: -5px 0; padding: 0; background: none; border: 0; border-radius: 6px; color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+/* UI review: the confirm's answer counts only after half a second (a double tap never answers it), so it looks disabled until then */
+.session-ask .destructive { animation: ask-arming .5s step-end; }
+@keyframes ask-arming { from { background: var(--panel2); color: var(--dim); border-color: var(--grid); } }
+.session-refused-close:hover, .session-refused-close:focus-visible { background: var(--panel2); }
+@media (pointer: coarse) { .session-refused { align-items: center; padding-top: 0; padding-bottom: 0; } .session-refused .notice-sign { padding-top: 0; } .session-refused-text { padding: 8px 0; } .session-refused-close { width: 44px; height: 44px; margin: 0; } }
 .session-chip { font-size: 12px; flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--text); min-height: 32px; padding: 5px 10px; } /* as tall as the header chips beside it (UI review 5) */
 .session-backdrop { position: fixed; inset: 0; z-index: 7; background: transparent; } /* a press outside the menu closes it and goes no further (UI review 1) */
 .session-menu { position: absolute; z-index: 8; top: calc(100% + 4px); right: 16px; width: min(360px, calc(100% - 32px)); background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); padding: 4px; display: flex; flex-direction: column; }
@@ -69,7 +78,8 @@ a { color: var(--accent); }
 .compact-input::placeholder { color: var(--dim); opacity: 1; }
 .session-ask .compact-keys { font-size: 12px; }
 .compact-keys .for-touch { display: none; }
-.session-ask .compact-problem { color: var(--warn); overflow-wrap: anywhere; }
+.session-ask .compact-problem { color: var(--warn); overflow-wrap: anywhere; display: flex; align-items: flex-start; gap: 8px; }
+.compact-problem .notice-sign { padding-top: 2px; }
 .compact-problem:empty { display: none; }
 .session-ask-actions .send { min-height: 36px; padding: 0 14px; font-size: 14px; }
 .session-ask-actions .send:disabled { border: 1px solid var(--grid); }
@@ -774,7 +784,9 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .toast { bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
 @media (pointer: coarse) { .toast { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } .toast .linkish { min-height: 44px; min-width: 44px; } }
 .toast > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
-@media (max-width: 500px) { .toast > span { -webkit-line-clamp: 2; } } /* a phone at Huge: one line cut "Marked handled, not answered" */
+.toast .linkish { color: #7D95F0; } /* the lifted link colour (.plan --link): 5:1 on the toast, accent is 3.9:1 */
+.toast.toast-move > span { -webkit-line-clamp: 4; } /* to-do #2133: how many did not move, and why, is read whole */
+@media (max-width: 500px) { .toast:not(.toast-move) > span { -webkit-line-clamp: 2; } } /* a phone at Huge: one line cut "Marked handled, not answered" */
 /* to-do #1037: the toast floats over the lane, and at Huge it hid the row beside it; while it shows, the lanes scroll on past their last row by its height, so any row can be moved above it */
 body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 
@@ -980,6 +992,14 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row.todo .row-meta > .meta-more { font: inherit; font-size: 11px; line-height: 1.4; padding: 0 6px; border: 1px solid var(--grid); border-radius: 8px; background: var(--panel2); color: var(--text); cursor: pointer; }
 .row.todo .row-meta > .meta-more:hover, .row.todo .row-meta > .meta-more:focus-visible { border-color: var(--accent); }
 .row.todo .row-meta > .meta-more:empty { display: none; }
+/* to-do #2133: a closed row in Later: the title on its own line, then its tags and Bring back, inside the row (drawn small with a mouse, as a row's other buttons: msg #1067; 44 px under a finger) */
+.row.todo:not(.open) .row-head:has(> .row-back) { flex-wrap: wrap; row-gap: 4px; }
+.row.todo:not(.open) .row-head:has(> .row-back) > .lead { flex: 1 1 100%; }
+.row.todo:not(.open) .row-head:has(> .row-back) > .row-meta { margin-left: auto; }
+.row-back { flex: none; min-height: 28px; padding: 0 12px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.row-back:hover, .row-back:focus-visible { border-color: var(--accent); }
+.row-back:disabled { color: var(--dim); cursor: default; }
+@media (pointer: coarse) { .row-back { min-height: 44px; padding: 0 14px; } }
 .catchup-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: 8px 0 4px; }
 .q-times { font-size: 12px; margin-top: 2px; }
 /* story #247: the decisions-file line's PR link gets a 44 px hit area under a finger; its neighbours are not tappable */

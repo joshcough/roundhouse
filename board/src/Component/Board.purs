@@ -1521,7 +1521,7 @@ handleAction = case _ of
     laneGraph l on
     liftEffect Zoom.placeNew
   GraphWide w -> do
-    H.modify_ _ { graphWide = w }
+    H.modify_ _ { graphWide = w, jiraZoom = 1.0 } -- to-do #1928: the lane and the Wide sheet each open at 100% (a Fit in the lane is no 11% sheet)
     liftEffect Zoom.placeNew
     s <- H.get
     when (w == Just LTodos && isNothing s.graph) (round [ PollGraph ])

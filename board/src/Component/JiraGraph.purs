@@ -93,8 +93,10 @@ ticketGraph showDone host shown' workOf =
     catOf k = case find (\i -> i.row.key == k) shown of
       Just i -> i.row.cat
       Nothing -> maybe "" _.cat (find (\l -> l.key == k) outside)
-    rowNode i = node i.row.key i.row.summary i.row.status
-    linkNode (l :: JiraLink) = node l.key l.summary l.status
+    -- #1928: in a row, not started first, then in progress, then done (the top row packs in this order)
+    orderOf c = if c == "new" then 0 else if c == "done" then 2 else 1
+    rowNode i = node i.row.key i.row.summary i.row.status (orderOf i.row.cat)
+    linkNode (l :: JiraLink) = node l.key l.summary l.status (orderOf l.cat)
     edge a = { from: a.from, to: a.to, done: catOf a.from == "done", problem: false } :: Edge
     allKeys = keys <> map _.key outside
     ranks = openRanks (\k -> catOf k == "done") allKeys arrows
@@ -112,8 +114,8 @@ ticketGraph showDone host shown' workOf =
     , hiddenDone: if showDone then 0 else length hidden
     }
   where
-  node :: String -> String -> String -> Node
-  node key summary status = { id: key, type: "jira", todo: Nothing, kind: Nothing, title: Just summary, status: Just status, order: Nothing, agent: Nothing, change: Nothing, label: Just key, problem: Nothing, unseen: false }
+  node :: String -> String -> String -> Int -> Node
+  node key summary status o = { id: key, type: "jira", todo: Nothing, kind: Nothing, title: Just summary, status: Just status, order: Just o, agent: Nothing, change: Nothing, label: Just key, problem: Nothing, unseen: false }
 
 -- | To-do #1928: each box's row. An open ticket no open ticket blocks is in row 0, whatever else; a blocked one is one
 -- | row under the longest chain of open blockers above it (a done blocker blocks nothing). Done tickets (Show done on)
@@ -159,7 +161,7 @@ graphNote tg =
     eps = if n == 0 then [] else [ (if n == 1 then "1 epic" else show n <> " epics") <> " not drawn (" <> S.joinWith ", " tg.parents <> ")." ]
     imp = if tg.implied == 0 then [] else [ (if tg.implied == 1 then "1 link" else show tg.implied <> " links") <> " not drawn: a longer chain of arrows already shows " <> (if tg.implied == 1 then "it." else "them.") ]
     done = if tg.hiddenDone == 0 then [] else [ (if tg.hiddenDone == 1 then "1 done ticket" else show tg.hiddenDone <> " done tickets") <> " hidden." ]
-    all = done <> eps <> imp
+    all = readyLine tg <> done <> eps <> imp
   in
     if A.null all then Nothing else Just (S.joinWith " " all)
 
@@ -167,9 +169,20 @@ graphNote tg =
 jiraNone :: TicketGraph -> String
 jiraNone tg = if tg.hiddenDone > 0 then "Nothing open. Show done to see finished work." else "No stories to draw (epics are not drawn)."
 
+-- | #1928: the stories free to start, named over the graph (a phone shows one or two boxes of the top row): not
+-- | started first, then in progress.
+readyLine :: TicketGraph -> Array String
+readyLine tg =
+  let
+    ready = filter _.ready tg.jira
+    keys c = map _.id (filter (\b -> (b.cat == "new") == c) ready)
+    part w ks = if A.null ks then [] else [ w <> S.joinWith ", " ks <> "." ]
+  in
+    part "Free to start: " (keys true) <> part "Unblocked, in progress: " (keys false)
+
 -- | #1907: what the boxes and arrows mean (over the graph in the lane and in the Wide sheet).
 jiraKey :: String
-jiraKey = "Stories only. Top row: nothing open blocks them, start there. Green outline: nothing open blocks it. Ready: not started. Arrow: from the story that blocks to the one that waits (direct links only). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
+jiraKey = "Top row, green outline: nothing open blocks it (\"Ready\": not started yet). Arrow: blocker to the story that waits. Dashed: linked, not in these lists. Faded: done. Tap a box to open it in Jira. Stories only."
 
 -- | #1907: an issue type above a story (Epic; Initiative, a level above it in Jira's plans). Its tickets are no box.
 isParentKind :: Maybe String -> Boolean

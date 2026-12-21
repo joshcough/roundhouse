@@ -29,7 +29,7 @@ import Data.Foldable (maximum, minimum, sum)
 import Data.Int (ceil, floor, toNumber)
 import Data.Map (Map)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Number (round)
 import Data.Number as N
 import Data.Set (Set)
@@ -254,7 +254,9 @@ makeRanked g ranks
         r = layoutPart (Just ranks) part edges byId
         -- the top row packed from the left, in the order the layout gave it: every story free to start side by side,
         -- the first screen shows as many as fit (no hunting sideways for the next one)
-        topIds = map (\(Tuple id _) -> id) (sortBy (\(Tuple _ a) (Tuple _ b) -> compare a.x b.x) (filter (\(Tuple _ f) -> f.y == 0.0) r.boxes))
+        -- (its nodes' `order` first: the Jira graph puts stories not started before ones in progress)
+        orderOf id = maybe 99999 (\n -> fromMaybe 99999 n.order) (M.lookup id byId)
+        topIds = map (\(Tuple id _) -> id) (sortBy (\(Tuple a f) (Tuple b g) -> compare (Tuple (orderOf a) f.x) (Tuple (orderOf b) g.x)) (filter (\(Tuple _ f) -> f.y == 0.0) r.boxes))
         topX = M.fromFoldable (mapWithIndex (\i id -> Tuple id (toNumber i * (boxW + gapX))) topIds)
         boxes0 = map (\(Tuple id f) -> Tuple id (case M.lookup id topX of
           Just x -> f { x = x }

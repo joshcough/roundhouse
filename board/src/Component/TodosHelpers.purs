@@ -53,12 +53,18 @@ module Component.TodosHelpers
   , groupsOf
   , groupNames
   , groupKeyOf
+  , MoveUndo
+  , movedWords
+  , movedOne
+  , movedAgain
+  , undoRows
+  , undoneWords
   ) where
 
 import Prelude
 
 import Bridge.Types.Change (Change)
-import Bridge.Types.Todo (Todo, TodoCounts, isBlocked)
+import Bridge.Types.Todo (Todo, TodoCounts, handActions, isBlocked)
 import Data.Array (filter, findIndex, index, last, length, mapMaybe, nub, sort)
 import Data.Array as Array
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -527,6 +533,52 @@ groupsOf tab ts
         inGroup t = maybe false (\k -> Array.elem k.key (map _.key groups)) (groupKeyOf t)
       in
         { groups, rest: filter (not <<< inGroup) ts }
+
+-- | A group's move that can still be undone (to-do #2133): the rows it moved (never one that was already there, nor one
+-- | the bridge skipped), how many, which way, and the toast's words.
+type MoveUndo = { ids :: Array Int, total :: Int, park :: Boolean, text :: String, at :: Number }
+
+countTodos :: Int -> String
+countTodos n = if n == 1 then "1 to-do" else show n <> " to-dos"
+
+-- | The toast after a group's button: how many rows moved, and how many did not (with the bridge's reason, if it gave one).
+movedWords :: { park :: Boolean, moved :: Int, left :: Int, why :: Maybe String } -> String
+movedWords m
+  | m.moved == 0 = "Nothing moved: " <> fromMaybe "these to-dos changed since the list was read" m.why
+  | otherwise = (if m.park then "Moved " else "Brought ") <> count <> (if m.park then " to Later" else " back") <> rest
+      where
+      count = if m.left == 0 then countTodos m.moved else show m.moved <> " of " <> countTodos (m.moved + m.left)
+      rest = if m.left == 0 then "" else ". " <> show m.left <> " did not move" <> maybe "" (": " <> _) m.why
+
+-- | One row's own Bring back or Move to Later, in the same toast. `home`: the column it came back to.
+movedOne :: Boolean -> Int -> String -> String
+movedOne park id home = if park then "Moved #" <> show id <> " to Later" else "Brought #" <> show id <> " back to " <> home
+
+-- | He moves one row of the last move the other way himself: the toast keeps Undo for the rest of them (Nothing: it was not
+-- | one of them, or it was the last).
+movedAgain :: Boolean -> Int -> MoveUndo -> Maybe MoveUndo
+movedAgain park id u =
+  if u.park /= park && Array.elem id u.ids && n > 0 then Just (u { ids = rest, total = n, text = "#" <> show id <> (if u.park then " is back. " else " is in Later again. ") <> countTodos n <> " from that move " <> (if n == 1 then "is" else "are") <> (if u.park then " still in Later" else " still back") })
+  else Nothing
+  where
+  rest = filter (_ /= id) u.ids
+  n = length rest
+
+-- | The rows Undo sends: of the ones that move moved, those still where it put them. A row ticked, brought back or given
+-- | to someone since is left as it is now.
+undoRows :: MoveUndo -> Array Todo -> Array Int
+undoRows u ts = filter (\id -> maybe false still (Array.find (\t -> t.id == id) ts)) u.ids
+  where
+  still t = not t.done && Array.elem (if u.park then "back" else "later") (handActions t)
+
+-- | What Undo did, in words: all of them, some (the rest changed since), or none.
+undoneWords :: MoveUndo -> Int -> String
+undoneWords u n = case u.total - n of
+  _ | n == 0 -> "Nothing to undo: " <> (if u.total == 1 then "that to-do has" else "those to-dos have") <> " changed since"
+  left | left > 0 -> show n <> " of " <> countTodos u.total <> place <> ". " <> show left <> " had changed since, so " <> (if left == 1 then "it was" else "they were") <> " left alone"
+  _ -> countTodos n <> place
+  where
+  place = (if n == 1 then " is" else " are") <> (if u.park then " back where " <> (if n == 1 then "it was" else "they were") else " in Later again")
 
 -- | The hand-made groups' names in use (the Group field's suggestions), as first written, A to Z.
 groupNames :: Array Todo -> Array String

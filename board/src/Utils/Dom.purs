@@ -7,6 +7,7 @@ module Utils.Dom
   , touchKeyboard
   , flashById
   , focusById
+  , matchesAny
   , boxToEnd
   , sheetOpened
   , trapTab
@@ -60,6 +61,8 @@ foreign import scrollTopSel :: String -> Effect Unit
 -- | #159: the element's .flash class for 1.8 s (the highlight of a linked card; rows flash through the board's state).
 foreign import flashById :: String -> Effect Unit
 foreign import focusById :: String -> Effect Unit
+-- | Whether anything on the page matches this selector now (to-do #2133: is the toast under the mouse or the keyboard).
+foreign import matchesAny :: String -> Effect Boolean
 foreign import boxToEnd :: String -> Effect Unit
 -- | The profile sheet opened: remember what had the focus, give it back when the sheet is gone.
 foreign import sheetOpened :: Effect Unit

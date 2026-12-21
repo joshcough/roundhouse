@@ -13,7 +13,7 @@ import Component.RowActions (todoBar)
 import Component.TodosHelpers (Tab(..), noFilter, ownerOf, tabOf)
 import Component.TodosPanel as TodosPanel
 import Data.Argonaut.Core (fromObject, stringify)
-import Data.Array (elem)
+import Data.Array (elem, elemIndex, filter, length)
 import Data.Either (Either(..))
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe)
@@ -59,6 +59,12 @@ spec = describe "to-do Later and Bring back (story #253)" do
     elem "testid=ai.todos.owner.40" f `shouldEqual` true
     elem "text=For you" f `shouldEqual` true
     elem "testid=ai.todos.info.40" f `shouldEqual` false
+  it "closed, Bring back is inside the row and not in its floating bar; opened, only the detail has it (to-do #2133)" do
+    let f = facts Open parked []
+    length (filter (_ == "text=Bring back") f) `shouldEqual` 1
+    (elemIndex "testid=ai.todos.back.40" f < elemIndex "testid=ai.todos.actions.40" f) `shouldEqual` true
+    elem "testid=ai.todos.back.40" (facts Open parked [ 40 ]) `shouldEqual` false
+    elem "testid=ai.todos.back.42" (facts ForYou mine []) `shouldEqual` false
   it "opened: Move to Later on a row in its column, Bring back to its owner's column on a parked one" do
     let m = facts ForYou mine [ 42 ]
     elem "testid=ai.todos.info.later.42" m `shouldEqual` true

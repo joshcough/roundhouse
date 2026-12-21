@@ -9,7 +9,10 @@ import Bridge.MockBridge (runMock, world)
 import Bridge.MonadBridge (groupTodo, laterTodos)
 import Bridge.Types.Todo (Todo, decodeTodo)
 import Component.Refs (noRefs)
-import Component.TodosHelpers (Tab(..), groupNames, groupsOf, noFilter)
+import Component.TodosHelpers (Tab(..), groupNames, groupsOf, movedAgain, movedOne, movedWords, noFilter, undoRows, undoneWords)
+import Component.Board (initialState, toast)
+import Effect.Class (liftEffect)
+import Effect.Ref as Ref
 import Component.TodosPanel as TodosPanel
 import Data.Argonaut.Core (fromObject, stringify)
 import Data.Array (elem, mapMaybe)
@@ -102,3 +105,46 @@ spec = describe "to-do groups (story #358)" do
     let f = htmlFacts (TodosPanel.render ((props ForYou rows [] []) { filter = "prep" }))
     elem "testid=ai.todos.row.5" f `shouldEqual` true
     elem "testid=ai.todos.row.1" f `shouldEqual` false
+  -- to-do #2133: how many moved, and Undo for exactly those
+  it "a move says how many rows moved, how many did not and why" do
+    movedWords { park: true, moved: 3, left: 0, why: Nothing } `shouldEqual` "Moved 3 to-dos to Later"
+    movedWords { park: true, moved: 1, left: 0, why: Nothing } `shouldEqual` "Moved 1 to-do to Later"
+    movedWords { park: false, moved: 2, left: 0, why: Nothing } `shouldEqual` "Brought 2 to-dos back"
+    movedWords { park: true, moved: 2, left: 1, why: Just "#5 is done" } `shouldEqual` "Moved 2 of 3 to-dos to Later. 1 did not move: #5 is done"
+    movedWords { park: true, moved: 0, left: 2, why: Nothing } `shouldEqual` "Nothing moved: these to-dos changed since the list was read"
+  it "Undo takes only the rows that move moved and that are still where it put them" do
+    -- 40 and 41 are in Later; the move moved 41, 42, 43 and 44: 42 was brought back since, 43 was ticked, 44 is gone. 40 was in Later before.
+    let
+      now = parked <> mapMaybe todo
+        [ """{"id": 42, "title": "Back already", "kind": "for-you", "detail": "d", "tab": "forYou", "actions": ["done", "delete", "later"]}"""
+        , """{"id": 43, "title": "Ticked", "kind": "for-you", "detail": "d", "tab": "done", "done": true, "actions": ["undo", "delete"]}"""
+        ]
+      u = { ids: [ 41, 42, 43, 44 ], total: 4, park: true, text: "", at: 0.0 }
+    undoRows u now `shouldEqual` [ 41 ]
+    undoRows (u { park = false }) now `shouldEqual` [ 42 ]
+  it "one row moved by its own button is said too; one of the last move's rows leaves Undo for the rest" do
+    movedOne false 4 "Needs you" `shouldEqual` "Brought #4 back to Needs you"
+    movedOne true 4 "" `shouldEqual` "Moved #4 to Later"
+    let u = { ids: [ 3, 4 ], total: 2, park: true, text: "", at: 0.0 }
+    movedAgain false 4 u `shouldEqual` Just (u { ids = [ 3 ], total = 1, text = "#4 is back. 1 to-do from that move is still in Later" })
+    movedAgain false 9 u `shouldEqual` Nothing
+    movedAgain true 4 u `shouldEqual` Nothing
+    movedAgain false 4 (u { ids = [ 4 ], total = 1 }) `shouldEqual` Nothing
+  it "Undo says what it did: all, some, none" do
+    let u = { ids: [ 1, 2, 3 ], total: 3, park: true, text: "", at: 0.0 }
+    undoneWords u 3 `shouldEqual` "3 to-dos are back where they were"
+    undoneWords u 2 `shouldEqual` "2 of 3 to-dos are back where they were. 1 had changed since, so it was left alone"
+    undoneWords u 0 `shouldEqual` "Nothing to undo: those to-dos have changed since"
+    undoneWords (u { park = false }) 3 `shouldEqual` "3 to-dos are in Later again"
+    undoneWords (u { total = 1 }) 1 `shouldEqual` "1 to-do is back where it was"
+  it "the toast shows the move with Undo; a newer tick's toast takes its place, a refusal shows first" do
+    ref <- liftEffect (Ref.new "")
+    let
+      s0 = (initialState { key: "k", token: ref, native: false }) { moveUndo = Just { ids: [ 1, 2 ], total: 2, park: true, text: "Moved 2 to-dos to Later", at: 10.0 } }
+      tick at = s0 { undo = Just { id: 9, title: "Nine", done: true, dismissed: false, at } }
+      has x s = elem x (htmlFacts (toast s))
+    has "text=Moved 2 to-dos to Later" s0 `shouldEqual` true
+    has "testid=board.moveUndo.button" s0 `shouldEqual` true
+    has "testid=board.moveUndo" (tick 5.0) `shouldEqual` true
+    has "testid=board.undo" (tick 20.0) `shouldEqual` true
+    has "testid=board.tickError" (s0 { tickError = Just { text: "no", at: 11.0 } }) `shouldEqual` true

@@ -11,6 +11,10 @@ module Component.SessionMenu
   , menu
   , afterWords
   , askText
+  , refused
+  , refusedText
+  , whyText
+  , restartHelp
   ) where
 
 import Prelude
@@ -19,9 +23,10 @@ import Bridge.Types.Status (Compact, SessionCtl)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
-import Data.Maybe (Maybe(..), fromMaybe)
-import Data.String (trim)
-import Data.String.CodeUnits (length)
+import Data.Maybe (Maybe(..), isJust, maybe)
+import Component.Notices (sign)
+import Data.String (Pattern(..), Replacement(..), contains, replace, toUpper, trim)
+import Data.String.CodeUnits (length, take, takeRight)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -60,7 +65,7 @@ menu p = case p.session, p.compact of
         Nothing ->
           [ item "compact" "Compact" "Shortens the conversation to a summary. Claude keeps working where it was." c.ready c.why
           , item "clear" "Clear" "Starts an empty conversation. To-dos, stories, agents and files stay." ctl.clear.ready ctl.clear.why
-          , item "restart" "Restart" "Quits Claude and starts it again in the same folder and profile, with an empty conversation. Running workers stop. Use it when Claude is stuck." ctl.restart.ready ctl.restart.why
+          , item "restart" "Restart" "Quits Claude and starts it again in the same folder and profile, with an empty conversation. Running agents stop. Use it when Claude is stuck." ctl.restart.ready ctl.restart.why
           ]
   _, _ -> HH.text ""
   where
@@ -71,7 +76,7 @@ menu p = case p.session, p.compact of
       line = case p.box.error of
         _ | over > 0 -> Just ("The note is too long: take out " <> show over <> (if over == 1 then " character." else " characters."))
         _ | p.box.busy -> Nothing
-        _ | not c.ready -> Just ("Not now: " <> c.why)
+        _ | not c.ready -> Just ("Not now: " <> whyText "compact" c.why)
         e -> e
     in
       [ HH.div [ cls [ "session-ask" ], HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Compact the conversation", testId "board.session.ask.compact" ]
@@ -82,7 +87,7 @@ menu p = case p.session, p.compact of
               , HP.attr (HH.AttrName "aria-describedby") "compact-hint", HE.onValueInput CompactDraft, HE.onKeyDown CompactKey, testId "board.compact.note"
               ]
           , HH.p [ cls [ "compact-keys", "dim" ] ] [ HH.span [ cls [ "for-keys" ] ] [ HH.text "Cmd or Ctrl+Return compacts. Esc closes and keeps your note; Cancel drops it." ], HH.span [ cls [ "for-touch" ] ] [ HH.text "Tap outside to close and keep your note; Cancel drops it." ] ]
-          , HH.p [ cls [ "compact-problem" ], HP.attr (HH.AttrName "role") "status", testId "board.compact.problem" ] [ HH.text (fromMaybe "" line) ]
+          , HH.p [ cls [ "compact-problem" ], HP.attr (HH.AttrName "role") "status", testId "board.compact.problem" ] (maybe [] (\t -> [ sign "warning", HH.span_ [ HH.text t ] ]) line)
           , HH.div [ cls [ "session-ask-actions" ] ]
               [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactCancel, testId "board.compact.cancel" ] [ HH.text "Cancel" ]
               , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (p.box.busy || over > 0 || not c.ready), HE.onClick \_ -> CompactSend, testId "board.compact.send" ] [ HH.text (if p.box.busy then "Compacting..." else "Compact") ]
@@ -95,7 +100,7 @@ menu p = case p.session, p.compact of
       , HP.attr (HH.AttrName "aria-disabled") (if ready then "false" else "true"), HP.id ("session-item-" <> k), testId ("board.session." <> k)
       ]
       [ HH.span [ cls [ "session-item-name" ] ] [ HH.text name ]
-      , HH.span [ cls [ "session-item-desc" ] ] [ HH.text (if ready || why == "" then desc else "Not now: " <> why) ]
+      , HH.span [ cls [ "session-item-desc" ] ] [ HH.text (if ready || why == "" then desc else (if k == "restart" && isJust (restartHelp why) then "" else "Not now: ") <> whyText k why) ]
       ]
   ask k ctl =
     let
@@ -118,7 +123,7 @@ askText k ctl =
     { title: "Restart Claude?"
     , body: "Claude quits and starts again in the same folder and profile, with an empty conversation."
         <> (if ctl.restart.midTurn then " It is in the middle of a turn: that turn stops." else "")
-        <> count ctl.restart.workers " running worker stops with it." " running workers stop with it."
+        <> count ctl.restart.workers " running agent stops with it." " running agents stop with it."
         <> count ctl.restart.cards " waiting card closes." " waiting cards close."
         <> " To-dos, stories and files stay."
     , yes: "Restart Claude"
@@ -130,6 +135,48 @@ askText k ctl =
     }
   where
   count n one many = if n <= 0 then "" else " " <> show n <> (if n == 1 then one else many)
+
+-- | To-do #2134: a refused Compact, Clear or Restart (and one Claude did not come back from), in the header's status words:
+-- | a warning sign, the words, and a close button.
+refused :: forall w. String -> String -> HH.HTML w Action
+refused id t =
+  HH.span [ cls [ "session-refused" ], testId id, HP.attr (HH.AttrName "role") "alert" ]
+    [ sign "warning"
+    , HH.span [ cls [ "session-refused-text" ] ] [ HH.text t ]
+    , HH.button [ cls [ "session-refused-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SessionRefusedClose, HP.id (id <> ".close"), HP.title "Close (Esc)", HP.attr (HH.AttrName "aria-label") "Close this message", testId (id <> ".close") ] [ HH.text "×" ]
+    ]
+
+-- | What did not happen, then why.
+refusedText :: String -> String -> String
+refusedText k why = head <> (if why == "" then "." else (if capital then ". " else ": ") <> dotted (whyText k why))
+  where
+  head = case k of
+    "restart" -> "Claude was not restarted"
+    "clear" -> "The conversation was not cleared"
+    _ -> "The conversation was not compacted"
+  capital = let c = take 1 why in toUpper c == c -- a sentence of its own ("2 agents are ..."), not a clause
+  dotted t = if takeRight 1 t == "." then t else t <> "."
+
+-- | The bridge's reason in the board's words (thin bridge): a worker is an agent, as in the Work lane
+-- | (which also shows the paused and queued ones the bridge counts here, so "not finished", not "running"), and a
+-- | Restart refused for how Claude was started says how to start it.
+whyText :: String -> String -> String
+whyText k why = case restartHelp why of
+  Just how | k == "restart" -> how
+  _ -> replace (Pattern "worker is still running") (Replacement "agent has not finished") (replace (Pattern "workers are still running") (Replacement "agents have not finished") why)
+
+-- | How to start Claude so the board can restart it, when the reason (bridge/compact.mjs launcherCommand, paneCheck) is
+-- | how it was started; Nothing for a reason that passes by itself (busy, scrolled back).
+restartHelp :: String -> Maybe String
+restartHelp why = case unit of
+  _ | has "not started by a Roundhouse launcher" -> Just ("Restart only works when Roundhouse's launcher started Claude, and it did not start this one. " <> start ".")
+    | has "would not start it fresh" || has "would run that prompt again" -> Just (why <> " " <> start (if has "prompt" then ", without a prompt." else ", without that option."))
+    | has "tmux is not installed" -> Just ("Claude is not running in tmux, which Restart needs. Install it first: brew install tmux. " <> start ".")
+    | has "not running inside tmux" || has "not running in the tmux pane" || has "tmux pane is gone" -> Just ("Claude is not running in the terminal window the board knows, so the board cannot restart it. " <> start ".")
+  _ -> Nothing
+  where
+  has p = contains (Pattern p) why
+  start end = "To make Restart work: quit Claude, then start it from your Roundhouse folder with bin/roundhouse-claude" <> end
 
 -- | The status words while a Clear or Restart comes back, and when it did not (then: look at its terminal).
 -- | until: when the words go (0: while the state lasts); "back" is said for a minute after the press.

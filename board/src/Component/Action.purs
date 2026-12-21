@@ -94,6 +94,7 @@ data Action
   | SeenTodo Int
   | SeenAll (Array Int)
   | UndoTick
+  | UndoMove -- to-do #2133: the group toast's Undo: the rows that move moved go back
   | ToggleAgent String
   | DismissFinished String -- to-do #1039: Just finished row's Dismiss: off Now on every device (it stays under Finished)
   | OpenInFinished String -- to-do #932: Now's Just finished row: to its row under Finished, opened
@@ -120,6 +121,7 @@ data Action
   | CompactSend -- its Compact: POST /v1/session/compact with the note; the box stays, note kept, when it fails
   | CompactCancel -- its Cancel: closed, the note dropped
   | SessionCancel -- the confirm's Cancel: the menu closes, nothing is sent
+  | SessionRefusedClose -- to-do #2134: the refusal line's close button
   | SessionConfirm String -- the confirm's answer: POST /v1/session/clear or /v1/session/restart
   | ToggleSettings -- the header gear opens or closes the Settings sheet (Component.Settings)
   | SaveTranscript Boolean -- story #152: Settings > General > Save transcript (false: only what is new since this device's last save; true: the whole conversation)

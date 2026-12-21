@@ -28,7 +28,7 @@ foreign import classOfImpl :: forall w. String -> HH.HTML w Action -> String
 foreign import disabledOfImpl :: forall w. String -> HH.HTML w Action -> Boolean
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
 
 paused :: String -> String -> Maybe Agent
 paused id extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll fix", "state": "paused", "worker": "agent", "startedAt": 0, "show": {"group": "idle", "kind": "paused", "tone": "grey", "line": "Paused until you resume it.", "step": false}""" <> extra <> "}") >>= decodeAgent

@@ -22,7 +22,7 @@ import Test.TodoPicturesSpec (htmlFacts)
 import Utils.Json (parse)
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
 
 row :: String -> String -> String -> Maybe Agent
 row id group extra = parse ("""{"id": """ <> show id <> """, "label": "Wait for the build", "state": "running", "worker": "job", "startedAt": 0, "show": {"group": """ <> show group <> """, "kind": "stalled", "tone": "orange", "line": "Stuck: waits on a job that already ended", "step": false}""" <> extra <> "}") >>= decodeAgent

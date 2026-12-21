@@ -21,7 +21,7 @@ import Test.TodoPicturesSpec (htmlFacts)
 import Utils.Json (parse)
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
 
 c0 :: NowCounts
 c0 = { agents: 4, queued: 0, needsYou: 0, jobsOwn: 2, jobsUnder: 11, services: 3, servicesDown: 0 }

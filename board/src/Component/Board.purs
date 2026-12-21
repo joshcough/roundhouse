@@ -77,7 +77,7 @@ import Bridge.Types.Thread (Star, ThreadRow, decodeStars, decodeThread, rowKey, 
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketFolded, ticketIn, jiraKnown, toggleJobsFold, toggleKind, toggleTicketFold, workRows)
+import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketFolded, ticketIn, jiraKnown, toggleJobsFold, toggleKind, toggleTicketFold, toggleFinishedOpen, workRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab, tabsOffOf, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
@@ -430,7 +430,7 @@ initialState i =
   , todoCounts: Nothing
   , agentsTab: "now"
   , showSystem: false
-  , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
+  , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
   , watcherGroupFolds: []
   , olderMore: true
   , todos: []
@@ -1347,7 +1347,7 @@ handleAction = case _ of
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
       , watcherGroupFolds = parseGroupFolds (fromMaybe "" groupFolds)
-      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: parseJobFolds (fromMaybe "" ticketFolds) }
+      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: parseJobFolds (fromMaybe "" ticketFolds), finishedOpen: [] }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
       , appBarHidden = fromMaybe "" appBarHidden
@@ -1509,6 +1509,7 @@ handleAction = case _ of
   FoldTicket k -> do
     s <- H.modify \st -> st { work = st.work { ticketFolds = toggleTicketFold k st.work } }
     liftEffect (Prefs.set "workTicketFolds" (showJobFolds s.work.ticketFolds))
+  OpenFinished k -> H.modify_ \st -> st { work = st.work { finishedOpen = toggleFinishedOpen k st.work.finishedOpen } }
   FoldWatcherGroup g -> do
     s <- H.modify \st -> st { watcherGroupFolds = toggleGroupFold g st.watcherGroupFolds }
     liftEffect (Prefs.set "watcherGroupFolds" (showGroupFolds s.watcherGroupFolds))
@@ -3630,9 +3631,12 @@ jumpRow t = do
             s' <- H.modify \st -> st { work = st.work { kindsOff = filter (_ /= kindOf row) st.work.kindsOff } }
             liftEffect (Prefs.set "workKindsOff" (showKinds s'.work.kindsOff))
           -- story #282: a jump to a row inside a folded ticket card opens that card (kept)
-          for_ (ticketIn (jiraKnown s.jira.host s.todos) s.agents.agents s.todos row) \tk -> when (ticketFolded s.work tk.key) do
-            s' <- H.modify \st -> st { work = st.work { ticketFolds = toggleTicketFold tk.key st.work } }
-            liftEffect (Prefs.set "workTicketFolds" (showJobFolds s'.work.ticketFolds))
+          -- msg #1840: in Finished (every card folded) it opens the card for this session
+          for_ (ticketIn (jiraKnown s.jira.host s.todos) s.agents.agents s.todos row) \tk ->
+            if row.show.group == "finished" then H.modify_ \st -> st { work = st.work { finishedOpen = if elem tk.key st.work.finishedOpen then st.work.finishedOpen else toggleFinishedOpen tk.key st.work.finishedOpen } }
+            else when (ticketFolded s.work tk.key) do
+              s' <- H.modify \st -> st { work = st.work { ticketFolds = toggleTicketFold tk.key st.work } }
+              liftEffect (Prefs.set "workTicketFolds" (showJobFolds s'.work.ticketFolds))
         selectPane Agents
       Nothing
         | Just x <- stripPrefix (Pattern "change:") t -> do

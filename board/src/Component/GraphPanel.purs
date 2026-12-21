@@ -37,6 +37,7 @@ import Graph.Layout (Point)
 import Graph.Zoom (ZoomOp(..), maxZoom, minZoom, percent)
 import Web.Event.Event (EventType(..))
 import Graph.Layout as L
+import Graph.Layered as Layered
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -50,7 +51,7 @@ import Web.UIEvent.KeyboardEvent as KE
 -- | `zoom` (to-do #1907): the drawing's scale, with the zoom bar over it and the drawing in a frame of its own that
 -- | scrolls both ways and zooms on a pinch or ctrl/cmd + wheel (Nothing: no zoom, as before). `key`: a line saying
 -- | what the boxes and arrows mean, over the drawing (in the lane and in the Wide sheet alike). `ranks` (to-do #1928):
--- | each box's row, given (Graph.Layout makeRanked; Nothing: the longest path, as before). `showDone`: the Show done
+-- | each box's row, given (Graph.Layered makeRanked: a layered drawing, arrows straight down where they can be, boxes with no link in a grid under it; Nothing: the longest path, as before). `showDone`: the Show done
 -- | checkbox in the bar, and whether it is on (Nothing: no checkbox). `lead`: a line in plain text over the key (the
 -- | Jira graph: the stories free to start).
 -- | `badge` (story #399): a box's work-order badge by its id; `ordered`: inside a row the boxes keep their order
@@ -110,7 +111,7 @@ render p = case p.graph of
     Nothing -> empty (p.ids <> ".empty") p.none
   Just g ->
     let
-      lay = if p.ordered then L.makeOrdered g 3 (max 0.0 p.room) else if isJust p.ranks then L.makeRanked g (fromMaybe M.empty p.ranks) else if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
+      lay = if p.ordered then L.makeOrdered g 3 (max 0.0 p.room) else if isJust p.ranks then Layered.makeRanked g (fromMaybe M.empty p.ranks) else if p.group then L.makeGrouped g 3 (max 0.0 p.room) groupOf else L.make g 3 (max 0.0 p.room)
       byId = M.fromFoldable (map (\n -> Tuple n.id n) g.nodes)
     in
       HH.div [ cls [ "graph-wrap", clsIf (isJust p.zoom) "zoomable" ], testId (p.ids <> ".view") ]

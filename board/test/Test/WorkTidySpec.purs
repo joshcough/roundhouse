@@ -34,7 +34,7 @@ import Utils.Json (parse)
 foreign import textsUnderImpl :: forall w. String -> HH.HTML w Action -> Array String
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
 
 minute :: Number
 minute = 60000.0

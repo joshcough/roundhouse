@@ -38,7 +38,7 @@ import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, finishedCards, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMark, times, finishedLine, kindName, kindPill, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
@@ -216,9 +216,12 @@ renderWith :: forall w. Array String -> Array Watcher -> Props -> HH.HTML w Acti
 renderWith folds ws p0 = renderOpen folds ws (searchOpen p0)
 
 -- | msg #1824 (UI review): while Finished's search box has words every card is open, so a match is never folded away
--- | (as the watcher groups do).
+-- | (as the watcher groups do). Msg #1840: otherwise every Finished card is folded but the ones he opened this session.
 searchOpen :: Props -> Props
-searchOpen p = if p.tab == "finished" && trim p.search /= "" then p { work = p.work { ticketFolds = [] } } else p
+searchOpen p
+  | p.tab /= "finished" = p
+  | trim p.search /= "" = p { work = p.work { ticketFolds = [] } }
+  | otherwise = p { work = finishedFolds p.work }
 
 renderOpen :: forall w. Array String -> Array Watcher -> Props -> HH.HTML w Action
 renderOpen folds ws p =
@@ -326,7 +329,7 @@ renderOpen folds ws p =
         tid = "ai.agents.ticket." <> g <> "." <> t.key
         shut = ticketFolded p.work t.key
       in
-        [ HH.div [ cls [ "ticket", clsIf shut "shut" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (ticketName t) ]
+        [ HH.div [ cls [ "ticket", clsIf shut "shut", clsIf (g == "finished") "ticket-finished" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (ticketName t) ]
             ([ ticketHead g tid t c shut ] <> helperRows c (cardEntries p.work c))
         ]
   -- a card's rows, each helper indented under the agent that started it (also on no ticket: msg #1824)
@@ -345,6 +348,8 @@ renderOpen folds ws p =
             Nothing | shut -> Just { text: groupWord g, tone: if g == "working" then "green" else "grey" } -- folded: still says how it stands
             st -> st)
         ]
+      -- msg #1840: a Finished card opens for this session only (FoldTicket's folds are kept)
+      foldAct = if g == "finished" then OpenFinished t.key else FoldTicket t.key
       foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"
       metaHtml = if null meta then [] else [ HH.span [ cls [ "ticket-meta" ] ] meta ]
       titleSpan = maybe [] (\x -> [ HH.span [ cls [ "ticket-title" ], HP.title x, HP.attr (HH.AttrName "aria-label") x, testId (tid <> ".title") ] [ HH.text x ] ]) title
@@ -360,7 +365,7 @@ renderOpen folds ws p =
                   ( [ HH.button
                         [ cls [ "ticket-chev" ]
                         , HP.type_ HP.ButtonButton
-                        , HE.onClick \_ -> FoldTicket t.key
+                        , HE.onClick \_ -> foldAct
                         , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
                         , HP.attr (HH.AttrName "aria-label") ("Agents on " <> name) -- aria-expanded says open or folded
                         , HP.title foldWords
@@ -372,7 +377,7 @@ renderOpen folds ws p =
                         Just u -> HH.a [ cls [ "ticket-name", "ticket-link" ], HP.href u, HP.target "_blank", HP.rel "noopener noreferrer", HP.title ("Open " <> name <> " in Jira" <> maybe "" (\x -> ": " <> x) title), HP.attr (HH.AttrName "aria-label") ("Open " <> name <> " in Jira"), testId (tid <> ".link") ] [ HH.text (name <> " ↗") ]
                         Nothing -> HH.span [ cls [ "ticket-name" ], testId (tid <> ".name") ] [ HH.text name ]
                     ]
-                      <> map (\x -> HH.span [ cls [ "ticket-title", "ticket-title-tap" ], HE.onClick \_ -> FoldTicket t.key, HP.title (maybe "" identity title <> "\n" <> foldWords), testId (tid <> ".title") ] [ HH.text x ]) (maybe [] pure title)
+                      <> map (\x -> HH.span [ cls [ "ticket-title", "ticket-title-tap" ], HE.onClick \_ -> foldAct, HP.title (maybe "" identity title <> "\n" <> foldWords), testId (tid <> ".title") ] [ HH.text x ]) (maybe [] pure title)
                   )
               ]
                 <> metaHtml
@@ -386,7 +391,7 @@ renderOpen folds ws p =
               ( [ HH.button
                     [ cls [ "ticket-toggle" ]
                     , HP.type_ HP.ButtonButton
-                    , HE.onClick \_ -> FoldTicket t.key
+                    , HE.onClick \_ -> foldAct
                     , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
                     , HP.title (maybe "" (\x -> name <> ": " <> x <> "\n") title <> foldWords) -- the whole title on the name too, not only over the cut words
                     , testId (tid <> ".toggle")

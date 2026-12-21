@@ -1371,6 +1371,7 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-toggle .chev { flex: none; width: 1.1em; color: var(--text); font-size: 15px; line-height: 1; }
 .ticket-name { flex: none; font-weight: 600; white-space: nowrap; }
 .ticket-title { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } /* one line; the full title is the hover (title) */
+.ticket-finished .ticket-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; } /* Finished (msg #1840): cards start folded, so the title gets two lines */
 .ticket-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 13px; color: var(--dim); }
 .ticket-meta > * { white-space: nowrap; }
 .ticket-meta > * + *::before { content: "·"; margin-right: 8px; color: var(--dim); }

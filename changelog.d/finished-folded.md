@@ -1,0 +1,1 @@
+- Work › Finished: every card starts folded to its head, the title on up to two lines; a card opened stays open for the session, and a search still opens the cards it matches (msg #1840).

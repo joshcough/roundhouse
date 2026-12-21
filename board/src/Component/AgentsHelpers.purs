@@ -98,6 +98,8 @@ module Component.AgentsHelpers
   , cardExtra
   , ticketFolded
   , toggleTicketFold
+  , finishedFolds
+  , toggleFinishedOpen
   , cardEntries
   , isHelper
   , workIds
@@ -157,7 +159,8 @@ workRows showSystem = if showSystem then identity else filter (not <<< _.system)
 -- | hideKey) and whether the hidden rows are shown for now (not kept).
 -- | `jobFolds` (msg #806, board.workJobFolds): the agents whose Job rows he folded ("-id") or unfolded ("+id") by hand.
 -- | `ticketFolds` (story #282, board.workTicketFolds): the ticket cards he folded ("-key"); a card is open by default.
-type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Boolean, jobFolds :: Array String, ticketFolds :: Array String }
+-- | `finishedOpen` (msg #1840): the Finished cards he opened this session (not kept); a Finished card starts folded.
+type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Boolean, jobFolds :: Array String, ticketFolds :: Array String, finishedOpen :: Array String }
 
 -- | The filter's kinds, in chip order: a Workflow counts as a Job (its tag still says Workflow).
 kinds :: Array String
@@ -978,7 +981,15 @@ cardExtra c = case c.ticket of
 
 -- | board.workTicketFolds (the same "+key" / "-key" lines as workJobFolds): a card is open unless he folded it.
 ticketFolded :: WorkView -> String -> Boolean
-ticketFolded v k = elem ("-" <> k) v.ticketFolds
+ticketFolded v k = elem ("-" <> k) v.ticketFolds || (elem "*" v.ticketFolds && not (elem ("+" <> k) v.ticketFolds))
+
+-- | msg #1840 ("All the ones in finished should be collapsed by default"): Finished's cards as folds, every card folded
+-- | ("*", never saved) but the ones he opened this session.
+finishedFolds :: WorkView -> WorkView
+finishedFolds v = v { ticketFolds = [ "*" ] <> map ("+" <> _) v.finishedOpen }
+
+toggleFinishedOpen :: String -> Array String -> Array String
+toggleFinishedOpen k ks = if elem k ks then filter (_ /= k) ks else takeEnd 200 (snoc ks k)
 
 toggleTicketFold :: String -> WorkView -> Array String
 toggleTicketFold k v = takeEnd 200 (filter (\x -> x /= "+" <> k && x /= "-" <> k) v.ticketFolds <> (if ticketFolded v k then [] else [ "-" <> k ]))

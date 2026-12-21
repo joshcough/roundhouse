@@ -10,7 +10,7 @@ import Bridge.Types.Agent (Agent, decodeAgent)
 import Bridge.Types.Story (Story, decodeStory)
 import Bridge.Types.Todo (Todo, decodeTodo)
 import Bridge.Types.Jira (JiraRow)
-import Component.AgentsHelpers (WorkView, jiraKnown, cardCount, cardExtra, cardState, ticketCards, finishedCards, finishedIds, ticketFolded, ticketIn, ticketLink, ticketName, ticketOf, ticketTitle, toggleTicketFold, tree, workIds, treeIds, visibleRows)
+import Component.AgentsHelpers (WorkView, jiraKnown, cardCount, cardExtra, cardState, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, toggleFinishedOpen, ticketIn, ticketLink, ticketName, ticketOf, ticketTitle, toggleTicketFold, tree, workIds, treeIds, visibleRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.JiraGraph (briefTicket, dropLeadingKey, jiraWork, leadingKey, todoJiraKey)
 import Component.Refs (refCtx)
@@ -25,7 +25,7 @@ import Test.TodoPicturesSpec (htmlFacts)
 import Utils.Json (parse)
 
 work :: WorkView
-work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [] }
+work = { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
 
 ag :: String -> Agent
 ag s = case parse s >>= decodeAgent of
@@ -82,6 +82,7 @@ spec = do
   jiraSpec
   oldSpec
   finishedSpec
+  foldedSpec
 
 -- a finished row: its id, worker kind, extra JSON fields (each ending in a comma) and finish time
 fin :: String -> String -> String -> String -> Agent
@@ -121,7 +122,7 @@ finishedSpec = describe "Work › Finished grouped as Now (msg #1824)" do
     map _.key (ticketCards tk (tree (map (_ { show { group = "working" } }) rows) "working")) `shouldEqual` [ "todo:77", "todo:41", "" ]
   it "the panel: ticket cards and agent groups in Finished, helpers indented, no Other line; search still narrows" do
     let
-      p = (props finishedRows') { tab = "finished" }
+      p = (props finishedRows') { tab = "finished", work = work { finishedOpen = [ "todo:77", "todo:41" ] } } -- both cards opened (msg #1840: they start folded)
       f = htmlFacts (AgentsPanel.render [] p)
       flat = joinWith "|" f
     for_ [ "testid=ai.agents.ticket.finished.todo:41", "testid=ai.agents.ticket.finished.todo:77", "text=To-do #41", "text=Fix the tick", "text=1 agent · 3 helpers", "testid=ai.agents.helper.h4", "testid=ai.agents.helper.h2", "testid=ai.agents.ticket.finished.agent:n1", "testid=ai.agents.helper.h5", "testid=ai.agents.row.nj", "testid=ai.agents.row.z1", "testid=ai.agents.search" ] \x -> has f x `shouldEqual` { x, has: true }
@@ -139,6 +140,41 @@ finishedSpec = describe "Work › Finished grouped as Now (msg #1824)" do
     AgentsPanel.rowIds (folded { search = "Row h3" }) `shouldEqual` [ "agent:h3" ]
     map (\q -> map _.id (AgentsPanel.finishedShown (p { search = q }))) [ "fix the TICK", "to-do #77" ] `shouldEqual` [ [ "w1", "h4", "h3", "h2" ], [ "a1" ] ]
     map _.id (AgentsPanel.finishedShown ((props [ (fin "m1" "agent" "\"model\": \"fable-5-2\"," "1796985000000"), fin "m2" "agent" "" "1796984000000" ]) { tab = "finished", search = "fable" })) `shouldEqual` [ "m1" ]
+
+-- msg #1840: "All the ones in finished should be collapsed by default. Just have a nice title."
+foldedSpec :: Spec Unit
+foldedSpec = describe "Work › Finished cards start folded (msg #1840)" do
+  let
+    p = (props finishedRows') { tab = "finished" }
+    card = "testid=ai.agents.ticket.finished.todo:41"
+  it "folded at the start: each card shows only its head (name, title, count); the cursor skips its rows" do
+    let f = htmlFacts (AgentsPanel.render [] p)
+    for_ [ card, card <> ".toggle", card <> ".title", "text=To-do #41", "text=Fix the tick", "text=1 agent · 3 helpers", "aria-expanded=false", "testid=ai.agents.ticket.finished.todo:77" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.row.w1", "testid=ai.agents.row.h4", "testid=ai.agents.helper.h2", "testid=ai.agents.row.a1" ] \x -> has f x `shouldEqual` { x, has: false }
+    AgentsPanel.rowIds p `shouldEqual` map ("agent:" <> _) [ "n1", "nj", "h5", "z1" ] -- rows on no ticket have no head to fold under
+    -- a saved Now fold ("+key": opened) does not open a Finished card; only this session's opens do
+    has (htmlFacts (AgentsPanel.render [] (p { work = work { ticketFolds = [ "+todo:41" ] } }))) "testid=ai.agents.row.w1" `shouldEqual` { x: "testid=ai.agents.row.w1", has: false }
+    ticketFolded (finishedFolds work) "todo:41" `shouldEqual` true
+  it "opens on click (for the session) and folds again on a second click" do
+    let opened = toggleFinishedOpen "todo:41" []
+    opened `shouldEqual` [ "todo:41" ]
+    toggleFinishedOpen "todo:41" opened `shouldEqual` []
+    ticketFolded (finishedFolds (work { finishedOpen = opened })) "todo:41" `shouldEqual` false
+    let f = htmlFacts (AgentsPanel.render [] (p { work = work { finishedOpen = opened } }))
+    for_ [ "testid=ai.agents.row.w1", "testid=ai.agents.helper.h4", "testid=ai.agents.helper.h2", "aria-expanded=true" ] \x -> has f x `shouldEqual` { x, has: true }
+    has f "testid=ai.agents.row.a1" `shouldEqual` { x: "testid=ai.agents.row.a1", has: false } -- the other card stays folded
+    AgentsPanel.rowIds (p { work = work { finishedOpen = opened } }) `shouldEqual` map ("agent:" <> _) [ "w1", "h4", "h3", "h2", "n1", "nj", "h5", "z1" ]
+  it "search opens a card whose agent, helper or to-do matches" do
+    for_ [ { q: "Row h3", row: "h3" }, { q: "Row w1", row: "w1" }, { q: "fix the tick", row: "h2" } ] \c -> do
+      let x = "testid=ai.agents.row." <> c.row
+      has (htmlFacts (AgentsPanel.render [] (p { search = c.q }))) x `shouldEqual` { x, has: true }
+    AgentsPanel.rowIds (p { search = "Row h3" }) `shouldEqual` [ "agent:h3" ]
+  it "Now is unchanged: its cards start open and nothing opened in Finished folds them" do
+    let
+      now = props [ worker, reviewer ]
+      f = htmlFacts (AgentsPanel.render [] now)
+    for_ [ "testid=ai.agents.ticket.working.todo:41", "testid=ai.agents.row.w1", "testid=ai.agents.row.r1" ] \x -> has f x `shouldEqual` { x, has: true }
+    AgentsPanel.rowIds (now { work = work { finishedOpen = [ "todo:41" ] } }) `shouldEqual` map ("agent:" <> _) [ "w1", "r1" ]
 
 oldSpec :: Spec Unit
 oldSpec = describe "Work by ticket (story #282)" do

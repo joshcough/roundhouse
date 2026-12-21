@@ -110,7 +110,8 @@ makeRankedIn room g ranks
         graphH = if A.null linked then 0.0 else rowY (fromMaybe 0 (maximum (map layerOf linked))) + boxH
         cols = if room > 0.0 then gridColsIn room graphW (length lone) else gridCols graphW (length lone)
         headY = if A.null linked then 0.0 else graphH + gapY / 2.0
-        gridTop = headY + loneHeader
+        -- #2046: in a frame (a room given) the grid has no heading over it, so no room is kept for one
+        gridTop = headY + (if room > 0.0 then 0.0 else loneHeader)
         loneBoxes = mapWithIndex (\i id -> Tuple id { x: toNumber (i `mod` cols) * (boxW + gapX), y: gridTop + toNumber (i / cols) * (boxH + gapX), w: boxW, h: boxH }) lone
         rows = (length lone + cols - 1) / cols
         gridW = if A.null lone then 0.0 else toNumber (min cols (length lone)) * (boxW + gapX) - gapX

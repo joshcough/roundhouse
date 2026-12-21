@@ -1,40 +1,35 @@
 -- | Story #428 (docs/plans/2026-12-21-jira-epics.md): the Jira graph in a frame per epic. Each group's boxes (its
 -- | stories) are laid out on their own by Graph.Layered with the arrows between them, the given rows kept (empty rows
--- | closed up) and the boxes with no arrow in the group in a grid fitted to the room. The frames stand in one column,
--- | as wide as the widest, a header's room above each. An arrow between two groups runs square through a gutter on the
--- | left: out under the blocker, left to its own lane in the gutter, along it, right over the waiting box and down into
--- | it; its level steps are in the gaps between rows, so it never crosses a box.
+-- | closed up) and the boxes with no arrow in the group in a grid of at most two columns. To-do #2046 (Josh #1974,
+-- | #1976): only arrows inside one frame are drawn (an arrow between frames is a "Waits on" line on the box, never a
+-- | line across the drawing), and the frames sit side by side, left to right in their order, a new row of frames when
+-- | the room runs out (one column on a phone).
 module Graph.Framed
   ( Frame
   , Framed
   , makeFramed
   , headH
   , frameGap
-  , laneGap
   , frameMinW
-  , crossKey
+  , gridRoom
   ) where
 
 import Prelude
 
 import Bridge.Types.Graph (Graph)
-import Data.Array (concatMap, elem, filter, foldl, length, mapWithIndex, nub, sort)
+import Data.Array (elem, filter, foldl, nub)
 import Data.Array as A
-import Data.Foldable (maximum)
-import Data.Int (toNumber)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe)
-import Data.Ord (abs)
 import Data.Tuple (Tuple(..))
 import Graph.Layered (makeRankedIn)
-import Graph.Layout (Layout, Line, Rect)
+import Graph.Layout (Layout, Rect, boxW, gapX, margin)
 
 -- | A group's frame: its key (as the caller named it) and its rectangle (the header sits in the headH above it).
 type Frame = { key :: String, rect :: Rect }
 
--- | cross: the arrows between groups ("from to", crossKey), drawn in the accent colour.
-type Framed = { layout :: Layout, frames :: Array Frame, cross :: Array String }
+type Framed = { layout :: Layout, frames :: Array Frame }
 
 headH :: Number
 headH = 46.0
@@ -42,81 +37,80 @@ headH = 46.0
 frameGap :: Number
 frameGap = 22.0
 
-laneGap :: Number
-laneGap = 10.0
-
 frameMinW :: Number
 frameMinW = 236.0
 
-crossKey :: String -> String -> String
-crossKey from to = from <> " " <> to
+-- | The room a frame's grid of boxes with no arrow gets: two columns at most, so frames fit side by side.
+gridRoom :: Number
+gridRoom = 2.0 * (boxW + gapX) - gapX + 2.0 * margin
 
--- | room: the width to fit the grids to; groupOf: a box's group; order: the groups' keys in the order drawn (a group
--- | with no box is left out; a box whose group is not named goes in none and is not drawn).
+-- | Each box's row inside its frame: 0 for a box no arrow in the frame points at, else one under the longest chain
+-- | above it; a loop is cut where it closes. ranks (the whole graph's) only break no ties here; kept for the caller.
+depths :: forall r. Array String -> Array { from :: String, to :: String | r } -> Map String Int -> Map String Int
+depths ids es _ = (foldl (\st k -> (go k st).st) { memo: M.empty, seen: [] } ids).memo
+  where
+  preds k = map _.from (filter (\e -> e.to == k) es)
+  go k st = case M.lookup k st.memo of
+    Just d -> { d, st }
+    Nothing
+      | elem k st.seen -> { d: -1, st }
+      | otherwise ->
+          let
+            r = foldl (\acc q -> let x = go q acc.st in { d: if x.d >= 0 then max acc.d (x.d + 1) else acc.d, st: x.st }) { d: 0, st: st { seen = A.snoc st.seen k } } (preds k)
+          in
+            { d: r.d, st: r.st { seen = filter (_ /= k) r.st.seen, memo = M.insert k r.d r.st.memo } }
+
+-- | room: the width to fill; groupOf: a box's group; order: the groups' keys in the order drawn (a group with no box is
+-- | left out; a box whose group is not named goes in none and is not drawn). Only the edges inside one group are laid
+-- | out and drawn.
 makeFramed :: Number -> Graph -> Map String Int -> (String -> String) -> Array String -> Framed
 makeFramed room g ranks groupOf order =
   let
     groups = filter (\k -> A.any (\n -> groupOf n.id == k) g.nodes) (nub order)
     drawn = filter (\n -> elem (groupOf n.id) groups) g.nodes
-    ids = map _.id drawn
-    edges = filter (\e -> e.from /= e.to && elem e.from ids && elem e.to ids) g.edges
-    -- the shortest runs nearest the frames, so a long run crosses fewer others
-    at k = fromMaybe 0 (A.elemIndex k groups)
-    span e = abs (at (groupOf e.from) - at (groupOf e.to))
-    cross = A.sortBy (comparing span) (filter (\e -> groupOf e.from /= groupOf e.to) edges)
-    gutter = if A.null cross then 0.0 else 8.0 + laneGap * toNumber (length cross)
-    inner = room - gutter
     lay k =
       let
         ns = filter (\n -> groupOf n.id == k) drawn
-        es = filter (\e -> groupOf e.from == k && groupOf e.to == k) edges
-        linked = nub (concatMap (\e -> [ e.from, e.to ]) es)
-        used = sort (nub (map (\i -> fromMaybe 0 (M.lookup i ranks)) linked))
-        dense = M.fromFoldable (map (\i -> Tuple i (fromMaybe 0 (A.elemIndex (fromMaybe 0 (M.lookup i ranks)) used))) linked)
+        ids = map _.id ns
+        es = filter (\e -> e.from /= e.to && elem e.from ids && elem e.to ids) g.edges
+        -- #2046: rows from the arrows inside the frame only (a chain through another epic no longer pushes a story
+        -- down an empty column); the given ranks order a row's ties
+        -- a frame with no arrow (the linked tickets, often) is a grid only: up to four columns, so it is not a tower
+        l = makeRankedIn (min (max 0.0 room) (if A.null es then 2.0 * gridRoom - 2.0 * margin + gapX else gridRoom)) (g { nodes = ns, edges = es }) (depths ids es ranks)
       in
-        { key: k, l: makeRankedIn inner (g { nodes = ns, edges = es }) dense }
-    laid = map lay groups
-    fw = max frameMinW (fromMaybe 0.0 (maximum (map _.l.size.w laid)))
+        { key: k, l, w: max frameMinW l.size.w }
+    -- shelves: left to right while the room lasts, then a new row under the tallest frame of the row
     placed = foldl
       ( \acc x ->
           let
-            top = acc.y + headH
-            shift (r :: Rect) = r { x = r.x + gutter, y = r.y + top }
+            wrap = acc.x > 0.0 && acc.x + x.w > room
+            x0 = if wrap then 0.0 else acc.x
+            rowY = if wrap then acc.y + acc.rowH + frameGap else acc.y
+            rowH0 = if wrap then 0.0 else acc.rowH
+            top = rowY + headH
+            shift (r :: Rect) = r { x = r.x + x0, y = r.y + top }
           in
-            { y: top + x.l.size.h + frameGap
-            , frames: A.snoc acc.frames { key: x.key, rect: { x: gutter, y: top, w: fw, h: x.l.size.h } }
+            { x: x0 + x.w + frameGap
+            , y: rowY
+            , rowH: max rowH0 (headH + x.l.size.h)
+            , w: max acc.w (x0 + x.w)
+            , frames: A.snoc acc.frames { key: x.key, rect: { x: x0, y: top, w: x.w, h: x.l.size.h } }
             , boxes: acc.boxes <> map (\(Tuple i r) -> Tuple i (shift r)) (M.toUnfoldable x.l.boxes)
-            , lines: acc.lines <> map (\ln -> ln { points = map (\p -> { x: p.x + gutter, y: p.y + top }) ln.points }) x.l.lines
+            , lines: acc.lines <> map (\ln -> ln { points = map (\p -> { x: p.x + x0, y: p.y + top }) ln.points }) x.l.lines
             , crossings: acc.crossings + x.l.crossings
             }
       )
-      { y: 0.0, frames: [], boxes: [], lines: [], crossings: 0 }
-      laid
-    boxes = M.fromFoldable placed.boxes
-    route k e = case M.lookup e.from boxes, M.lookup e.to boxes of
-      Just s, Just d ->
-        let
-          lane = gutter - 6.0 - laneGap * toNumber k
-          off = 4.0 + 2.5 * toNumber (k `mod` 5)
-          sx = s.x + s.w / 2.0 + 22.0
-          dx = d.x + d.w / 2.0 - 22.0
-          sy = s.y + s.h + off
-          dy = d.y - off
-        in
-          [ { from: e.from, to: e.to, points: [ { x: sx, y: s.y + s.h }, { x: sx, y: sy }, { x: lane, y: sy }, { x: lane, y: dy }, { x: dx, y: dy }, { x: dx, y: d.y } ], done: e.done, problem: e.problem, back: false } :: Line ]
-      _, _ -> []
-    crossLines = concatMap (\(Tuple k e) -> route k e) (mapWithIndex Tuple cross)
-    h = if A.null laid then 0.0 else placed.y - frameGap
+      { x: 0.0, y: 0.0, rowH: 0.0, w: 0.0, frames: [], boxes: [], lines: [], crossings: 0 }
+      (map lay groups)
   in
     { layout:
-        { boxes
-        , lines: placed.lines <> crossLines
+        { boxes: M.fromFoldable placed.boxes
+        , lines: placed.lines
         , lone: []
         , loneHeaderY: Nothing
         , loneGroups: []
-        , size: { w: gutter + fw, h }
+        , size: { w: placed.w, h: if A.null groups then 0.0 else placed.y + placed.rowH }
         , crossings: placed.crossings
         }
     , frames: placed.frames
-    , cross: map (\e -> crossKey e.from e.to) cross
     }

@@ -1836,7 +1836,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph text.epic-title { fill: var(--text); font: 600 14px var(--sans); }
 .graph text.epic-counts { fill: var(--dim); font: 12px var(--sans); }
 .graph text.epic-counts.go { fill: var(--ok); }
-.graph path.edge.cross { stroke: var(--accent); stroke-width: 1.5; fill: none; }
+.graph text.w.waits { font: 11.5px var(--sans); fill: var(--text); } /* to-do #2046: the link to another epic, in words */
 .graph .node.jira.cat-new.ready-go rect.box { fill: color-mix(in srgb, var(--ok) 9%, var(--panel)); }
 .epic-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
 .epic-chips .subtab { white-space: nowrap; flex: none; }

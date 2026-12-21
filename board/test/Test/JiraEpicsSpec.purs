@@ -7,14 +7,14 @@ module Test.JiraEpicsSpec where
 import Prelude
 
 import Component.GraphPanel as GraphPanel
-import Component.JiraGraph (TicketGraph, epicLead, epicReady, epicName, focusEpic, jiraKey, linkedGroup, noEpic, ticketGraph)
+import Component.JiraGraph (TicketGraph, epicLead, epicReady, waitsFit, epicName, focusEpic, jiraKey, linkedGroup, noEpic, ticketGraph)
 import Component.JiraHelpers (issues)
 import Data.Array (all, any, concatMap, filter, find, length, mapWithIndex, nub, sort, zip)
 import Data.Array as A
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Tuple (Tuple(..))
-import Graph.Framed (Framed, makeFramed)
+import Graph.Framed (Framed, headH, makeFramed)
 import Bridge.Types.Jira (JiraPage)
 import Effect.Aff (Aff)
 import Data.String as S
@@ -27,6 +27,11 @@ import Test.TodoPicturesSpec (htmlFacts)
 
 load :: Aff JiraPage
 load = loadFile "test/fixtures/jira-graph-epics.json"
+
+-- | To-do #2046: made up (ACME keys, invented titles), shaped like his busy board: 12 epics of 1 to 10 stories, 4 with
+-- | no epic, ~25 links inside epics, 30 across them, 18 linked tickets not in the lists.
+loadBig :: Aff JiraPage
+loadBig = loadFile "test/fixtures/jira-graph-epics-big.json"
 
 framedProps :: Number -> Maybe String -> TicketGraph -> TicketGraph -> GraphPanel.Props
 framedProps room pick whole tg = { readyList: pick >>= \k -> epicReady k tg, epics: tg.epics, chips: whole.epics, epicPick: pick, graph: Just tg.graph, missing: false, room, flash: Nothing, ids: "ai.jira.graph", badge: const Nothing, ordered: false, lone: "No links", none: "No tickets to draw.", wide: Nothing, dim: tg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: tg.jira, zoom: Just 1.0, key: Just jiraKey, ranks: Just tg.ranks, showDone: Just false, lead: Nothing }
@@ -90,36 +95,62 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     (_.waits <$> find (\b -> b.id == "SDPC-76") tg.jira) `shouldEqual` Just [ "Also waits on Organizations" ]
     (_.waits <$> find (\b -> b.id == "SDPC-82") tg.jira) `shouldEqual` Just [ "Waits on Person" ]
     (_.waits <$> find (\b -> b.id == "SDPC-74") tg.jira) `shouldEqual` Just []
+    (_.waits <$> find (\b -> b.id == "SDPC-93") tg.jira) `shouldEqual` Just [ "Also waits on Person, Cases" ]
     (_.waits <$> find (\b -> b.id == "SDPC-72") tg.jira) `shouldEqual` Just [ "Waits on SDPC-101 (no epic)" ]
-    (_.waits <$> find (\b -> b.id == "SDPC-79") tg.jira) `shouldEqual` Just [ "Also waits on SDPC-60 (not listed)" ]
+    (_.waits <$> find (\b -> b.id == "SDPC-79") tg.jira) `shouldEqual` Just [ "Waits on SDPC-60 (not listed)" ] -- "Also" does not fit
     sort (map _.id (filter (\b -> b.epic == "SDPC-70" && b.ready) tg.jira)) `shouldEqual` [ "SDPC-73", "SDPC-77", "SDPC-78" ]
 
-  it "AC1, AC2, AC5: the box layout: every box inside its epic's frame, frames apart in one column, every arrow drawn, an arrow across frames never through a box" do
+  it "AC1, AC5, #2046: the box layout: every box inside its epic's frame; frames side by side when wide, one column on a phone, never overlapping" do
     p <- load
     let tg = ticketGraph false p.host (issues p.lists) (const [])
+    let check room = do
+          let fr = layoutOf room tg
+          let frameOf k = _.rect <$> find (\f -> f.key == k) fr.frames
+          map _.key fr.frames `shouldEqual` map _.key tg.epics
+          all (\(Tuple id r) -> maybe' false (inside r) (frameOf (epicOf tg id))) (M.toUnfoldable fr.layout.boxes :: Array (Tuple String Rect)) `shouldEqual` true
+          M.size fr.layout.boxes `shouldEqual` length tg.graph.nodes
+          -- frames (with their headers) never overlap, and none is wider than the room unless one frame alone is
+          let withHead r = r { y = r.y - headH, h = r.h + headH }
+          any (\(Tuple i x) -> any (\(Tuple j y) -> i < j && overlaps (withHead x.rect) (withHead y.rect)) (mapWithIndex Tuple fr.frames)) (mapWithIndex Tuple fr.frames) `shouldEqual` false
+          pure fr
+    wide <- check 1180.0
+    phone <- check 358.0
+    -- wide: the first row holds more than one frame; phone: every frame at the left edge, one under another
+    (length (filter (\f -> f.rect.y == (fromMaybe 0.0 (_.rect.y <$> A.head wide.frames))) wide.frames) > 1) `shouldEqual` true
+    all (\f -> f.rect.x == 0.0) phone.frames `shouldEqual` true
+    (wide.layout.size.h < phone.layout.size.h) `shouldEqual` true
+
+  it "#2046: no drawn arrow leaves its frame: only links inside one epic are lines, every point inside the frame (his busy board's shape)" do
+    p <- loadBig
+    let tg = ticketGraph false p.host (issues p.lists) (const [])
+    length tg.epics `shouldEqual` 14 -- 12 epics, No epic, Linked
     let fr = layoutOf 1180.0 tg
     let frameOf k = _.rect <$> find (\f -> f.key == k) fr.frames
-    map _.key fr.frames `shouldEqual` map _.key tg.epics
-    all (\(Tuple id r) -> maybe' false (inside r) (frameOf (epicOf tg id))) (M.toUnfoldable fr.layout.boxes :: Array (Tuple String Rect)) `shouldEqual` true
-    M.size fr.layout.boxes `shouldEqual` length tg.graph.nodes
-    let pairs = concatMap (\(Tuple a b) -> [ Tuple a b ]) (zip fr.frames (A.drop 1 fr.frames))
-    all (\(Tuple a b) -> a.rect.y + a.rect.h < b.rect.y && a.rect.x == b.rect.x && a.rect.w == b.rect.w) pairs `shouldEqual` true
-    any (\(Tuple a b) -> overlaps a.rect b.rect) pairs `shouldEqual` false
-    -- every blocks edge is a line, those across frames named and square
-    sort (map (\l -> l.from <> ">" <> l.to) fr.layout.lines) `shouldEqual` sort (map (\e -> e.from <> ">" <> e.to) tg.graph.edges)
-    let crossLines = filter (\l -> epicOf tg l.from /= epicOf tg l.to) fr.layout.lines
-    length crossLines `shouldEqual` length fr.cross
-    (length crossLines > 5) `shouldEqual` true
-    let boxes = map (\(Tuple _ r) -> r) (M.toUnfoldable fr.layout.boxes :: Array (Tuple String Rect))
-    let segs l = zip l.points (A.drop 1 l.points)
-    all (\l -> all (\(Tuple a b) -> a.x == b.x || a.y == b.y) (segs l)) crossLines `shouldEqual` true
-    any (\l -> any (\(Tuple a b) -> any (through a b) boxes) (segs l)) crossLines `shouldEqual` false
-    -- each arrow across frames has its own lane in the gutter, left of every frame
-    let lanes = map (\l -> fromMaybe 0.0 ((_.x) <$> A.index l.points 2)) crossLines
-    length (nub lanes) `shouldEqual` length lanes
-    all (\x -> any (\f -> x < f.rect.x) fr.frames) lanes `shouldEqual` true
+    let inFrame l = case frameOf (epicOf tg l.from) of
+          Just r -> epicOf tg l.from == epicOf tg l.to && all (\pt -> pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) l.points
+          Nothing -> false
+    all inFrame fr.layout.lines `shouldEqual` true
+    sort (map (\l -> l.from <> ">" <> l.to) fr.layout.lines) `shouldEqual` sort (map (\e -> e.from <> ">" <> e.to) (filter (\e -> epicOf tg e.from == epicOf tg e.to) tg.graph.edges))
+    (length (filter (\e -> epicOf tg e.from /= epicOf tg e.to) tg.graph.edges) > 20) `shouldEqual` true
 
-  it "AC4, AC5: the grid of boxes with no arrow in their frame fits the room: one column on a phone, one row when wide" do
+  it "#2046: every open blocker in another frame is named on the box (its epic, or its key when it has no epic or is not listed), in words that fit" do
+    p <- loadBig
+    let tg = ticketGraph false p.host (issues p.lists) (const [])
+    let rows = issues p.lists
+    let isOpen k = maybe true (\i -> i.row.cat /= "done") (find (\i -> i.row.key == k) rows)
+    let wordFor k = case find (\b -> b.id == k) tg.jira of
+          Just b | b.epic == noEpic -> k -- the first line may drop "(no epic)" to fit; the rest keep it
+          Just b | b.epic == linkedGroup -> k
+          Just b -> fromMaybe "?" (_.name <$> find (\e -> e.key == b.epic) tg.epics)
+          Nothing -> k
+    let blockersOf b = map _.key (filter (\l -> l.rel == "blockedBy" && isOpen l.key && A.elem l.key (map _.id tg.jira)) (maybe [] (_.row.links) (find (\i -> i.row.key == b.id) rows)))
+    let named b = all (\k -> epicOf tg k == b.epic || any (S.contains (S.Pattern (wordFor k))) b.waits) (blockersOf b)
+    map _.id (filter (\b -> not (named b)) (filter (\b -> not b.outside) tg.jira)) `shouldEqual` []
+    (length (filter (\b -> not (A.null b.waits)) tg.jira) > 15) `shouldEqual` true
+    -- the first line fits the box (the rest are in its label): none is cut
+    map _.id (filter (\b -> maybe false (\w -> S.length w > (if length b.waits > 1 then waitsFit - 3 else waitsFit)) (A.head b.waits)) tg.jira) `shouldEqual` []
+
+  it "AC4, AC5: the grid of boxes with no arrow in their frame: one column on a phone; up to four when wide in a frame with no arrow (No epic here)" do
     p <- load
     let tg = ticketGraph false p.host (issues p.lists) (const [])
     let ys room = nub (map _.y (A.catMaybes (map (\b -> M.lookup b.id (layoutOf room tg).layout.boxes) (filter (\b -> b.epic == noEpic) tg.jira))))
@@ -131,7 +162,7 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     let all' = ticketGraph false p.host (issues p.lists) (const [])
     let tg = focusEpic "SDPC-70" all'
     map _.key tg.epics `shouldEqual` [ "SDPC-70", "SDPC-80", "SDPC-41", "SDPC-90", "SDPC-95", noEpic, linkedGroup ]
-    map _.note tg.epics `shouldEqual` [ Nothing, Just "showing only stories linked to Person", Just "showing only stories linked to Person", Just "showing only stories linked to Person", Just "showing only stories linked to Person", Just "showing only stories linked to Person", Just "showing only stories linked to Person" ]
+    map _.note tg.epics `shouldEqual` [ Nothing, Just "only what links to Person", Just "only what links to Person", Just "only what links to Person", Just "only what links to Person", Just "only what links to Person", Just "only what links to Person" ]
     let mine = map _.id (filter (\b -> b.epic == "SDPC-70") tg.jira)
     length mine `shouldEqual` 8
     all (\b -> b.epic == "SDPC-70" || any (\e -> (e.from == b.id && A.elem e.to mine) || (e.to == b.id && A.elem e.from mine)) tg.graph.edges) tg.jira `shouldEqual` true
@@ -142,7 +173,7 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     -- a key the graph has no frame for: the whole graph
     map _.key (focusEpic "NOPE-1" all').epics `shouldEqual` map _.key all'.epics
 
-  it "AC1, AC3: drawn: a frame per epic with its key (a link to it), title and counts; a chip per epic with its ready count; arrows across frames blue" do
+  it "AC1, AC3: drawn: a frame per epic with its key (a link to it), title and counts; a chip per epic with its ready count; no arrow across frames" do
     p <- load
     let tg = ticketGraph false p.host (issues p.lists) (const [])
     let f = htmlFacts (GraphPanel.render (framedProps 1180.0 Nothing tg tg))
@@ -158,7 +189,7 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     has "testid=ai.jira.graph.epic.6" f `shouldEqual` false -- no chip for the linked tickets
     hasText "epics not drawn" f `shouldEqual` false
     has "testid=ai.jira.graph.keyBox" f `shouldEqual` true
-    any (\c -> S.contains (S.Pattern " cross") c && S.contains (S.Pattern "edge") c) (classFacts (GraphPanel.render (framedProps 1180.0 Nothing tg tg))) `shouldEqual` true
+    any (\c -> S.contains (S.Pattern " cross") c && S.contains (S.Pattern "edge") c) (classFacts (GraphPanel.render (framedProps 1180.0 Nothing tg tg))) `shouldEqual` false
     -- picked: its lead, the other frames say what they leave out
     let g = htmlFacts (GraphPanel.render (framedProps 1180.0 (Just "SDPC-70") tg (focusEpic "SDPC-70" tg)))
     has "text=Ready to start in Person (2):" g `shouldEqual` true
@@ -166,7 +197,7 @@ spec = describe "the Jira graph's epic frames (story #428)" do
     has "text= Create a Person" g `shouldEqual` true
     has "href=https://acme.atlassian.net/browse/SDPC-73" g `shouldEqual` true
     has "testid=ai.jira.graph.ready.SDPC-78" g `shouldEqual` true
-    has "text=showing only stories linked to Person" g `shouldEqual` true
+    has "text=only what links to Person" g `shouldEqual` true
     has "testid=ai.jira.graph.readyList" f `shouldEqual` false -- All epics: no list
     -- no epics given (the other graphs): no frame, no chip
     let h = htmlFacts (GraphPanel.render ((framedProps 1180.0 Nothing tg tg) { epics = [], chips = [] }))

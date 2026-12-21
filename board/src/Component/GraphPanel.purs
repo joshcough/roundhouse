@@ -21,7 +21,7 @@ import Bridge.Types.Graph (Graph, Node, isBlocked, isDone, isTodo)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.RowActions as RowActions
-import Component.JiraGraph (EpicGroup, EpicReady, JiraBox, linkedGroup, noEpic)
+import Component.JiraGraph (EpicGroup, EpicReady, JiraBox, linkedGroup, noEpic, waitsFit)
 import Component.TodoGraph (groupName, groupOf, kindClass)
 import Component.View (empty, testId)
 import Data.Array (elem, foldl, index, last, mapWithIndex, null, snoc, take, uncons)
@@ -142,7 +142,7 @@ render p = case p.graph of
             Nothing -> HH.text ""
         , pan lay $ SE.svg [ SA.viewBox 0.0 0.0 lay.size.w lay.size.h, SA.width (lay.size.w * z), SA.height (lay.size.h * z), SA.classes [ HH.ClassName "graph" ], testId (p.ids <> ".drawing") ]
             ( maybe [] (map frameSvg <<< _.frames) framed
-                <> map (line (maybe [] _.cross framed)) lay.lines
+                <> map (line []) lay.lines
                 <>
                   ( case lay.loneHeaderY of
                       Just y -> [ SE.text [ SA.x L.margin, SA.y (y + 24.0), SA.classes [ HH.ClassName "lone-head" ], testId (p.ids <> ".lone") ] [ HH.text p.lone ] ]
@@ -207,7 +207,7 @@ render p = case p.graph of
           , SE.text [ SA.x (r.x + 2.0), SA.y (r.y - 26.0), SA.classes [ HH.ClassName "epic-title" ], testId (p.ids <> ".frameTitle." <> tid) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text e.title ], HH.text (fit room e.title) ]
           ]
             <> (if hasKey then [ SE.text [ SA.x (r.x + 2.0), SA.y (r.y - 8.0), SA.classes [ HH.ClassName "epic-key" ] ] [ HH.text e.key ] ] else [])
-            <> [ SE.text [ SA.x (r.x + 2.0 + (if hasKey then keyW + 10.0 else 0.0)), SA.y (r.y - 8.0), SA.classes [ HH.ClassName "epic-counts", HH.ClassName (if e.ready > 0 && e.note == Nothing then "go" else "") ], testId (p.ids <> ".frameCounts." <> tid) ] [ HH.text counts ] ]
+            <> [ SE.text [ SA.x (r.x + 2.0 + (if hasKey then keyW + 10.0 else 0.0)), SA.y (r.y - 8.0), SA.classes [ HH.ClassName "epic-counts", HH.ClassName (if e.ready > 0 && e.note == Nothing then "go" else "") ], testId (p.ids <> ".frameCounts." <> tid) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text counts ], HH.text (fit (max 8 (fromCharCount ((min r.w seen - 4.0 - (if hasKey then keyW + 10.0 else 0.0)) / 7.0))) counts) ] ]
         headLink = case e.url of
           Just u | hasKey -> [ HH.elementNS svgNS (HH.ElemName "a") [ HP.attr (HH.AttrName "href") u, HP.attr (HH.AttrName "target") "_blank", HP.attr (HH.AttrName "rel") "noopener noreferrer", HP.attr (HH.AttrName "aria-label") ("Epic " <> e.key <> ": " <> e.title <> ", " <> counts <> ". Opens in Jira"), SA.classes [ HH.ClassName "epic-link" ], testId (p.ids <> ".epicLink." <> e.key) ] head ]
           _ -> head
@@ -296,6 +296,8 @@ render p = case p.graph of
       isNext = maybe false _.next bd
       ahead = maybe false (\b -> b.tone == "warn") bd
       jWork = maybe [] _.work jb <> maybe [] _.waits jb -- #428 (review): its blockers in other epics too
+      -- #2046: a "Waits on" line alone is drawn a little smaller, so an epic's name or a key and "(no epic)" fit
+      onlyWaits = null (maybe [] _.work jb) && not (null jWork)
       jUrl = jb >>= _.url
       -- to-do #1928: nothing open blocks it; while Jira calls it new (Backlog, To Do) its status reads "Ready"
       jReady = maybe false _.ready jb
@@ -352,7 +354,7 @@ render p = case p.graph of
         | not (null jWork) =
             -- story #363 AC3: one title line, then who works on it ("+2" for more)
             mapWithIndex (\i t -> SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 22.0 + 17.0 * toNumber i), SA.classes [ HH.ClassName "t" ] ] [ HH.text t ]) (wrap 27 1 title)
-              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 39.0), SA.classes [ HH.ClassName "w" ], testId (p.ids <> ".work." <> id) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text (A.intercalate "; " jWork) ], HH.text (fit (if A.length jWork > 1 then 23 else 27) (fromMaybe "" (A.head jWork)) <> (if A.length jWork > 1 then " +" <> show (A.length jWork - 1) else "")) ]
+              <> [ SE.text [ SA.x (r.x + 10.0), SA.y (r.y + 39.0), SA.classes (map HH.ClassName [ "w", clsIf onlyWaits "waits" ]), testId (p.ids <> ".work." <> id) ] [ HH.elementNS svgNS (HH.ElemName "title") [] [ HH.text (A.intercalate "; " jWork) ], HH.text (fit (if onlyWaits then (if A.length jWork > 1 then waitsFit - 3 else waitsFit) else if A.length jWork > 1 then 23 else 27) (fromMaybe "" (A.head jWork)) <> (if A.length jWork > 1 then " +" <> show (A.length jWork - 1) else "")) ]
                  , SE.text [ SA.x (r.x + 10.0), SA.y (r.y + r.h - 10.0), SA.classes [ HH.ClassName "s" ] ] (subParts (fit 28 sub))
                  ]
         | otherwise =

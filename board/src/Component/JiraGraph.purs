@@ -19,6 +19,7 @@ module Component.JiraGraph
   , EpicReady
   , ReadyItem
   , epicReady
+  , waitsFit
   , ticketGraph
   , openRanks
   , directLinks
@@ -47,7 +48,7 @@ import Bridge.Types.Todo (Todo)
 import Component.JiraHelpers (Issue, safeLink)
 import Control.Alt ((<|>))
 import Data.Array as A
-import Data.Array (any, concatMap, elem, filter, find, foldl, length, nubByEq, snoc, uncons)
+import Data.Array (any, concatMap, elem, filter, find, foldl, length, mapWithIndex, nubByEq, snoc, uncons)
 import Data.Array.NonEmpty as NEA
 import Data.Map (Map)
 import Data.Map as M
@@ -64,6 +65,10 @@ import Data.Tuple (Tuple(..), snd)
 -- | its status while Jira calls it new).
 -- | epic (story #428): its frame's key; waits: one line per open blocker in another frame ("Waits on SDPC-43 · Organizations").
 type JiraBox = { id :: String, url :: Maybe String, cat :: String, outside :: Boolean, work :: Array String, ready :: Boolean, epic :: String, waits :: Array String }
+
+-- | To-do #2046: how many characters a box's "Waits on" line holds (GraphPanel draws it smaller than a title line).
+waitsFit :: Int
+waitsFit = 30
 
 -- | Story #428 (review): an epic's stories free to start, by title, over the graph: start (not started), going (in
 -- | progress, nothing open blocks it).
@@ -149,16 +154,23 @@ ticketGraph showDone host shown' workOf =
       <> map (\l -> { id: l.key, url: ticketUrl host l.key, cat: l.cat, outside: true, work: workOf l.key, ready: false, epic: linkedGroup, waits: [] }) outside
     -- review: a box names its open blockers in other frames (the blue arrows are hard to trace)
     epicOfBox k = maybe noEpic _.epic (find (\b -> b.id == k) boxes0)
-    -- review 2: the epic's name first (it is what the line is for; the arrow and the box's label give the key), "Also"
-    -- when a blocker in its own epic waits too; a blocker with no epic or not listed by its key
-    groupWord k a = if k == noEpic then a <> " (no epic)" else if k == linkedGroup then a <> " (not listed)" else epicName (epicTitle k)
-    openIn b = filter (\a -> a.to == b.id && catOf a.from /= "done") direct
+    -- review 2, to-do #2046: every open blocker in another frame, by its epic's name (once each), or by its key when it
+    -- has no epic or is not listed. No arrow is drawn between frames, so this line is the link. "Also" when a blocker
+    -- in its own frame waits too (its arrow is drawn), as long as the words fit the line (waitsFit)
+    -- the words for a blocker: its epic's name; its key and why when it has no frame of its own (short: the key alone)
+    groupWord k a = if k == noEpic then { long: a <> " (no epic)", short: a } else if k == linkedGroup then { long: a <> " (not listed)", short: a } else let nm = epicName (epicTitle k) in { long: nm, short: nm }
+    openIn b = filter (\a -> a.to == b.id && catOf a.from /= "done") arrows
     waitsOf b =
       let
-        across = filter (\a -> epicOfBox a.from /= b.epic) (openIn b)
-        also = if any (\a -> epicOfBox a.from == b.epic) (openIn b) then "Also waits on " else "Waits on "
+        across = nubByEq (\x y -> x.long == y.long) (map (\a -> groupWord (epicOfBox a.from) a.from) (filter (\a -> epicOfBox a.from /= b.epic) (openIn b)))
+        also = any (\a -> epicOfBox a.from == b.epic) (openIn b)
+        budget = if length across > 1 then waitsFit - 3 else waitsFit
+        -- the first line: the longest words that fit ("Also" only then); the rest are in the box's label
+        lead w = fromMaybe ("Waits on " <> w.short) (find (\t -> S.length t <= budget) ((if also then [ "Also waits on " <> w.long ] else []) <> [ "Waits on " <> w.long, "Waits on " <> w.short ]))
+        -- review (#2046): two or more frames named on one line when it fits, so a touch screen (no tooltip) sees them all
+        joined = (if also then "Also waits on " else "Waits on ") <> S.joinWith ", " (map _.long across)
       in
-        map (\a -> also <> groupWord (epicOfBox a.from) a.from) across
+        if length across > 1 && S.length joined <= waitsFit then [ joined ] else mapWithIndex (\i w -> if i == 0 then lead w else "Waits on " <> w.long) across
     boxes = map (\b -> b { waits = waitsOf b }) boxes0
     -- #428: the epics in the order first met, then the stories with no epic, then the linked tickets
     epicKeys = foldl (\acc b -> if b.epic == noEpic || b.epic == linkedGroup || elem b.epic acc then acc else snoc acc b.epic) [] boxes
@@ -254,7 +266,7 @@ focusEpic k tg = case find (\e -> e.key == k) tg.epics of
         { graph = tg.graph { nodes = filter (\n -> keepIt n.id) tg.graph.nodes, edges = edges }
         , dim = filter keepIt tg.dim
         , jira = filter (\b -> keepIt b.id) tg.jira
-        , epics = [ picked ] <> map (\e -> e { note = Just ("showing only stories linked to " <> picked.name) }) others
+        , epics = [ picked ] <> map (\e -> e { note = Just ("only what links to " <> picked.name) }) others
         }
 
 -- | Story #428: the line over the graph with one epic picked: its stories free to start (Nothing: no such epic).
@@ -292,7 +304,7 @@ readyLead tg = let ws = readyLine tg in if A.null ws then Nothing else Just (S.j
 
 -- | #1907: what the boxes and arrows mean (over the graph in the lane and in the Wide sheet).
 jiraKey :: String
-jiraKey = "Each frame is an epic: its key, title and how many stories are ready. Green: nothing open blocks it (\"Ready\": not started yet). Grey arrow: blocker to the story that waits, in one epic. Blue arrow: across epics, along the left edge. Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
+jiraKey = "Each frame is an epic: its title, key and how many stories are ready to start. Green: nothing open blocks it (\"Ready\": not started yet). Arrow: blocker to the story that waits, inside one epic. \"Waits on\" a name: a blocker in that other epic (a key when it has no epic or is not in these lists). Dashed box: linked, not in these lists. Faded: done. Tap a box to open it in Jira."
 
 -- | #1907: an issue type above a story (Epic; Initiative, a level above it in Jira's plans). Its tickets are no box.
 isParentKind :: Maybe String -> Boolean

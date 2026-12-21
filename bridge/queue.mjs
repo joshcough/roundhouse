@@ -38,6 +38,15 @@ export const queueLiveWorkers = rows => liveRows(rows).length;
 // Their ids (queueStep's `live`): a drop is one worker's first exit, so a finished worker that a late notice wakes and that
 // hands back again (to-do #89: a Monitor expiring, a background job's notice) frees no second slot.
 export const queueLiveIds = rows => liveRows(rows).map(a => String(a.id || "")).filter(Boolean);
+// THE worker count, for the Stop hook (GET /v1/queue-ready) and the QUEUE READY line alike. box: agents.json. A row waits
+// apart in `young` until its young time is up (10 s by default, a setting) and only then joins `agents`: that is for the
+// screen, the worker runs from its start (#417: turns ended seconds after a spawn were refused, "no worker is running").
+// rows: listed and young ones; live: how many workers run; ids: the LISTED live ones, so a short helper that ends before
+// it is listed is no drop (queueStep's `live`).
+export function queueWorkers(box) {
+  const listed = box && box.agents || [], rows = [...listed, ...(box && box.young || [])];
+  return {rows, live: queueLiveWorkers(rows), ids: queueLiveIds(listed)};
+}
 const GONE_MAX = 200;
 
 // `- workers: 4 (#1696)` under `## Limits` in coordinator.md; null when there is none.

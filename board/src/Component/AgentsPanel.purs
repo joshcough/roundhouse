@@ -398,7 +398,7 @@ renderOpen filtersOpen folds ws p =
       causeText x = if Just x.row.label == title || Just x.row.label == map (\y -> y <> " story") title then kindOf x.row <> (if x.detail == "" then "" else " " <> x.detail) else x.what
       cardCauseNow = if g == "finished" then Nothing else cardCause p.tz p.now c
       leadId = maybe "" (_.head.fold.lead.id) (A.uncons c.entries)
-      cardReplyTo = cardReply (if t.kind == "todo" then t.num else 0) (maybe leadId (_.row.id) cardCauseNow) (maybe "" _.why cardCauseNow)
+      cardReplyTo = cardReply (if t.kind == "todo" then t.num else 0) (maybe leadId (_.row.id) cardCauseNow) (maybe "" _.why cardCauseNow) (maybe "" _.detail cardCauseNow)
       replyBtn =
         HH.button
           [ cls [ "chip", "ticket-reply" ]

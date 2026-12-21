@@ -63,11 +63,12 @@ spec = describe "Work card cause (issue #435)" do
     causeOf [ agent "w1" "waiting" "grey" ] `shouldEqual` Just { word: "Waiting", row: "w1", what: "agent Build SDPC-126 Person data · on main CI", why: "waiting" }
     causeOf [ agent "w1" "waiting" "grey", agent "w2" "working" "green" ] `shouldEqual` Nothing
   it "the card's Reply quotes its to-do and the cause; with no cause, the to-do alone" do
-    stringify (replyBody (cardReply 41 "j1" "stuck")) `shouldEqual` """{"kind":"todo","id":41,"about":{"agent":"j1","why":"stuck"}}"""
-    stringify (replyBody (cardReply 41 "w1" "")) `shouldEqual` """{"kind":"todo","id":41}"""
-    stringify (replyBody (cardReply 0 "w1" "waiting")) `shouldEqual` """{"kind":"agent","agent":"w1","snippet":"","about":{"agent":"w1","why":"waiting"}}"""
+    stringify (replyBody (cardReply 41 "j1" "stuck" "quiet 22m")) `shouldEqual` """{"kind":"todo","id":41,"about":{"agent":"j1","why":"stuck"}}"""
+    stringify (replyBody (cardReply 41 "w1" "" "")) `shouldEqual` """{"kind":"todo","id":41}"""
+    stringify (replyBody (cardReply 0 "w1" "waiting" "on CI")) `shouldEqual` """{"kind":"agent","agent":"w1","snippet":"","about":{"agent":"w1","why":"waiting"}}"""
     let rows = [ agent "w1" "waiting" "grey", quietJob "j1" "w1" "job" "" ]
-    replyChip { todos, agents: rows, changes: [], one: "MR" } (cardReply 41 "j1" "stuck") `shouldEqual` Just "Re: to-do #41 Fix the tick · stuck: job Start isolated stack; wait for it"
+    replyChip { todos, agents: rows, changes: [], one: "MR" } (cardReply 41 "j1" "stuck" "quiet 22m") `shouldEqual` Just "Re: to-do #41 · stuck: job Start isolated stack; wait for it quiet 22m"
+    replyChip { todos, agents: rows, changes: [], one: "MR" } (cardReply 41 "w1" "" "") `shouldEqual` Just "Re: to-do #41 Fix the tick"
   it "the panel: the header names the cause as a link to its row, and the card has its own Reply" do
     let
       f = htmlFacts (AgentsPanel.render [] ((props [ agent "w1" "waiting" "grey", quietJob "j1" "w1" "job" "" ]) { now = now }))

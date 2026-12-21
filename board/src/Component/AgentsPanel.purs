@@ -16,7 +16,7 @@ module Component.AgentsPanel
 
 import Prelude
 
-import Bridge.Types.Agent (Agent, AgentCounts, NowCounts)
+import Bridge.Types.Agent (Agent, AgentCounts, NowCounts, isFinished)
 import Bridge.Types.AgentOutput (OutputItem, OutputView(..), outputFail)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
@@ -682,7 +682,7 @@ renderOpen filtersOpen folds ws p =
             <> (if m.cls == "now" then [ HH.span [ cls [ "now-tag" ] ] [ HH.text " · in progress" ] ] else [])
         )
   -- the steps of its run before the last send-back: what it had done then
-  pastItem st = HH.li [ cls [ if st.done then "done" else "past" ] ] [ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "role") "img", HP.attr (HH.AttrName "aria-label") (if st.done then "done" else "not ticked") ] [ HH.text (if st.done then "✓" else "–") ], HH.text (" " <> st.text) ]
+  pastItem st = HH.li [ cls [ if st.done then "done" else "past" ] ] ([ HH.span [ cls [ "tick" ], HP.attr (HH.AttrName "role") "img", HP.attr (HH.AttrName "aria-label") (if st.done then "done" else "not finished") ] [ HH.text (if st.done then "✓" else "–") ], HH.text (" " <> st.text) ] <> (if st.done then [] else [ HH.span [ cls [ "missed-tag" ] ] [ HH.text " · not finished" ] ]))
   details a =
     let
       acts = hideLike a <> wrongChip a
@@ -712,7 +712,7 @@ renderOpen filtersOpen folds ws p =
             )
           <> outputSection a
           <> case a.report of
-            Just r -> [ section "Report", HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
+            Just r -> [ section (if a.sentBack /= Nothing && not (isFinished a) then "Report before it was sent back" else "Report"), HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
             Nothing -> []
           <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images p.zoomed ("Picture from " <> a.label)) a.images) ])
           <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) && not a.output then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])

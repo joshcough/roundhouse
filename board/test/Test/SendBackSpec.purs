@@ -25,7 +25,7 @@ steps :: String
 steps = """, "steps": [{"text": "Fix the lint error.", "done": true}, {"text": "Push it.", "done": false}, {"text": "Record it in live.", "done": false}]"""
 
 sentBack :: String
-sentBack = """, "sentBack": {"at": 0, "why": "CI failed on the lint step: fix it."}, "pastRuns": [{"endedAt": 0, "steps": [{"text": "Build it.", "done": true}, {"text": "GitHub's tests and merge.", "done": false}]}]"""
+sentBack = """, "sentBack": {"at": 0, "why": "CI failed on the lint step: fix it."}, "report": "Done. PR open.", "pastRuns": [{"endedAt": 0, "steps": [{"text": "Build it.", "done": true}, {"text": "GitHub's tests and merge.", "done": false}]}]"""
 
 row :: String -> String -> String -> Maybe Agent
 row id state extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll fix", "state": """ <> show state <> """, "worker": "agent", "startedAt": 0, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Step 2 of 3", "step": false}""" <> extra <> "}") >>= decodeAgent
@@ -45,7 +45,7 @@ spec = describe "A sent-back worker's card says which step it is on (issue #434)
     map marks (catMaybes [ row "w1" "paused" steps, row "w2" "queued" steps ]) `shouldEqual` [ [ "done", "waiting", "waiting" ], [ "done", "waiting", "waiting" ] ]
   it "the sent-back line names when and why; none when it was never sent back" do
     map (sentBackLine 0.0 0.0) (catMaybes [ row "w1" "running" (steps <> sentBack), row "w2" "running" steps ])
-      `shouldEqual` [ Just "Sent back 12:00 AM: CI failed on the lint step: fix it.", Nothing ]
+      `shouldEqual` [ Just "Sent back by Claude 12:00 AM: CI failed on the lint step: fix it.", Nothing ]
   it "the card draws the line closed, and opened the ring on the step it is on and the earlier run's steps apart" do
     let
       rows = catMaybes [ row "w1" "running" (steps <> sentBack) ]
@@ -53,7 +53,7 @@ spec = describe "A sent-back worker's card says which step it is on (issue #434)
       opened = htmlFacts (AgentsPanel.render [] (props rows [ "w1" ]))
       texts f = catMaybes (map (stripPrefix (Pattern "text=")) f)
     elem "testid=ai.agents.sentBack.w1" closed `shouldEqual` true
-    elem "Sent back 12:00 AM: CI failed on the lint step: fix it." (texts closed) `shouldEqual` true
-    map (\x -> elem x opened) [ "testid=ai.agents.stepNow.w1", "testid=ai.agents.pastSteps.w1", "text=Before it was sent back", "text= · in progress" ]
-      `shouldEqual` [ true, true, true, true ]
+    elem "Sent back by Claude 12:00 AM: CI failed on the lint step: fix it." (texts closed) `shouldEqual` true
+    map (\x -> elem x opened) [ "testid=ai.agents.stepNow.w1", "testid=ai.agents.pastSteps.w1", "text=Before it was sent back", "text= · in progress", "text= · not finished", "text=Report before it was sent back" ]
+      `shouldEqual` [ true, true, true, true, true, true ]
     filter (_ == "testid=ai.agents.stepNow.w1") opened `shouldEqual` [ "testid=ai.agents.stepNow.w1" ]

@@ -753,7 +753,7 @@ currentStep a
 
 -- | Issue #434: why the coordinator sent this finished worker back, and when ("Sent back 2:14 PM: CI failed on lint").
 sentBackLine :: Number -> Number -> Agent -> Maybe String
-sentBackLine tz now a = a.sentBack <#> \sb -> "Sent back " <> clockAt tz now sb.at <> (if sb.why == "" then "" else ": " <> sb.why)
+sentBackLine tz now a = a.sentBack <#> \sb -> "Sent back by Claude " <> clockAt tz now sb.at <> (if sb.why == "" then "" else ": " <> sb.why)
 
 stepLine :: Number -> Number -> Agent -> String -> String
 stepLine tz now a s = s <> maybe "" (\t -> " · set " <> atText tz now t) a.stepAt

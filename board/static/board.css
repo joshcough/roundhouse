@@ -397,7 +397,7 @@ button.group { cursor: pointer; }
 @keyframes step-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .details ol.agent-steps li.now .tick::before { animation: none; } }
 .details ol.past-steps li { color: var(--dim); }
-.row .sent-back { font-size: 12px; margin-top: 2px; color: var(--text); overflow-wrap: anywhere; }
+.row .sent-back { font-size: 12px; font-weight: 600; margin-top: 6px; color: var(--text); overflow-wrap: anywhere; }
 .row .meta .quiet { color: var(--warn); } /* quiet 15 min or more: the time a stale claim has been sitting */
 .icon { width: 16px; text-align: center; flex: none; }
 .tone-green { color: var(--ok); } .tone-orange { color: var(--warn); } .tone-red { color: var(--bad); }

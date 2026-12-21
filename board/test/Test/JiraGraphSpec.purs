@@ -18,16 +18,20 @@ import Component.JiraPanel as JiraPanel
 import Component.Lanes (Lane(..), decode, defaultLayout, encode, graphOn, setGraph)
 import Control.Monad.Error.Class (throwError)
 import Data.Argonaut.Parser (jsonParser)
-import Data.Array (all, any, filter, find, length, mapMaybe, sort)
+import Data.Array (all, any, concatMap, elem, filter, find, length, mapMaybe, nub, sort)
+import Data.Array as A
+import Data.Number as N
 import Data.Map as M
 import Data.String as S
-import Data.Tuple (Tuple(..))
+import Data.Tuple (Tuple(..), fst)
 import Data.Either (hush)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe)
 import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Effect.Exception (error)
 import Graph.Layout as L
+import Graph.Metrics (measure)
+import Graph.Layered as Layered
 import Graph.Zoom (clampZoom, fitZoom, percent, stepZoom, zoomStep)
 import Node.Encoding (Encoding(..))
 import Node.FS.Sync (readTextFile)
@@ -46,6 +50,11 @@ loadPage = loadFile "test/fixtures/jira-graph.json"
 -- | many stories wait on directly and through others; 10 links a row at most, as the poll sends them).
 loadBig :: Aff JiraPage
 loadBig = loadFile "test/fixtures/jira-graph-big.json"
+
+-- | To-do #1940: shaped like his SDPC graph of 2026-12-21: 60 open stories, 25 free to start (15 with no link at all),
+-- | chains 5 deep, several stories waiting on three or more (generated, keys shuffled).
+loadWide :: Aff JiraPage
+loadWide = loadFile "test/fixtures/jira-graph-wide.json"
 
 loadFile :: String -> Aff JiraPage
 loadFile f = do
@@ -143,7 +152,7 @@ spec = describe "the Jira tab's graph (story #363)" do
     let
       tg = ticketGraph true p.host (issues p.lists) (const [])
       at z = let h = GraphPanel.render ((props tg) { zoom = Just z }) in htmlFacts h <> sizeFacts h
-      lay = L.makeRanked tg.graph tg.ranks
+      lay = Layered.makeRanked tg.graph tg.ranks
     has "testid=ai.jira.graph.zoom" (at 1.0) `shouldEqual` true
     has "testid=ai.jira.graph.pan" (at 1.0) `shouldEqual` true
     hasText "100%" (at 1.0) `shouldEqual` true
@@ -220,10 +229,8 @@ spec = describe "the Jira tab's graph (story #363)" do
     rowOf 1 `shouldEqual` [ "SDPC-42", "SDPC-43", "SDPC-56", "SDPC-65", "SDPC-67", "SDPC-68", "SDPC-70", "SDPC-72", "SDPC-73" ]
     map rankOf [ "SDPC-57", "SDPC-55", "SDPC-59", "SDPC-61", "SDPC-78" ] `shouldEqual` map Just [ 2, 2, 3, 3, 4 ]
     -- the drawing follows: every top-row box at the top, a blocked one lower
-    let lay = L.makeRanked tg.graph tg.ranks
+    let lay = Layered.makeRanked tg.graph tg.ranks
     (map _.y <$> traverseKeys lay [ "SDPC-51", "SDPC-52", "SDPC-63", "SDPC-64" ]) `shouldEqual` Just [ L.margin, L.margin, L.margin, L.margin ]
-    -- side by side from the left edge, so the first screen shows them; not started before in progress
-    (map _.x <$> traverseKeys lay [ "SDPC-51", "SDPC-52", "SDPC-63", "SDPC-64" ]) `shouldEqual` Just (map (\i -> L.margin + i * (L.boxW + L.gapX)) [ 0.0, 1.0, 2.0, 3.0 ])
     (map (\r -> r.y > L.margin) (M.lookup "SDPC-43" lay.boxes)) `shouldEqual` Just true
     lay.lone `shouldEqual` []
     -- a done blocker blocks nothing; a chain counts its open links only; done ones (Show done) go under the open
@@ -237,13 +244,73 @@ spec = describe "the Jira tab's graph (story #363)" do
     filter (\(Tuple k _) -> k /= "SDPC-49" && k /= "SDPC-50" && k /= "SDPC-66" && k /= "SDPC-58") (M.toUnfoldable on.ranks) `shouldEqual` (M.toUnfoldable tg.ranks :: Array (Tuple String Int))
     map (\k -> M.lookup k on.ranks) [ "SDPC-49", "SDPC-50", "SDPC-66" ] `shouldEqual` map Just [ 5, 5, 5 ]
 
-  it "#1937: top row: stories with an arrow first, stories with none at the right end (each side in its order)" do
+  it "#1940: a story with no arrow at all goes in the No links grid under the drawing, not the top row; a lone arrow runs straight down" do
     let
-      nd k = { id: k, type: "jira", todo: Nothing, kind: Nothing, title: Just k, status: Just "", order: Just 0, agent: Nothing, change: Nothing, label: Just k, problem: Nothing, unseen: false }
       g = { last: 0, days: 0, nodes: map nd [ "A", "B", "C", "D" ], edges: [ { from: "C", to: "D", done: false, problem: false } ] }
-      lay = L.makeRanked g (M.fromFoldable [ Tuple "A" 0, Tuple "B" 0, Tuple "C" 0, Tuple "D" 1 ])
-      xs = map _.x <$> traverseKeys lay [ "C", "A", "B" ]
-    xs `shouldEqual` Just (map (\i -> L.margin + i * (L.boxW + L.gapX)) [ 0.0, 1.0, 2.0 ])
+      lay = Layered.makeRanked g (M.fromFoldable [ Tuple "A" 0, Tuple "B" 0, Tuple "C" 0, Tuple "D" 1 ])
+      headY = L.margin + 2.0 * L.boxH + L.gapY + L.gapY / 2.0
+    lay.lone `shouldEqual` [ "A", "B" ]
+    lay.loneHeaderY `shouldEqual` Just headY
+    (map (\r -> Tuple r.x r.y) <$> traverseKeys lay [ "C", "D" ]) `shouldEqual` Just [ Tuple L.margin L.margin, Tuple L.margin (L.margin + L.boxH + L.gapY) ]
+    (map (\r -> Tuple r.x r.y) <$> traverseKeys lay [ "A", "B" ]) `shouldEqual` Just [ Tuple L.margin (headY + L.loneHeader), Tuple (L.margin + L.boxW + L.gapX) (headY + L.loneHeader) ]
+    map _.points lay.lines `shouldEqual` [ [ { x: L.margin + L.boxW / 2.0, y: L.margin + L.boxH }, { x: L.margin + L.boxW / 2.0, y: L.margin + L.boxH + L.gapY } ] ]
+    -- nothing linked: the grid alone, its heading at the top
+    (Layered.makeRanked (g { edges = [] }) M.empty).loneHeaderY `shouldEqual` Just L.margin
+
+  it "#1940: crossing arrows are untangled (rows sorted by their neighbours' median) and each runs straight down" do
+    let
+      g = { last: 0, days: 0, nodes: map nd [ "A", "B", "C", "D" ], edges: [ { from: "A", to: "D", done: false, problem: false }, { from: "B", to: "C", done: false, problem: false }, { from: "A", to: "C", done: false, problem: false } ] }
+      lay = Layered.makeRanked g (M.fromFoldable [ Tuple "A" 0, Tuple "B" 0, Tuple "C" 1, Tuple "D" 1 ])
+      xOf k = _.x <$> M.lookup k lay.boxes
+    lay.crossings `shouldEqual` 0
+    (measure lay).crossings `shouldEqual` 0
+    -- the given order (C before D under A, B) crossed A > D with B > C
+    -- D under A and C under B: two of the three arrows straight down
+    xOf "D" `shouldEqual` xOf "A"
+    xOf "C" `shouldEqual` xOf "B"
+    (measure lay).vertical `shouldEqual` 2
+
+  it "#1940: the grid's columns: about the drawing's width (4 to 6), evened out so the last row is no stub" do
+    Layered.gridCols 3000.0 15 `shouldEqual` 5 -- 6 fit: 3 rows, so 5 a row
+    Layered.gridCols 0.0 15 `shouldEqual` 4
+    Layered.gridCols 5000.0 14 `shouldEqual` 5 -- 3 rows: 5, 5, 4
+    Layered.gridCols 1000.0 7 `shouldEqual` 4 -- 4 fit: 2 rows of 4 and 3
+    Layered.gridCols 900.0 3 `shouldEqual` 3
+    Layered.gridCols 900.0 0 `shouldEqual` 1
+
+  it "#1940: his SDPC shape (60 open, 25 free to start, 15 with no link): fewer crossings, shorter and straighter arrows, narrower" do
+    p <- loadWide
+    let
+      tg = ticketGraph false p.host (issues p.lists) (const [])
+      lay = Layered.makeRanked tg.graph tg.ranks
+      m = measure lay
+      top0 = map fst (filter (\(Tuple _ r) -> r == 0) (M.toUnfoldable tg.ranks :: Array (Tuple String Int)))
+      linkedKeys = nub (concatMap (\e -> [ e.from, e.to ]) tg.graph.edges)
+      headY = fromMaybe 0.0 lay.loneHeaderY
+      boxes = M.toUnfoldable lay.boxes :: Array (Tuple String L.Rect)
+    length tg.graph.nodes `shouldEqual` 60
+    length top0 `shouldEqual` 25
+    sort lay.lone `shouldEqual` sort (filter (\k -> not (elem k linkedKeys)) top0)
+    length lay.lone `shouldEqual` 15
+    -- the unlinked under the drawing, every linked story free to start in the top row
+    all (\(Tuple k r) -> if elem k lay.lone then r.y > headY else r.y < headY) boxes `shouldEqual` true
+    all (\k -> elem k lay.lone || map _.y (M.lookup k lay.boxes) == Just L.margin) top0 `shouldEqual` true
+    -- no two boxes overlap; every arrow from its blocker's bottom centre down to the top centre of the story that waits
+    all (\(Tuple a r) -> all (\(Tuple b q) -> a == b || r.y /= q.y || N.abs (r.x - q.x) >= L.boxW + L.gapX) boxes) boxes `shouldEqual` true
+    all
+      ( \l -> not l.back && case M.lookup l.from lay.boxes, M.lookup l.to lay.boxes, A.head l.points, A.last l.points of
+          Just f, Just t, Just a, Just b -> a == { x: f.x + L.boxW / 2.0, y: f.y + L.boxH } && b == { x: t.x + L.boxW / 2.0, y: t.y }
+          _, _, _, _ -> false
+      )
+      lay.lines `shouldEqual` true
+    -- before (the top row packed from the left, to-do #1928): 31 crossings, 32723 px of arrows, 6 of 55 within 15
+    -- degrees of straight down, 5828 px wide
+    m.edges `shouldEqual` 55
+    (m.crossings <= 18) `shouldEqual` true
+    (m.length <= 12000) `shouldEqual` true
+    (m.vertical >= 24) `shouldEqual` true
+    (m.width <= 4100) `shouldEqual` true
+    lay.crossings `shouldEqual` m.crossings
 
   it "#1928: ready: a green cue and \"Ready\" for its status on exactly the open stories nothing open blocks" do
     p <- loadBig
@@ -313,12 +380,14 @@ spec = describe "the Jira tab's graph (story #363)" do
     has "testid=ai.jira.sample" sample `shouldEqual` true
     has "testid=ai.jira.graph.legend" sample `shouldEqual` false
 
+
   it "AC4: the layout keeps the Jira tab's Graph mode, and a layout without it reads as before" do
     let l = setGraph LJira true defaultLayout
     graphOn LJira l `shouldEqual` true
     graphOn LJira (decode (Just (encode l))) `shouldEqual` true
     graphOn LJira (decode (Just (encode defaultLayout))) `shouldEqual` false
   where
+  nd k = { id: k, type: "jira", todo: Nothing, kind: Nothing, title: Just k, status: Just "", order: Just 0, agent: Nothing, change: Nothing, label: Just k, problem: Nothing, unseen: false }
   traverseKeys lay ks = let rs = mapMaybe (\k -> M.lookup k lay.boxes) ks in if length rs == length ks then Just rs else Nothing
   linksOf k is = case find (\i -> i.row.key == k) is of
     Just i -> i.row.links

@@ -81,8 +81,8 @@ foreign import keepPoint :: Event -> Number -> Number -> Effect Unit
 foreign import scrollHome :: Event -> Effect Unit
 
 -- | A Jira graph's frame drawn for the first time (the lane's Graph switch, Wide, a list chip, a poll): after the
--- | redraw, scrolled so its top row of boxes is in view (the roots sit in the middle of a wide drawing; its top left
--- | corner is often empty). A frame is placed once; a later redraw leaves where he scrolled alone.
+-- | redraw, scrolled to the drawing's left edge, or right just enough that the first box of its top row is in view
+-- | (to-do #1940: the layered drawing may start its left column lower down). A frame is placed once; a later redraw leaves where he scrolled alone.
 foreign import placeNew :: Effect Unit
 
 -- | The frame's size (the room the drawing has before it scrolls).

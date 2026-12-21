@@ -1,0 +1,1875 @@
+{
+ "configured": true,
+ "last": 1,
+ "checkedAt": 1796855055315,
+ "host": "acme.atlassian.net",
+ "lists": [
+  {
+   "name": "Contacts",
+   "jql": "project = SDPC AND (parent = SDPC-41 OR key = SDPC-41)",
+   "rows": [
+    {
+     "key": "SDPC-41",
+     "summary": "Contacts — PPP-70",
+     "status": "Ready For Roadmap",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-41",
+     "type": "Epic",
+     "links": []
+    },
+    {
+     "key": "SDPC-100",
+     "summary": "Physical description",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-100",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-156",
+       "rel": "blocks",
+       "summary": "Entry status: and the warning",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-131",
+       "rel": "blocks",
+       "summary": "Deactivate and reactivate: and the audit fields",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-101",
+     "summary": "Selectable set",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-101",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-139",
+       "rel": "blocks",
+       "summary": "Find a contact: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-142",
+       "rel": "blocks",
+       "summary": "Address: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-153",
+       "rel": "blocks",
+       "summary": "Index: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-119",
+       "rel": "blocks",
+       "summary": "Name comparison: by default",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-102",
+     "summary": "Name comparison",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-102",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-103",
+     "summary": "Keep a person's record: with a primary flag",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-103",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-122",
+       "rel": "blockedBy",
+       "summary": "Address: in the list",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-104",
+     "summary": "Attention items",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-104",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-142",
+       "rel": "blocks",
+       "summary": "Address: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-105",
+     "summary": "Address",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-105",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-106",
+     "summary": "The create modal: after a rename",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-106",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-121",
+       "rel": "blockedBy",
+       "summary": "Phone entries: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-107",
+     "summary": "Person notes: after a rename",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-107",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-123",
+       "rel": "blockedBy",
+       "summary": "Phone entries: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-132",
+       "rel": "blockedBy",
+       "summary": "The create modal: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-108",
+     "summary": "Phone entries",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-108",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-109",
+     "summary": "Email entries: and the audit fields",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-109",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-152",
+       "rel": "blockedBy",
+       "summary": "Warn about a duplicate: and the audit fields",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-115",
+       "rel": "blockedBy",
+       "summary": "Physical description: and the warning",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-154",
+       "rel": "blocks",
+       "summary": "Deactivate and reactivate: and the warning",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-110",
+     "summary": "Find a contact",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-110",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-111",
+     "summary": "Detail page: on the server",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-111",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-160",
+       "rel": "blockedBy",
+       "summary": "Reserve the label: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-147",
+       "rel": "blockedBy",
+       "summary": "Grant permissions: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-112",
+     "summary": "Attention items: with a primary flag",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-112",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-142",
+       "rel": "blockedBy",
+       "summary": "Address: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-113",
+     "summary": "Choose an Organization",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-113",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-144",
+       "rel": "blocks",
+       "summary": "Keep a person's record: in the list",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-114",
+     "summary": "Reserve the label",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-114",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-159",
+       "rel": "blocks",
+       "summary": "Detail page: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-158",
+       "rel": "blocks",
+       "summary": "Duplicate detection: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-130",
+       "rel": "blocks",
+       "summary": "Supply contacts: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-115",
+     "summary": "Physical description: and the warning",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-115",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-141",
+       "rel": "blockedBy",
+       "summary": "Email entries: and the warning",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-131",
+       "rel": "blockedBy",
+       "summary": "Deactivate and reactivate: and the audit fields",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-109",
+       "rel": "blocks",
+       "summary": "Email entries: and the audit fields",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-116",
+     "summary": "Index: by default",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-116",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-126",
+       "rel": "blockedBy",
+       "summary": "Selectable set: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-143",
+       "rel": "blockedBy",
+       "summary": "Mark a value: by default",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-117",
+     "summary": "Warn about a duplicate",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-117",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-156",
+       "rel": "blocks",
+       "summary": "Entry status: and the warning",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-153",
+       "rel": "blocks",
+       "summary": "Index: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-141",
+       "rel": "blocks",
+       "summary": "Email entries: and the warning",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-118",
+     "summary": "Grant permissions",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-118",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-136",
+       "rel": "blockedBy",
+       "summary": "Find a contact: by default",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-123",
+       "rel": "blocks",
+       "summary": "Phone entries: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-132",
+       "rel": "blocks",
+       "summary": "The create modal: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-119",
+     "summary": "Name comparison: by default",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-119",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-101",
+       "rel": "blockedBy",
+       "summary": "Selectable set",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-157",
+       "rel": "blockedBy",
+       "summary": "Mark a value",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-120",
+     "summary": "The create modal",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-120",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-121",
+     "summary": "Phone entries: with confirmation",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-121",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-126",
+       "rel": "blockedBy",
+       "summary": "Selectable set: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-147",
+       "rel": "blockedBy",
+       "summary": "Grant permissions: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-106",
+       "rel": "blocks",
+       "summary": "The create modal: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-122",
+     "summary": "Address: in the list",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-122",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-151",
+       "rel": "blockedBy",
+       "summary": "Choose an Organization: in the list",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-103",
+       "rel": "blocks",
+       "summary": "Keep a person's record: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-123",
+     "summary": "Phone entries: after a rename",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-123",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-118",
+       "rel": "blockedBy",
+       "summary": "Grant permissions",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-128",
+       "rel": "blockedBy",
+       "summary": "Person notes",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-147",
+       "rel": "blocks",
+       "summary": "Grant permissions: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-107",
+       "rel": "blocks",
+       "summary": "Person notes: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-124",
+     "summary": "Supply contacts",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-124",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-125",
+     "summary": "Name comparison: for consuming modules",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-125",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-126",
+       "rel": "blockedBy",
+       "summary": "Selectable set: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-126",
+     "summary": "Selectable set: for consuming modules",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-126",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-139",
+       "rel": "blockedBy",
+       "summary": "Find a contact: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-116",
+       "rel": "blocks",
+       "summary": "Index: by default",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-121",
+       "rel": "blocks",
+       "summary": "Phone entries: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-125",
+       "rel": "blocks",
+       "summary": "Name comparison: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-127",
+     "summary": "Duplicate detection",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-127",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-128",
+     "summary": "Person notes",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-128",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-123",
+       "rel": "blocks",
+       "summary": "Phone entries: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-132",
+       "rel": "blocks",
+       "summary": "The create modal: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-149",
+       "rel": "blocks",
+       "summary": "The Organization picker: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-129",
+     "summary": "Facilities for a contact",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-129",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-159",
+       "rel": "blocks",
+       "summary": "Detail page: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-130",
+     "summary": "Supply contacts: on the values view",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-130",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-114",
+       "rel": "blockedBy",
+       "summary": "Reserve the label",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-160",
+       "rel": "blocks",
+       "summary": "Reserve the label: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-140",
+       "rel": "blocks",
+       "summary": "Facilities for a contact: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-131",
+     "summary": "Deactivate and reactivate: and the audit fields",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-131",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-100",
+       "rel": "blockedBy",
+       "summary": "Physical description",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-152",
+       "rel": "blocks",
+       "summary": "Warn about a duplicate: and the audit fields",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-115",
+       "rel": "blocks",
+       "summary": "Physical description: and the warning",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-132",
+     "summary": "The create modal: with confirmation",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-132",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-118",
+       "rel": "blockedBy",
+       "summary": "Grant permissions",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-128",
+       "rel": "blockedBy",
+       "summary": "Person notes",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-147",
+       "rel": "blocks",
+       "summary": "Grant permissions: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-107",
+       "rel": "blocks",
+       "summary": "Person notes: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-133",
+     "summary": "Convert legacy contacts: with a primary flag",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-133",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-158",
+       "rel": "blockedBy",
+       "summary": "Duplicate detection: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-142",
+       "rel": "blockedBy",
+       "summary": "Address: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-134",
+     "summary": "Deactivate and reactivate",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-134",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-135",
+     "summary": "Detail page",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-135",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-136",
+     "summary": "Find a contact: by default",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/SDPC-136",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-118",
+       "rel": "blocks",
+       "summary": "Grant permissions",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-137",
+     "summary": "Entry status",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-137",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-138",
+     "summary": "Index",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-138",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-139",
+     "summary": "Find a contact: for consuming modules",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-139",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-157",
+       "rel": "blockedBy",
+       "summary": "Mark a value",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-101",
+       "rel": "blockedBy",
+       "summary": "Selectable set",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-143",
+       "rel": "blocks",
+       "summary": "Mark a value: by default",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-126",
+       "rel": "blocks",
+       "summary": "Selectable set: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-140",
+     "summary": "Facilities for a contact: on the values view",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-140",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-158",
+       "rel": "blockedBy",
+       "summary": "Duplicate detection: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-130",
+       "rel": "blockedBy",
+       "summary": "Supply contacts: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-145",
+       "rel": "blocks",
+       "summary": "Duplicate detection: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-141",
+     "summary": "Email entries: and the warning",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-141",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-117",
+       "rel": "blockedBy",
+       "summary": "Warn about a duplicate",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-115",
+       "rel": "blocks",
+       "summary": "Physical description: and the warning",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-142",
+     "summary": "Address: with a primary flag",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-142",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-104",
+       "rel": "blockedBy",
+       "summary": "Attention items",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-101",
+       "rel": "blockedBy",
+       "summary": "Selectable set",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-133",
+       "rel": "blocks",
+       "summary": "Convert legacy contacts: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-151",
+       "rel": "blocks",
+       "summary": "Choose an Organization: in the list",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-112",
+       "rel": "blocks",
+       "summary": "Attention items: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-143",
+     "summary": "Mark a value: by default",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-143",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-139",
+       "rel": "blockedBy",
+       "summary": "Find a contact: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-116",
+       "rel": "blocks",
+       "summary": "Index: by default",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-144",
+     "summary": "Keep a person's record: in the list",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-144",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-113",
+       "rel": "blockedBy",
+       "summary": "Choose an Organization",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-145",
+     "summary": "Duplicate detection: on the values view",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-145",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-140",
+       "rel": "blockedBy",
+       "summary": "Facilities for a contact: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-160",
+       "rel": "blockedBy",
+       "summary": "Reserve the label: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-146",
+     "summary": "Keep a person's record",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-146",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-147",
+     "summary": "Grant permissions: with confirmation",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-147",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-149",
+       "rel": "blockedBy",
+       "summary": "The Organization picker: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-123",
+       "rel": "blockedBy",
+       "summary": "Phone entries: after a rename",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-132",
+       "rel": "blockedBy",
+       "summary": "The create modal: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-111",
+       "rel": "blocks",
+       "summary": "Detail page: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-121",
+       "rel": "blocks",
+       "summary": "Phone entries: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-148",
+     "summary": "Email entries",
+     "status": "In Progress",
+     "cat": "indeterminate",
+     "url": "https://acme.atlassian.net/browse/SDPC-148",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-149",
+     "summary": "The Organization picker: after a rename",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-149",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-128",
+       "rel": "blockedBy",
+       "summary": "Person notes",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-147",
+       "rel": "blocks",
+       "summary": "Grant permissions: with confirmation",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-150",
+     "summary": "Convert legacy contacts",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-150",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-151",
+     "summary": "Choose an Organization: in the list",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-151",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-142",
+       "rel": "blockedBy",
+       "summary": "Address: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-158",
+       "rel": "blockedBy",
+       "summary": "Duplicate detection: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-155",
+       "rel": "blockedBy",
+       "summary": "Supply contacts: on the server",
+       "status": "Complete",
+       "cat": "done"
+      },
+      {
+       "key": "SDPC-122",
+       "rel": "blocks",
+       "summary": "Address: in the list",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-152",
+     "summary": "Warn about a duplicate: and the audit fields",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-152",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-131",
+       "rel": "blockedBy",
+       "summary": "Deactivate and reactivate: and the audit fields",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-109",
+       "rel": "blocks",
+       "summary": "Email entries: and the audit fields",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-153",
+     "summary": "Index: for consuming modules",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-153",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-117",
+       "rel": "blockedBy",
+       "summary": "Warn about a duplicate",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-101",
+       "rel": "blockedBy",
+       "summary": "Selectable set",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-154",
+     "summary": "Deactivate and reactivate: and the warning",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-154",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-109",
+       "rel": "blockedBy",
+       "summary": "Email entries: and the audit fields",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-155",
+     "summary": "Supply contacts: on the server",
+     "status": "Complete",
+     "cat": "done",
+     "url": "https://acme.atlassian.net/browse/SDPC-155",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-151",
+       "rel": "blocks",
+       "summary": "Choose an Organization: in the list",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-156",
+     "summary": "Entry status: and the warning",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-156",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-117",
+       "rel": "blockedBy",
+       "summary": "Warn about a duplicate",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-100",
+       "rel": "blockedBy",
+       "summary": "Physical description",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-157",
+     "summary": "Mark a value",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-157",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-139",
+       "rel": "blocks",
+       "summary": "Find a contact: for consuming modules",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-119",
+       "rel": "blocks",
+       "summary": "Name comparison: by default",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-158",
+     "summary": "Duplicate detection: on the server",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-158",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-114",
+       "rel": "blockedBy",
+       "summary": "Reserve the label",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-133",
+       "rel": "blocks",
+       "summary": "Convert legacy contacts: with a primary flag",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-151",
+       "rel": "blocks",
+       "summary": "Choose an Organization: in the list",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-140",
+       "rel": "blocks",
+       "summary": "Facilities for a contact: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-159",
+     "summary": "Detail page: on the values view",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-159",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-114",
+       "rel": "blockedBy",
+       "summary": "Reserve the label",
+       "status": "In Progress",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-129",
+       "rel": "blockedBy",
+       "summary": "Facilities for a contact",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-160",
+     "summary": "Reserve the label: on the server",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-160",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      },
+      {
+       "key": "SDPC-130",
+       "rel": "blockedBy",
+       "summary": "Supply contacts: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-111",
+       "rel": "blocks",
+       "summary": "Detail page: on the server",
+       "status": "Backlog",
+       "cat": "new"
+      },
+      {
+       "key": "SDPC-145",
+       "rel": "blocks",
+       "summary": "Duplicate detection: on the values view",
+       "status": "Backlog",
+       "cat": "new"
+      }
+     ]
+    },
+    {
+     "key": "SDPC-161",
+     "summary": "The Organization picker",
+     "status": "Backlog",
+     "cat": "new",
+     "url": "https://acme.atlassian.net/browse/SDPC-161",
+     "type": "Story",
+     "links": [
+      {
+       "key": "SDPC-41",
+       "rel": "parent",
+       "summary": "Contacts — PPP-70",
+       "status": "Ready For Roadmap",
+       "cat": "indeterminate"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

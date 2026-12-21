@@ -19,7 +19,7 @@ function draw() {
   if (!chip) return;
   const p = supported ? Notification.permission : "denied";
   const on = wanted();
-  chip.textContent = p === "denied" ? "Notifications blocked" : p === "default" ? "Notify me when workers finish" : on ? "Notifications on" : "Notifications off";
+  chip.textContent = p === "denied" ? "Notifications blocked" : p === "default" ? "Turn on notifications" : on ? "Notifications: on" : "Notifications: off"; // #2010 review: says its state
   chip.title = p === "denied" ? "This browser blocks notifications for this page: allow them in the site settings, then reload. Until then the Mac shows its own."
     : p === "default" ? "Ask this browser for permission to show a notification when an agent finishes or Claude needs you"
     : on ? "This tab shows a notification when an agent finishes or Claude needs you. Click to turn off (the Mac then shows its own)."
@@ -97,12 +97,22 @@ function sync() {
   else if (!wanted() && running) { gen++; running = false; if (ctl) ctl.abort(); } // the held request ends within 25 s; the bridge then shows Mac ones
 }
 
+function home() {
+  if (!chip) return;
+  const slot = document.getElementById("nr-notify-slot"), at = slot || document.body;
+  if (chip.parentNode !== at) at.appendChild(chip);
+}
+
 function start() {
   if (!KEY || !supported) return;
   chip = document.createElement("button");
   chip.type = "button";
   chip.addEventListener("click", click);
-  document.body.appendChild(chip);
+  home();
+  // #2010: the chip lives in Settings > General while that card is drawn (#nr-notify-slot), else at the foot of the
+  // page (which a phone does not show: it sat under the message box). The board redraws Settings on its own, so
+  // every change to the page looks again where the chip belongs (two lookups, nothing more).
+  new MutationObserver(home).observe(document.body, {childList: true, subtree: true});
   draw(); sync();
   window.addEventListener("storage", e => { if (e.key === PREF) { draw(); sync(); } }); // turned on or off in another tab
 }

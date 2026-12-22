@@ -42,7 +42,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 ## The To-do panel
 
-- `--todo-add <title> [--why <one line>] [--step <step (a leading ! tells Claude when ticked)>]... [--step-input <label of the value the step before asks for>]... [--step-you <a step the user does or answers>]... [--step-claude <a step Claude does>]... [--step-options <Yes|No: the choices of the --step-you before it>]... [--done-when <one line>] [--detail <text>] [--detail-file <path>] [--no-detail] [--kind <for-you|result|for-claude|open>] [--app <id>] [--note <n>] [--waits-on <list>] [--closes-on <list>] [--order <n>] [--priority <high|normal|low>] [--not-before <ISO time|48h>] [--every <24h|daily 07:00|mon 09:00|weekdays 09:00>] [--attention <money|data|others|irreversible|against-pref|failure>] [--image <path>]... [--reply <msg n>] [--reply-app <app id>] [--reply-text <the note, with {row} where the new row's number goes>] [--story <owner/repo#n>] [--group <name>] [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--url <https link>] [--commit <sha[,sha]>] [--files <path[,path]>]`
+- `--todo-add <title> [--why <one line>] [--step <step (a leading ! tells Claude when ticked)>]... [--step-input <label of the value the step before asks for>]... [--step-you <a step the user does or answers>]... [--step-claude <a step Claude does>]... [--step-options <Yes|No: the choices of the --step-you before it>]... [--done-when <one line>] [--detail <text>] [--detail-file <path>] [--no-detail] [--kind <for-you|result|for-claude|open>] [--app <id>] [--note <n>] [--waits-on <list>] [--closes-on <list>] [--order <n>] [--priority <high|normal|low>] [--not-before <ISO time|48h>] [--every <24h|daily 07:00|mon 09:00|weekdays 09:00>] [--attention <money|data|others|irreversible|against-pref|failure>] [--image <path>]... [--reply <msg n>] [--reply-app <app id>] [--reply-text <the note, with {row} where the new row's number goes>] [--story <owner/repo#n>] [--group <name>] [--part <a part of the job (one PR)>]... [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--url <https link>] [--commit <sha[,sha]>] [--files <path[,path]>]`
 - `--todo-story <to-do> <owner/repo#n|none>`
 - `--todo-group <to-do> <name|none>`
 - `--todo-image <to-do> <png|jpg>...`
@@ -54,6 +54,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--todo-now <to-do>`
 - `--todo-dismiss <to-do>`
 - `--todo-delete <to-do>`
+- `--todo-part <to-do> <title|n> [--agent <agent id|none>] [--change <change id|none>] [--title <text>] [--park] [--unpark] [--done] [--undo]`
 - `--todo-start <to-do> --agent <agent id|none>`
 - `--todo-block <to-do> [--waits-on <list>] [--closes-on <list>]`
 - `--todo-unblock <to-do> [--waits-on <list>]`

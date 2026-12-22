@@ -4047,6 +4047,7 @@ jumpRow t = do
         for_ (fromMaybe [] (pure <$> k) <> [ "~scheduled" ]) \key -> when (elem key s.todoGroupFolds) do -- to-do #2195: the Scheduled header's fold too
           s' <- H.modify \st -> st { todoGroupFolds = filter (_ /= key) st.todoGroupFolds }
           liftEffect (Prefs.set "todoGroupFolds" (joinWith "\n" s'.todoGroupFolds))
+        H.modify_ \st -> st { openTodos = if row.jobParts.summary /= "" && not (elem row.id st.openTodos) then cons row.id st.openTodos else st.openTodos } -- story #460 (UI review): a job in parts opens to its parts
         H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.todoShown st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row
       selectPane Todos
     Nothing -> case stripPrefix (Pattern "agent:") t of

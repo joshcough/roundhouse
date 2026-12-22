@@ -40,7 +40,8 @@ import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.ChatHelpers (Reply, cardReply, ticketReply)
 import Component.RowActions as RowActions
-import Component.AgentsHelpers (Card, Cause, Entry, Ticket, isHelper, cardCount, cardEntries, cardExtra, cardState, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.JobPartsView (jobPartsLine, jobPartsList)
+import Component.AgentsHelpers (Card, Cause, Entry, Ticket, isHelper, partCards, cardCount, cardEntries, cardExtra, cardState, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
@@ -319,7 +320,7 @@ renderOpen filtersOpen folds ws p =
     let
       rows = shown p (nowRows (vis p))
     in
-      if null rows && null wRows && null ended then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." else "Loading…")
+      if null rows && null wRows && null ended && null partsCards then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." else "Loading…")
       -- story #248: a project with no work says so above the watchers (they are every project's)
       else HH.div [ cls [ "rows" ] ] ((if null rows && null ended && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> concatMap group groups <> endedGroup <> wRows)
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
@@ -349,10 +350,14 @@ renderOpen filtersOpen folds ws p =
   -- to-do #405: a job under the agent that started it (indented), identical waits folded into one row
   group (Tuple g title) =
     let
-      entries = tree nowList g
+      cs = ticketCards tk (tree nowList g) <> (if g == "working" then partsCards else [])
     in
-      if null entries then []
-      else [ HH.h3 [ cls [ "group" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> (let cs = ticketCards tk entries in concatMap (card g cs) cs)
+      if null cs then []
+      else [ HH.h3 [ cls [ "group" ], testId ("ai.agents.group." <> g) ] [ HH.text title ] ] <> concatMap (card g cs) cs
+  -- story #460: a to-do whose parts are under way stays a card under Working between its parts' agents
+  partsCards = partCards p.todos (concatMap (\(Tuple g _) -> map _.key (ticketCards tk (tree nowList g))) groups)
+  -- story #460: the card's to-dos in parts, each as its checklist (folded: its summary line)
+  partsOn tid c shut = map (\td -> if shut then jobPartsLine tid td else jobPartsList tid td) (A.filter (\td -> not (null td.jobParts.parts)) (A.mapMaybe (\n -> A.find (\x -> x.id == n) p.todos) c.todos))
   -- story #282 (#1473): the ticket (to-do or story) a row works on, its agents under it and their jobs under them
   nowList = shown p (nowRows (vis p))
   tk = ticketsOf p
@@ -369,7 +374,7 @@ renderOpen filtersOpen folds ws p =
         shut = ticketFolded p.work t.key
       in
         [ HH.div [ cls [ "ticket", clsIf shut "shut", clsIf (g == "finished") "ticket-finished" ], testId tid, HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (ticketName t) ]
-            ([ ticketHead g tid t c shut ] <> helperRows c (cardEntries p.work c))
+            ([ ticketHead g tid t c shut ] <> partsOn tid c shut <> helperRows c (cardEntries p.work c))
         ]
   -- a card's rows, each helper indented under the agent that started it (also on no ticket: msg #1824)
   helperRows c = concatMap (\e -> if isHelper c e then [ HH.div [ cls [ "ticket-helper" ], testId ("ai.agents.helper." <> e.fold.lead.id) ] (entry e) ] else entry e)

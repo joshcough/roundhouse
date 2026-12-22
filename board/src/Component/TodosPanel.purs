@@ -35,6 +35,7 @@ import CSS.Class (cls, clsIf)
 import Component.PlanHelpers (StoryTag, shortRef)
 import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
+import Component.JobPartsView (jobPartsList)
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
 import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
@@ -335,6 +336,7 @@ renderWithFilters filtersOpen p =
             , if opened then HH.text "" else backButton t
             , RowActions.render "todos" (show t.id) (rowBar t)
             ]
+        , if opened then HH.text "" else partsLine t -- story #460 (UI review): how far the job is, its own line, never folded into +N
         , if opened then HH.text "" else repeatLine t -- story #324 (UI review): its own line, the title keeps its width
         , if opened then HH.text "" else whyLine false t -- to-do #2195: why it waits, in full colour on a greyed row
         -- to-do #1272: a closed row is its head only (title at most 2 lines, meta 1); answers, steps, waits, times and
@@ -532,6 +534,7 @@ renderWithFilters filtersOpen p =
             Just d -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines d))
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
+        , jobPartsList ("ai.todos.info." <> show t.id) t -- story #460: every part, its worker and its PR
         , HH.div [ cls [ "detail-none" ] ] $
             [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text "↩ Reply" ]
             , laterButton t
@@ -717,6 +720,8 @@ renderWithFilters filtersOpen p =
   endedChipHtml t = case endedFlag t of
     Just e | not catchUp -> [ HH.button [ cls [ "chip", "problem", "ended" ], HP.type_ HP.ButtonButton, HP.disabled (elem t.id p.ticking), HE.onClick \_ -> TickTodo t.id true, HP.title e.tip, testId ("ai.todos.ended." <> show t.id) ] [ HH.text e.text ] ]
     _ -> []
+  -- story #460: how far its parts are, a line under a closed row's head; a tap opens its detail, where every part is listed
+  partsLine t = if t.jobParts.summary == "" || t.done then HH.text "" else HH.div [ cls [ "row-sub", "parts-line" ], HE.onClick \_ -> ToggleTodo t.id, HP.title "Parts of this job: open it to see each part, its worker and its PR", testId ("ai.todos.parts." <> show t.id) ] [ HH.text ("Parts: " <> t.jobParts.summary) ]
   -- to-do #295: how many of its steps are ticked; a tap opens its detail, where the checkboxes are
   stepsChip t = case stepsProgress t of
     Just n | not t.done -> [ HH.button [ cls [ "chip", "steps-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Steps done: open it to check off the next", testId ("ai.todos.stepsdone." <> show t.id) ] [ HH.text (n <> " steps") ] ]

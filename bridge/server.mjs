@@ -664,6 +664,9 @@ export function watcherArgs(argv, cmd) {
 //                                                 or closed), agent:<id>:done. Any one holding
 //                                                 ticks it on the bridge's settle loop (doneBy auto). No check:<command>, on purpose.
 //   --todo-closes-on <id> <list>|none             set (replace) or clear a row's closes-on (this Mac only)
+//   --todo-part <id> "<title>" | <id> <n> [--agent <id>|none] [--change <id>|none] [--park|--unpark] [--done|--undo]
+//                                                 story #460: add a part of a job, or set one's worker, PR, parked or
+//                                                 done (this Mac only; --todo-add --part "<title>" makes them at add)
 //   --todo-list --idle                            only the idle ones (Claude's move; no worker, no wait, no date)
 //   --todo-list [--all] [--ready] [--short] [--kind <kind>] (--short: one line a row) open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
@@ -738,6 +741,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     }
     if (has("--story")) body.story = storyArg(flag("--story", ""), "--story");
     if (has("--group")) body.group = groupArg(flag("--group", ""), "--group");
+    if (has("--part")) body.parts = P.all("--part").map(x => String(x).trim()).filter(Boolean); // story #460: a job in parts, one per PR
     const kind = String(body.kind || "for-you");
     if (!String(detail || "").trim() && !body.why && !body.steps && !body.doneWhen && ["for-you", "for-me", "for-claude", "for-ai"].includes(kind)) {
       if (!has("--no-detail")) throw new Error("--todo-add: a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
@@ -803,6 +807,21 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
   if (action === "not-before") { // to-do #211: the server parses it again with its own clock
     const v = notBeforeArg(P.list[1], "--todo-not-before " + id);
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "notbefore", notBefore: v === "" ? "none" : v}};
+  }
+  if (action === "part") { // story #460: --todo-part <row> "<title>" adds a part; --todo-part <row> <n> [--agent <id>|none] [--change <id>|none] [--park|--unpark] [--done|--undo]
+    const v = String(P.list[1] == null ? "" : P.list[1]).trim();
+    if (!v || v.startsWith("--")) throw new Error("--todo-part needs a title or a part number: --todo-part " + id + " \"<what the part does>\" | --todo-part " + id + " 2 --agent <id> --change <id> --park");
+    if (!/^#?\d+$/.test(v)) return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, title: v}};
+    if (has("--park") && has("--unpark")) throw new Error("--todo-part: --park or --unpark, not both");
+    if (has("--done") && has("--undo")) throw new Error("--todo-part: --done or --undo, not both");
+    const body = {action, n: +v.replace("#", "")};
+    if (has("--agent")) body.agent = String(flag("--agent", "")).trim();
+    if (has("--change")) body.change = String(flag("--change", "")).trim();
+    if (has("--title")) body.title = String(flag("--title", "")).trim();
+    if (has("--park") || has("--unpark")) body.park = has("--park");
+    if (has("--done") || has("--undo")) body.done = has("--done");
+    if (Object.keys(body).length < 3) throw new Error("--todo-part " + id + " " + v + " needs what to change: --agent <id>|none, --change <id>|none, --title, --park, --unpark, --done or --undo");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body};
   }
   if (action === "start") { // item 1: a worker started by hand (the brief's "To-do: #n" line does it for a spawned one)
     const ag = String(flag("--agent", "") || "").trim();
@@ -1237,6 +1256,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has("--all"), ready: has("--ready"), idle: has("--idle"), short: has("--short"), kind: has("--kind") ? flag("--kind", "") : ""}));
         else if (todoCmd === "--todo-add" && j.dup) { console.log("already #" + j.todo.id + ": " + j.todo.title + " (the same row was added " + "a moment ago; no twin made)"); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-image") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.images) || []).length + " picture" + (((j.todo && j.todo.images) || []).length === 1 ? "" : "s") + " on the row");
+        else if (todoCmd === "--todo-part") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.parts ? j.todo.parts.map(p => p.n + ". " + (p.done ? "done" : p.parked ? "parked" : p.agent ? (p.label || p.agent) + " on it" : "to do") + (p.change ? " (" + p.change + ")" : "") + ": " + p.title).join("; ") : "no parts"));
         else if (todoCmd === "--todo-start") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.work ? "started (agent " + j.todo.work.label + ")" : "not started"));
         else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.images && j.todo.images.length ? " · " + j.todo.images.length + " picture" + (j.todo.images.length > 1 ? "s" : "") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-priority") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.priority) || "normal") + " priority");

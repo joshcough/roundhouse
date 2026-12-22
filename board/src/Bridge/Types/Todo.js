@@ -3,6 +3,13 @@
 // is the one spago's output has (output/<Module>/foreign.js is where this file is copied to and bundled from).
 import {sortTodos, todoTab, todoTag, todoActions, servedFacts, todoStatus, laterTag, todoRepeatText, startText, runText, blockedWhy} from "../../../views/todos.mjs";
 
+import {jobPartView, jobPartsSummary, jobPartsWorking} from "../../../views/parts.mjs";
+
+// Story #460: a job's parts as drawn ({summary: "", working: false, parts: []} for a row with none).
+export const jobPartsOf = j => {
+  const ps = j && Array.isArray(j.parts) ? j.parts.filter(p => p && typeof p === "object") : [];
+  return {summary: jobPartsSummary(ps), working: jobPartsWorking({...j, parts: ps}), parts: ps.map(jobPartView)};
+};
 const isRow = j => j !== null && typeof j === "object" && !Array.isArray(j);
 // The served rows (Json) in the order drawn; an entry that is not an object keeps its place after them (it never decodes).
 export const sortTodosJson = rows => { const ok = rows.filter(isRow); return [...sortTodos(ok), ...rows.filter(j => !isRow(j))]; };

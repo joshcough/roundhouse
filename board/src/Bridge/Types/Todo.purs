@@ -32,6 +32,16 @@ foreign import runWords :: Int -> Number -> Number -> String
 -- | and its word for one change, the time in the device's zone. has false: it waits on nothing.
 foreign import blockedWhyOf :: Array Json -> Number -> Array { id :: String, ref :: String, title :: String } -> String -> BlockedWhy
 
+-- | Story #460 (views/parts.mjs, by FFI): a job's parts as drawn, from the served row: the summary ("2 of 5 done ·
+-- | 1 running · 1 parked", "" with no parts), whether its card stays under Working, and each part's words.
+foreign import jobPartsOf :: Json -> JobParts
+
+type JobParts = { summary :: String, working :: Boolean, parts :: Array JobPart }
+
+-- | One part: its number and title, state (done, running, merge, problem, parked, waiting) and its word and tone, a
+-- | mark glyph, its worker's label, "PR #12" and its link ("" for none), and how it was ticked.
+type JobPart = { n :: Int, title :: String, state :: String, word :: String, tone :: String, mark :: String, worker :: String, agent :: String, pr :: String, url :: String, note :: String }
+
 type BlockedWhy = { has :: Boolean, dated :: Boolean, until :: Number, short :: String, lines :: Array { text :: String, target :: String, warn :: Boolean } }
 
 -- | One thing a row waits on: a to-do, an agent, a change, or a kind a newer bridge adds (its label only).
@@ -181,6 +191,8 @@ type Todo =
   -- recurring row, with its words ("Run 3 · Dec 19 07:12"). Nothing: an ordinary row, or an older bridge.
   , repeat :: Maybe Repeat
   , runOf :: Maybe RunOf
+  -- | Story #460: a job in parts (views/parts.mjs). summary "" and no parts: an ordinary row.
+  , jobParts :: JobParts
   }
 
 type Repeat = { text :: String, next :: Maybe Number, due :: Maybe Number, paused :: Boolean, runs :: Int }
@@ -319,6 +331,7 @@ decodeTodo j = do
         _ -> Nothing
     , waits: ws.items
     , waitsJson: arr o "waits"
+    , jobParts: jobPartsOf j
     , chips: (many decodeChip (arr o "chips")).items
     , blocks: ints o "blocks"
     , readyAt: num o "readyAt"

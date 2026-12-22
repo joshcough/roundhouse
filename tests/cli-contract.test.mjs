@@ -105,6 +105,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--todo-dismiss", ["--todo-dismiss", "3"], [["POST", "/v1/todos/3/action", {action: "dismiss"}]]],
     ["--todo-delete", ["--todo-delete", "3"], [["POST", "/v1/todos/3/action", {action: "delete"}]]],
     ["--todo-start", ["--todo-start", "3", "--agent", "w1"], [["POST", "/v1/todos/3/action", {action: "start", agent: "w1"}]]],
+    ["--todo-part", ["--todo-part", "3", "2", "--change", "o/r#4", "--park"], [["POST", "/v1/todos/3/action", {action: "part", n: 2, change: "o/r#4", park: true}]]], // story #460
     ["--todo-block", ["--todo-block", "3", "--waits-on", "2,agent:w1"], [["POST", "/v1/todos/3/action", {action: "block", waitsOn: ["2", "agent:w1"]}]]],
     ["--todo-unblock", ["--todo-unblock", "3"], [["POST", "/v1/todos/3/action", {action: "unblock"}]]],
     ["--todo-order", ["--todo-order", "3", "2"], [["POST", "/v1/todos/3/action", {action: "order", order: 2}]]],

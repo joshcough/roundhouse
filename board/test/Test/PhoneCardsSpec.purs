@@ -82,6 +82,10 @@ spec = describe "phone cards (#2005)" do
       connWordsShown off [ "relay-budget" ] `shouldEqual` true
       connWordsShown { cls: "bad", label: "Bridge not answering", tip: "" } [ "ai-offline" ] `shouldEqual` true
       connWordsShown { cls: "ok", label: "", tip: "" } [] `shouldEqual` false
+    it "to-do #2291: the first round's grey words never stand beside a notice (the header grew twice on open)" do
+      connWordsShown { cls: "", label: "Connecting…", tip: "" } [ "ai-offline" ] `shouldEqual` false
+      connWordsShown { cls: "", label: "Updating…", tip: "" } [ "relay-budget" ] `shouldEqual` false
+      connWordsShown { cls: "", label: "Connecting…", tip: "" } [] `shouldEqual` true
   describe "a reply quote of a question reads as the question" do
     it "the QUESTION line becomes its sentence: no Options, no default or expiry; the note's other words stay" do
       questionQuote "QUESTION: Ship the fix tonight? Options: Yes (recommended) | No [default: Yes; expires: 1h]" `shouldEqual` "Ship the fix tonight?"

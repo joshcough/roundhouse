@@ -15,7 +15,7 @@ import Data.Map as M
 import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), contains)
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (newAtEnd)
+import Component.ChatHelpers (newAtEnd, newSince, pillWords)
 import Effect (Effect)
 import Effect.Class (liftEffect)
 import Halogen.HTML as HH
@@ -67,3 +67,11 @@ spec = describe "To-do #2271: the chat stays put" do
     canvasSizes (picture (M.singleton im.id "blob:x/1") [] "p" im) `shouldEqual` [ "img 220x147" ]
     -- a picture he sent is named, not measured: the words alone, as before
     filter (contains (Pattern "canvas")) (canvasSizes (picture M.empty [] "p" { id: "img_abcdef12", w: 0, h: 0 })) `shouldEqual` []
+  it "to-do #2291: the new pill counts what came after the newest he had, and says one as one" do
+    let rows = [ note 1 1.0, note 2 2.0, note 3 3.0 ]
+    newSince (Just (note 1 1.0)) rows `shouldEqual` 2
+    newSince (Just (note 3 3.0)) rows `shouldEqual` 0
+    newSince Nothing rows `shouldEqual` 3
+    pillWords 1 `shouldEqual` "New message"
+    pillWords 3 `shouldEqual` "3 new messages"
+    pillWords 0 `shouldEqual` "New messages"

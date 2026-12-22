@@ -86,11 +86,13 @@ type Shot =
   , retryAt :: Number
   , why :: String
   , again :: Boolean
+  -- | to-do #2291: the prepared picture's own object URL once it is up (the sent bubble draws it at once, never fetched back)
+  , full :: String
   }
 
 -- | A picture in the tray (as before story #277).
 picture :: Int -> String -> Shot
-picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing, sent: -1.0, tries: 0, retryAt: 0.0, why: "", again: true }
+picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing, sent: -1.0, tries: 0, retryAt: 0.0, why: "", again: true, full: "" }
 
 -- | A file in a message: where the bridge keeps it, his name for it and its size as the line says it.
 type FileRef = { path :: String, name :: String, size :: String }
@@ -253,7 +255,9 @@ trayTroubles now shots = catMaybes [ waitLine, picLine, fileLine ]
       _ -> "Picture"
     k -> show k <> " " <> noun xs <> "s"
   firstWhy xs = fromMaybe "" (_.why <$> head xs)
-  firstError xs = fromMaybe "" (head xs >>= _.error)
+  -- to-do #2291 UI review: a bare "HTTP 400" means nothing to him: it is the bridge saying no
+  firstError xs = plainUp (fromMaybe "" (head xs >>= _.error))
+  plainUp e = if S.take 5 e == "HTTP " then "the bridge refused it (" <> e <> ")" else e
   waitLine = if null waiting then Nothing else
     let
       secs = max 1 (I.ceil ((fromMaybe now (minimum (map _.retryAt waiting)) - now) / 1000.0))

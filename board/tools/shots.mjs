@@ -1960,6 +1960,13 @@ async function keyboardRun(port, out) {
       say(u.typing && u.focus && !u.top && !u.tabs && !u.laneHead && !u.hf, `${w}: typing with the keyboard up, the header, lane bar, All / Starred and Hands-free step aside`, u);
       say(u.log >= u.inner * 0.55 && u.boxOn && u.sendOn, `${w}: the messages get ${u.log} of ${u.inner} px; the box and a 44 px Send on screen`, u);
       await shot(`kb-${w}-2-up.png`);
+      // UI review: a note's Reply tapped while typing starts the reply (the bars stay away while the keyboard is up)
+      await b.evalJs(`(() => { const r = [...document.querySelectorAll(".chatlog .bubble .reply-btn")].pop(); if (r) { r.setAttribute("data-kb-reply", "1"); r.scrollIntoView({block: "center"}); } })()`); await sleep(200);
+      await tap("[data-kb-reply]"); await sleep(400);
+      const rp = await js(`(() => ({about: !!document.querySelector('[data-testid="ai.chat.about"]'), typing: document.documentElement.classList.contains("phone-typing"), top: !!document.querySelector(".board > .top") && getComputedStyle(document.querySelector(".board > .top")).display !== "none"}))()`);
+      say(rp.about && rp.typing && !rp.top, `${w}: Reply on a note tapped while typing starts the reply; the bars stay away`, rp);
+      await shot(`kb-${w}-2b-reply.png`);
+      await tap('[data-testid="ai.chat.about.clear"]'); await tap("#composer");
       await type("First message from the phone"); await tap('[data-testid="ai.chat.send"]'); await sleep(600);
       const s = await js(STATE);
       say(s.focus && s.typing && s.value === "", `${w}: after Send the box keeps the focus (and the keyboard), empty, still typing`, s);

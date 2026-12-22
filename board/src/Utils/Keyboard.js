@@ -18,7 +18,9 @@ export function step(prev, m) {
   const phone = !!m.touch && m.width <= phoneMax;
   const keyboard = phone && base - m.height >= keyboardMin;
   const letGo = phone && !!m.focused && same && prev.keyboard && !keyboard;
-  return {width: m.width, base, keyboard, typing: phone && !!m.focused && !letGo, letGo};
+  // UI review: typing holds while the keyboard is up, focus or not: a tap on a note's Reply or star moved the focus,
+  // the bars came back between the touch and the click, and the click missed
+  return {width: m.width, base, keyboard, typing: phone && (!!m.focused || keyboard) && !letGo, letGo};
 }
 
 const BOX = "composer";

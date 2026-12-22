@@ -28,8 +28,10 @@ test("#2244: on a phone the box's focus is typing at once; the keyboard is a dro
 test("#2244: the keyboard going down with the box still focused (the iPhone keyboard's check) lets the box go; a blur ends typing", () => {
   const [, , down] = run([phone(740, true), phone(400, true), phone(740, true)]);
   assert.deepEqual([down.letGo, down.typing, down.keyboard], [true, false, false]);
-  const [, , blurred] = run([phone(740, true), phone(400, true), phone(400, false)]);
-  assert.deepEqual([blurred.typing, blurred.letGo], [false, false]);
+  // UI review: a tap on a note's Reply or star moves the focus while the keyboard is still up: typing holds until it goes
+  const [, , blurred, gone] = run([phone(740, true), phone(400, true), phone(400, false), phone(740, false)]);
+  assert.deepEqual([blurred.typing, blurred.letGo], [true, false]);
+  assert.deepEqual([gone.typing, gone.letGo], [false, false]);
   // typing again: the next focus with the keyboard down is typing, and no let-go until a keyboard was up again
   const again = run([phone(740, true), phone(400, true), phone(740, true), phone(740, true), phone(400, true)]);
   assert.deepEqual(again.slice(3).map(s => [s.typing, s.letGo]), [[true, false], [true, false]]);

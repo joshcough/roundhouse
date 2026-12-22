@@ -1,6 +1,6 @@
 # A job in parts: one Working card with a checklist (story #460, AC1-AC5)
 
-Josh #2055: a job of several PRs is one to-do with parts, shown as one card in Working with every part ticked off as it
+Msg #2055: a job of several PRs is one to-do with parts, shown as one card in Working with every part ticked off as it
 merges. This PR: the bridge stores the parts and ticks them from merges (script, no model turn); the board draws the
 card. Later (AC7, AC8): a story's parts as GitHub sub-issues, and the build loop running one worker per part.
 

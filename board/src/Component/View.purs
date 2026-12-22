@@ -11,10 +11,9 @@ module Component.View
 import Prelude
 
 import Bridge.Types.Image (Image)
-import CSS.Class (cls, clsIf)
+import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.ImagesHelpers (imageLoading, picBox)
-import Data.Array (elem)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), maybe)
@@ -47,14 +46,15 @@ domId :: String -> String
 domId s = "row-" <> replaceAll (Pattern ":") (Replacement "-") (replaceAll (Pattern "!") (Replacement "_") s)
 
 -- | A picture from the bridge, drawn from the object URL the board fetched with its key (an <img src> pointing at the
--- | bridge could not send it). A click makes it full width and back. Until it arrives: a placeholder, the picture's own
--- | size when it is known (to-do #2271: the note does not grow under his eyes when the bytes land).
-picture :: forall w. Map String String -> Array String -> String -> Image -> HH.HTML w Action
-picture urls zoomed label im = case M.lookup im.id urls of
+-- | bridge could not send it). A tap opens it full screen (to-do #2299: Component.PicViewer, where Save is). Until it
+-- | arrives: a placeholder, the picture's own size when it is known (to-do #2271: the note does not grow under his eyes
+-- | when the bytes land).
+picture :: forall w. Map String String -> String -> Image -> HH.HTML w Action
+picture urls label im = case M.lookup im.id urls of
   Just u | u == imageLoading -> waiting "pic-loading" "Loading picture…"
   Just "" -> waiting "pic-missing" "Picture not available"
   Just url ->
-    HH.button [ cls [ "pic", clsIf (elem im.id zoomed) "zoomed" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleImage im.id, testId ("ai.image." <> im.id), HP.title "Click to enlarge or shrink" ]
+    HH.button [ cls [ "pic" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ViewImage im.id label, testId ("ai.image." <> im.id), HP.title "Open full screen", HP.attr (HH.AttrName "aria-label") (label <> ": open full screen") ]
       [ HH.img ([ HP.src url, HP.alt label ] <> maybe [] (\b -> [ HP.width b.w, HP.height b.h ]) box) ]
   Nothing -> waiting "pic-loading" "Loading picture…"
   where

@@ -754,8 +754,19 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .pic { background: none; border: 1px solid var(--grid); border-radius: 8px; padding: 0; cursor: zoom-in; overflow: hidden; line-height: 0; }
 .pic img { display: block; max-width: 220px; max-height: 160px; } /* to-do #2271: drawn at its width and height attributes (ImagesHelpers.picBox), so its room is kept before it loads */
-.pic.zoomed { cursor: zoom-out; flex-basis: 100%; }
-.pic.zoomed img { max-width: 100%; max-height: none; width: auto; height: auto; }
+/* to-do #2299: a tapped picture full screen over everything (fixed: the chat behind keeps its place). Pinch, double-tap,
+   pan and swipe down are Utils/PicViewer.js's, so the stage takes every touch itself (no page zoom, no scroll behind). */
+.pic-viewer { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgb(5 7 14 / var(--pic-viewer-fade, 1)); overscroll-behavior: contain; }
+.pic-viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+.pic-viewer-bar .chip, .pic-viewer-bar .send { font-size: 15px; border-radius: 10px; min-height: 44px; min-width: 76px; padding: 0 16px; cursor: pointer; color: var(--text); }
+.pic-viewer-bar .send { color: #fff; }
+.pic-viewer-bar .send:disabled { color: var(--dim); }
+.pic-viewer-note { margin: 0 12px 8px; align-self: flex-end; max-width: 40ch; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 6px 10px; }
+.pic-viewer-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+  padding: 0 max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+.pic-viewer-img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; -webkit-user-drag: none; -webkit-touch-callout: none; cursor: zoom-in; }
+.pic-viewer-missing { color: var(--dim); font-size: 14px; }
 .pic-loading, .pic-missing { font-size: 12px; color: var(--dim); padding: 6px 8px; line-height: 1.3; cursor: default; }
 /* to-do #2291 UI review: a picture of unknown size waits in a picture-sized box, not a one-line one, so the thread
    moves less when the bytes land on a slow link */

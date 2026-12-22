@@ -89,7 +89,6 @@ type Props =
   , loaded :: Boolean
   , open :: Array String
   , images :: Map String String
-  , zoomed :: Array String
   , changes :: Array Change
   , todos :: Array Todo
   , wrongAsk :: Maybe String
@@ -874,7 +873,7 @@ renderOpen ph folds ws p =
           <> case a.report of
             Just r -> [ section (if a.sentBack /= Nothing && not (isFinished a) then "Report before it was sent back" else "Report"), HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
             Nothing -> []
-          <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images p.zoomed ("Picture from " <> a.label)) a.images) ])
+          <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images ("Picture from " <> a.label)) a.images) ])
           <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) && not a.output then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
       )
   -- a hidden row, shown for now: its rule can go

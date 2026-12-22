@@ -38,7 +38,7 @@ facts tab todos = factsOpen tab todos []
 factsOpen :: Tab -> Array Todo -> Array Int -> Array String
 factsOpen tab todos open = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos, tab, folded: false, filter: "", now: 0.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk: Nothing, groupFolds: [], changeOne: "PR" }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, groupFolds: [], changeOne: "PR" }
 
 has :: Array String -> Array String -> Array { x :: String, has :: Boolean }
 has f = map \x -> { x, has: elem x f }

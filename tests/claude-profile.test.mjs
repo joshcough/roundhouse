@@ -19,7 +19,7 @@ function mac(t, {second = true} = {}) {
   const home = tempDir(t, "rh-profile-"), state = path.join(home, "state");
   fs.mkdirSync(path.join(home, ".claude")); fs.mkdirSync(state);
   if (second) fs.mkdirSync(path.join(home, ".claude-home", "projects"), {recursive: true});
-  fs.mkdirSync(path.join(home, ".claude-bridge-test")); // a bridge's state, not a profile: no settings.json, no projects/
+  fs.mkdirSync(path.join(home, ".claude-state-only")); // a bridge's state, not a profile: no settings.json, no projects/
   return {home, state, set: dir => fs.writeFileSync(path.join(state, PROFILE_FILE), JSON.stringify({configDir: dir}))};
 }
 

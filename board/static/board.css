@@ -2359,3 +2359,45 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
   .ts-big .tabs:has(.bar-chat-mode) .proj-word { display: none; }
   .ts-big .tabs:has(.bar-chat-mode) .proj-pick { min-width: 76px; }
 }
+/* To-do #2269 ("buttons taking up so much space ... layout of the imessage app is what im hoping for"): the Work tab on
+   a phone (600 px or narrower; AgentsPanel.renderPhone draws these only there). A card's head and a closed row are one
+   tight line each, the title taking the width; their buttons wait behind a 44 px ⋯ and open as a line of their own
+   under the head. The rows on no to-do or story are one folded "Background jobs" line under the cards. The Filters
+   row is a slim line. An iPad and a desktop keep the layout above. */
+.more-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -4px -6px -4px 0; padding: 0; background: none; border: 1px solid transparent; border-radius: 10px; color: var(--dim); cursor: pointer; }
+.more-btn.on { color: var(--text); background: var(--panel2); border-color: var(--grid); }
+.more-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row-menu, .ticket-menu { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 4px; }
+.ticket-menu { flex-basis: 100%; order: 3; margin-top: 0; }
+.row-menu .chip, .ticket-menu .chip { min-height: 44px; padding: 0 14px; font-size: 14px; border-radius: 10px; color: var(--text); white-space: nowrap; }
+.row-menu .chip:disabled { color: var(--dim); border-color: transparent; }
+.row-menu > .row-refs { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 0 auto 0 0; align-items: center; } /* its to-do and story chips at the left, the buttons at the right */
+.row.agent.phone-row > .row-head { flex-wrap: nowrap; align-items: center; }
+.row.agent.phone-row > .row-head > .row-btn { min-width: 0; }
+.row.agent.phone-row:not(.open) .status-line > .status-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; } /* a closed row: its title, one line of status, its bar (the UI review: 3 agents and the jobs line on a short phone) */
+.ticket-head:has(> .more-btn) { flex-wrap: wrap; }
+.ticket-head > .more-btn { order: 1; margin-left: auto; }
+.ticket-head:has(> .more-btn) > .ticket-toggle, .ticket-head:has(> .more-btn) > .ticket-line { flex: 1 1 0; min-width: 0; }
+.ticket-head:has(> .more-btn) > .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); }
+.bg-jobs { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.bg-jobs-toggle { width: 100%; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; background: none; border: 0; border-top: 1px solid var(--grid); padding: 0 2px; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.bg-jobs-toggle:disabled { cursor: default; }
+.bg-jobs-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.bg-jobs-chev { flex: none; color: var(--dim); }
+.bg-jobs-name { font-weight: 600; }
+.bg-jobs-n { color: var(--dim); font-variant-numeric: tabular-nums; }
+.bg-jobs-alert { display: inline-flex; align-items: center; gap: 6px; color: var(--bad); font-weight: 600; }
+@media (max-width: 600px) {
+  .filters-toggle { margin: 0 0 2px; min-height: 44px; padding: 0 4px; background: none; border: 0; border-radius: 8px; font-size: 13px; }
+  .filters-toggle .filters-name { color: var(--text); }
+  .filters-toggle .filters-chev { font-size: 14px; color: var(--dim); }
+  .filters-toggle.open { background: var(--panel2); }
+  .panel-body:has(> .filters-toggle) > .rows > .group:first-child { margin-top: 2px; }
+}
+.row.agent.phone-row:not(.open) > .row-head .title { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* the UI review: on a phone an agent under its card is a list line, not a card in a card; its ⋯ on the card's ⋯'s edge */
+.ticket > .row.agent.phone-row, .ticket > .ticket-helper > .row.agent.phone-row { background: none; border: 0; border-top: 1px solid var(--grid); border-radius: 0; padding: 4px 0 2px; }
+.ticket > .ticket-head:has(> .more-btn) { margin-bottom: 0; }
+.row.agent.phone-row > .progress { margin-top: 6px; }
+.row.agent.phone-row > .row-head > .row-btn { min-height: 44px; }
+.filters-toggle .filters-chev { display: inline-flex; align-items: center; }

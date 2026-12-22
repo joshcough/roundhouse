@@ -1,6 +1,7 @@
 module Utils.Dom
   ( scrollIntoViewById
   , revealOpened
+  , revealMenu
   , focusNoScroll
   , scrollStartById
   , revealTab
@@ -52,6 +53,7 @@ foreign import scrollIntoViewById :: String -> Effect Unit
 foreign import scrollStartById :: String -> Effect Unit
 -- | To-do #2204: after the draw, a row just opened low in its lane scrolls up just enough to show why it waits.
 foreign import revealOpened :: String -> Effect Unit
+foreign import revealMenu :: String -> Effect Unit
 -- | To-do #2198 (UI review): the focus on a sheet's button without scrolling the sheet to it (the Keys sheet opened at its end).
 foreign import focusNoScroll :: String -> Effect Unit
 -- | Story #197: each output box the selector finds keeps its newest lines in view, unless he scrolled up in it to read

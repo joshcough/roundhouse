@@ -1913,7 +1913,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .todo-group-move { font-size: 12px; }
 .group-field .group-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .todo-detail .group-field .group-input { flex: 0 1 13em; width: 13em; min-width: min(100%, 11em); max-width: 100%; } /* to-do #2204: in em, so its placeholder is whole at every Text size */
-.todo-detail .group-field .group-edit { flex: 1 1 11em; } /* to-do #2204: with no room for the box beside "Group" (a phone at 320 px, Huge), the box goes under it, whole */
+.todo-detail .group-field .group-edit { flex: 1 1 13em; } /* to-do #2204: with no room for the box beside "Group" (a phone at 320 px, Huge), the box goes under it, whole */
 @media (pointer: coarse) { button.group.todo-group-fold, .todo-group-move, .group-field .chip { min-height: 44px; } }
 /* To-do #1907: the Jira graph's zoom. The bar stays at the top of the lane while it scrolls; the drawing has a frame of
    its own that scrolls both ways (a pinch in it zooms the drawing, not the page). Buttons: the style guide's Secondary. */
@@ -2287,3 +2287,8 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 /* to-do #2204: under a finger, a closed row's "+N" and the buttons under it (Answer in Chat, Bring back) keep their 44 px
    apart (at Huge the buttons' own boxes took 6 px of it) */
 @media (pointer: coarse) { .row.todo:not(.open) .row-head:has(> .row-back, .row-extra) { row-gap: 10px; } }
+/* to-do #2198 (UI review round 2): the Keys sheet closes on a tap outside it, and its Reset layout and Close stay at
+   the foot of the sheet while its list scrolls */
+.keys-sheet .sheet-backdrop { position: absolute; inset: 0; }
+.keys-sheet .sheet-body { position: relative; padding-bottom: 0; }
+.keys-sheet .sheet-actions { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--grid); margin: 12px -20px 0; padding: 12px 20px 16px; }

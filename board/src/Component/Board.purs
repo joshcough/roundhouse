@@ -1394,8 +1394,10 @@ updateSheet =
 -- | board has to a settings page: the bridge holds no forge login, so there is nothing to set here.
 keysSheet :: forall w. String -> Source -> HH.HTML w Action
 keysSheet many src =
-  HH.div [ cls [ "sheet" ], testId "board.keysSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Keys" ]
-    [ HH.div [ cls [ "sheet-body" ] ]
+  HH.div [ cls [ "sheet", "keys-sheet" ], HP.id "keys-sheet", testId "board.keysSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Keys" ]
+    -- to-do #2198 (UI review): a tap outside closes it (an iPad with no Escape key), and Close stays in view at its foot
+    [ HH.div [ cls [ "sheet-backdrop" ], HE.onClick \_ -> ToggleKeys, testId "board.keysBackdrop" ] []
+    , HH.div [ cls [ "sheet-body" ] ]
         ( [ HH.h2_ [ HH.text "Keys" ] ]
             <> map (\(Tuple k d) -> HH.div [ cls [ "key-row" ] ] [ HH.span [ cls [ "mono", "key" ] ] [ HH.text k ], HH.span_ [ HH.text d ] ]) (keyList many)
             <>
@@ -2935,6 +2937,7 @@ handleAction = case _ of
     st0 <- H.get
     trapped <-
       if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e))
+      else if KE.key e == "Tab" && st0.keysOpen then liftEffect (trapTabIn "#keys-sheet" (KE.toEvent e)) -- to-do #2198 (UI review): Tab stays in the Keys sheet
       else if KE.key e == "Tab" && st0.planPop then liftEffect (trapTabIn "#plan-popover" (KE.toEvent e))
       else if KE.key e == "Tab" && st0.connPop then liftEffect (trapTabIn "#conn-popover" (KE.toEvent e))
       else if KE.key e == "Tab" && st0.sessionMenu then liftEffect (trapTabIn "#session-menu" (KE.toEvent e)) -- story #357: Tab stays in the Claude menu or its confirm

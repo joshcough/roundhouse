@@ -1,6 +1,6 @@
 # The top bar fits a phone (to-do #2183, msg #2057)
 
-Josh: the usage chip should say the percent and nothing else ("Month 91% · resets Jan 1" was his work chip); search is
+The owner: the usage chip should say the percent and nothing else ("Month 91% · resets Jan 1" was the work chip); search is
 the magnifying glass alone; on the iPhone the top bar did not fit.
 
 ## Measured before (dev bridge, headless Chromium, touch below 1194 px)

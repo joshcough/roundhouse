@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { currentOf, migrateState, HOME_LABELS, isHomeLabel, currentLabel } from "./legacy.mjs";
 import { DEFAULT_LABEL, HOME_LABEL, pickPort, pickLabel, pickState, portsIn, mergeSettings, unmergeSettings, settingsProblem, lineDiff, pretty } from "./install-lib.mjs";
 import { configDir } from "./bridge-target.mjs";
+import { PROFILE_FILE } from "../bridge/claude-profile.mjs";
 import { newTemplateHeadings, manifestSum } from "../claude/tools/coordinator-config.mjs";
 
 const argv = process.argv.slice(2);
@@ -168,8 +169,8 @@ if (UNINSTALL) {
     }
   }
 
-  // 3. files the install created: skill, priorities.yml, coordinator.md, hook.json; each only while it is as installed
-  for (const key of ["skill", "priorities", "coordinatorMd", "hookJson"]) {
+  // 3. files the install created: skill, priorities.yml, coordinator.md, hook.json, claude-profile.json; each only while it is as installed
+  for (const key of ["skill", "priorities", "coordinatorMd", "hookJson", "claudeProfile"]) {
     const it = m.created && m.created[key]; if (!it) continue;
     if (!exists(it.path)) { if (!DRY) { delete m.created[key]; saveManifest(); } continue; }
     const isDir = fs.statSync(it.path).isDirectory();
@@ -473,6 +474,25 @@ if (!stopped) {
     if (have == null && !manifest.created.state) manifest.created.hookJson = {path: file, sum: fileSha(file)};
     if (manifest.created.hookJsonReplaced) manifest.created.hookJsonReplaced.sum = fileSha(file);
     if (manifest.created.hookJson) manifest.created.hookJson.sum = fileSha(file);
+    saveManifest();
+  });
+}
+
+// ---- 4b. claude-profile.json in the state folder: the Claude profile every Claude child of this bridge uses ----
+// (bridge/claude-profile.mjs, to-do #2228). A launch agent has no CLAUDE_CONFIG_DIR; without this, a bridge on a Mac
+// with two profiles starts no Claude at all rather than use the default profile's login.
+if (!stopped) {
+  say("\n4b. This bridge's Claude profile (claude-profile.json)");
+  const file = path.join(STATE, PROFILE_FILE);
+  const text = pretty({configDir: CONFIG});
+  const have = exists(file) ? fs.readFileSync(file, "utf8") : null;
+  if (have === text) done(`${file}`);
+  else await change(have ? `Replace ${file}` : `Write ${file}`, have ? lineDiff(have, text) : text, async () => {
+    if (pendingState && !manifest.created.state && !exists(STATE)) manifest.created.state = STATE;
+    fs.mkdirSync(STATE, {recursive: true});
+    fs.writeFileSync(file, text);
+    if (have == null && !manifest.created.state) manifest.created.claudeProfile = {path: file, sum: fileSha(file)};
+    else if (manifest.created.claudeProfile) manifest.created.claudeProfile.sum = fileSha(file);
     saveManifest();
   });
 }

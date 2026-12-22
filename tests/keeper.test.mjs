@@ -113,6 +113,19 @@ test("process scan: interactive claude only, ours told apart by the nr-keeper sc
   assert.equal(claudeCandidates("  1  0 claude").own, false);
 });
 
+test("the keeper's Claude gets the bridge's profile, and none starts when the Mac has two and none is set (to-do #2228)", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "keeper-home-")), state = path.join(home, "state");
+  try {
+    fs.mkdirSync(path.join(home, ".claude")); fs.mkdirSync(path.join(home, ".claude-home", "projects"), {recursive: true}); fs.mkdirSync(state);
+    assert.throws(() => sessionEnv({PATH: "/bin"}, "", {env: {}, stateDir: state, home}), /more than one Claude profile/);
+    fs.writeFileSync(path.join(state, "claude-profile.json"), JSON.stringify({configDir: path.join(home, ".claude-home")}));
+    assert.equal(sessionEnv({PATH: "/bin"}, "", {env: {}, stateDir: state, home}).CLAUDE_CONFIG_DIR, path.join(home, ".claude-home"));
+    // set inside the login shell's command too, so its own files cannot change it
+    assert.match(startArgs("claude", "go", "/p/home").at(-1), /^exec env CLAUDE_CONFIG_DIR='\/p\/home' 'claude' 'go'$/);
+    assert.match(startArgs("claude", "go", "").at(-1), /^exec env -u CLAUDE_CONFIG_DIR 'claude'/);
+  } finally { fs.rmSync(home, {recursive: true, force: true}); }
+});
+
 test("the session is the real one AI: no bridge-child markers; the token only in its env", () => {
   const env = sessionEnv({PATH: "/bin", NR_BRIDGE_CHILD: "1", CLAUDECODE: "1"}, "tok-secret");
   assert.equal(env.NR_BRIDGE_CHILD, undefined); assert.equal(env.CLAUDECODE, undefined);
@@ -133,6 +146,8 @@ async function fakeBridge(body) {
 function tmpEnv(bridge) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keeper-"));
   fs.mkdirSync(path.join(dir, "repo"));
+  fs.mkdirSync(path.join(dir, "state")); fs.mkdirSync(path.join(dir, "profile"));
+  fs.writeFileSync(path.join(dir, "state", "claude-profile.json"), JSON.stringify({configDir: path.join(dir, "profile")})); // to-do #2228: this bridge's profile
   return {dir, env: {KEEPER_STATE_DIR: path.join(dir, "state"), KEEPER_BRIDGE: bridge, KEEPER_REPO: path.join(dir, "repo"), KEEPER_LOG: path.join(dir, "keeper.log"), KEEPER_CLAUDE: "/nonexistent/claude", KEEPER_TOKEN: "off"}};
 }
 
@@ -155,6 +170,7 @@ test("dry run while offline: says it would start, starts nothing, writes nothing
     const out = (await pass({env, dryRun: true})).join("\n");
     assert.match(out, /\[dry-run\] start: AI offline for 30 min/);
     assert.match(out, /screen nr-keeper/);
+    assert.ok(out.includes("profile " + path.join(dir, "profile")), "the start names the bridge's profile: " + out);
     assert.ok(!fs.existsSync(env.KEEPER_LOG)); assert.ok(!fs.existsSync(path.join(env.KEEPER_STATE_DIR, "keeper.json")));
     fs.writeFileSync(path.join(env.KEEPER_STATE_DIR, "keeper.off"), "");
     assert.match((await pass({env, dryRun: true})).join("\n"), /paused/);

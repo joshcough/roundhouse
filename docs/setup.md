@@ -486,6 +486,12 @@ The second run sees the first bridge's port and label and picks the next free on
 so its hook, watcher and command line find its own bridge. Start each Claude with its own `CLAUDE_CONFIG_DIR`. To remove
 one, pass the same `--config-dir` to the uninstaller.
 
+Each bridge also keeps its profile in `claude-profile.json` in its state folder (the installer writes it), and every
+Claude it starts (chat answers, compacts, part writers, the Plan usage watcher, the keeper) uses that profile's login. A
+bridge on a Mac with two profiles and none set starts no Claude at all and says why, rather than use the default
+profile's login. To set it by hand: `node tools/claude-profile.mjs --state <state folder> --set <config folder>` (no
+restart needed; without `--set` it shows what the bridge uses).
+
 ## 9. Updating
 
 Run the installer again:

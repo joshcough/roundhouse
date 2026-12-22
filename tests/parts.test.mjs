@@ -54,15 +54,16 @@ function killJobs(dir, sub = "parts") {
   }
 }
 async function bridge(t, extraEnv = {}, {claude = true} = {}) {
-  const dir = tempDir(t, "nr-parts-"), port = testPort();
+  const dir = tempDir(t, "nr-parts-"), port = testPort(), profileDir = path.join(dir, "profile");
+  mkdirSync(profileDir); // the bridge's own Claude profile (to-do #2228): its writers must get it
   const {child, out} = await startBridge([...(claude ? [] : ["--no-claude"]), "--port", String(port), "--jobs-dir", path.join(dir, "jobs")],
     {BRIDGE_PARTS_DIR: path.join(dir, "parts"), BRIDGE_PARTS_PY: "node", BRIDGE_PARTS_SCRIPT: FAKE, BRIDGE_PARTS_NO_TASKPOLICY: "1", BRIDGE_PARTS_TAKE_MS: "4000", BRIDGE_PARTS_CLAUDE_MS: "3000",
-      CLAUDE_BIN: FAKE_CLAUDE, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", ...extraEnv});
+      CLAUDE_BIN: FAKE_CLAUDE, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", CLAUDE_CONFIG_DIR: profileDir, ...extraEnv});
   stopFirst(t, async () => { await stopProc(child); killJobs(dir); });
   const B = "http://127.0.0.1:" + port, H = {"x-nr-app": "music"};
   const req = async (method, p, body, headers = {}) => { const r = await fetch(B + p, {method, headers: {...H, ...(body ? {"content-type": "application/json"} : {}), ...headers}, body: body == null ? undefined : typeof body === "string" ? body : JSON.stringify(body)}); return {status: r.status, body: await r.json()}; };
   const poll = async (id, until, ms = WAIT_MS) => { const end = Date.now() + ms; for (;;) { const j = (await req("GET", "/v1/parts/" + id)).body; if (until(j) || Date.now() > end) return j; await sleep(50); } };
-  return {B, H, dir, out, req, poll, partsDir: path.join(dir, "parts")};
+  return {B, H, dir, out, req, poll, partsDir: path.join(dir, "parts"), profileDir};
 }
 
 test("parts: pure helpers — the request bounds, the Claude answer reduced to four fields, the child's flags", () => {
@@ -212,6 +213,20 @@ test("parts: DELETE kills the whole process group → cancelled; the timeout doe
   assert.equal((await b.poll(ID("junk"), x => x.status !== "running")).status, "done", "junk on stdout is shrugged off");
 });
 
+// to-do #2228: a writer's env comes from the bridge's childEnv at each take (its Claude profile); a refused profile is the take's error
+test("parts: a Claude writer runs under the bridge's profile; a refused profile ends the job with its words and starts nothing", async t => {
+  let refuse = false;
+  const childEnv = () => { if (refuse) { const e = new Error("This Mac has more than one Claude profile (~/.claude, ~/.claude-home) and this bridge has none set"); e.code = "CLAUDE_PROFILE"; throw e; } return {...process.env, CLAUDE_CONFIG_DIR: "/profiles/home"}; };
+  const req = await inProcess(t, {claudeOk: () => true, claudeBin: FAKE_CLAUDE, childEnv});
+  const done = async id => { for (let i = 0; i < 100; i++) { const r = await req("GET", "/v1/parts/" + id + "?wait=1"); if (r.body.status !== "running") return r.body; } throw new Error("still running"); };
+  assert.equal((await req("POST", "/v1/parts/" + ID("pf01"), CLAUDE("claude-sonnet", ""))).status, 200);
+  assert.equal((await done(ID("pf01"))).status, "done");
+  refuse = true;
+  assert.equal((await req("POST", "/v1/parts/" + ID("pf02"), CLAUDE("claude-sonnet", ""))).status, 200);
+  const r = await done(ID("pf02"));
+  assert.equal(r.status, "error"); assert.match(r.error, /^could not start Claude: This Mac has more than one Claude profile/);
+});
+
 test("parts: the Claude writer — flags, marked child, prompt on stdin, four fields kept, take 2 asks for a different take", async t => {
   // this test is about answers, not the time limit (the next one is): the limit is far off, so a stall of this Mac (it
   // slept 12 s mid-suite, to-do #2145) does not turn a usage limit into "took longer". Nothing here waits for it.
@@ -226,6 +241,7 @@ test("parts: the Claude writer — flags, marked child, prompt on stdin, four fi
   assert.equal(j.done[0].usage.in, 1200);
   const c1 = JSON.parse(readFileSync(path.join(b.partsDir, ID(), "call-1.json"), "utf8")), c2 = JSON.parse(readFileSync(path.join(b.partsDir, ID(), "call-2.json"), "utf8"));
   assert.equal(c1.env.NR_BRIDGE_CHILD, "1"); assert.equal(c1.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
+  assert.equal(c1.env.CLAUDE_CONFIG_DIR, b.profileDir, "the bridge's Claude profile (to-do #2228)");
   assert.equal(c1.args[c1.args.indexOf("--tools") + 1], ""); assert.ok(c1.args.includes("--no-session-persistence")); assert.ok(c1.args.includes("--safe-mode")); assert.ok(!c1.args.includes("--bare"));
   assert.ok(!c1.args.some(a => /WRITE:/.test(a)), "the prompt is never an argument"); assert.match(c1.stdin, /WRITE: triangle/); assert.match(c1.stdin, /ASKED FOR: bass/);
   assert.match(c2.stdin, /Write a different take from these:\n\[\{"bar":5/);

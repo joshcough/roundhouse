@@ -183,6 +183,9 @@ test("dry run --token: reaches the launch agent args and the settings env, is ma
   assert.doesNotMatch(all, /tok-SECRET-123/, "the token is never printed");
   assert.match(all, /bridge-agent\.mjs --install .*--token \*\*\*/, "the launch agent gets --token");
   assert.match(all, /"BRIDGE_TOKEN": "\*\*\*"/, "the settings env block gets BRIDGE_TOKEN");
+  // to-do #2228: the bridge's Claude profile goes into its state folder, so its Claude children never use another profile's login
+  assert.match(all, /4b\. This bridge's Claude profile \(claude-profile\.json\)/);
+  assert.ok(all.includes(`"configDir": "${path.join(a.home, ".claude-x")}"`), "the profile it is installed for");
   assert.doesNotMatch(a.read(), /clone/);
   assert.deepEqual(readdirSync(a.home).sort(), ["fake.log", "fakebin"], "nothing else was written to the throwaway HOME");
   const none = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--port", "18998", "--label", "com.roundhouse.bridge.unittest", "--src", path.join(a.home, "src")], {encoding: "utf8", env: a.env});
@@ -199,6 +202,24 @@ test("no terminal and no --yes: stops at the first question with the --dry-run /
   assert.equal(r.stdout.match(/Do it\?/g).length, 1, "only the first question is asked");
   assert.doesNotMatch(a.read(), /clone/, "nothing was cloned");
   assert.deepEqual(readdirSync(a.home).filter(n => n !== "fake.log").sort(), ["fakebin"], "nothing was written to the throwaway HOME");
+});
+
+// to-do #2228: claude-profile.json is the install's own file: --uninstall takes it out while it is as written
+test("--uninstall removes the claude-profile.json it wrote, and keeps one edited since", () => {
+  const home = mkdtempSync(path.join(tmpdir(), "nr-iac-prof-")), cfg = path.join(home, ".claude-x"), state = path.join(home, "state");
+  mkdirSync(cfg, {recursive: true}); mkdirSync(state);
+  const env = {...process.env, HOME: home, CLAUDE_CONFIG_DIR: cfg};
+  const sha = t => crypto.createHash("sha256").update(t).digest("hex"), text = JSON.stringify({configDir: cfg}, null, 2) + "\n";
+  const write = (body, sum) => { writeFileSync(path.join(state, "claude-profile.json"), body); writeFileSync(path.join(cfg, "agent-console-install.json"), JSON.stringify({version: 1, cloned: [], created: {claudeProfile: {path: path.join(state, "claude-profile.json"), sum}}})); };
+  write(text, sha(text));
+  const u = spawnSync(process.execPath, [SCRIPT, "--uninstall", "--yes"], {encoding: "utf8", env});
+  assert.equal(u.status, 0, u.stdout + u.stderr);
+  assert.ok(!existsSync(path.join(state, "claude-profile.json")), "the untouched file went");
+  write(JSON.stringify({configDir: "/elsewhere"}), sha(text));
+  const k = spawnSync(process.execPath, [SCRIPT, "--uninstall", "--yes"], {encoding: "utf8", env});
+  assert.equal(k.status, 0, k.stdout + k.stderr);
+  assert.ok(existsSync(path.join(state, "claude-profile.json")), "an edited one stays");
+  rmSync(home, {recursive: true, force: true});
 });
 
 // to-do #535: the dev skills and their agents are recorded one by one; --uninstall takes out each that is as installed

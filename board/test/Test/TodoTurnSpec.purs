@@ -44,7 +44,7 @@ old = row """{"id": 3, "title": "Sign in to Xcode", "kind": "for-you", "created"
 facts :: Tab -> Array Todo -> Array Int -> Array String
 facts tab todos open = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos, tab, folded: false, filter: "", now: 0.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk: Nothing, groupFolds: [], changeOne: "PR" }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, groupFolds: [], changeOne: "PR" }
 
 spec :: Spec Unit
 spec = describe "to-do lanes: whose move it is" do

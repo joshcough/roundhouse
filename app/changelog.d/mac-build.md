@@ -1,1 +1,0 @@
-- Mac: tools/build-mac.sh builds again. It leaves out the widget extension and the App Group (project-nowidget.yml), which a Designed-for-iPad app on the Mac does not use and which automatic signing could not add to its profiles.

@@ -1,1 +1,0 @@
-- docs/architecture.md is now the full map: the bridge (state folder, HTTP API, hook, watchers), the board, the apps, coordinator and workers, To do and stories, the live branch and merge loops, the relay and install paths, with diagrams; the README links it.

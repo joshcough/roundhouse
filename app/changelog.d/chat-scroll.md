@@ -1,1 +1,0 @@
-- The chat no longer jumps back to its end under your finger on the iPhone or iPad: it follows new notes only when you are at the bottom and not touching it (to-do #1013).

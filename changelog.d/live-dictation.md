@@ -1,1 +1,0 @@
-- Dictation on the board: while the app writes your words, the message box keeps its newest words in view (they used to land below the visible part of a full box), and each update of the box is one redraw instead of two (story #281).

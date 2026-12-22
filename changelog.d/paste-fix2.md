@@ -1,1 +1,0 @@
-- Board chat: a paste with any words on the clipboard (plain Cmd+V, Superwhisper, text with HTML or RTF) always reaches the message box; the board takes a paste only when the clipboard holds files and nothing else (#1493, #1509).

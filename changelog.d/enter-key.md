@@ -1,1 +1,0 @@
-- Board: Enter on a button or link the keyboard focused (the gear, a row's Details) now presses it; before, it did nothing. A button a click left focused still lets Enter open the row under the cursor.

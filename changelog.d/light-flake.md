@@ -1,1 +1,0 @@
-- `tests/light.test.mjs` "waits its turn" no longer fails on a loaded Mac (to-do #689): the first job now holds its slot until the second one says it is waiting, instead of a 2-second sleep the second job could miss.

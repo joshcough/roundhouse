@@ -1,1 +1,0 @@
-- A web address written without `https://` (`github.com/…`) in a to-do or a chat bubble opens as https.

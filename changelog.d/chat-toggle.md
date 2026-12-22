@@ -1,1 +1,0 @@
-- Board (to-do #1565): on a touch screen or phone the All | Starred toggle in the Chat header (and List | Graph on the other panels) keeps 6 px of space below it, as above, so its border no longer touches the first card.

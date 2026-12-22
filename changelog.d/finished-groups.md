@@ -1,1 +1,0 @@
-- Work › Finished is grouped the way Now is: one card per to-do or story (newest first), each worker's helpers indented under it, jobs under their agent; an agent on no ticket keeps its helpers under it. The search box still narrows the list, and Now's no-ticket rows indent their helpers too.

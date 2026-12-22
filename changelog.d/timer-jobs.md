@@ -1,1 +1,0 @@
-- A background job that is only a timer (`sleep 1700; echo waited`) now shows on the Work lane as "Timer · N min left", in quiet grey, and the Work check no longer flags it (to-do #994).

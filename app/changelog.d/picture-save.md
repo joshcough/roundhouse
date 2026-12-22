@@ -1,0 +1,1 @@
+- iPhone and iPad: Save in the full-screen picture viewer opens the share sheet with the picture (Save Image, AirDrop, Files). Needs this app build; an older app falls back to the system share sheet where it can (to-do #2299).

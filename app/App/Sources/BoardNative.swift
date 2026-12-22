@@ -28,6 +28,8 @@ enum BoardNative {
         case attach
         /// story #152: Save transcript's file, handed to the app's own share sheet (name: a plain file name; text: Markdown)
         case share(name: String, text: String)
+        /// to-do #2299: a chat picture's own bytes, handed to the share sheet (Save Image, AirDrop…); name: its file name
+        case sharePicture(name: String, data: Data)
         /// to-do #352: the board's Settings (BoardSettings.op)
         case shell(BoardSettings.Op)
         /// story #323: hands-free (listen, speak, quiet, end)
@@ -61,6 +63,10 @@ enum BoardNative {
         case "share":
             guard let name = o["name"] as? String, let text = o["text"] as? String, let safe = shareName(name), text.utf8.count <= maxShare else { return nil }
             return .share(name: safe, text: text)
+        case "sharePicture":
+            guard let name = o["name"] as? String, let safe = pictureName(name), let b64 = o["base64"] as? String, b64.utf8.count <= maxPicture / 3 * 4 + 4,
+                  let data = Data(base64Encoded: b64), isPicture(data) else { return nil }
+            return .sharePicture(name: safe, data: data)
         case "dictation":
             guard let a = (o["action"] as? String).flatMap(Action.init(rawValue:)) else { return nil }
             let draft = o["draft"] as? String ?? ""
@@ -89,7 +95,7 @@ enum BoardNative {
     /// Set at document start beside BoardShell.startScript: what the app offers the page (its attach menu and its share
     /// sheet always).
     static func featuresScript(dictation: Bool, handsFree: Bool = false) -> String {
-        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true, handsFree: \(handsFree ? "true" : "false")});"
+        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true, sharePicture: true, handsFree: \(handsFree ? "true" : "false")});"
     }
 
     /// Story #323: a hands-free event for the page, `{kind: "handsfree", event, text?, id?, why?}` (Bridge.NativeHelpers.
@@ -114,8 +120,27 @@ enum BoardNative {
         return name
     }
     /// The page's answer to a share: an `nr-native` event {kind: "share", ok} (ok: he finished it, false: he closed it).
-    static func shareScript(ok: Bool) -> String {
-        "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {kind: \"share\", ok: \(ok ? "true" : "false")}}));"
+    /// kind "sharePicture" answers a picture's share (to-do #2299).
+    static func shareScript(ok: Bool, kind: String = "share") -> String {
+        "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {kind: \"\(kind == "sharePicture" ? "sharePicture" : "share")\", ok: \(ok ? "true" : "false")}}));"
+    }
+
+    /// To-do #2299: the most a shared picture may be (the bridge keeps none bigger).
+    static let maxPicture = 30 * 1024 * 1024
+    /// A shared picture's name: letters, digits, `-`, `_` and `.`, ending in a picture's extension, never a path.
+    static func pictureName(_ name: String) -> String? {
+        let lower = name.lowercased()
+        guard (5...80).contains(name.count), [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic"].contains(where: { lower.hasSuffix($0) }), !name.hasPrefix("."),
+              name.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) && $0.isASCII || "-_.".unicodeScalars.contains($0) }) else { return nil }
+        return name
+    }
+    /// PNG, JPEG, GIF, WebP or HEIC bytes (by their first bytes), at most `maxPicture`.
+    static func isPicture(_ d: Data) -> Bool {
+        guard d.count >= 12, d.count <= maxPicture else { return false }
+        let b = [UInt8](d.prefix(12))
+        if b.starts(with: [0x89, 0x50, 0x4E, 0x47]) || b.starts(with: [0xFF, 0xD8]) || b.starts(with: [0x47, 0x49, 0x46, 0x38]) { return true }
+        if b.starts(with: [0x52, 0x49, 0x46, 0x46]) && Array(b[8..<12]) == [0x57, 0x45, 0x42, 0x50] { return true }
+        return Array(b[4..<8]) == [0x66, 0x74, 0x79, 0x70]   // ISO media (HEIC): "ftyp"
     }
 
     /// A picture from the attach menu as the page takes it: a PNG or a JPEG as it is, anything else (HEIC from the

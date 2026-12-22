@@ -1,3 +1,0 @@
-- The coordinator opens a file you should read (a plan to approve, a doc, a report) with `code <path>` and says it is open, instead of sending the path (story #360).
-- An install or update appends `##` headings new in the coordinator template to an existing coordinator.md and names them; your lines are never changed (story #360).
-- docs/install.md: "The skill and coordinator.md" says which file is Roundhouse's and which is this Mac's.

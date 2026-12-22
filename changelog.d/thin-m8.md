@@ -1,1 +1,0 @@
-- The watcher sheet's words and the watchers' group order are made by one shared file (views/watchers.mjs): GET /v1/watchers/<id> serves the watcher's settings in place of its about and next lines, and GET /v1/watchers serves each watcher's group in table order with no heading; the board words, orders and names them itself. No change on screen.

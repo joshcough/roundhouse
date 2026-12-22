@@ -1,1 +1,0 @@
-- The board's Claude menu has Clear and Restart beside Compact, and a to-do group moves to Later in one call. Folded to-do groups are kept per bridge.

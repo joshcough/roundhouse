@@ -1,1 +1,0 @@
-- Settings, General: Dictation is now a card titled Dictation, like Text size, not a bare heading over loose rows (to-do #883).

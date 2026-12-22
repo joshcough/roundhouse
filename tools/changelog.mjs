@@ -64,6 +64,9 @@ export function release(dir, heading) {
   fs.writeFileSync(file, [...head, "", `## ${heading.trim()}`, "", ...lines, "", ...rest].join("\n").replace(/\n{3,}/g, "\n\n"));
   const files = entryFiles(dir);
   for (const f of files) fs.rmSync(f);
+  // git keeps no empty folder, and the docs name changelog.d/: keep it with a .gitkeep (entryFiles skips dot files).
+  fs.mkdirSync(entryDir(dir), {recursive: true});
+  fs.writeFileSync(path.join(entryDir(dir), ".gitkeep"), "");
   return {lines: lines.length, files: files.length};
 }
 

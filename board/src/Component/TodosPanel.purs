@@ -50,7 +50,7 @@ import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (ago, stamp)
 
-type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int, changeOne :: String }
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int, changeOne :: String }
 
 -- | The rows the From chips let through (the project picker already narrowed `todos`, story #248) (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
 -- | list and the cursor all use these.
@@ -542,7 +542,7 @@ renderWithFilters filtersOpen p =
             ] <> repeatButtons t
         , groupField t
         ]
-          <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images p.zoomed ("Picture for to-do #" <> show t.id)) t.images) ])
+          <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images ("Picture for to-do #" <> show t.id)) t.images) ])
           <> catMaybes
             [ t.repeat <#> \rp -> fact "Repeats" "repeat" [ HH.text (rp.text <> (if rp.paused then " · paused" else maybe "" (\n -> " · next " <> stamp p.tz p.now n) rp.next <> (if isNothing rp.next then maybe " · due now" (\d -> " · due since " <> stamp p.tz p.now d) rp.due else "")) <> " · " <> show rp.runs <> (if rp.runs == 1 then " run done" else " runs done")) ] -- story #324
             , Just (fact (if t.source == "review" then "Posted" else "Made") "kind" [ HH.text ((if t.source == "review" then "" else kindName t <> " · ") <> (if t.created > 0.0 then stamp p.tz p.now t.created <> " (" <> ago (p.now - t.created) <> ")" else "at an unknown time")) ]) -- to-do #1037: no "Kind" label or 24 h clock; a comment says only when it was posted

@@ -390,6 +390,7 @@ import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettings
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
+import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS} from "./note-repeat.mjs";
 import {parseEvery} from "./recur.mjs";
 import {jobPartReadyText} from "./todo-job-parts.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, parseGroup, todoRepeatText} from "./todos.mjs";
@@ -1133,6 +1134,20 @@ export function main(argv, profile) {
     }
     return code;
   };
+  // Issue #484: a note about a worker the bridge sent a Finished note for in the last 2 minutes (bridge/note-repeat.mjs)
+  // prints a warning, never a refusal; the note still goes. Quiet when the bridge cannot answer. One GET (the notes) unless
+  // the bridge sent a Finished note lately; in order, so the requests are always the same.
+  const repeatCheck = async (text, agent = "") => {
+    try {
+      const get = async p => { const r = await fetchOnce(base() + p, {headers: authHeaders()}); return r.ok ? r.json() : null; };
+      const ib = await get("/v1/inbox?since=0" + (has("--app") ? "&app=" + encodeURIComponent(flag("--app", "")) : ""));
+      const notes = ((ib && ib.notes) || []).filter(n => n && n.from === "bridge" && /^Finished: /.test(String(n.text || "")) && Date.now() - (+n.t || 0) <= REPEAT_WINDOW_MS);
+      if (!notes.length) return;
+      const ag = await get("/v1/agents"), td = closes ? await get("/v1/todos") : null;
+      const w = finishedRepeatWarning(finishedRepeat({text, agent, closes: closes || [], notes, agents: ag && ag.agents, todos: td && td.todos}));
+      if (w) console.error(w);
+    } catch { /* a nicety */ }
+  };
   const agentCmd = cmd.startsWith("--agent-") ? cmd : null;
   if (is("--board")) { // the terminal board (web board plan batch 3): read-only, GETs only, no board key; see termboard.mjs
     runTermBoard(P.canon).then(code => process.exit(code), err => { console.error("board: " + err.message); process.exit(1); });
@@ -1307,14 +1322,14 @@ export function main(argv, profile) {
     }
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
-    fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
+    (agentCmd === "--agent-done" ? repeatCheck(body.report || "", body.id || "") : Promise.resolve()).then(() => fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); if (body.event === "done" && agentStepsWarning(j.agent)) console.error(agentStepsWarning(j.agent)); if (!j.agent && j.note) { console.log(j.note); process.exit(0); } console.log((body.self ? "your row (" + j.agent.label + "): " : "agent " + j.agent.id + ": ") + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : body.event === "step" || body.event === "steps" ? ", " + (j.agent.steps || []).filter(x => x.done).length + " of " + (j.agent.steps || []).length + " steps done" : "") + (body.self && j.note ? " (" + j.note + ")" : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
       .catch(err => { console.error("could not report agent " + (body.id || body.worktree || "(--self)") + ": " + err.message); process.exit(1); });
     return;
   }
   if (is("--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
     const text = String(P.pos.text || "").trim();
-    uploadImages().then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
+    repeatCheck(text).then(() => uploadImages()).then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + j.id + " delivered to the bridge" + (j.images ? " with " + j.images.length + " image" + (j.images.length > 1 ? "s" : "") : "")); process.exit(await afterNote()); })
       .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message : "could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); }); // a refusal (todoRefRefusal, to-do #835) is the bridge's answer, not an outage
     return;
@@ -1349,7 +1364,7 @@ export function main(argv, profile) {
   if (is("--done")) { // the AI answers terminal row n: the note lands in row n's OWN app, and the row is marked done:  --done 12 "text"
     const id = row(), text = String(P.pos.text || "").trim();
     if (!(id > 0)) { console.error("--done needs a row number: --done 12 \"text\""); process.exit(2); }
-    uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag("--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
+    repeatCheck(text).then(() => uploadImages()).then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag("--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "") + (j.story ? "; the Stories watcher posts the answer on " + j.story : "")); process.exit(await afterNote()); })
       .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message + " Row #" + id + " is still open." : "could not finish #" + id + ": " + err.message); process.exit(1); });
     return;

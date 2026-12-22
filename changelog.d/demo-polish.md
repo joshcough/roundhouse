@@ -1,3 +1,0 @@
-- BridgeChat: the stub bridge (the app's demo and the UI tests) serves the Work tab's `counts` in `GET /v1/agents` like the bridge does, counted from the served rows (`StubBridge.agentCounts`); one shared table, tests/fixtures/parity/agent-counts.json, holds the bridge and the stub to the same numbers. The demo's first scripted reply names no product.
-- Board: in the app's demo the header says Demo once (the connection label); the profile chip is left out there.
-- Docs: six unused pictures removed from docs/images; the App Store screenshots retaken from the demo.

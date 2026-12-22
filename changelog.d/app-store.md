@@ -1,1 +1,0 @@
-- App Store kit in `docs/app-store/`: the listing text, the App Privacy answers and a privacy policy page, review notes with a recommended in-app demo mode for App Review, iPhone 6.9" and iPad 13" screenshots, and the ordered checklist of what to do in App Store Connect.

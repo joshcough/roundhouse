@@ -1,1 +1,0 @@
-- The Stop hook no longer says "no worker is running" right after a worker starts: a worker counts from its start, not from when its row is listed on the board (10 seconds later by default). The QUEUE READY line uses the same count (issue #417).

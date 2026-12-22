@@ -1,1 +1,0 @@
-- iPhone and iPad: a picture sent over the relay shows how far it got on its tile, piece by piece, and a slow link that keeps moving is never cut off as "not answering" (to-do #2270).

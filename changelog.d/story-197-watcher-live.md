@@ -1,4 +1,0 @@
-- A watcher's sheet shows a running pass as it happens: how long it has run, its time limit and its output so far, read again every 1.5 s, with secrets (tokens, keys, Authorization and Cookie headers, URL passwords, the bridge's own key) removed by the bridge before the output is served or kept (story #197).
-- Each pass keeps its output (the newest 5 passes; secrets removed), shown when its row on the sheet is opened.
-- Run now reads as a status ("Running now for 42 s · stopped if it runs past 10 min") while a pass runs, and says what it does when idle; Settings > Watchers shows the same status in place of a greyed-out button.
-- A pass that runs past its time limit is stopped and says so: "ran past its 10 min time limit and was stopped", marked Stopped in its row.

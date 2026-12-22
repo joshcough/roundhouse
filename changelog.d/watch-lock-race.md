@@ -1,1 +1,0 @@
-- A watcher stopped in the first moments after it starts no longer leaves its lock behind. `tools/term-watch.sh` now sets its exit traps before it writes the lock, so a stop that came between the two (a TaskStop, a Monitor timeout, a restart) still removes it; before, the hooks could see a "live" watcher that was gone, and CI failed now and then.

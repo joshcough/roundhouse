@@ -29,6 +29,8 @@ import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, a
 import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, retryWait, room, shotName, tooMany)
 import Utils.Pictures as Pictures
 import Utils.PicCache as PicCache
+import Utils.PicViewer as PicViewer
+import Component.PicViewer as PicViewerView
 import Web.File.File (File)
 import Data.String.Regex (test) as R277
 import Data.String.Regex.Flags (noFlags) as R277
@@ -346,7 +348,7 @@ type State =
   , profileForm :: Maybe ConnectionSettings.ProfileForm
   , removing :: Maybe String
   , images :: Map String String
-  , zoomed :: Array String
+  , picViewer :: Maybe PicViewerView.Viewer -- to-do #2299: the picture open full screen
   , drawnAt :: Map String Number
   -- | #2002: the note whose tapback bar is open, the tapbacks on their way, a refused one's reason, and the long press
   -- | under way (its note and a counter, so a finger lifted early never opens the bar)
@@ -604,7 +606,7 @@ initialState i =
   , profileForm: Nothing
   , removing: Nothing
   , images: M.empty
-  , zoomed: []
+  , picViewer: Nothing
   , drawnAt: M.empty
   , reactOpen: Nothing
   , barFromEnd: false
@@ -710,6 +712,7 @@ render s =
         <> (if s.search.open then [ Search.sheet { search: s.search, now: s.now, tz: s.tz, many: (changeWordsOf s).many } ] else []) -- story #326
         <> (if s.keysOpen then [ keysSheet (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
         <> (if s.updateOpen then [ updateSheet ] else [])
+        <> maybeOr [] (\v -> [ PicViewerView.render s.images v ]) s.picViewer -- to-do #2299
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
         <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet { id: c.id, label: maybe c.id _.label (find (\w -> w.id == c.id) s.watchers), card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos, loadedAt: c.loadedAt } ]) s.watcherCard else [])
         <> (if s.problem == Nothing then maybeOr [] (\d -> [ DiffPanel.sheet { sheet: d, comments: diffComments s d.target } ]) s.diff else [])
@@ -1131,7 +1134,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, newCount: newSince s.newAfter s.rows, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, newCount: newSince s.newAfter s.rows, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1322,7 +1325,7 @@ projectEntries s =
     Proj.entries c s.project (map (Proj.todoProject c) s.todos <> map (Proj.agentProject c) s.agents.agents <> map Proj.changeProject s.changes <> maybe [] (\pg -> map Proj.storyProject pg.stories) s.plan.page)
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, zoomed: s.zoomed, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, jira: { host: s.jira.host, rows: concatMap _.rows s.jira.lists }, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s), changeOne: (changeWordsOf s).one }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, jira: { host: s.jira.host, rows: concatMap _.rows s.jira.lists }, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s), changeOne: (changeWordsOf s).one }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1331,7 +1334,7 @@ finishedOf s = case s.finishedCounts of
   Nothing -> s.finished
 
 todosProps :: State -> TodosPanel.Props
-todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, scope: Proj.scopeWords s.project, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, dropAsk: s.dropAsk, changeOne: (changeWordsOf s).one }
+todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, scope: Proj.scopeWords s.project, images: s.images, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, dropAsk: s.dropAsk, changeOne: (changeWordsOf s).one }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -1540,6 +1543,7 @@ handleAction = case _ of
     H.modify_ _ { pageHost = host }
     void $ H.subscribe (HQE.eventListener (EventType "visibilitychange") (HTMLDocument.toEventTarget doc) (const (Just Visibility)))
     void $ H.subscribe (HQE.eventListener KET.keydown (HTMLDocument.toEventTarget doc) (map KeyDown <<< KE.fromEvent))
+    liftEffect PicViewer.install -- to-do #2299: the picture viewer's pinch, double-tap, pan and swipe down
     void $ H.subscribe (HQE.eventListener (EventType "hashchange") (Window.toEventTarget win) (const (Just HashChanged)))
     -- step 4: the app's native side (its dictation's words come back as `nr-native` events); story #323: hands-free
     -- (the app, or outside it the screenshots run's stand-in)
@@ -2990,11 +2994,25 @@ handleAction = case _ of
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
-  ToggleImage id -> H.modify_ \st -> st { zoomed = if elem id st.zoomed then delete id st.zoomed else cons id st.zoomed }
+  ViewImage id label -> do -- to-do #2299: full screen over the chat; the focus on its Close
+    H.modify_ _ { picViewer = Just { id, label, saving: false, note: Nothing } }
+    liftEffect PicViewer.opened
+  PicViewerClose -> do
+    open <- H.gets (isJust <<< _.picViewer)
+    when open do
+      H.modify_ _ { picViewer = Nothing }
+      liftEffect PicViewer.closed
+  PicViewerSave -> do
+    s <- H.get
+    for_ s.picViewer \v -> for_ (M.lookup v.id s.images) \url -> unless (v.saving || url == "" || url == imageLoading) do
+      H.modify_ _ { picViewer = Just v { saving = true, note = Nothing } }
+      how <- liftAff (PicViewer.save url v.id)
+      H.modify_ \st -> st { picViewer = map (\w -> if w.id == v.id then w { saving = false, note = PicViewer.saveNote how } else w) st.picViewer }
   KeyDown e -> do
     st0 <- H.get
     trapped <-
-      if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e))
+      if KE.key e == "Tab" && isJust st0.picViewer then liftEffect (trapTabIn "#pic-viewer" (KE.toEvent e)) -- to-do #2299
+      else if KE.key e == "Tab" && isJust st0.profileForm then liftEffect (trapTab (KE.toEvent e))
       else if KE.key e == "Tab" && st0.keysOpen then liftEffect (trapTabIn "#keys-sheet" (KE.toEvent e)) -- to-do #2198 (UI review): Tab stays in the Keys sheet
       else if KE.key e == "Tab" && st0.planPop then liftEffect (trapTabIn "#plan-popover" (KE.toEvent e))
       else if KE.key e == "Tab" && st0.connPop then liftEffect (trapTabIn "#conn-popover" (KE.toEvent e))
@@ -3014,7 +3032,7 @@ handleAction = case _ of
       let rowOpener = tagOf == Just "BUTTON" && (elem "opener" (split (Pattern " ") klass) || elem "meta-more" (split (Pattern " ") klass))
       let sessionBtn = tagOf == Just "BUTTON" && (st0.sessionMenu || elem "session-chip" (split (Pattern " ") klass)) -- story #357: Enter presses the Claude chip and its menu's buttons
       let pressing = KE.key e == "Enter" && ((elem tagOf [ Just "BUTTON", Just "A" ] && (inLaneMenu (KE.toEvent e) || keyboardFocused (KE.toEvent e))) || tagOf == Just "SUMMARY" || rowOpener || sessionBtn)
-      for_ (if pressing || (st0.search.open && KE.key e /= "Escape") then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
+      for_ (if pressing || ((st0.search.open || isJust st0.picViewer) && KE.key e /= "Escape") then Nothing else keyToAction { key: KE.key e, inText, mod: KE.ctrlKey e || KE.metaKey e || KE.altKey e }) \a -> do
         s <- H.get
         unless (s.problem /= Nothing && a /= Help && a /= Escape) do
           liftEffect (preventDefault (KE.toEvent e))
@@ -3061,7 +3079,8 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
-    if s.planPop then do -- msg #1854: the plan popover closes, the focus back on its chip
+    if isJust s.picViewer then handleAction PicViewerClose -- to-do #2299: the picture viewer is over everything
+    else if s.planPop then do -- msg #1854: the plan popover closes, the focus back on its chip
       H.modify_ _ { planPop = false }
       liftEffect (focusById "plan-chip-btn")
     else if s.connPop then do -- #2010: the connection popover closes, the focus back on its chip
@@ -3822,7 +3841,7 @@ loadImages = do
     plan = imagePlan maxImages (map _.id wanted) s.images
     todo = A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted))
   -- pictures that left the screen (a row closed, Chat hidden, a note out of the window, past the cap) let their bytes go
-  H.modify_ \st -> st { images = foldl (\m f -> M.insert f.im.id imageLoading m) (M.filterKeys (\k -> M.member k plan.keep || not (M.member k s.images)) st.images) todo, zoomed = filter (\z -> M.member z plan.keep) st.zoomed }
+  H.modify_ \st -> st { images = foldl (\m f -> M.insert f.im.id imageLoading m) (M.filterKeys (\k -> M.member k plan.keep || not (M.member k s.images)) st.images) todo }
   for_ plan.revoke dropImageUrl
   -- to-do #2291: the pictures come off the round (the next poll, with a new note, waited for every one of them) and two
   -- at a time (the browser's other connections stay free for the polls); each from the device's copy when it has one

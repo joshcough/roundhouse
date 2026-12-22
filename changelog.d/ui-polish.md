@@ -1,4 +1,0 @@
-- Board top bar: a tap on another chip while a popover is open switches in one tap; the Keys sheet says PRs (or MRs) and agents, its buttons are 44 px on touch, Escape puts the focus back on "?", and "?" has a name; Turn on notifications no longer floats over it.
-- Board search: the box is 44 px on touch and stays put when results arrive.
-- Board plan popover: a key for the time tick and the amber and red bars; the chip's sign grows with Text size; at 320 px Search stays on the top row; "1 question for you" is drawn as a button.
-- Board To do: opening a waiting row low in the lane scrolls its reasons into view; a cut closed line ends with "+N more"; "Blocked 5 · each…" has its space; tick boxes and "+N" are 44 px under a finger beside a lane divider and at Huge; the Group box's placeholder is whole; part titles are one size on the card and in the detail.

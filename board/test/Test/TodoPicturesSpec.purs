@@ -56,7 +56,6 @@ facts todos open = htmlFacts $ TodosPanel.render
   , pickError: Nothing
   , scope: Nothing
   , images: M.fromFoldable [ Tuple "img_abc123" "blob:pic-1" ]
-  , zoomed: []
   , stories: M.empty
   , dropAsk: Nothing
   , groupFolds: [], changeOne: "PR"

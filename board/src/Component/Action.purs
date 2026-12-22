@@ -184,7 +184,10 @@ data Action
   -- | Settings' tabs (to-do #761): pick one (kept on this device); open Settings on one (the header's connection chip)
   | SettingsTabPick SettingsTab.Tab
   | SettingsShow SettingsTab.Tab
-  | ToggleImage String
+  -- | To-do #2299: a picture opened full screen (its id, the words that name it), the viewer's Close and Save
+  | ViewImage String String
+  | PicViewerClose
+  | PicViewerSave
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the
   -- | app's dictation), an `nr-native` event from the app, and "Allow or deny in the app" (the app's own sheet)

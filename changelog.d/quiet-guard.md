@@ -1,1 +1,0 @@
-- The reply guard no longer asks for a chat note on housekeeping turns: QUEUE READY with no worker started, MERGE QUEUE, WATCH DUPLICATE, or a watcher that died and was restarted stay silent like WATCH RENEW (#367). A turn with an ANSWER is no longer mistaken for a renew-only one.

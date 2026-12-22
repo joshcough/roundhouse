@@ -1,1 +1,0 @@
-- The watcher's TERMINAL MSG line now names the sending device, e.g. `[chat · iPad]` (from the row's origin; no change on any screen).

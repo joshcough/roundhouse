@@ -1,1 +1,0 @@
-- README and token-overhead doc: bridge-only calls now $20.48 (437 calls) with check-ins listed apart, an 8-hour workday table, and the by-model day.

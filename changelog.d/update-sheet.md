@@ -1,1 +1,0 @@
-- The "Install update" chip opens an "Update ready" sheet (A new version is ready. The app will restart.) with Install now and Not now; Not now hides the chip until the next version.

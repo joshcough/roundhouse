@@ -1,1 +1,0 @@
-- The Roundhouse app no longer gets a push when Claude on the Mac is not listening, mid-task or quiet (it could repeat for days). The app still shows the note; finished-work, question and approval pushes are unchanged.

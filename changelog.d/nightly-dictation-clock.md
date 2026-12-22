@@ -1,1 +1,0 @@
-- Tests: the dictation tests "a hung Mac falls back silently" and "per-partial work stays small" no longer fail when the Mac sleeps mid-run. The first uses an injectable race timer (real by default); the second times CPU, not wall clock.

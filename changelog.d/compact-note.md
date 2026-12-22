@@ -1,1 +1,0 @@
-- Compact on the board asks "What should Claude keep? (optional)" (to-do #2064). Your note goes to Claude Code as `/compact <note>`; left empty, it compacts as before. The note is kept if the press fails, and the bridge types it only at Claude's empty prompt. See docs/compact.md.

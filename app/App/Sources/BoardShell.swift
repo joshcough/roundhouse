@@ -460,17 +460,19 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Story #152: Save transcript's file in the app's share sheet (Save to Files, Mail, AirDrop…); the page hears
     /// whether he finished it (BoardNative.shareScript), and keeps its mark only then. The file is written to a temp folder
     /// of its own and removed when the sheet closes.
-    func share(name: String, text: String) {
+    func share(name: String, text: String) { share(name: name, data: Data(text.utf8), kind: "share") }
+    /// To-do #2299: a chat picture's own bytes in the same sheet, under its own name (Save Image, AirDrop, Files…).
+    func share(name: String, data: Data, kind: String) {
         guard loaded else { return }
         let done: (Bool) -> Void = { [weak self] ok in
-            self?.webView.evaluateJavaScript(BoardNative.shareScript(ok: ok), in: nil, in: .page, completionHandler: nil)
+            self?.webView.evaluateJavaScript(BoardNative.shareScript(ok: ok, kind: kind), in: nil, in: .page, completionHandler: nil)
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("transcript-" + UUID().uuidString, isDirectory: true)
         let file = dir.appendingPathComponent(name)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try Data(text.utf8).write(to: file, options: .atomic)
-        } catch { BoardShell.log.error("transcript not written: \(error.localizedDescription, privacy: .public)"); done(false); return }
+            try data.write(to: file, options: .atomic)
+        } catch { BoardShell.log.error("shared file not written: \(error.localizedDescription, privacy: .public)"); done(false); return }
         let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
         sheet.completionWithItemsHandler = { _, completed, _, _ in
             try? FileManager.default.removeItem(at: dir)
@@ -780,6 +782,7 @@ struct BoardShellView: View {
                 case .cards: openCardsForPage()
                 case .attach: openAttachMenu()
                 case .share(let name, let text): p.share(name: name, text: text)   // story #152: Save transcript
+                case .sharePicture(let name, let data): p.share(name: name, data: data, kind: "sharePicture")   // to-do #2299
                 case .dictation(let a, let draft): d.handle(a, draft: draft)
                 case .handsFree(let a): h.handle(a)   // story #323
                 case .shell(let op):   // to-do #352: the board's Settings

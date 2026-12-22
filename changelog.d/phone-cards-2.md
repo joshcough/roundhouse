@@ -1,4 +1,0 @@
-- Chat on a phone (to-do #2005): a "Claude asks" card is folded to its question on one line and its options in a row (Show all opens it), so your newest message and its ticks stay in view above it after Send.
-- Chat (to-do #2005): answering a "Claude asks" card leaves an "Answered: <your choice>" line in the conversation instead of the card just vanishing.
-- Chat (to-do #2005): tapping Send with an empty box says why in words ("Nothing to send yet") instead of a grey button that only explains itself on hover.
-- Chat (to-do #2005): an option tapped on a question in a note while the bridge is away waits in the queue like a message (pending, sent once, in order) instead of "Not sent… tap again"; a reply quote of such a note shows the question, not the raw "QUESTION: … Options: …" line; the header says "Claude not running" once.

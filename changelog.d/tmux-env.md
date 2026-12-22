@@ -1,1 +1,0 @@
-- The tmux launcher now clears CLAUDE_CONFIG_DIR inside the session when the caller has none, so a tmux server started by another profile cannot hand its config dir to claude.

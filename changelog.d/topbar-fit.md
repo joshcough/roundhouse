@@ -1,3 +1,0 @@
-- The top bar's usage chip shows the percent alone ("91%"); the period, the reset date and the 5-hour window are in its popover (#2057).
-- Search on the top bar is the magnifying glass alone at every width (named Search for a screen reader).
-- On a phone the whole top bar fits on one row: the title is the icon alone, the connection chip says "VPN" for "Direct · VPN", and the relay gauge steps aside (the gear's dot still warns).

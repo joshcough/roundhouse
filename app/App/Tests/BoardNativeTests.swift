@@ -52,6 +52,14 @@ final class BoardNativeTests: XCTestCase {
         XCTAssertNil(BoardNative.message(["v": 1, "op": "share", "name": "x.md"]), "no text")
         XCTAssertNil(BoardNative.message(["v": 1, "op": "share", "name": "x.md", "text": String(repeating: "a", count: BoardNative.maxShare + 1)]))
         XCTAssertEqual(BoardNative.shareScript(ok: true), "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {kind: \"share\", ok: true}}));")
+        // to-do #2299: a chat picture's own bytes, under a picture's name; never a path, never anything but a picture
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 1, 2])
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "sharePicture", "name": "img_abc123.png", "base64": png.base64EncodedString()]), .sharePicture(name: "img_abc123.png", data: png))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "sharePicture", "name": "../img.png", "base64": png.base64EncodedString()]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "sharePicture", "name": "img.html", "base64": png.base64EncodedString()]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "sharePicture", "name": "img.png", "base64": Data("<html>not a picture</html>".utf8).base64EncodedString()]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "sharePicture", "name": "img.png", "base64": "%%%"]))
+        XCTAssertEqual(BoardNative.shareScript(ok: false, kind: "sharePicture"), "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {kind: \"sharePicture\", ok: false}}));")
         XCTAssertNil(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": String(repeating: "a", count: BoardNative.maxDraft + 1)]))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": String(repeating: "a", count: BoardNative.maxDraft)]),
                        .dictation(.start, draft: String(repeating: "a", count: BoardNative.maxDraft)))
@@ -65,9 +73,9 @@ final class BoardNativeTests: XCTestCase {
     }
 
     func testTheFeaturesScript() {
-        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, handsFree: false});")
-        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true, share: true, handsFree: false});")
-        XCTAssertEqual(BoardNative.featuresScript(dictation: true, handsFree: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, handsFree: true});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, sharePicture: true, handsFree: false});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true, share: true, sharePicture: true, handsFree: false});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true, handsFree: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, sharePicture: true, handsFree: true});")
     }
 
     /// The attach menu's pictures (msg #470): a PNG or JPEG goes as it is, base64, in one `nr-native` attach event;

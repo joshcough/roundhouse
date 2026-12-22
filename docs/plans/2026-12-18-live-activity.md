@@ -179,8 +179,8 @@ App (`app/App`):
 - App: project.yml, entitlements, Shared/, Widgets/, LiveActivityHost, BoardSettings, RoundhouseChatApp.
 - Board: `notificationKeys` only. Android: no Live Activities; out of scope. Mac app: ActivityKit is iOS only (guarded
   by `#if os(iOS)` / `canImport(ActivityKit)`); iPad: widgets yes, Live Activity row hidden.
-- Docs: docs/apns.md (activity pushes), docs/app.md (widgets, Settings), changelog.d/live-activity.md,
-  app/changelog.d/live-activity.md.
+- Docs: docs/apns.md (activity pushes), docs/app.md (widgets, Settings), changelog entries for both
+  changelogs (since folded into CHANGELOG.md and app/CHANGELOG.md 1.1).
 
 ## Steps
 

@@ -1,2 +1,0 @@
-- The Stop hook's reply guard no longer says "REPLY NOT SENT" and posts the answer a second time when the turn's reply went through another CLI form (`--todo-add ... --reply-text`, a `--say` after `--question-close` through a `$B` variable, `--ask`): any bridge call that printed "note #N delivered" counts as sent (#387).
-- A task notice that a worker is waiting on its own background work no longer forces a chat note (#384).

@@ -1,1 +1,0 @@
-- The top bar shows how much of the Claude plan is used ("Week 19% · 5h 12%", just "19%" on a phone), left of the connection chip on every tab; amber when use is ahead of the time gone, red from 90%; tap it for Settings > Tokens.

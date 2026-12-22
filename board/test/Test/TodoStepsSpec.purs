@@ -34,7 +34,7 @@ result = row """{"id": 9, "title": "Found it", "kind": "result", "created": 1, "
 facts :: Array Todo -> Array Int -> M.Map String String -> Array String
 facts todos open drafts = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos, tab: ForYou, folded: false, filter: "", now: 0.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: drafts, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk: Nothing, groupFolds: [], changeOne: "PR" }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, groupFolds: [], changeOne: "PR" }
 
 spec :: Spec Unit
 spec = describe "a to-do's step checkboxes (to-do #295)" do

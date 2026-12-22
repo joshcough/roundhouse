@@ -108,7 +108,6 @@ type Props =
   , answering :: Array String
   , cardError :: Maybe { id :: String, text :: String }
   , images :: Map String String
-  , zoomed :: Array String
   -- | Reply on a to-do (#1999) or a bubble (#2013): "Re: to-do #3 Sign in", shown over the box with a ✕.
   , about :: Maybe String
   -- | Story #361: the reply is on an open question: Just answers (the box under the chip; true: it answers, false: a comment)
@@ -473,7 +472,7 @@ render p =
           Nothing -> HH.text ""
       , if o.words == "" then HH.text "" else HH.div [ cls [ "text" ] ] [ HH.text o.words ]
       -- to-do #2291: his pictures in the box the sent message gives them (the same size), so the swap to it grows nothing
-      , if null o.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.pending." <> show o.key <> ".pics") ] (map (picture p.images p.zoomed "Your picture") o.shots)
+      , if null o.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.pending." <> show o.key <> ".pics") ] (map (picture p.images "Your picture") o.shots)
       , let rest = o.pics - Data.Array.length o.shots in if rest > 0 then HH.div [ cls [ "dim", "small" ] ] [ HH.text (show rest <> (if rest == 1 then " attachment" else " attachments")) ] else HH.text ""
       , HH.div [ cls [ "meta", "pending-line" ], HP.attr (HH.AttrName "role") "status", testId ("ai.chat.pending." <> show o.key <> ".line") ] [ HH.text o.line ]
       ]
@@ -483,7 +482,7 @@ render p =
       [ HH.span [] [], HH.span [] [], HH.span [] [] ]
 -- | To-do #1338: one note (or time line) and what its drawing reads besides the note itself. `look` sums up that part:
 -- | its pictures' addresses and zoom, and its references' targets.
-type Cell = { it :: Item, refs :: RefCtx, images :: Map String String, zoomed :: Array String, open :: Boolean, busy :: Boolean, look :: String, qs :: Array NoteQ }
+type Cell = { it :: Item, refs :: RefCtx, images :: Map String String, open :: Boolean, busy :: Boolean, look :: String, qs :: Array NoteQ }
 
 sameCell :: Cell -> Cell -> Boolean
 sameCell a b = a.it == b.it && a.open == b.open && a.busy == b.busy && a.look == b.look && a.qs == b.qs
@@ -512,8 +511,8 @@ cells p = mapWithIndex cell its
     -- to-do #2271: his pictures get their box before they load (their size from when he sent them or saw them)
     Mine x -> let y = x { shots = map (sizedImage p.sizes) x.shots } in base (Mine y) false false (pics y.shots) []
     Theirs x -> base it (p.reactOpen == Just x.id) (elem x.id p.reacting) (pics x.images <> "|" <> refLook x.key x.text) (fromMaybe [] (M.lookup x.id p.noteQs))
-  base it open busy look qs = { it, refs: p.refs, images: p.images, zoomed: p.zoomed, open, busy, look, qs }
-  pics ims = joinWith "," (ims <#> \im -> im.id <> ":" <> show im.w <> "x" <> show im.h <> "=" <> fromMaybe "-" (M.lookup im.id p.images) <> (if elem im.id p.zoomed then "+" else ""))
+  base it open busy look qs = { it, refs: p.refs, images: p.images, open, busy, look, qs }
+  pics ims = joinWith "," (ims <#> \im -> im.id <> ":" <> show im.w <> "x" <> show im.h <> "=" <> fromMaybe "-" (M.lookup im.id p.images))
   refLook key text = joinWith "," (map (show <<< target p.refs) (keepOn ("refs:" <> key) text \_ -> refsIn text))
 
 -- | The references in a note's words (outside web addresses), each as written.
@@ -534,7 +533,7 @@ itemView c = case c.it of
                 Words w -> map piece (pieces w)
                 Data d -> [ Markdown.dataBlock d ]
             )
-        , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture c.images c.zoomed "Your picture") x.shots)
+        , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture c.images "Your picture") x.shots)
         , if null x.files then HH.text "" else HH.div [ cls [ "files" ], testId ("ai.chat.msg." <> show x.id <> ".files") ] (map (\(f :: FileRef) -> HH.div [ cls [ "file-sent" ], HP.title f.path ] [ fileChip f.name f.size ]) x.files)
         , HH.div [ cls [ "meta" ] ]
             [ replyBtn ("ai.chat.msg." <> show x.id) "Reply to your message" (Mine x)
@@ -568,7 +567,7 @@ itemView c = case c.it of
           , if null c.qs then Markdown.renderRefs (if isAwayNote x.text then msgRefs c.refs else c.refs) x.text
             else let rest = withoutQuestionLines x.text in if trim rest == "" then HH.text "" else Markdown.renderRefs c.refs rest
           , if null c.qs then HH.text "" else HH.div [ cls [ "note-qs" ] ] (map (noteQ nid) c.qs)
-          , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture c.images c.zoomed "Picture from Claude") x.images)
+          , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture c.images "Picture from Claude") x.images)
           , HH.div [ cls [ "meta" ] ]
               [ case x.reaction of
                   Just r -> HH.button [ cls [ "reaction", "reaction-badge" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReactMenu x.id, HP.title "Your reaction: change it or take it off", testId (nid <> ".reaction") ] [ HH.text r ]

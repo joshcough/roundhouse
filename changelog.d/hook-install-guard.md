@@ -1,1 +1,0 @@
-- hook-install: on a Mac with two Claude profiles, a generic profile may use the default state folder and its own settings file when the home bridge runs with its own `--state-dir` that the home profile's `NR_HOOK_STATE` names; a one-profile home Mac is still refused.

@@ -1,1 +1,0 @@
-- Compact button survives `term-watch.sh --takeover`: it sends the Claude pid and tmux pane, and the bridge keeps a known tmux and pid when the same session re-registers without them.

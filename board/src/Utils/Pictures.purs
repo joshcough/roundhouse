@@ -10,6 +10,7 @@ module Utils.Pictures
   , fileUntyped
   , objectUrl
   , bytesUrl
+  , thumbUrl
   , prepImage
   , guardDrops
   , leftPane
@@ -61,5 +62,11 @@ fileBytes f = fromEffectFnAff (fileBytesImpl f)
 
 -- | The bytes to upload: as they are within the road's budget, else drawn again as a smaller JPEG (Pictures.js BUDGETS).
 -- | slow: the app or a relay profile (at most 1568 px, 1.15 MP and 250 KB, to-do #2270); else the bridge's own address.
+-- | UI review 2: the tray tile's picture, at most 160 px (the prepared bytes as they are when it cannot be drawn).
+foreign import thumbUrlImpl :: ArrayBuffer -> String -> EffectFnAff String
+
+thumbUrl :: ArrayBuffer -> String -> Aff String
+thumbUrl bytes mime = fromEffectFnAff (thumbUrlImpl bytes mime)
+
 prepImage :: Boolean -> File -> Aff Prepared
 prepImage slow f = fromEffectFnAff (prepImageImpl (if slow then "slow" else "fast") f)

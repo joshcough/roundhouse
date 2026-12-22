@@ -2249,6 +2249,11 @@ async function uploadsRun(port, out, mac = 0) {
         const why = await js(`(() => { const e = document.querySelector('[data-testid="ai.chat.notSent"]'); if (!e) return null; return {text: e.textContent, retry: !!e.querySelector(".retry")}; })()`);
         say(!!why && /Press Try again under the pictures, or take it off/.test(why.text) && !why.retry, `${w}: Send says what to do ("${why && why.text}"), with no Retry of its own (the picture's line has Try again)`, why);
         await shot(`up-${w}-6-refused.png`);
+        // UI review 2: a Try again refused again says why again, and Send is Send (never "Waiting…" with nothing going)
+        await tap('.shot-trouble [data-testid$=".retry"]'); await sleep(500);
+        await until("failed again", `!!document.querySelector(".shot.failed")`, 30000); await sleep(300);
+        const again = await js(`({why: !!document.querySelector('[data-testid="ai.chat.notSent"]'), send: document.querySelector('[data-testid="ai.chat.send"]').textContent})`);
+        say(again && again.why && again.send === "Send", `${w}: refused again: "Not sent" is back and Send reads "${again && again.send}"`, again);
         refuse = false;
         await tap('.shot-trouble [data-testid$=".retry"]');
         const ok = await until("sent after Try again", `!document.querySelector(".shot-trouble") && document.querySelectorAll(".shot-tray .shot").length === 0 && [...document.querySelectorAll("[data-testid^='ai.chat.msg.'], [data-testid^='ai.chat.pending.']")].some(e => e.textContent.includes("refused at ${w}"))`, 30000);

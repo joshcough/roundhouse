@@ -3694,7 +3694,7 @@ addPicture f = do
       case prep of
         Left err -> setShot n _ { error = Just (message err), again = false }
         Right p -> do
-          small <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
+          small <- liftAff (Pictures.thumbUrl p.bytes p.mime)
           here <- inTray n
           case here of
             Nothing -> dropImageUrl small
@@ -3734,7 +3734,10 @@ upLoop n go ok = do
       now <- liftEffect nowMs
       online <- liftEffect browserOnline
       if retryable e then setShot n \sh -> sh { tries = sh.tries + 1, retryAt = now + retryWait (sh.tries + 1), why = if online then busyWords e else "no connection", sent = -1.0 }
-      else setShot n _ { error = Just (errorText e), retryAt = 0.0, sent = -1.0 }
+      else do
+        setShot n _ { error = Just (errorText e), retryAt = 0.0, sent = -1.0 }
+        -- UI review 2: a send that waits says again why it cannot go (never "Waiting…" with nothing on its way)
+        H.modify_ \st -> if st.sendWhenUp then st { sendError = Just pictureFailed } else st
       whenM (awaitTry n) (upLoop n go ok)
 
 -- | Why a try did not go, in his words: a 429 (the relay's "slow down", to-do #2270) is the bridge being busy.

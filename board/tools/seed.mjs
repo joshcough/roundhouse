@@ -229,3 +229,28 @@ export function seedTicketTitle(port) {
   run("--todo-start", String(id), "--agent", "w6"); // w6 is on it: its ticket card is this to-do
   return id;
 }
+
+// Story #460: a job in parts (5 PRs on one to-do): 2 merged, 1 running, 1 not started, 1 parked, for the Working card's
+// checklist. Run it after seed(); returns the to-do's number. The bridge's settle ticks parts 1 and 2 from their merges.
+export function seedJobParts(port) {
+  if (+port === 8787 || +port === 8788) throw new Error("seed.mjs never writes to a live bridge");
+  const run = (...a) => { const r = spawnSync(process.execPath, [SERVER, ...a, "--port", String(port)], {encoding: "utf8", cwd: tmpdir()}); if (r.status !== 0) throw new Error(a.join(" ") + ": " + r.stderr + r.stdout); return r.stdout; };
+  run("--change-upsert", "acme/app#101", "--title", "Move the to-do words to the board", "--state", "merged", "--repo", "acme/app", "--ref", "#101", "--url", "https://github.com/acme/app/pull/101");
+  run("--change-upsert", "acme/app#102", "--title", "Move the thread order to the board", "--state", "merged", "--repo", "acme/app", "--ref", "#102", "--url", "https://github.com/acme/app/pull/102");
+  run("--change-upsert", "acme/app#103", "--title", "Move the plan words to the board", "--state", "open", "--repo", "acme/app", "--ref", "#103", "--url", "https://github.com/acme/app/pull/103", "--pipeline", "running");
+  run("--agent-start", "jp1", "--label", "Move the to-do words", "--model", "opus", "--brief", "Part 1.");
+  run("--agent-done", "jp1", "--report", "Moved the to-do words to the board.");
+  run("--agent-start", "jp2", "--label", "Move the thread order", "--model", "opus", "--brief", "Part 2.");
+  run("--agent-done", "jp2", "--report", "Moved the thread order to the board.");
+  const out = run("--todo-add", "Thin bridge: the board makes its own words", "--kind", "for-claude", "--why", "the bridge should store and serve facts; the board words them.",
+    "--part", "Move the to-do words to the board", "--part", "Move the thread order to the board", "--part", "Move the plan words to the board", "--part", "Move the change tree to the board", "--part", "Drop the served words the apps no longer read");
+  const id = String(+((out.match(/#(\d+)/) || [])[1] || 0));
+  run("--todo-part", id, "1", "--agent", "jp1", "--change", "acme/app#101");
+  run("--todo-part", id, "2", "--agent", "jp2", "--change", "acme/app#102");
+  run("--todo-part", id, "5", "--park");
+  run("--agent-start", "jp3", "--label", "Move the plan words", "--model", "opus", "--brief", "Part 3.");
+  run("--agent-status", "jp3", "running the board specs");
+  run("--todo-start", id, "--agent", "jp3"); // jp3 takes the next open part (3)
+  run("--todo-part", id, "3", "--change", "acme/app#103");
+  return +id;
+}

@@ -2213,7 +2213,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .job-part.jp-running, .job-part.jp-merge { border-color: var(--accent); }
 .job-part.jp-parked .jp-title { color: var(--dim); }
 .jp-mark { flex: none; width: 1.2em; text-align: center; font-weight: 700; }
-.jp-body { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.jp-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .jp-title { overflow-wrap: anywhere; }
 .job-part.jp-done .jp-title { color: var(--text); }
 .jp-meta { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }

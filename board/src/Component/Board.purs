@@ -826,7 +826,10 @@ header s =
         , HP.attr (HH.AttrName "aria-controls") "plan-popover"
         , HP.attr (HH.AttrName "aria-label") (c.tip <> " (opens a breakdown)")
         ]
-        [ HH.span [ cls [ "plan-chip-long" ], testId "board.planChip.long" ] [ HH.text c.long ], HH.span [ cls [ "plan-chip-short" ], testId "board.planChip.short" ] [ HH.text c.short ] ]
+        -- #2057: the percent alone at every width; the popover has the period, the reset and the rest. Near or over
+        -- the limit, the notices' sign comes with the colour (review: never colour alone): a triangle when used ahead
+        -- of the time gone, a circle with "!" from 90%
+        ( (if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ] )
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings on its Connection tab
   connRoad = liveRoad s.road (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
@@ -834,6 +837,9 @@ header s =
     let
       r = connRoad
       word = roadWord { offline: offline cin, road: r.road, host: r.host }
+      short = case split (Pattern " · ") word of
+        [ _, end ] -> Just end
+        _ -> Nothing
       tip = word <> " · " <> st.tip
     in
       HH.button
@@ -850,7 +856,11 @@ header s =
         ]
         -- #2010 review: the chip's dot is the road's (green while the bridge answers); Claude's own state has the banner,
         -- and an amber dot beside "Relay" read as a relay problem
-        [ HH.span [ cls [ "dot", if st.cls == "ai-deaf" || st.cls == "ai-busy" then "ok" else st.cls ] ] [], HH.span [ cls [ "conn-word" ], testId "board.connWord" ] [ HH.text word ] ]
+        ( [ HH.span [ cls [ "dot", if st.cls == "ai-deaf" || st.cls == "ai-busy" then "ok" else st.cls ] ] [], HH.span [ cls [ "conn-word", clsIf (isJust short) "has-short" ], testId "board.connWord" ] [ HH.text word ] ]
+            -- #2057: a phone's top bar says only the last part ("Direct · VPN" is "VPN"), so the row fits at 390 px; the
+            -- popover and the aria-label keep the whole word
+            <> maybe [] (\w -> [ HH.span [ cls [ "conn-word-short" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "board.connWord.short" ] [ HH.text w ] ]) short
+        )
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView

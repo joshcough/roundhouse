@@ -234,8 +234,7 @@ searchButton =
         [ SE.circle [ SA.cx 6.8, SA.cy 6.8, SA.r 4.6, SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.6 ]
         , SE.line [ SA.x1 10.2, SA.y1 10.2, SA.x2 14.2, SA.y2 14.2, SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.8 ]
         ]
-    , HH.span [ cls [ "search-btn-word" ] ] [ HH.text "Search" ]
-    ]
+    ] -- #2057: the magnifying glass alone at every width; "Search" is its aria-label and title
 
 -- | many: the board's own word for its changes ("PRs" or "MRs").
 type SheetIn = { search :: SearchState, now :: Number, tz :: Number, many :: String }

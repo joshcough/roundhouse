@@ -77,13 +77,35 @@ headerFacts plan = do
 
 chipSpec :: Spec Unit
 chipSpec = describe "The plan chip in the header (msg #1848)" do
-  it "shows the week's percent used, then the 5-hour window, directly left of the connection chip" do
+  it "#2057: shows the week's percent used and nothing else (no Week, no 5h, no reset), directly left of the connection chip" do
     f <- liftEffect (headerFacts (Just (chipJson 10.0 1798361200000.0 12.0)))
     let ids = filter (contains (Pattern "testid=")) f
-    elem "text=Week 10% · 5h 12%" f `shouldEqual` true
     elem "text=10%" f `shouldEqual` true
-    map (_ + 1) (elemIndex "testid=board.planChip" ids) `shouldEqual` elemIndex "testid=board.planChip.long" ids
+    ((elemIndex "testid=board.planChip" f < elemIndex "text=10%" f) && (elemIndex "text=10%" f < elemIndex "testid=board.conn" f)) `shouldEqual` true
+    filter (\x -> contains (Pattern "text=") x && (contains (Pattern "Week") x || contains (Pattern "5h") x || contains (Pattern "12%") x || contains (Pattern "resets") x)) f `shouldEqual` []
+    elem "testid=board.planChip.long" ids `shouldEqual` false
     (elemIndex "testid=board.planChip" ids < elemIndex "testid=board.conn" ids) `shouldEqual` true
+    (parse (chipJson 10.0 1798361200000.0 12.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.text) `shouldEqual` Just "10%"
+  it "#2057: Search is the magnifying glass alone, named Search for a screen reader; a VPN road's chip has its short word for a phone" do
+    f <- liftEffect (headerFacts (Just (chipJson 10.0 1798361200000.0 12.0)))
+    elem "testid=board.search" f `shouldEqual` true
+    elem "text=Search" f `shouldEqual` false
+    elem "testid=board.connWord.short" f `shouldEqual` false -- "Direct" has no shorter word
+    ref <- liftEffect (Ref.new "")
+    let
+      st = hush (jsonParser "{\"aiState\":\"live\"}") >>= decodeStatus
+      vpn = htmlFacts (header ((initialState { key: "k", token: ref, native: false }) { status = st, now = now, pageHost = "100.101.2.3" }))
+    elem "text=Direct · VPN" vpn `shouldEqual` true
+    elem "text=VPN" vpn `shouldEqual` true
+    (elemIndex "testid=board.connWord" vpn < elemIndex "testid=board.connWord.short" vpn) `shouldEqual` true
+  it "#2057 review: near or over the limit the chip carries a sign beside its colour; at 100% the words say used up" do
+    low <- liftEffect (headerFacts (Just (chipJson 10.0 1798361200000.0 12.0)))
+    elem "testid=board.planChip" low `shouldEqual` true
+    elem "role=img" low `shouldEqual` false
+    over <- liftEffect (headerFacts (Just (chipJson 100.0 (now + 86400000.0) 12.0)))
+    (elemIndex "testid=board.planChip" over < elemIndex "role=img" over && elemIndex "role=img" over < elemIndex "text=100%" over) `shouldEqual` true
+    (parse (chipJson 100.0 (now + 86400000.0) 12.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tip <#> contains (Pattern ". Used up.")) `shouldEqual` Just true
+    (parse (chipJson 91.0 (now + 86400000.0) 12.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tip <#> contains (Pattern ". Almost used up.")) `shouldEqual` Just true
   it "the title spells it out" do
     case parse (chipJson 10.0 1798361200000.0 12.0) >>= decodePlanUsage >>= planChip 0.0 now of
       Just c -> do
@@ -122,9 +144,10 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
         updatedText now p `shouldEqual` "Updated 5m ago"
       Nothing -> false `shouldEqual` true
 
-  it "a monthly allotment alone: Month 90% · resets Jan 1 (the UTC day), red, no dollars; the popover row the same" do
+  it "a monthly allotment alone: the chip is 90% alone (#2057), red; the popover says This month and resets Jan 1 (the UTC day), no dollars" do
     f <- liftEffect (headerOpen (Just monthJson))
-    elem "text=Month 90% · resets Jan 1" f `shouldEqual` true
+    elem "text=Month 90% · resets Jan 1" f `shouldEqual` false
+    (elemIndex "testid=board.planChip" f < elemIndex "text=90%" f) `shouldEqual` true
     elem "text=90%" f `shouldEqual` true
     elem "text=This month" f `shouldEqual` true
     elem "text=90% used" f `shouldEqual` true
@@ -132,7 +155,8 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
     case parse monthJson >>= decodePlanUsage of
       Just p -> do
         -- 300 minutes west of UTC: the reset is the evening of Dec 31 there, and still says Jan 1
-        (planChip 300.0 now p <#> _.long) `shouldEqual` Just "Month 90% · resets Jan 1"
+        (planChip 300.0 now p <#> _.text) `shouldEqual` Just "90%"
+        (planChip 300.0 now p <#> _.tone) `shouldEqual` Just "bad"
         (planChip 300.0 now p <#> _.tip) `shouldEqual` Just "90% of this month's plan used, resets Jan 1. Almost used up."
         map _.resets (rows 300.0 now p) `shouldEqual` [ "resets Jan 1" ]
         map _.extra (rows 300.0 now p) `shouldEqual` [ "" ]
@@ -140,7 +164,7 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
 
   it "a month with its dollars (the Plan usage watcher): in the breakdown, never in the chip" do
     f <- liftEffect (headerOpen (Just (monthUsd "1349.4" "1500")))
-    elem "text=Month 90% · resets Jan 1" f `shouldEqual` true
+    elem "text=90%" f `shouldEqual` true
     elem "text=90% used" f `shouldEqual` true
     elem "text=$1,349 of $1,500 · resets Jan 1" f `shouldEqual` true
     let dollars u l = parse (monthUsd u l) >>= decodePlanUsage <#> _.windows <#> map dollarsOf

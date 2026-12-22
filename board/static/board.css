@@ -625,7 +625,8 @@ svg.graph { overflow: visible; }
    accent (as in the app), not solid accent, so a blue tick shows on it; the ticks are full strength, not the meta's .8. */
 .bubble.mine .meta { opacity: 1; align-items: center; }
 .bubble.mine .meta .mono { color: var(--dim); }
-.bubble .meta .time { color: var(--dim); font-variant-numeric: tabular-nums; } /* each bubble's own time; the full date on hover */
+.bubble .meta { opacity: 1; } .bubble .meta .time, .bubble .meta .mono, .bubble .meta .origin, .bubble .meta .star-btn:not(.on), .bubble .meta .react-btn { color: #A3ACCF; } /* to-do #2291 UI review: 5.5:1 or more on either bubble (dim at 80% was 3.1:1); the guide's lifted dim, a step up */
+.bubble .meta .time { font-variant-numeric: tabular-nums; } /* each bubble's own time; the full date on hover */
 .bubble .meta .origin { color: var(--dim); border: 1px solid var(--mine-edge); border-radius: 6px; padding: 0 5px; line-height: 15px; } /* to-do #340: the device he sent it from */
 .tick { font-size: 13px; font-weight: 700; letter-spacing: -.18em; padding-right: .18em; color: var(--tick); }
 .tick.read { color: var(--tick-read); }
@@ -756,6 +757,9 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .pic.zoomed { cursor: zoom-out; flex-basis: 100%; }
 .pic.zoomed img { max-width: 100%; max-height: none; width: auto; height: auto; }
 .pic-loading, .pic-missing { font-size: 12px; color: var(--dim); padding: 6px 8px; line-height: 1.3; cursor: default; }
+/* to-do #2291 UI review: a picture of unknown size waits in a picture-sized box, not a one-line one, so the thread
+   moves less when the bytes land on a slow link */
+.bubble .pic.pic-loading:not(.sized) { display: flex; align-items: center; justify-content: center; width: min(222px, 100%); min-height: 150px; border: 1px solid var(--grid); border-radius: 10px; box-sizing: border-box; }
 /* to-do #2271: a picture of known size waits in a box of its own size (a blank canvas with the words over it) */
 .pic.sized { position: relative; padding: 0; }
 .pic.sized canvas { display: block; background: var(--panel); }
@@ -962,7 +966,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 }
 @media (hover: none) {
   .reply-btn { opacity: .8; }
-  .react-btn { opacity: .8; font-size: 16px; padding: 2px 8px; }
+  .react-btn { opacity: 1; font-size: 16px; padding: 2px 8px; } /* to-do #2291 UI review: the only sign a note takes a reaction, at full contrast */
   .bubble.theirs { -webkit-touch-callout: none; }
   .react-opt { padding: 4px 9px; font-size: 20px; }
 }
@@ -1732,6 +1736,7 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .compose-row textarea, .lane-menu .chip, button.group, .step-input, .watcher-run, .watcher-card-head .send, .watcher-pass-fold > summary { min-height: 44px; }
   .tab, .subtab, .about-clear, .react-opt { min-width: 44px; }
   .about-clear, .react-opt { min-height: 44px; }
+  .bubble .meta .reaction-badge { min-width: 44px; min-height: 44px; } /* to-do #2291 UI review: it opens the picker, so it is a finger's size */
   .about-answers label { min-height: 44px; }
   .about-answers input { width: 20px; height: 20px; }
   .subtab { text-align: center; }

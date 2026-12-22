@@ -2321,7 +2321,7 @@ handleAction = case _ of
   StarMsg key on -> star key on
   ChatStarred on -> do
     H.modify_ _ { starredOpen = on, reactOpen = Nothing }
-    if on then loadStars else toBottom
+    if on then loadStars else backToPlace -- to-do #2291 UI review: All again is where he was in the chat
   StarJump key -> starJump key
   SearchOpen -> do -- story #326: the last search stays in the box and is asked again
     H.modify_ \st -> (closePopovers st) { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
@@ -4021,7 +4021,7 @@ laidOut s0 = do
   s1 <- H.get
   when (chatOn s1 && not (chatOn s0)) do
     markSeen
-    toPlace -- to-do #2291: a place kept from the last open waits for Chat on screen
+    backToPlace -- to-do #2291: Chat again (another tab and back, or the first open) is where he was
     drawCards true
   when (chatOn s1 /= chatOn s0) loadImages
   -- R4: Chat made shorter or narrower fires no scroll event; at the bottom it stays at the bottom
@@ -4173,6 +4173,14 @@ toPlace = do
         H.modify_ _ { atBottom = maybe true (_ < 40.0) fb, newPill = false, searchBack = false }
       else toBottom
     _ -> toBottom
+
+-- | To-do #2291 (UI review): Chat drawn again (another tab and back, Starred and back) lands where he was: the place
+-- | Utils/Kept.js saved as the log settled (none when he was at the end), else one kept from the last open.
+backToPlace :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+backToPlace = do
+  pl <- liftEffect Kept.place
+  when (pl /= "") (H.modify_ _ { chatPlace = Just pl })
+  toPlace
 
 blur :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 blur = liftEffect do

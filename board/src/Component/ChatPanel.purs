@@ -304,7 +304,7 @@ render p =
             -- #2005: an empty box draws Send as disabled (the style guide's look) but a tap still answers, with why in words
             -- over the box (Board: Empty sets the line), never a dead grey button with only a hover title
             -- to-do #2270 UI review: while it waits for pictures Send says so (the disabled look; a tap still answers)
-            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf (empty || p.waitingUp) "idle" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
+            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf (empty || p.waitingUp || hasFailedPic) "idle" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
                 [ HH.text (if p.waitingUp then "Waiting…" else "Send") ]
             ]
         , if p.speak && (p.dictNote /= "" || p.refining) then

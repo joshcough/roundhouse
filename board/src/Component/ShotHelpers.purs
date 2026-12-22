@@ -255,7 +255,9 @@ trayTroubles now shots = catMaybes [ waitLine, picLine, fileLine ]
       _ -> "Picture"
     k -> show k <> " " <> noun xs <> "s"
   firstWhy xs = fromMaybe "" (_.why <$> head xs)
-  firstError xs = fromMaybe "" (head xs >>= _.error)
+  -- to-do #2291 UI review: a bare "HTTP 400" means nothing to him: it is the bridge saying no
+  firstError xs = plainUp (fromMaybe "" (head xs >>= _.error))
+  plainUp e = if S.take 5 e == "HTTP " then "the bridge refused it (" <> e <> ")" else e
   waitLine = if null waiting then Nothing else
     let
       secs = max 1 (I.ceil ((fromMaybe now (minimum (map _.retryAt waiting)) - now) / 1000.0))

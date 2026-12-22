@@ -123,6 +123,7 @@ A `<ref>` is `owner/repo#12`, the issue's URL, or `#12` when `--repo` is given o
 | `pr-check <owner/repo#pr>` | The CI gate (below): exit 1 while a story the pull request closes has a criterion not ticked with proof. |
 | `summary <ref>` | Prints the story's finished record. `--post` (a closed story only) writes it as one comment, or edits the one already there. `--not-done <text>` adds a line. |
 | `backfill` | Closed stories (`--repo <owner/repo>`, else every configured repo) with no summary or with criteria not ticked with proof, and the pull requests that closed them. `--post` writes each one's summary. |
+| `parts <ref> --part <title>... [--todo <n>]` | Story #460: each part becomes a GitHub sub-issue of the story (a title already there is kept, so it can run again) and a part of the story's to-do with its issue: `--todo`, else the notes' `To-do n`, else the open to-do on the story, else a new for-claude one. The coordinator then runs one worker per part, in order (brief line `Part: <n>`); a part's merge ticks it and makes the row ready for the next (TODO READY). `--bridge none`: the sub-issues only. |
 | `recheck <ref> --workflow <file>` | Re-runs the newest `pull_request` run of that workflow for each open pull request that closes the story (the workflow's `recheck` job). `--wait <seconds>` (default 120): how long it waits for a run still going. |
 | `init --repo <owner/repo>` | Makes the `story` label and, in the order repo, the `story-order` label and the order issue, pinned. |
 

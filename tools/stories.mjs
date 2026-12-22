@@ -33,6 +33,10 @@
 //                                           --post: one comment on a closed story, edited in place on a second run
 //   backfill [--repo <owner/repo>] [--post] [--json]   closed stories with no summary or with criteria not ticked with
 //                                           proof, and the pull requests that closed them; --post posts each one's summary
+//   parts <ref> --part <title>... [--todo <n>]   story #460: each part a GitHub sub-issue of the story (made once; a
+//                                           title already there is kept), and a part of the story's to-do with its
+//                                           issue (--todo, else the notes' "To-do n", else the open to-do on the story,
+//                                           else a new for-claude one). --bridge none: the sub-issues only
 //   recheck <ref> --workflow <file> [--wait <seconds>]   re-runs the newest pull_request run of that workflow for each
 //                                           open pull request that closes the story (CI, after a tick, an untick or an edit);
 //                                           a run still going is waited for (default 120 s)
@@ -87,6 +91,7 @@ export const COMMANDS = {
   summary: {args: ["ref"], flags: {"--repo": "v", "--post": "b", "--not-done": "m"}},
   backfill: {args: [], flags: {"--repo": "v", "--post": "b"}},
   recheck: {args: ["ref"], flags: {"--repo": "v", "--workflow": "v", "--wait": "v"}},
+  parts: {args: ["ref"], flags: {"--repo": "v", "--part": "m", "--todo": "v"}},
 };
 export function usage() {
   const src = fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
@@ -649,6 +654,94 @@ async function nextStories(rows, o, cfg, w, io, json, warn) {
   return w.errors.length ? 1 : 0;
 }
 
+// ---- a story's parts (story #460 AC7) ----
+// Each part is a GitHub sub-issue of the story and a part of its to-do (bridge/todo-job-parts.mjs), so the coordinator
+// runs one worker per part ("Part: n" in the brief) and the bridge ticks each from its merge. Script, not model work.
+export const PARTS_MAX = 12; // the to-do's cap (bridge/todo-job-parts.mjs JOB_PARTS_MAX)
+const sameTitle = (a, b) => oneLine(a).toLowerCase() === oneLine(b).toLowerCase();
+// The story's sub-issues in GitHub's order → [{ref, number, id, title, open}]
+function subIssues(H, s) {
+  const out = H.rest("GET", repoPath(s) + "/sub_issues?per_page=100");
+  return (Array.isArray(out) ? out : []).filter(i => i && i.number).map(i => {
+    const repo = (/repos\/([^/]+\/[^/]+)\/issues\//.exec(i.url || "") || [])[1] || s.repo;
+    return {ref: repo + "#" + i.number, number: i.number, id: i.id, title: oneLine(i.title), open: String(i.state || "open").toLowerCase() === "open"};
+  });
+}
+// Make the parts that are not sub-issues yet (under the lock: two runs never make a twin). → {subs, made: [ref]}
+export function storyPartsWrite(H, cfg, ref, titles, warn = () => {}) {
+  return locked(cfg, "parts", () => {
+    const s = writable(H.one(ref, {fresh: true}));
+    if (!s.open) fail(`${s.ref} is closed: a closed story gets no parts`);
+    noPrivateRefs(H, s.repo, s.private, titles.join("\n"), "a part's title");
+    const subs = subIssues(H, s), made = [];
+    const add = titles.filter((t, i) => !subs.some(x => sameTitle(x.title, t)) && titles.findIndex(y => sameTitle(y, t)) === i);
+    if (subs.length + add.length > PARTS_MAX) fail(`${s.ref} would have ${subs.length + add.length} parts; at most ${PARTS_MAX}`);
+    for (const title of add) {
+      const k = subs.length + 1;
+      const i = H.rest("POST", `repos/${s.repo}/issues`, {title, body: `Part ${k} of #${s.number} (${s.title}).\n\nIts pull request says \`Closes #<this issue>\` and \`Part of #${s.number}\`.`});
+      if (!i || !i.number || !i.id) fail("GitHub did not say which issue it made for part " + k);
+      try { H.rest("POST", repoPath(s) + "/sub_issues", {sub_issue_id: i.id}); }
+      catch (err) { if (!(err instanceof GhError)) throw err; warn(`GitHub refused ${s.repo}#${i.number} as a sub-issue of ${s.ref} (${err.message}); its body names the story`); }
+      subs.push({ref: s.repo + "#" + i.number, number: i.number, id: i.id, title: oneLine(title), open: true});
+      made.push(s.repo + "#" + i.number);
+    }
+    return {s, subs, made};
+  });
+}
+// The bridge's answer to one call (a process on this Mac, like the bridge CLI). null: --bridge none.
+async function bridgeCall(o, method, p, body) {
+  if (o["--bridge"] === "none") return null;
+  const t = resolveBridge({url: o["--bridge"] || null, need: ["url"]});
+  const r = await fetch(t.url + p, {method, headers: {"content-type": "application/json", ...(t.token ? {authorization: "Bearer " + t.token} : {})}, ...(body ? {body: JSON.stringify(body)} : {}), signal: AbortSignal.timeout(10000)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) fail(`the bridge refused ${method} ${p}: ${oneLine((j.error && j.error.message) || "HTTP " + r.status, 300)}`);
+  return j;
+}
+const WORK_KINDS = ["for-claude", "open"];
+// The story's to-do: --todo, else its notes' "To-do n", else an open to-do on the story, else null (the caller adds one).
+export function partsTodo(todos, s, given) {
+  const usable = t => t && !t.done && WORK_KINDS.includes(t.kind);
+  if (given != null) {
+    const n = +String(given).replace(/^#/, ""), t = todos.find(x => x.id === n);
+    if (!usable(t)) fail(`to-do #${String(given).replace(/^#/, "")} ${!t ? "is not open on the bridge" : t.done ? "is done" : "is a " + t.kind + " row"}: give an open for-claude to-do, or leave --todo out`);
+    return t;
+  }
+  for (const m of String(s.parsed.notes || "").matchAll(/^to-?do:?\s*#?(\d{1,9})\b/gim)) { const t = todos.find(x => x.id === +m[1]); if (usable(t)) return t; }
+  const key = refKey(s);
+  return todos.find(t => usable(t) && t.story && parseRef(t.story) && refKey(parseRef(t.story)) === key) || null;
+}
+// The to-do's part for each sub-issue (matched by issue, then by title): → [{action: "part", ...}] to send, in order.
+export function partsActions(todo, subs) {
+  const parts = Array.isArray(todo && todo.parts) ? todo.parts : [], out = [], taken = new Set();
+  for (const x of subs) {
+    const has = parts.find(p => p.issue && p.issue.toLowerCase() === x.ref.toLowerCase());
+    if (has) { taken.add(has.n); continue; }
+    const named = parts.find(p => !p.issue && !taken.has(p.n) && sameTitle(p.title, x.title));
+    if (named) { taken.add(named.n); out.push({action: "part", n: named.n, issue: x.ref}); continue; }
+    out.push({action: "part", title: x.title.slice(0, 200), issue: x.ref});
+  }
+  return out;
+}
+async function storyParts(H, cfg, o, r, io, warn) {
+  const titles = (o["--part"] || []).map(t => oneLine(t, 201)).filter(Boolean);
+  if (!titles.length) throw new UsageError("parts needs --part <title> (one per part, in order)");
+  if (titles.some(t => t.length > 200)) fail("a part's title is at most 200 characters");
+  const {s, subs, made} = storyPartsWrite(H, cfg, r, titles, warn);
+  io.out(`${s.ref} parts:`);
+  subs.forEach((x, i) => io.out(`  ${i + 1}. ${x.ref} ${x.title}${made.includes(x.ref) ? " (new)" : x.open ? "" : " (closed)"}`));
+  if (o["--bridge"] === "none") { warn("--bridge none: no to-do was given the parts"); return 0; }
+  const all = (await bridgeCall(o, "GET", "/v1/todos")).todos || [];
+  let todo = partsTodo(all, s, o["--todo"]), added = false;
+  if (!todo) {
+    todo = (await bridgeCall(o, "POST", "/v1/todos", {title: s.title.slice(0, 200), kind: "for-claude", why: "Story " + s.ref + ": one worker per part, in order", story: s.ref})).todo;
+    added = true;
+  }
+  const acts = partsActions(todo, subs.filter(x => x.open));
+  for (const a of acts) todo = (await bridgeCall(o, "POST", "/v1/todos/" + todo.id + "/action", a)).todo || todo;
+  io.out(`to-do #${todo.id}${added ? " (new)" : ""}: ${(todo.parts || []).length} parts${acts.length ? " (" + acts.length + " added or linked)" : ", nothing to add"}`);
+  return 0;
+}
+
 // ---- the commands ----
 // Whose move each story on the order is (the label after its line): the bridge says who is on it, so ask it first.
 const LABELLED = new Set(["new", "rank", "close", "tick", "untick", "order"]);
@@ -992,6 +1085,8 @@ function runCmd(argv, io, labels) {
     }
     return 0;
   }
+
+  if (cmd === "parts") return storyParts(H, cfg, o, ref(args[0]), io, warn);
 
   if (cmd === "init") {
     const repo = need("--repo", "owner/repo");

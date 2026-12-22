@@ -385,7 +385,7 @@ test("the config: the stories part of watchers.json, else stories-config.json, i
 });
 
 test("the command line: every command of the table parses; an unknown flag or command is exit 2; --help lists them", t => {
-  assert.deepEqual(Object.keys(COMMANDS), ["new", "show", "list", "next", "update", "block", "unblock", "wait-owner", "unwait-owner", "rank", "tick", "untick", "check", "close", "order", "init", "pr-check", "summary", "backfill", "recheck"]);
+  assert.deepEqual(Object.keys(COMMANDS), ["new", "show", "list", "next", "update", "block", "unblock", "wait-owner", "unwait-owner", "rank", "tick", "untick", "check", "close", "order", "init", "pr-check", "summary", "backfill", "recheck", "parts"]);
   for (const c of Object.keys(COMMANDS)) assert.match(usage(), new RegExp("^  " + c + "\\b", "m"), c + " is in --help");
   assert.deepEqual(parseArgs(["--repos", "o/a", "update", "#1", "--ac-edit", "AC1", "text", "--ac-add=--starts with dashes", "--ac-add", "b"]), {cmd: "update", args: ["#1"], o: {"--repos": "o/a", "--ac-edit": [["AC1", "text"]], "--ac-add": ["--starts with dashes", "b"]}});
   assert.throws(() => parseArgs(["list", "--nope"]), /list takes no --nope/);

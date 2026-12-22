@@ -62,13 +62,15 @@ keyToAction k
       "?" -> Just Help
       _ -> Nothing
 
-keyList :: Array (Tuple String String)
-keyList =
-  [ Tuple "1 2 3" "show Work, To do, MRs (a lane with no room takes the last place)"
-  , Tuple "g" "graph or list: the lane under the cursor (To do: what waits on what; MRs: the stacks), else To do"
+-- | The ? sheet's lines. `many`: this bridge's word for its changes lane ("PRs" or "MRs", to-do #2198: the sheet says
+-- | what the lane bar says).
+keyList :: String -> Array (Tuple String String)
+keyList many =
+  [ Tuple "1 2 3" ("show Work, To do, " <> many <> " (a lane with no room takes the last place)")
+  , Tuple "g" ("graph or list: the lane under the cursor (To do: what waits on what; " <> many <> ": the stacks), else To do")
   , Tuple "c" "show or hide Chat"
   , Tuple "×" "hide that lane (its chip in the lane bar brings it back)"
-  , Tuple "List  Graph" "on the To do and MRs titles: draw that lane as a list or as a graph (Wide: the graph over the board)"
+  , Tuple "List  Graph" ("on the To do and " <> many <> " titles: draw that lane as a list or as a graph (Wide: the graph over the board)")
   , Tuple "⋯" "on a lane's title: move it left or right, or back to its default width"
   , Tuple "← →" "on a focused line between lanes: move it 24 px (drag it with a finger or the mouse; double-click: default)"
   , Tuple "m" "write a message (shows Chat)"
@@ -78,7 +80,7 @@ keyList =
   , Tuple "q" "reply: to the to-do under the cursor, else to Claude's last note (Reply under a bubble does any message)"
   , Tuple "⋯" "under a note (hover, or a long press on a touch screen): react ❤️ 👍 👎 ‼️ ❓; the same one again takes it off"
   , Tuple "Esc" "close; leave the message box"
-  , Tuple "/" "search chat, to-dos, workers and MRs (the magnifier in the header too)"
+  , Tuple "/" ("search chat, to-dos, agents and " <> many <> " (the magnifier in the header too)")
   , Tuple "F" "filter this panel (Shift+f)"
   , Tuple "f" "next To do tab"
   , Tuple "r" "refresh now"

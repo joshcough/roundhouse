@@ -42,7 +42,7 @@ type JobParts = { summary :: String, working :: Boolean, parts :: Array JobPart 
 -- | mark glyph, its worker's label, "PR #12" and its link ("" for none), and how it was ticked.
 type JobPart = { n :: Int, title :: String, state :: String, word :: String, tone :: String, mark :: String, worker :: String, agent :: String, pr :: String, url :: String, note :: String }
 
-type BlockedWhy = { has :: Boolean, dated :: Boolean, until :: Number, short :: String, lines :: Array { text :: String, target :: String, warn :: Boolean } }
+type BlockedWhy = { has :: Boolean, dated :: Boolean, until :: Number, short :: String, parts :: Array { sep :: String, text :: String }, lines :: Array { text :: String, target :: String, warn :: Boolean } }
 
 -- | One thing a row waits on: a to-do, an agent, a change, or a kind a newer bridge adds (its label only).
 data Wait

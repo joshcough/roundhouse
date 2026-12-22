@@ -648,7 +648,7 @@ svg.graph { overflow: visible; }
 .search-btn svg { width: 1.15em; height: 1.15em; display: block; }
 @media (hover: hover) { .search-btn:hover { border-color: var(--accent); } }
 @media (pointer: coarse) { .search-btn { min-height: 44px; min-width: 44px; justify-content: center; } }
-.search-sheet { align-items: flex-start; padding-top: 6vh; }
+.sheet.search-sheet { align-items: flex-start; padding-top: 6vh; } /* to-do #2198: .sheet (later in this file) centred it, so the box jumped up when results came */
 .search-backdrop { position: absolute; inset: 0; }
 .search-body { position: relative; max-width: 640px; max-height: 84vh; padding: 12px 12px 8px; display: flex; flex-direction: column; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); } /* the guide's shadow-popover: it floats */
 .search-close { min-height: 36px; padding: 8px 14px; border-radius: 10px; }
@@ -656,6 +656,7 @@ svg.graph { overflow: visible; }
 .search-hit-field { font-weight: 600; }
 .search-top { display: flex; gap: 8px; align-items: center; }
 .search-box { flex: 1; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 16px; min-height: 40px; box-sizing: border-box; }
+@media (pointer: coarse) { .search-box { min-height: 44px; } } /* to-do #2198: as Close beside it */
 .search-box:focus { outline: none; border-color: var(--accent); }
 .search-state { margin: 8px 2px 4px; font-size: 13px; }
 .search-list { overflow-y: auto; min-height: 0; }
@@ -783,7 +784,11 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .opt { display: flex; flex-direction: column; } .opt-label { font-weight: 600; } .opt-desc { font-size: 12px; }
 .other { background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; }
 .linkish { background: none; border: 0; padding: 2px 0; color: var(--accent); cursor: pointer; text-align: left; }
-.top .linkish.cards { color: var(--gold); font-size: 12px; }
+/* to-do #2198: "1 question for you: answer in Chat" is a button: drawn as a Secondary (the style guide), its gold dot the
+   badge that calls him (gold is never a button's colour) */
+.top .linkish.cards { color: var(--text); font-size: 12px; text-decoration: none; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; padding: 4px 10px; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.top .linkish.cards::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
+@media (hover: hover) { .top .linkish.cards:hover { border-color: var(--accent); } }
 .card-send { display: flex; justify-content: flex-end; }
 .card.decide .card-send { gap: 8px; margin: 6px 0; }
 .deny { background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 14px; color: inherit; cursor: pointer; }
@@ -805,7 +810,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 /* notices, the keys sheet */
 .notice { max-width: 560px; margin: 48px auto; padding: 0 16px; }
 .notice h2 { font-size: 18px; }
-.sheet { position: fixed; inset: 0; z-index: 10; background: rgba(5, 8, 16, .7); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.sheet { position: fixed; inset: 0; z-index: 60; /* to-do #2198: over the page's notify button (z-index 50), as Settings */ background: rgba(5, 8, 16, .7); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .sheet-body { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 16px 20px; max-width: 420px; width: 100%; max-height: 100%; overflow-y: auto; }
 .key-row { display: flex; gap: 12px; padding: 3px 0; }
 .key-row .key { flex: 0 0 90px; color: var(--gold); }
@@ -925,7 +930,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
   @container todo-rows (max-width: 520px) {
     .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; }
     .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .lead { grid-area: 1 / 1; }
-    .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-meta { grid-area: 2 / 1; justify-content: flex-start; padding-left: 31px; box-sizing: content-box; }
+    .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-meta { grid-area: 2 / 1; justify-content: flex-start; padding-left: 31px; margin-left: 0; box-sizing: content-box; }
     .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-act { grid-area: 1 / 2 / span 2; }
     /* these open the row, as the title over them does: no 12 px margins to keep them apart, so the row stays short */
     .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-meta > :is(.steps-chip, .pics-chip) { margin-top: 0; margin-bottom: 0; }
@@ -1906,7 +1911,8 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .todo-group-count { font-family: var(--mono); font-size: 11px; color: var(--gold); border: 1px solid var(--grid); border-radius: 10px; padding: 0 8px; }
 .todo-group-move { font-size: 12px; }
 .group-field .group-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.todo-detail .group-field .group-input { flex: 0 1 220px; width: 220px; max-width: 100%; }
+.todo-detail .group-field .group-input { flex: 0 1 13em; width: 13em; max-width: 100%; } /* to-do #2204: in em, so its placeholder is whole at every Text size */
+.todo-detail .group-field .group-edit { flex: 1 1 11em; } /* to-do #2204: with no room for the box beside "Group" (a phone at 320 px, Huge), the box goes under it, whole */
 @media (pointer: coarse) { button.group.todo-group-fold, .todo-group-move, .group-field .chip { min-height: 44px; } }
 /* To-do #1907: the Jira graph's zoom. The bar stays at the top of the lane while it scrolls; the drawing has a frame of
    its own that scrolls both ways (a pinch in it zooms the drawing, not the page). Buttons: the style guide's Secondary. */
@@ -2208,7 +2214,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 /* story #460: a job in parts, one checklist on its Working card and in its to-do's detail; every state has its word */
 .job-parts { display: flex; flex-direction: column; gap: 4px; margin: 0 0 6px; }
 .job-parts-sum { font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
-.job-parts-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.job-parts-list { font-size: 14px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .job-part { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--grid); }
 .job-part.jp-running, .job-part.jp-merge { border-color: var(--accent); }
 .job-part.jp-parked .jp-title { color: var(--tick); } /* UI review: --dim was 3.5:1; the dash and the word say parked */
@@ -2224,3 +2230,50 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 @media (pointer: coarse) { .job-part { min-height: 44px; align-items: center; } .jp-worker, .jp-pr-link { display: inline-block; padding: 13px 0; margin: -13px 0; } .jp-meta { row-gap: 26px; } } /* a 44 px tap area that takes no room in the line */
 .row.todo .row-sub.parts-line { cursor: pointer; font-variant-numeric: tabular-nums; color: var(--tick); } /* UI review: readable, as the parked part */
 .todo-detail .job-parts { margin-top: 8px; }
+/* to-do #2198: a tap on another top-bar control while a popover is open reaches it (over the popover's backdrop), so
+   one tap switches; the board closes the open popover as it opens the next */
+.top > button, .top > .status > button { position: relative; z-index: 9; }
+/* to-do #2198: the Keys sheet's Reset layout and Close under a finger */
+@media (pointer: coarse) { .sheet-actions .chip, .sheet-actions .send { min-height: 44px; padding-left: 14px; padding-right: 14px; } }
+/* to-do #2198: the plan chip's sign in em, so it grows with Text size as the percent beside it does */
+.plan-chip .notice-sign svg { width: 1.15em; height: 1.15em; }
+/* to-do #2198: the plan popover's key: what the tick on a bar is, and what amber and red mean (each colour with its word) */
+.plan-pop-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); margin-top: -4px; }
+.plan-pop-legend .lg { display: inline-flex; align-items: center; gap: 6px; }
+.plan-pop-legend .lg-swatch { flex: none; width: 10px; height: 8px; border-radius: 2px; }
+.plan-pop-legend .lg-tick { width: 2px; height: 10px; border-radius: 0; background: var(--text); }
+.plan-pop-legend .lg-warn { background: var(--warn); }
+.plan-pop-legend .lg-bad { background: var(--bad); }
+/* to-do #2198: at 320 px the top bar stays one row: the connection chip is its dot alone (its word stays in its
+   aria-label, title and popover) when the Claude menu is there too, the chips and gaps a little tighter */
+@media (max-width: 360px) {
+  .top { gap: 4px; padding-left: 10px; padding-right: 10px; }
+  .top .chip { padding-left: 6px; padding-right: 6px; }
+  .top:has(.session-chip) .chip.conn .conn-word, .top:has(.session-chip) .chip.conn .conn-word-short { display: none; }
+  .top:has(.session-chip) .chip.conn { min-width: 32px; justify-content: center; }
+}
+@media (max-width: 360px) and (pointer: coarse) { .top .chip.conn { min-width: 44px; } }
+/* to-do #2204: a closed waiting row's why line: the words cut with "…", then "+N more" (Utils/RowFit.js) counting the
+   waits that did not show */
+.row.todo .row-sub.wait-why { display: flex; align-items: baseline; gap: 6px; }
+.row.todo .wait-why .why-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.todo .wait-why .why-more { flex: none; font-size: 12px; color: var(--text); padding: 0 6px; border: 1px solid var(--grid); border-radius: 8px; background: var(--panel2); }
+.row.todo .wait-why .why-more:empty { display: none; }
+/* to-do #2204 (parts review): measured with a finger, the lane divider's 44 px grab took 8 px of a to-do's tick box at
+   1032, and the closed meta's sideways clip 8 px of a leading "+N": the tick moves clear of the divider, and the clip
+   edge moves out (padding) while the meta stays where it was (the negative margin) */
+@media (pointer: coarse) and (min-width: 600px) { .row.todo button.tick { margin-left: 8px; } }
+@media (pointer: coarse) { .row.todo:not(.open) .row-meta { padding-left: 9px; margin-left: -9px; } }
+@media (pointer: coarse) and (min-width: 600px) {
+  @container todo-rows (max-width: 520px) { .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-meta { padding-left: 39px; } } /* under the title, which moved with its tick */
+}
+/* to-do #2198: with the Claude menu too, 320 px has no room for the brand icon (the name stays for a screen reader); at
+   the larger text sizes the Claude chip starts the second row (before the status line), so Search never wraps alone */
+@media (max-width: 360px) {
+  .top:has(.session-chip) .brand-icon { display: none; }
+  .top:has(.session-chip) .brand { min-width: 0; }
+  .ts-big .top .session-chip { order: 4; }
+}
+/* to-do #2204: under a finger, a closed row's "+N" and the buttons under it (Answer in Chat, Bring back) keep their 44 px
+   apart (at Huge the buttons' own boxes took 6 px of it) */
+@media (pointer: coarse) { .row.todo:not(.open) .row-head:has(> .row-back, .row-extra) { row-gap: 10px; } }

@@ -10,6 +10,7 @@ module Component.Board
   , State
   , initialState
   , header
+  , closePopovers
   , toast
   ) where
 
@@ -154,7 +155,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, scrollStartById, setVar, inReactBar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -797,7 +798,7 @@ header s =
     , if isJust (s.status >>= _.session) then SessionMenu.chip (sessionIn s) else compactButton s -- directly left of the gear (#1479, #1550); story #357: Compact, Clear and Restart in one chip
     , Settings.gearButton (settingsView s)
     , Search.searchButton -- story #326: the app shows this board, so this is its search button too
-    , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, testId "board.keys", HP.title "Keys (?)" ] [ HH.text "?" ]
+    , HH.button [ cls [ "help-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, HP.id "keys-btn", testId "board.keys", HP.title "Keys (?)", HP.attr (HH.AttrName "aria-label") "Keys and layout", HP.attr (HH.AttrName "aria-expanded") (if s.keysOpen then "true" else "false") ] [ HH.text "?" ]
     , if s.noticesOpen then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ToggleNotices, testId "board.noticesBackdrop" ] [] else HH.text "" -- to-do #2015: a tap outside the open notices closes them, as the other popovers
     , Notices.list { notices: noticesOf s, open: s.noticesOpen, now: s.now }
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
@@ -1396,7 +1397,7 @@ keysSheet many src =
   HH.div [ cls [ "sheet" ], testId "board.keysSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Keys" ]
     [ HH.div [ cls [ "sheet-body" ] ]
         ( [ HH.h2_ [ HH.text "Keys" ] ]
-            <> map (\(Tuple k d) -> HH.div [ cls [ "key-row" ] ] [ HH.span [ cls [ "mono", "key" ] ] [ HH.text k ], HH.span_ [ HH.text d ] ]) keyList
+            <> map (\(Tuple k d) -> HH.div [ cls [ "key-row" ] ] [ HH.span [ cls [ "mono", "key" ] ] [ HH.text k ], HH.span_ [ HH.text d ] ]) (keyList many)
             <>
               [ HH.h2_ [ HH.text "Sources" ]
               , HH.div [ cls [ "key-row" ], testId "board.source.changes" ] [ HH.span [ cls [ "key" ] ] [ HH.text many ], HH.span [ cls [ if src.stale || not src.setUp then "warn" else "dim" ] ] [ HH.text src.text ] ]
@@ -1404,13 +1405,19 @@ keysSheet many src =
             <>
               [ HH.div [ cls [ "sheet-actions" ] ]
                   [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ResetLayout, testId "board.resetLayout", HP.title "Every lane shown, in the first order, default widths" ] [ HH.text "Reset layout" ]
-                  , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys ] [ HH.text "Close" ]
+                  , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleKeys, HP.id "keys-close", testId "board.keysClose" ] [ HH.text "Close" ]
                   ]
               ]
         )
     ]
 
 -- ---------------------------------------------------------------- actions
+
+-- | To-do #2198: the top bar's popovers (plan, connection, notices, the Claude menu) all closed. Opening any one of them,
+-- | or a sheet (Settings, Search, Keys), closes the others, so a tap on another chip while one is open switches in one
+-- | tap (board.css lifts the top bar's controls over the popovers' backdrop).
+closePopovers :: State -> State
+closePopovers st = st { planPop = false, connPop = false, noticesOpen = false, sessionMenu = false, sessionAsk = Nothing }
 
 handleAction :: forall o m. MonadAff m => MonadBridge m => Action -> H.HalogenM State Action () o m Unit
 handleAction = case _ of
@@ -1600,7 +1607,7 @@ handleAction = case _ of
             H.modify_ _ { installAskedAt = now, rowNote = Just { text: "Asked Claude to install", at: s.now } }
             round [ PollThread ]
           Left e -> H.modify_ _ { rowNote = Just { text: "Not sent: " <> errorText e, at: s.now } }
-  ToggleNotices -> H.modify_ \st -> st { noticesOpen = not st.noticesOpen }
+  ToggleNotices -> H.modify_ \st -> if st.noticesOpen then st { noticesOpen = false } else (closePopovers st) { noticesOpen = true }
   NoticeAct kind -> do
     H.modify_ _ { noticesOpen = false }
     case kind of
@@ -1767,7 +1774,9 @@ handleAction = case _ of
     -- R6: the new tree first, so the save that follows writes it
     H.modify_ \st -> st { dock = Dock.fromLanes st.width Lanes.defaultLayout Lanes.allLanes, autos = M.empty, moveTarget = Nothing }
     setLayout true (const Lanes.defaultLayout)
+    wasKeys <- H.gets _.keysOpen
     H.modify_ _ { keysOpen = false, laneMenu = Nothing }
+    when wasKeys (liftEffect (focusById "keys-btn"))
   GripDown l e -> do
     s <- H.get
     let v = viewOf s
@@ -1993,6 +2002,7 @@ handleAction = case _ of
   ToggleTodo id -> do -- a tap opens a row to its detail (#1999); the open ones are kept for a reload
     s <- H.modify \st -> st { openTodos = if elem id st.openTodos then delete id st.openTodos else cons id st.openTodos, cursor = Just ("todo:" <> show id) }
     liftEffect (Prefs.set "openTodos" (joinWith "," (map show s.openTodos)))
+    when (elem id s.openTodos) (liftEffect (revealOpened (domId ("todo:" <> show id)))) -- to-do #2204: its reasons in view
     loadImages -- to-do #212: an open row's pictures
   AskTodo id -> handleAction (ReplyTo { kind: "todo", id, ref: "", snippet: "" }) -- Reply on a to-do (#1999, #2013)
   TapAnywhere e -> do
@@ -2185,7 +2195,9 @@ handleAction = case _ of
               Left e -> failed e
               Right _ -> H.modify_ _ { threadMore = false }
   ToBottom -> toBottom
-  ToggleKeys -> H.modify_ \st -> st { keysOpen = not st.keysOpen, settingsOpen = false }
+  ToggleKeys -> do -- to-do #2198: open, the focus on its Close; closed, back on "?"
+    s <- H.modify \st -> (if st.keysOpen then st else closePopovers st) { keysOpen = not st.keysOpen, settingsOpen = false }
+    liftEffect (focusById (if s.keysOpen then "keys-close" else "keys-btn"))
   TokenInput t -> H.modify_ _ { tokenDraft = t }
   TokenKey e -> when (KE.key e == "Enter") (handleAction SaveToken)
   SaveToken -> do
@@ -2254,7 +2266,7 @@ handleAction = case _ of
     if on then loadStars else toBottom
   StarJump key -> starJump key
   SearchOpen -> do -- story #326: the last search stays in the box and is asked again
-    H.modify_ \st -> st { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
+    H.modify_ \st -> (closePopovers st) { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
     liftEffect Search.selectBox -- UI review: the old words selected, so typing replaces them
     -- code review: the kept words are asked again (the old answer would miss what came since); "Searching…" meanwhile
     s <- H.modify \st -> st { search = st.search { seq = st.search.seq + 1, asked = "", sel = 0 } }
@@ -2577,7 +2589,7 @@ handleAction = case _ of
     stay <- H.gets \st -> st.settingsOpen && unpaired st.shell
     unless stay do
       savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
-      H.modify_ \st -> st { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
+      H.modify_ \st -> (if open then closePopovers st else st) { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
       liftEffect (focusById (if open then "settings-close" else "settings-btn"))
       when open (liftAff History.line >>= \l -> H.modify_ _ { historyLine = l }) -- story #213
       when open (transcriptLine Nothing) -- story #152
@@ -2813,20 +2825,20 @@ handleAction = case _ of
           H.modify_ \st -> st { compactBox = st.compactBox { busy = false, error = Just (SessionMenu.whyText "compact" (errorText e)) }, sessionRefused = if open then st.sessionRefused else Just (SessionMenu.refusedText "compact" (errorText e)) }
           when open (liftEffect (focusById "compact-note"))
   PlanPopover open -> do
-    H.modify_ _ { planPop = open }
+    H.modify_ \st -> (if open then closePopovers st else st) { planPop = open }
     liftEffect (focusById (if open then "plan-settings-link" else "plan-chip-btn"))
   PlanPopSettings -> do
     H.modify_ _ { planPop = false }
     handleAction (SettingsShow SettingsTab.Tokens)
   ConnPopover open -> do
-    H.modify_ _ { connPop = open }
+    H.modify_ \st -> (if open then closePopovers st else st) { connPop = open }
     liftEffect (focusById (if open then "conn-settings-link" else "conn-chip-btn"))
   KeepBoxFocus e -> liftEffect (preventDefault e)
   ConnPopSettings -> do
     H.modify_ _ { connPop = false }
     handleAction (SettingsShow SettingsTab.Connection)
   SessionMenu open -> do
-    H.modify_ \st -> st { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing, sessionRefused = if open then Nothing else st.sessionRefused, sessionAfterSeen = if open then maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) else st.sessionAfterSeen } -- a stale answer or result never sits beside the menu (UI review 3)
+    H.modify_ \st -> (if open then closePopovers st else st) { sessionMenu = open, sessionAsk = Nothing, compactNote = Nothing, sessionRefused = if open then Nothing else st.sessionRefused, sessionAfterSeen = if open then maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) else st.sessionAfterSeen } -- a stale answer or result never sits beside the menu (UI review 3)
     liftEffect (focusById (if open then "session-item-compact" else "session-btn"))
   SessionPick k -> do
     s <- H.get
@@ -3005,6 +3017,9 @@ key = case _ of
       H.modify_ _ { settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
       liftEffect (focusById "settings-btn")
       settingsClosed
+    else if s.keysOpen && isNothing s.dockDrag then do -- to-do #2198: the Keys sheet closes, the focus back on "?" (escape blurs)
+      H.modify_ _ { keysOpen = false }
+      liftEffect (focusById "keys-btn")
     else escape s
   Search -> handleAction SearchOpen -- story #326
   Filter -> do

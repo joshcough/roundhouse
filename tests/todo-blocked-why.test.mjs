@@ -9,7 +9,8 @@ const Z = "Asia/Manila";
 const NOW = Date.UTC(2026, 11, 22, 4, 0); // Dec 22 12:00 in Manila
 const JAN10 = Date.UTC(2027, 0, 9, 16, 0); // Jan 10 2027 00:00 in Manila
 const opts = {now: NOW, zone: Z, one: "PR", changes: [{id: "gh:o/r#462", ref: "#462", title: "Fit the top bar"}]};
-const why = waits => blockedWhy({id: 9, title: "T", waits}, opts);
+// the pieces of the closed line (`parts`) have their own test below
+const why = waits => { const w = blockedWhy({id: 9, title: "T", waits}, opts); if (!w) return w; const {parts, ...rest} = w; return rest; };
 
 test("a row that waits on a date only: dated, its day closed, the day and time opened, in the device's zone", () => {
   const w = why([{notBefore: JAN10, label: "from MAC WORDS"}]);
@@ -44,6 +45,13 @@ test("a mix: rows, changes, agents, then the date after a dot; a kind this board
   assert.deepEqual(why([{label: "a robot"}]).lines, [{text: "Waits on a robot", target: "", warn: false}]);
 });
 
+test("to-do #2204: the closed line in pieces, each wait with the words before it, joined they are the line", () => {
+  const w = blockedWhy({waits: [{agent: "a1", label: "x"}, {todo: 3, title: "A"}, {notBefore: JAN10}, {change: "gh:o/r#462", label: "#462"}]}, opts);
+  assert.deepEqual(w.parts, [{sep: "Waits on ", text: "#3 A"}, {sep: ", ", text: "PR #462"}, {sep: ", ", text: "agent x"}, {sep: " · ", text: "until Jan 10 2027"}]);
+  assert.equal(w.parts.map(p => p.sep + p.text).join(""), w.short);
+  assert.deepEqual(blockedWhy({waits: [{notBefore: JAN10}]}, opts).parts, [{sep: "Waits until ", text: "Jan 10 2027"}]);
+});
+
 test("nothing to say: no waits, a done row, junk", () => {
   assert.equal(blockedWhy({id: 1, title: "T"}), null);
   assert.equal(blockedWhy({id: 1, done: true, waits: [{todo: 2}]}), null);
@@ -58,7 +66,7 @@ test("from what the bridge serves: a dated row and a row waiting on another", ()
   const c = todosAdd(box, {title: "After", kind: "for-claude"}, NOW);
   todosAct(box, c.id, "block", NOW, {waitsOn: [String(a.id)]});
   const served = new Map(todosView(box, null, {now: NOW}).todos.map(r => [r.title, r]));
-  assert.deepEqual(blockedWhy(served.get("Later on"), opts), {dated: true, until: JAN10, short: "Waits until Jan 10 2027", lines: [{text: "Waits until Jan 10 2027 00:00", target: "", warn: false}]});
+  assert.deepEqual(blockedWhy(served.get("Later on"), opts), {dated: true, until: JAN10, short: "Waits until Jan 10 2027", parts: [{sep: "Waits until ", text: "Jan 10 2027"}], lines: [{text: "Waits until Jan 10 2027 00:00", target: "", warn: false}]});
   assert.equal(blockedWhy(served.get("After"), opts).lines[0].text, "Waits on #" + a.id + " First");
   assert.equal(blockedWhy(served.get("First"), opts), null);
 });

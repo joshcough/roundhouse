@@ -168,7 +168,9 @@ export function dayText(ms, now = Date.now(), zone = undefined) {
 // {change, label (its ref), problem?}; a change's title is never served on the row (the privacy rule), so the board
 // passes its changes ({id, ref, title}) and `one`, its word for one change ("PR"). `dated`: it waits on a date only
 // (the board draws those under Scheduled, not Blocked). null for a row that waits on nothing.
-/** {dated, until (the latest date's ms, 0: none), short, lines: [{text, target ("todo:3" | "agent:x" | "change:y" | ""), warn}]}, or null. */
+// `parts` (to-do #2204): `short` in pieces, each wait with the words before it ({sep, text}; joined they are `short`), so
+// the board can count the waits a cut line did not show ("+2 more").
+/** {dated, until (the latest date's ms, 0: none), short, parts: [{sep, text}], lines: [{text, target ("todo:3" | "agent:x" | "change:y" | ""), warn}]}, or null. */
 export function blockedWhy(r, {now = Date.now(), zone = undefined, changes = [], one = "Change"} = {}) {
   const ws = !r || r.done || !Array.isArray(r.waits) ? [] : r.waits.filter(w => w && typeof w === "object");
   if (!ws.length) return null;
@@ -195,8 +197,9 @@ export function blockedWhy(r, {now = Date.now(), zone = undefined, changes = [],
     ...other.map(w => w.label),
   ];
   const until = times.length ? dayText(Math.max(...times), now, zone) : "";
-  const short = on.length ? "Waits on " + on.join(", ") + (until ? " · until " + until : "") : "Waits until " + until;
-  return {dated: !on.length, until: times.length ? Math.max(...times) : 0, short, lines};
+  const parts = on.length ? [...on.map((text, i) => ({sep: i ? ", " : "Waits on ", text})), ...(until ? [{sep: " · ", text: "until " + until}] : [])] : [{sep: "Waits until ", text: until}];
+  const short = parts.map(p => p.sep + p.text).join("");
+  return {dated: !on.length, until: times.length ? Math.max(...times) : 0, short, parts, lines};
 }
 
 /** A finished run of a recurring row (story #324): "Run 3 · Dec 19 07:12", at when it was ticked. */

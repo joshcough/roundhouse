@@ -624,10 +624,10 @@ svg.graph { overflow: visible; }
 /* #2011: Roundhouse's ticks on his message: grey ✓ sent, grey ✓✓ delivered, blue ✓✓ read. His bubble is a tint of the
    accent (as in the app), not solid accent, so a blue tick shows on it; the ticks are full strength, not the meta's .8. */
 .bubble.mine .meta { opacity: 1; align-items: center; }
-.bubble.mine .meta .mono { color: var(--dim); }
+.bubble.mine .meta .mono { color: #A3ACCF; }
 .bubble .meta { opacity: 1; } .bubble .meta .time, .bubble .meta .mono, .bubble .meta .origin, .bubble .meta .star-btn:not(.on), .bubble .meta .react-btn { color: #A3ACCF; } /* to-do #2291 UI review: 5.5:1 or more on either bubble (dim at 80% was 3.1:1); the guide's lifted dim, a step up */
 .bubble .meta .time { font-variant-numeric: tabular-nums; } /* each bubble's own time; the full date on hover */
-.bubble .meta .origin { color: var(--dim); border: 1px solid var(--mine-edge); border-radius: 6px; padding: 0 5px; line-height: 15px; } /* to-do #340: the device he sent it from */
+.bubble .meta .origin { color: #A3ACCF; border: 1px solid var(--mine-edge); border-radius: 6px; padding: 0 5px; line-height: 15px; } /* to-do #340: the device he sent it from */
 .tick { font-size: 13px; font-weight: 700; letter-spacing: -.18em; padding-right: .18em; color: var(--tick); }
 .tick.read { color: var(--tick-read); }
 /* Roundhouse's TypingBubble: three dots rising in turn, in an incoming bubble */
@@ -1736,7 +1736,6 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
   .compose-row textarea, .lane-menu .chip, button.group, .step-input, .watcher-run, .watcher-card-head .send, .watcher-pass-fold > summary { min-height: 44px; }
   .tab, .subtab, .about-clear, .react-opt { min-width: 44px; }
   .about-clear, .react-opt { min-height: 44px; }
-  .bubble .meta .reaction-badge { min-width: 44px; min-height: 44px; } /* to-do #2291 UI review: it opens the picker, so it is a finger's size */
   .about-answers label { min-height: 44px; }
   .about-answers input { width: 20px; height: 20px; }
   .subtab { text-align: center; }

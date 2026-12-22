@@ -4156,7 +4156,7 @@ toBottom = do
     let e = HTMLElement.toElement h
     height <- liftEffect (Element.scrollHeight e)
     liftEffect (Element.setScrollTop height e)
-  H.modify_ _ { atBottom = true, newPill = false, searchBack = false }
+  H.modify_ \st -> st { atBottom = true, newPill = false, searchBack = false, newAfter = last st.rows }
 
 -- | To-do #2291: the chat's first draw. Where he was reading when the page last left the screen (the app reopened, a
 -- | reload), that note where it was on screen; else, or when that note is not drawn, the end. Once: later draws follow
@@ -4170,7 +4170,9 @@ toPlace = do
       ok <- liftEffect (Kept.restorePlace raw)
       if ok then do
         fb <- chatFromBottom
-        H.modify_ _ { atBottom = maybe true (_ < 40.0) fb, newPill = false, searchBack = false }
+        let at = maybe true (_ < 40.0) fb
+        -- to-do #2291 UI review: notes that came while he was on another tab bring the pill back with him
+        H.modify_ \st -> st { atBottom = at, newPill = not at && isJust st.newAfter && newSince st.newAfter st.rows > 0, searchBack = false }
       else toBottom
     _ -> toBottom
 
@@ -4547,7 +4549,7 @@ applyThread j = for_ (decodeThread j) \th -> do
     st <- H.get
     let rows = mergeRows st.rows (keepStars st.starring st.rows (keepReactions st.reacting st.rows th.rows.items))
     let grew = newAtEnd st.rows rows -- to-do #2271: only a row after the newest (not history merged in above) is "new"
-    H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom), newAfter = if st.newPill then st.newAfter else last st.rows }
+    H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom), newAfter = if st.newPill || not (chatOn st) then st.newAfter else last st.rows } -- UI review: held while Chat is off screen, so notes that came meanwhile still count
     when (chatOn st) markSeen
     when st.starredOpen loadStars -- story #212: a star from another device shows in the open list at the next change
     case st.restoreFromBottom of

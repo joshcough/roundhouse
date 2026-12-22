@@ -1,0 +1,2 @@
+- Settings > Tokens > Plan pace: the board words the pace sentence and its facts itself (views/plan-usage.mjs paceWords) from the numbers the bridge serves; the bridge still serves the same words for an older board (thin bridge M10, to-do #2045).
+- The board's build stamp hashes views/*.mjs too, so an edit to a shared views file alone marks bridge/board stale and live rebuilds it; the fast tier builds the board and runs its tests on such a change (to-do #2031).

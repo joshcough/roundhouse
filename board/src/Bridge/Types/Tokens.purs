@@ -13,6 +13,7 @@ module Bridge.Types.Tokens
   , TokenSwitch
   , TokensPage
   , Pace
+  , decodePace
   , decodeTokensPage
   , moneyFine
   , moneyText
@@ -121,14 +122,19 @@ type Pace =
 
 type TokensPage = { report :: Maybe TokenReport, scanning :: Boolean, from :: String, dir :: String, switches :: Array TokenSwitch, pace :: Maybe Pace, plan :: Maybe PlanUsage, planCommand :: String, planSettings :: String, coordFile :: String }
 
+-- | The words (line, facts) are made here from the served numbers (views/plan-usage.mjs paceWords, thin bridge M10); an
+-- | older bridge's pace (no `at`): its served line and facts.
+foreign import paceWordsOf :: Json -> { ok :: Boolean, line :: String, facts :: Array String }
+
 decodePace :: Json -> Maybe Pace
 decodePace j = do
   o <- obj j
+  let words = paceWordsOf j
   pure
     { on: boolOr false o "on"
     , status: strOr "off" o "status"
-    , line: strOr "" o "line"
-    , facts: strs o "facts"
+    , line: if words.ok then words.line else strOr "" o "line"
+    , facts: if words.ok then words.facts else strs o "facts"
     , limit: round <$> num o "limit"
     , base: round (fromMaybe 3.0 (num o "base"))
     , used: field o "reading" >>= obj >>= \r -> num r "used"

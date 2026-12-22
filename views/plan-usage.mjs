@@ -1,7 +1,8 @@
 // views/plan-usage.mjs: how plan usage is worded and ordered (thin bridge, audit M10). Pure functions of a window's key
 // and numbers, so the board (Bridge/Types/PlanUsage.js, by FFI), the status line tool (tools/statusline-usage.mjs) and
 // the bridge's pace words (bridge/pace.mjs) say the same thing. The bridge serves the facts (bridge/plan-usage.mjs usageView);
-// the label and the order are made here.
+// the label and the order are made here. The Plan pace words (paceWords) too: the bridge works out the numbers.
+import {spanText} from "./words.mjs";
 const LABELS = {five_hour: "5-hour", seven_day: "This week", spend_limit: "Spend limit"};
 // period: a spend limit's own (daily, weekly, monthly), when known: a monthly one reads like the week does
 export const windowLabel = (k, period) => k === "spend_limit" && period === "monthly" ? "This month" : LABELS[k] || (/^seven_day_/.test(k) ? "This week, " + k.slice(10).replace(/^./, c => c.toUpperCase()) : k);
@@ -14,4 +15,42 @@ export function shortLine(view) {
   const name = w => w.key === "seven_day" ? "week" : w.key === "five_hour" ? "5h" : w.key === "spend_limit" ? "spend" : windowLabel(w.key).toLowerCase();
   const ws = sortWindows(view.windows);
   return ws.length ? "plan: " + ws.map(w => `${name(w)} ${Math.round(w.used)}%`).join(" · ") : "";
+}
+
+// The Plan pace sentence and the facts under it (Settings > Tokens > Plan pace; thin bridge M10). bridge/pace.mjs
+// pacePlan works out the numbers and serves them; the board words them from the served pace (Bridge/Types/Tokens.js),
+// and the bridge still serves `line` and `facts`, made here, for an older board.
+// p: {on, base, status, limit, by, window: {period, left, resetsAt} | null, source, usedNow, evenNow, since, reading, at}
+// (at: the bridge's clock when the numbers were worked out: "resets in" and "entered … ago" count from it).
+const HOUR = 3600000;
+const pct1 = n => Math.round(n);
+const daysText = ms => { const h = Math.max(0, Math.round(ms / HOUR)); return h < 24 ? `${h} h` : `${Math.floor(h / 24)} d ${h % 24} h`; };
+const workers = n => `${n} worker${n === 1 ? "" : "s"}`;
+const tokenWords = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(Math.round(n));
+const AUTO_FACT = "From Claude Code's own figures: see Plan usage above.";
+const HEADS = {spent: "Plan used up", ahead: "Using it faster than an even pace", behind: "Using it slower than an even pace", "on track": "On an even pace"};
+
+/** {line, facts[]} for a pace (bridge/pace.mjs pacePlan's numbers, as served). */
+export function paceWords(p) {
+  const base = p.base, now = p.at, w = p.window, facts = [];
+  const normally = p.limit === base || p.limit === 0 ? "" : ` (normally ${base})`;
+  if (!p.on) return {line: `Pacing is off: up to ${workers(base)} at once.`, facts};
+  if (p.usedNow == null) { // no usable weekly figure
+    if (p.by && w) { // paced on the 5-hour window or a spend limit alone
+      const line = `${windowLabel(p.by, w.period)}: ${pct1(w.left)}% left, resets in ${spanText(w.resetsAt - now)}. Limit now: ${p.limit === 0 ? "no new workers until the reset" : workers(p.limit) + " at once"}${normally}.`;
+      return {line, facts: [AUTO_FACT]};
+    }
+    return {line: p.status === "stale" ? `The reset has passed: enter this week's reading. Until then: up to ${workers(base)} at once.` : `Enter how much of your weekly plan is used and when it resets. Until then: up to ${workers(base)} at once.`, facts};
+  }
+  const setBy = p.by && w ? `, set by the ${windowLabel(p.by).toLowerCase()} limit: ${pct1(w.left)}% left, resets in ${spanText(w.resetsAt - now)}` : "";
+  const line = `${HEADS[p.status]}: about ${pct1(p.usedNow)}% used, an even pace is ${pct1(p.evenNow)}% by now. Limit now: ${p.limit === 0 ? "no new workers" + (p.by ? "" : " until the reset") : workers(p.limit) + " at once"}${normally}${setBy}.`;
+  if (p.source === "auto") return {line, facts: [AUTO_FACT]}; // Claude Code's figure already holds this Mac's use
+  const r = p.reading, since = p.since;
+  facts.push(`Your reading: ${pct1(r.used)}% used, entered ${now - r.at < HOUR ? "just now" : daysText(now - r.at) + " ago"}. Resets in ${daysText(r.resetAt - now)}.`);
+  if (since && since.tokens <= 0) facts.push("No use on this Mac since the reading.");
+  else if (since) facts.push(`Since the reading this Mac used ${tokenWords(since.tokens)} tokens${since.pct != null ? `, about ${since.pct}% more of the plan` : ""}.`);
+  else facts.push("Tokens since the reading are counted once the token report has run.");
+  if (since && since.tokens > 0 && since.pct == null) facts.push("Not enough use counted before the reading to turn tokens into a percent: the reading is used as it is.");
+  facts.push("Use on other computers is not counted here: enter a new reading to catch it up.");
+  return {line, facts};
 }

@@ -2,7 +2,7 @@
 // as "trying". No simulator and not the whole suite: the full suite runs queued after (tools/live-suite.mjs).
 //   node tools/live-fast.mjs <checkout> [--base <ref>]      run it on the checkout's HEAD; exit 0 and a stamp when it passed
 // The tier, from the files changed since the merge base with <ref> (default origin/main):
-//   - board/ changed: the board build (board/: npm run build; npm ci first when board/node_modules is missing), then the
+//   - board/ or a shared views/*.mjs changed (the board bundles them, to-do #2031): the board build (board/: npm run build; npm ci first when board/node_modules is missing), then the
 //     built files must equal the committed bridge/board/ and the SOURCE stamp must match (node board/tools/stamp.mjs
 //     --check), as CI's board job checks; the commit must change no built file (BUILT_CHECKOUT_SKIP, to-do #1418);
 //   - a Swift package changed (swift/, app/vendor/<pkg>/): `swift build` in it; app/App changed: an xcodebuild build for
@@ -63,14 +63,17 @@ export function testsFor(changed, tests, read) {
       if (text(t).includes(needle)) out.add(t);
     }
   }
-  if (changed.some(f => f.startsWith("board/") || f.startsWith("bridge/board/"))) for (const t of ["tests/board-build.test.mjs", "tests/board.test.mjs"]) if (tests.includes(t)) out.add(t);
+  if (changed.some(f => boardSource(f) || f.startsWith("bridge/board/"))) for (const t of ["tests/board-build.test.mjs", "tests/board.test.mjs"]) if (tests.includes(t)) out.add(t);
   return [...out].sort();
 }
+
+// A file the board's build reads: board/, or a shared views/*.mjs its FFI files bundle (to-do #2031; the stamp hashes them).
+export const boardSource = f => f.startsWith("board/") || /^views\/[^/]+\.mjs$/.test(f);
 
 // The build steps for the changed files: [{name, cmd, args, cwd}] (cwd relative to the checkout).
 export function buildsFor(changed, exists = () => true) {
   const steps = [];
-  if (changed.some(f => f.startsWith("board/"))) {
+  if (changed.some(boardSource)) {
     if (!exists("board/node_modules")) steps.push({name: "board npm ci", cmd: "npm", args: ["ci", "--no-audit", "--no-fund"], cwd: "board"});
     steps.push({name: "board build", cmd: "npm", args: ["run", "build"], cwd: "board"});
     // no "built files committed" check: since #89 a branch never commits bridge/board (main's CI and live.sh --build make it)

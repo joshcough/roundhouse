@@ -21,10 +21,10 @@
 // on: a `- pace by plan: on|off` line under `## Limits` in coordinator.md when there is one (`forced`), else the
 // board's switch.
 // Pure but for readPace / writePace (no clock: callers pass now).
-import {spanText} from "../views/words.mjs"; // the one span spec, the board's too ("42m", "1h 05m", "3d")
+import {paceWords} from "../views/plan-usage.mjs"; // the pace's words (the board's too)
 import fs from "node:fs";
 import path from "node:path";
-import {liveWindows, usageLimit, windowLabel, STILL_MS} from "./plan-usage.mjs";
+import {liveWindows, usageLimit, STILL_MS} from "./plan-usage.mjs";
 
 export const PACE_FILE = "pace.json";
 export const PACE_BODY_MAX = 1024;
@@ -94,41 +94,34 @@ function spent(byHour, from, to) {
   return {tokens, usd};
 }
 
-const pct1 = n => Math.round(n);
-const daysText = ms => { const h = Math.max(0, Math.round(ms / HOUR_MS)); return h < 24 ? `${h} h` : `${Math.floor(h / 24)} d ${h % 24} h`; };
-const workers = n => `${n} worker${n === 1 ? "" : "s"}`;
-
 /**
  * The pace now. pace: readPace's; report: the token report (or null); base: the worker limit without pacing; now: ms.
  * auto: bridge/plan-usage.mjs's reading (or null); forced: the coordinator.md line (true/false), null when it has none.
- * Answers {on, set (board|coordinator), source (typed|auto), status, limit, by (the window that lowered it), base, line,
- * facts[], reading (the typed one), usedNow, evenNow, since, resetField}: `limit` is what the queue uses (null: the
- * base applies), `line` the one sentence the board and the queue show.
+ * Answers {on, set (board|coordinator), source (typed|auto), status, limit, by (the window that lowered it), window
+ * ({period, left, resetsAt} of `by`), base, at (now), line, facts[], reading (the typed one), usedNow, evenNow, since,
+ * resetField}: `limit` is what the queue uses (null: the base applies). `line` and `facts` are the words the board shows:
+ * views/plan-usage.mjs paceWords makes them from the rest (the board does the same from what is served).
  */
-export function pacePlan({pace, report = null, base = 3, now, auto = null, forced = null}) {
+export function pacePlan(args) {
+  const out = paceNumbers(args);
+  return Object.assign(out, paceWords(out));
+}
+function paceNumbers({pace, report = null, base = 3, now, auto = null, forced = null}) {
   const typed = pace && pace.reading || null;
-  const out = {on: forced == null ? !!(pace && pace.on) : !!forced, set: forced == null ? "board" : "coordinator", source: "typed", status: "off", limit: null, by: null, base, line: "", facts: [], reading: typed, usedNow: null, evenNow: null, since: null, resetField: typed ? localField(typed.resetAt) : ""};
-  if (!out.on) { out.line = `Pacing is off: up to ${workers(base)} at once.`; return out; }
+  const out = {on: forced == null ? !!(pace && pace.on) : !!forced, set: forced == null ? "board" : "coordinator", source: "typed", status: "off", limit: null, by: null, window: null, base, at: now, line: "", facts: [], reading: typed, usedNow: null, evenNow: null, since: null, resetField: typed ? localField(typed.resetAt) : ""};
+  if (!out.on) return out;
   const live = liveWindows(auto, now), week = live.seven_day;
   const useAuto = week && (!typed || week.at >= typed.at || typed.resetAt <= now);
   const r = useAuto ? {used: week.used, resetAt: week.resetsAt, at: week.at} : typed;
   if (useAuto) out.source = "auto";
   const other = usageLimit(auto, base, now, ["five_hour", "spend_limit"]); // the 5-hour window, a spend limit: only ever lower it
-  const lower = () => {
-    if (!other || other.limit >= base || (out.limit != null && other.limit > out.limit)) return; // it sets (or shares) the limit: say so
-    out.limit = other.limit; out.by = other.by;
-  };
-  const autoFact = () => out.facts.push("From Claude Code's own figures: see Plan usage above.");
+  const setBy = () => { out.by = other.by; out.window = {...(live[other.by].period ? {period: live[other.by].period} : {}), left: other.left, resetsAt: live[other.by].resetsAt}; };
   if (!r || r.resetAt - now <= 0) {
     out.status = r ? "stale" : "none";
     if (other) { // no weekly figure, but a 5-hour window or a spend limit came: pace on that alone
-      const w = live[other.by];
-      out.status = other.limit === 0 ? "spent" : "on track"; out.limit = other.limit; out.by = other.by;
+      out.status = other.limit === 0 ? "spent" : "on track"; out.limit = other.limit; setBy();
       if (other.by === "spend_limit") out.source = "auto"; // a spend limit is the account's limit: no weekly form. Only a 5-hour window: the weekly form is still wanted
-      out.line = `${windowLabel(other.by, w.period)}: ${pct1(other.left)}% left, resets in ${spanText(w.resetsAt - now)}. Limit now: ${other.limit === 0 ? "no new workers until the reset" : workers(other.limit) + " at once"}${other.limit === base || other.limit === 0 ? "" : ` (normally ${base})`}.`;
-      autoFact(); return out;
     }
-    out.line = r ? `The reset has passed: enter this week's reading. Until then: up to ${workers(base)} at once.` : `Enter how much of your weekly plan is used and when it resets. Until then: up to ${workers(base)} at once.`;
     return out;
   }
   if (!useAuto) { out.reading = r; out.resetField = localField(r.resetAt); } // `reading` stays the typed one: the board's form shows it
@@ -142,27 +135,15 @@ export function pacePlan({pace, report = null, base = 3, now, auto = null, force
   const add = since && rate ? since.usd * rate : 0;
   const usedNow = Math.min(100, r.used + add);
   const evenNow = Math.min(100, Math.max(0, (1 - left / WEEK_MS) * 100));
-  out.usedNow = Math.round(usedNow * 10) / 10; out.evenNow = Math.round(evenNow * 10) / 10;
+  out.usedNow = usedNow; out.evenNow = evenNow; // unrounded: the words round them once (views/plan-usage.mjs paceWords); a figure rounded here first could read a point higher
   out.since = since ? {tokens: Math.round(since.tokens), usd: Math.round(since.usd * 100) / 100, pct: rate ? Math.round(add * 10) / 10 : null} : null;
   const remDays = left / 86400000, ratio = ((100 - usedNow) / remDays) / (100 / 7);
   const d = usedNow - evenNow;
   out.status = usedNow >= 100 ? "spent" : d > PACE_SLACK ? "ahead" : d < -PACE_SLACK ? "behind" : "on track";
   out.limit = out.status === "spent" ? 0 : Math.max(1, Math.min(base, Math.round(base * ratio)));
-  const head = {spent: "Plan used up", ahead: "Using it faster than an even pace", behind: "Using it slower than an even pace", "on track": "On an even pace"}[out.status];
-  lower();
-  const setBy = out.by ? `, set by the ${windowLabel(out.by).toLowerCase()} limit: ${pct1(other.left)}% left, resets in ${spanText(live[out.by].resetsAt - now)}` : "";
-  out.line = `${head}: about ${pct1(usedNow)}% used, an even pace is ${pct1(evenNow)}% by now. Limit now: ${out.limit === 0 ? "no new workers" + (out.by ? "" : " until the reset") : workers(out.limit) + " at once"}${out.limit === base || out.limit === 0 ? "" : ` (normally ${base})`}${setBy}.`;
-  if (useAuto) autoFact();
-  else out.facts.push(`Your reading: ${pct1(r.used)}% used, entered ${now - r.at < HOUR_MS ? "just now" : daysText(now - r.at) + " ago"}. Resets in ${daysText(left)}.`);
-  if (useAuto) { /* no token count on top of Claude Code's own figure */ }
-  else if (since && since.tokens <= 0) out.facts.push("No use on this Mac since the reading.");
-  else if (since) out.facts.push(`Since the reading this Mac used ${tokenWords(since.tokens)} tokens${rate ? `, about ${Math.round(add * 10) / 10}% more of the plan` : ""}.`);
-  else out.facts.push("Tokens since the reading are counted once the token report has run.");
-  if (since && since.tokens > 0 && !rate) out.facts.push("Not enough use counted before the reading to turn tokens into a percent: the reading is used as it is.");
-  if (!useAuto) out.facts.push("Use on other computers is not counted here: enter a new reading to catch it up.");
+  if (other && other.limit < base && other.limit <= out.limit) { out.limit = other.limit; setBy(); } // it sets (or shares) the limit: say so
   return out;
 }
-const tokenWords = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(Math.round(n));
 
 /** The queue's limit: the base, or the paced limit when pacing is on with a usable reading. paced: pacing set it. */
 export function pacedLimit(plan, base) {

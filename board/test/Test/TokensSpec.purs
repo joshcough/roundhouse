@@ -7,7 +7,7 @@ module Test.TokensSpec where
 import Prelude
 
 import Bridge.Types.Shell (browserShell)
-import Bridge.Types.Tokens (TokensPage, decodeTokensPage, moneyFine, moneyText, pctText, tokensText)
+import Bridge.Types.Tokens (TokensPage, decodePace, decodeTokensPage, moneyFine, moneyText, pctText, tokensText)
 import Component.Settings (SettingsView, sheet)
 import Component.SettingsTab (Tab(..))
 import Component.WatchersSettings (gitlabHostIdle)
@@ -132,6 +132,21 @@ spec = describe "Settings, Tokens (story #194)" do
     has "testid=board.tokensPaceError" bad `shouldEqual` true
     has "text=Used so far must be a number from 0 to 100." bad `shouldEqual` true
     has "testid=board.tokensPaceError" f `shouldEqual` false
+  it "plan pace words (thin bridge M10): made here from the served numbers; an older bridge's served words; a status this board does not know" do
+    let
+      typed = """{"on":true,"status":"ahead","limit":2,"base":3,"at":1765850400000,"line":"","facts":[],"reading":{"used":62,"resetAt":1766152800000,"at":1765814400000},"usedNow":70,"evenNow":50,"since":{"tokens":800000,"usd":8,"pct":8},"resetField":"2026-12-19T14:00","source":"typed","by":null,"window":null}"""
+      month = """{"on":true,"status":"on track","limit":1,"base":3,"at":1765850400000,"line":"","facts":[],"reading":null,"usedNow":null,"evenNow":null,"since":null,"resetField":"","source":"auto","by":"spend_limit","window":{"period":"monthly","left":10,"resetsAt":1766714400000}}"""
+      byFive = """{"on":true,"status":"ahead","limit":1,"base":3,"at":1765850400000,"line":"","facts":[],"reading":null,"usedNow":62,"evenNow":54,"since":null,"resetField":"","source":"auto","by":"five_hour","window":{"left":19,"resetsAt":1765858620000}}"""
+      older = """{"on":true,"status":"ahead","limit":2,"base":3,"line":"Served line.","facts":["Served fact."]}"""
+      newer = """{"on":true,"status":"cruising","limit":2,"base":3,"at":1765850400000,"line":"A newer bridge's line.","facts":["Its fact."]}"""
+      off = """{"on":false,"status":"off","limit":null,"base":2,"at":1765850400000,"line":"","facts":[]}"""
+      words j = parse j >>= decodePace <#> \p -> { line: p.line, facts: p.facts }
+    words typed `shouldEqual` Just { line: "Using it faster than an even pace: about 70% used, an even pace is 50% by now. Limit now: 2 workers at once (normally 3).", facts: [ "Your reading: 62% used, entered 10 h ago. Resets in 3 d 12 h.", "Since the reading this Mac used 800k tokens, about 8% more of the plan.", "Use on other computers is not counted here: enter a new reading to catch it up." ] }
+    words month `shouldEqual` Just { line: "This month: 10% left, resets in 10d. Limit now: 1 worker at once (normally 3).", facts: [ "From Claude Code's own figures: see Plan usage above." ] }
+    words byFive `shouldEqual` Just { line: "Using it faster than an even pace: about 62% used, an even pace is 54% by now. Limit now: 1 worker at once (normally 3), set by the 5-hour limit: 19% left, resets in 2h 17m.", facts: [ "From Claude Code's own figures: see Plan usage above." ] }
+    words older `shouldEqual` Just { line: "Served line.", facts: [ "Served fact." ] }
+    words newer `shouldEqual` Just { line: "A newer bridge's line.", facts: [ "Its fact." ] }
+    words off `shouldEqual` Just { line: "Pacing is off: up to 2 workers at once.", facts: [] }
   it "numbers in short words" do
     moneyText 3.651 `shouldEqual` "$3.65"
     moneyText 0.0123 `shouldEqual` "$0.01"

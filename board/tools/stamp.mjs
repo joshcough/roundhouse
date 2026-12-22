@@ -1,5 +1,7 @@
 // board/tools/stamp.mjs: after `spago bundle` wrote ../bridge/board/board.js, copy the static files next to it and
 // write bridge/board/SOURCE: a hash of every source file, so a test can say the committed build matches its source.
+// The sources include ../views/*.mjs (to-do #2031): the board's FFI files bundle them, so an edit there alone changes
+// board.js and must mark the build stale.
 //   node tools/stamp.mjs --write   (the build)   node tools/stamp.mjs --check   (exit 1 when the build is stale)
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -20,6 +22,8 @@ export function sourceFiles(root = BOARD) {
     if (n.isDirectory()) walk(p); else out.push(p);
   } };
   for (const d of ["src", "static"]) walk(path.join(root, d));
+  const views = path.join(root, "..", "views"); // the shared views the FFI files import (thin bridge)
+  for (const n of fs.readdirSync(views).filter(n => n.endsWith(".mjs")).sort()) out.push(path.join(views, n));
   for (const f of ["spago.yaml", "spago.lock", "package.json", "package-lock.json", "tools/text-scale.mjs"]) out.push(path.join(root, f));
   return out;
 }

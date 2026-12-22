@@ -2205,3 +2205,20 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
     .row.agent .status-text .meta .row-side > * { margin-left: 0; }
   }
 }
+/* story #460: a job in parts, one checklist on its Working card and in its to-do's detail; every state has its word */
+.job-parts { display: flex; flex-direction: column; gap: 4px; margin: 0 0 6px; }
+.job-parts-sum { font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+.job-parts-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.job-part { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--grid); }
+.job-part.jp-running, .job-part.jp-merge { border-color: var(--accent); }
+.job-part.jp-parked .jp-title { color: var(--dim); }
+.jp-mark { flex: none; width: 1.2em; text-align: center; font-weight: 700; }
+.jp-body { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.jp-title { overflow-wrap: anywhere; }
+.job-part.jp-done .jp-title { color: var(--text); }
+.jp-meta { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+.jp-word { font-weight: 600; }
+.jp-tone-ok { color: var(--ok); } .jp-tone-accent { color: #7D95F0; } .jp-tone-warn { color: var(--warn); } .jp-tone-dim { color: var(--dim); } .jp-tone-plain { color: var(--text); }
+.jp-worker, .jp-pr-link { font: inherit; color: #7D95F0; text-decoration: underline; text-underline-offset: 2px; }
+.parts-chip { font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .job-part { min-height: 44px; align-items: center; } .jp-worker, .jp-pr-link { display: inline-flex; align-items: center; min-height: 44px; } }

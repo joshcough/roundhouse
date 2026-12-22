@@ -95,6 +95,7 @@ module Component.AgentsHelpers
   , storyTicket
   , Card
   , ticketCards
+  , partCards
   , finishedCards
   , cardRows
   , cardCount
@@ -931,6 +932,18 @@ ticketCards tk es = A.sortWith urgency (otherLast (cardsBy tk (const "") es))
   -- the UI review: the rows with no ticket come after the cards, unless one of them needs him
   otherLast cs = filter (not <<< plainOther) cs <> filter plainOther cs
   plainOther c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
+
+-- | Story #460 (AC2): a to-do whose parts are under way (views/parts.mjs jobPartsWorking) is a card under Working even
+-- | while no agent runs on it (between parts), so it never leaves and comes back. Its key is the one its agents' card
+-- | would have (its story's, else its own), and one already drawn (`keys`: Now's card keys) is not drawn twice.
+partCards :: Array Todo -> Array String -> Array Card
+partCards todos keys = A.nubByEq (\a b -> a.key == b.key) (filter (\c -> not (elem c.key keys)) (map card (filter (_.jobParts.working) todos)))
+  where
+  card t =
+    let
+      tk = fromMaybe (todoTicket t.id []) (t.story >>= storyTicket <#> _ { todos = [ t.id ] })
+    in
+      { key: tk.key, ticket: Just tk, entries: [], todos: [ t.id ] }
 
 -- | Work › Finished's cards (msg #1824: "the Work>Finished column is not organized by story the same way it is in Now.
 -- | It's just a mess of agents/jobs/etc"): Now's ticket cards, in the order of their newest row (the rows come newest

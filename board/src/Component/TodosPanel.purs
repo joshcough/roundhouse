@@ -35,6 +35,7 @@ import CSS.Class (cls, clsIf)
 import Component.PlanHelpers (StoryTag, shortRef)
 import Component.PlanPanel (storyChip)
 import Component.Action (Action(..))
+import Component.JobPartsView (jobPartsList)
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
 import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
@@ -324,7 +325,7 @@ renderWithFilters filtersOpen p =
                     -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
                     , if t.done || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
                     ]
-                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (metaChips t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
+                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (metaChips t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> partsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
                     <>
                       [ reviewLink t
                       , srcTag t
@@ -532,6 +533,7 @@ renderWithFilters filtersOpen p =
             Just d -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines d))
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
+        , jobPartsList ("ai.todos.info." <> show t.id) t -- story #460: every part, its worker and its PR
         , HH.div [ cls [ "detail-none" ] ] $
             [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text "↩ Reply" ]
             , laterButton t
@@ -717,6 +719,8 @@ renderWithFilters filtersOpen p =
   endedChipHtml t = case endedFlag t of
     Just e | not catchUp -> [ HH.button [ cls [ "chip", "problem", "ended" ], HP.type_ HP.ButtonButton, HP.disabled (elem t.id p.ticking), HE.onClick \_ -> TickTodo t.id true, HP.title e.tip, testId ("ai.todos.ended." <> show t.id) ] [ HH.text e.text ] ]
     _ -> []
+  -- story #460: how far its parts are; a tap opens its detail, where every part is listed
+  partsChip t = if t.jobParts.summary == "" || t.done then [] else [ HH.button [ cls [ "chip", "parts-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Parts of this job: open it to see each part, its worker and its PR", testId ("ai.todos.parts." <> show t.id) ] [ HH.text ("Parts: " <> t.jobParts.summary) ] ]
   -- to-do #295: how many of its steps are ticked; a tap opens its detail, where the checkboxes are
   stepsChip t = case stepsProgress t of
     Just n | not t.done -> [ HH.button [ cls [ "chip", "steps-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Steps done: open it to check off the next", testId ("ai.todos.stepsdone." <> show t.id) ] [ HH.text (n <> " steps") ] ]

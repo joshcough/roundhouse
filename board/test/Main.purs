@@ -47,6 +47,7 @@ import Test.PlanLiveSpec as PlanLive
 import Test.PlanOrderSpec as PlanOrder
 import Test.PlanAskSpec as PlanAsk
 import Test.TodoDetailSpec as TodoDetail
+import Test.JobPartsSpec as JobParts
 import Test.TodoTimesSpec as TodoTimes
 import Test.TodoPicturesSpec as TodoPictures
 import Test.TodoStepsSpec as TodoSteps
@@ -122,6 +123,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Notice.spec
   DraftBlock.spec
   TodoDetail.spec
+  JobParts.spec
   TodoTimes.spec
   TodoPictures.spec
   TodoSteps.spec

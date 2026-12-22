@@ -2221,6 +2221,6 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .jp-tone-ok { color: var(--ok); } .jp-tone-accent { color: #7D95F0; } .jp-tone-warn { color: var(--warn); } .jp-tone-dim { color: var(--tick); } .jp-tone-plain { color: var(--text); }
 .jp-worker, .jp-pr-link { font: inherit; color: #7D95F0; text-decoration: underline; text-underline-offset: 2px; }
 .parts-chip { font-variant-numeric: tabular-nums; }
-@media (pointer: coarse) { .job-part { min-height: 44px; align-items: center; } .jp-worker, .jp-pr-link { display: inline-block; padding: 12px 0; margin: -12px 0; } } /* a 44 px tap area that takes no room in the line */
-.row-sub.parts-line { cursor: pointer; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .job-part { min-height: 44px; align-items: center; } .jp-worker, .jp-pr-link { display: inline-block; padding: 13px 0; margin: -13px 0; } } /* a 44 px tap area that takes no room in the line */
+.row-sub.parts-line { cursor: pointer; font-variant-numeric: tabular-nums; color: var(--tick); } /* UI review: readable, as the parked part */
 .todo-detail .job-parts { margin-top: 8px; }

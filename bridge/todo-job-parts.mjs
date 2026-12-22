@@ -38,13 +38,13 @@ export const jobPartsAllDone = t => Array.isArray(t.parts) && t.parts.length > 0
 export const jobPartsHasOpen = t => Array.isArray(t.parts) && t.parts.some(p => !p.done);
 
 // A worker started on row t (its brief's "To-do: #n", or --todo-start): put it on the part it already holds, else the part
-// its brief's "Part: n" names (a.todoPart; story #460 AC8) when that one is open with no worker, else the first open part
-// with no worker. Answers whether a part changed.
+// its brief's "Part: n" names (a.todoPart; story #460 AC8) when that one is open with no worker (else on none: a worker
+// briefed for one part never takes another, whose merge would then tick it unbuilt), else, with no "Part:" line, the
+// first open part with no worker. Answers whether a part changed.
 export function jobPartAssign(t, a) {
   if (!Array.isArray(t.parts) || !a || !a.id) return false;
   if (t.parts.some(p => jobPartOpen(p) && (p.agent === a.id || (a.aka && p.agent === a.aka)))) return false;
-  const named = a.todoPart ? t.parts.find(x => x.n === a.todoPart && jobPartOpen(x) && !x.agent) : null;
-  const p = named || t.parts.find(x => jobPartOpen(x) && !x.agent);
+  const p = a.todoPart ? t.parts.find(x => x.n === a.todoPart && jobPartOpen(x) && !x.agent) : t.parts.find(x => jobPartOpen(x) && !x.agent);
   if (!p) return false;
   p.agent = a.id; p.label = one(a.label || a.id, 80); p.st = a.state || "running";
   return true;

@@ -148,6 +148,7 @@ function main(argv) {
     state.issues.push(i);
     out({number, id: i.id, node_id: "I_" + i.id, html_url: `https://github.com/${repo}/issues/${number}`});
   }
+  if (/^issues\?/.test(rest) && method === "GET") out(state.issues.filter(i => i.repo === repo && i.state === "OPEN").sort((a, b) => b.number - a.number).map(i => ({id: i.id, number: i.number, title: i.title, body: i.body, state: "open"})));
   if ((x = /^issues\/comments\/(\d+)$/.exec(rest)) && method === "PATCH") {
     const c = state.issues.flatMap(i => i.comments).find(c => c.id === +x[1]);
     if (!c) refuse(404, "Not Found");

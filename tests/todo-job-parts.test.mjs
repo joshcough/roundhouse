@@ -115,7 +115,7 @@ test("AC8: the brief's 'Part: n' line reaches the agent row (never served) and p
   todosStart(b, [t.id], agent("w2", "running", {todoPart: 2}), T0);
   assert.deepEqual(t.parts.map(p => p.agent), [undefined, "w2", undefined], "part 2, not the first open one");
   todosStart(b, [t.id], agent("w9", "running", {todoPart: 2}), T0);
-  assert.equal(t.parts[0].agent, "w9", "part 2 is taken: the first open part");
+  assert.deepEqual(t.parts.map(p => p.agent), [undefined, "w2", undefined], "part 2 is taken: on no part, never another one");
 });
 
 test("AC8: a part's merge makes the row ready for the next part (TODO READY names it); the last one closes the row", () => {

@@ -667,9 +667,16 @@ function subIssues(H, s) {
     return {ref: repo + "#" + i.number, number: i.number, id: i.id, title: oneLine(i.title), open: String(i.state || "open").toLowerCase() === "open"};
   });
 }
-// Make the parts that are not sub-issues yet (under the lock: two runs never make a twin). → {subs, made: [ref]}
+// An open issue this tool made as a part of story s that is not its sub-issue (GitHub refused the link): found again by
+// its title and its body's first words, so a second run links it instead of making a twin.
+function orphanPart(H, s, title) {
+  const out = H.rest("GET", `repos/${s.repo}/issues?state=open&per_page=100&sort=created&direction=desc`);
+  const rx = new RegExp("^Part \\d+ of #" + s.number + " ");
+  return (Array.isArray(out) ? out : []).find(i => i && !i.pull_request && i.number !== s.number && sameTitle(i.title, title) && rx.test(String(i.body || ""))) || null;
+}
+// Make the parts that are not sub-issues yet (the caller holds the lock: two runs never make a twin). → {subs, made: [ref]}
 export function storyPartsWrite(H, cfg, ref, titles, warn = () => {}) {
-  return locked(cfg, "parts", () => {
+  {
     const s = writable(H.one(ref, {fresh: true}));
     if (!s.open) fail(`${s.ref} is closed: a closed story gets no parts`);
     noPrivateRefs(H, s.repo, s.private, titles.join("\n"), "a part's title");
@@ -678,7 +685,7 @@ export function storyPartsWrite(H, cfg, ref, titles, warn = () => {}) {
     if (subs.length + add.length > PARTS_MAX) fail(`${s.ref} would have ${subs.length + add.length} parts; at most ${PARTS_MAX}`);
     for (const title of add) {
       const k = subs.length + 1;
-      const i = H.rest("POST", `repos/${s.repo}/issues`, {title, body: `Part ${k} of #${s.number} (${s.title}).\n\nIts pull request says \`Closes #<this issue>\` and \`Part of #${s.number}\`.`});
+      const i = orphanPart(H, s, title) || H.rest("POST", `repos/${s.repo}/issues`, {title, body: `Part ${k} of #${s.number} (${s.title}).\n\nIts pull request says \`Closes #<this issue>\` and \`Part of #${s.number}\`.`});
       if (!i || !i.number || !i.id) fail("GitHub did not say which issue it made for part " + k);
       try { H.rest("POST", repoPath(s) + "/sub_issues", {sub_issue_id: i.id}); }
       catch (err) { if (!(err instanceof GhError)) throw err; warn(`GitHub refused ${s.repo}#${i.number} as a sub-issue of ${s.ref} (${err.message}); its body names the story`); }
@@ -686,7 +693,7 @@ export function storyPartsWrite(H, cfg, ref, titles, warn = () => {}) {
       made.push(s.repo + "#" + i.number);
     }
     return {s, subs, made};
-  });
+  }
 }
 // The bridge's answer to one call (a process on this Mac, like the bridge CLI). null: --bridge none.
 async function bridgeCall(o, method, p, body) {
@@ -726,6 +733,13 @@ async function storyParts(H, cfg, o, r, io, warn) {
   const titles = (o["--part"] || []).map(t => oneLine(t, 201)).filter(Boolean);
   if (!titles.length) throw new UsageError("parts needs --part <title> (one per part, in order)");
   if (titles.some(t => t.length > 200)) fail("a part's title is at most 200 characters");
+  // one lock from the first read to the last bridge call: two runs at once never make twin issues or twin to-dos
+  let release;
+  try { release = acquireLock(cfg.lockFile, "stories parts", {waitMs: cfg.lockWaitMs, name: "stories lock", log: m => console.error("stories: " + m), waiting: cur => `waiting for another stories write (pid ${cur ? cur.pid : "?"})`, timedOut: cur => `another stories write (pid ${cur ? cur.pid : "?"}) still holds ${cfg.lockFile}: nothing was written`}); }
+  catch (err) { fail(err.message); }
+  try { return await storyPartsLocked(H, cfg, o, r, io, warn, titles); } finally { release(); }
+}
+async function storyPartsLocked(H, cfg, o, r, io, warn, titles) {
   const {s, subs, made} = storyPartsWrite(H, cfg, r, titles, warn);
   io.out(`${s.ref} parts:`);
   subs.forEach((x, i) => io.out(`  ${i + 1}. ${x.ref} ${x.title}${made.includes(x.ref) ? " (new)" : x.open ? "" : " (closed)"}`));

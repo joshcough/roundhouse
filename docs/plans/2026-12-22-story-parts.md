@@ -27,7 +27,8 @@ merging it closes the sub-issue too (GitHub's own rule, no code).
 
 - Brief line `Part: <n>` (beside `To-do: #<row>`): the hook passes it with the spawn; the agent row keeps it
   (`todoPart`, never served) and the start puts the worker on part n (if it is open and has no other worker), not on
-  the first open one. No line: the first open part, as before.
+  the first open one; if part n is done, parked or taken, on no part (never another one, whose merge would tick it
+  unbuilt). No line: the first open part, as before.
 - When a part ticks (its merge, by the settle) and the row still has an open part with no worker and not parked, the
   row is ready again: the settle answers it in `ready`, and the server's TODO READY line reads
   `TODO READY #<row> [for-claude] <title> · part <n> of <N>: <part title>`. No model turn tracks parts.

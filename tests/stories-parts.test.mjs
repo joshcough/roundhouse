@@ -106,6 +106,8 @@ test("parts: GitHub refusing the sub-issue link is said, the issue stays; --brid
   assert.match(r.err, /refused o\/pub#8 as a sub-issue/);
   assert.match(r.err, /--bridge none/);
   assert.equal(f.state().issues.find(i => i.number === 8).title, "A");
+  ok(await f.go("none", "parts", "o/pub#2", "--part", "A"));
+  assert.equal(f.state().issues.filter(i => i.title === "A").length, 1, "the refused one is found again, not made twice");
   assert.equal((await f.go("none", "parts", "o/pub#7", "--part", "A")).status, 1, "a closed story gets no parts");
   const many = await f.go("none", "parts", "o/pub#2", ...Array.from({length: 13}, (_, i) => ["--part", "P" + i]).flat());
   assert.equal(many.status, 1);

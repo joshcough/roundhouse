@@ -423,7 +423,13 @@ button.group { cursor: pointer; }
 .icon { width: 16px; text-align: center; flex: none; }
 .tone-green { color: var(--ok); } .tone-orange { color: var(--warn); } .tone-red { color: var(--bad); }
 .tone-blue { color: var(--accent); } .tone-gold, .tone-yellow { color: var(--gold); } .tone-grey, .tone-gray, .tone-dim { color: var(--dim); }
-.row.blocked { opacity: .55; }
+.row.blocked > :not(.wait-why) { opacity: .55; } /* to-do #2195: greyed, but never the line that says why */
+.row.todo .row-sub.wait-why { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.todo .wait-why.warn, .row.todo .wait-why .warn, .row.todo .wait-why .warn .why-link { color: var(--warn); }
+.row.todo .why-full { padding: 2px 0 6px 34px; font-size: 14px; color: var(--text); }
+.row.todo .why-full .why-line { padding: 1px 0; overflow-wrap: anywhere; }
+.row.todo .why-link { color: var(--text); font: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+@media (pointer: coarse) { .row.todo .why-link { min-height: 44px; } }
 .row.done .title { text-decoration: line-through; color: var(--dim); }
 .ready-since { font-size: 12px; color: var(--ok); margin-top: 2px; }
 /* Lanes (docs/plans/2026-12-15-lanes-and-counts.md): the caption under the tabs, a row's owner mark, and his step on a

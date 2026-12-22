@@ -28,6 +28,11 @@ foreign import laterTagOf :: String -> String
 foreign import startWords :: Number -> Boolean -> Boolean -> Number -> String
 foreign import repeatWords :: String -> Number -> Number -> Boolean -> Number -> String
 foreign import runWords :: Int -> Number -> Number -> String
+-- | To-do #2195 (views/todos.mjs blockedWhy): why a row waits, from its served waits, the board's changes (their titles)
+-- | and its word for one change, the time in the device's zone. has false: it waits on nothing.
+foreign import blockedWhyOf :: Array Json -> Number -> Array { id :: String, ref :: String, title :: String } -> String -> BlockedWhy
+
+type BlockedWhy = { has :: Boolean, dated :: Boolean, short :: String, lines :: Array { text :: String, target :: String, warn :: Boolean } }
 
 -- | One thing a row waits on: a to-do, an agent, a change, or a kind a newer bridge adds (its label only).
 data Wait
@@ -78,6 +83,8 @@ type Todo =
   , created :: Number
   , order :: Maybe Int
   , waits :: Array Wait
+  -- | To-do #2195: the served waits as they came (blockedWhyOf reads them: a date's time, a row's title, a problem).
+  , waitsJson :: Array Json
   -- | The chips the bridge serves (to-do #195; bridge/todos.mjs todoChips): one per wait, then one per row it unblocks,
   -- | drawn as they come. None served: none drawn.
   , chips :: Array ServedChip
@@ -311,6 +318,7 @@ decodeTodo j = do
         Just n | n > 0 -> Just n
         _ -> Nothing
     , waits: ws.items
+    , waitsJson: arr o "waits"
     , chips: (many decodeChip (arr o "chips")).items
     , blocks: ints o "blocks"
     , readyAt: num o "readyAt"

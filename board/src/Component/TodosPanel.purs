@@ -1,5 +1,6 @@
 -- | The To do panel: the four tabs with ready counts, rows in the served order, the greyed Blocked group at the bottom
--- | (a tap folds it), "waits on" and "unblocks" chips that jump to that row, "ready since" on a row that just unblocked.
+-- | (a tap folds it) and Scheduled under it (rows that wait on a date only; to-do #2195), each waiting row's why line in
+-- | full colour (to-do #2195), "unblocks" chips that jump to that row, "ready since" on a row that just unblocked.
 -- | Batch 2: the box ticks and un-ticks a row (also `x` on the cursor's row); never a delete.
 -- | #1999: a click on the title (or Enter on the cursor's row) opens the row to its detail: the text with links, its kind
 -- | and when it was made, where it came from (message, agent, app), the repo, branch, worktree, change, link, commits and
@@ -26,7 +27,7 @@ module Component.TodosPanel
 import Prelude
 
 import Bridge.Types.Change (Change)
-import Bridge.Types.Todo (Todo, canTick, handActions, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
+import Bridge.Types.Todo (BlockedWhy, Todo, blockedWhyOf, canTick, handActions, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Component.AgentsHelpers (atText)
@@ -48,7 +49,7 @@ import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (ago, stamp)
 
-type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int }
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, zoomed :: Array String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int, changeOne :: String }
 
 -- | The rows the From chips let through (the project picker already narrowed `todos`, story #248) (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
 -- | list and the cursor all use these.
@@ -59,13 +60,32 @@ rowIds :: Props -> Array String
 rowIds p = map (\t -> "todo:" <> show t.id) (drawnRows p)
 
 -- | The rows in the order the panel draws them (the cursor walks these): each open group's rows, then the rest's ready rows,
--- | then the rest's blocked ones unless that group is folded.
+-- | then the rest's repeating ones, its blocked ones unless that group is folded, its scheduled ones unless folded.
 drawnRows :: Props -> Array Todo
 drawnRows p =
   let
     l = layout p
+    w = waitGroups p l.blocked
   in
-    concatMap (\g -> if elem g.key p.groupFolds then [] else g.rows) l.groups <> l.ready <> (if p.folded then [] else l.blocked)
+    concatMap (\g -> if elem g.key p.groupFolds then [] else g.rows) l.groups <> l.ready <> w.repeating <> (if p.folded then [] else w.blocked) <> (if elem scheduledKey p.groupFolds then [] else w.scheduled)
+
+-- | To-do #2195: why a row waits (views/todos.mjs blockedWhy): its date in the device's zone, a change by its title.
+whyOf :: Props -> Todo -> BlockedWhy
+whyOf p t = blockedWhyOf t.waitsJson p.now (map (\c -> { id: c.id, ref: c.ref, title: c.title }) p.changes) p.changeOne
+
+-- | The fold key of the Scheduled header (kept with the groups' folds; never a group's own key, which has no "~").
+scheduledKey :: String
+scheduledKey = "~scheduled"
+
+-- | The waiting rows in their three headers: repeating (story #324: waiting for their time, or paused), blocked (on a
+-- | row, an agent or a change), scheduled (to-do #2195: on a date only; nothing blocks them, they start then).
+waitGroups :: Props -> Array Todo -> { repeating :: Array Todo, blocked :: Array Todo, scheduled :: Array Todo }
+waitGroups p ts =
+  let
+    rest = filter (\t -> isNothing t.repeat) ts
+    dated t = (whyOf p t).dated
+  in
+    { repeating: filter (\t -> isJust t.repeat) ts, blocked: filter (not <<< dated) rest, scheduled: filter dated rest }
 
 -- | The tab's rows split into its groups (story #358) and the ungrouped ready and blocked rows.
 layout :: Props -> { groups :: Array TodoGroup, ready :: Array Todo, blocked :: Array Todo }
@@ -147,8 +167,11 @@ renderWithFilters filtersOpen p =
   l = layout p
   r = { ready: l.ready, blocked: l.blocked }
   catchUp = p.tab == CatchUp
-  waiting = filter (\t -> isJust t.repeat) r.blocked -- story #324: waiting for its time (or paused), not blocked
-  blocked = filter (\t -> isNothing t.repeat) r.blocked
+  wg = waitGroups p r.blocked
+  waiting = wg.repeating -- story #324: waiting for its time (or paused), not blocked
+  blocked = wg.blocked
+  scheduled = wg.scheduled -- to-do #2195: waiting on a date only
+  scheduledFolded = elem scheduledKey p.groupFolds
   catchUpBar =
     if not catchUp || null r0.ready then HH.text ""
     else
@@ -181,6 +204,13 @@ renderWithFilters filtersOpen p =
             [ HH.button [ cls [ "group", "blocked-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.blocked", HE.onClick \_ -> FoldBlocked, HP.attr (HH.AttrName "aria-expanded") (if p.folded then "false" else "true") ]
                 [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length blocked)) ]
             ] <> (if p.folded then [] else map (row true) blocked)
+        )
+      <>
+        ( if null scheduled then []
+          else
+            [ HH.button [ cls [ "group", "blocked-head", "scheduled-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.scheduled", HE.onClick \_ -> FoldTodoGroup scheduledKey, HP.title "Nothing blocks these: each starts on its date", HP.attr (HH.AttrName "aria-expanded") (if scheduledFolded then "false" else "true") ]
+                [ HH.text ((if scheduledFolded then "▸ " else "▾ ") <> "Scheduled " <> show (length scheduled)) ]
+            ] <> (if scheduledFolded then [] else map (row true) scheduled)
         )
   -- story #358: the names in use, offered by every opened row's Group field
   groupNamesList = [ HH.element (HH.ElemName "datalist") [ HP.id "todo-group-names" ] (map (\n -> HH.option [ HP.value n ] []) (groupNames (filter (not <<< _.done) p.todos))) ]
@@ -292,7 +322,7 @@ renderWithFilters filtersOpen p =
                     -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
                     , if t.done || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
                     ]
-                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (chipsOf p.now t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
+                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (metaChips t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
                     <>
                       [ reviewLink t
                       , srcTag t
@@ -304,6 +334,7 @@ renderWithFilters filtersOpen p =
             , RowActions.render "todos" (show t.id) (rowBar t)
             ]
         , if opened then HH.text "" else repeatLine t -- story #324 (UI review): its own line, the title keeps its width
+        , whyLine opened t -- to-do #2195: why it waits, in full colour on a greyed row
         -- to-do #1272: a closed row is its head only (title at most 2 lines, meta 1); answers, steps, waits, times and
         -- the detail show when it is opened
         , if not opened then HH.text ""
@@ -636,6 +667,27 @@ renderWithFilters filtersOpen p =
         [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ]
     _, Just _ | t.done -> HH.div [ cls [ "row-sub" ], testId ("ai.todos.runline." <> show t.id) ] [ HH.text (runOfText p.now t) ]
     _, _ -> HH.text ""
+  -- to-do #2195: why an open row waits, never greyed (board.css): closed, one short line ("Waits on #12, #14",
+  -- "Waits until Jan 10"); opened, first, a line per wait in full ("Waits on #12 Title", a change by its title, the date
+  -- and time in this device's zone), each row, agent or change a tap that jumps to it. A repeating row has its own line.
+  whyOf' t = if t.done || isJust t.repeat then Nothing else let w = whyOf p t in if w.has then Just w else Nothing
+  whyLine opened t = case whyOf' t of
+    Nothing -> HH.text ""
+    Just w | not opened -> HH.div [ cls [ "row-sub", "wait-why", clsIf (any _.warn w.lines) "warn" ], HP.title (joinWith "\n" (map _.text w.lines)), testId ("ai.todos.waitwhy." <> show t.id) ] [ HH.text w.short ]
+    Just w ->
+      HH.div [ cls [ "wait-why", "why-full" ], testId ("ai.todos.waitwhy." <> show t.id) ]
+        ( mapWithIndex
+            ( \i wl ->
+                let
+                  tid = "ai.todos.waitwhy." <> show t.id <> "." <> show i
+                in
+                  if wl.target == "" then HH.div [ cls [ "why-line", clsIf wl.warn "warn" ], testId tid ] [ HH.text wl.text ]
+                  else HH.div [ cls [ "why-line", clsIf wl.warn "warn" ] ] [ HH.button [ cls [ "linkish", "why-link" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump wl.target, HP.title "Show it", testId tid ] [ HH.text wl.text ] ]
+            )
+            w.lines
+        )
+  -- the meta's chips; on a waiting row without its wait and date chips (its why line says them and jumps to the same rows)
+  metaChips t = if isJust (whyOf' t) then filter (\c -> c.role /= "waits on" && c.role /= "") (chipsOf p.now t) else chipsOf p.now t
   -- story #324: a finished run says which and when, on the closed row; a tap shows the recurring row
   runOfChip t = case t.runOf of
     Just r -> [ HH.button [ cls [ "chip", "run-of" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("todo:" <> show r.todo), HP.title ("A finished run of #" <> show r.todo <> ": show the recurring row"), testId ("ai.todos.runof." <> show t.id) ] [ HH.text (runOfText p.now t) ] ]

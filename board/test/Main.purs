@@ -86,6 +86,7 @@ import Test.TodoPrioritySpec as TodoPriority
 import Test.TodoDismissSpec as TodoDismiss
 import Test.TodoLaterSpec as TodoLater
 import Test.TodoRepeatSpec as TodoRepeat
+import Test.TodoBlockedWhySpec as TodoBlockedWhy
 import Test.TodoGroupsSpec as TodoGroups
 import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
@@ -177,6 +178,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoDismiss.spec
   TodoLater.spec
   TodoRepeat.spec
+  TodoBlockedWhy.spec
   TodoGroups.spec
   TodoWork.spec
   TodoEnded.spec

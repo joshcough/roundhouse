@@ -25,6 +25,7 @@ import Test.TextSizeSpec as TextSize
 import Test.SettingsTabsSpec as SettingsTabs
 import Test.WorkFilterSpec as WorkFilter
 import Test.WorkTicketSpec as WorkTicket
+import Test.WorkPhoneSpec as WorkPhone
 import Test.WorkCountsSpec as WorkCounts
 import Test.FinishedSearchSpec as FinishedSearch
 import Test.Batch2Spec as Batch2
@@ -165,6 +166,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   SettingsTabs.spec
   WorkFilter.spec
   WorkTicket.spec
+  WorkPhone.spec
   WorkCounts.spec
   FinishedSearch.spec
   Reactions.spec

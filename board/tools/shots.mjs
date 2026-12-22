@@ -922,7 +922,7 @@ export const TICKET_CHECK = `JSON.stringify((() => {
   const out = {cards: 0, multi: [], notCut: [], noHover: [], openOff: [], wide: []};
   for (const head of [...document.querySelectorAll(".ticket-head")].filter(vis)) {
     const id = (head.closest(".ticket") || {getAttribute: () => "?"}).getAttribute("data-testid");
-    const t = head.querySelector(".ticket-title"), name = head.querySelector(".ticket-name"), open = head.querySelector(".ticket-open");
+    const t = head.querySelector(".ticket-title"), name = head.querySelector(".ticket-name"), open = head.querySelector(".ticket-link"); // to-do #2307: "#41" is the link; no Open button
     if (!t) continue;
     out.cards++;
     const before = t.getAttribute("title") && t.getAttribute("aria-label");
@@ -932,7 +932,10 @@ export const TICKET_CHECK = `JSON.stringify((() => {
     if (tr.height > lh * 1.5) out.multi.push(id + " title " + Math.round(tr.height) + "px tall");
     if (!(t.scrollWidth > t.clientWidth) || getComputedStyle(t).textOverflow !== "ellipsis") out.notCut.push(id);
     if (!before) out.noHover.push(id);
-    if (open && vis(open)) { const o = open.getBoundingClientRect(); if (Math.abs(o.top + o.height / 2 - (nr.top + nr.height / 2)) > 14 || o.right > h.right + 1) out.openOff.push(id + " Open at " + Math.round(o.top) + " vs name " + Math.round(nr.top)); }
+    if (!open) out.openOff.push(id + " no # link");
+    else if (vis(open)) { const o = open.getBoundingClientRect(); if (Math.abs(o.top + o.height / 2 - (tr.top + tr.height / 2)) > 14 || o.right > h.right + 1 || (matchMedia("(pointer: coarse)").matches && o.height < 43.5)) out.openOff.push(id + " link at " + Math.round(o.top) + " vs title " + Math.round(tr.top) + ", " + Math.round(o.height) + " px tall"); }
+    if (head.querySelector(".ticket-open")) out.openOff.push(id + " still has an Open button");
+    const rp = head.querySelector(".ticket-reply"); if (rp && matchMedia("(pointer: coarse)").matches && rp.getBoundingClientRect().height < 43.5) out.openOff.push(id + " Reply " + Math.round(rp.getBoundingClientRect().height) + " px tall");
     if (head.scrollWidth > head.clientWidth + 1) out.wide.push(id);
   }
   return out;
@@ -953,7 +956,7 @@ async function ticketsRun(port, out) {
       await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
       if (w < 500) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Work")); if (t) t.click(); })()`); await sleep(800); }
       const m = JSON.parse(await b.evalJs(TICKET_CHECK)); await sleep(200);
-      say(m.cards >= 2 && !m.multi.length && !m.notCut.length && !m.noHover.length && !m.openOff.length && !m.wide.length, `${w}px ${ts}: ${m.cards} ticket cards, a long title on one line with an ellipsis, hover and aria-label, Open on the name's row`, m);
+      say(m.cards >= 2 && !m.multi.length && !m.notCut.length && !m.noHover.length && !m.openOff.length && !m.wide.length, `${w}px ${ts}: ${m.cards} ticket cards, a long title on one line with an ellipsis, hover and aria-label, the #n link on the title row, 44 px on touch`, m);
       const f = path.join(out, `tickets-${w}-${ts}.png`);
       fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", clip: {x: 0, y: 0, width: w, height: 900, scale: 1}})).data, "base64"));
       console.log(`       picture ${f}`);

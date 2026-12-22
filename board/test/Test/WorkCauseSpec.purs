@@ -99,7 +99,7 @@ spec = describe "Work card cause (issue #435)" do
     let
       f = htmlFacts (AgentsPanel.render [] ((props [ agent "w1" "waiting" "grey", quietJob "j1" "w1" "job" "" ]) { now = now }))
       card = "testid=ai.agents.ticket.working.todo:41"
-    for_ [ card <> ".cause", card <> ".causeLink", card <> ".reply", "text=Stuck:", "text=job Start isolated stack; wait for… · quiet 22m", "text=Reply to #41" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ card <> ".cause", card <> ".causeLink", card <> ".reply", "text=Stuck:", "text=job Start isolated stack; wait for… · quiet 22m", "text=Reply" ] \x -> has f x `shouldEqual` { x, has: true }
     let g = htmlFacts (AgentsPanel.render [] ((props [ agent "w1" "working" "green", quietJob "j1" "w1" "job" "" ]) { now = now }))
     for_ [ card <> ".cause", "text=Stuck:" ] \x -> has g x `shouldEqual` { x, has: false }
     has g (card <> ".reply") `shouldEqual` { x: card <> ".reply", has: true }

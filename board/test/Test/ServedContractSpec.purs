@@ -42,6 +42,7 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (arr, bool, field, int, ints, num, obj, parse, str, strs)
 
 foreign import zoneSwap :: String -> Effect String
+foreign import blankAgentWords :: Json -> Json
 
 load :: Aff Json
 load = do
@@ -168,6 +169,13 @@ spec = describe "the served-rows contract (tests/contract/served.json, from the 
     case decodeTodosPage (at j [ "unknown", "todoTabs" ]) of
       Nothing -> fail "the unknown tabs did not decode"
       Just p -> sortBy (comparing _.id) (map (\t -> { id: t.id, tab: tabKey (tabOf t) }) p.todos.items) `shouldEqual` mapMaybe (\x -> obj x >>= \o -> { id: _, tab: _ } <$> int o "id" <*> str o "tab") (list j [ "unknown", "expectTodoTabs" ])
+  it "agents: the board words each row itself from its say (thin bridge M1): the sentence, tone, step flag, bar and taps equal the bridge's, with the served words blanked" do
+    j <- load
+    let want = mapMaybe (\x -> obj x >>= \o -> { id: _, tone: _, line: _, step: _, actions: strs o "actions", bar: field o "bar" >>= obj >>= \b -> { done: _, total: _, open: fromMaybe false (bool b "open") } <$> num b "done" <*> num b "total" } <$> str o "id" <*> str o "tone" <*> str o "line" <*> (bool o "step")) (list j [ "agents", "expect", "rows" ])
+    length want `shouldEqual` length (list j [ "agents", "expect", "rows" ])
+    for_ [ at j [ "agents", "served" ], blankAgentWords (at j [ "agents", "served" ]) ] \page -> case decodeAgentsPage page of
+      Nothing -> fail "the agents page did not decode"
+      Just p -> map (\a -> { id: a.id, tone: a.show.tone, line: a.show.line, step: a.show.step, actions: a.actions, bar: a.show.bar }) p.agents.items `shouldEqual` want
   it "agents: a worker's steps and the bar (an open one when all are ticked) are the bridge's (to-dos #301, #324)" do
     j <- load
     case decodeAgentsPage (at j [ "agents", "served" ]) of

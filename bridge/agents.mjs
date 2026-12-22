@@ -59,6 +59,9 @@
 // lastAt), {state} (since stateAt), {when} (the finish: "Today 14:05"), {ship} (ship.at, the same way), {stall} (the clock
 // of stall.since, "14:05": served as `stall: {reason, since}`). `step` false =
 // the row's status line would only repeat the sentence. A client that reads no `show` keeps its old words.
+// Thin bridge M1 (docs/plans/2026-12-22-thin-m1-agent-rows.md): the case (group, kind) is decided here; its words (tone,
+// line, step, bar), the taps (`actions`) and the request line are views/agents.mjs. Every row is served with `say`, the
+// case and the facts its words need, and the board words it itself; `show` is still served for the other clients.
 // Hand signals (the main session's CLI): state `queued` (--agent-queued: held back, not started) and `ship`
 // (--agent-ship pending|installed|none: whether a finished builder's work is on his device). Joined by the bridge:
 // `ask` (an open permission card of this agent, server.mjs askJoin) and `unsaved` (git status at the start and at the
@@ -84,6 +87,7 @@ import {USER_NAME, USER_REF, cap} from "./user-name.mjs";
 import {reportResult, reportProblem, resultHashes, resultBranch} from "../tools/report-result.mjs";
 import {briefSteps, STEPS_MAX, STEP_TEXT_MAX} from "../tools/brief-steps.mjs";
 import {storyRef} from "./stories-store.mjs";
+import {PROMPT_WHY, REFUSED_WHY, agentWords, lockLine as lockWords, agentActionsOf, requestFits as fitsState, jobStops, canSeen, requestLine, requestKnown, REQUEST_LAPSE_MIN} from "../views/agents.mjs";
 
 export const AGENTS_MAX = 50;            // live rows (running, waiting, paused); finished rows are not counted
 export const AGENTS_AUTO_MAX = 30;        // live untouched automatic rows inside the 50
@@ -138,13 +142,8 @@ export const AGENT_PROMPT_NOTE_MS = 30 * 1000; // a prompt still open this long 
 const PROMPT_KEY = /^[0-9a-f]{32}$/;
 // Why the prompt is at the terminal and not a card (the hook's `why`; anything else is dropped): "no-path" the bridge takes
 // no decisions (no BRIDGE_DECIDE_ADDR, no --mac-confirm), "down" the bridge was unreachable or refused the card, "not-ai" the session is not the registered
-// AI's, "timeout" the worker's card went unanswered and the prompt fell back to the terminal. Words: PROMPT_WHY.
-export const PROMPT_WHY = {
-  "no-path": "no card: this bridge takes no approvals (start it with --mac-confirm or a decision address)",
-  "not-ai": "no card: not a worker of the main AI",
-  "down": "no card: the bridge did not take it",
-  "timeout": "its card went unanswered",
-};
+// AI's, "timeout" the worker's card went unanswered and the prompt fell back to the terminal. Words: PROMPT_WHY (views/agents.mjs).
+export {PROMPT_WHY, REFUSED_WHY};
 // ---- stalled (to-do #176, msgs 302/303: a builder sat on an unanswered git-commit prompt, was ended 'parent
 // finished' by the reconcile and left Work; nobody noticed for 2 h). A state machine, decided from facts by code, never
 // by an AI and never from a worker's words. For a live agent row (running or waiting, not a job):
@@ -179,13 +178,6 @@ export const STALL_REASONS = ["waiting-permission", "silent"];
 // refusedFlag); the row keeps `refused: {what, reason, why, at}` and shows "Refused: <what>" under Needs a look (kind
 // "refused", orange) until the worker goes on (unrefuse) or finishes, another refusal replaces it, or a day passes. The bridge sends one chat note
 // per refusal. Read-only: nothing here retries or grants anything. The person's Retry is a card's, never this row's.
-export const REFUSED_WHY = {
-  "no-path": "no card: this bridge takes no approvals (start it with --mac-confirm or a decision address)",
-  "not-ai": "no card: not a worker of the main AI",
-  "down": "no card: the bridge did not take it",
-  "timeout": "its Retry card went unanswered",
-  "again": "refused again after your Retry; it can't be allowed from here, so do it yourself if you want it",
-};
 // ---- background work as rows (the Work panel, docs/plans/2026-12-11-session-bg-tasks.md): a background Bash, Monitor or
 // Workflow run that any session starts (the main session's included) is a row of its own, id = Claude Code's task id,
 // `task: {type: shell|monitor|workflow, out?, exit?, tail?, mtime?, tailAt?}` (store fields; `worker`, `tail` and `exit`
@@ -217,7 +209,7 @@ const AGENT_TASK_GRACE_MS = 30 * 1000;
 const TASK_IGNORE_MAX = 50;
 // A pause/resume request lapses after this long (review 2026-12-03, F3): a lost AGENT ACTION row would otherwise leave the
 // button dead forever. A lapsed one is not shown and not confirmable, and the next tap queues a fresh row.
-export const AGENT_PENDING_MS = 10 * 60 * 1000;
+export const AGENT_PENDING_MS = REQUEST_LAPSE_MIN * 60 * 1000;
 const pendingLive = (a, now) => !!a.pending && now - (+a.pendingAt || 0) < AGENT_PENDING_MS;
 
 // The longest UTF-8 prefix of s within max bytes, never splitting a character; a cut one ends in "…".
@@ -1089,7 +1081,7 @@ export const jobLife = a => Math.max(jobOutLife(a), a.task ? +a.task.busyAt || 0
 // job reads "Waiting for test slot · held by <by> · {last}" in grey under Working. An agent all of whose live jobs wait
 // on a lock carries the same facts (lockWait) and says the same while it only waits (state waiting, or quiet).
 export const lockWaitNow = (l, now = Date.now()) => !!(l && +l.at > 0 && now - +l.at < AGENT_BUSY_FRESH_MS);
-const lockLine = l => `Waiting for ${l.name} \u00b7 held by ${l.by} \u00b7 {last}`;
+const lockLine = l => lockWords(l.name, l.by);
 const lockOf = (a, now) => a && sameRun(a) ? (a.task ? (lockWaitNow(a.task.lock, now) ? a.task.lock : null) : (lockWaitNow(a.lockWait, now) ? a.lockWait : null)) : null;
 function lockBy(box, h) {
   const x = h && h.key ? [...box.agents, ...box.young].find(r => r.task && r.task.out === h.key) : null;
@@ -1146,7 +1138,7 @@ function orphanMark(box, a, facts, now) {
 // Stop from the board (the route has checked who asked): an orphaned job, or (to-do #958) a live job under Needs a look
 // as Stuck or "may be stuck" (agentStopsJob). agentsStopCheck throws 404 / 409 and answers the row; the server stops its
 // processes, then agentsStopClose ends the row.
-export const agentStopsJob = (a, kind) => !!(a && a.task && sameRun(a) && (kind === "orphaned" || kind === "stalled" || kind === "long"));
+export const agentStopsJob = (a, kind) => !!a && jobStops(!!a.task, a.state, kind); // views/agents.mjs
 export function agentsStopCheck(box, rawId, now = Date.now()) {
   const id = cleanId(rawId);
   const a = id && box.agents.find(x => x.id === id);
@@ -2109,13 +2101,13 @@ export const agentsLapse = agentsSweep;
 
 // Which state each request needs: pause a running agent, resume a paused one, stop either (story #151: a waiting agent
 // is running too: it waits on its own tests or jobs). agentActions serves exactly these.
-const requestFits = (a, act) => act === "pause" ? a.state === "running" : act === "resume" ? a.state === "paused" : act === "stop" ? ["running", "waiting", "paused"].includes(a.state) : false;
+const requestFits = (a, act) => fitsState(a.state, act); // views/agents.mjs
 // The row's line about an open or lapsed request (story #151), the same words on every client: {action, lapsed, line}, or
 // null. A lapsed one shows until the next tap or any state the main session sets.
-const REQUEST_WORDS = {pause: "Pause", resume: "Resume", stop: "Stop"};
+// The line is views/agents.mjs requestLine (the board makes it from action and lapsed).
 export function agentRequest(a, now = Date.now()) {
-  if (a.pending && pendingLive(a, now) && REQUEST_WORDS[a.pending]) return {action: a.pending, lapsed: false, line: REQUEST_WORDS[a.pending] + " requested \u00b7 waiting for Claude"};
-  if (a.lapsed && REQUEST_WORDS[a.lapsed] && !finished(a)) return {action: a.lapsed, lapsed: true, line: `${REQUEST_WORDS[a.lapsed]} request not answered in ${Math.round(AGENT_PENDING_MS / 60000)} min \u00b7 tap ${REQUEST_WORDS[a.lapsed]} to ask again`};
+  if (a.pending && pendingLive(a, now) && requestKnown(a.pending)) return {action: a.pending, lapsed: false, line: requestLine(a.pending, false)};
+  if (a.lapsed && requestKnown(a.lapsed) && !finished(a)) return {action: a.lapsed, lapsed: true, line: requestLine(a.lapsed, true)};
   return null;
 }
 // A pause/resume/stop request from the panel (the route has already checked who asked). Throws 400 (not pause/resume), 404
@@ -2235,7 +2227,7 @@ const shown = (a, now = Date.now(), box = null) => {
   if (a.ask) v.ask = {id: a.ask.id, kind: a.ask.kind, what: a.ask.what, ...(a.ask.retry ? {retry: true} : {})};
   if (a.stall) v.stall = {reason: a.stall.reason, since: +a.stall.since || 0}; // the chip's facts; what it waits on is in show.line
   if (checkNow(a, now)) v.check = {why: a.check.why, since: +a.check.since || 0}; else delete v.check; // story #170: the Work check's reason, as data
-  v.show = agentShow(a, now, box);
+  { const r = agentShowSaid(a, now, box); v.show = r.show; v.say = r.say; } // say: the case and its facts, which the board words itself (views/agents.mjs agentWords)
   { const t = timerEndOf(a); if (t) { v.timerEnd = t; v.label = "Timer"; } } // to-do #994: the line's {timer} token
   v.actions = agentActions(a, v.show);
   { const r = agentRequest(a, now); if (r) v.request = r; else { delete v.pending; delete v.pendingAt; } } // a lapsed pending is never served as live
@@ -2286,87 +2278,81 @@ const endedText = a => a.ended ? (/^ended\b/.test(a.ended) ? " \u00b7 " : " \u00
 // (to-do #1054: the "may be stuck" rule by a job's usual time is gone. A job past its OWN deadline, or hung for hours, is
 // the Work check's: bridge/workcheck.mjs wakes Claude; the board shows nothing alarming.)
 // What the panel shows for a row (#1702 to #1704), first match wins. See the header for the fields and the time tokens.
-export function agentShow(a, now = Date.now(), box = null) {
-  const s = agentShowOwn(a, now, box), l = !a.task && s.group === "working" ? lockOf(a, now) : null;
+export function agentShow(a, now = Date.now(), box = null) { return agentShowSaid(a, now, box).show; }
+// The show and its `say` (the case and the facts its words need; served beside `show`, views/agents.mjs agentWords).
+export function agentShowSaid(a, now = Date.now(), box = null) {
+  const r = agentShowOwn(a, now, box), l = !a.task && r.show.group === "working" ? lockOf(a, now) : null;
   // an agent that only waits, on jobs that all wait on a lock: the lock's line, grey (its bar stays)
-  return l && (a.state === "waiting" || activityQuiet(a, now)) ? {...s, kind: "waiting", tone: "grey", line: lockLine(l), step: false} : s;
+  if (!(l && (a.state === "waiting" || activityQuiet(a, now)))) return r;
+  const say = {w: "lock", name: l.name, by: l.by, ...(r.show.bar ? {bar: r.show.bar} : {})};
+  return {show: {...r.show, kind: "waiting", ...agentWords(say)}, say};
 }
 function agentShowOwn(a, now, box) {
-  const show = (group, kind, tone, line, step = true) => ({group, kind, tone, line, step});
+  // the bridge picks the case (group, kind) and its facts; the words are views/agents.mjs agentWords
+  const show = (group, kind, say) => { const w = agentWords(say); return {show: {group, kind, tone: w.tone, line: w.line, step: w.step, ...(w.bar ? {bar: w.bar} : {})}, say}; };
   const old = now - finishTime(a) >= AGENT_LOOK_MS;
-  const hand = handStatus(a);
+  const hand = handStatus(a), h = hand ? {hand: true} : {};
   // stalled (to-do #176): first, so its chip is never hidden behind the card or prompt line it stalled on. A permission
   // stall needs the user (group "look": the board draws it first under Working); a silent one is the coordinator's
   // (grey under Working: the Work check wakes Claude, to-do #1054). Neither ever leaves Work by time.
   if (a.stall && !a.task && sameRun(a)) {
     const st = a.stall;
-    if (st.reason === "waiting-permission") return show("look", "stalled", "orange", `stalled: waiting-permission since {stall} \u00b7 ${st.what || "a tool"}` + (a.prompt && PROMPT_WHY[a.prompt.why] ? " (" + PROMPT_WHY[a.prompt.why] + ")" : ""), false);
-    return show("working", "stalled", "grey", `Quiet for {last} \u00b7 last: ${stuckWhat(a, now)}`, false); // {last}: shown() serves lastAt = the stall's since (the check's, when it named it)
+    if (st.reason === "waiting-permission") return show("look", "stalled", {w: "stall-prompt", what: st.what || "a tool", ...(a.prompt && a.prompt.why ? {why: a.prompt.why} : {})});
+    return show("working", "stalled", {w: "stall-silent", what: stuckWhat(a, now)}); // {last}: shown() serves lastAt = the stall's since (the check's, when it named it)
   }
-  if (a.ask && now < (+a.ask.expiresAt || 0) && !finished(a)) return show("look", "card", "orange", (a.ask.retry ? "Refused by auto mode, waits for your Retry: " : a.ask.kind === "blocked" ? "Asked for your OK: " : "Waiting for your OK in Chat: ") + a.ask.what);
-  if (a.prompt && !finished(a)) return show("look", "prompt", "orange", "Waiting on a permission prompt at the terminal: " + a.prompt.what + (PROMPT_WHY[a.prompt.why] ? " (" + PROMPT_WHY[a.prompt.why] + ")" : "") + " \u00b7 asked {last-ago}", false);
-  if (a.refused && !finished(a)) return show("look", "refused", "orange", "Refused: " + a.refused.what + (REFUSED_WHY[a.refused.why] ? " (" + REFUSED_WHY[a.refused.why] + ")" : ""), false);
+  if (a.ask && now < (+a.ask.expiresAt || 0) && !finished(a)) return show("look", "card", {w: "card", what: a.ask.what, ...(a.ask.retry ? {retry: true} : a.ask.kind === "blocked" ? {blocked: true} : {})});
+  if (a.prompt && !finished(a)) return show("look", "prompt", {w: "prompt", what: a.prompt.what, ...(a.prompt.why ? {why: a.prompt.why} : {})});
+  if (a.refused && !finished(a)) return show("look", "refused", {w: "refused", what: a.refused.what, ...(a.refused.why ? {why: a.refused.why} : {})});
   // Needs a look = the user has to act (#1784): an open card. A failed spawn, a stop with no report, leftover files and a quiet
   // row are the main session's housekeeping, shown grey (failed: red) under Working or Finished, never as his job.
   if (a.state === "failed") {
     const why = hand ? a.status : a.act && a.act.text || "";
-    return show("finished", "failed", "red", (why ? "Failed: " + why : "Failed") + endedText(a) + " \u00b7 {when}", false);
+    return show("finished", "failed", {w: "failed", ...(why ? {why} : {}), ...(a.ended ? {ended: a.ended} : {})});
   }
-  if (timerEndOf(a)) return show("working", "working", "grey", "Timer \u00b7 {timer} left", false); // to-do #994: a bare sleep is a timer, never work and never stuck
+  if (timerEndOf(a)) return show("working", "working", {w: "timer"}); // to-do #994: a bare sleep is a timer, never work and never stuck
   // to-do #1054: what follows is Claude's, not his (the Work check wakes Claude): grey under Working, never "look"
-  if (a.task && orphanNow(a, now)) return show("working", "orphaned", "grey", `Waiting on ${a.task.orphan.on || "a job"} \u00b7 it ended without output \u00b7 {state}`, false);
-  if (checkNow(a, now)) return show("working", "stalled", "grey", `Claude was told: ${a.check.why} \u00b7 {last}`, false); // story #170: the Work check's reason; {last}: shown() serves lastAt = since it first found it
-  if (a.task && lockOf(a, now)) return show("working", "waiting", "grey", lockLine(a.task.lock), false); // {last}: shown() serves lastAt = since when it waits
+  if (a.task && orphanNow(a, now)) return show("working", "orphaned", {w: "orphaned", ...(a.task.orphan.on ? {on: a.task.orphan.on} : {})});
+  if (checkNow(a, now)) return show("working", "stalled", {w: "check", why: a.check.why}); // story #170: the Work check's reason; {last}: shown() serves lastAt = since it first found it
+  if (a.task && lockOf(a, now)) return show("working", "waiting", {w: "lock", name: a.task.lock.name, by: a.task.lock.by}); // {last}: shown() serves lastAt = since when it waits
   if (a.task && sameRun(a)) {
     const on = jobWaitOn(box, a); // to-do #1054: a healthy wait is never Stuck, however long it waits
-    if (on) return show("working", "waiting", "grey", `Waiting on ${on} \u00b7 {state}`, false);
+    if (on) return show("working", "waiting", {w: "job-wait", on});
     const stuck = agentStuck(a, now);
-    if (stuck) return show("working", "stalled", "grey", `Quiet for {last} \u00b7 ${stuck.what}`, false); // past its own deadline or hung for hours: the Work check's (to-do #1054)
-    if (jobQuietSince(a, now)) return show("working", "working", "green", "Running \u00b7 quiet {last}", false); // {last}: shown() serves lastAt = its last new output
-    return show("working", "working", "green", "Running in the background" + (a.task.mtime ? " \u00b7 last output {last-ago}" : " \u00b7 {state}"), false);
+    if (stuck) return show("working", "stalled", {w: "job-stuck", what: stuck.what}); // past its own deadline or hung for hours: the Work check's (to-do #1054)
+    if (jobQuietSince(a, now)) return show("working", "working", {w: "job-quiet"}); // {last}: shown() serves lastAt = its last new output
+    return show("working", "working", {w: "job-running", ...(a.task.mtime ? {out: true} : {})});
   }
   const early = !a.task && a.state === "stopped" && a.stopBy === "auto" && (!a.report || a.hb === "pre") && !(a.act && a.act.text === SESSION_ENDED) && !a.ended; // a row the reconcile ended says why instead
-  if (early && !a.seenAt && !old) return show("working", "stopped-early", "grey", "Waiting on its report", hand);
+  if (early && !a.seenAt && !old) return show("working", "stopped-early", {w: "early", ...h});
   if (sameRun(a) && a.quietAt && !(!a.task && liveChildOf(box, a))) { // to-do #1054: quiet while its own job runs says what it waits on (below)
-    if (now - a.quietAt >= AGENT_LOOK_MS) return show("finished", "quiet", "grey", "Went quiet {last} ago. Probably gone.");
-    return show("working", "quiet", "grey", "Quiet for {last}");
+    if (now - a.quietAt >= AGENT_LOOK_MS) return show("finished", "quiet", {w: "gone-quiet"});
+    return show("working", "quiet", {w: "quiet"});
   }
   if (sameRun(a) && a.progress) { // #1786: the count, the last item, how long ago; the bar when the total is known
-    const p = a.progress, unit = p.unit ? " " + p.unit : "";
-    const count = p.total > 0 ? `${p.done} of ${p.total}${unit}` : `${p.done}${unit} done`;
-    const s = show("working", a.state === "waiting" ? "waiting" : "working", "green", count + (p.item ? " \u00b7 last: " + p.item : "") + " \u00b7 {last-ago}", hand);
-    if (p.total > 0) s.bar = {done: Math.min(p.done, p.total), total: p.total};
-    return s;
+    const p = a.progress;
+    return show("working", a.state === "waiting" ? "waiting" : "working", {w: "progress", done: p.done, total: p.total, ...(p.unit ? {unit: p.unit} : {}), ...(p.item ? {item: p.item} : {}), ...h});
   }
   if (sameRun(a) && a.steps && a.steps.length) { // to-do #301: the worker's ticked steps, as "Step k of N" and the bar
     const n = a.steps.length, k = a.steps.filter(x => x.at).length, kind = a.state === "waiting" ? "waiting" : "working";
-    if (k >= n) { // every step ticked, no report yet (to-do #324): never "done", never a full green bar
-      const s = show("working", kind, "green", "Steps done \u00b7 " + (a.ciAt >= (+a.startedAt || 0) ? "waiting on GitHub's tests" : "finishing up"), hand);
-      s.bar = {done: n, total: n, open: true};
-      return s;
-    }
+    if (k >= n) return show("working", kind, {w: "steps-done", n, ...(a.ciAt >= (+a.startedAt || 0) ? {ci: true} : {}), ...h}); // every step ticked, no report yet (to-do #324): never "done", never a full green bar
     const late = ticksLate(a, now); // to-do #313: still working, just not ticking
     const kid = activityQuiet(a, now) ? liveChildOf(box, a) : null; // to-do #1054: quiet while its own job or helper runs is waiting, not a warning
     const quiet = activityQuiet(a, now) && !kid; // to-do #532: only no activity at all is a warning, never an old tick
-    const ticked = k && tickAt(a) ? `step ${k} of ${n} checked off {tick} ago` : "no steps checked off yet";
-    const line = kid ? `Waiting on ${childName(kid)} \u00b7 ` + ticked : quiet ? "Working \u00b7 quiet for {last} \u00b7 " + ticked : late ? "Working \u00b7 active {last-ago} \u00b7 " + ticked : `Step ${k + 1} of ${n}` + (a.lastAt ? " \u00b7 active {last-ago}" : "");
-    const s = show("working", kid ? "waiting" : kind, quiet ? "orange" : kid ? "grey" : "green", line, hand);
-    s.bar = {done: k, total: n};
-    return s;
+    return show("working", kid ? "waiting" : kind, {w: "steps", k, n, ...(k && tickAt(a) ? {ticked: true} : {}), ...(kid ? {kid: childName(kid)} : quiet ? {quiet: true} : late ? {late: true} : {}), ...(a.lastAt ? {last: true} : {}), ...h});
   }
-  if (a.state === "running" && activityQuiet(a, now) && liveChildOf(box, a)) return show("working", "waiting", "grey", `Waiting on ${childName(liveChildOf(box, a))} \u00b7 {last}`, false); // to-do #1054: how long it has waited, no stale step
-  if (a.state === "running") return activityQuiet(a, now) ? show("working", "working", "orange", "Working \u00b7 quiet for {last}") : show("working", "working", "green", a.lastAt ? "Working \u00b7 active {last-ago}" : "Working");
-  if (a.state === "waiting") return show("working", "waiting", "green", "Waiting on its own tests or background work" + (a.lastAt ? " \u00b7 active {last-ago}" : ""), hand);
-  if (a.state === "queued") return show("idle", "queued", "grey", "Waiting its turn"); // to-do #942: under the "Queued" group, as the Now tab counts it
-  if (a.state === "paused") return show("idle", "paused", "grey", pendingLive(a, now) ? "Paused" : "Paused until you resume it."); // to-do #925: once he tapped Resume or Stop the row's request line says so; #942: no "Tap" (a mouse clicks)
+  if (a.state === "running" && activityQuiet(a, now) && liveChildOf(box, a)) return show("working", "waiting", {w: "kid-wait", on: childName(liveChildOf(box, a))}); // to-do #1054: how long it has waited, no stale step
+  if (a.state === "running") return show("working", "working", activityQuiet(a, now) ? {w: "working", quiet: true} : {w: "working", ...(a.lastAt ? {last: true} : {})});
+  if (a.state === "waiting") return show("working", "waiting", {w: "waiting", ...(a.lastAt ? {last: true} : {}), ...h});
+  if (a.state === "queued") return show("idle", "queued", {w: "queued"}); // to-do #942: under the "Queued" group, as the Now tab counts it
+  if (a.state === "paused") return show("idle", "paused", {w: "paused", ...(pendingLive(a, now) ? {pending: true} : {})}); // to-do #925: once he tapped Resume or Stop the row's request line says so; #942: no "Tap" (a mouse clicks)
   if (a.state === "done") {
     const ship = a.ship && a.ship.state;
-    if (ship === "pending") return show("finished", "to-install", "orange", "Done, not on your iPad yet \u00b7 {when}", hand);
-    if (ship === "installed") return show("finished", "installed", "green", "Done and installed" + (a.ship.text ? " (" + a.ship.text + ")" : "") + " \u00b7 {ship}", hand);
-    return show("finished", "done", "grey", "Done \u00b7 {when}", hand);
+    if (ship === "pending") return show("finished", "to-install", {w: "to-install", ...h});
+    if (ship === "installed") return show("finished", "installed", {w: "installed", ...(a.ship.text ? {text: a.ship.text} : {}), ...h});
+    return show("finished", "done", {w: "done", ...h});
   }
-  if (a.ended === WHY.asked) return show("finished", "stopped", "grey", "Stopped as " + USER_NAME + " asked \u00b7 {when}", hand);
-  return show("finished", "stopped", "grey", (early ? "Stopped early" : "Stopped") + endedText(a) + " \u00b7 {when}", hand || !early);
+  if (a.ended === WHY.asked) return show("finished", "stopped", {w: "stopped-asked", who: USER_NAME, ...h});
+  return show("finished", "stopped", {w: "stopped", ...(early ? {early: true} : {}), ...(a.ended ? {ended: a.ended} : {}), ...h});
 }
 
 // The card join (#1702): `card` is this agent's open card ({id, kind, what, expiresAt}) or null for none. Answers whether
@@ -2408,16 +2394,8 @@ export const agentsShown = (box, a, now = Date.now()) => shown(a, now, box);
 // as `actions`: "seen" (agentsSeen's rule), "pause" and "resume" (agentsRequest's). A client offers these and no others.
 // Every kind agentShow answers (tests/served-contract.test.mjs holds the fixture to covering each one).
 export const AGENT_SHOW_KINDS = ["orphaned", "stalled", "card", "prompt", "refused", "failed", "working", "stopped-early", "quiet", "waiting", "queued", "paused", "to-install", "installed", "done", "stopped"];
-export const agentCanSeen = (s, a = null) => s.group !== "finished" && (["stopped-early", "quiet", "long"].includes(s.kind) || (s.kind === "stalled" && !!(a && a.task))); // a stuck job: Seen until its next output (to-do #405)
-export function agentActions(a, s) {
-  const out = [];
-  if (agentStopsJob(a, s.kind)) out.push("stop"); // a job: orphaned, or stuck (to-do #958)
-  if (agentCanSeen(s, a)) out.push("seen");
-  if (!a.task && a.state === "running") out.push("pause");
-  if (!a.task && a.state === "paused") out.push("resume");
-  if (!a.task && requestFits(a, "stop")) out.push("stop"); // story #151: asks the main session (agentsRequest); a job's "stop" is agentStopsJob above
-  return out;
-}
+export const agentCanSeen = (s, a = null) => canSeen(!!(a && a.task), s.group, s.kind); // views/agents.mjs: a stuck job: Seen until its next output (to-do #405)
+export const agentActions = (a, s) => agentActionsOf({job: !!a.task, state: a.state, kind: s.kind, group: s.group}); // views/agents.mjs: the board makes the same from the served row
 
 // ---- unsaved files (#1702): `git status` in the agent's folders at its start and again when it stops. Several agents
 // share a checkout, so the count is "files changed in that folder since this agent started", never proof of whose.

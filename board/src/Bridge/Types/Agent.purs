@@ -1,5 +1,6 @@
--- | GET /v1/agents rows (bridge/agents.mjs agentsView). What a row shows (group, icon kind, tone, sentence) is the
--- | bridge's `show`; a row without one (an older bridge) gets `fallbackShow`, the twin of web/agents.js aiAgentFallbackShow.
+-- | GET /v1/agents rows (bridge/agents.mjs agentsView). Where a row is drawn (group, icon kind, rank) is the bridge's
+-- | `show`; its words (tone, sentence, step flag, bar), taps and request line are made here from its `say` by the shared
+-- | views/agents.mjs (thin bridge M1, Agent.js). A row without a `show` (an older bridge) gets `fallbackShow`.
 module Bridge.Types.Agent where
 
 import Prelude
@@ -9,6 +10,9 @@ import Data.Argonaut.Core (Json)
 import Data.Array (elem, filter, mapMaybe, take, takeEnd)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Utils.Json (Many, arr, bool, boolOr, field, int, intOr, ints, many, num, obj, str, strOr, strs)
+
+-- | The served row with its words made by views/agents.mjs (unchanged when it has no `say`: an older bridge).
+foreign import agentViewJson :: Json -> Json
 
 type AgentShow = { group :: String, kind :: String, tone :: String, line :: String, step :: Boolean, rank :: Int, bar :: Maybe { done :: Number, total :: Number, open :: Boolean } }
 
@@ -159,7 +163,7 @@ decodeShow j = do
 
 decodeAgent :: Json -> Maybe Agent
 decodeAgent j = do
-  o <- obj j
+  o <- obj (agentViewJson j)
   id <- str o "id"
   let state = strOr "unknown" o "state" -- a broken row with no state is unknown, never healthy work (convention audit B1)
   let lastAt = num o "lastAt"

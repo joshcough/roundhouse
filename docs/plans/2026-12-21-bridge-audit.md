@@ -91,3 +91,31 @@ logic the board could do itself?
 
 Not worth moving: `search.mjs` (needs the archives), `cardtext.mjs` (push and Mac dialog), `activity.mjs` (Lock
 Screen), and the parts of `storiesView` the queue reads.
+
+## Closing note (2026-12-22, to-do #2181)
+
+Every row of the move table has been done or kept on purpose. The shared folder is `views/` (12 files); the board loads
+each through FFI, and the bridge serves its old fields made by the same functions for the CLI, termboard, Siri and the
+legacy Swift panels. So the API did not get smaller. What changed is that the wording now has one home. Each move's plan
+in docs/plans/ lists what it kept and who reads it.
+
+| # | Outcome | PR | Kept in the bridge on purpose (why) |
+|---|---|---|---|
+| M1 | Done: a Work row's sentence, tone, step flag, bar, taps and request line (`views/agents.mjs`); the bridge serves the case and its facts as `say` | this PR (thin-m1) | Picking the case (`group`, `kind`) reads the store, the other rows and the clock, and push, badge, counts, awake, Live Activity and the watcher lines need it. `rank` and its hold are stored state the sweep moves. The `{last}` times are store facts |
+| M2 | Done: To do order, tab, tag, taps, status (`views/todos.mjs`) | #455 | `turn`/`forYou`/waits (push, badge, queue, Siri); `idle.text`/`stale` (the CLI and the TODO IDLE line) |
+| M3 | Kept | (#455's plan) | `todosGraph` needs the done to-dos and gone agents that the served rows leave out. Moving it would mean serving more, and the legacy Swift TodoGraph calls the route |
+| M4 | Done: Changes tree (`views/changes.mjs`) | #456 | `changeFix`, pins and filters (auto-fix, shared state) |
+| M5 | Done: AI-state, span and usage words (`views/words.mjs`); To do chip times in the device's zone | #458 | `shownText` and the notices list (the raw text and `since` are never served) |
+| M6 | Done: Save transcript Markdown (`views/transcript.mjs`) | #410 | Paging over the archive |
+| M7 | Done: pairing QR drawn by the board (`views/qr.mjs`) | #408 | The payload text |
+| M8 | Done: watcher sheet words and group order (`views/watchers.mjs`) | #427 | Schedule, history and output |
+| M9 | Done: thread order and the Ask row's words (`views/thread.mjs`) | #459 | `tickText` (what a poll sends to whom), `deviceLabel` (stamped when the row is written), the per-app and caller's-thread filters (privacy) |
+| M10 | Done: plan usage labels, order and status line (`views/plan-usage.mjs`), pace words | #409, #461 | Reading, merging and pacing; `pacedLimit` (the queue) |
+| M11 | Done: token report words (`views/tokens.mjs`) | #429 | The grouping and sums (the counting method the pace and the token gate read) |
+| M12 | Kept, as the audit said | none | Search reads archives that only the server has |
+| M13 | Done in part: a setting's source words (`views/settings.mjs`) | #433 | `CATCH_UP_WORDS` (never served), `everyText` (stored on the row), setting `label`/`help` (Swift decodes them, refusals name them), `codeHostView` labels (the bridge's own messages), `starsView` (also the search snippet) |
+
+Also left in the bridge, as the audit said: `cardtext.mjs` (push and the Mac dialog), `activity.mjs` (Lock Screen), and
+the parts of `storiesView` the queue reads. When the legacy Swift panels go, the served word fields they alone read can
+be dropped. The plans list these fields: `show.line`/`tone`/`step`/`bar`, `actions`, `request.line`, to-do `tag`/
+`actions`/`ord`/`tab`/`status`/`depth`, and the change tree fields.

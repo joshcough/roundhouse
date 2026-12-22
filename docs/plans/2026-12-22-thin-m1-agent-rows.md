@@ -18,7 +18,7 @@ choice of case stays; its words move.
 
 | Rule | Was | Board | Bridge |
 |---|---|---|---|
-| The sentence, tone, `step` and bar of every case (29 cases), with `PROMPT_WHY`/`REFUSED_WHY` | `agentShowOwn`'s strings | `agentWords(row.say)` | `agentShowOwn` picks the case and its facts, then the same `agentWords` |
+| The sentence, tone, `step` and bar of every case (30 cases), with `PROMPT_WHY`/`REFUSED_WHY` | `agentShowOwn`'s strings | `agentWords(row.say)` | `agentShowOwn` picks the case and its facts, then the same `agentWords` |
 | The taps a row offers (`seen`, `pause`, `resume`, `stop`) | `agentActions`, `agentCanSeen`, `agentStopsJob` | from the served `worker`, `state`, `show.kind`/`group` | the same functions (the routes' refusals use them) |
 | A pause/resume/stop request's line | `agentRequest` | `requestLine(action, lapsed)` | the same |
 
@@ -55,4 +55,9 @@ a row from an older bridge (no `say`) keeps its served words.
   served show's words, and the actions and request line made from the served row equal the served ones.
 - The board's specs; the agents tests; tests/lint.test.mjs; the contract tests, one file at a time.
 - Headless Chromium before/after row texts and pictures of the Work lane (Now and Finished) at 1280 and 390 px (touch)
-  with made-up agents in every state (`proof/rows.mjs`, not committed), compared.
+  with made-up agents in every state (`proof/rows.mjs`, not committed), compared. Two throwaway bridges ran with the
+  same seed, one from main and one from this branch, and were shot side by side. The row texts were equal except for
+  a timer that ticked a minute between shots. Three of the four pictures were pixel-identical; the fourth (1280 Now)
+  differed only in that timer's line and one row of pixels in the top bar.
+- An old-against-new check over 33,600 made-up served rows (three seeds, 29 of the 30 cases; the 30th, a worker waiting on its helper with no steps, is in tests/agent-views.test.mjs) found them byte-equal apart from
+  the new `say`, and the board's words from `say` were equal to the served ones.

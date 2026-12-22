@@ -156,7 +156,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -214,6 +214,8 @@ type State =
   , showSystem :: Boolean -- the Work lane's ⋯ "Show system jobs" (board.systemJobs, per device); off: hidden
   , todoFiltersOpen :: Boolean -- to-do #2138: a narrow or touch To do lane's From chips open (board.todoFiltersOpen, per device)
   , workFiltersOpen :: Boolean -- msg #1893: the phone's Work Filters row open (board.workFiltersOpen, per device)
+  , workBgOpen :: Boolean -- to-do #2269: the phone's Background jobs line open (board.workBgOpen, per device)
+  , workMenu :: Maybe String -- to-do #2269: the phone's open ⋯ on a Work card or row (not kept)
   , watcherGroupFolds :: Array String -- story #298: the Work tab's folded watcher groups (board.watcherGroupFolds, per device)
   , work :: WorkView -- the Work lane's kind chips and hide rules (board.workKindsOff, board.workHidden, per device)
   , olderMore :: Boolean
@@ -478,6 +480,8 @@ initialState i =
   , showSystem: false
   , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
   , workFiltersOpen: false
+  , workBgOpen: false
+  , workMenu: Nothing
   , todoFiltersOpen: false
   , watcherGroupFolds: []
   , olderMore: true
@@ -1111,7 +1115,7 @@ panesView s =
         )
         []
   body = case _ of
-    Agents -> AgentsPanel.renderWithFilters s.workFiltersOpen s.watcherGroupFolds s.watchers (agentsProps s)
+    Agents -> AgentsPanel.renderPhone { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu } s.watcherGroupFolds s.watchers (agentsProps s) -- to-do #2269: the phone's layout under 600 px, as the CSS's
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.renderWithFilters s.todoFiltersOpen (todosProps s)
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
@@ -1463,6 +1467,7 @@ handleAction = case _ of
     jobFolds <- liftEffect (Prefs.get "workJobFolds")
     ticketFolds <- liftEffect (Prefs.get "workTicketFolds") -- story #282: the ticket cards he folded ("-key") or opened ("+key")
     filtersOpen <- liftEffect (Prefs.get "workFiltersOpen")
+    bgOpen <- liftEffect (Prefs.get "workBgOpen")
     todoFilters <- liftEffect (Prefs.get "todoFiltersOpen")
     groupFolds <- liftEffect (Prefs.get "watcherGroupFolds") -- story #298: the watcher groups folded on this device
     -- msg #681: the old Watchers fold is the Watchers pill now; read once, then gone
@@ -1507,6 +1512,7 @@ handleAction = case _ of
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
       , workFiltersOpen = filtersOpen == Just "1"
+      , workBgOpen = bgOpen == Just "1"
       , todoFiltersOpen = todoFilters == Just "1"
       , watcherGroupFolds = parseGroupFolds (fromMaybe "" groupFolds)
       , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: parseJobFolds (fromMaybe "" ticketFolds), finishedOpen: [] }
@@ -1684,6 +1690,12 @@ handleAction = case _ of
   WorkFilters -> do
     s <- H.modify \st -> st { workFiltersOpen = not st.workFiltersOpen }
     liftEffect (Prefs.set "workFiltersOpen" (if s.workFiltersOpen then "1" else "0"))
+  WorkBgJobs -> do
+    s <- H.modify \st -> st { workBgOpen = not st.workBgOpen }
+    liftEffect (Prefs.set "workBgOpen" (if s.workBgOpen then "1" else "0"))
+  WorkMenu k -> do
+    s <- H.modify \st -> st { workMenu = if st.workMenu == Just k then Nothing else Just k } -- one open at a time
+    when (s.workMenu == Just k) (liftEffect (revealMenu (domId ("menu:" <> k)))) -- its buttons in view, never below the fold
   HideLike l -> do
     s <- H.modify \st -> st { work = st.work { hidden = addHidden l st.work.hidden } }
     liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))
@@ -4193,6 +4205,10 @@ jumpRow t = do
             liftEffect (Prefs.set "workKindsOff" (showKinds s'.work.kindsOff))
           -- story #282: a jump to a row inside a folded ticket card opens that card (kept)
           -- msg #1840: in Finished (every card folded) it opens the card for this session
+          -- to-do #2269: a jump to a row on no to-do or story opens the phone's Background jobs line (kept)
+          when (row.show.group /= "finished" && ticketIn (jiraKnown s.jira.host s.todos) s.agents.agents s.todos row == Nothing && not s.workBgOpen) do
+            H.modify_ _ { workBgOpen = true }
+            liftEffect (Prefs.set "workBgOpen" "1")
           for_ (ticketIn (jiraKnown s.jira.host s.todos) s.agents.agents s.todos row) \tk ->
             if row.show.group == "finished" then H.modify_ \st -> st { work = st.work { finishedOpen = if elem tk.key st.work.finishedOpen then st.work.finishedOpen else toggleFinishedOpen tk.key st.work.finishedOpen } }
             else when (ticketFolded s.work tk.key) do

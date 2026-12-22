@@ -290,6 +290,10 @@ data Action
   | WorkKind String
   -- | Msg #1893: the phone's Work Filters row opened or folded (board.workFiltersOpen, the device's)
   | WorkFilters
+  -- | To-do #2269: the phone's "Background jobs" line opened or folded (board.workBgOpen, the device's)
+  | WorkBgJobs
+  -- | To-do #2269: a phone's ⋯ on a Work card ("ticket:<key>") or row ("agent:<id>") shows its buttons; again hides them
+  | WorkMenu String
   -- | To-do #2138: the To do lane's Filters button opened or shut (board.todoFiltersOpen, the device's)
   | TodoFilters
   | HideLike String

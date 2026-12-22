@@ -81,7 +81,9 @@ spec = describe "Work on a phone (to-do #2269)" do
     map (\x -> elem x shut) ids `shouldEqual` [ false, false, false ]
     map (\x -> elem x rowOpen) ([ "testid=ai.agents.menu.w1" ] <> ids) `shouldEqual` [ true, true, false, false ]
     map (\x -> elem x cardOpen) ([ "testid=ai.agents.ticket.working.todo:41.menu" ] <> ids) `shouldEqual` [ true, false, true, true ]
-  it "an opened row keeps its buttons in view on a phone" do
+  it "an opened row keeps its ⋯ on a phone; the card's menu names what its Reply is about" do
     let
       f = htmlFacts (AgentsPanel.renderPhone phone [] [] ((props rows) { open = [ "w1" ] }))
-    map (\x -> elem x f) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.more.w1" ] `shouldEqual` [ true, false ]
+      m = htmlFacts (AgentsPanel.renderPhone phone { menu = Just "ticket:story:acme/app#282" } [] [] (props rows))
+    map (\x -> elem x f) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.more.w1" ] `shouldEqual` [ false, true ]
+    elem "text=Reply about story #282" m `shouldEqual` true

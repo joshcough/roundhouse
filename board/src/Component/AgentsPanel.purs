@@ -297,7 +297,7 @@ renderOpen ph folds ws p =
               ( \a -> [ HH.span [ cls [ "n", "n-" <> a.tone, "filters-alarm" ], testId "ai.agents.filters.alarm" ] [ HH.text a.text ]
                        , HH.span [ cls [ "watcher-dot", "watchers-fold-" <> a.tone ], testId ("ai.agents.filters.dot." <> a.tone) ] [] ] )
               alarm
-            <> [ HH.span [ cls [ "filters-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if filtersOpen then "▴" else "▾") ] ]
+            <> [ HH.span [ cls [ "filters-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ foldChev (not filtersOpen) ] ]
         )
   -- "1 failing" → "1 watcher failing", "2 late" → "2 watchers late": the closed row says what it counts
   watcherWords n = case split (Pattern " ") n of
@@ -497,7 +497,7 @@ renderOpen ph folds ws p =
           , HP.attr (HH.AttrName "aria-label") ("Reply to " <> name)
           , testId (tid <> ".reply")
           ]
-          [ HH.text (if t.kind == "todo" then "Reply to #" <> show t.num else "Reply to it") ] -- never a bare second "Reply" beside its rows'; "Ask Claude" is the one-tap question (to-do #2143)
+          [ HH.text (if ph.on then "Reply about " <> (if t.kind == "jira" then name else toLower name) else if t.kind == "todo" then "Reply to #" <> show t.num else "Reply to it") ] -- to-do #2269: alone in a menu it names what it is about -- never a bare second "Reply" beside its rows'; "Ask Claude" is the one-tap question (to-do #2143)
       -- msg #1840: a Finished card opens for this session only (FoldTicket's folds are kept)
       foldAct = if g == "finished" then OpenFinished t.key else FoldTicket t.key
       foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"
@@ -508,7 +508,7 @@ renderOpen ph folds ws p =
       mkey = "ticket:" <> t.key
       acts opens = opens <> (if g == "finished" then [] else [ replyBtn ])
       phoneMore opens = if ph.on && not (null (acts opens)) then [ moreBtn mkey name (tid <> ".more") ] else []
-      phoneMenu opens = if ph.on && menuShown mkey && not (null (acts opens)) then [ HH.div [ cls [ "ticket-menu" ], testId (tid <> ".menu") ] (acts opens) ] else if ph.on then [] else opens
+      phoneMenu opens = if ph.on && menuShown mkey && not (null (acts opens)) then [ HH.div [ cls [ "ticket-menu" ], HP.id (domId ("menu:" <> mkey)), testId (tid <> ".menu") ] (acts opens) ] else if ph.on then [] else opens
     in
       case t.kind of
         -- story #359: a Jira card is headed by its key, a link to the ticket in Jira; a link inside the fold button
@@ -615,14 +615,15 @@ renderOpen ph folds ws p =
       id = "agent:" <> a.id
       isOpen = elem a.id p.open
       hiddenNow = isHidden p.work.hidden a
-      -- to-do #2269: a phone's closed row is its title and its status; its buttons wait behind its ⋯ (a row that needs
-      -- him keeps them in view, as an opened one does)
+      -- to-do #2269: on a phone a row's buttons wait behind its ⋯, opened or not (a row that needs him keeps them in
+      -- view); a closed row is its title and one line of status
       mkey = "agent:" <> a.id
-      compact = ph.on && not isOpen && a.show.group /= "look"
+      compact = ph.on && a.show.group /= "look"
+      slim = compact && not isOpen
       side0 = sideItems a isOpen
       side = if compact then [] else side0
       more = if compact && not (null side0) then [ moreBtn mkey a.label ("ai.agents.more." <> a.id) ] else []
-      rowMenu = if compact && menuShown mkey && not (null side0) then [ HH.div [ cls [ "row-menu" ], testId ("ai.agents.menu." <> a.id) ] side0 ] else []
+      rowMenu = if compact && menuShown mkey && not (null side0) then [ HH.div [ cls [ "row-menu" ], HP.id (domId ("menu:" <> mkey)), testId ("ai.agents.menu." <> a.id) ] side0 ] else []
       sideEl = if null side then [] else [ HH.span [ cls [ "row-side" ], testId ("ai.agents.buttons." <> a.id) ] side ]
       b = body a isOpen sideEl
       statusEl = case b.status of
@@ -645,7 +646,7 @@ renderOpen ph folds ws p =
                   , if compact && workerTag a == "Agent" then HH.text "" else HH.span [ cls ([ "src-tag", "worker-" <> a.worker ] <> (if workerTag a == "Helper" then [ "helper" ] else [])), testId ("ai.agents.worker." <> a.id) ] [ HH.span [ cls [ "src-kind" ] ] [ HH.text (workerTag a) ] ]
                   , HH.span [ cls [ "title" ], testId ("ai.agents.title." <> a.id) ] [ HH.text (foldTitle f) ]
                   -- to-do #932: the model and its ▾ are one piece that never breaks apart (at 390 px Huge they wrapped apart)
-                  , HH.span [ cls [ "model-chev" ], testId ("ai.agents.modelChev." <> a.id) ] ((if isJob a || compact then [] else [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ] ]) <> [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if compact then "▾" else chevText isOpen) ] ]) -- to-do #2269: a phone keeps the mark, the title the room
+                  , HH.span [ cls [ "model-chev" ], testId ("ai.agents.modelChev." <> a.id) ] ((if isJob a || slim then [] else [ HH.span [ cls [ "mono", "dim" ] ] [ HH.text a.model ] ]) <> (if slim then [] else [ HH.span [ cls [ "chev", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if compact then "▴" else chevText isOpen) ] ])) -- to-do #2269: a phone keeps the mark, the title the room
                   ]
               , case jobs of
                   Just j ->

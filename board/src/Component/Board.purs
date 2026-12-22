@@ -155,7 +155,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -1681,7 +1681,9 @@ handleAction = case _ of
   WorkBgJobs -> do
     s <- H.modify \st -> st { workBgOpen = not st.workBgOpen }
     liftEffect (Prefs.set "workBgOpen" (if s.workBgOpen then "1" else "0"))
-  WorkMenu k -> H.modify_ \st -> st { workMenu = if st.workMenu == Just k then Nothing else Just k } -- one open at a time
+  WorkMenu k -> do
+    s <- H.modify \st -> st { workMenu = if st.workMenu == Just k then Nothing else Just k } -- one open at a time
+    when (s.workMenu == Just k) (liftEffect (revealMenu (domId ("menu:" <> k)))) -- its buttons in view, never below the fold
   HideLike l -> do
     s <- H.modify \st -> st { work = st.work { hidden = addHidden l st.work.hidden } }
     liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))

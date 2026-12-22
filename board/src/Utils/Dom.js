@@ -9,6 +9,10 @@ export const focusNoScroll = id => () => {
   const el = document.getElementById(id);
   if (el && el.focus) el.focus({preventScroll: true});
 };
+// to-do #2269: a Work ⋯'s buttons, just shown, scrolled into view when they opened below the fold
+export const revealMenu = id => () => {
+  requestAnimationFrame(() => { const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest"}); });
+};
 export const revealOpened = id => () => {
   requestAnimationFrame(() => {
     const row = document.getElementById(id); if (!row || !row.classList.contains("open")) return;

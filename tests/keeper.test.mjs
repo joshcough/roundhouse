@@ -120,6 +120,9 @@ test("the keeper's Claude gets the bridge's profile, and none starts when the Ma
     assert.throws(() => sessionEnv({PATH: "/bin"}, "", {env: {}, stateDir: state, home}), /more than one Claude profile/);
     fs.writeFileSync(path.join(state, "claude-profile.json"), JSON.stringify({configDir: path.join(home, ".claude-home")}));
     assert.equal(sessionEnv({PATH: "/bin"}, "", {env: {}, stateDir: state, home}).CLAUDE_CONFIG_DIR, path.join(home, ".claude-home"));
+    // set inside the login shell's command too, so its own files cannot change it
+    assert.match(startArgs("claude", "go", "/p/home").at(-1), /^exec env CLAUDE_CONFIG_DIR='\/p\/home' 'claude' 'go'$/);
+    assert.match(startArgs("claude", "go", "").at(-1), /^exec env -u CLAUDE_CONFIG_DIR 'claude'/);
   } finally { fs.rmSync(home, {recursive: true, force: true}); }
 });
 

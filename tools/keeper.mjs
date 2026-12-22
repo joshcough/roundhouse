@@ -18,7 +18,7 @@ import path from "node:path";
 import {execFileSync, spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {resolveBridge, BridgeTargetError} from "./bridge-target.mjs";
-import {claudeChildEnv} from "../bridge/claude-profile.mjs";
+import {claudeChildEnv, sharedLoginUnsafe} from "../bridge/claude-profile.mjs";
 import {TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, KEEPER_LOG, LEGACY_KEEPER_LOG, movePair, sayOnce} from "./legacy.mjs";
 
 export const CFG = {
@@ -110,7 +110,10 @@ export function sessionEnv(base, token, profile = null) {
   return env;
 }
 const q = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
-export const startArgs = (claude, prompt = PROMPT) => ["-U", "-dmS", SCREEN_NAME, "/bin/zsh", "-l", "-c", `exec ${q(claude)} ${q(prompt)}`];
+// configDir: the profile, set inside the command (to-do #2228), since the login shell's own files could change the env;
+// "" clears it there (the default profile). undefined: the env is left as the shell has it.
+export const startArgs = (claude, prompt = PROMPT, configDir) => ["-U", "-dmS", SCREEN_NAME, "/bin/zsh", "-l", "-c",
+  `exec ${configDir === undefined ? "" : configDir ? "env CLAUDE_CONFIG_DIR=" + q(configDir) + " " : "env -u CLAUDE_CONFIG_DIR "}${q(claude)} ${q(prompt)}`];
 
 // Interactive claude processes: argv[0] is claude (or a versions/<n> binary), not -p/--print, not a helper mode.
 export function claudeCandidates(psText) {
@@ -258,11 +261,12 @@ export async function pass({dryRun = false, now = Date.now(), env = process.env}
     }
     if (d.clearRestart && !dryRun) fs.rmSync(P.restart, {force: true});
     if (start) {
-      const token = env.KEEPER_TOKEN === "off" ? "" : readToken({stateDir: P.stateDir, say: log});
+      const shared = sharedLoginUnsafe(); // two profiles: the one keychain login could be the other's (to-do #2228)
+      const token = env.KEEPER_TOKEN === "off" || shared ? "" : readToken({stateDir: P.stateDir, say: log});
       let senv = null; try { senv = sessionEnv(process.env, token, {env, stateDir: P.stateDir}); } catch (e) { log("start refused: " + e.message); } // to-do #2228
       if (senv) log(`start: screen ${SCREEN_NAME} in ${P.repo}, ${P.claude} (login token from keychain: ${token ? "yes" : "no"}; profile ${senv.CLAUDE_CONFIG_DIR || "the default"})`);
       if (!dryRun && senv) {
-        const child = spawn("/usr/bin/screen", startArgs(P.claude), {cwd: P.repo, env: senv, detached: true, stdio: "ignore"});
+        const child = spawn("/usr/bin/screen", startArgs(P.claude, PROMPT, senv.CLAUDE_CONFIG_DIR || ""), {cwd: P.repo, env: senv, detached: true, stdio: "ignore"});
         child.on("error", e => log("start failed: " + e.message));
         child.unref();
       }

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {spawn} from "node:child_process";
-import {claudeChildEnv, claudeProfile, claudeProfileText, profilesOnMac, readProfileSetting, PROFILE_FILE} from "../bridge/claude-profile.mjs";
+import {claudeChildEnv, claudeProfile, claudeProfileText, profilesOnMac, readProfileSetting, sharedLoginUnsafe, PROFILE_FILE} from "../bridge/claude-profile.mjs";
 import {main as profileCli} from "../tools/claude-profile.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {testPort} from "./helpers/port.mjs";
@@ -53,6 +53,19 @@ test("the rule: the setting, the bridge's own CLAUDE_CONFIG_DIR, both differing,
   const one = mac(t, {second: false});
   assert.deepEqual(claudeProfile({env: {}, stateDir: one.state, home: one.home}), {dir: "", from: "default"}, "one profile: Claude Code's own default");
   assert.equal(claudeProfileText({dir: "", from: "default"}), "Claude Code's default (one profile on this Mac)");
+  assert.equal(sharedLoginUnsafe(one.home), false); assert.equal(sharedLoginUnsafe(m.home), true, "two profiles: the Mac-wide keychain login is not handed on");
+});
+
+test("review fixes: the only profile is used, not the empty default; the default folder is never named, from env either; symlinks are one profile", t => {
+  const home = tempDir(t, "rh-profile-only-"), hp = path.join(home, ".claude-home");
+  fs.mkdirSync(path.join(hp, "projects"), {recursive: true});
+  assert.deepEqual(claudeProfile({env: {}, home}), {dir: hp, from: "only"});
+  assert.equal(claudeChildEnv({PATH: "/bin"}, {env: {}, home}).CLAUDE_CONFIG_DIR, hp);
+  const m = mac(t);
+  assert.equal("CLAUDE_CONFIG_DIR" in claudeChildEnv({CLAUDE_CONFIG_DIR: path.join(m.home, ".claude")}, {stateDir: m.state, home: m.home}), false);
+  fs.symlinkSync(path.join(m.home, ".claude-home"), path.join(m.home, "link"));
+  m.set(path.join(m.home, ".claude-home"));
+  assert.equal(claudeProfile({env: {CLAUDE_CONFIG_DIR: path.join(m.home, "link")}, stateDir: m.state, home: m.home}).dir, path.join(m.home, ".claude-home"));
 });
 
 test("tools/claude-profile.mjs: shows the refusal, --set writes the setting, then it is fine", t => {

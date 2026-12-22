@@ -19,6 +19,7 @@ export class ClaudeProfileError extends Error { constructor(m) { super(m); this.
 const isDir = p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 const exists = p => { try { fs.statSync(p); return true; } catch { return false; } };
 const tilde = (p, home) => String(p).replace(/^~(?=\/|$)/, home);
+const real = p => { try { return fs.realpathSync(p); } catch { return p; } }; // a symlinked folder is the same profile
 const short = (p, home) => p === home || p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
 export const defaultConfigDir = (home = os.homedir()) => path.join(home, ".claude");
 
@@ -47,12 +48,12 @@ export function readProfileSetting(stateDir, home = os.homedir()) {
   return {dir: path.resolve(tilde(v, home))};
 }
 
-/** This bridge's profile → {dir, from: "setting"|"env"|"default"} (dir "" for Claude Code's own default) or {error}. */
+/** This bridge's profile → {dir, from: "setting"|"env"|"only"|"default"} (dir "" for Claude Code's own default) or {error}. */
 export function claudeProfile({env = process.env, stateDir = "", home = os.homedir()} = {}) {
   const s = readProfileSetting(stateDir, home);
   if (s.error) return {error: s.error};
   const fromEnv = env.CLAUDE_CONFIG_DIR ? path.resolve(tilde(env.CLAUDE_CONFIG_DIR, home)) : "";
-  if (fromEnv && s.dir && fromEnv !== s.dir) return {error: `This bridge has two Claude profiles set: ${short(s.dir, home)} (${path.join(stateDir, PROFILE_FILE)}) and ${short(fromEnv, home)} (CLAUDE_CONFIG_DIR in its environment), so it starts no Claude. Make them the same.`};
+  if (fromEnv && s.dir && real(fromEnv) !== real(s.dir)) return {error: `This bridge has two Claude profiles set: ${short(s.dir, home)} (${path.join(stateDir, PROFILE_FILE)}) and ${short(fromEnv, home)} (CLAUDE_CONFIG_DIR in its environment), so it starts no Claude. Make them the same.`};
   const dir = s.dir || fromEnv;
   if (dir) return isDir(dir) ? {dir, from: s.dir ? "setting" : "env"} : {error: `This bridge's Claude profile ${short(dir, home)} is not a folder, so it starts no Claude.`};
   const all = profilesOnMac(home);
@@ -60,8 +61,14 @@ export function claudeProfile({env = process.env, stateDir = "", home = os.homed
     const how = stateDir ? `node tools/claude-profile.mjs --state ${short(stateDir, home)} --set <config folder>` : "set CLAUDE_CONFIG_DIR";
     return {error: `This Mac has more than one Claude profile (${all.map(d => short(d, home)).join(", ")}) and this bridge has none set, so it starts no Claude: the default would use another profile's login. Set it: ${how}`};
   }
+  // one profile and it is not the default folder (only ~/.claude-home, say): that one, never the empty default
+  if (all.length === 1 && all[0] !== defaultConfigDir(home)) return {dir: all[0], from: "only"};
   return {dir: "", from: "default"};
 }
+
+/** True when the Mac has more than one profile: a login kept outside the profiles (the keychain item roundhouse-claude-oauth,
+ *  one per Mac user) would then be some profile's account, not surely this bridge's, so it is not handed to a Claude child. */
+export const sharedLoginUnsafe = (home = os.homedir()) => profilesOnMac(home).length > 1;
 
 /** The env for a Claude child: `base` with CLAUDE_CONFIG_DIR set to this bridge's profile; throws ClaudeProfileError when refused.
  *  The default folder (~/.claude) is never passed as CLAUDE_CONFIG_DIR: Claude Code keys a named folder's login apart from the
@@ -70,8 +77,7 @@ export function claudeChildEnv(base, {env = base, stateDir = "", home = os.homed
   const p = claudeProfile({env, stateDir, home});
   if (p.error) throw new ClaudeProfileError(p.error);
   const out = {...base};
-  if (p.from === "env") return out; // the bridge's own CLAUDE_CONFIG_DIR, passed on as it is
-  if (p.dir && p.dir !== defaultConfigDir(home)) out.CLAUDE_CONFIG_DIR = p.dir;
+  if (p.dir && real(p.dir) !== real(defaultConfigDir(home))) out.CLAUDE_CONFIG_DIR = p.dir;
   else delete out.CLAUDE_CONFIG_DIR;
   return out;
 }
@@ -80,7 +86,7 @@ export function claudeChildEnv(base, {env = base, stateDir = "", home = os.homed
 export function claudeProfileText(p, home = os.homedir()) {
   if (p.error) return "none: " + p.error;
   if (!p.dir) return "Claude Code's default (one profile on this Mac)";
-  return short(p.dir, home) + (p.from === "setting" ? ` (${PROFILE_FILE})` : " (CLAUDE_CONFIG_DIR)");
+  return short(p.dir, home) + (p.from === "setting" ? ` (${PROFILE_FILE})` : p.from === "only" ? " (the only profile on this Mac)" : " (CLAUDE_CONFIG_DIR)");
 }
 
 /** Write the setting (the install and tools/claude-profile.mjs). Returns the file's path. */

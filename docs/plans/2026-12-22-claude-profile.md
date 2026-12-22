@@ -30,6 +30,10 @@ drill from a shell), `tools/install-agent-console.mjs` (`claude --version` only)
 - Every site above builds its env through `claudeChildEnv` (sets `CLAUDE_CONFIG_DIR`, or clears it for the default
   folder, whose login is not keyed by the folder) and turns a refusal into its own error: the chat job's error, the
   compact's error, the part writer's error, a failed Plan usage pass (the board's watcher error), a keeper log line.
+- Review fixes: one profile only and it is not ~/.claude: that one (never the empty default); the default folder is
+  never named, from either source; symlinks count as one folder; with two profiles the Mac-wide keychain login
+  (roundhouse-claude-oauth, which would win over any config folder) is not handed to a Claude child; the keeper sets
+  the profile inside its login shell's command.
 - The bridge's banner prints which profile its Claude children use, or why none start.
 - `tools/install-agent-console.mjs` writes `claude-profile.json` with its `--config-dir` (uninstall removes it while
   unchanged). docs/setup.md says so.

@@ -383,7 +383,7 @@ import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
 import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
 import {projectsDirOf} from "./tokens.mjs";
-import {claudeChildEnv, claudeProfile, claudeProfileText} from "./claude-profile.mjs";
+import {claudeChildEnv, claudeProfile, claudeProfileText, sharedLoginUnsafe} from "./claude-profile.mjs";
 import {readPace, writePace, paceChange, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
 import {fromRateLimitEvent, recordUsage, readUsage, usageView, quotaCompat} from "./plan-usage.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
@@ -1667,7 +1667,7 @@ function keychainToken() {
 }
 // Every Claude child's env (to-do #2228, bridge/claude-profile.mjs): this bridge's profile as CLAUDE_CONFIG_DIR; throws
 // ClaudeProfileError when none is set and the Mac has more than one profile (never the default profile's login by guess).
-const childEnv = () => { const tok = keychainToken(); return claudeChildEnv({...process.env, CLAUDECODE: "", NR_BRIDGE_CHILD: "1", ...(tok ? {CLAUDE_CODE_OAUTH_TOKEN: tok} : {})}, {env: process.env, stateDir: STATE_DIR}); }; // the hooks (Phase 2) skip a session that carries NR_BRIDGE_CHILD
+const childEnv = () => { const tok = sharedLoginUnsafe() ? "" : keychainToken(); return claudeChildEnv({...process.env, CLAUDECODE: "", NR_BRIDGE_CHILD: "1", ...(tok ? {CLAUDE_CODE_OAUTH_TOKEN: tok} : {})}, {env: process.env, stateDir: STATE_DIR}); }; // the hooks (Phase 2) skip a session that carries NR_BRIDGE_CHILD
 // A lean chat's Claude runs without this Mac's coding setup: --safe-mode drops CLAUDE.md, plugins, hooks and MCP servers
 // (never --bare, which would also drop the login); auto-memory (MEMORY.md) is switched off by setting and env; and a NEW
 // one starts at the newest inbox note (no Worker backlog; later notes still reach it). Which chats are lean is an

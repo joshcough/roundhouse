@@ -876,6 +876,7 @@ laneBar s =
   HH.nav [ cls [ "tabs" ], testId "board.tabs" ]
     ( map (chip <<< lanePane) (lanesHere s)
         <> [ projectPicker s ]
+        <> (if elem Chat v.panes then [ chatModeInBar s ] else [])
         <>
           [ if s.filterOpen || s.filter /= "" then
               HH.input [ HP.id "filter", cls [ "filter" ], HP.value s.filter, HP.placeholder "Filter this panel", HE.onValueInput FilterInput, HE.onKeyDown FilterKey, testId "board.filter" ]
@@ -910,6 +911,16 @@ projectPicker s =
     , HH.select [ cls [ "proj-select" ], HE.onValueChange SetProject, testId "board.project", HP.attr (HH.AttrName "aria-label") "Project: show one project on every panel" ]
         (map (\e -> HH.option [ HP.value e.value, HP.selected (toLower e.value == toLower (fromMaybe "" (Proj.projectPref s.project))), HP.title e.full ] [ HH.text e.label ]) (projectEntries s))
     ]
+
+-- | To-do #2251: Chat's All | Starred on the lane bar, beside Project. Only a phone under a finger shows it (board.css:
+-- | the lane's own head row, which holds only All | Starred there, then steps aside), so the two share one row and the
+-- | messages get the other; an iPad and a desktop keep All | Starred in the lane's head.
+chatModeInBar :: forall w. State -> HH.HTML w Action
+chatModeInBar s =
+  HH.span [ cls [ "mode-switch", "bar-chat-mode" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat or your starred messages", testId "board.tabs.chat.mode" ]
+    [ seg (not s.starredOpen) "All" (ChatStarred false) "all" "The whole conversation", seg s.starredOpen "Starred" (ChatStarred true) "starred" "The messages you starred, newest first" ]
+  where
+  seg on label act tid tip = HH.button [ cls [ "lane-btn", "mode", clsIf on "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> act, testId ("board.tabs.chat." <> tid), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false"), HP.title tip ] [ HH.text label ]
 
 skippedLine :: forall w i. State -> HH.HTML w i
 skippedLine s = if s.skipped > 0 then HH.div [ cls [ "skipped" ], testId "board.skipped" ] [ HH.text (show s.skipped <> " rows not understood (a newer bridge?)") ] else HH.text ""

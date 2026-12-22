@@ -2307,3 +2307,39 @@ html.phone-typing .compose-row:not(:has(.speak.on)) { flex-wrap: nowrap; }
 html.phone-typing .compose-row:not(:has(.speak.on)) textarea { order: 0; flex-basis: auto; }
 html.phone-typing .compose-row:not(:has(.speak.on)) .send { margin-left: 0; }
 html.phone-typing .compose-row textarea { max-height: 6.5em; }
+/* To-do #2251 (#2244: "App is overly cramped on chat screen"): Chat on a phone under a finger with the keyboard down.
+   The top bar wrapped (the Claude menu pushed Search to a row of its own), Project and All / Starred took a row each,
+   and Hands-free a row with its explainer, so the messages got about a quarter of the screen. Here: the top bar's
+   chips and gaps are tighter and the icon gives way first (never a control), Project and All / Starred share the lane
+   bar's second row (the lane's own head row then steps aside), and Hands-free is a switch in the composer's row under
+   the box (Component.ChatPanel handsFreeMini); its own row comes back while hands-free is on or says something. An iPad,
+   a desktop and a narrow window with a mouse are unchanged. Measured by board/tools/shots.mjs --tidy. */
+.bar-chat-mode, .compose-row .hf-mini { display: none; }
+@media (max-width: 500px) and (hover: none) and (pointer: coarse) {
+  .top { gap: 4px; padding-left: 12px; padding-right: 12px; }
+  .top .chip { padding-left: 8px; padding-right: 8px; }
+  .brand, .ts-big .brand { min-width: 0; overflow: hidden; }
+  .tabs:has(.bar-chat-mode) .proj-pick { margin-left: 0; min-width: 0; flex: 0 1 auto; }
+  .tabs:has(.bar-chat-mode) .proj-select { min-width: 0; text-overflow: ellipsis; }
+  .tabs .bar-chat-mode { display: inline-flex; margin-left: auto; flex: none; }
+  .board:has(.tabs .bar-chat-mode) .pane.p-chat .lane-head { display: none; }
+  .board:has(#composer:focus) .tabs .bar-chat-mode { display: none; }
+  .chat .handsfree:not(.on):not(:has(.hf-state)) { display: none; }
+  .compose-row .hf-mini { display: inline-flex; padding: 0 10px 0 8px; }
+  .compose-row:has(.hf-mini) { flex-wrap: wrap; }
+  .compose-row:has(.hf-mini) textarea { order: -1; flex-basis: 100%; }
+  .compose-row:has(.hf-mini) .send { margin-left: auto; }
+  .composer { padding-top: 8px; padding-bottom: 8px; }
+  html.phone-typing .compose-row .hf-mini { display: none; }
+}
+@media (max-width: 360px) and (hover: none) and (pointer: coarse) {
+  .top { padding-left: 8px; padding-right: 8px; }
+  .top .chip { padding-left: 6px; padding-right: 6px; }
+  .top .brand-icon { display: none; }
+  .tabs:has(.bar-chat-mode) .proj-word { display: none; }
+  /* the clip, Speak, Hands-free and Send share the row under the box: the switch is its word alone (it only turns
+     hands-free on; the row with the switch and its state comes back then) */
+  .compose-row:has(.hf-mini) { gap: 6px; }
+  .compose-row .hf-mini { padding: 0 10px; }
+  .compose-row .hf-mini .hf-track { display: none; }
+}

@@ -55,12 +55,13 @@ rows tz now p = map row (sortWith rank p.windows)
     Just len -> Just (max 0.0 (min 1.0 (1.0 - (w.resetsAt - now) / len)))
     Nothing -> Nothing
 
--- | To-do #2198: the popover's key, only for what its bars show: the tick (some window has a time), amber (some window
+-- | To-do #2198: the popover's key, only for what its bars show: the blue fill (used), the tick (some window has a time), amber (some window
 -- | is used ahead of its time) and red (90% or more). Each colour with its words: the class and the text.
 legend :: Array PlanRow -> Array { key :: String, text :: String }
 legend rs =
-  (if any (\r -> r.elapsed /= Nothing) rs then [ { key: "tick", text: "time gone" } ] else [])
-    <> (if any (\r -> r.tone == "warn") rs then [ { key: "warn", text: "used ahead of the time" } ] else [])
+  (if any (\r -> r.tone == "") rs then [ { key: "used", text: "used" } ] else [])
+    <> (if any (\r -> r.elapsed /= Nothing) rs then [ { key: "tick", text: "time gone" } ] else [])
+    <> (if any (\r -> r.tone == "warn") rs then [ { key: "warn", text: "used faster than time passes" } ] else [])
     <> (if any (\r -> r.tone == "bad") rs then [ { key: "bad", text: "90% or more used" } ] else [])
 
 -- | "Updated 3m ago" from the newest reading; "" when none says when.

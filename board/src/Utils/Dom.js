@@ -5,6 +5,10 @@ export const scrollIntoViewById = id => () => {
 };
 // To-do #2204: a to-do opened at the foot of its lane: its why lines (under the title) scrolled into view after the
 // draw, by the least scroll ("nearest"); a row with none, its head. Never past the head: a tall row keeps its title.
+export const focusNoScroll = id => () => {
+  const el = document.getElementById(id);
+  if (el && el.focus) el.focus({preventScroll: true});
+};
 export const revealOpened = id => () => {
   requestAnimationFrame(() => {
     const row = document.getElementById(id); if (!row || !row.classList.contains("open")) return;

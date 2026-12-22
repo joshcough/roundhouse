@@ -155,7 +155,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, scrollStartById, setVar, inReactBar)
+import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -2197,7 +2197,7 @@ handleAction = case _ of
   ToBottom -> toBottom
   ToggleKeys -> do -- to-do #2198: open, the focus on its Close; closed, back on "?"
     s <- H.modify \st -> (if st.keysOpen then st else closePopovers st) { keysOpen = not st.keysOpen, settingsOpen = false }
-    liftEffect (focusById (if s.keysOpen then "keys-close" else "keys-btn"))
+    liftEffect (if s.keysOpen then focusNoScroll "keys-close" else focusById "keys-btn") -- UI review: the sheet opens at its top, not scrolled to Close
   TokenInput t -> H.modify_ _ { tokenDraft = t }
   TokenKey e -> when (KE.key e == "Enter") (handleAction SaveToken)
   SaveToken -> do
@@ -2461,7 +2461,9 @@ handleAction = case _ of
   ToggleAgent id -> do
     H.modify_ \st -> st { openAgents = if elem id st.openAgents then delete id st.openAgents else cons id st.openAgents, cursor = Just ("agent:" <> id) }
     loadImages
-  ShowCards -> showChat -- a chip-like show: Chat comes on screen (the last place when not all fit)
+  ShowCards -> do -- a chip-like show: Chat comes on screen (the last place when not all fit)
+    H.modify_ closePopovers -- to-do #2198 (UI review): an open popover does not stay over the chat
+    showChat
   MicToggle -> do
     s <- H.get
     when (s.native && s.speak) do

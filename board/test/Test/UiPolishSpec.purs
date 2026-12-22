@@ -61,8 +61,8 @@ spec = describe "UI polish from the reviews (to-dos #2198, #2204)" do
     elem "aria-expanded=true" opened `shouldEqual` true
   it "the plan popover's key: the tick, amber when a window is used ahead of its time, red only when one is at 90%" do
     let p = hush (jsonParser warnJson) >>= decodePlanUsage
-    map (\u -> map _.key (legend (rows 0.0 now u))) p `shouldEqual` Just [ "tick", "warn" ]
-    map (\u -> map _.text (legend (rows 0.0 now u))) p `shouldEqual` Just [ "time gone", "used ahead of the time" ]
+    map (\u -> map _.key (legend (rows 0.0 now u))) p `shouldEqual` Just [ "used", "tick", "warn" ]
+    map (\u -> map _.text (legend (rows 0.0 now u))) p `shouldEqual` Just [ "used", "time gone", "used faster than time passes" ]
     legend [] `shouldEqual` []
   it "a closed waiting row's line is one piece per wait, joined the whole line; the Blocked note keeps its space" do
     let f = Why.facts [] []

@@ -11,7 +11,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 - `--say <text> [--from <who>] [--image <path>]... [--reply-to <n|note:n>] [--closes <to-do[,to-do]>] [--app <id>]`
 - `--done <row> <text> [--from <who>] [--image <path>]... [--reply-to <n|note:n>] [--closes <to-do[,to-do]>]`
-- `--ask <text> [--option <answer>]... [--recommend <answer>] [--no-recommendation <reason>] [--default <answer>] [--expires <30m|2h|1d|never>] [--context <text>] [--your-step <answer whose next step is the user's>]... [--no-work <answer that leaves nothing to do>]... [--image <path>]... [--app <id>] [--from <who>] [--todo <row>]`
+- `--ask <text> [--option <answer>]... [--recommend <answer>] [--no-recommendation <reason>] [--default <answer>] [--expires <30m|2h|1d|never>] [--context <text>] [--your-step <answer whose next step is the user's>]... [--no-work <answer that leaves nothing to do>]... [--title <short job title>] [--image <path>]... [--app <id>] [--from <who>] [--todo <row>]`
 - `--react <row> [<emoji>]`
 - `--read <row> [--no-reply]`
 - `--forward <text> --app <id> [--from-app <id>]`
@@ -48,6 +48,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--todo-image <to-do> <png|jpg>...`
 - `--todo-done <to-do> [--force] [--attention <money|data|others|irreversible|against-pref|failure>]`
 - `--todo-undo <to-do>`
+- `--todo-title <to-do> <title>...`
 - `--todo-step <to-do> <step> [--value <text>] [--undo] [--force]`
 - `--todo-pass <to-do> <what he must do or answer> [--step-options <Yes|No>] [--step-input <label>]`
 - `--todo-later <to-do>`

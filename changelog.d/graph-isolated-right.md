@@ -1,1 +1,0 @@
-- Jira graph: in the top row, stories with an arrow come first and stories with none go at the right end, so the lines stay short.

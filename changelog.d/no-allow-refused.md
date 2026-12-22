@@ -1,1 +1,0 @@
-- A call Claude's auto-mode safety check refuses still gets its Allow (or Retry) card the first time. If the same call is refused again after you allowed it, there is no second card for it in that session: the board gets one plain note instead ("can't be allowed from here. Do it yourself if you want it: <command>"). For a worker, its row says the same.

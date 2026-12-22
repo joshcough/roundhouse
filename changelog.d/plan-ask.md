@@ -1,1 +1,0 @@
-- Plan: Ask Claude on each story row, on the story graph, and inside an opened story (also per section). The question goes to chat as `[re story owner/repo#n] ...` (naming the section it was asked from), and Claude answer is also posted under the story.

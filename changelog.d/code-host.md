@@ -1,3 +1,0 @@
-- Each bridge has one code host, GitHub or GitLab, chosen in Settings > General > Code host. Its watchers, their settings and its add-ons offer only what works with that host (CI failures, Stories and Actions minutes are GitHub-only; the table is in docs/setup.md "Code host"), and the sign-in line names the host's own command (`gh` or `glab`).
-- Changing the host to GitLab turns on the Pull and merge requests watcher for GitLab by itself and runs its first pass at once; the Changes watcher's watched repos move with the host, and the old host's open requests leave the Changes panel. Switching back finds the GitHub watchers as you left them.
-- Add-on manifests may name the code hosts they work with (`hosts`).

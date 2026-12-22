@@ -1,1 +1,0 @@
-- To do: with one project picked, a to-do that belongs to no project (a chat or CLI row that names no repo, change, story or worker) now still shows. Before, it was hidden from every tab, so Needs you looked empty while rows waited on you (issue #352). Work, PRs/MRs and Plan still narrow as before.

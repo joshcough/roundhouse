@@ -1,1 +1,0 @@
-- Add-ons, step 3: Write part is a built-in add-on (`bridge/addons/write-part/`). Same routes, same folder (`<state>/parts`), same `BRIDGE_PARTS_*` knobs, and the model already on the Mac is found as before. `bridge/parts/install.sh` still works (it runs the add-on's installer).

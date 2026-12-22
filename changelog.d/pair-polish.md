@@ -1,1 +1,0 @@
-- Pairing in the board (browser, iOS, Android): Add profile waits while a pairing is waiting, the code to type at the Mac is shown large, and a bad pairing text or empty scan keeps the sheet open with the reason inline.

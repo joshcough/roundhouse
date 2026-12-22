@@ -1,4 +1,0 @@
-- The board's paperclip and every Work row's status mark are now drawn icons (named for a screen reader and on hover), not emoji or glyphs.
-- A question's button says "Send answer" instead of "Submit".
-- A lane divider is a 44 px grab under a finger.
-- At Huge text, the lane menu's Left / Right / Above / Below wrap instead of being clipped, and on a phone the wordmark and the header notice show whole.

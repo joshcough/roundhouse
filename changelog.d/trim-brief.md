@@ -1,1 +1,0 @@
-- Shortened the AI's start-up brief (docs/one-ai-brief.md) by about 160 tokens, wording only, every rule kept; the token-overhead budget passes again.

@@ -1,1 +1,0 @@
-- docs/release.md is the one current release plan: what is done, what is left and in what order, and who does each step. The two plans in docs/plans are marked done.

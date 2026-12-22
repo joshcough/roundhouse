@@ -1,2 +1,0 @@
-- Thin bridge M5: the board makes the AI state's words, the time spans and the relay usage's words itself, from views/words.mjs (one copy, the bridge serves the same fields from it for the Swift panels and the notices).
-- To do: a start time's chip, a recurring row's chip and a finished run's words are in the device's time zone (to-do #2167); the bridge still serves them in the Mac's for the CLI and the Swift panels.

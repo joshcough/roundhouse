@@ -1,1 +1,0 @@
-- Fixed: the tokens report bridge test no longer fails when the local time is before 11:00; its fixture days are now two whole past days.

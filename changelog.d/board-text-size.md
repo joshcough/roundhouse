@@ -1,1 +1,0 @@
-- Settings: Text size is back, at the top of the board's Settings. Five steps (Small, Default, Large, Extra Large, Huge), kept per device and applied at once to every panel; the build multiplies every px text size in board.css by the chosen step.

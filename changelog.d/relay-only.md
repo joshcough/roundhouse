@@ -1,1 +1,0 @@
-- Bridge: the paired phone can ask through the relay where the bridge listens on its network and the token it asks of other machines (`GET /v1/status?lan=1`, relay only), so the app goes direct on the same Wi-Fi (to-do #1318).

@@ -1,3 +1,0 @@
-- `stories.mjs next` lists every ready story with an open criterion Claude can meet, in rank order, up to the free worker slots (or `--count`), and skips stories someone is already on; a top story whose open criteria wait on the owner no longer hides the ones below it. A `passed over:` line says which were left out and why.
-- A criterion can say it waits on the owner: `new --ac-owner` and `update --ac-add-owner` write the `(owner)` marker. Criteria without it still count as the owner's when they say "tried", "on the iPhone/iPad/a device", "TestFlight" or "App Store".
-- The QUEUE READY line and the Stop hook's WORK AVAILABLE name as many ready stories as there are free slots and say to start one per slot, top first.

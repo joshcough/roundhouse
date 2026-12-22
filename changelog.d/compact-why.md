@@ -1,1 +1,0 @@
-- The Compact button now shows why it is greyed out beside it (no hover needed), and looks clearly different disabled and enabled.

@@ -1,3 +1,0 @@
-- Watchers restart themselves (story #362): a background ear guard (Stop and StopFailure hook entries, `async` + `asyncRewake`) wakes the idle session when its watcher has been dead 2 minutes, backing off while the API is unreachable (a VPN drop) and giving up after 3 woken turns that did not restart it. Re-run the hook installer to get the new entries.
-- The classic watcher backs off (2 s up to 30 s) when the bridge does not answer or a proxy answers instead, and keeps waiting.
-- The board's "Claude isn't listening" notice says when Roundhouse woke Claude to restart it, and an info notice says when the watcher was restarted automatically.

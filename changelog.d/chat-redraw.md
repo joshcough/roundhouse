@@ -1,3 +1,0 @@
-- Board chat (to-do #1338): the 1 s redraw no longer draws every note again. Notes are keyed and drawn lazily, so only a note that changed is drawn. With 340 notes the main thread is busy about 10 ms a second, down from about 110 ms (`node board/tools/shots.mjs <port> --scroll`, headless).
-- Board chat: with 500+ notes a long press opens the reactions bar in about 0.51 s. It took 0.9 to 1.3 s, because a busy page restarted the press count.
-- Board chat at Huge text: a "Claude asks" card taller than the log is cut to leave the newest note in view, and scrolls inside. Switching text size at the end keeps the chat at its end. It used to be left 297 px up with no "New messages" pill.

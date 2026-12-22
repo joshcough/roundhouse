@@ -1,1 +1,0 @@
-- iPhone and iPad: the attach menu's Choose Files picks any file, not only pictures. It is uploaded to the bridge (end-to-end encrypted over the relay, at most 1 MB there, 10 MB on the Mac's network) and Claude gets its path (story #277).

@@ -1,1 +1,0 @@
-- Work: a service an agent started (a throwaway dev server for its screenshots) counts with that agent's jobs and never under Services. Only top-level services can make Services say "down": two failed throwaway servers no longer read as "2 down" for a day.

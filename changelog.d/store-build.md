@@ -1,1 +1,0 @@
-- BridgeChat: `StubBridge` and `ChangesFixture` move from the test-support target into BridgeChat, and `DemoBridge` (the app's demo mode) seeds the same stub, so the UI tests, the demo and the store screenshots share one stub. The board's header says Demo for it, and its Settings offer "Try the demo" in the app.

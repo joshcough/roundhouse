@@ -1,1 +1,0 @@
-- To do: every waiting row says why, in full colour: "Waits on #12", "Waits until Jan 10" on the closed row, each wait in full (a row with its title, an agent, a change by its title, the date and time) first in the opened row. Rows that wait only on a date are under Scheduled, not Blocked (to-do #2195).

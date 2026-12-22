@@ -1,1 +1,0 @@
-- Tapping the plan chip in the top bar opens a small breakdown under it (a bar per window: this week, 5-hour, a per-model week, spend limit, with a tick for the time gone, when it resets, and when it was read) instead of Settings; "Usage settings" in it opens Settings > Tokens. Escape, a tap outside or the chip again closes it.

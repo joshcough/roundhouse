@@ -1,3 +1,0 @@
-- The merge queue no longer merges a branch that `live` is still testing or has dropped: green on GitHub is not enough while the full suite here has failed. live-merge looks at the record again right before it merges.
-- live-merge ends after a pass when an update changed its own files, so its launch agent starts it on the new code.
-- A full suite that failed while the Mac went to sleep is run once more before its branch is dropped from `live`.

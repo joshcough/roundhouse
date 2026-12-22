@@ -1,3 +1,0 @@
-- The Plan lane groups stories as Up next, In progress and Done, each in rank order (story #177). A story with an agent on it shows that agent (opens its Work row), its branch (a link to the branch when the forge is known), its worktree path with a Copy button, and its pull request.
-- The Plan lane has a List | Graph switch: stories as boxes with arrows from the story that blocks to the one that waits; a tap on a box opens the story.
-- The Jira lane looks and works like the Plan: issues grouped Up next, In progress and Done, each opening its own page. It is on every board; until Jira is connected it shows made-up sample issues and says how to connect it.

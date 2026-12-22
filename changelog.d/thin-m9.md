@@ -1,1 +1,0 @@
-- Thin bridge M9: the chat thread's order and the words of an Ask on a Work row come from one file, views/thread.mjs, which the board runs itself; the bridge serves an Ask row's `ask` beside the same text for older boards. The Chat lane looks the same.

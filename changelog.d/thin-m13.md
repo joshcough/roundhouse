@@ -1,1 +1,0 @@
-- Where a bridge setting's value came from ("saved from the board or the app", "the default", ...) is worded by one shared file (views/settings.mjs): GET /v1/bridge/settings serves each setting's `source` only, and the board words it (the app already did); a `from` an older bridge still serves wins. No change on screen.

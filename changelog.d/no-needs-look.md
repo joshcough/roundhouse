@@ -1,4 +1,0 @@
-- Work: no more "Needs a look" section. A row that needs your own move (an OK card, a permission prompt) is drawn first under Working; everything else there was Claude's.
-- A wait (a CI or GitHub run wait, warm-wait, an `until` loop, `--wait-agent`) reads "Waiting on <thing> · 12m" in grey and is never flagged as stuck or "may be stuck", however long it waits.
-- The Work check watcher now wakes Claude only for real problems: a wait on something that ended, a job past its own deadline, a process gone, a job hung for hours, an agent that has not moved and has no live job or helper. Each line names the action: stop it, retry it or answer it. A silent agent no longer sends a STALLED line of its own.
-- The Work check counts its wakes per week, real and false, in its state file and on its card in Settings > Watchers.

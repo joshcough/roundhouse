@@ -1,1 +1,0 @@
-- `live.sh --try` in a repo without `tools/test-clean-home.sh` now runs the `checks` its `.roundhouse.json` names (through `light.sh`) on the head before recording it, so a PR GitHub never checks merges on tests that ran on this Mac.

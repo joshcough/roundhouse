@@ -1,1 +1,0 @@
-- Fixed a flaky Speak dictation test: it now waits for the clip, the Mac text and the cleared refining state with a 30 s limit.

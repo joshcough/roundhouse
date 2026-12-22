@@ -1,1 +1,0 @@
-- Work tab: a job that prints nothing while its processes are at work (they use the CPU, or write to a log of their own, like an `xcodebuild test` run) is no longer "Stuck" under Needs a look. It reads "running · quiet 28m" under Working. A job with no CPU use and no file growth for 20 minutes is still Stuck, and so is a wait that only polls. One `ps` per pass, at low priority.

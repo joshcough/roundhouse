@@ -1,4 +1,0 @@
-- Stories: a Stories watcher reads the stories and their order with `gh` and the bridge serves them at `GET /v1/stories`, in rank order, each with its criteria, blockers, pull requests and one state (ready, doing, blocked, done, dropped). A repo that could not be read keeps its stories and shows the error
-- Stories: a to-do can carry its story (`--todo-add --story`, `--todo-story`), a hand-made agent row too (`--agent-start --story`); the stories list names the to-dos and agents on each story
-- Stories: a question written as a comment on a story comes to chat as `[re story owner/repo#n] ...`, and Claude's answer is posted back under the story, starting `(Claude)`
-- The Issues and plans watcher no longer makes a to-do for an issue labelled `story` or `story-order`

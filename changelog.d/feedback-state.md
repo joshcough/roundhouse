@@ -1,1 +1,0 @@
-- The feedback command keeps its rate-limit and outbox files in the state folder of the bridge you talk to, and never creates ~/.roundhouse-bridge (#1446).

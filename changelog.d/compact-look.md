@@ -1,1 +1,0 @@
-- Compact without a note, and Clear, now look at Claude's terminal first, as Compact with a note does (to-do #2095). With a dialog open or half-typed words in the prompt they type nothing, and the board says why instead of saying it asked Claude. The setting "Compact Claude when all work is finished" gets the same check.

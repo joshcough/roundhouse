@@ -1,1 +1,0 @@
-- Settings, Connection: a card for each profile with its address and its relay (set or "Not set") and which one it uses; one sheet adds or edits a profile with both in it. A new profile can have an address and a relay pairing from the start, and an address can be taken away from a paired profile again. The count of paired devices is no longer at the top.

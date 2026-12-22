@@ -1,1 +1,0 @@
-- The coordinator skill is about 120 tokens shorter (redundant sentences cut, no rule changed), so the generic profile fits its token budget again.

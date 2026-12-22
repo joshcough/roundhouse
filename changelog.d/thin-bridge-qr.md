@@ -1,1 +1,0 @@
-- The pairing QR code is drawn by the board from the pairing text; the bridge no longer builds or serves the QR rows (the encoder moved to views/qr.mjs).

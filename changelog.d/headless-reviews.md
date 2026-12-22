@@ -1,1 +1,0 @@
-- The UI brief check also refuses a UI brief (a reviewer's own too) that lacks "headless Chromium only, never the Chrome extension", so a reviewer never drives the owner's real browser.

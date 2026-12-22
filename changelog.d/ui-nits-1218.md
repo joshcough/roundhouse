@@ -1,1 +1,0 @@
-- BridgeChat: "Latest" sits in its own row under the chat log instead of floating over the last bubble's text, styled as a Secondary button from the host theme; read ticks use the theme accent (to-do #1347)

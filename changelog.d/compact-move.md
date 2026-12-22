@@ -1,1 +1,0 @@
-- The board's Compact button now sits directly left of the Settings gear; why it is greyed shows in the status words.

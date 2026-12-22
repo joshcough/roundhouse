@@ -1,4 +1,0 @@
-- A profile paired through the relay with no address learns the Mac's address on this network from the bridge, so Automatic goes direct on the same Wi-Fi instead of reading "Relay only" (to-do #1318).
-- Deleting and installing the app again keeps the live profile's address, token and road; no install changes the relay switch (to-do #1318).
-- Automatic with no address at all takes the relay without a probe, and stays Automatic (to-do #1318).
-- tools/build-ipad.sh works on a Mac without Tailscale: ROUNDHOUSE_BRIDGE_URL, else Tailscale, else no built-in address (to-do #1318).

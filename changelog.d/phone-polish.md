@@ -1,7 +1,0 @@
-- Chat on a phone (to-do #2010): while you type, the Project row and the All / Starred bar step aside, and the bridge's "Claude isn't running… #n is saved" notes after several messages show as one note naming them all, so your newest message stays in view with the keyboard up.
-- Chat on a phone (to-do #2010): the star on each message is a full 44 px touch target; "Roundhouse" fits in the header (the keyboard-shortcuts "?" is not drawn on a touch phone, and the profile's name moved into the connection chip's panel).
-- Header (to-do #2010): a tap on the connection chip ("Direct", "Relay") says what it means and how things stand, with Connection settings one more tap away.
-- Browser (to-do #2010): the "Notify me when workers finish" switch moved from under the message box to Settings > General on a phone (a wide window keeps it at the foot of the page too).
-- Chat (to-do #2010): the reply chip reads "Replying to Claude: …" (it was "Re: Claude: …"), and the "Answered: …" line a question card leaves is kept across a reload.
-- CLI (to-do #2010): `node bridge/server.mjs --say "text" --port N` sends the note (it used to exit 0 having sent nothing); the server form of server.mjs says to use tools/bridge.mjs and exits 2.
-- Board tools (to-do #2010): `board/tools/relay-dev.mjs` runs a seeded bridge, a page bridge and a local relay; `shots.mjs <page> --phone-cards <out> --relay <mac>` pairs a browser through the relay and checks the phone chat there.

@@ -11,7 +11,7 @@ import {fileURLToPath} from "node:url";
 import {jiraIssue} from "../../tools/todo-sources-poll.mjs";
 
 // a small grey-on-blue PNG of w x h (no image tools needed), for the seeded pictures
-function pngOf(w, h) {
+export function pngOf(w, h) {
   const crcT = Array.from({length: 256}, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc = b => { let c = 0xFFFFFFFF; for (const x of b) c = crcT[(c ^ x) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };

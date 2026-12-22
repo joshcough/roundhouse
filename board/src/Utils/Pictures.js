@@ -149,3 +149,36 @@ export const thumbUrlImpl = bytes => type => (onError, onSuccess) => {
   })();
   return (e, onCancelError, onCancelSuccess) => onCancelSuccess();
 };
+
+// To-do #2271: the sizes of his own pictures (the bridge's thread says only their names), so a reopened chat or a sent
+// message keeps each one's box before its bytes come. Kept on the device, the newest 300; storage that fails is fine.
+const SIZES_KEY = "board.@shotSizes", SIZES_MAX = 300;
+let sizes = null;
+const sizeMap = () => {
+  if (sizes) return sizes;
+  sizes = new Map();
+  try { for (const [k, w, h] of JSON.parse(globalThis.localStorage.getItem(SIZES_KEY) || "[]")) if (typeof k === "string" && w > 0 && h > 0) sizes.set(k, {w, h}); } catch (_) {}
+  return sizes;
+};
+export const keptSizes = () => Array.from(sizeMap(), ([id, s]) => ({id, w: s.w, h: s.h}));
+export const keepSize = id => w => h => () => {
+  if (!(w > 0 && h > 0)) return;
+  const m = sizeMap(); m.delete(id); m.set(id, {w, h});
+  while (m.size > SIZES_MAX) m.delete(m.keys().next().value);
+  try { globalThis.localStorage.setItem(SIZES_KEY, JSON.stringify(Array.from(m, ([k, s]) => [k, s.w, s.h]))); } catch (_) {}
+};
+// a picture's size from its bytes or its URL; {w: 0, h: 0} when it cannot be read
+export const bytesSizeImpl = bytes => type => (onError, onSuccess) => {
+  (async () => {
+    try { const bm = await createImageBitmap(new Blob([bytes], {type})); const r = {w: bm.width, h: bm.height}; bm.close && bm.close(); onSuccess(r); }
+    catch (_) { onSuccess({w: 0, h: 0}); }
+  })();
+  return (e, onCancelError, onCancelSuccess) => onCancelSuccess();
+};
+export const urlSizeImpl = url => (onError, onSuccess) => {
+  const im = new Image();
+  im.onload = () => onSuccess({w: im.naturalWidth || 0, h: im.naturalHeight || 0});
+  im.onerror = () => onSuccess({w: 0, h: 0});
+  im.src = url;
+  return (e, onCancelError, onCancelSuccess) => onCancelSuccess();
+};

@@ -26,7 +26,7 @@ import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString,
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
-import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, retryWait, room, tooMany)
+import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, retryWait, room, shotName, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
 import Data.String.Regex (test) as R277
@@ -104,7 +104,7 @@ import Component.Outbox (Outgoing, SendCheck(..), answerOf, decodeOutbox, encode
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
+import Component.ChatHelpers (Reply, newAtEnd, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -156,7 +156,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (Box, boxToEnd, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -247,6 +247,7 @@ type State =
   , transcript :: { busy :: Boolean, line :: String, saved :: Boolean, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript's state, this device's last save, and what the last press did
   , threadLoaded :: Boolean
   , draft :: String
+  , shotSizes :: M.Map String { w :: Int, h :: Int } -- to-do #2271: his pictures' sizes (Pictures.keptSizes)
   , shots :: Array Shot -- his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md)
   , shotN :: Int
   , shotNote :: Maybe { text :: String, at :: Number } -- "only 4 fit", "only pictures": a line over the box for 8 s
@@ -510,6 +511,7 @@ initialState i =
   , transcript: { busy: false, line: "", saved: false, note: Nothing }
   , threadLoaded: false
   , draft: ""
+  , shotSizes: M.empty
   , shots: []
   , shotN: 0
   , shotNote: Nothing
@@ -1116,7 +1118,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1124,7 +1126,8 @@ panesView s =
       c = { failures: st.failures, lastOk: st.lastOk, now: st.now, aiState: _.aiState <$> st.status, problem: st.problem, keyStale: st.keyStale, native: st.native, down: st.down, kept: st.fromKept }
       pin = { offline: offline c, reconnecting: reconnecting { failures: st.failures, lastOk: st.lastOk, now: st.now, keyStale: st.keyStale, native: st.native }, now: st.now }
     in
-      map (\o -> { key: o.key, words: o.words, pics: o.pics, chip: o.chip, line: pendingLine pin o }) st.outbox
+      -- to-do #2271: a sent one whose row has come is drawn once, as the row (it leaves the queue just after)
+      map (\o -> { key: o.key, words: o.words, pics: o.pics, chip: o.chip, line: pendingLine pin o }) (filter (\o -> not (o.inFlight && landed o st.rows)) st.outbox)
 
   maybe' :: forall a. a -> Maybe a -> a
   maybe' d = case _ of
@@ -1469,6 +1472,8 @@ handleAction = case _ of
       liftEffect (Prefs.remove "watchersFolded")
     ot <- liftEffect (Prefs.get "openTodos")
     draft <- liftEffect (Prefs.get "draft")
+    sizes0 <- liftEffect Pictures.keptSizes
+    H.modify_ _ { shotSizes = M.fromFoldable (map (\x -> Tuple x.id { w: x.w, h: x.h }) sizes0) }
     kept <- liftEffect (Prefs.get "outbox") -- #1999: what was queued and had not landed when the page closed
     let outbox0 = maybe [] decodeOutbox kept
     H.modify_ _ { outbox = outbox0, outboxKey = foldl (\k o -> max k o.key) 0 outbox0 }
@@ -1545,6 +1550,8 @@ handleAction = case _ of
     applyWidths
     s <- H.get
     when (s.problem == Nothing) do
+      clock -- to-do #2271 (UI review): the kept rows are drawn in his own time zone (UTC times wrapped differently, and
+      -- the whole list moved when the fresh answer came)
       hydrate
       handleAction Tick
       void $ H.fork $ forever do
@@ -2187,7 +2194,11 @@ handleAction = case _ of
     el <- H.getHTMLElementRef (H.RefLabel "chatlog")
     for_ el \h -> do
       st0 <- H.get
-      bottom <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
+      atEnd <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
+      his <- liftEffect userActed
+      -- to-do #2271: only his own scroll (a finger, a wheel, a held mouse, a key) takes the chat off its end. The log
+      -- clamped while a picture swapped in (shorter, then taller before this event came) is not him, and is followed.
+      let bottom = atEnd || (st0.atBottom && not his)
       up <- liftEffect (chatMovedUp (HTMLElement.toElement h))
       when (up && st0.barFromEnd) (H.modify_ _ { barFromEnd = false }) -- to-do #1338: he scrolled up with the bar open
       -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
@@ -3701,7 +3712,10 @@ addPicture f = do
             Just _ -> do
               setShot n _ { url = small }
               dropImageUrl url
+              sz <- liftAff (Pictures.bytesSize p.bytes p.mime) -- to-do #2271: its box in the sent message
               upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path })
+              up <- inTray n
+              for_ (up >>= _.path >>= shotName) \name -> keepShotSize name sz
 
 -- | To-do #2270: "a picture could not be uploaded" over the box goes once he tries it again or takes it off.
 clearPictureFailed :: Maybe String -> Maybe String
@@ -3710,6 +3724,12 @@ clearPictureFailed e = if e == Just pictureFailed then Nothing else e
 -- | One picture or file in the tray, changed (nothing when it was taken off).
 setShot :: forall o m. Int -> (Shot -> Shot) -> H.HalogenM State Action () o m Unit
 setShot n f = H.modify_ \x -> x { shots = map (\sh -> if sh.n == n then f sh else sh) x.shots }
+
+-- | To-do #2271: one of his pictures' sizes, kept (Pictures.keepSize) and drawn from now on.
+keepShotSize :: forall o m. MonadAff m => String -> { w :: Int, h :: Int } -> H.HalogenM State Action () o m Unit
+keepShotSize name sz = when (sz.w > 0 && sz.h > 0) do
+  liftEffect (Pictures.keepSize name sz.w sz.h)
+  H.modify_ \x -> x { shotSizes = M.insert name sz x.shotSizes }
 
 -- | Is it still in the tray?
 inTray :: forall o m. Int -> H.HalogenM State Action () o m (Maybe Shot)
@@ -3780,7 +3800,13 @@ loadImages = do
       Right url -> do
         st <- H.get
         -- dropped (or fetched by another round) while it loaded: let this copy go
-        if M.lookup im.id st.images == Just imageLoading then H.modify_ _ { images = M.insert im.id url st.images } else dropImageUrl url
+        if M.lookup im.id st.images == Just imageLoading then do
+          -- to-do #2271: one of his pictures not sized yet is measured once, so it keeps its box from the next open
+          when (im.w <= 0 && not (M.member im.id st.shotSizes)) do
+            sz <- liftAff (Pictures.urlSize url)
+            keepShotSize im.id sz
+          H.modify_ \x -> x { images = M.insert im.id url x.images }
+        else dropImageUrl url
       Left e -> do
         H.modify_ \st -> if M.lookup im.id st.images == Just imageLoading then st { images = M.insert im.id "" st.images } else st
         failed e
@@ -4056,10 +4082,15 @@ flushOutbox = do
     now <- liftEffect nowMs
     case r of
       Right _ -> do
+        -- to-do #2271 (UI review): the "Sending…" bubble stays until the thread read brings the row that takes its place
+        -- (it went first, and for a slow read the chat had neither: the message vanished, came back and the list jumped).
+        -- What is kept on the device forgets it at once, so a reload never sends it twice.
+        cur <- H.get
+        liftEffect (Prefs.set "outbox" (encodeOutbox (filter (\x -> x.key /= o.key) cur.outbox)))
+        round ([ PollThread ] <> (if isJust o.qid then [ PollTodos ] else []))
         -- #1999: the note's card says Sent until the row closes at the next read
         st' <- H.modify \st -> st { sending = false, outbox = filter (\x -> x.key /= o.key) st.outbox, qSent = maybe st.qSent (\q -> takeEnd 20 (filter (\x -> x.id /= q) st.qSent <> [ { id: q, option: o.words } ])) o.qid }
         liftEffect (Prefs.set "outbox" (encodeOutbox st'.outbox))
-        round ([ PollThread ] <> (if isJust o.qid then [ PollTodos ] else []))
         when st'.atBottom toBottom
       Left e | retryable e || e == StaleKey -> do
         H.modify_ \st -> st { sending = false, outbox = map (\x -> if x.key == o.key then x { inFlight = false, tries = x.tries + 1, nextAt = now + retryDelay (x.tries + 1), error = Just (errorText e) } else x) st.outbox }
@@ -4078,6 +4109,7 @@ toBottom :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 toBottom = do
   el <- H.getHTMLElementRef (H.RefLabel "chatlog")
   for_ el \h -> do
+    liftEffect watchChatEnd -- to-do #2271: a log drawn since the last tick keeps its place from now, not from the next tick
     let e = HTMLElement.toElement h
     height <- liftEffect (Element.scrollHeight e)
     liftEffect (Element.setScrollTop height e)
@@ -4179,7 +4211,14 @@ jumpRow t = do
         | isJust (stripPrefix (Pattern "msg:") t) -> selectPane Chat -- story #212: his starred message
         | otherwise -> pure unit
   H.modify_ _ { flash = Just t, cursor = Just t, filter = "" }
+  -- to-do #2271: only his scroll takes the chat off its end, so a jump to a note or a message says so itself (else the
+  -- end would be followed away from it); landed at the very end, it still follows
+  let inChat = isJust (stripPrefix (Pattern "note:") t) || isJust (stripPrefix (Pattern "msg:") t)
+  when inChat (H.modify_ _ { atBottom = false, newPill = false })
   liftEffect (scrollIntoViewById (domId t))
+  when inChat do
+    fb <- chatFromBottom
+    for_ fb \d -> when (d <= 2.0) (H.modify_ _ { atBottom = true })
   when (isJust (stripPrefix (Pattern "ask:") t) || isJust (stripPrefix (Pattern "note:") t) || isJust (stripPrefix (Pattern "msg:") t)) (liftEffect (flashById (domId t))) -- the cards are drawn by the Chat pane, which has no flash prop
 
 failed :: forall o m. MonadAff m => ApiError -> H.HalogenM State Action () o m Unit
@@ -4434,7 +4473,7 @@ applyThread j = for_ (decodeThread j) \th -> do
     liftEffect (History.add j) -- story #213: every row this device is served stays on it
     st <- H.get
     let rows = mergeRows st.rows (keepStars st.starring st.rows (keepReactions st.reacting st.rows th.rows.items))
-    let grew = length rows > length st.rows
+    let grew = newAtEnd st.rows rows -- to-do #2271: only a row after the newest (not history merged in above) is "new"
     H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom) }
     when (chatOn st) markSeen
     when st.starredOpen loadStars -- story #212: a star from another device shows in the open list at the next change

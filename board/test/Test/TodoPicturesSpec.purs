@@ -75,7 +75,7 @@ spec = describe "a to-do's pictures (to-do #212)" do
     elem "testid=ai.image.img_abc123" f `shouldEqual` true
     elem "src=blob:pic-1" f `shouldEqual` true
     elem "testid=ai.image.img_def456" f `shouldEqual` true
-    elem "text=loading picture…" f `shouldEqual` true
+    elem "text=Loading picture…" f `shouldEqual` true
     elem "testid=ai.todos.info.notelink.208" f `shouldEqual` true
     elem "text=note #636" f `shouldEqual` true
   it "a row with no pictures has no chip and no pictures, open or not" do

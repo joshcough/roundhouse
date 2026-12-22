@@ -13,11 +13,11 @@ import Prelude
 import Bridge.Types.Image (Image)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.ImagesHelpers (imageLoading)
+import Component.ImagesHelpers (imageLoading, picBox)
 import Data.Array (elem)
 import Data.Map (Map)
 import Data.Map as M
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), maybe)
 import Data.String (Pattern(..), Replacement(..), replaceAll)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
@@ -47,12 +47,18 @@ domId :: String -> String
 domId s = "row-" <> replaceAll (Pattern ":") (Replacement "-") (replaceAll (Pattern "!") (Replacement "_") s)
 
 -- | A picture from the bridge, drawn from the object URL the board fetched with its key (an <img src> pointing at the
--- | bridge could not send it). A click makes it full width and back. Until it arrives: a small placeholder.
+-- | bridge could not send it). A click makes it full width and back. Until it arrives: a placeholder, the picture's own
+-- | size when it is known (to-do #2271: the note does not grow under his eyes when the bytes land).
 picture :: forall w. Map String String -> Array String -> String -> Image -> HH.HTML w Action
 picture urls zoomed label im = case M.lookup im.id urls of
-  Just u | u == imageLoading -> HH.span [ cls [ "pic", "pic-loading" ], testId ("ai.image." <> im.id) ] [ HH.text "loading picture…" ]
-  Just "" -> HH.span [ cls [ "pic", "pic-missing" ], testId ("ai.image." <> im.id) ] [ HH.text "picture not available" ]
+  Just u | u == imageLoading -> waiting "pic-loading" "Loading picture…"
+  Just "" -> waiting "pic-missing" "Picture not available"
   Just url ->
     HH.button [ cls [ "pic", clsIf (elem im.id zoomed) "zoomed" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleImage im.id, testId ("ai.image." <> im.id), HP.title "Click to enlarge or shrink" ]
-      [ HH.img ([ HP.src url, HP.alt label ] <> (if im.w > 0 && im.h > 0 then [ HP.width im.w, HP.height im.h ] else [])) ]
-  Nothing -> HH.span [ cls [ "pic", "pic-loading" ], testId ("ai.image." <> im.id) ] [ HH.text "loading picture…" ]
+      [ HH.img ([ HP.src url, HP.alt label ] <> maybe [] (\b -> [ HP.width b.w, HP.height b.h ]) box) ]
+  Nothing -> waiting "pic-loading" "Loading picture…"
+  where
+  box = picBox im.w im.h
+  waiting c words = case box of
+    Just b -> HH.span [ cls [ "pic", c, "sized" ], testId ("ai.image." <> im.id) ] [ HH.canvas [ HP.width b.w, HP.height b.h ], HH.span [ cls [ "pic-word" ] ] [ HH.text words ] ]
+    Nothing -> HH.span [ cls [ "pic", c ], testId ("ai.image." <> im.id) ] [ HH.text words ]

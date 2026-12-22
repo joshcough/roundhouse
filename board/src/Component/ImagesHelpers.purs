@@ -6,9 +6,13 @@ module Component.ImagesHelpers
   ( maxImages
   , imagePlan
   , imageLoading
+  , picBox
   ) where
 
 import Prelude
+
+import Data.Int (round, toNumber)
+import Data.Maybe (Maybe(..))
 
 import Data.Array (filter, fromFoldable, nub, takeEnd)
 import Data.Map (Map)
@@ -33,3 +37,15 @@ imagePlan cap wanted held =
     revoke = filter (\u -> u /= "" && u /= imageLoading) (fromFoldable (M.values (M.filterKeys (\k -> not (Set.member k keepSet)) held)))
   in
     { keep, revoke, fetch: filter (\k -> not (M.member k held)) kept }
+
+-- | To-do #2271: the box a picture of w x h px is drawn in, as board.css draws it (.pic img: at most 220 x 160, never
+-- | enlarged, its shape kept). Known before the bytes come, so the note keeps that room from its first paint and
+-- | nothing moves when the picture lands. Nothing: the size is not known (a picture he sent is named, not measured).
+picBox :: Int -> Int -> Maybe { w :: Int, h :: Int }
+picBox w h
+  | w <= 0 || h <= 0 = Nothing
+  | otherwise =
+      let
+        s = min 1.0 (min (220.0 / toNumber w) (160.0 / toNumber h))
+      in
+        Just { w: max 1 (round (toNumber w * s)), h: max 1 (round (toNumber h * s)) }

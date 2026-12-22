@@ -148,7 +148,8 @@ test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newe
   assert.equal(keepOn("t:r")("other")(() => ++made), 2);
   const js = read("board/src/Utils/Dom.js");
   assert.match(js, /export const watchChatEnd/, "a size change at the end keeps the log at its end");
-  assert.match(js, /if \(el\.dataset\.follow === "1" && !userScrolling\(\)\) el\.scrollTop = el\.scrollHeight/, "only while it follows the end and nobody scrolls");
+  // to-do #2271: keepPlace follows the end only while it follows and nobody scrolls; else his place is kept
+  assert.match(js, /if \(el\.dataset\.follow === "1"\) \{\n\s+if \(!userScrolling\(\)\) \{ el\.scrollTop = el\.scrollHeight;/, "only while it follows the end and nobody scrolls");
   assert.match(js, /if \(late <= 80\) count \+= 1;/, "a late tick does not start the press's count again");
   assert.doesNotMatch(js, /count = late > 80 \? 0/, "the old restart is gone");
   assert.match(read("board/src/Component/Board.purs"), /liftEffect watchChatEnd/, "new logs are watched on the tick");

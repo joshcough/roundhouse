@@ -104,7 +104,7 @@ import Component.Outbox (Outgoing, SendCheck(..), answerOf, decodeOutbox, encode
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
+import Component.ChatHelpers (Reply, newAtEnd, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -2187,7 +2187,11 @@ handleAction = case _ of
     el <- H.getHTMLElementRef (H.RefLabel "chatlog")
     for_ el \h -> do
       st0 <- H.get
-      bottom <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
+      atEnd <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
+      his <- liftEffect userScrolling
+      -- to-do #2271: only his own scroll (a finger, a wheel, a held mouse, a key) takes the chat off its end. The log
+      -- clamped while a picture swapped in (shorter, then taller before this event came) is not him, and is followed.
+      let bottom = atEnd || (st0.atBottom && not his)
       up <- liftEffect (chatMovedUp (HTMLElement.toElement h))
       when (up && st0.barFromEnd) (H.modify_ _ { barFromEnd = false }) -- to-do #1338: he scrolled up with the bar open
       -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
@@ -4078,6 +4082,7 @@ toBottom :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 toBottom = do
   el <- H.getHTMLElementRef (H.RefLabel "chatlog")
   for_ el \h -> do
+    liftEffect watchChatEnd -- to-do #2271: a log drawn since the last tick keeps its place from now, not from the next tick
     let e = HTMLElement.toElement h
     height <- liftEffect (Element.scrollHeight e)
     liftEffect (Element.setScrollTop height e)
@@ -4179,7 +4184,14 @@ jumpRow t = do
         | isJust (stripPrefix (Pattern "msg:") t) -> selectPane Chat -- story #212: his starred message
         | otherwise -> pure unit
   H.modify_ _ { flash = Just t, cursor = Just t, filter = "" }
+  -- to-do #2271: only his scroll takes the chat off its end, so a jump to a note or a message says so itself (else the
+  -- end would be followed away from it); landed at the very end, it still follows
+  let inChat = isJust (stripPrefix (Pattern "note:") t) || isJust (stripPrefix (Pattern "msg:") t)
+  when inChat (H.modify_ _ { atBottom = false, newPill = false })
   liftEffect (scrollIntoViewById (domId t))
+  when inChat do
+    fb <- chatFromBottom
+    for_ fb \d -> when (d <= 2.0) (H.modify_ _ { atBottom = true })
   when (isJust (stripPrefix (Pattern "ask:") t) || isJust (stripPrefix (Pattern "note:") t) || isJust (stripPrefix (Pattern "msg:") t)) (liftEffect (flashById (domId t))) -- the cards are drawn by the Chat pane, which has no flash prop
 
 failed :: forall o m. MonadAff m => ApiError -> H.HalogenM State Action () o m Unit
@@ -4434,7 +4446,7 @@ applyThread j = for_ (decodeThread j) \th -> do
     liftEffect (History.add j) -- story #213: every row this device is served stays on it
     st <- H.get
     let rows = mergeRows st.rows (keepStars st.starring st.rows (keepReactions st.reacting st.rows th.rows.items))
-    let grew = length rows > length st.rows
+    let grew = newAtEnd st.rows rows -- to-do #2271: only a row after the newest (not history merged in above) is "new"
     H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom) }
     when (chatOn st) markSeen
     when st.starredOpen loadStars -- story #212: a star from another device shows in the open list at the next change

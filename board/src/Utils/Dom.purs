@@ -95,7 +95,8 @@ foreign import watchTouches :: (String -> Effect Unit) -> Effect Unit
 -- | more than 2 px leaves the end; within 40 px counts again only on the way down.
 foreign import chatAtEnd :: Boolean -> Element -> Effect Boolean
 -- | To-do #1338: a chat log marked data-follow="1" goes back to its end when its notes or its box change size (text
--- | size, a card, the window), and its height is kept as --log-h. Once per element; called every tick for new ones.
+-- | size, a card, the window). To-do #2271: anywhere else the note he reads stays put on screen whatever lands late
+-- | (pictures, history, a card, a header line). Once per element; called every tick and from toBottom for new ones.
 foreign import watchChatEnd :: Effect Unit
 -- | To-do #1338: did the last scroll chatAtEnd saw move the log up?
 foreign import chatMovedUp :: Element -> Effect Boolean

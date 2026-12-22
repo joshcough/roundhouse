@@ -20,6 +20,9 @@
     "line": "Waiting its turn",
     "step": true
    },
+   "say": {
+    "w": "queued"
+   },
    "actions": []
   },
   {
@@ -61,6 +64,9 @@
     "step": true,
     "rank": 0
    },
+   "say": {
+    "w": "working"
+   },
    "actions": [
     "pause"
    ]
@@ -101,6 +107,9 @@
     "line": "Done · {when}",
     "step": false
    },
+   "say": {
+    "w": "done"
+   },
    "actions": []
   },
   {
@@ -124,6 +133,9 @@
     "tone": "grey",
     "line": "Stopped · {when}",
     "step": true
+   },
+   "say": {
+    "w": "stopped"
    },
    "actions": []
   }

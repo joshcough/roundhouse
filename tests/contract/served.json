@@ -1659,6 +1659,9 @@
       "step": false,
       "rank": 0
      },
+     "say": {
+      "w": "job-running"
+     },
      "actions": []
     },
     {
@@ -1681,6 +1684,10 @@
       "tone": "orange",
       "line": "Waiting for your OK in Chat: Run the tests",
       "step": true
+     },
+     "say": {
+      "w": "card",
+      "what": "Run the tests"
      },
      "actions": [
       "pause",
@@ -1709,6 +1716,11 @@
       "line": "Refused by auto mode, waits for your Retry: Push the branch",
       "step": true
      },
+     "say": {
+      "w": "card",
+      "what": "Push the branch",
+      "retry": true
+     },
      "actions": [
       "pause",
       "stop"
@@ -1733,6 +1745,10 @@
       "tone": "orange",
       "line": "Waiting on a permission prompt at the terminal: Bash: npm test · asked {last-ago}",
       "step": false
+     },
+     "say": {
+      "w": "prompt",
+      "what": "Bash: npm test"
      },
      "actions": [
       "pause",
@@ -1760,6 +1776,10 @@
       "line": "Quiet for {last} · last: nothing since it started",
       "step": false,
       "rank": 2
+     },
+     "say": {
+      "w": "stall-silent",
+      "what": "nothing since it started"
      },
      "actions": [
       "pause",
@@ -1792,6 +1812,11 @@
       "line": "stalled: waiting-permission since {stall} · Bash: git commit (its card went unanswered)",
       "step": false
      },
+     "say": {
+      "w": "stall-prompt",
+      "what": "Bash: git commit",
+      "why": "timeout"
+     },
      "actions": [
       "pause",
       "stop"
@@ -1817,6 +1842,10 @@
       "line": "Refused: Bash: rm -rf build",
       "step": false
      },
+     "say": {
+      "w": "refused",
+      "what": "Bash: rm -rf build"
+     },
      "actions": [
       "pause",
       "stop"
@@ -1840,6 +1869,9 @@
       "step": false,
       "rank": 0
      },
+     "say": {
+      "w": "job-running"
+     },
      "actions": []
     },
     {
@@ -1859,6 +1891,9 @@
       "line": "Quiet for {last}",
       "step": true,
       "rank": 2
+     },
+     "say": {
+      "w": "quiet"
      },
      "actions": [
       "seen",
@@ -1893,6 +1928,12 @@
        "total": 10
       },
       "rank": 0
+     },
+     "say": {
+      "w": "progress",
+      "done": 3,
+      "total": 10,
+      "item": "c.png"
      },
      "actions": [
       "pause",
@@ -1935,6 +1976,13 @@
       },
       "rank": 0
      },
+     "say": {
+      "w": "steps",
+      "k": 1,
+      "n": 3,
+      "ticked": true,
+      "last": true
+     },
      "actions": [
       "pause",
       "stop"
@@ -1973,6 +2021,11 @@
       },
       "rank": 0
      },
+     "say": {
+      "w": "steps-done",
+      "n": 2,
+      "ci": true
+     },
      "actions": [
       "pause",
       "stop"
@@ -1994,6 +2047,10 @@
       "line": "Working · active {last-ago}",
       "step": true,
       "rank": 0
+     },
+     "say": {
+      "w": "working",
+      "last": true
      },
      "actions": [
       "pause",
@@ -2020,6 +2077,10 @@
       "step": true,
       "rank": 0
      },
+     "say": {
+      "w": "working",
+      "last": true
+     },
      "actions": [
       "pause",
       "stop"
@@ -2042,6 +2103,10 @@
       "line": "Working · active {last-ago}",
       "step": true,
       "rank": 0
+     },
+     "say": {
+      "w": "working",
+      "last": true
      },
      "actions": [
       "pause",
@@ -2066,6 +2131,10 @@
       "step": true,
       "rank": 0
      },
+     "say": {
+      "w": "working",
+      "last": true
+     },
      "actions": [
       "pause",
       "stop"
@@ -2088,6 +2157,10 @@
       "step": false,
       "rank": 1
      },
+     "say": {
+      "w": "waiting",
+      "last": true
+     },
      "actions": [
       "stop"
      ]
@@ -2108,6 +2181,9 @@
       "line": "Waiting its turn",
       "step": true
      },
+     "say": {
+      "w": "queued"
+     },
      "actions": []
     },
     {
@@ -2125,6 +2201,9 @@
       "tone": "grey",
       "line": "Paused until you resume it.",
       "step": true
+     },
+     "say": {
+      "w": "paused"
      },
      "actions": [
       "resume",
@@ -2163,6 +2242,14 @@
       },
       "rank": 0
      },
+     "say": {
+      "w": "steps",
+      "k": 1,
+      "n": 2,
+      "ticked": true,
+      "late": true,
+      "last": true
+     },
      "actions": [
       "pause",
       "stop"
@@ -2184,6 +2271,11 @@
       "line": "Waiting for test slot · held by Other worker · {last}",
       "step": false,
       "rank": 2
+     },
+     "say": {
+      "w": "lock",
+      "name": "test slot",
+      "by": "Other worker"
      },
      "actions": [],
      "lock": {
@@ -2209,6 +2301,9 @@
       "step": false,
       "rank": 0
      },
+     "say": {
+      "w": "job-running"
+     },
      "actions": []
     },
     {
@@ -2228,6 +2323,10 @@
       "line": "Waiting on CI · {state}",
       "step": false,
       "rank": 2
+     },
+     "say": {
+      "w": "job-wait",
+      "on": "CI"
      },
      "actions": [],
      "wait": {
@@ -2252,6 +2351,10 @@
       "step": false,
       "rank": 2
      },
+     "say": {
+      "w": "orphaned",
+      "on": "Running unit tests"
+     },
      "actions": [
       "stop"
      ]
@@ -2275,6 +2378,9 @@
       "line": "Waiting on its report",
       "step": false,
       "rank": 2
+     },
+     "say": {
+      "w": "early"
      },
      "actions": [
       "seen"
@@ -2304,6 +2410,9 @@
       "line": "Done, not on your iPad yet · {when}",
       "step": false
      },
+     "say": {
+      "w": "to-install"
+     },
      "actions": []
     },
     {
@@ -2331,6 +2440,10 @@
       "line": "Done and installed (iPad) · {ship}",
       "step": false
      },
+     "say": {
+      "w": "installed",
+      "text": "iPad"
+     },
      "actions": []
     },
     {
@@ -2352,6 +2465,9 @@
       "tone": "grey",
       "line": "Done · {when}",
       "step": false
+     },
+     "say": {
+      "w": "done"
      },
      "actions": []
     },
@@ -2392,6 +2508,9 @@
       "line": "Done · {when}",
       "step": false
      },
+     "say": {
+      "w": "done"
+     },
      "actions": []
     },
     {
@@ -2412,6 +2531,9 @@
       "tone": "red",
       "line": "Failed · {when}",
       "step": false
+     },
+     "say": {
+      "w": "failed"
      },
      "actions": []
     },
@@ -2435,6 +2557,9 @@
       "line": "Stopped · {when}",
       "step": true
      },
+     "say": {
+      "w": "stopped"
+     },
      "actions": []
     },
     {
@@ -2456,6 +2581,9 @@
       "tone": "grey",
       "line": "Done · {when}",
       "step": false
+     },
+     "say": {
+      "w": "done"
      },
      "actions": []
     }
@@ -2482,6 +2610,9 @@
      "id": "job",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Running in the background · {state}",
+     "step": false,
      "actions": [],
      "system": false
     },
@@ -2489,6 +2620,9 @@
      "id": "card",
      "kind": "card",
      "group": "look",
+     "tone": "orange",
+     "line": "Waiting for your OK in Chat: Run the tests",
+     "step": true,
      "actions": [
       "pause",
       "stop"
@@ -2499,6 +2633,9 @@
      "id": "card-retry",
      "kind": "card",
      "group": "look",
+     "tone": "orange",
+     "line": "Refused by auto mode, waits for your Retry: Push the branch",
+     "step": true,
      "actions": [
       "pause",
       "stop"
@@ -2509,6 +2646,9 @@
      "id": "prompt",
      "kind": "prompt",
      "group": "look",
+     "tone": "orange",
+     "line": "Waiting on a permission prompt at the terminal: Bash: npm test · asked {last-ago}",
+     "step": false,
      "actions": [
       "pause",
       "stop"
@@ -2519,6 +2659,9 @@
      "id": "stalled",
      "kind": "stalled",
      "group": "working",
+     "tone": "grey",
+     "line": "Quiet for {last} · last: nothing since it started",
+     "step": false,
      "actions": [
       "pause",
       "stop"
@@ -2529,6 +2672,9 @@
      "id": "stalled-prompt",
      "kind": "stalled",
      "group": "look",
+     "tone": "orange",
+     "line": "stalled: waiting-permission since {stall} · Bash: git commit (its card went unanswered)",
+     "step": false,
      "actions": [
       "pause",
       "stop"
@@ -2539,6 +2685,9 @@
      "id": "refused",
      "kind": "refused",
      "group": "look",
+     "tone": "orange",
+     "line": "Refused: Bash: rm -rf build",
+     "step": false,
      "actions": [
       "pause",
       "stop"
@@ -2549,6 +2698,9 @@
      "id": "system",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Running in the background · {state}",
+     "step": false,
      "actions": [],
      "system": true
     },
@@ -2556,6 +2708,9 @@
      "id": "quiet",
      "kind": "quiet",
      "group": "working",
+     "tone": "grey",
+     "line": "Quiet for {last}",
+     "step": true,
      "actions": [
       "seen",
       "pause",
@@ -2568,6 +2723,9 @@
      "id": "progress",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "3 of 10 · last: c.png · {last-ago}",
+     "step": false,
      "actions": [
       "pause",
       "stop"
@@ -2582,6 +2740,9 @@
      "id": "steps",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Step 2 of 3 · active {last-ago}",
+     "step": false,
      "actions": [
       "pause",
       "stop"
@@ -2610,6 +2771,9 @@
      "id": "steps-done",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Steps done · waiting on GitHub's tests",
+     "step": false,
      "actions": [
       "pause",
       "stop"
@@ -2635,6 +2799,9 @@
      "id": "working",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Working · active {last-ago}",
+     "step": true,
      "actions": [
       "pause",
       "stop"
@@ -2645,6 +2812,9 @@
      "id": "ticket-worker",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Working · active {last-ago}",
+     "step": true,
      "actions": [
       "pause",
       "stop"
@@ -2658,6 +2828,9 @@
      "id": "ticket-helper",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Working · active {last-ago}",
+     "step": true,
      "actions": [
       "pause",
       "stop"
@@ -2669,6 +2842,9 @@
      "id": "ticket-story",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Working · active {last-ago}",
+     "step": true,
      "actions": [
       "pause",
       "stop"
@@ -2680,6 +2856,9 @@
      "id": "waiting",
      "kind": "waiting",
      "group": "working",
+     "tone": "green",
+     "line": "Waiting on its own tests or background work · active {last-ago}",
+     "step": false,
      "actions": [
       "stop"
      ],
@@ -2689,6 +2868,9 @@
      "id": "queued",
      "kind": "queued",
      "group": "idle",
+     "tone": "grey",
+     "line": "Waiting its turn",
+     "step": true,
      "actions": [],
      "system": false
     },
@@ -2696,6 +2878,9 @@
      "id": "paused",
      "kind": "paused",
      "group": "idle",
+     "tone": "grey",
+     "line": "Paused until you resume it.",
+     "step": true,
      "actions": [
       "resume",
       "stop"
@@ -2706,6 +2891,9 @@
      "id": "steps-late",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Working · active {last-ago} · step 1 of 2 checked off {tick} ago",
+     "step": false,
      "actions": [
       "pause",
       "stop"
@@ -2730,6 +2918,9 @@
      "id": "lock-wait",
      "kind": "waiting",
      "group": "working",
+     "tone": "grey",
+     "line": "Waiting for test slot · held by Other worker · {last}",
+     "step": false,
      "actions": [],
      "system": false
     },
@@ -2737,6 +2928,9 @@
      "id": "long",
      "kind": "working",
      "group": "working",
+     "tone": "green",
+     "line": "Running in the background · {state}",
+     "step": false,
      "actions": [],
      "system": false
     },
@@ -2744,6 +2938,9 @@
      "id": "wait",
      "kind": "waiting",
      "group": "working",
+     "tone": "grey",
+     "line": "Waiting on CI · {state}",
+     "step": false,
      "actions": [],
      "system": false
     },
@@ -2751,6 +2948,9 @@
      "id": "orphaned",
      "kind": "orphaned",
      "group": "working",
+     "tone": "grey",
+     "line": "Waiting on Running unit tests · it ended without output · {state}",
+     "step": false,
      "actions": [
       "stop"
      ],
@@ -2760,6 +2960,9 @@
      "id": "stopped-early",
      "kind": "stopped-early",
      "group": "working",
+     "tone": "grey",
+     "line": "Waiting on its report",
+     "step": false,
      "actions": [
       "seen"
      ],
@@ -2770,6 +2973,9 @@
      "id": "to-install",
      "kind": "to-install",
      "group": "finished",
+     "tone": "orange",
+     "line": "Done, not on your iPad yet · {when}",
+     "step": false,
      "actions": [],
      "system": false,
      "finishedAt": 1799999880000
@@ -2778,6 +2984,9 @@
      "id": "installed",
      "kind": "installed",
      "group": "finished",
+     "tone": "green",
+     "line": "Done and installed (iPad) · {ship}",
+     "step": false,
      "actions": [],
      "system": false,
      "finishedAt": 1799999880000
@@ -2786,6 +2995,9 @@
      "id": "done",
      "kind": "done",
      "group": "finished",
+     "tone": "grey",
+     "line": "Done · {when}",
+     "step": false,
      "actions": [],
      "system": false,
      "finishedAt": 1799999880000
@@ -2794,6 +3006,9 @@
      "id": "steps-missed",
      "kind": "done",
      "group": "finished",
+     "tone": "grey",
+     "line": "Done · {when}",
+     "step": false,
      "actions": [],
      "system": false,
      "finishedAt": 1799999880000,
@@ -2818,6 +3033,9 @@
      "id": "failed",
      "kind": "failed",
      "group": "finished",
+     "tone": "red",
+     "line": "Failed · {when}",
+     "step": false,
      "actions": [],
      "system": false,
      "finishedAt": 1799999880000
@@ -2826,6 +3044,9 @@
      "id": "stopped",
      "kind": "stopped",
      "group": "finished",
+     "tone": "grey",
+     "line": "Stopped · {when}",
+     "step": true,
      "actions": [],
      "system": false,
      "finishedAt": 1799999880000
@@ -2834,6 +3055,9 @@
      "id": "system-done",
      "kind": "done",
      "group": "finished",
+     "tone": "grey",
+     "line": "Done · {when}",
+     "step": false,
      "actions": [],
      "system": true,
      "finishedAt": 1799999880000

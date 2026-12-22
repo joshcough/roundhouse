@@ -179,6 +179,7 @@ import {DEFAULT_APP} from "../tools/apps.mjs";
 import {agentStuck} from "./agents.mjs";
 import {storyRef} from "./stories-store.mjs";
 import {parseEvery, nextDue, everyText} from "./recur.mjs";
+import {jobPartsParse, jobPartAct, jobPartAssign, jobPartsSettle, jobPartsAllDone, jobPartsHasOpen, jobPartsServed} from "./todo-job-parts.mjs";
 import {TODO_SOURCE_TAGS, todoTag as tagOf, TODO_TABS, todoTab as tabOf, laterTag, TODO_HAND_ACTIONS, TODO_LATER_KINDS, todoHandRefusal as refusalOf, todoActions as actionsOf, TODO_STATUS_TONES, todoStatus, todoPriorityRank, todoDepths, sortTodos, notBeforeText, todoRepeatText, startText, runText} from "../views/todos.mjs";
 // Thin bridge M2 (views/todos.mjs): the order, tab, tag, hand actions and status chip are made there, from the served row.
 export {TODO_SOURCE_TAGS, TODO_TABS, TODO_HAND_ACTIONS, TODO_LATER_KINDS, TODO_STATUS_TONES, todoStatus, todoPriorityRank};
@@ -208,7 +209,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story", "group", "pause", "resume", "drop", "every"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story", "group", "pause", "resume", "drop", "every", "part"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 // "high" | "normal" | "low" (any case, spaces trimmed); anything else throws {code: 400}.
 export function parsePriority(v) {
@@ -252,7 +253,7 @@ export const todoNotDue = (t, now = Date.now()) => todoRepeats(t) && todoNotYet(
 export const TODO_RUNS_KEEP = 20; // run records kept per recurring row
 export const TODO_REPEAT_KINDS = ["for-you", "for-claude"];
 export const TODO_SEEN_MAX = 250; // ids in one Mark all seen (todosSeen)
-export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "story", "every"]; // every: a row's schedule (story #324); decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
+export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "story", "every", "part"]; // every: a row's schedule (story #324); decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
 // open to the apps' "Move to ready" on a bridge with a tailnet decision listener (server.mjs todoActionError)
 export const TODO_ORDER_MAX = 9999;
 export const TODO_IMAGES_MAX = 10; // pictures on one row (to-do #212)
@@ -724,6 +725,8 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   const images = todoImages(b.images);
   const story = parseStory(b.story);
   const group = parseGroup(b.group);
+  const jobParts = jobPartsParse(b.parts); // story #460: a job in parts
+  if (jobParts.length && !TODO_WORK_KINDS.includes(kind)) throw fail(400, "only a for-claude or open row has parts (a job's PRs); not a " + kind + " row");
   if (opts.posted) { // a retry or a second add of the same row (item 4): the first one answers
     const dup = todoDup(box, kind, title, b.from, now, findAgent);
     if (dup) { opts.dup = dup.id; return dup; }
@@ -750,6 +753,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   if (every) { t.every = every; t.notBefore = nextDue(every, now); t.blk = true; } // story #324: the first due time
   if (story) t.story = story;
   if (group) t.group = group;
+  if (jobParts.length) t.parts = jobParts;
   if (closes.length) t.closesOn = closes;
   if (from) t.from = from;
   if (Array.isArray(opts.changes) && kind !== "result") { // issue #52: the changes it names, and the ones it closes on
@@ -864,6 +868,12 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   }
   if (action === "priority") return prioritySet(box, t, body, mine);
   if (action === "start") return workSet(box, t, body, findAgent, now);
+  if (action === "part") { // story #460: add a part, or set one's worker, PR, parked or done
+    if (!TODO_WORK_KINDS.includes(t.kind) || todoIsExternal(t) || t.source === "question") throw fail(400, "#" + t.id + " is a " + (t.source || t.kind) + " row: only a for-claude or open row has parts");
+    const r = jobPartAct(t, body, findAgent, findChange, now);
+    if (r.changed) t.rev = ++box.last;
+    return {todo: t, changed: r.changed, part: r.part};
+  }
   if (action === "image") { // to-do #212: body.images [{id, w, h}] (the server resolved them from the store) join the row's
     const add = todoImages(body && body.images);
     if (!add.length) throw fail(400, "image needs pictures: --todo-image " + t.id + " shot.png");
@@ -1116,7 +1126,9 @@ function workSet(box, t, body, findAgent, now) {
 // Links agent row a to open row t (a new worker replaces an old one; the same one again clears its st). Answers changed.
 function workLink(box, t, a, now) {
   const label = String(a.label || a.id).replace(/\s+/g, " ").trim().slice(0, 80);
-  if (t.work && t.work.agent === a.id && !t.work.st && t.work.label === label) return false;
+  const part = jobPartAssign(t, a); // story #460: the worker takes the next open part
+  if (part) t.rev = ++box.last;
+  if (t.work && t.work.agent === a.id && !t.work.st && t.work.label === label) return part;
   t.work = {agent: a.id, label, at: now, last: a.state};
   t.rev = ++box.last;
   return true;
@@ -1334,6 +1346,7 @@ export function todosView(box, since, opts = {}) {
   for (const t of box.todos) { const i = todoIdle(box, t, byId, now); if (i) idles.set(t.id, i); }
   const serve = t => {
     const {blockedBy, blk, readyAt, pushedAt, closesOn, work, links, ended, notBefore, dismissSig, event, stepState, closedByStep, turnAt, moves, stale, staleAsked, followUp, followUpOf, followUpMade, decision, later, laterAt, every, paused, runs, lastRun, runOf, run, autofix, ...r} = t; // autofix: story #327 (bridge/autofix.mjs), never served
+    if (Array.isArray(r.parts)) { if (r.parts.length) r.parts = jobPartsServed(r.parts); else delete r.parts; } // story #460
     if (runOf) r.runOf = {todo: runOf, n: +run || 0, text: runText(run, +t.doneAt || +t.created || 0, now)}; // story #324: a finished run of a recurring row
     { const rec = t.done && t.catchUp ? decisionServed(decision) : null; if (rec) r.recorded = rec; } // story #247: where its decisions-file entry went (bridge/decisions.mjs)
     { // to-do #1052: the follow-up's link to the question it answers, and the answered question's to its follow-up
@@ -1516,11 +1529,21 @@ export function todosSettle(box, agents, now = Date.now(), changes = null, swept
     if (rec) closed.push(rec.id);
     changed = true;
   }
+  for (const t of [...box.todos]) { // story #460: a job's parts, each ticked by its merge; the row when the last one is
+    if (t.done || !Array.isArray(t.parts) || !t.parts.length || !box.todos.includes(t)) continue;
+    const r = jobPartsSettle(t, agents, changes, swept, now);
+    if (r.moved) { t.rev = ++box.last; changed = true; }
+    if (!jobPartsAllDone(t)) continue;
+    const rec = todoTick(box, t, now, {doneBy: "auto", doneNote: "all " + t.parts.length + " parts done"});
+    if (rec) closed.push(rec.id);
+    changed = true;
+  }
   if (agents) for (const t of [...box.todos]) { // started rows (item 1): ended by the worker's report and its change
     if (t.done || !t.work || !box.todos.includes(t)) continue;
     const r = workCheck(t, agents, changes, swept, now);
     if (r.moved) { t.rev = ++box.last; changed = true; }
     if (!r.note) continue;
+    if (jobPartsHasOpen(t)) { delete t.work; t.rev = ++box.last; changed = true; continue; } // story #460: its part landed; the row waits for the next part's worker
     const rec = todoTick(box, t, now, {doneBy: "auto", doneNote: r.note}); // a recurring row: its run record, or none when it was not due (story #324)
     if (rec) closed.push(rec.id);
     changed = true;
@@ -1694,10 +1717,10 @@ function workCheck(t, agents, changes, swept, now) {
   return {moved: moved && !note, note};
 }
 // Some open row waits on an agent: only then do the callers read agents.json for a settle.
-export const todosNeedAgents = box => box.todos.some(t => !t.done && (!!t.work || (t.blockedBy && t.blockedBy.some(w => w.agent != null)) || (t.closesOn && t.closesOn.some(c => c.agent != null))));
+export const todosNeedAgents = box => box.todos.some(t => !t.done && (!!t.work || jobPartsHasOpen(t) || (t.blockedBy && t.blockedBy.some(w => w.agent != null)) || (t.closesOn && t.closesOn.some(c => c.agent != null))));
 // Some open row waits on (or closes on, #2012) a change, or names a branch whose change is not linked yet: only then do the
 // callers read changes.json for a settle.
-export const todosNeedChanges = box => box.todos.some(t => !t.done && (!!t.work || (t.blockedBy && t.blockedBy.some(w => w.change != null)) || (t.closesOn && t.closesOn.some(c => c.change != null)) || (t.links && t.links.some(l => l.st === "draft" || l.st === "open")) || (t.from && t.from.branch && !t.from.change)));
+export const todosNeedChanges = box => box.todos.some(t => !t.done && (!!t.work || jobPartsHasOpen(t) || (t.blockedBy && t.blockedBy.some(w => w.change != null)) || (t.closesOn && t.closesOn.some(c => c.change != null)) || (t.links && t.links.some(l => l.st === "draft" || l.st === "open")) || (t.from && t.from.branch && !t.from.change)));
 // The change ids open rows close on (#2012): the server reads changes.json for them even when it holds no rows (a tombstone).
 export const todosClosingChanges = box => new Set(box.todos.filter(t => !t.done).flatMap(t => (t.closesOn || []).filter(c => c.change != null).map(c => c.change)));
 // A change's short name (bridge/changes.mjs changeRef; repeated here so this file reads no other store's module).

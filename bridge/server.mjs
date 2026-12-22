@@ -390,6 +390,7 @@ import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave,
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
 import {parseEvery} from "./recur.mjs";
+import {jobPartReadyText} from "./todo-job-parts.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, parseGroup, todoRepeatText} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
@@ -4194,7 +4195,7 @@ function todosReadyRows(box, ids, byHand = []) {
     if (t && !t.done && todoTurn(t) === "you" && !t.pushedAt && !(byHand || []).includes(id)) turn.push(t);
     if (!t || t.done || todoTurn(t) !== "claude") continue; // lanes: a row whose open step is his is not Claude's to start
     if (!wakeOn("wakeReady")) { console.log(`to-do #${t.id} [${t.kind}] ready (not told: wakeReady off)`); continue; } // token switch (story #194)
-    terminalAdd(t.title, null, DEFAULT_APP, null, {kind: "todoready", todo: {id: t.id, kind: t.kind}});
+    terminalAdd(jobPartReadyText(t), null, DEFAULT_APP, null, {kind: "todoready", todo: {id: t.id, kind: t.kind}}); // story #460: names the next part
     console.log(`to-do #${t.id} [${t.kind}] ready`);
     added++;
   }

@@ -179,7 +179,7 @@ import {DEFAULT_APP} from "../tools/apps.mjs";
 import {agentStuck} from "./agents.mjs";
 import {storyRef} from "./stories-store.mjs";
 import {parseEvery, nextDue, everyText} from "./recur.mjs";
-import {jobPartsParse, jobPartAct, jobPartAssign, jobPartsSettle, jobPartsAllDone, jobPartsHasOpen, jobPartsServed} from "./todo-job-parts.mjs";
+import {jobPartsParse, jobPartAct, jobPartAssign, jobPartsSettle, jobPartsAllDone, jobPartsHasOpen, jobPartsServed, jobPartNext} from "./todo-job-parts.mjs";
 import {TODO_SOURCE_TAGS, todoTag as tagOf, TODO_TABS, todoTab as tabOf, laterTag, TODO_HAND_ACTIONS, TODO_LATER_KINDS, todoHandRefusal as refusalOf, todoActions as actionsOf, TODO_STATUS_TONES, todoStatus, todoPriorityRank, todoDepths, sortTodos, notBeforeText, todoRepeatText, startText, runText} from "../views/todos.mjs";
 // Thin bridge M2 (views/todos.mjs): the order, tab, tag, hand actions and status chip are made there, from the served row.
 export {TODO_SOURCE_TAGS, TODO_TABS, TODO_HAND_ACTIONS, TODO_LATER_KINDS, TODO_STATUS_TONES, todoStatus, todoPriorityRank};
@@ -1533,6 +1533,7 @@ export function todosSettle(box, agents, now = Date.now(), changes = null, swept
     if (t.done || !Array.isArray(t.parts) || !t.parts.length || !box.todos.includes(t)) continue;
     const r = jobPartsSettle(t, agents, changes, swept, now);
     if (r.moved) { t.rev = ++box.last; changed = true; }
+    if (r.ticked.length && jobPartNext(t) && !t.blk && !ready.includes(t.id)) ready.push(t.id); // AC8: the next part is ready (TODO READY), no model turn
     if (!jobPartsAllDone(t)) continue;
     const rec = todoTick(box, t, now, {doneBy: "auto", doneNote: "all " + t.parts.length + " parts done"});
     if (rec) closed.push(rec.id);

@@ -12,6 +12,7 @@ Read `~/.claude/skills/_loop/rules.md` first; it holds the tools, roles and stop
 
 - The task: the brief's Goal and the detail of its `To-do: #n` rows, or a file, or an issue the user linked.
 - A `Story:` line: its criteria (see "A story in the brief" in the rules file).
+- A `Part: <n>` line: build only that part of the to-do (its title and sub-issue); the PR says `Closes #<sub-issue>`.
 - `--max-rounds <n>` from the brief, else `max_rounds` in `.roundhouse.json`, else 8.
 - For a bug: the first criterion is always "the bug is reproduced by a test that fails before the fix" (or, where no
   test can show it, by hand with a screenshot or log as the artifact).

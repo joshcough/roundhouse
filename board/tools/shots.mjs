@@ -27,11 +27,12 @@
 //   node board/tools/shots.mjs <page port> --phone-left <out dir> [--relay <mac port>]  (to-do #2017: Chat and Work at 390 touch: no "question for you" line while Chat is on screen, All / Starred off the edge, agent rows' buttons ending at the right alike, Details naming the change with the tab's word, Ask Claude reaching the bridge through the relay; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --keyboard <out dir>  (to-do #2244: typing on a phone with the keyboard up at 320, 390 and 440 touch: the header, lane bar, All / Starred and Hands-free step aside, Send keeps the box, a long message scrolls inside, the keyboard down lets the box go, one tap types again; an iPad and a desktop unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tidy <out dir> [--baseline <tidy-wide.json>]  (to-do #2251: Chat on a phone with the keyboard down at 320, 390 and 440 touch, each text size, the longest top bar, the app's Speak and Hands-free: the top bar one row, Project and All / Starred one row, Hands-free in the composer's row, the messages most of the screen; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --worktab <out dir> [--baseline <worktab-wide.json>]  (to-do #2277: Work at 320 and 390 touch, default and huge text, 1 and 3 workers running: the first worker card in the top third at 320, every header, lane bar and Work bar control 44 px; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --uploads <out dir> [--relay <mac port>]  (to-do #2270: two photos at 390 and 320 touch on slow 3G: each tile's percent goes up, square tiles, 44 px take-off, a message sent meanwhile goes once both are up; a dropped upload waits, says why and when (44 px Try now) and goes up by itself; a refused one says why with 44 px Try again and Take it off; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
-import {spawn} from "node:child_process";
+import {spawn, spawnSync} from "node:child_process";
 import {seedTicketTitle} from "./seed.mjs";
 import fs from "node:fs";
 import http from "node:http";
@@ -2003,6 +2004,83 @@ async function keyboardRun(port, out) {
   return failed;
 }
 
+// To-do #2277: the Work tab on a phone, as the owner sees it with work going on: the header, the notice line, the lane bar
+// (tabs and Project) and the Work lane's own bar must leave the first worker card in the top third at 320 px, and on
+// screen without a scroll at 390. At 320 and 390 touch (default and huge text), with 3, then 1 worker running (the
+// seeded workers ended through the bridge's CLI: run it on a fresh dev.mjs). Every control 44 px under a finger and inside the window. An iPad
+// (1194 touch) and a desktop (1280 mouse) are measured and written to <out>/worktab-wide.json; with --baseline <file>
+// they must match it (the layouts that must not change).
+const worktabStage = size => `try { localStorage.setItem("board.textSize", ${JSON.stringify(size)}); } catch {}`;
+// ends running workers on the THROWAWAY bridge (through its own CLI) until n are left: 3, then 1 (a fresh dev.mjs each run)
+async function keepRunning(port, n) {
+  const j = await (await fetch(`http://127.0.0.1:${port}/v1/agents`)).json();
+  const run = (j.agents || []).filter(x => x.state === "running").map(x => x.id);
+  const cli = new URL("../../tests/helpers/run-bridge.mjs", import.meta.url).pathname;
+  for (const id of run.slice(n)) spawnSync(process.execPath, [cli, "--agent-done", id, "--report", "Done (shots --worktab).", "--port", String(port)], {encoding: "utf8", cwd: os.tmpdir()});
+  return Math.min(n, run.length);
+}
+export const WORKTAB_MEASURE = `JSON.stringify((() => {
+  const vis = e => !!e && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0;
+  const r = e => { if (!vis(e)) return null; const x = e.getBoundingClientRect(); return {id: e.dataset.testid || e.className, x: Math.round(x.left), r: Math.round(x.right), y: Math.round(x.top), h: Math.round(x.height), w: Math.round(x.width)}; };
+  const q = s => r(document.querySelector(s));
+  const pane = document.querySelector(".pane.p-agents");
+  // a worker's card: a ticket card (a to-do or story with its workers) or a worker's own row, in the page's order
+  const cards = [...document.querySelectorAll(".pane.p-agents .rows .ticket, .pane.p-agents .rows .row.agent:not(.watcher-row):not(.just-finished)")].filter(vis);
+  const small = [...document.querySelectorAll(".board > .top button, .board > .tabs button, .board > .tabs select, .pane.p-agents .filters-toggle")]
+    .filter(vis).map(r).filter(c => c.h < 44 || c.w < 44 || (!/^board\.tab\./.test(c.id) && (c.x < 0 || c.r > innerWidth + 1))); // a tab may be off the edge: the lane bar scrolls sideways
+  return {vw: innerWidth, inner: innerHeight, top: q(".board > .top"), tabs: q(".board > .tabs"), laneHead: pane && r(pane.querySelector(".lane-head")),
+    bar: pane && r(pane.querySelector(".work-bar")), filters: pane && r(pane.querySelector(".filters-toggle")), card: r(cards[0]), cards: cards.length, small, big: document.documentElement.classList.contains("ts-big"), sideways: document.scrollingElement.scrollWidth - innerWidth}; })())`;
+async function worktabRun(port, out, baseline) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, name), Buffer.from(r.data, "base64")); };
+  const js = async e => JSON.parse(await b.evalJs(e));
+  let stageId = null;
+  const open = async (w, h, touch, size, running) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: touch});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+    await b.send("Emulation.setEmulatedMedia", {features: touch ? [{name: "pointer", value: "coarse"}, {name: "hover", value: "none"}] : [{name: "pointer", value: "fine"}, {name: "hover", value: "hover"}]});
+    if (stageId) await b.send("Page.removeScriptToEvaluateOnNewDocument", {identifier: stageId});
+    stageId = (await b.send("Page.addScriptToEvaluateOnNewDocument", {source: worktabStage(size)})).identifier;
+    await b.send("Page.navigate", {url}); await sleep(3000);
+    await b.evalJs(`(() => { const t = document.querySelector(".tabs .tab-agents"); if (t && !t.classList.contains("on")) t.click(); })()`); await sleep(1200);
+  };
+  try {
+    for (const running of [3, 1]) for (const [w, h] of [[390, 844], [320, 568]]) for (const size of ["default", "huge"]) {
+      if (await keepRunning(port, running) !== running) say(false, `${running} workers running on the bridge (run it on a fresh dev.mjs)`, null);
+      await open(w, h, true, size);
+      const m = await js(WORKTAB_MEASURE);
+      const tag = `${w} touch ${size}, ${running} running`;
+      await shot(`worktab-${w}-${size}-${running}.png`);
+      console.log(`       ${tag}: first card at y ${m.card && m.card.y} of ${m.inner} (top ${m.top && m.top.h}, tabs ${m.tabs && m.tabs.h}, lane head ${m.laneHead ? m.laneHead.h : 0}, work bar ${m.bar ? m.bar.h : 0}); ${m.cards} cards`);
+      say(m.big === (size === "huge"), `${tag}: the text size is on`, m.big);
+      const want = size === "huge" ? 0.5 : 1 / 3;
+      say(!!m.card && m.card.y <= m.inner * want, `${tag}: the first worker card starts at y ${m.card && m.card.y} (at most ${Math.round(m.inner * want)}, ${Math.round(want * 100)}% of ${m.inner})`, m.card);
+      say(m.small.length === 0, `${tag}: every control in the header, lane bar and Filters 44 px and inside the window`, m.small);
+      say(m.sideways <= 0, `${tag}: no sideways scroll`, m.sideways);
+    }
+    const wide = {};
+    for (const [w, h, touch, name] of [[1194, 834, true, "ipad"], [1280, 900, false, "desktop"]]) {
+      await open(w, h, touch, "default");
+      const m = await js(WORKTAB_MEASURE);
+      await shot(`worktab-${name}.png`);
+      wide[name] = {top: m.top, tabs: m.tabs, laneHead: m.laneHead, bar: m.bar, filters: m.filters, card: m.card};
+      console.log(`       ${name}: first card at y ${m.card && m.card.y}`);
+    }
+    fs.writeFileSync(path.join(out, "worktab-wide.json"), JSON.stringify(wide, null, 1));
+    if (baseline) {
+      const before = JSON.parse(fs.readFileSync(baseline, "utf8"));
+      for (const name of Object.keys(wide)) {
+        const a = JSON.stringify(before[name]), z = JSON.stringify(wide[name]);
+        say(a === z, `${name}: the same layout as the baseline (${baseline})`, a === z ? null : {before: before[name], now: wide[name]});
+      }
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 // To-do #2251 (#2244's keyboard-down steps): Chat on a phone with the keyboard down, as the app draws it: the longest
 // top bar (the plan's percent, the connection chip, the Claude menu, the gear, Search), the app's Speak and Hands-free.
 // At 320, 390 and 440 touch and each text size: the top bar is one row, Project and All / Starred share one row, the
@@ -2300,6 +2378,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--autofix") process.exit(await autofixShots(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dictation") process.exit(await dictationRun(port, process.argv[4] || "shots", process.argv.slice(5)) ? 1 : 0);
   else if (process.argv[3] === "--tidy") process.exit(await tidyRun(port, process.argv[4] || "shots", process.argv[5] === "--baseline" ? process.argv[6] : null) ? 1 : 0);
+  else if (process.argv[3] === "--worktab") process.exit(await worktabRun(port, process.argv[4] || "shots", process.argv[5] === "--baseline" ? process.argv[6] : null) ? 1 : 0);
   else if (process.argv[3] === "--uploads") process.exit(await uploadsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--keyboard") process.exit(await keyboardRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);

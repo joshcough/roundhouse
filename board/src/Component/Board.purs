@@ -888,7 +888,9 @@ settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: 
 laneBar :: forall w. State -> HH.HTML w Action
 laneBar s =
   HH.nav [ cls [ "tabs" ], testId "board.tabs" ]
-    ( map (chip <<< lanePane) (lanesHere s)
+    -- to-do #2277: the chips in a strip of their own (board.css: display: contents, except on a phone, where it
+    -- scrolls sideways by itself and Project stays beside it, never over a chip)
+    ( [ HH.span [ cls [ "tab-strip" ] ] (map (chip <<< lanePane) (lanesHere s)) ]
         <> [ projectPicker s ]
         <> (if elem Chat v.panes then [ chatModeInBar s ] else [])
         <>

@@ -2004,7 +2004,7 @@ async function keyboardRun(port, out) {
   return failed;
 }
 
-// To-do #2277: the Work tab on a phone, as Josh sees it with work going on: the header, the notice line, the lane bar
+// To-do #2277: the Work tab on a phone, as the owner sees it with work going on: the header, the notice line, the lane bar
 // (tabs and Project) and the Work lane's own bar must leave the first worker card in the top third at 320 px, and on
 // screen without a scroll at 390. At 320 and 390 touch (default and huge text), with 3, then 1 worker running (the
 // seeded workers ended through the bridge's CLI: run it on a fresh dev.mjs). Every control 44 px under a finger and inside the window. An iPad

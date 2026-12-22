@@ -60,11 +60,12 @@ test("contract: each command in the table sends exactly its request, text before
   const jiraSync = file("jira.json", JSON.stringify({host: "h", lists: [{name: "A", jql: "x", rows: []}]}));
   const REMIND = ["GET", "/v1/todos", null]; // --say / --done / --agent-done without --closes print the open for-claude rows
   const tick = id => ["POST", "/v1/todos/" + id + "/action", {action: "done", force: true}];
+  const NOTES = (app = "") => ["GET", "/v1/inbox?since=0" + (app ? "&app=" + app : ""), null]; // issue #484: a recent Finished note from the bridge? (bridge/note-repeat.mjs)
   const CASES = [
-    ["--say", ["--say", "hello", "--app", "chat"], [["POST", "/v1/inbox", {text: "hello", from: "terminal", app: "chat"}], REMIND]],
-    ["--say", ["--say", "--app", "chat", "--closes", "4", "hello", "--reply-to", "12"], [["POST", "/v1/inbox", {text: "hello", from: "terminal", app: "chat", replyTo: {kind: "msg", id: 12}}], tick(4)]],
-    ["--done", ["--done", "12", "--closes", "41", "tests pass"], [["POST", "/v1/terminal/done", {id: 12, text: "tests pass", from: "terminal"}], tick(41)]], // the audit's failure 1: the text came after --closes
-    ["--done", ["--done", "12", "answered", "--from", "x"], [["POST", "/v1/terminal/done", {id: 12, text: "answered", from: "x"}], REMIND]],
+    ["--say", ["--say", "hello", "--app", "chat"], [NOTES("chat"), ["POST", "/v1/inbox", {text: "hello", from: "terminal", app: "chat"}], REMIND]],
+    ["--say", ["--say", "--app", "chat", "--closes", "4", "hello", "--reply-to", "12"], [NOTES("chat"), ["POST", "/v1/inbox", {text: "hello", from: "terminal", app: "chat", replyTo: {kind: "msg", id: 12}}], tick(4)]],
+    ["--done", ["--done", "12", "--closes", "41", "tests pass"], [NOTES(), ["POST", "/v1/terminal/done", {id: 12, text: "tests pass", from: "terminal"}], tick(41)]], // the audit's failure 1: the text came after --closes
+    ["--done", ["--done", "12", "answered", "--from", "x"], [NOTES(), ["POST", "/v1/terminal/done", {id: 12, text: "answered", from: "x"}], REMIND]],
     ["--react", ["--react", "12", "👍"], [["POST", "/v1/terminal/react", {id: 12, emoji: "👍"}]]],
     ["--read", ["--read", "12"], [["POST", "/v1/terminal/read", {id: 12}]]],
     ["--read", ["--read", "12", "--no-reply"], [["POST", "/v1/terminal/read", {id: 12, noReply: true}]]], // #1554
@@ -79,7 +80,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--agent-start", ["--agent-start", "w1", "--label", "Fix it", "--model", "opus", "--brief", "the brief", "--branch", "b1"], [["POST", "/v1/agents", {id: "w1", event: "start", label: "Fix it", model: "opus", brief: "the brief", branch: "b1"}]]],
     ["--agent-msg", ["--agent-msg", "w1", "--from", "main", "how far?"], [["POST", "/v1/agents", {id: "w1", event: "msg", from: "main", text: "how far?"}]]],
     ["--agent-status", ["--agent-status", "w1", "running tests"], [["POST", "/v1/agents", {id: "w1", event: "status", text: "running tests"}]]],
-    ["--agent-done", ["--agent-done", "w1", "--state", "failed", "--report", "it broke"], [["POST", "/v1/agents", {id: "w1", event: "done", state: "failed", report: "it broke"}], REMIND]],
+    ["--agent-done", ["--agent-done", "w1", "--state", "failed", "--report", "it broke"], [NOTES(), ["POST", "/v1/agents", {id: "w1", event: "done", state: "failed", report: "it broke"}], REMIND]],
     ["--agent-paused", ["--agent-paused", "w1"], [["POST", "/v1/agents", {id: "w1", event: "upsert", state: "paused"}]]],
     ["--agent-resumed", ["--agent-resumed", "w1"], [["POST", "/v1/agents", {id: "w1", event: "upsert", state: "running"}]]],
     ["--agent-label", ["--agent-label", "w1", "New label"], [["POST", "/v1/agents", {id: "w1", event: "upsert", label: "New label"}]]],

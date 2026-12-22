@@ -189,8 +189,8 @@ test("#457: a turn that handled no message owed a reply ends quietly: a task's e
   await quiet("<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent \"reply-to-chat\" completed</summary>\n<result>{\"status\":\"done\"}</result>\n</task-notification>", "", [tool("Agent", {prompt: "next job"}), result("started"), say(REPLY)], "a worker's hand-back");
   await quiet("REPORT #77 [chat] (the bridge's, not from the user): the build is green", "", work, "a REPORT line");
   await quiet(null, "REPORT #77 [chat] (the bridge's, not from the user): the build is green\n", work, "a REPORT in the watcher's output");
-  await quiet(null, "PEER MSG #12 from work Claude: the relay is back up\n", work, "a PEER MSG");
-  await quiet("PEER MSG #13 from work Claude: thanks", "", work, "a PEER MSG input");
+  await quiet(null, "PEER MSG #12 from other Claude: the relay is back up\n", work, "a PEER MSG");
+  await quiet("PEER MSG #13 from other Claude: thanks", "", work, "a PEER MSG input");
   await quiet(null, "TODO READY #2201 [for-claude] Stop hook: no forced notes\n", [tool("Agent", {prompt: "do #2201"}), result("started"), bash(WATCH_CMD), result("running"), say(REPLY)], "a TODO READY that started a worker");
   await quiet(null, "TODO IDLE: 2 of Claude's rows have no worker\n", work, "a TODO IDLE");
   await quiet(null, "WATCH RENEW (no messages; relaunch me)\n", [bash(WATCH_CMD), result("running"), bash("git -C /tmp/x status"), result("clean"), say(REPLY)], "a WATCH RENEW whose turn did more");
@@ -210,7 +210,7 @@ test("#457: a TERMINAL MSG not answered is still refused; one answered with --do
   const r1 = await turn(MSG, [bash("git -C /tmp/x log -1"), result("abc"), say(REPLY)]);
   assert.equal(r1.json && r1.json.decision, "block", "unanswered → " + r1.out);
   assert.match(r1.json.reason, REFUSAL);
-  const r2 = await turn(MSG + "PEER MSG #14 from work Claude: hi\n", [bash(WATCH_CMD), result("running"), say(REPLY)]);
+  const r2 = await turn(MSG + "PEER MSG #14 from other Claude: hi\n", [bash(WATCH_CMD), result("running"), say(REPLY)]);
   assert.equal(r2.json && r2.json.decision, "block", "unanswered beside a PEER MSG → " + r2.out);
   for (const [cmd, out] of [[`${CLI_CMD} --done 2300 "Yes, green."`, "#2300 done, note #9 delivered"], [`${CLI_CMD} --read 2300 --no-reply`, "#2300 read"], [`${CLI_CMD} --todo-add "x" --reply 2300 --reply-text "on it"`, "to-do #1 added\n#2300 done, note #10 delivered"]]) {
     const r = await turn(MSG, [tool("Bash", {command: cmd}, "tA"), result(out, "tA"), say(REPLY)]);

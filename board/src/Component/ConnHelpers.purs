@@ -29,7 +29,7 @@ import Prelude
 import Bridge.Types.Status (aiTextOf)
 import Component.BoardHelpers (Problem(..))
 import Component.Reconnect (reconnecting)
-import Data.Array (all, any, elem, length)
+import Data.Array (all, any, elem, length, null)
 import Data.Array as Data.Array
 import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe, isNothing)
@@ -165,7 +165,9 @@ chatWarning = case _ of
 
 -- | #2005: the words beside the dot, unless a notice in the header already says the same about Claude ("Claude not
 -- | running" was in the header twice: these words and the bridge's ai-offline notice). `notices`: the notices' ids.
+-- | To-do #2291: nor "Connecting…" / "Updating…" (the grey first-round words, cls "") beside a notice that came
+-- | first: the header grew twice on open (the words and the notice on two rows, then the words went).
 connWordsShown :: Conn -> Array String -> Boolean
-connWordsShown c notices = c.label /= "" && not (c.cls == "ai-deaf" && any (\n -> elem n aiNotices) notices)
+connWordsShown c notices = c.label /= "" && not (c.cls == "ai-deaf" && any (\n -> elem n aiNotices) notices) && not (c.cls == "" && not (null notices))
   where
   aiNotices = [ "ai-offline", "ai-deaf", "ai-unknown", "not-listening" ]

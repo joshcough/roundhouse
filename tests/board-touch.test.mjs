@@ -119,7 +119,9 @@ test("to-do #1290: the chat with a card up, the pill, a small pull, the reaction
   const panel = read("board/src/Component/ChatPanel.purs");
   const log = panel.slice(panel.indexOf('cls [ "chatlog" ]'), panel.indexOf('"new-pill-row"'));
   assert.match(log, /testId "ai\.chat\.cards"/, "the cards are the log's last item (they scroll with it; a drag on one moves the log)");
-  assert.doesNotMatch(read("board/static/board.css"), /\.new-pill \{[^}]*position: absolute/, "the New messages pill is a row of its own, over nothing");
+  // to-do #2291: the pill's own row took 40 px from the log and moved what he read; it floats over the log's foot now
+  // (iMessage's), in a row of no height, so its coming and going moves nothing
+  assert.match(read("board/static/board.css"), /\.new-pill-row \{[^}]*height: 0/, "the New messages pill's row has no height: the log keeps its size");
   const js = read("board/src/Utils/Dom.js");
   assert.match(js, /export const chatAtEnd/, "a pull up leaves the end (no 40 px snap back)");
   assert.match(js, /addEventListener\("click", e => \{ if \(longPress\.eat\)/, "the lift after a long press is no tap");

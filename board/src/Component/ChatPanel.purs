@@ -25,6 +25,7 @@ module Component.ChatPanel
 import Prelude
 
 import Bridge.Types.Status (Hold, QuestionCard)
+import Bridge.Types.Image (Image)
 import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, msgRefs, target)
@@ -45,7 +46,7 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), agentWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), agentWords, pillWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
 import Component.ImagesHelpers (sizedImage)
@@ -78,12 +79,13 @@ type Props =
   , sendError :: Maybe String
   -- | #1999 (Component.Outbox): what Send queued and has not landed, each with the words of what it waits for; the line
   -- | over the box while Send waits for a picture to upload
-  , pending :: Array { key :: Int, words :: String, pics :: Int, chip :: Maybe String, line :: String }
+  , pending :: Array { key :: Int, words :: String, pics :: Int, shots :: Array Image, chip :: Maybe String, line :: String }
   , sendNote :: Maybe String
   , waitingUp :: Boolean
   -- | #1999 (Component.NoteQuestions): each note's questions (--ask), drawn as a card in the note
   , noteQs :: Map Int (Array NoteQ)
   , newPill :: Boolean
+  , newCount :: Int -- to-do #2291: how many came while he was back (the pill says "New message" for one)
   , backPill :: Boolean -- story #326: an old note a search opened is on screen: a pill back to the newest
   , loaded :: Boolean
   , cards :: Array QuestionCard
@@ -214,10 +216,15 @@ render p =
         , if null p.cards && null p.holds then HH.text "" else HH.div [ cls [ "cards" ], testId "ai.chat.cards" ] (map hold p.holds <> map card p.cards)
         ]
     -- to-do #1290: a row of its own under the log (it used to float 110 px up, over a card or the last note)
-    , if p.newPill then HH.div [ cls [ "new-pill-row" ] ] [ button [ "new-pill" ] "ai.chat.new" ToBottom "New messages ↓" ] else if p.backPill then HH.div [ cls [ "new-pill-row" ] ] [ button [ "back-pill" ] "ai.chat.back" ToBottom "Back to the newest ↓" ] else HH.text ""
+    -- to-do #2291: the pill floats over the log's foot, small as iMessage's (its row took 40 px from the log, which moved
+    -- what he was reading); the button is 44 px tall for a finger, its face smaller
+    , if p.newPill then pillRow "new-pill" "ai.chat.new" (pillWords p.newCount) else if p.backPill then pillRow "back-pill" "ai.chat.back" "Back to the newest" else HH.text ""
     , HH.div [ cls [ "composer" ] ]
         [ handsFreeRow p.handsFree
+        -- to-do #2291: a send held by a picture that failed is said on that picture's own line under the tray, with
+        -- its 44 px Try again (the line over the box said "Press Try again" far from any button, or with none)
         , case p.sendError of
+            Just e | e == pictureFailed && hasFailedPic -> HH.text ""
             Just e -> HH.div [ cls [ "send-error" ], testId "ai.chat.notSent", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not sent: " <> e <> " "), if e == pictureFailed then HH.text "" else button [ "retry" ] "ai.chat.retry" Send "Retry" ]
             Nothing -> HH.text ""
         , case p.sendNote of
@@ -241,7 +248,7 @@ render p =
             Just t -> HH.div [ cls [ "shot-note" ], testId "ai.chat.shots.note" ] (map noteLine (Str.split (Str.Pattern "\n") t)) -- story #277 UI review: one line per outcome
             Nothing -> HH.text ""
         , if null p.shots then HH.text "" else HH.div [ cls [ "shot-tray" ], testId "ai.chat.shots" ] (map shot p.shots)
-        , let ts = trayTroubles p.now p.shots in if null ts then HH.text "" else HH.div [ cls [ "shot-troubles" ], testId "ai.chat.shots.troubles" ] (map troubleLine ts)
+        , if null troubles then HH.text "" else HH.div [ cls [ "shot-troubles" ], testId "ai.chat.shots.troubles" ] (map troubleLine troubles)
         , HH.div [ cls [ "compose-row" ] ]
             [ if p.attachMenu then
                 HH.button
@@ -311,6 +318,14 @@ render p =
         ]
     ]
   where
+  pillRow c tid words =
+    HH.div [ cls [ "new-pill-row" ] ]
+      [ HH.button [ cls [ c ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToBottom, testId tid ]
+          [ HH.span [ cls [ "pill-face" ] ] [ HH.text words, HH.span [ cls [ "pill-arrow" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text " ↓" ] ] ]
+      ]
+  troubles = trayTroubles p.now p.shots
+  hasFailedPic = Data.Array.any (\t -> t.key == "failed") troubles
+  heldByPic = p.sendError == Just pictureFailed
   -- a picture in the tray: a square preview, its 44 px take-off, and while it is not up a few words and a bar of how
   -- much is sent (to-do #2270: "42%", "Waiting", "Failed"); a file (story #277): its chip instead. Why one is in
   -- trouble is never crammed in its tile: it is a line of its own under the tray (trouble).
@@ -335,7 +350,11 @@ render p =
   -- he can read, and 44 px buttons: Try now (a try again that waits), Try again (one that failed), Take it off
   troubleLine t =
     HH.div [ cls [ "shot-trouble" ], testId ("ai.chat.shots.trouble." <> t.key), HP.attr (HH.AttrName "role") "status" ]
-      [ HH.span [ cls [ "trouble-words" ] ] [ HH.span [ cls [ "note-sign" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "⚠ " ], HH.text t.words ]
+      [ HH.span [ cls [ "trouble-words" ] ]
+          [ HH.span [ cls [ "note-sign" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "⚠ " ]
+          , if heldByPic && t.key == "failed" then HH.strong [ testId "ai.chat.notSent" ] [ HH.text "Not sent. " ] else HH.text ""
+          , HH.text t.words
+          ]
       , HH.span [ cls [ "trouble-acts" ] ]
           [ if null t.retry then HH.text "" else button [ "chip" ] ("ai.chat.shots.trouble." <> t.key <> ".retry") (RetryShots t.retry) t.retryLabel
           , if null t.off then HH.text "" else HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShots t.off, testId ("ai.chat.shots.trouble." <> t.key <> ".takeOff") ] [ HH.text t.offLabel ]
@@ -453,7 +472,9 @@ render p =
           Just c -> HH.div [ cls [ "quote", "dim", "small" ] ] [ HH.text c ]
           Nothing -> HH.text ""
       , if o.words == "" then HH.text "" else HH.div [ cls [ "text" ] ] [ HH.text o.words ]
-      , if o.pics > 0 then HH.div [ cls [ "dim", "small" ] ] [ HH.text (show o.pics <> (if o.pics == 1 then " attachment" else " attachments")) ] else HH.text ""
+      -- to-do #2291: his pictures in the box the sent message gives them (the same size), so the swap to it grows nothing
+      , if null o.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.pending." <> show o.key <> ".pics") ] (map (picture p.images p.zoomed "Your picture") o.shots)
+      , let rest = o.pics - Data.Array.length o.shots in if rest > 0 then HH.div [ cls [ "dim", "small" ] ] [ HH.text (show rest <> (if rest == 1 then " attachment" else " attachments")) ] else HH.text ""
       , HH.div [ cls [ "meta", "pending-line" ], HP.attr (HH.AttrName "role") "status", testId ("ai.chat.pending." <> show o.key <> ".line") ] [ HH.text o.line ]
       ]
   -- Roundhouse's TypingBubble: three dots that rise in turn, in an incoming bubble (the animation is CSS; still under reduced motion)

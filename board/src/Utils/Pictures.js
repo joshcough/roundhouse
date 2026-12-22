@@ -53,7 +53,11 @@ export const nativeFiles = pics => () => pics.flatMap((p, i) => {
   } catch (_) { return []; }
 });
 export const objectUrl = f => () => URL.createObjectURL(f);
-export const bytesUrl = bytes => type => () => URL.createObjectURL(new Blob([bytes], {type}));
+export const bytesUrl = bytes => type => () => {
+  const blob = new Blob([bytes], {type}), u = URL.createObjectURL(blob);
+  (globalThis.__nrPicBlobs || (globalThis.__nrPicBlobs = new Map())).set(u, blob); // to-do #2291: Utils/PicCache.js keeps it
+  return u;
+};
 // Story #277: what the board tells the bridge about a dropped or picked file to find it on the Mac.
 export const fileInfo = f => ({name: String(f.name || ""), size: Number(f.size) || 0, modified: Number(f.lastModified) || 0});
 // the app's Files picker (story #277): a file that is not a picture, as a File with no type (so it goes as a file)

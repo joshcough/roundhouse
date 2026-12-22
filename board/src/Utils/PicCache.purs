@@ -1,0 +1,36 @@
+-- | To-do #2291: the chat's pictures kept on this device (Utils/PicCache.js has the how and the limits), so an open
+-- | draws them from here instead of fetching each one again over a slow link.
+module Utils.PicCache
+  ( get
+  , put
+  , blobUrl
+  , revoke
+  ) where
+
+import Prelude (Unit)
+
+import Effect (Effect)
+import Effect.Aff (Aff)
+import Effect.Aff.Compat (EffectFnAff, fromEffectFnAff)
+import Web.File.Blob (Blob)
+
+foreign import getImpl :: String -> String -> EffectFnAff String
+foreign import putImpl :: String -> String -> String -> Effect Unit
+foreign import blobUrlImpl :: Blob -> Effect String
+foreign import revokeImpl :: String -> Effect Unit
+
+-- | The kept picture's object URL for this bridge (Kept.bridge) and picture id; "" when it is not kept.
+get :: String -> String -> Aff String
+get bridge id = fromEffectFnAff (getImpl bridge id)
+
+-- | Keep the picture behind an object URL this page made (blobUrl, Pictures.bytesUrl, the app's), in the background.
+put :: String -> String -> String -> Effect Unit
+put = putImpl
+
+-- | A picture's object URL, its bytes remembered so `put` can keep them (the page's CSP never lets a blob: be fetched).
+blobUrl :: Blob -> Effect String
+blobUrl = blobUrlImpl
+
+-- | Let an object URL and its bytes go (only a blob: URL).
+revoke :: String -> Effect Unit
+revoke = revokeImpl

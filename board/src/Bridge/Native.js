@@ -83,7 +83,9 @@ export const blobUrlImpl = mime => b64 => () => {
   try {
     const s = atob(b64), b = new Uint8Array(s.length);
     for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
-    return URL.createObjectURL(new Blob([b], {type: mime}));
+    const blob = new Blob([b], {type: mime}), u = URL.createObjectURL(blob);
+    (globalThis.__nrPicBlobs || (globalThis.__nrPicBlobs = new Map())).set(u, blob); // to-do #2291: Utils/PicCache.js keeps it
+    return u;
   } catch (_) { return ""; }
 };
 

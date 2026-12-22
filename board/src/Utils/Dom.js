@@ -145,6 +145,9 @@ export const growComposer = rule => () => {
     if (!el || el.id !== "composer") return;
     if (!el.offsetParent) { el.style.height = ""; return; } // hidden pane: nothing to measure (it is fitted on focus)
     const top = el.scrollTop;
+    // to-do #2291: the "auto" below shrinks the box for a moment, the log over it grows, and a log at its end has its
+    // scrollTop clamped (19 px at 320 wide) before the box is its height again: the log's place is put back after
+    const log = document.querySelector(".chatlog"), logTop = log ? log.scrollTop : 0;
     el.style.height = "auto"; // natural one-row height, so scrollHeight is the content's
     // story #277 review: with pictures or files in the tray the box gives up more room, so on a phone at Huge text the
     // paperclip and Send stay on screen
@@ -157,6 +160,7 @@ export const growComposer = rule => () => {
     const want = rule(el.scrollHeight + edge)(cap);
     el.style.height = want + "px";
     el.style.overflowY = el.scrollHeight + edge > cap ? "auto" : "hidden";
+    if (log && log.scrollTop !== logTop) log.scrollTop = logTop;
     // to-do #2015: the "auto" above took the box back to its top, so after a long paste he saw its first lines and not
     // where he was typing. The box keeps its place and, while he is in it, brings the caret into view.
     el.scrollTop = top;
@@ -507,4 +511,17 @@ export const edgeScroll = sel => y => () => {
   const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, window.innerHeight), edge = 48, step = 24;
   const by = y < top + edge ? -step : y > bottom - edge ? step : 0;
   if (by) { if (el) el.scrollTop += by; else window.scrollBy(0, by); }
+};
+
+// To-do #2291: a note's tapback bar floats over the log (it pushed the notes under it 60 px): above its note, as
+// iMessage's, when the log has room there; else under it. Only a bar that would still be cut off scrolls the log.
+export const placeReactBar = id => () => {
+  requestAnimationFrame(() => {
+    const bar = document.getElementById(id), log = bar && bar.closest(".chatlog");
+    if (!bar || !log) return;
+    const note = bar.parentElement.getBoundingClientRect(), lr = log.getBoundingClientRect(), h = bar.offsetHeight;
+    bar.classList.toggle("above", note.top - lr.top >= h + 8);
+    const r = bar.getBoundingClientRect();
+    if (r.top < lr.top || r.bottom > lr.bottom) bar.scrollIntoView({block: "nearest"});
+  });
 };

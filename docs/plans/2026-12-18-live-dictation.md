@@ -71,7 +71,7 @@ his own phone so the part we cannot run here (Apple's recogniser on a real micro
 - Compile: the app target builds for generic iOS (`xcodebuild ... -destination generic/platform=iOS build`), wrapped in
   light.sh, once, in the background. No simulator boots.
 - Built files restored with `node tools/built-files.mjs --restore` before each commit; changelog
-  `changelog.d/live-dictation.md` and `app/changelog.d/live-dictation.md`.
+  entries for both changelogs (since folded into CHANGELOG.md and app/CHANGELOG.md 1.1).
 
 ## Not provable here (for the owner's iPhone)
 

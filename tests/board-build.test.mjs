@@ -8,7 +8,7 @@ import os from "node:os";
 import {spawn, spawnSync} from "node:child_process";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {sourceHash, embedBuild, embeddedBuild, STATIC} from "../board/tools/stamp.mjs";
+import {sourceHash, sourceFiles, embedBuild, embeddedBuild, STATIC} from "../board/tools/stamp.mjs";
 import {capture} from "../board/tools/fixtures.mjs";
 import {launch} from "../board/tools/shots.mjs";
 import {testPort} from "./helpers/port.mjs";
@@ -30,6 +30,28 @@ test("bridge/board was built from the board/ sources in this commit (cd board &&
   for (const f of STATIC.filter(f => f !== "board.css")) assert.ok(bytes("bridge/board/" + f).equals(bytes("board/static/" + f)), f + " is a copy of board/static/" + f);
   assert.equal(read("bridge/board/board.css"), scaleText(read("board/static/board.css")), "board.css is board/static/board.css with its text sizes scaled");
   assert.ok(fs.statSync(path.join(ROOT, "bridge/board/board.js")).size > 10000, "board.js is a real bundle");
+});
+
+// To-do #2031: the board bundles the shared views/*.mjs (its FFI files import them), so the stamp hashes them: an edit to a
+// views file alone marks bridge/board stale.
+test("#2031: the stamp hashes views/*.mjs: a change to a views file alone changes the hash", t => {
+  assert.ok(sourceFiles().some(f => f === path.join(ROOT, "views", "plan-usage.mjs")), "the real views are sources");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rh-stamp-"));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const board = path.join(dir, "board"), put = (p, s) => { fs.mkdirSync(path.dirname(path.join(dir, p)), {recursive: true}); fs.writeFileSync(path.join(dir, p), s); };
+  put("board/src/Main.purs", "module Main where\n"); put("board/static/index.html", "<!doctype html>\n"); put("board/tools/text-scale.mjs", "\n");
+  for (const f of ["spago.yaml", "spago.lock", "package.json", "package-lock.json"]) put("board/" + f, "{}\n");
+  put("views/words.mjs", "export const a = 1;\n"); put("views/notes.txt", "not a view\n");
+  const before = sourceHash(board);
+  assert.ok(sourceFiles(board).includes(path.join(dir, "views", "words.mjs")));
+  assert.ok(!sourceFiles(board).some(f => f.endsWith("notes.txt")), "only .mjs files");
+  put("views/notes.txt", "changed\n");
+  assert.equal(sourceHash(board), before, "a non-view file there is not a source");
+  put("views/words.mjs", "export const a = 2;\n");
+  assert.notEqual(sourceHash(board), before, "an edit to a views file alone marks the build stale");
+  const edited = sourceHash(board);
+  put("views/thread.mjs", "export const b = 1;\n");
+  assert.notEqual(sourceHash(board), edited, "a new views file too");
 });
 
 test("#2019: board.js carries its own build (the SOURCE stamp, once), so the page can tell a newer board is served; the build refuses a bundle with no marker or two", () => {

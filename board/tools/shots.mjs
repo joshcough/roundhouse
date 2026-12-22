@@ -25,6 +25,7 @@
 //   node board/tools/shots.mjs <page port> --phone-cards <out dir> --relay <mac port>  (to-do #2010: the same over the relay, with relay-dev.mjs: the browser pairs first; plus the wordmark whole, 44 px stars, no Notify chip under the box, a tap on the connection chip says what it means, typing hides the Project row and All / Starred, three messages while Claude is off leave one note, the Answered line after a reload, "Replying to Claude:", the Notify switch in Settings)
 //   node board/tools/shots.mjs <page port> --phone-nits <out dir> [--relay <mac port>]  (to-dos #1957, #2015: Work at 390 touch: Stop, Resume and Reply 44 px and inside the card, the opener 44 px, Show chips on with a mark and a fill; the header notices close on a tap outside; the away note's #n goes to his message; tapbacks named in words; no sticky hover; a long paste shows the caret; blocked notifications say why; exit 1 on a failure)
 //   node board/tools/shots.mjs <page port> --phone-left <out dir> [--relay <mac port>]  (to-do #2017: Chat and Work at 390 touch: no "question for you" line while Chat is on screen, All / Starred off the edge, agent rows' buttons ending at the right alike, Details naming the change with the tab's word, Ask Claude reaching the bridge through the relay; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --keyboard <out dir>  (to-do #2244: typing on a phone with the keyboard up at 320, 390 and 440 touch: the header, lane bar, All / Starred and Hands-free step aside, Send keeps the box, a long message scrolls inside, the keyboard down lets the box go, one tap types again; an iPad and a desktop unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -1920,6 +1921,78 @@ async function replyRun(port, out) {
   return failed;
 }
 
+// To-do #2244: typing on a phone with the keyboard up. The app's web view gets shorter when the keyboard comes up, so
+// "keyboard up" here is a shorter window (the visual viewport shrinks with it). Per phone (320, 390, 440: keyboard down
+// and up heights as on the iPhone with the app's bar under the page): the header, lane bar, All / Starred and Hands-free
+// step aside while the box has the focus, the log gets most of the screen, Send keeps the box (he types on), a long
+// message scrolls inside a capped box with Send on screen, the keyboard going down lets the box go (the chrome comes
+// back) and one tap brings typing back. An iPad (1194 touch) and a desktop (1280 mouse, and 390 mouse) never change.
+export const KEYBOARD_PHONES = [[390, 740, 400], [440, 850, 488], [320, 490, 250]];
+async function keyboardRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, name), Buffer.from(r.data, "base64")); };
+  const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
+  const tap = async sel => { const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`); if (!at) return false; await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(250); return true; };
+  const type = async t => { await b.evalJs(`document.execCommand("insertText", false, ${JSON.stringify(t)})`); await sleep(250); };
+  const size = async (width, height, touch) => { await b.send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: touch}); await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1}); await sleep(700); };
+  const STATE = `(() => { const box = document.getElementById("composer"); const h = s => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === "none") return 0; return Math.round(e.getBoundingClientRect().height); }; const send = document.querySelector('[data-testid="ai.chat.send"]').getBoundingClientRect(); const br = box.getBoundingClientRect(); return {inner: innerHeight, typing: document.documentElement.classList.contains("phone-typing"), focus: document.activeElement === box, log: h(".chatlog"), top: h(".board > .top"), tabs: h(".board > .tabs"), laneHead: h(".pane.p-chat .lane-head"), hf: h(".handsfree"), boxH: Math.round(br.height), boxOn: br.top >= 0 && br.bottom <= innerHeight + 1, sendOn: send.top >= 0 && send.bottom <= innerHeight + 1 && send.height >= 44, scrolls: box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY === "auto", value: box.value}; })()`;
+  const open = async (w, h, touch) => {
+    await size(w, h, touch);
+    await b.send("Page.navigate", {url}); await sleep(600);
+    await b.evalJs(`localStorage.clear()`);
+    await b.send("Page.reload", {ignoreCache: true}); await sleep(2800);
+    await b.evalJs(`(() => { const t = document.querySelector(".tabs .tab-chat"); if (t) t.click(); })()`); await sleep(1000);
+  };
+  try {
+    await b.send("Emulation.setFocusEmulationEnabled", {enabled: true});
+    // the app's Hands-free row (the screenshots run's stand-in for the app's side, Bridge/Native.js)
+    await b.send("Page.addScriptToEvaluateOnNewDocument", {source: `globalThis.nrNativeStandIn = {features: {handsFree: true}, postMessage() {}};`});
+    for (const [w, down, up] of KEYBOARD_PHONES) {
+      await open(w, down, true);
+      const d = await js(STATE);
+      say(!d.typing && d.top > 0 && d.tabs > 0 && d.laneHead > 0 && d.hf > 0, `${w}: keyboard down, the header, lane bar, All / Starred and Hands-free show (log ${d.log} of ${d.inner} px)`, d);
+      await shot(`kb-${w}-1-down.png`);
+      await tap("#composer"); await size(w, up, true);
+      const u = await js(STATE);
+      say(u.typing && u.focus && !u.top && !u.tabs && !u.laneHead && !u.hf, `${w}: typing with the keyboard up, the header, lane bar, All / Starred and Hands-free step aside`, u);
+      say(u.log >= u.inner * 0.55 && u.boxOn && u.sendOn, `${w}: the messages get ${u.log} of ${u.inner} px; the box and a 44 px Send on screen`, u);
+      await shot(`kb-${w}-2-up.png`);
+      await type("First message from the phone"); await tap('[data-testid="ai.chat.send"]'); await sleep(600);
+      const s = await js(STATE);
+      say(s.focus && s.typing && s.value === "", `${w}: after Send the box keeps the focus (and the keyboard), empty, still typing`, s);
+      await type("and one more"); const s2 = await js(STATE);
+      say(s2.value === "and one more", `${w}: he types on after the send (${JSON.stringify(s2.value)})`, s2);
+      await shot(`kb-${w}-3-after-send.png`);
+      await b.evalJs(`(() => { const x = document.getElementById("composer"); x.select(); })()`);
+      await type(Array.from({length: 14}, (_, i) => `Line ${i + 1} of a long message typed on the phone`).join("\n")); await sleep(400);
+      const l = await js(STATE);
+      say(l.scrolls && l.boxOn && l.sendOn && l.log >= 60, `${w}: a 14-line message: the box ${l.boxH} px scrolls inside, Send on screen, the log keeps ${l.log} px`, l);
+      await shot(`kb-${w}-4-long.png`);
+      await tap('[data-testid="ai.chat.send"]'); await sleep(600);
+      await size(w, down, true); await sleep(400); // the keyboard's ✓: the keyboard goes down
+      const g = await js(STATE);
+      say(!g.focus && !g.typing && g.top > 0 && g.tabs > 0 && g.hf > 0, `${w}: keyboard down, the box lets go and the header, lane bar and Hands-free come back`, g);
+      await shot(`kb-${w}-5-down-again.png`);
+      await tap("#composer"); await size(w, up, true);
+      const a = await js(STATE);
+      say(a.focus && a.typing && a.boxOn, `${w}: one tap on the box and he types again`, a);
+      await type("typing again"); await shot(`kb-${w}-6-typing-again.png`);
+    }
+    for (const [w, h, touch, what] of [[1194, 834, true, "an iPad (1194 touch)"], [1280, 900, false, "a desktop (1280 mouse)"], [390, 740, false, "a narrow desktop window (390 mouse)"]]) {
+      await open(w, h, touch);
+      const before = await js(STATE);
+      await b.evalJs(`document.getElementById("composer").focus()`); await sleep(400);
+      const f = await js(STATE);
+      say(!f.typing && f.hf === before.hf && (w <= 500 || (f.top === before.top && f.tabs === before.tabs)), `${what}: the box focused is not phone typing (the narrow window keeps its own #2010 steps; header ${f.top} px, lane bar ${f.tabs} px)`, {before, f});
+      await shot(`kb-${w}-${touch ? "touch" : "mouse"}-focused.png`);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -1948,6 +2021,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--rows") process.exit(await rowsRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--autofix") process.exit(await autofixShots(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dictation") process.exit(await dictationRun(port, process.argv[4] || "shots", process.argv.slice(5)) ? 1 : 0);
+  else if (process.argv[3] === "--keyboard") process.exit(await keyboardRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));
   process.exit(0);

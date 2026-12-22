@@ -144,7 +144,11 @@ export const growComposer = rule => () => {
     el.style.height = "auto"; // natural one-row height, so scrollHeight is the content's
     // story #277 review: with pictures or files in the tray the box gives up more room, so on a phone at Huge text the
     // paperclip and Send stay on screen
-    const cap = Math.round(window.innerHeight * (document.querySelector(".shot-tray") ? 0.2 : 0.4));
+    // to-do #2244: of what the keyboard leaves (the visual viewport), and never past the box's own max-height, so a box
+    // the CSS caps still scrolls inside (an inline overflow "hidden" under a max-height hid his newest lines)
+    const seen = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    const most = parseFloat(getComputedStyle(el).maxHeight);
+    const cap = Math.min(Math.round(seen * (document.querySelector(".shot-tray") ? 0.2 : 0.4)), most > 0 ? Math.round(most) : Infinity);
     const edge = el.offsetHeight - el.clientHeight; // the borders (the box is border-box)
     const want = rule(el.scrollHeight + edge)(cap);
     el.style.height = want + "px";
@@ -165,6 +169,7 @@ export const growComposer = rule => () => {
   document.addEventListener("focusin", e => { if (e.target && e.target.id === "composer") { fit(e.target); last = -1; if (!timer) timer = setInterval(tick, 250); } });
   document.addEventListener("focusout", e => { if (e.target && e.target.id === "composer") { if (timer) { clearInterval(timer); timer = null; } setTimeout(() => fit(comp()), 0); } });
   window.addEventListener("resize", () => fit(comp()));
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", () => fit(comp())); // to-do #2244: the keyboard
   const proto = HTMLTextAreaElement.prototype, d = Object.getOwnPropertyDescriptor(proto, "value");
   if (d && d.set) Object.defineProperty(proto, "value", { get: d.get, configurable: true, set(v) { d.set.call(this, v); if (this.id === "composer") { fit(this); follow(this); } } });
   // Halogen draws the box after the page starts; fit it when it appears (and after a send empties it)

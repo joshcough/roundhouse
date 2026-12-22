@@ -20,6 +20,7 @@ import Component.ChatHelpers (composerHeight)
 import Utils.Dom (growComposer)
 import Utils.TextSize as TextSize
 import Utils.RowFit as RowFit
+import Utils.Keyboard as Keyboard
 import Utils.Meta (metaContent, showFailure)
 import Data.Either (either)
 import Effect.Aff (message, runAff_)
@@ -35,6 +36,7 @@ main = do
   when app Native.markApp
   growComposer composerHeight
   RowFit.install -- to-do #1272: a closed to-do row's meta on one line, the rest in "+N"
+  Keyboard.install -- to-do #2244: typing on a phone, the messages and the box get the screen
   runAff_ (either (showFailure <<< message) pure) do
     body <- HA.awaitBody
     if native then void $ runUI (H.hoist runNativeM Board.component) { key: "", token, native } body

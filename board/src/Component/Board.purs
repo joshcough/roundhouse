@@ -26,7 +26,7 @@ import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString,
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
-import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, room, tooMany)
+import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, retryWait, room, tooMany)
 import Utils.Pictures as Pictures
 import Web.File.File (File)
 import Data.String.Regex (test) as R277
@@ -100,7 +100,7 @@ import Utils.Meta (nativeShell)
 import Component.ChangesPanel as ChangesPanel
 import Component.ConnHelpers (connState, connWordsShown, liveRoad, offline, roadWord)
 import Component.Reconnect (refetchAfter, reconnecting, retryDelay)
-import Component.Outbox (Outgoing, SendCheck(..), answerOf, decodeOutbox, encodeOutbox, landed, pendingLine, queuedAnswers, retryable, sendCheck, sendNoteOf)
+import Component.Outbox (Outgoing, SendCheck(..), answerOf, decodeOutbox, encodeOutbox, landed, pendingLine, pictureFailed, queuedAnswers, retryable, sendCheck, sendNoteOf)
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
@@ -147,6 +147,7 @@ import Effect.Exception (try)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Control.Monad.Rec.Class (forever)
+import Control.Monad (whenM)
 import Halogen as H
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
@@ -2170,7 +2171,12 @@ handleAction = case _ of
     s <- H.get
     do -- #1999: a message leaves the tray when it is queued, so the tray is always his to change
       for_ (find (\x -> x.n == n) s.shots) \sh -> when (sh.url /= "") (dropImageUrl sh.url)
-      H.modify_ \st -> st { shots = filter (\x -> x.n /= n) st.shots, shotNote = Nothing } -- story #277 review: a note about the tray is stale once he changes it
+      H.modify_ \st -> st { shots = filter (\x -> x.n /= n) st.shots, shotNote = Nothing, sendError = clearPictureFailed st.sendError } -- story #277 review: a note about the tray is stale once he changes it
+  ShotSent n f -> setShot n \sh -> if isJust sh.path || isJust sh.line || isJust sh.error then sh else sh { sent = f }
+  -- to-do #2270: Try now (a try again that waits) or Try again (one that failed for good): upLoop sees it and goes
+  RetryShot n -> do
+    setShot n \sh -> if sh.again then sh { error = Nothing, retryAt = 0.0, sent = -1.0 } else sh
+    H.modify_ \st -> st { sendError = clearPictureFailed st.sendError } -- the line about it is stale once he acts on it
   ChatScrolled -> do
     el <- H.getHTMLElementRef (H.RefLabel "chatlog")
     for_ el \h -> do
@@ -3652,17 +3658,12 @@ addFile f = unless (Pictures.fileIsFolder f) do -- a folder is never uploaded (a
   st <- H.modify \st -> st { shotN = st.shotN + 1 }
   let n = st.shotN
   let big = info.size > fileMax
-  H.modify_ \x -> x { shots = x.shots <> [ (picture n "") { file = Just { name: info.name, size: info.size }, error = if big then Just tooBigText else Nothing } ] }
+  H.modify_ \x -> x { shots = x.shots <> [ (picture n "") { file = Just { name: info.name, size: info.size }, error = if big then Just tooBigText else Nothing, again = not big } ] }
   unless big $ void $ H.fork do
     bytes <- liftAff (attempt (Pictures.fileBytes f))
-    r <- case bytes of
-      Left err -> pure (Left (if Pictures.fileUntyped f then folderUnread else message err)) -- a folder the browser did not mark (a paste) cannot be read: say what to do
-      Right b -> uploadFile info.name b >>= case _ of
-        Right up -> pure (Right up)
-        Left e -> do
-          failed e
-          pure (Left (errorText e))
-    H.modify_ \x -> x { shots = map (\sh -> if sh.n /= n then sh else either (\e -> sh { error = Just e }) (\u -> sh { path = Just u.path, line = Just u.line }) r) x.shots }
+    case bytes of
+      Left err -> setShot n _ { error = Just (if Pictures.fileUntyped f then folderUnread else message err), again = false } -- a folder the browser did not mark (a paste) cannot be read: say what to do
+      Right b -> upLoop n (\progress -> uploadFile progress info.name b) (\u sh -> sh { path = Just u.path, line = Just u.line })
 
 -- | A file the app's picker found too big (story #277): in the tray with why, so he sees it and takes it off.
 addTooBig :: forall o m. MonadAff m => { name :: String, size :: Number } -> H.HalogenM State Action () o m Unit
@@ -3670,7 +3671,7 @@ addTooBig f = do
   s <- H.get
   when (room s.shots > 0) do
     st <- H.modify \x -> x { shotN = x.shotN + 1 }
-    H.modify_ \x -> x { shots = x.shots <> [ (picture st.shotN "") { file = Just f, error = Just tooBigText } ] }
+    H.modify_ \x -> x { shots = x.shots <> [ (picture st.shotN "") { file = Just f, error = Just tooBigText, again = false } ] }
 
 tooBigText :: String
 tooBigText = "too big: a file is at most 10 MB"
@@ -3682,15 +3683,64 @@ addPicture f = do
     let n = st.shotN
     H.modify_ \x -> x { shots = x.shots <> [ picture n url ] }
     void $ H.fork do
-      prep <- liftAff (attempt (Pictures.prepImage f))
-      r <- case prep of
-        Left err -> pure (Left (message err))
-        Right p -> uploadShot p.mime p.bytes >>= case _ of
-          Right path -> pure (Right path)
-          Left e -> do
-            failed e
-            pure (Left (errorText e))
-      H.modify_ \x -> x { shots = map (\sh -> if sh.n /= n then sh else either (\e -> sh { error = Just e }) (\p -> sh { path = Just p }) r) x.shots }
+      -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
+      prep <- liftAff (attempt (Pictures.prepImage st.native f))
+      case prep of
+        Left err -> setShot n _ { error = Just (message err), again = false }
+        Right p -> upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path })
+
+-- | To-do #2270: "a picture could not be uploaded" over the box goes once he tries it again or takes it off.
+clearPictureFailed :: Maybe String -> Maybe String
+clearPictureFailed e = if e == Just pictureFailed then Nothing else e
+
+-- | One picture or file in the tray, changed (nothing when it was taken off).
+setShot :: forall o m. Int -> (Shot -> Shot) -> H.HalogenM State Action () o m Unit
+setShot n f = H.modify_ \x -> x { shots = map (\sh -> if sh.n == n then f sh else sh) x.shots }
+
+-- | Is it still in the tray?
+inTray :: forall o m. Int -> H.HalogenM State Action () o m (Maybe Shot)
+inTray n = H.gets \s -> find (\x -> x.n == n) s.shots
+
+-- | To-do #2270: one picture's or file's upload until it is up or he takes it off. How much is sent goes on its tile as
+-- | it goes (ShotSent). One the road dropped (no answer, a busy or broken answer: Outbox.retryable) is tried again by
+-- | itself after 2, 4, 8, 16 then every 30 s (retryWait), from the start with the same bytes (a picture is never
+-- | prepared twice), and Send waits for it (the message goes once every picture is up). Any other answer (too big, the
+-- | bridge's no) is a failure for good: its line says why, and Try again goes again. Taken off, it is let go.
+upLoop :: forall o m a. MonadAff m => MonadBridge m => Int -> ((Number -> Effect Unit) -> H.HalogenM State Action () o m (Either ApiError a)) -> (a -> Shot -> Shot) -> H.HalogenM State Action () o m Unit
+upLoop n go ok = do
+  { emitter, listener } <- liftEffect HS.create
+  sid <- H.subscribe (emitter <#> ShotSent n)
+  r <- go (HS.notify listener)
+  H.unsubscribe sid
+  here <- inTray n
+  for_ here \_ -> case r of
+    Right a -> setShot n (ok a)
+    Left e -> do
+      failed e
+      now <- liftEffect nowMs
+      if retryable e then setShot n \sh -> sh { tries = sh.tries + 1, retryAt = now + retryWait (sh.tries + 1), why = busyWords e, sent = -1.0 }
+      else setShot n _ { error = Just (errorText e), retryAt = 0.0, sent = -1.0 }
+      whenM (awaitTry n) (upLoop n go ok)
+
+-- | Why a try did not go, in his words: a 429 (the relay's "slow down", to-do #2270) is the bridge being busy.
+busyWords :: ApiError -> String
+busyWords = case _ of
+  Failed 429 _ -> "the bridge is busy with another upload"
+  e -> errorText e
+
+-- | Waits until the next try is due (or Try now / Try again was pressed): true then; false once it is taken off.
+awaitTry :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Boolean
+awaitTry n = do
+  liftAff (delay (Milliseconds 250.0))
+  here <- inTray n
+  now <- liftEffect nowMs
+  case here of
+    Nothing -> pure false
+    Just sh
+      | isJust sh.error || sh.retryAt > now -> awaitTry n
+      | otherwise -> do
+          when (sh.retryAt > 0.0) (setShot n _ { retryAt = 0.0 })
+          pure true
 
 -- | Fetch each picture on screen once (the chat's notes while Chat is shown, an open agent row's); a failure is kept as
 -- | "" (drawn as "picture not available"), never fetched in a loop.

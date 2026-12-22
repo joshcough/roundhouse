@@ -258,11 +258,37 @@ final class BoardBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
         }
         guard let req = BoardRequest(message: message.body) else { return replyHandler(nil, "not a board message") }
         let relay = relay
+        guard req.bodyBase64 else {
+            Task { @MainActor in
+                let reply = await relay.send(req)
+                replyHandler(reply.message, nil)
+            }
+            return
+        }
+        // to-do #2270: an upload tells the page how far it got (each relay piece: an nr-upload event with this call's id)
+        let page = UploadPage(message.webView), report = Self.reporter(id: req.id, page: page)
         Task { @MainActor in
-            let reply = await relay.send(req)
+            let reply = await UploadProgress.$report.withValue(report) { await relay.send(req) }
             replyHandler(reply.message, nil)
         }
     }
+
+    /// The page's `nr-upload` event for one upload (board Native.js callUpImpl): at most one in each whole percent, and
+    /// the last; the page's own id, numbers only, so nothing the page sent is put in the script.
+    static func reporter(id: String, page: UploadPage) -> @Sendable (Int, Int) -> Void {
+        let safe = id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } ? id : ""
+        return { sent, total in
+            guard !safe.isEmpty, total > 0, sent == 0 || sent == total || sent * 100 / total != (sent - 1) * 100 / total else { return }
+            let js = "window.dispatchEvent(new CustomEvent(\"nr-upload\",{detail:{id:\"\(safe)\",sent:\(sent),total:\(total)}}));0"
+            Task { @MainActor in page.webView?.evaluateJavaScript(js, in: nil, in: .page, completionHandler: nil) }
+        }
+    }
+}
+
+/// The page an upload's progress goes to (weak: a closed board drops it).
+@MainActor final class UploadPage {
+    weak var webView: WKWebView?
+    init(_ webView: WKWebView?) { self.webView = webView }
 }
 
 /// The `nrPrefs` handler (to-do #1273): a change to the board's device-wide preferences, from the main frame of a page the

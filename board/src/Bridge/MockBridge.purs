@@ -52,11 +52,11 @@ instance MonadBridge MockM where
     pure (Right ("blob:mock/" <> p))
   dropImageUrl u = MockM do
     modify_ \w -> w { calls = snoc w.calls ("REVOKE " <> u) }
-  postShot m _ = MockM do
+  postShot _ m _ = MockM do
     modify_ \w -> w { calls = snoc w.calls ("SHOT " <> m) }
     w <- get
     pure (pick w "/v1/shot")
-  postFile n _ = MockM do
+  postFile _ n _ = MockM do
     modify_ \w -> w { calls = snoc w.calls ("FILE " <> n) }
     w <- get
     pure (pick w "/v1/file")

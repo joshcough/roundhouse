@@ -39,6 +39,7 @@ foreign import inAppImpl :: Effect Boolean
 foreign import shellImpl :: Effect Boolean
 foreign import markApp :: Effect Unit
 foreign import callImpl :: Number -> Wire -> EffectFnAff NativeReply
+foreign import callUpImpl :: Number -> (Number -> Effect Unit) -> Wire -> EffectFnAff NativeReply
 foreign import base64Of :: ArrayBuffer -> String
 foreign import blobUrlImpl :: String -> String -> Effect String
 foreign import featuresImpl :: Effect { dictation :: Boolean, attach :: Boolean, handsFree :: Boolean }
@@ -73,7 +74,8 @@ guardMs :: Number
 guardMs = 75000.0
 
 -- | A picture's own guard: through the phone relay it goes in a few hundred pieces (docs/phone-approvals.md), which
--- | takes longer than any JSON call.
+-- | takes longer than any JSON call. To-do #2270: it counts from the last piece the app said it sent (Native.js
+-- | callUpImpl), so a slow link that keeps moving is never cut off.
 shotGuardMs :: Number
 shotGuardMs = 180000.0
 
@@ -94,12 +96,13 @@ getJsonWith guard p = json guard (getRequest p)
 postJsonWith :: Number -> String -> Json -> Aff (Either ApiError Json)
 postJsonWith guard p b = json guard (postRequest p b)
 
-postShotWith :: Number -> String -> ArrayBuffer -> Aff (Either ApiError Json)
-postShotWith guard mime bytes = json guard (Right (shotRequest mime (base64Of bytes)))
+-- | His picture, its bytes base64; how much is sent goes to `progress` (0 to 1) as the app says (to-do #2270).
+postShotWith :: Number -> (Number -> Effect Unit) -> String -> ArrayBuffer -> Aff (Either ApiError Json)
+postShotWith guard progress mime bytes = replyOf <$> fromEffectFnAff (callUpImpl guard progress (wire (shotRequest mime (base64Of bytes))))
 
 -- | Story #277: a file, its bytes base64, as application/octet-stream.
-postFileWith :: Number -> String -> ArrayBuffer -> Aff (Either ApiError Json)
-postFileWith guard name bytes = json guard (Right (fileRequest name (base64Of bytes)))
+postFileWith :: Number -> (Number -> Effect Unit) -> String -> ArrayBuffer -> Aff (Either ApiError Json)
+postFileWith guard progress name bytes = replyOf <$> fromEffectFnAff (callUpImpl guard progress (wire (fileRequest name (base64Of bytes))))
 
 -- | A picture: its bytes become a Blob and an object URL, as Bridge.Api.getBlobUrl's do (revoked the same way).
 getImageUrlWith :: Number -> String -> Aff (Either ApiError String)

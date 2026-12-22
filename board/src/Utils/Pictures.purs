@@ -43,7 +43,7 @@ foreign import guardDrops :: Effect Unit
 foreign import leftPane :: Event -> Effect Boolean
 -- | The app's attach menu's pictures (Bridge.NativeHelpers.decodeAttachEvent) as files, so they go the picker's way.
 foreign import nativeFiles :: Array { mime :: String, base64 :: String } -> Effect (Array File)
-foreign import prepImageImpl :: File -> EffectFnAff Prepared
+foreign import prepImageImpl :: String -> File -> EffectFnAff Prepared
 -- | Story #277: the app's Files picker's other files (Bridge.NativeHelpers.decodeAttachEvent), as files with no type.
 foreign import nativeDocs :: Array { name :: String, base64 :: String } -> Effect (Array File)
 -- | A file's name, size (bytes) and lastModified (ms): what the bridge needs to find it on the Mac.
@@ -55,5 +55,7 @@ foreign import terminalPath :: String -> String
 fileBytes :: File -> Aff ArrayBuffer
 fileBytes f = fromEffectFnAff (fileBytesImpl f)
 
-prepImage :: File -> Aff Prepared
-prepImage f = fromEffectFnAff (prepImageImpl f)
+-- | The bytes to upload: as they are within the road's budget, else drawn again as a smaller JPEG (Pictures.js BUDGETS).
+-- | slow: the app or a relay profile (at most 1568 px, 1.15 MP and 250 KB, to-do #2270); else the bridge's own address.
+prepImage :: Boolean -> File -> Aff Prepared
+prepImage slow f = fromEffectFnAff (prepImageImpl (if slow then "slow" else "fast") f)

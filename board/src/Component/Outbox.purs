@@ -11,6 +11,7 @@ module Component.Outbox
   , SendCheck(..)
   , sendCheck
   , retryable
+  , pictureFailed
   , PendingIn
   , pendingLine
   , landed
@@ -76,11 +77,16 @@ sendCheck c =
     n = CU.length (outgoingAll (S.trim c.draft) (ready c.shots) (fileLines c.shots)) -- UTF-16 units, as the bridge counts (to-do #195)
   in
     if S.trim c.draft == "" && null c.shots then Empty
-    else if any (\s -> isJust s.error && isNothing s.file) c.shots then Fix "a picture did not upload: take it off (✕) first"
+    else if any (\s -> isJust s.error && isNothing s.file) c.shots then Fix pictureFailed
     else if uploading c.shots then WaitUpload
     else if S.trim c.draft == "" && null (ready c.shots) && null (fileLines c.shots) then Empty -- only files that failed: nothing goes
     else if n > c.maxChars then Fix ("too long: " <> show n <> " of at most " <> show c.maxChars <> " characters")
     else Go
+
+-- | To-do #2270: why Send cannot go while a picture failed for good (its own line under the tray has Try again; the
+-- | box's Retry would only say this again, so it is not shown with it).
+pictureFailed :: String
+pictureFailed = "a picture could not be uploaded: press Try again on it, or take it off"
 
 -- | Tried again: the road did not answer, or answered that it is busy or broken. Anything else is the bridge's no.
 retryable :: ApiError -> Boolean

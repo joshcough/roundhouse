@@ -24,6 +24,10 @@ module Component.ShotHelpers
 
   , room
   , uploading
+  , retryWait
+  , shotBadge
+  , shotTrouble
+  , Trouble
   , ready
   , canSendWith
   , tooMany
@@ -37,7 +41,8 @@ import Prelude
 
 import Data.Array (filter, length, mapMaybe, null)
 import Data.Array (index, mapWithIndex, take) as A
-import Data.Int (round) as I
+import Data.Int (ceil, floor, round) as I
+import Data.Int (pow, toNumber)
 import Data.Number.Format (fixed, toStringWith) as NF
 import Data.String.Regex.Flags (noFlags)
 import Data.Foldable (foldMap)
@@ -60,14 +65,29 @@ fileMax :: Number
 fileMax = 10.0 * 1024.0 * 1024.0
 
 -- | A picture in the tray over the box: its preview (a blob: URL of the file he gave), and once uploaded its path on the
--- | Mac; an upload that failed keeps its reason (Send waits until he takes it off).
+-- | Mac; an upload that failed for good keeps its reason (Send waits until he tries it again or takes it off).
+-- | To-do #2270: sent, how much of the upload is sent (0 to 1; -1 while that is not known); an upload the road dropped
+-- | is tried again by itself: tries so far, retryAt (when the next try starts; 0 when none waits) and why (the last
+-- | try's failure, in words). again: Try again is offered on a failure (not for a picture that could not be read).
 -- | A file (story #277) has no preview (url ""): file holds its name and size, and line, once uploaded, the bridge's
 -- | "(file: …)" line for the message.
-type Shot = { n :: Int, url :: String, path :: Maybe String, error :: Maybe String, file :: Maybe { name :: String, size :: Number }, line :: Maybe String }
+type Shot =
+  { n :: Int
+  , url :: String
+  , path :: Maybe String
+  , error :: Maybe String
+  , file :: Maybe { name :: String, size :: Number }
+  , line :: Maybe String
+  , sent :: Number
+  , tries :: Int
+  , retryAt :: Number
+  , why :: String
+  , again :: Boolean
+  }
 
 -- | A picture in the tray (as before story #277).
 picture :: Int -> String -> Shot
-picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing }
+picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing, sent: -1.0, tries: 0, retryAt: 0.0, why: "", again: true }
 
 -- | A file in a message: where the bridge keeps it, his name for it and its size as the line says it.
 type FileRef = { path :: String, name :: String, size :: String }
@@ -172,6 +192,41 @@ shotName p =
 -- | How many more fit in this message.
 room :: Array Shot -> Int
 room shots = max 0 (maxShots - length shots)
+
+-- | To-do #2270: how long before the next try of an upload the road dropped: 2, 4, 8, 16 s, then every 30 s (tries: the
+-- | failed tries so far, from 1). It goes on while the picture is in the tray: he can take it off, or press Try now.
+retryWait :: Int -> Number
+retryWait tries = if tries >= 5 then 30000.0 else 1000.0 * toNumber (pow 2 (max 1 tries))
+
+-- | The few words on a picture's tile while it is not up: how much is sent ("42%"), "Waiting" before a try again,
+-- | "Failed", or "" (up). A file's chip says more (shotTrouble).
+shotBadge :: Shot -> String
+shotBadge s
+  | isJust s.error = "Failed"
+  | isJust s.path || isJust s.line = ""
+  | s.retryAt > 0.0 = "Waiting"
+  | s.sent < 0.0 = "Starting"
+  | otherwise = show (min 99 (I.floor (s.sent * 100.0))) <> "%"
+
+-- | A line under the tray about a picture or file in trouble: its words, and whether it waits to be tried again (Try
+-- | now) or failed for good (Try again, when `again`).
+type Trouble = { words :: String, waiting :: Boolean }
+
+-- | To-do #2270: what is wrong with one, in words he can read (never crammed in its tile), or Nothing.
+shotTrouble :: Number -> Shot -> Maybe Trouble
+shotTrouble now s = case s.error of
+  Just e
+    | isJust s.file -> Just { words: "Not uploaded: " <> e <> ". Send leaves it out.", waiting: false }
+    | otherwise -> Just { words: "Couldn't upload this picture: " <> e <> ".", waiting: false }
+  Nothing
+    | isJust s.path || isJust s.line -> Nothing
+    | s.retryAt > 0.0 ->
+        let
+          secs = max 1 (I.ceil ((s.retryAt - now) / 1000.0))
+        in
+          Just { words: "Not up yet: " <> s.why <> ". Trying again in " <> show secs <> " s.", waiting: true }
+    | s.tries > 0 -> Just { words: "Trying again (try " <> show (s.tries + 1) <> ")." <> (if s.why == "" then "" else " Last try: " <> s.why <> "."), waiting: false }
+    | otherwise -> Nothing
 
 uploading :: Array Shot -> Boolean
 uploading = not <<< null <<< filter (\s -> isNothing s.path && isNothing s.error)

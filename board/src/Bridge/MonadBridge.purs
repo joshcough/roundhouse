@@ -62,6 +62,7 @@ import Prelude
 
 import Bridge.Api (ApiError(..))
 import Data.ArrayBuffer.Types (ArrayBuffer)
+import Effect (Effect)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.Either (Either(..))
 import Utils.Json (arr, obj, str)
@@ -86,22 +87,23 @@ class Monad m <= MonadBridge m where
   postJson :: String -> Json -> m (Either ApiError Json)
   getImageUrl :: String -> m (Either ApiError String)
   dropImageUrl :: String -> m Unit
-  postShot :: String -> ArrayBuffer -> m (Either ApiError Json)
+  -- | POST /v1/shot; to-do #2270: how much of it is sent goes to the first argument (0 to 1) as it goes.
+  postShot :: (Number -> Effect Unit) -> String -> ArrayBuffer -> m (Either ApiError Json)
   -- | POST /v1/file?name=<his name> (story #277): any file's raw bytes as application/octet-stream.
-  postFile :: String -> ArrayBuffer -> m (Either ApiError Json)
+  postFile :: (Number -> Effect Unit) -> String -> ArrayBuffer -> m (Either ApiError Json)
 
 instance MonadBridge m => MonadBridge (H.HalogenM st act slots out m) where
   getJson p = lift (getJson p)
   postJson p b = lift (postJson p b)
   getImageUrl p = lift (getImageUrl p)
   dropImageUrl u = lift (dropImageUrl u)
-  postShot m b = lift (postShot m b)
-  postFile n b = lift (postFile n b)
+  postShot f m b = lift (postShot f m b)
+  postFile f n b = lift (postFile f n b)
 
 -- | POST /v1/shot (raw PNG or JPEG bytes, declared as such): his picture becomes a file on the Mac; answers its path, the
 -- | one the message's "(screenshot: <path>)" line names (Component.ShotHelpers).
-uploadShot :: forall m. MonadBridge m => String -> ArrayBuffer -> m (Either ApiError String)
-uploadShot mime bytes = postShot mime bytes <#> \r -> r >>= \j -> case obj j >>= \o -> str o "path" of
+uploadShot :: forall m. MonadBridge m => (Number -> Effect Unit) -> String -> ArrayBuffer -> m (Either ApiError String)
+uploadShot progress mime bytes = postShot progress mime bytes <#> \r -> r >>= \j -> case obj j >>= \o -> str o "path" of
   Just p | p /= "" -> Right p
   _ -> Left BadAnswer
 
@@ -111,8 +113,8 @@ fileQuery :: String -> String
 fileQuery n = "name=" <> Re.replace (Re.unsafeRegex "[!'()*]" Re.global) "_" (fromMaybe "file" (encodeURIComponent n))
 
 -- | Story #277: the file kept on the Mac, as POST /v1/file answers: its path and the "(file: …)" line the message carries.
-uploadFile :: forall m. MonadBridge m => String -> ArrayBuffer -> m (Either ApiError { path :: String, line :: String })
-uploadFile name bytes = postFile name bytes <#> \r -> r >>= \j -> case obj j of
+uploadFile :: forall m. MonadBridge m => (Number -> Effect Unit) -> String -> ArrayBuffer -> m (Either ApiError { path :: String, line :: String })
+uploadFile progress name bytes = postFile progress name bytes <#> \r -> r >>= \j -> case obj j of
   Just o | Just p <- str o "path", Just l <- str o "line", p /= "", l /= "" -> Right { path: p, line: l }
   _ -> Left BadAnswer
 

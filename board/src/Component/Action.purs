@@ -348,5 +348,8 @@ data Action
   | ChatDrop Event
   | PickShots Event
   | RemoveShot Int
+  -- | To-do #2270: how much of a picture's or file's upload is sent (0 to 1); Try now / Try again on one.
+  | ShotSent Int Number
+  | RetryShot Int
   -- | A draft's or code block's Copy (Component.Markdown): its exact text, and the click (the button shows "Copied")
   | CopyText String Event

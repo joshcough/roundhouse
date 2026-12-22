@@ -1,6 +1,6 @@
 // His pictures for a message (docs/plans/2026-12-11-board-send-pictures.md): the image files in a paste, a drop or the
-// file picker, a preview URL, and the bytes to upload (web/attach.js aiPrepImage: a PNG or JPEG of at most 2 MB and
-// 2752 px goes as it is; anything bigger, and every GIF, WebP or HEIC, is drawn again as a JPEG). Nothing here writes
+// file picker, a preview URL, and the bytes to upload (web/attach.js aiPrepImage: a PNG or JPEG within the road's budget
+// goes as it is; anything bigger, and every GIF, WebP or HEIC, is drawn again as a JPEG: BUDGETS). Nothing here writes
 // HTML or a style attribute; the bytes go out through Bridge.Api (the key and the token).
 const MAX_SIDE = 2752, KEEP_BYTES = 2 * 1024 * 1024;
 const isPicture = f => !!f && /^image\//i.test(f.type || "");
@@ -72,8 +72,34 @@ export const fileBytesImpl = file => (onError, onSuccess) => {
 // Story #277: a path as the terminal types a dropped file: each space and shell character after a backslash.
 export const terminalPath = p => String(p).replace(/([ \t'"\\()&;|<>*?$`!#{}\[\]])/g, "\\$1");
 
-// EffectFnAff: (onError, onSuccess) -> canceler. Answers {bytes: ArrayBuffer, mime}.
-export const prepImageImpl = file => (onError, onSuccess) => {
+// To-do #2270 (a phone on a slow link): how big a picture goes up. "fast" is the browser on the bridge's own address,
+// as before (a PNG or JPEG of at most 2 MB and 2752 px as it is). "slow" is the app and a browser on a relay profile:
+// every 1.8 KB through the relay is one relay message, so a picture goes at most 1568 px on its long side and 1.15
+// megapixels (what Claude reads at full detail: a bigger one is scaled down there anyway) and 250 KB (the app's own
+// relayPicture takes up to 400 KB as it is, so it is never shrunk twice).
+// A bigger one is drawn again as a JPEG, one rung of the ladder after another, until it fits (the last rung goes anyway).
+export const BUDGETS = {
+  fast: {keepBytes: KEEP_BYTES, keepSide: MAX_SIDE, ladder: [[2752, 0.85], [2048, 0.8], [1600, 0.7], [1280, 0.6], [1024, 0.55]]},
+  slow: {keepBytes: 250 * 1024, keepSide: 1568, maxPixels: 1150000, ladder: [[1568, 0.75], [1280, 0.7], [1024, 0.65], [800, 0.6], [640, 0.55]]},
+};
+const budgetOf = road => BUDGETS[road] || BUDGETS.fast;
+// Pure: does a picture go as it is (its bytes a PNG or JPEG within the road's size and side)?
+export const keepAsIs = (road, {size, width, height, kind}) => {
+  const b = budgetOf(road);
+  return (kind === "png" || kind === "jpeg") && size <= b.keepBytes && Math.max(width, height) <= b.keepSide && (!b.maxPixels || width * height <= b.maxPixels);
+};
+// Pure: the sides a picture is drawn at for each rung (never bigger than it is), with each rung's JPEG quality.
+export const ladderFor = (road, width, height) => {
+  const longest = Math.max(width, height), b = budgetOf(road), area = width * height;
+  return b.ladder.map(([side, q]) => {
+    const scale = Math.min(1, side / longest, b.maxPixels ? Math.sqrt(b.maxPixels / area) : 1);
+    return {width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: q};
+  });
+};
+const kindOf = b => b[0] === 0x89 && b[1] === 0x50 ? "png" : b[0] === 0xFF && b[1] === 0xD8 ? "jpeg" : "";
+
+// EffectFnAff: (onError, onSuccess) -> canceler. Answers {bytes: ArrayBuffer, mime}. road: "fast" or "slow".
+export const prepImageImpl = road => file => (onError, onSuccess) => {
   let alive = true;
   (async () => {
     const url = URL.createObjectURL(file);
@@ -82,20 +108,24 @@ export const prepImageImpl = file => (onError, onSuccess) => {
       await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error("couldn't read that picture (use PNG or JPEG)")); img.src = url; });
       const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height, longest = Math.max(w0, h0);
       if (!longest) throw new Error("couldn't read that picture");
-      if (file.size <= KEEP_BYTES && longest <= MAX_SIDE) { // the bytes say what it is, not its label (a mislabelled file would be refused)
-        const bytes = await file.arrayBuffer(), b = new Uint8Array(bytes.slice(0, 2));
-        if (b[0] === 0x89 && b[1] === 0x50) return {bytes, mime: "image/png"};
-        if (b[0] === 0xFF && b[1] === 0xD8) return {bytes, mime: "image/jpeg"};
+      if (file.size <= budgetOf(road).keepBytes) { // the bytes say what it is, not its label (a mislabelled file would be refused)
+        const bytes = await file.arrayBuffer(), kind = kindOf(new Uint8Array(bytes.slice(0, 2)));
+        if (keepAsIs(road, {size: file.size, width: w0, height: h0, kind})) return {bytes, mime: kind === "png" ? "image/png" : "image/jpeg"};
       }
-      const scale = longest > MAX_SIDE ? MAX_SIDE / longest : 1;
-      const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.round(w0 * scale)); c.height = Math.max(1, Math.round(h0 * scale));
-      const g = c.getContext("2d");
-      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); // a see-through picture on white, not black, as a JPEG
-      g.drawImage(img, 0, 0, c.width, c.height);
-      const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
-      if (!blob) throw new Error("couldn't convert that picture");
-      return {bytes: await blob.arrayBuffer(), mime: "image/jpeg"};
+      const rungs = ladderFor(road, w0, h0);
+      let last = null;
+      for (const r of rungs) {
+        const c = document.createElement("canvas");
+        c.width = r.width; c.height = r.height;
+        const g = c.getContext("2d");
+        g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); // a see-through picture on white, not black, as a JPEG
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const blob = await new Promise(ok => c.toBlob(ok, "image/jpeg", r.quality));
+        if (!blob) throw new Error("couldn't convert that picture");
+        last = blob;
+        if (blob.size <= budgetOf(road).keepBytes) break;
+      }
+      return {bytes: await last.arrayBuffer(), mime: "image/jpeg"};
     } finally { URL.revokeObjectURL(url); }
   })().then(r => { if (alive) onSuccess(r); }, err => { if (alive) onError(err instanceof Error ? err : new Error(String(err))); });
   return (cancelError, onCancelerError, onCancelerSuccess) => { alive = false; onCancelerSuccess(); };

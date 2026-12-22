@@ -2829,6 +2829,9 @@ async function rpcAnswer(rid, status, type, buf, etag, {max = RPC_MAX_CHUNKS, pv
   turn.catch(err => PHONE.note("long-reply", "phone relay: a picture's answer not sent: " + err.message));
   return {long: turn}; // not awaited by the caller's slot
 }
+// To-do #2270: "slow down" (too many calls, or a long request while two are still on their way, as a dropped upload's
+// may be for a while) is a 429, which the board and the app try again after a wait; any other refusal stays a 403.
+const RPC_BUSY = {status: 429, code: "relay-busy"};
 const rpcRefused = (rid, why, to, {status = 403, code = "app-board"} = {}) => rpcAnswer(rid, status, "application/json", Buffer.from(JSON.stringify({error: {message: why, code}})), "", {to}).catch(err => PHONE.note("reply", "phone relay: rpc reply not sent: " + err.message));
 // The app's relay protocol, as each call says it (bridge/phonerelay.mjs rpcProtocolOf): logged when it changes, so an
 // app one version behind is named in the log instead of guessed at.
@@ -2868,7 +2871,7 @@ function rpcRun(c, {first = false} = {}) { // not awaited: a slow call never hol
   if (rpcRunning >= 8) {
     if (rpcQueue.length < RPC_QUEUE_MAX) return void (first ? rpcQueue.unshift(c) : rpcQueue.push(c));
     if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls");
-    return rpcRefused(c.rid, "slow down: too many calls through the relay", c.to);
+    return rpcRefused(c.rid, "slow down: too many calls through the relay", c.to, RPC_BUSY);
   }
   rpcRunning++;
   const opt = {max: rpcAnswerMax(c.pv, c.method, c.pathname), pv: c.pv, to: c.to};
@@ -2884,10 +2887,10 @@ if (RPC_SECRET) PHONE.on("rpc", (b, env, dev) => {
   if (c.pv != null) rpcProtocolSeen(c.pv, dev);
   if (c.error) { PHONE.note("rpc:" + (c.code || c.error), "phone relay: rpc refused: " + c.error); if (c.rid) rpcRefused(c.rid, c.error, dev.pid, c.code ? {status: c.status, code: c.code} : {}); return; }
   c.to = dev.pid;
-  if (!rpcOk()) { if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay", c.to); return; }
+  if (!rpcOk()) { if (rpcBusyNoteOk()) console.log("phone relay: rpc refused: too many calls"); rpcRefused(c.rid, "slow down: too many calls through the relay", c.to, RPC_BUSY); return; }
   if (!c.long) return rpcRun(c);
   const st = rpcLong.start(c);
-  if (st.error) { console.log("phone relay: rpc refused: " + st.error); rpcRefused(c.rid, st.error, c.to); return; }
+  if (st.error) { console.log("phone relay: rpc refused: " + st.error); rpcRefused(c.rid, st.error, c.to, st.busy ? RPC_BUSY : {}); return; }
   console.log(`phone relay: a long request on its way (${c.method} ${c.pathname}, ${c.long.size} bytes in ${c.long.n} pieces)`);
 });
 if (RPC_SECRET) PHONE.on("rpc-part", (b, env, dev) => {

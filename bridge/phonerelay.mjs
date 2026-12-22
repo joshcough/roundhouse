@@ -363,7 +363,7 @@ export function rpcAssembler({now = () => Date.now(), maxOpen = RPC_OPEN_MAX, tt
       sweep();
       if (!c || !c.long) return {error: "not a long request"};
       if (open.has(c.rid)) return {error: "that call is already open"};
-      if (open.size >= maxOpen) return {error: "slow down: another long request is still on its way"};
+      if (open.size >= maxOpen) return {error: "slow down: another long request is still on its way", busy: true}; // to-do #2270: a 429, tried again
       open.set(c.rid, {c, at: now(), parts: new Array(c.long.n).fill(null), got: 0});
       return {ok: true};
     },

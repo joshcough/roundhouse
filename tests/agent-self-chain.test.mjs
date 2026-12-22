@@ -44,7 +44,17 @@ const SHAPES = [
   ["inside a heredoc", `cat > /tmp/t.mjs <<'EOF'\n${T(2)}\nEOF\necho done`, []],
   ["inside a heredoc that never ends", `cat <<EOF\n${T(2)}`, []],
   ["inside a heredoc, with a real one after", `cat > /tmp/t.mjs <<'EOF'\n${T(1)}\nEOF\n${T(3)}`, ["3"]],
-  ["the number from a variable", `for n in 1 2; do node ${CLI} --agent-step --self $n; done`, []],
+  ["the number from a variable no loop names", `N=2; node ${CLI} --agent-step --self $N`, []],
+  ["a loop over words that are not numbers", `for n in $STEPS; do node ${CLI} --agent-step --self $n; done`, []],
+  // roundhouse#463: a worker that ticks its steps at the end writes a loop. Every one was refused ("the hook noted no
+  // such call"), on the work bridge for every such worker; the loop's numbers are written out, so the hook reads them.
+  ["a loop over the step numbers", `for n in 1 2 3 4; do node ${CLI} --agent-step --self $n; done`, ["1", "2", "3", "4"]],
+  ["a loop with the CLI in a variable and a pipe", `B=${CLI}; for n in 1 2 3; do node $B --agent-step --self $n 2>&1 | tail -1; done; rm /tmp/x`, ["1", "2", "3"]],
+  ["a loop after a command, on its own lines", `make test &&\nfor i in 4 5\ndo\n  node ${CLI} --agent-step --self "$i"\ndone`, ["4", "5"]],
+  ["a loop over a brace range, ${i}", `for i in {2..4}; do node ${CLI} --agent-step --self \${i}; done`, ["2", "3", "4"]],
+  ["a loop over seq", `for s in $(seq 1 3); do node ${CLI} --agent-step --self $s; done`, ["1", "2", "3"]],
+  ["a loop, then a tick written out", `for n in 1 2; do node ${CLI} --agent-step --self $n; done && ${T(3)}`, ["1", "2", "3"]],
+  ["a loop of other work, a tick inside it", `for f in a b c; do echo $f; done && ${T(2)}`, ["2"]],
 ];
 
 test("hook: every --agent-step in a worker's Bash is found, wherever it stands in the command (to-do #819)", async t => {
@@ -125,12 +135,20 @@ test("end to end: two ticks chained after a heredoc both count; a tick the hook 
   assert.equal(r1.code, 0, r1.out);
   assert.equal(r2.code, 0, r2.out);
   assert.match(r2.out, /your row \(Fix the thing\): running, 2 of 4 steps done/);
-  // a loop: the hook cannot read the number, so nothing is noted and each call is refused out loud
-  await bash(`for n in 3 4; do node ${CLI} --agent-step --self $n; done`);
+  // a number the hook cannot read (a variable no loop names): nothing is noted and the call is refused out loud
+  await bash(`N=3; node ${CLI} --agent-step --self $N`);
   const r3 = await cli(["--agent-step", "--self", "3"]);
   assert.equal(r3.code, 1, r3.out);
   assert.match(r3.out, /could not report agent \(--self\): --self cannot tell which agent is calling/);
   assert.match(r3.out, /nothing was changed/);
-  const j = await (await fetch(base + "/v1/agents")).json();
+  let j = await (await fetch(base + "/v1/agents")).json();
   assert.deepEqual(j.agents.find(x => x.id === "w1").steps.map(s => s.done), [true, true, false, false]);
+  // roundhouse#463: a loop over the step numbers (how a worker ticks steps it finished together): each call counts
+  await bash(`for n in 3 4; do node ${CLI} --agent-step --self $n; done`);
+  const r4 = await cli(["--agent-step", "--self", "3"]), r5 = await cli(["--agent-step", "--self", "4"]);
+  assert.equal(r4.code, 0, r4.out);
+  assert.equal(r5.code, 0, r5.out);
+  assert.match(r5.out, /your row \(Fix the thing\): running, 4 of 4 steps done/);
+  j = await (await fetch(base + "/v1/agents")).json();
+  assert.deepEqual(j.agents.find(x => x.id === "w1").steps.map(s => s.done), [true, true, true, true]);
 });

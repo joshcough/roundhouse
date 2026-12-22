@@ -1039,8 +1039,32 @@ function noHeredoc(cmd) {
   return out.join("\n");
 }
 const TICKS_MAX = 20;
+// A loop over the step numbers (roundhouse#463): a worker that finished several steps together ticks them with
+// `for n in 1 2 3; do node .../bridge.mjs --agent-step --self $n; done`. The hook read no number there, so nothing was
+// noted and every one of the CLI's requests was refused (every such worker on the work bridge, 2026-12-21/22). A loop
+// whose words are written out (numbers, {a..b}, $(seq [a] b)) and whose body ticks with its variable is read as its
+// ticks, one per number, in order; any other word in the list leaves the loop unread (the CLI still refuses it).
+const LOOP_RX = /\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*?)\s*(?:;|\n)\s*do\b([^]*?)\bdone\b/g;
+function loopWords(list) {
+  const out = [], s = list.trim(), seq = /^(?:\$\(|`)\s*seq\s+(\d{1,3})(?:\s+(\d{1,3}))?\s*(?:\)|`)$/.exec(s);
+  const range = (a, b) => { if (!(a >= 1 && b >= a && b - a < TICKS_MAX)) return false; for (let k = a; k <= b; k++) out.push(k); return true; };
+  if (seq) return range(seq[2] == null ? 1 : +seq[1], seq[2] == null ? +seq[1] : +seq[2]) ? out : null;
+  for (const w of s.split(/\s+/)) {
+    const r = /^\{(\d{1,3})\.\.(\d{1,3})\}$/.exec(w);
+    if (r) { if (!range(+r[1], +r[2])) return null; } else if (/^["']?\d{1,3}["']?$/.test(w)) out.push(+w.replace(/["']/g, "")); else return null;
+  }
+  return out.length && out.length <= TICKS_MAX ? out : null;
+}
+function loopsRead(text) {
+  return text.replace(LOOP_RX, (whole, v, list, body) => {
+    const use = new RegExp(`"?\\$(?:${v}\\b|\\{${v}\\})"?`, "g");
+    if (!new RegExp(`--agent-step\\b[^;&|\\n]*\\$\\{?${v}\\b`).test(body)) return whole;
+    const words = loopWords(list);
+    return words ? words.map(n => body.replace(use, String(n))).join("\n") : whole;
+  });
+}
 function stepTicks(cmd, cwd) {
-  const text = noHeredoc(cmd), found = [];
+  const text = loopsRead(noHeredoc(cmd)), found = [];
   // `--agent-step <where> <n> ...`, or the flag after the number (`--agent-step <n> [--undo] --self`)
   for (const m of text.matchAll(/--agent-step\s+(?:(--self|\.|\.\/|\/[^\s;&|'"`]*|["'](\/[^"']*)["'])\s+#?(\d{1,3})\b([^;&|\n]*)|#?(\d{1,3})\s+((?:--undo\s+)?--self\b[^;&|\n]*))/g)) {
     const late = m[5] != null, n = +(late ? m[5] : m[3]), rest = late ? m[6] : m[4];

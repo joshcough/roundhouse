@@ -135,7 +135,7 @@ function paceNumbers({pace, report = null, base = 3, now, auto = null, forced = 
   const add = since && rate ? since.usd * rate : 0;
   const usedNow = Math.min(100, r.used + add);
   const evenNow = Math.min(100, Math.max(0, (1 - left / WEEK_MS) * 100));
-  out.usedNow = Math.round(usedNow * 10) / 10; out.evenNow = Math.round(evenNow * 10) / 10;
+  out.usedNow = usedNow; out.evenNow = evenNow; // unrounded: the words round them once (views/plan-usage.mjs paceWords); a figure rounded here first could read a point higher
   out.since = since ? {tokens: Math.round(since.tokens), usd: Math.round(since.usd * 100) / 100, pct: rate ? Math.round(add * 10) / 10 : null} : null;
   const remDays = left / 86400000, ratio = ((100 - usedNow) / remDays) / (100 / 7);
   const d = usedNow - evenNow;

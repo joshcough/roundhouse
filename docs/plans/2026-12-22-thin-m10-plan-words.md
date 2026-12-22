@@ -20,7 +20,8 @@ Built on #459 (thin-m9, open), which has #458 and main in it.
 - `at`: the bridge's clock when the pace was worked out. The board words "resets in", "entered … ago" from it, so the
   words are the same as the served ones, byte for byte (the status and limit are also of that moment).
 - `window`: `{key, period, left, resetsAt}` of the window that set the limit (`by`): the 5-hour window or a spend limit.
-- Already served and now also read by the board: `usedNow`, `evenNow`, `since`, `reading`, `by`, `limit`, `base`.
+- Already served and now also read by the board: `usedNow`, `evenNow` (now unrounded), `since`, `reading`, `by`,
+  `limit`, `base`.
 
 ## Who reads which fields (all kept)
 
@@ -42,16 +43,16 @@ hash changes when only its views file changes.
 
 - An older bridge (no `at` on pace), or a newer one's status this board does not know: the board shows the served
   `line` and `facts`, as before.
-- The words now round the served one-decimal figures (`usedNow`, `evenNow`), as the board must. A figure that falls
-  just under a half (45.46, served as 45.5) now reads "about 46%" where it read 45: 96 of 161,280 cases in the one-off
-  check, all of them this; every other line and fact is the same, byte for byte. It can touch a typed reading's used
-  figure (plus tokens since) and the even pace (a moment in the week); Claude Code's used figure has one decimal already.
+- `usedNow` and `evenNow` are now served unrounded (they were cut to one decimal). The words round them once; a figure
+  rounded twice (54.46 served as 54.5) would have read a point higher. Nothing else reads them.
+- The fast tier (tools/live-fast.mjs) counts a views/*.mjs change as a board change too: it builds the board, checks
+  the stamp and runs the board tests (found by the review).
 
 ## Proof
 
 - tests/pace.test.mjs: the board's words (`paceWords` of the JSON the bridge serves) equal the served `line`/`facts` in
-  every status. A one-off check (not committed) against the old pace.mjs over a grid of 161,280 readings: the same
-  but for the rounding edge above; the board's words equal the served ones in all of them.
+  every status, and the rounding edge. A one-off check (not committed) against the old pace.mjs over a grid of 161,280
+  readings: every line and fact the same, byte for byte, and the board's words equal the served ones in all of them.
 - Board spec (TokensSpec: words from the facts; an older bridge's served line).
 - Before/after headless Chromium text and pictures of the plan chip, the popover and Settings > Tokens at 1280 and 390
   px, with made-up weekly and monthly usage.

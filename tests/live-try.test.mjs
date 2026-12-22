@@ -386,6 +386,10 @@ test("the fast tier's map: changed tests, tests named for or naming a changed fi
   assert.ok(testsFor(["board/src/Main.purs"], tests, read).includes("tests/board-build.test.mjs"));
   assert.deepEqual(testsFor([], tests, read), [...ALWAYS].sort());
   assert.deepEqual(buildsFor(["tools/x.mjs"]), []);
+  // to-do #2031: a shared views file alone is a board source (the board bundles it; the stamp hashes it)
+  assert.deepEqual(buildsFor(["views/plan-usage.mjs"]).map(b => b.name), ["board build", "board stamp"]);
+  assert.ok(testsFor(["views/plan-usage.mjs"], tests, read).includes("tests/board-build.test.mjs"));
+  assert.deepEqual(buildsFor(["docs/views/x.mjs", "views/notes.md"]), []);
   assert.deepEqual(buildsFor(["board/src/A.purs"], f => f !== "board/node_modules").map(b => b.name), ["board npm ci", "board build", "board stamp"]);
   assert.deepEqual(buildsFor(["swift/Sources/A.swift", "app/vendor/BridgeChat/Sources/B.swift", "app/App/Sources/C.swift"]).map(b => b.name),
     ["swift build (app/vendor/BridgeChat)", "swift build (swift)", "app compile (no simulator)"]);

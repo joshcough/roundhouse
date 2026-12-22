@@ -160,4 +160,9 @@ test("M10: the board's pace words, from the served numbers, are the served line 
   const month = pacePlan({base: 3, now: NOW, ...cases[11]});
   assert.equal(month.line, "This month: 10% left, resets in 10d. Limit now: 1 worker at once (normally 3).");
   assert.deepEqual(month.window, {period: "monthly", left: 10, resetsAt: NOW + 10 * D});
+  // rounded once, by the words: an even pace of 54.46% reads 54, as it did (a figure served as 54.5 would read 55)
+  const edge = pacePlan({base: 3, now: NOW, pace: {on: true, reading: null}, auto: auto({seven_day: w(62, 3 * D + 4 * H + 30.5 * 60000)})});
+  assert.ok(edge.evenNow > 54.45 && edge.evenNow < 54.5, String(edge.evenNow));
+  assert.match(edge.line, /an even pace is 54% by now/);
+  assert.equal(paceWords(JSON.parse(JSON.stringify(edge))).line, edge.line);
 });

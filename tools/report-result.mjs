@@ -38,7 +38,7 @@ export function handoffWho(who) {
   if (HANDOFF_USER.test(w)) return "user";
   return "person";
 }
-const HANDOFF_MAX = {who: 80, what: 200, link: 500, draft: 4000};
+const HANDOFF_MAX = {who: 80, what: 2000, link: 500, draft: 4000}; // what: a row title, kept whole (to-do #2190; 200 cut #1976 mid-word)
 
 const str = (v, max) => typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, max) : "";
 

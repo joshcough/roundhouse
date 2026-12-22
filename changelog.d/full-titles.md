@@ -1,0 +1,1 @@
+- To-do titles are never cut short: a worker's handoff text and `--todo-add` titles are stored whole (up to 2000 characters; a longer one is split at a sentence or clause and the rest leads the detail). The board shows a closed row's title on at most 2 lines ending in "…", and the whole title when the row is opened.

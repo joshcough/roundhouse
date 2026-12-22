@@ -81,7 +81,7 @@ spec = describe "the board in the app (native transport)" do
     js refused `shouldEqual` Left (Refused "the app's board may not do this")
   it "postShot sends the bytes base64, declared as what they are" do
     liftEffect installFake
-    r <- Native.postShotWith 1000.0 "image/png" pngBytes
+    r <- Native.postShotWith 1000.0 (\_ -> pure unit) "image/png" pngBytes
     js r `shouldEqual` Right "{\"path\":\"/x/shots/s.png\"}"
     m <- liftEffect lastMessage
     m `shouldSatisfy` contains (Pattern "\"method\":\"POST\",\"path\":\"/v1/shot\",\"want\":\"json\",\"body\":\"iVBORw==\",\"bodyType\":\"image/png\",\"bodyBase64\":true")

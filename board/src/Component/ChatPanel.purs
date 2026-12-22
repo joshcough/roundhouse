@@ -35,7 +35,9 @@ import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Bridge.NativeHelpers (maxDraft)
-import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, sizeText)
+import Component.Outbox (pictureFailed)
+import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayTroubles)
+import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
 import Web.Event.Event (EventType(..))
 import Utils.DataFold (quoteText, segments, Seg(..))
@@ -46,6 +48,7 @@ import Data.Tuple (Tuple(..))
 import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), agentWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
+import Component.ImagesHelpers (sizedImage)
 import Data.Array (elem, filter, index, mapWithIndex, null)
 import Data.Array as Data.Array
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -77,6 +80,7 @@ type Props =
   -- | over the box while Send waits for a picture to upload
   , pending :: Array { key :: Int, words :: String, pics :: Int, chip :: Maybe String, line :: String }
   , sendNote :: Maybe String
+  , waitingUp :: Boolean
   -- | #1999 (Component.NoteQuestions): each note's questions (--ask), drawn as a card in the note
   , noteQs :: Map Int (Array NoteQ)
   , newPill :: Boolean
@@ -114,6 +118,7 @@ type Props =
   , follow :: Boolean
   -- | story #212: the Starred list is shown instead of the conversation; the list; whether it came; stars on their way
   , starredOpen :: Boolean
+  , sizes :: M.Map String { w :: Int, h :: Int } -- to-do #2271: his pictures' sizes, known before they load
   , stars :: Array Star
   , starsLoaded :: Boolean
   , starring :: Array String
@@ -213,7 +218,7 @@ render p =
     , HH.div [ cls [ "composer" ] ]
         [ handsFreeRow p.handsFree
         , case p.sendError of
-            Just e -> HH.div [ cls [ "send-error" ], testId "ai.chat.notSent", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not sent: " <> e <> " "), button [ "retry" ] "ai.chat.retry" Send "Retry" ]
+            Just e -> HH.div [ cls [ "send-error" ], testId "ai.chat.notSent", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not sent: " <> e <> " "), if e == pictureFailed then HH.text "" else button [ "retry" ] "ai.chat.retry" Send "Retry" ]
             Nothing -> HH.text ""
         , case p.sendNote of
             Just n -> HH.div [ cls [ "send-note", "dim", "small" ], testId "ai.chat.sendNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n ]
@@ -236,6 +241,7 @@ render p =
             Just t -> HH.div [ cls [ "shot-note" ], testId "ai.chat.shots.note" ] (map noteLine (Str.split (Str.Pattern "\n") t)) -- story #277 UI review: one line per outcome
             Nothing -> HH.text ""
         , if null p.shots then HH.text "" else HH.div [ cls [ "shot-tray" ], testId "ai.chat.shots" ] (map shot p.shots)
+        , let ts = trayTroubles p.now p.shots in if null ts then HH.text "" else HH.div [ cls [ "shot-troubles" ], testId "ai.chat.shots.troubles" ] (map troubleLine ts)
         , HH.div [ cls [ "compose-row" ] ]
             [ if p.attachMenu then
                 HH.button
@@ -290,8 +296,9 @@ render p =
             -- #1999 (chat #1947): grey only with nothing to send; a message on its way never holds it (the queue takes it)
             -- #2005: an empty box draws Send as disabled (the style guide's look) but a tap still answers, with why in words
             -- over the box (Board: Empty sets the line), never a dead grey button with only a hover title
-            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf empty "idle" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
-                [ HH.text "Send" ]
+            -- to-do #2270 UI review: while it waits for pictures Send says so (the disabled look; a tap still answers)
+            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf (empty || p.waitingUp) "idle" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
+                [ HH.text (if p.waitingUp then "Waiting…" else "Send") ]
             ]
         , if p.speak && (p.dictNote /= "" || p.refining) then
             HH.div [ cls [ "dict-note", "dim", "small" ], testId "ai.chat.dictation.note", HP.attr (HH.AttrName "role") "status" ]
@@ -304,18 +311,35 @@ render p =
         ]
     ]
   where
-  -- a picture in the tray: its preview, ✕, and "uploading…" or why it failed; a file (story #277): its chip instead
+  -- a picture in the tray: a square preview, its 44 px take-off, and while it is not up a few words and a bar of how
+  -- much is sent (to-do #2270: "42%", "Waiting", "Failed"); a file (story #277): its chip instead. Why one is in
+  -- trouble is never crammed in its tile: it is a line of its own under the tray (trouble).
   shot sh =
-    HH.div [ cls [ "shot", clsIf (isJust sh.file) "file", clsIf (isJust sh.error) "failed" ], testId ("ai.chat.shot." <> show sh.n) ]
-      [ case sh.file of
-          Just f -> fileChip f.name (sizeText f.size)
-          Nothing -> HH.img [ HP.src sh.url, HP.alt "Picture to send" ]
-      , let what = if isJust sh.file then "file" else "picture" in HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title ("Take this " <> what <> " off"), HP.attr (HH.AttrName "aria-label") ("Take this " <> what <> " off"), testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.text "✕" ]
-      , case sh.error, sh.path of
-          Just e, _ | isJust sh.file -> HH.span [ cls [ "shot-state" ] ] [ HH.text ("Not uploaded: " <> e <> ". Send leaves it out.") ]
-          Just e, _ -> HH.span [ cls [ "shot-state" ] ] [ HH.text ("Not uploaded: " <> e) ]
-          Nothing, Nothing -> HH.span [ cls [ "shot-state" ] ] [ HH.text "uploading…" ]
-          Nothing, Just _ -> HH.text ""
+    let
+      badge = shotBadge sh
+      trouble = isJust (shotTrouble p.now sh)
+      what = if isJust sh.file then "file" else "picture"
+    in
+      HH.div [ cls [ "shot", clsIf (isJust sh.file) "file", clsIf (isJust sh.error) "failed", clsIf (sh.retryAt > 0.0) "waiting" ], testId ("ai.chat.shot." <> show sh.n) ]
+        [ case sh.file of
+            Just f -> fileChip f.name (sizeText f.size)
+            Nothing -> HH.img [ HP.src sh.url, HP.alt "Picture to send" ]
+        , HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title ("Take this " <> what <> " off"), HP.attr (HH.AttrName "aria-label") ("Take this " <> what <> " off"), testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.span [ cls [ "shot-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ] ]
+        , if badge == "" then HH.text ""
+          else HH.span [ cls [ "shot-state" ], testId ("ai.chat.shot." <> show sh.n <> ".state"), HP.attr (HH.AttrName "role") "status" ]
+            [ HH.span [ cls [ "shot-words" ] ] [ HH.text (if isJust sh.file && badge /= "Failed" && badge /= "Waiting" then (if sh.sent < 0.0 then "Uploading" else "Uploading " <> badge) else badge) ]
+            , if sh.sent >= 0.0 && not trouble && isNothing sh.error then HH.element (HH.ElemName "progress") [ cls [ "shot-bar" ], HP.attr (HH.AttrName "max") "100", HP.attr (HH.AttrName "value") (show (min 100 (I.floor (sh.sent * 100.0)))), HP.attr (HH.AttrName "aria-label") ("Uploading this " <> what) ] [] else HH.text ""
+            ]
+        ]
+  -- to-do #2270: a picture or file in trouble, a line of its own under the tray: its thumbnail or name, why in words
+  -- he can read, and 44 px buttons: Try now (a try again that waits), Try again (one that failed), Take it off
+  troubleLine t =
+    HH.div [ cls [ "shot-trouble" ], testId ("ai.chat.shots.trouble." <> t.key), HP.attr (HH.AttrName "role") "status" ]
+      [ HH.span [ cls [ "trouble-words" ] ] [ HH.span [ cls [ "note-sign" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "⚠ " ], HH.text t.words ]
+      , HH.span [ cls [ "trouble-acts" ] ]
+          [ if null t.retry then HH.text "" else button [ "chip" ] ("ai.chat.shots.trouble." <> t.key <> ".retry") (RetryShots t.retry) t.retryLabel
+          , if null t.off then HH.text "" else HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShots t.off, testId ("ai.chat.shots.trouble." <> t.key <> ".takeOff") ] [ HH.text t.offLabel ]
+          ]
       ]
   -- the plain words first, in normal text; then the raw command, small and monospace, cut to 3 lines (Show all opens it); then why
   holdBody h = cardView h.id (cardTextOf h)
@@ -464,10 +488,11 @@ cells p = mapWithIndex cell its
   cellOf it = case it of
     Separator _ -> base it false false "" []
     Trace _ -> base it false false "" []
-    Mine x -> base it false false (pics x.shots) []
+    -- to-do #2271: his pictures get their box before they load (their size from when he sent them or saw them)
+    Mine x -> let y = x { shots = map (sizedImage p.sizes) x.shots } in base (Mine y) false false (pics y.shots) []
     Theirs x -> base it (p.reactOpen == Just x.id) (elem x.id p.reacting) (pics x.images <> "|" <> refLook x.key x.text) (fromMaybe [] (M.lookup x.id p.noteQs))
   base it open busy look qs = { it, refs: p.refs, images: p.images, zoomed: p.zoomed, open, busy, look, qs }
-  pics ims = joinWith "," (ims <#> \im -> im.id <> "=" <> fromMaybe "-" (M.lookup im.id p.images) <> (if elem im.id p.zoomed then "+" else ""))
+  pics ims = joinWith "," (ims <#> \im -> im.id <> ":" <> show im.w <> "x" <> show im.h <> "=" <> fromMaybe "-" (M.lookup im.id p.images) <> (if elem im.id p.zoomed then "+" else ""))
   refLook key text = joinWith "," (map (show <<< target p.refs) (keepOn ("refs:" <> key) text \_ -> refsIn text))
 
 -- | The references in a note's words (outside web addresses), each as written.

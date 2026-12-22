@@ -27,6 +27,7 @@
 //   node board/tools/shots.mjs <page port> --phone-left <out dir> [--relay <mac port>]  (to-do #2017: Chat and Work at 390 touch: no "question for you" line while Chat is on screen, All / Starred off the edge, agent rows' buttons ending at the right alike, Details naming the change with the tab's word, Ask Claude reaching the bridge through the relay; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --keyboard <out dir>  (to-do #2244: typing on a phone with the keyboard up at 320, 390 and 440 touch: the header, lane bar, All / Starred and Hands-free step aside, Send keeps the box, a long message scrolls inside, the keyboard down lets the box go, one tap types again; an iPad and a desktop unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tidy <out dir> [--baseline <tidy-wide.json>]  (to-do #2251: Chat on a phone with the keyboard down at 320, 390 and 440 touch, each text size, the longest top bar, the app's Speak and Hands-free: the top bar one row, Project and All / Starred one row, Hands-free in the composer's row, the messages most of the screen; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --uploads <out dir> [--relay <mac port>]  (to-do #2270: two photos at 390 and 320 touch on slow 3G: each tile's percent goes up, square tiles, 44 px take-off, a message sent meanwhile goes once both are up; a dropped upload waits, says why and when (44 px Try now) and goes up by itself; a refused one says why with 44 px Try again and Take it off; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -2120,6 +2121,155 @@ async function tidyRun(port, out, baseline) {
 
   const STATE = `(() => { const box = document.getElementById("composer"); const h = s => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === "none") return 0; return Math.round(e.getBoundingClientRect().height); }; const send = document.querySelector('[data-testid="ai.chat.send"]').getBoundingClientRect(); const br = box.getBoundingClientRect(); return {inner: innerHeight, typing: document.documentElement.classList.contains("phone-typing"), focus: document.activeElement === box, log: h(".chatlog"), top: h(".board > .top"), tabs: h(".board > .tabs"), laneHead: h(".pane.p-chat .lane-head"), hf: h(".handsfree"), boxH: Math.round(br.height), boxOn: br.top >= 0 && br.bottom <= innerHeight + 1, sendOn: send.top >= 0 && send.bottom <= innerHeight + 1 && send.height >= 44, scrolls: box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY === "auto", value: box.value}; })()`;
 
+// To-do #2270: pictures from a phone on a slow link. Chat at 390 and 320 touch on a throttled link (slow 3G up, the
+// given latency): two photos attached show how much of each is sent and the percent goes up; their tiles are square and
+// the take-off a real 44 px button; a message sent while they go waits and goes once both are up, with both. A dropped
+// upload (the link off for a while) waits and is tried again by itself: its line under the tray says why and when, with
+// a 44 px Try now, and it goes up with no tap. A refused upload (413) says why in words he can read, with 44 px Try
+// again and Take it off; Send says what to do; Try again goes. With --relay <mac port> (relay-dev.mjs) every upload goes
+// in pieces through the relay, as the app's does (no 413 there: the relay answers for itself).
+// a photo-like JPEG (a gradient, shapes, grain), made in the page: (w, h, seed) => File
+export const UPLOAD_PHOTO = `async (w, h, seed) => {
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
+  const gr = g.createLinearGradient(0, 0, c.width, c.height); gr.addColorStop(0, "hsl(" + seed * 70 + ", 60%, 45%)"); gr.addColorStop(1, "hsl(" + (seed * 70 + 140) + ", 50%, 25%)");
+  g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+  let s = seed * 9973 + 1; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 900; i++) { g.fillStyle = "hsla(" + Math.floor(rnd() * 360) + ", 55%, " + Math.floor(30 + rnd() * 50) + "%, 0.55)"; g.beginPath(); g.arc(rnd() * c.width, rnd() * c.height, 8 + rnd() * 120, 0, 7); g.fill(); }
+  const im = g.getImageData(0, 0, c.width, c.height); for (let i = 0; i < im.data.length; i += 4) { const n = (rnd() - 0.5) * 36; im.data[i] += n; im.data[i + 1] += n; im.data[i + 2] += n; } g.putImageData(im, 0, 0);
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+  return new File([blob], "IMG_" + (1000 + seed) + ".jpg", {type: "image/jpeg"}); }`;
+export const UPLOAD_TILES = `JSON.stringify([...document.querySelectorAll(".shot-tray .shot")].map(t => { const r = t.getBoundingClientRect(), x = t.querySelector(".shot-remove").getBoundingClientRect(), s = t.querySelector(".shot-words"), bar = t.querySelector(".shot-bar"); return {w: Math.round(r.width), h: Math.round(r.height), xw: Math.round(x.width), xh: Math.round(x.height), xIn: x.left >= r.left - 1 && x.right <= r.right + 1 && x.top >= r.top - 1, words: s ? s.textContent : "", clipped: s ? s.scrollWidth > s.clientWidth + 1 : false, bar: bar ? Number(bar.getAttribute("value")) : -1, cls: t.className}; }))`;
+export const UPLOAD_TROUBLE = `JSON.stringify([...document.querySelectorAll(".shot-trouble")].map(t => { const r = t.getBoundingClientRect(), w = t.querySelector(".trouble-words"), cs = getComputedStyle(w); return {words: w.textContent, size: parseFloat(cs.fontSize), inside: r.left >= 0 && r.right <= innerWidth + 1, buttons: [...t.querySelectorAll("button")].map(b => { const q = b.getBoundingClientRect(); return {label: b.textContent, w: Math.round(q.width), h: Math.round(q.height)}; })}; }))`;
+async function uploadsRun(port, out, mac = 0) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, name), Buffer.from(r.data, "base64")); };
+  const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
+  const tiles = async () => JSON.parse(await b.evalJs(UPLOAD_TILES));
+  const trouble = async () => JSON.parse(await b.evalJs(UPLOAD_TROUBLE));
+  const tap = async sel => { const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({block: "nearest"}); const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`); if (!at) return false; await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(200); return true; };
+  const until = async (what, e, ms) => { const end = Date.now() + ms; for (;;) { const v = await js(e); if (v) return v; if (Date.now() > end) return null; await sleep(250); } };
+  const attach = async seeds => b.evalJs(`(async () => { const photo = ${UPLOAD_PHOTO}, fs = []; for (const s of ${JSON.stringify(seeds)}) fs.push(await photo(3024, 4032, s)); const dt = new DataTransfer(); for (const f of fs) dt.items.add(f); const i = document.querySelector('[data-testid="ai.chat.attach.input"]'); i.files = dt.files; i.dispatchEvent(new Event("change", {bubbles: true})); return fs.map(f => f.size); })()`);
+  // slow 3G (50 KB/s each way, the given latency), off (offline), or 0: no throttling (the page loads at full speed)
+  const link = (latency, offline = false) => b.send("Network.emulateNetworkConditions", latency || offline ? {offline, latency, downloadThroughput: 50000, uploadThroughput: 50000} : {offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+  const latency = mac ? 150 : 400; // through the relay every piece is its own request: 400 ms each would take minutes a picture
+  try {
+    await b.send("Network.enable");
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+    if (mac) {
+      const at = await pairRelay(b, port, mac);
+      say(/\?link=/.test(at), `paired with the Mac bridge (${mac}) through the relay (${at})`, at);
+    }
+    const home = mac ? await js("location.href") : url;
+    for (const [w, h] of [[390, 844], [320, 568]]) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: true});
+      await link(0);
+      await b.send("Page.navigate", {url: home}); await sleep(3000);
+      // Chat on screen (the phone shows one lane at a time)
+      // the phone opens on Work once it is connected (to-do #2010): then Chat, by its tab
+      await until("connected", `!/Connecting/.test(document.body.innerText)`, 20000); await sleep(1000);
+      const chatOn = `(() => { const c = document.getElementById("composer"); if (!c || !c.offsetParent) return false; const r = c.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; })()`;
+      if (!(await js(chatOn))) { await tap(".tabs .tab-chat"); await until("Chat", chatOn, 8000); }
+      await sleep(800);
+      await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); document.execCommand("selectAll"); document.execCommand("delete"); x.blur(); })()`);
+      // 1. two photos on a slow link: each says how much is sent, and it goes up
+      await link(latency);
+      const sizes = await attach([w, w + 1]);
+      console.log(`       ${w}: attached two photos of ${sizes.map(s => Math.round(s / 1024) + " KB").join(" and ")} (slow 3G up, ${latency} ms)`);
+      const seen = [[], []];
+      let mid = false, asked = false;
+      for (let i = 0; i < 600; i++) {
+        const t = await tiles();
+        t.forEach((x, k) => { const m = /^(\d+)%$/.exec(x.words); if (m && seen[k]) seen[k].push(+m[1]); });
+        if (!mid && t.some(x => /^([1-9]\d?)%$/.test(x.words) && +x.words.slice(0, -1) >= 5)) { mid = true; await shot(`up-${w}-1-progress.png`); say(t.every(x => x.w >= 70 && x.w <= 76 && x.h >= 70 && x.h <= 76), `${w}: each tile is square (${t.map(x => x.w + "x" + x.h).join(", ")})`, t); say(t.every(x => x.xw >= 44 && x.xh >= 44 && x.xIn), `${w}: each take-off is a real 44 px button inside its tile`, t); say(t.every(x => !x.clipped), `${w}: the tile's words fit (${t.map(x => x.words).join(", ")})`, t); }
+        if (mid && !asked && seen.every(s => s.length)) {
+          asked = true;
+          // 2. Send while they go: the message waits for them
+          await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); document.execCommand("insertText", false, "two photos from ${w}"); })()`); await sleep(150);
+          await tap('[data-testid="ai.chat.send"]');
+          const note = await js(`((document.querySelector('[data-testid="ai.chat.sendNote"]') || {}).textContent || "")`);
+          say(/once the upload/.test(note), `${w}: Send while they upload: "${note}"`, note);
+          const label = await js(`document.querySelector('[data-testid="ai.chat.send"]').textContent`);
+          say(label === "Waiting…", `${w}: Send itself says it waits ("${label}")`, label);
+          await shot(`up-${w}-2-waits.png`);
+        }
+        if (t.length === 0) break;
+        await sleep(300);
+      }
+      // it goes up as it is sent; a try again (the relay busy, a drop) starts it from 0 again, never stuck or backwards otherwise
+      const restarts = seen.map(s => s.filter((v, k) => k > 0 && v < s[k - 1]).length);
+      const rising = seen.map((s, k) => s.length >= 2 && s[s.length - 1] >= 90 && restarts[k] <= 2);
+      say(rising.every(Boolean), `${w}: each picture's percent went up as it was sent (${seen.map((s, k) => s.length ? s[0] + "%..." + s[s.length - 1] + "%" + (restarts[k] ? " after " + restarts[k] + " try again" : "") : "none").join(", ")})`, seen);
+      // his bubble (the thread's, with both thumbnails) or, while it is still on its way, the pending one ("2 attachments")
+      const sent = await until("the message", `(() => { const m = [...document.querySelectorAll("[data-testid^='ai.chat.']")].filter(e => /^ai\\.chat\\.(msg|pending)\\.[0-9]+$/.test(e.dataset.testid || "")).filter(e => (e.textContent || "").includes("two photos from ${w}")).pop(); if (!m) return null; const pics = m.querySelectorAll(".pics img, .pics .pic, .pics > *").length; return (pics === 2 || /2 attachments/.test(m.textContent)) ? {pics, text: m.textContent.slice(0, 80)} : null; })()`, 30000);
+      say(!!sent, `${w}: the message went once both were up, with both pictures (${JSON.stringify(sent)})`, sent);
+      await shot(`up-${w}-3-sent.png`);
+      // 3. a dropped upload: the link off for a while; it waits, says why and when, and goes up by itself
+      await attach([w + 2]);
+      await until("progress", `[...document.querySelectorAll(".shot-words")].some(e => /%$/.test(e.textContent))`, 60000);
+      await link(latency, true); // off
+      // a dropped link: the upload stops moving (nothing sent for 45 s ends it), then each try fails at once and waits
+      const waiting = await until("waiting", `!!document.querySelector(".shot.waiting")`, 150000);
+      if (!waiting) console.log("       no wait seen; the tray: " + JSON.stringify(await tiles()));
+      await sleep(300);
+      const tr = await trouble();
+      say(!!waiting && tr.length === 1 && /not uploaded yet: .*Trying again in \d+ s\./.test(tr[0].words), `${w}: dropped: it waits and says why and when ("${tr[0] && tr[0].words}")`, tr);
+      say(tr.length === 1 && tr[0].size >= 13 && tr[0].inside, `${w}: the line is readable (${tr[0] && tr[0].size} px) and inside the screen`, tr);
+      say(tr.length === 1 && tr[0].buttons.length === 1 && tr[0].buttons.every(x => x.h >= 44 && x.w >= 44) && tr[0].buttons[0].label === "Try now", `${w}: one line, its Try now 44 px (the tile's ✕ takes it off) (${tr[0] && tr[0].buttons.map(x => x.label + " " + x.w + "x" + x.h).join(", ")})`, tr);
+      await shot(`up-${w}-4-dropped.png`);
+      await link(latency); // back: no tap
+      const up = await until("up again", `document.querySelectorAll(".shot-tray .shot").length === 1 && !document.querySelector(".shot-state") && !document.querySelector(".shot-trouble")`, mac ? 240000 : 120000);
+      say(!!up, `${w}: back on the link, it went up by itself (no tap)`, up);
+      await shot(`up-${w}-5-recovered.png`);
+      // taking a picture off while a send waits stops the send: the words stay in the box (UI review 3)
+      await attach([w + 4]);
+      await until("second uploading", `document.querySelectorAll(".shot-tray .shot").length === 2`, 30000);
+      await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); document.execCommand("insertText", false, "keep me ${w}"); })()`); await sleep(150);
+      await tap('[data-testid="ai.chat.send"]'); await sleep(300);
+      await tap('.shot-tray .shot:last-child [data-testid$=".remove"]'); await sleep(2500);
+      const kept = await js(`({box: document.querySelector("#composer").value, sent: [...document.querySelectorAll("[data-testid^='ai.chat.msg.'], [data-testid^='ai.chat.pending.']")].some(e => e.textContent.includes("keep me ${w}")), note: !!document.querySelector('[data-testid="ai.chat.sendNote"]')})`);
+      say(kept && kept.box === "keep me " + w && !kept.sent && !kept.note, `${w}: a picture taken off while Send waits: nothing goes, the words stay in the box`, kept);
+      await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); x.select(); document.execCommand("delete"); })()`);
+      for (let k = 0; k < 3 && await js(`!!document.querySelector('.shot-tray [data-testid$=".remove"]')`); k++) { await tap('.shot-tray [data-testid$=".remove"]'); await sleep(300); }
+      // 4. refused (the bridge's address only): why in words, Try again and Take it off, Send says what to do
+      if (!mac) {
+        await link(0);
+        await b.send("Fetch.enable", {patterns: [{urlPattern: "*v1/shot*", requestStage: "Request"}]});
+        let refuse = true;
+        const answer = setInterval(() => { for (const e of b.events.splice(0)) if (e.method === "Fetch.requestPaused") { const id = e.params.requestId; (refuse ? b.send("Fetch.fulfillRequest", {requestId: id, responseCode: 413, responseHeaders: [{name: "content-type", value: "application/json"}], body: Buffer.from(JSON.stringify({error: {message: "that picture is too big for this bridge"}})).toString("base64")}) : b.send("Fetch.continueRequest", {requestId: id})).catch(() => {}); } }, 50);
+        await attach([w + 3]);
+        await until("failed", `!!document.querySelector(".shot.failed")`, 30000);
+        const tf = await trouble();
+        say(tf.length === 1 && /^⚠ Couldn't upload this picture: that picture is too big for this bridge\.$/.test(tf[0].words), `${w}: refused: "${tf[0] && tf[0].words}"`, tf);
+        say(tf.length === 1 && tf[0].buttons.map(x => x.label).join(",") === "Try again,Take it off" && tf[0].buttons.every(x => x.h >= 44), `${w}: Try again and Take it off, 44 px (${tf[0] && tf[0].buttons.map(x => x.label + " " + x.w + "x" + x.h).join(", ")})`, tf);
+        await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); document.execCommand("insertText", false, "refused at ${w}"); })()`);
+        await tap('[data-testid="ai.chat.send"]'); await sleep(300);
+        const why = await js(`(() => { const e = document.querySelector('[data-testid="ai.chat.notSent"]'); if (!e) return null; return {text: e.textContent, retry: !!e.querySelector(".retry")}; })()`);
+        say(!!why && /Press Try again under the pictures, or take it off/.test(why.text) && !why.retry, `${w}: Send says what to do ("${why && why.text}"), with no Retry of its own (the picture's line has Try again)`, why);
+        await shot(`up-${w}-6-refused.png`);
+        // UI review 2: a Try again refused again says why again, and Send is Send (never "Waiting…" with nothing going)
+        await tap('.shot-trouble [data-testid$=".retry"]'); await sleep(500);
+        await until("failed again", `!!document.querySelector(".shot.failed")`, 30000); await sleep(300);
+        const again = await js(`({why: !!document.querySelector('[data-testid="ai.chat.notSent"]'), send: document.querySelector('[data-testid="ai.chat.send"]').textContent})`);
+        say(again && again.why && again.send === "Send", `${w}: refused again: "Not sent" is back and Send reads "${again && again.send}"`, again);
+        refuse = false;
+        await tap('.shot-trouble [data-testid$=".retry"]');
+        const ok = await until("sent after Try again", `!document.querySelector(".shot-trouble") && document.querySelectorAll(".shot-tray .shot").length === 0 && [...document.querySelectorAll("[data-testid^='ai.chat.msg.'], [data-testid^='ai.chat.pending.']")].some(e => e.textContent.includes("refused at ${w}"))`, 30000);
+        say(!!ok, `${w}: Try again uploaded it, and the message he had pressed Send for went by itself`, ok);
+        say(!(await js(`!!document.querySelector('[data-testid="ai.chat.notSent"]')`)), `${w}: the "not uploaded" line went with it`, null);
+        clearInterval(answer);
+        await b.send("Fetch.disable");
+        await sleep(1500);
+        await shot(`up-${w}-7-tried-again.png`);
+      }
+    }
+  } finally { await b.close(); }
+  console.log(failed ? `${failed} FAILED` : "all ok");
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -2149,6 +2299,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--autofix") process.exit(await autofixShots(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dictation") process.exit(await dictationRun(port, process.argv[4] || "shots", process.argv.slice(5)) ? 1 : 0);
   else if (process.argv[3] === "--tidy") process.exit(await tidyRun(port, process.argv[4] || "shots", process.argv[5] === "--baseline" ? process.argv[6] : null) ? 1 : 0);
+  else if (process.argv[3] === "--uploads") process.exit(await uploadsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--keyboard") process.exit(await keyboardRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);
   else await shots(port, process.argv[3] || "shots", (process.argv[4] || WIDTHS.join(",")).split(",").map(Number), (process.argv[5] || Object.keys(STATES).slice(0, 4).join(",")).split(","));

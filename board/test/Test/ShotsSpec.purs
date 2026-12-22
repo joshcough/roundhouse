@@ -20,10 +20,15 @@ import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Data.String (joinWith)
 import Data.Tuple (Tuple(..), fst, snd)
+import Effect (Effect)
 import Foreign.Object as O
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Unsafe.Coerce (unsafeCoerce)
+
+-- | No one watches how much is sent (to-do #2270: the Mock answers at once).
+noProgress :: Number -> Effect Unit
+noProgress _ = pure unit
 
 p1 :: String
 p1 = "/home/x/.roundhouse-bridge/shots/2026-12-11T10-20-30-123Z.png"
@@ -96,11 +101,11 @@ spec = describe "board pictures" do
     room (replicate 5 (up 1)) `shouldEqual` 0
   it "the upload posts the bytes with their type to /v1/shot and answers the path; an answer with no path is BadAnswer" do
     let bytes = (unsafeCoerce unit :: ArrayBuffer)
-    let ok = runMock (world [ Tuple "/v1/shot" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString p1) ]))) ]) (uploadShot "image/png" bytes)
+    let ok = runMock (world [ Tuple "/v1/shot" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString p1) ]))) ]) (uploadShot noProgress "image/png" bytes)
     (fst ok == Right p1) `shouldEqual` true
     (snd' ok).calls `shouldEqual` [ "SHOT image/png" ]
-    (fst (runMock (world [ Tuple "/v1/shot" (Right (fromObject O.empty)) ]) (uploadShot "image/png" bytes)) == Left BadAnswer) `shouldEqual` true
-    (fst (runMock (world [ Tuple "/v1/shot" (Left (Failed 429 "slow down")) ]) (uploadShot "image/jpeg" bytes)) == Left (Failed 429 "slow down")) `shouldEqual` true
+    (fst (runMock (world [ Tuple "/v1/shot" (Right (fromObject O.empty)) ]) (uploadShot noProgress "image/png" bytes)) == Left BadAnswer) `shouldEqual` true
+    (fst (runMock (world [ Tuple "/v1/shot" (Left (Failed 429 "slow down")) ]) (uploadShot noProgress "image/jpeg" bytes)) == Left (Failed 429 "slow down")) `shouldEqual` true
   it "story #277: a file rides as the bridge's own line after the pictures; files alone are \"(file only)\"; Send waits for it" do
     let c shots draft = canSendWith { draft, sending: false, shots, maxChars: 2000 }
     outgoingAll "read this" [ p1 ] [ l1 ] `shouldEqual` ("read this\n(screenshot: " <> p1 <> ")\n" <> l1)
@@ -170,10 +175,10 @@ spec = describe "board pictures" do
   it "story #277: the upload posts his name in a relay-safe query and answers path and line; no line is BadAnswer" do
     fileQuery "Q3 report (final)!.pdf" `shouldEqual` "name=Q3%20report%20%28final%29%21.pdf"
     let bytes = (unsafeCoerce unit :: ArrayBuffer)
-    let ok = runMock (world [ Tuple "/v1/file" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString f1), Tuple "line" (fromString l1) ]))) ]) (uploadFile "a.pdf" bytes)
+    let ok = runMock (world [ Tuple "/v1/file" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString f1), Tuple "line" (fromString l1) ]))) ]) (uploadFile noProgress "a.pdf" bytes)
     (fst ok == Right { path: f1, line: l1 }) `shouldEqual` true
     (snd ok).calls `shouldEqual` [ "FILE a.pdf" ]
-    (fst (runMock (world [ Tuple "/v1/file" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString f1) ]))) ]) (uploadFile "a.pdf" bytes)) == Left BadAnswer) `shouldEqual` true
+    (fst (runMock (world [ Tuple "/v1/file" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString f1) ]))) ]) (uploadFile noProgress "a.pdf" bytes)) == Left BadAnswer) `shouldEqual` true
   where
   mine = case _ of
     Mine m -> Just m

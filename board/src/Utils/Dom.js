@@ -209,21 +209,35 @@ export const revealTab = id => () => {
 // chat: the list jumped back, skipped, or would not leave the end. Who is scrolling: a touch on the page, then every
 // scroll event while it lasts and for 300 ms after the last one (the fling decelerating); a wheel the same. A scroll the
 // board makes itself, with nobody touching, does not count.
-const userScroll = {touching: 0, until: 0, on: false};
+// To-do #2271 (UI review): a tap is not a scroll. The 300 ms after a lift count only when his finger (or a held mouse)
+// moved the page; a tap (the pill, Send) leaves the end followed at once. Leaving the end (Board's ChatScrolled) asks
+// userActed: a touch, a press or a key in the last 600 ms (a card he opened scrolls the log after his tap).
+const userScroll = {touching: 0, mouse: false, moved: false, until: 0, acted: -1e9, on: false};
 const nowMs = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
 export const watchUserScroll = () => {
   if (userScroll.on || typeof document === "undefined") return;
   userScroll.on = true;
   const settle = () => { userScroll.until = nowMs() + 300; };
+  const act = () => { userScroll.acted = nowMs(); };
   const opt = {capture: true, passive: true};
-  document.addEventListener("touchstart", e => { userScroll.touching = e.touches ? e.touches.length : 1; settle(); }, opt);
-  const up = e => { userScroll.touching = e.touches ? e.touches.length : 0; settle(); };
+  document.addEventListener("touchstart", e => { userScroll.touching = e.touches ? e.touches.length : 1; userScroll.moved = false; act(); }, opt);
+  const up = e => { userScroll.touching = e.touches ? e.touches.length : 0; act(); if (userScroll.moved) settle(); };
   document.addEventListener("touchend", up, opt);
   document.addEventListener("touchcancel", up, opt);
-  document.addEventListener("wheel", settle, opt);
-  document.addEventListener("scroll", () => { if (userScroll.touching > 0 || nowMs() < userScroll.until) settle(); }, opt);
+  document.addEventListener("wheel", () => { settle(); act(); }, opt);
+  // a mouse held down (a scrollbar dragged, text being selected) and the keys (arrows, Page Up, Home) are his too
+  document.addEventListener("pointerdown", e => { if (e.pointerType !== "touch") { userScroll.mouse = true; userScroll.moved = false; act(); } }, opt);
+  const mouseUp = e => { if (e.pointerType !== "touch") { userScroll.mouse = false; act(); if (userScroll.moved) settle(); } };
+  document.addEventListener("pointerup", mouseUp, opt);
+  document.addEventListener("pointercancel", mouseUp, opt);
+  document.addEventListener("keydown", e => { const t = e.target; if (!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")))) { settle(); act(); } }, opt); // typing in the box is not scrolling
+  document.addEventListener("scroll", () => {
+    if (userScroll.touching > 0 || userScroll.mouse) { userScroll.moved = true; settle(); }
+    else if (nowMs() < userScroll.until) settle(); // a fling going on after the lift
+  }, opt);
 };
-export const userScrolling = () => userScroll.touching > 0 || nowMs() < userScroll.until;
+export const userScrolling = () => userScroll.touching > 0 || userScroll.mouse || nowMs() < userScroll.until;
+export const userActed = () => userScrolling() || nowMs() < userScroll.acted + 600;
 
 // To-do #1257: "sometimes I grab with my thumb and nothing happens". A long press on one of Claude's notes opens its
 // reactions. That press used to be four Halogen touch listeners on every note: listeners the page must answer before
@@ -346,16 +360,84 @@ const moreOf = c => {
   const more = c.scrollTop + c.clientHeight < c.scrollHeight - 40 ? "1" : "0";
   if (c.dataset.more !== more) c.dataset.more = more;
 };
+// To-do #2271 ("text just moves around, even when I'm trying to grab it"): the chat never moves under his eyes. At the
+// end (data-follow="1") it stays glued to the newest note; anywhere else the note at the top of what he sees stays
+// exactly where it is on screen, whatever lands late above or below it (pictures, history, a card, the header's lines).
+// Safari and the app's WKWebView have no CSS scroll anchoring, so the board keeps the place itself (and Chrome's is off,
+// .chatlog's overflow-anchor: none, so both behave alike). The place is that note and its top on the page (the page's
+// own scroll added back: a keyboard that scrolls the page moves nothing here); it is taken after every scroll, his or
+// the board's, and put back after every change of size or of the notes, in the ResizeObserver and MutationObserver
+// callbacks (after layout, before paint: no frame shows the move). While his finger or its fling moves the log
+// (to-do #1013) the end is not forced; the place is kept, and the 1 s tick's followCatchUp goes to the end after.
+const places = new WeakMap();
+const pageY = () => (typeof window !== "undefined" ? window.scrollY || 0 : 0);
+const notesOf = el => el.querySelector(":scope > .chatlog-notes");
+export const markPlace = el => {
+  const n = notesOf(el), kids = n ? n.children : [];
+  if (!kids.length || el.clientHeight === 0) { places.delete(el); return; } // nothing drawn, or the log off screen
+  const top = el.getBoundingClientRect().top;
+  let lo = 0, hi = kids.length - 1; // the first note whose foot is below the log's top: notes go down the page in order
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (kids[mid].getBoundingClientRect().bottom > top + 1) hi = mid; else lo = mid + 1; }
+  // the place is the first note that starts in view (what he reads from; a note cut at the top can change below its
+  // top without moving it), one with an id when one is near (a time line is drawn anew when the note after it changes)
+  const bottom = top + el.clientHeight;
+  let node = kids[lo], plain = null;
+  for (let j = lo; j < kids.length && j < lo + 8; j++) {
+    const t = kids[j].getBoundingClientRect().top;
+    if (t >= bottom) break;
+    if (t < top - 0.5) continue;
+    if (kids[j].id) { node = kids[j]; plain = null; break; }
+    if (!plain) plain = kids[j];
+  }
+  if (plain) node = plain;
+  places.set(el, {node, id: node.id || "", y: node.getBoundingClientRect().top + pageY(), st: el.scrollTop});
+};
+export const keepPlace = el => {
+  if (el.clientHeight === 0) { places.delete(el); return; }
+  if (el.dataset.follow === "1") {
+    if (!userScrolling()) { el.scrollTop = el.scrollHeight; markPlace(el); return; }
+    // his finger is on it: the place is kept now, and the end is taken once he lets go (the 1 s tick can wait behind a
+    // slow round, seconds on a slow link)
+    if (!el.__again) el.__again = setTimeout(() => { el.__again = 0; keepPlace(el); }, 350);
+  }
+  // UI review: a place taken before a scroll whose event has not come yet (his finger, the pill's jump to the end) is
+  // stale: putting it back undid his scroll (a slow drag off the end was pinned back, the pill did not go down)
+  const p = places.get(el);
+  if (p && Math.abs(el.scrollTop - p.st) <= 0.5) {
+    // a note drawn again as a new element (it has an id: a message or a note) is found by it
+    const node = p.node.isConnected ? p.node : (p.id ? document.getElementById(p.id) : null);
+    if (node && el.contains(node)) {
+      const dy = node.getBoundingClientRect().top + pageY() - p.y;
+      if (Math.abs(dy) >= 0.5) el.scrollTop += dy;
+    }
+  }
+  markPlace(el);
+};
 export const watchChatEnd = () => {
   if (typeof ResizeObserver !== "function") return;
   document.querySelectorAll(".chatlog[data-follow]").forEach(el => {
     if (!pinned.has(el)) {
       pinned.add(el);
-      const end = () => { if (el.dataset.follow === "1" && !userScrolling()) el.scrollTop = el.scrollHeight; };
-      el.__pin = new ResizeObserver(() => { const c = el.querySelector(":scope > .cards"); if (c) cutCards(el, c); end(); });
+      el.__pin = new ResizeObserver(() => { const c = el.querySelector(":scope > .cards"); if (c) cutCards(el, c); keepPlace(el); });
       el.__pin.observe(el);
-      if (typeof MutationObserver === "function") new MutationObserver(end).observe(el, {attributes: true, attributeFilter: ["data-follow"]});
+      // a scroll nobody made while it follows (the log clamped as a note was drawn again, shorter then taller, with no
+      // size change left for the observers to see) goes back to the end at once
+      el.addEventListener("scroll", () => {
+        if (el.dataset.follow === "1" && !userScrolling() && el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop = el.scrollHeight;
+        markPlace(el);
+      }, {passive: true});
+      if (typeof MutationObserver === "function") {
+        new MutationObserver(() => keepPlace(el)).observe(el, {attributes: true, attributeFilter: ["data-follow"]});
+        // a part drawn now (the notes' box, a card that came up) is watched at once, not at the next tick
+        new MutationObserver(() => watchChatEnd()).observe(el, {childList: true});
+      }
+      markPlace(el);
     }
+    // the notes themselves: one put in or taken out above his place (history, a merge), a picture swapped in, a line
+    // redrawn: put right at the end of the task that drew it, before it is painted (a redraw that measured the page half
+    // way, the composer fitting its text, could leave the log clamped short of its end with no size change to observe)
+    const n = notesOf(el);
+    if (n && !pinned.has(n) && typeof MutationObserver === "function") new MutationObserver(() => keepPlace(el)).observe(n, {childList: true, subtree: true, characterData: true});
     // its parts drawn since (the notes' box, a card that came up) are watched too
     for (const c of el.children) if (!pinned.has(c)) {
       pinned.add(c); el.__pin.observe(c);

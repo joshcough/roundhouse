@@ -42,6 +42,36 @@ export const callImpl = guardMs => req => (onError, onSuccess) => {
   return (e, onCErr, onCOk) => { alive = false; clearTimeout(timer); onCOk(); };
 };
 
+// To-do #2270: an upload (a picture, a file) that says how far it got. While it goes, the app (BoardShell, from
+// PhoneLink's pieces through the relay) and a browser's relay profile (Link.js) send `nr-upload` events on the page,
+// detail {id, sent, total}, with this call's id: each goes to onProgress (0 to 1, once per whole percent) and starts
+// the guard again, so the guard is "nothing moved for guardMs", never a slow link that keeps moving. An app too old to
+// send them: the guard runs from the start, as callImpl's.
+const UPLOAD_EVENT = "nr-upload";
+export const callUpImpl = guardMs => onProgress => req => (onError, onSuccess) => {
+  let alive = true, shown = -1, timer = null;
+  const h = handler();
+  const unreachable = {status: 0, type: "", body: "", base64: false};
+  if (!h) { onSuccess(unreachable); return (e, onCErr, onCOk) => onCOk(); }
+  const id = "b" + (++next);
+  const m = {v: req.v, id, method: req.method, path: req.path, want: req.want,
+    body: req.hasBody ? req.body : null, bodyType: req.bodyType === "" ? null : req.bodyType, bodyBase64: req.bodyBase64};
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => done(unreachable), guardMs); };
+  const heard = e => {
+    const d = e && e.detail;
+    if (!alive || !d || d.id !== id || !(d.total > 0)) return;
+    arm();
+    const pct = Math.floor(Math.max(0, Math.min(1, d.sent / d.total)) * 100);
+    if (pct !== shown) { shown = pct; try { onProgress(pct / 100)(); } catch (_) { /* the page went on */ } }
+  };
+  const off = () => { try { globalThis.removeEventListener(UPLOAD_EVENT, heard); } catch (_) { /* no window */ } };
+  const done = r => { if (alive) { alive = false; clearTimeout(timer); off(); onSuccess(r); } };
+  try { globalThis.addEventListener(UPLOAD_EVENT, heard); } catch (_) { /* no window: the guard alone */ }
+  arm();
+  Promise.resolve().then(() => h.postMessage(m)).then(r => done(shape(r)), () => done(unreachable));
+  return (e, onCErr, onCOk) => { alive = false; clearTimeout(timer); off(); onCOk(); };
+};
+
 // base64 both ways: his picture's bytes out, a picture's bytes back as a Blob and an object URL (img-src blob:).
 export const base64Of = buf => {
   const b = new Uint8Array(buf);

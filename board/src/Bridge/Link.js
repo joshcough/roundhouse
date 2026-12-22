@@ -498,13 +498,16 @@ export function createLink(p, {transportOpts = {}, now = () => Date.now(), rpcTi
     return answer;
   };
   // A long request (a picture, a long message): the head, then the pieces, each its own signed envelope.
-  L.rpcBytes = async (method, path, app, bytes, type, fields = {}) => {
+  // To-do #2270: onPiece(sent, total) after the head and after each piece, so the page can show how far it got.
+  L.rpcBytes = async (method, path, app, bytes, type, fields = {}, onPiece = null) => {
     startListening();
     const rid = randomId(), split = await rpcSplit(rid, bytes, type);
     const answer = reply(rid, "");
     try {
       await postPatiently(p.toBridge, await envelope(p.key, "rpc", {rid, method, path, app, pv: PROTOCOL, ...chatFields(fields), ...split.head}, p.device));
-      for (const piece of split.pieces) await postPatiently(p.toBridge, await envelope(p.key, "rpc-part", piece, p.device));
+      const total = split.pieces.length, told = (sent) => { try { if (onPiece) onPiece(sent, total); } catch (_) { /* the page went on */ } };
+      told(0);
+      for (const [i, piece] of split.pieces.entries()) { await postPatiently(p.toBridge, await envelope(p.key, "rpc-part", piece, p.device)); told(i + 1); }
     } catch (err) { const w = waiting.get(rid); if (w) { waiting.delete(rid); w.reject(err); } }
     return answer;
   };
@@ -668,7 +671,9 @@ export function installShell({win = globalThis, store = null, storage = globalTh
         if (m.bodyBase64) {
           const bytes = unb64(m.body);
           if (bytes.length > RPC_UPLOAD_MAX) return {status: 413, type: "application/json", body: JSON.stringify({error: {message: "too big to send through the relay (at most 1 MB)", code: "relay-size"}}), base64: false};
-          a = await link.rpcBytes(m.method, path, BOARD_APP, bytes, m.bodyType);
+          // to-do #2270: each piece sent is an nr-upload event with this call's id (Native.js callUpImpl), as the app sends them
+          const tell = (sent, total) => { try { win.dispatchEvent(new CustomEvent("nr-upload", {detail: {id: m.id, sent, total}})); } catch (_) { /* no window */ } };
+          a = await link.rpcBytes(m.method, path, BOARD_APP, bytes, m.bodyType, {}, tell);
         } else a = await link.rpc(m.method, path, BOARD_APP, m.body == null ? null : m.body);
         if (m.want === "bytes" && a.status === 200) return {status: 200, type: a.type, body: b64(a.body), base64: true};
         return {status: a.status, type: a.type, body: dec.decode(a.body), base64: false};

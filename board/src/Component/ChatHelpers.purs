@@ -21,6 +21,7 @@ module Component.ChatHelpers
   , composerRows
   , composerHeight
   , mergeRows
+  , newAtEnd
   , oldestT
   , newestNoteT
   , noteImages
@@ -345,6 +346,14 @@ mergeRows shown fresh =
     m = M.fromFoldable (map (\r -> Tuple (rowKey r) r) shown <> map (\r -> Tuple (rowKey r) r) fresh)
   in
     sortBy rowOrder (fromFoldable (M.values m)) -- thin bridge M9: views/thread.mjs threadOrder, the bridge's own order
+
+-- | To-do #2271: did a row come after the newest one shown (what the "New messages" pill is for)? Rows merged in above
+-- | (an older page, the history this device kept, a window that reaches further back) are not new.
+newAtEnd :: Array ThreadRow -> Array ThreadRow -> Boolean
+newAtEnd shown rows = case last shown, last rows of
+  Just a, Just b -> rowKey a /= rowKey b && rowOrder a b == LT
+  Nothing, Just _ -> true
+  _, _ -> false
 
 oldestT :: Array ThreadRow -> Maybe Number
 oldestT rows = rowT <$> head rows

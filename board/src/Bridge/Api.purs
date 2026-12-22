@@ -5,6 +5,7 @@ module Bridge.Api
   ( Env
   , ApiError(..)
   , errorText
+  , browserOnline
   , answerOf
   , forgetToken
   , bounded
@@ -28,6 +29,7 @@ import Effect (Effect)
 import Control.Alt ((<|>))
 import Data.Time.Duration (Milliseconds(..))
 import Effect.Aff (Aff, attempt, delay, parallel, sequential)
+import Effect.Aff.Compat (EffectFnAff, fromEffectFnAff)
 import Effect.Class (liftEffect)
 import Data.String.CodeUnits (take)
 import Effect.Ref (Ref)
@@ -38,6 +40,11 @@ import Utils.Prefs as Prefs
 import Web.File.Url (createObjectURL, revokeObjectURL)
 
 type Env = { key :: String, token :: Ref String }
+
+-- | To-do #2270: does the browser think it is on a network (an upload that failed offline says "no connection").
+foreign import browserOnline :: Effect Boolean
+
+foreign import xhrPostImpl :: { url :: String, headers :: Array (Array String), body :: ArrayBuffer, idleMs :: Number, answerMs :: Number } -> (Number -> Effect Unit) -> EffectFnAff { status :: Int, text :: String }
 
 data ApiError
   = Unreachable
@@ -103,9 +110,18 @@ answerOf status body =
 requestTimeout :: Number
 requestTimeout = 20000.0
 
--- | A picture's upload gets longer (megabytes over the tailnet).
-uploadTimeout :: Number
-uploadTimeout = 90000.0
+-- | An upload ends as Unreachable once nothing moved for this long (to-do #2270: no byte sent while it sends); a slow
+-- | link that keeps moving is never cut off.
+uploadIdle :: Number
+uploadIdle = 30000.0
+
+-- | Once every byte is sent, the bridge's answer (it writes the file) comes within this long.
+uploadAnswer :: Number
+uploadAnswer = 60000.0
+
+-- | To-do #2270: a picture is fetched for up to 2 minutes (a 1.8 MB one takes about 40 s on slow 3G).
+imageTimeout :: Number
+imageTimeout = 120000.0
 
 bounded :: forall a. Number -> Aff (Either ApiError a) -> Aff (Either ApiError a)
 bounded ms a = sequential (parallel a <|> parallel (delay (Milliseconds ms) $> Left Unreachable))
@@ -138,16 +154,15 @@ postRaw env path body = bounded requestTimeout do
     Left _ -> pure (Left Unreachable)
     Right res -> answer { status: res.status, text: res.text }
 
--- | Raw bytes with their content type (POST /v1/shot: his picture, docs/plans/2026-12-11-board-send-pictures.md).
-postBytes :: Env -> String -> String -> ArrayBuffer -> Aff (Either ApiError Json)
-postBytes env path mime body = bounded uploadTimeout do
+-- | Raw bytes with their content type (POST /v1/shot: his picture, docs/plans/2026-12-11-board-send-pictures.md). To-do
+-- | #2270: how much is sent goes to `progress` (0 to 1) as it goes (Api.js, an XMLHttpRequest: fetch cannot tell).
+postBytes :: Env -> (Number -> Effect Unit) -> String -> String -> ArrayBuffer -> Aff (Either ApiError Json)
+postBytes env progress path mime body = do
   token <- liftEffect (Ref.read env.token)
-  r <- attempt
-    if token == "" then fetch path { method: POST, body, headers: { "x-board-key": env.key, "content-type": mime } }
-    else fetch path { method: POST, body, headers: { "x-board-key": env.key, "content-type": mime, "authorization": "Bearer " <> token } }
-  case r of
-    Left _ -> pure (Left Unreachable)
-    Right res -> answer { status: res.status, text: res.text }
+  let
+    headers = [ [ "x-board-key", env.key ], [ "content-type", mime ] ] <> (if token == "" then [] else [ [ "authorization", "Bearer " <> token ] ])
+  r <- fromEffectFnAff (xhrPostImpl { url: path, headers, body, idleMs: uploadIdle, answerMs: uploadAnswer } progress)
+  pure (if r.status == 0 then Left Unreachable else answerOf r.status r.text)
 
 -- | A picture (GET /v1/images/<id>): an <img src> could not send the key, so the bytes come through fetch with it and the
 -- | page draws them from an object URL (the CSP allows blob: for img-src only).
@@ -156,7 +171,7 @@ revokeBlobUrl :: String -> Effect Unit
 revokeBlobUrl u = when (take 5 u == "blob:") (revokeObjectURL u)
 
 getBlobUrl :: Env -> String -> Aff (Either ApiError String)
-getBlobUrl env path = bounded requestTimeout do
+getBlobUrl env path = bounded imageTimeout do
   token <- liftEffect (Ref.read env.token)
   r <- attempt
     if token == "" then fetch path { method: GET, headers: { "x-board-key": env.key } }

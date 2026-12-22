@@ -517,7 +517,9 @@ test("long requests: pieces join back byte for byte in any order, each under the
   // at most two at a time
   for (let i = 0; i < 2; i++) { const r = rid(); assert.deepEqual(A.start(R.rpcCheck({rid: r, method: "POST", path: "/v1/shot", app: "chat", ...R.rpcSplit(r, buf, "image/png").head})), {ok: true}); }
   const r3 = rid();
-  assert.match(A.start(R.rpcCheck({rid: r3, method: "POST", path: "/v1/shot", app: "chat", ...R.rpcSplit(r3, buf, "image/png").head})).error, /slow down/);
+  const busy = A.start(R.rpcCheck({rid: r3, method: "POST", path: "/v1/shot", app: "chat", ...R.rpcSplit(r3, buf, "image/png").head}));
+  assert.match(busy.error, /slow down/);
+  assert.equal(busy.busy, true, "to-do #2270: busy, so the bridge answers 429 and the upload is tried again");
   // a long JSON body is checked as a short one is, once joined
   const B = R.rpcAssembler(), r4 = rid(), j = Buffer.from(JSON.stringify({answers: [], decision: "allow", pad: "x".repeat(5000)}));
   const s4 = R.rpcSplit(r4, j, "application/json");

@@ -613,7 +613,7 @@ svg.graph { overflow: visible; }
 
 /* chat */
 .chat { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
-.chatlog { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; }
+.chatlog { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; } /* to-do #2271: the board keeps his place itself (Utils/Dom.js keepPlace): Safari has no scroll anchoring */
 .chatlog-notes { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .sep { align-self: center; font-size: 11px; color: var(--dim); margin: 8px 0 2px; }
 .bubble { max-width: 85%; padding: 7px 11px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -675,7 +675,7 @@ svg.graph { overflow: visible; }
 .compose-row textarea, .compose-row input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; resize: none; }
 .send, .retry { background: var(--accent); border: 0; border-radius: 10px; padding: 8px 14px; color: #fff; cursor: pointer; }
 .send:disabled { background: var(--panel2); color: var(--dim); cursor: default; }
-.send-error { color: var(--warn); font-size: 12px; margin-bottom: 6px; }
+.send-error { color: var(--warn); font-size: 13px; margin-bottom: 6px; }
 .retry { padding: 2px 10px; }
 .count { font-size: 11px; color: var(--dim); text-align: right; margin-top: 4px; }
 .count.over { color: var(--bad); }
@@ -747,10 +747,14 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .copy-scratch { position: fixed; top: 0; left: -9999px; opacity: 0; }
 .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .pic { background: none; border: 1px solid var(--grid); border-radius: 8px; padding: 0; cursor: zoom-in; overflow: hidden; line-height: 0; }
-.pic img { display: block; max-width: 220px; max-height: 160px; width: auto; height: auto; }
+.pic img { display: block; max-width: 220px; max-height: 160px; } /* to-do #2271: drawn at its width and height attributes (ImagesHelpers.picBox), so its room is kept before it loads */
 .pic.zoomed { cursor: zoom-out; flex-basis: 100%; }
-.pic.zoomed img { max-width: 100%; max-height: none; }
+.pic.zoomed img { max-width: 100%; max-height: none; width: auto; height: auto; }
 .pic-loading, .pic-missing { font-size: 12px; color: var(--dim); padding: 6px 8px; line-height: 1.3; cursor: default; }
+/* to-do #2271: a picture of known size waits in a box of its own size (a blank canvas with the words over it) */
+.pic.sized { position: relative; padding: 0; }
+.pic.sized canvas { display: block; background: var(--panel); }
+.pic.sized .pic-word { position: absolute; top: 6px; left: 8px; right: 8px; }
 .chat .cards { padding: 4px 0; display: flex; flex-direction: column; gap: 8px; flex: none; white-space: normal; color: var(--text); font-size: 14px; }
 /* to-do #1338: at Huge text a card could be taller than the log, and at the end no note showed. The cards are cut to
    leave the newest note in view (--cards-max, set by Utils.Dom.watchChatEnd only when the cut is worth it) and scroll
@@ -1127,19 +1131,38 @@ body > .board { flex: 1 1 auto; height: auto; min-height: 0; }
 .chat.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .shot-tray { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; padding-top: 10px; max-height: 30vh; max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; } /* story #277 review: a full tray scrolls on its own, so the box and Send stay on screen; the top padding keeps the take-off's 44 px target inside it */
 .shot { position: relative; border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; background: var(--bg); line-height: 0; }
-.shot img { display: block; height: 64px; width: auto; max-width: 140px; object-fit: cover; }
-.shot.failed { border-color: var(--warn); }
-.shot-remove::after { content: ""; position: absolute; inset: -12px; } /* story #277 review: a 44 px target around the drawn 20 px */
-.shot-remove { position: absolute; top: 2px; right: 2px; background: rgba(0, 0, 0, 0.6); color: #fff; border: 0; border-radius: 10px; width: 20px; height: 20px; padding: 0; font-size: 11px; line-height: 20px; cursor: pointer; }
-.shot-state { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 10px; line-height: 1.3; padding: 2px 4px; }
-.shot.failed .shot-state { background: var(--warn); }
+/* to-do #2270: a square tile, so a tall photo is never a narrow strip with its words crammed in it */
+.shot img { display: block; width: 72px; height: 72px; object-fit: cover; }
+.shot.failed, .shot.waiting { border-color: var(--warn); }
+/* the take-off is a real 44 px button over the tile's corner; the drawn circle sits in its top right */
+.shot-remove { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: flex-start; justify-content: flex-end; }
+.shot-x { display: block; margin: 3px 3px 0 0; width: 22px; height: 22px; border-radius: 11px; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 12px; line-height: 22px; text-align: center; }
+.shot-remove:focus-visible { outline: none; } .shot-remove:focus-visible .shot-x { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* while it is not up: a few words (42%, Waiting, Failed) and a bar of how much is sent, along the tile's foot */
+.shot-state { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.2; padding: 3px 4px 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.shot-words { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-bar { display: block; width: 100%; height: 4px; margin-top: 3px; border: 0; border-radius: 2px; background: rgba(255, 255, 255, 0.25); overflow: hidden; -webkit-appearance: none; appearance: none; }
+.shot-bar::-webkit-progress-bar { background: rgba(255, 255, 255, 0.25); border-radius: 2px; }
+.shot-bar::-webkit-progress-value { background: var(--accent); border-radius: 2px; }
+.shot-bar::-moz-progress-bar { background: var(--accent); border-radius: 2px; }
+.shot.failed .shot-state, .shot.waiting .shot-state { background: rgba(0, 0, 0, 0.75); color: var(--warn); }
+/* a picture or file in trouble: a line of its own under the tray, words he can read and 44 px buttons */
+/* to-do #2270 review: one line per kind of trouble, capped so the box and Send always stay on a small screen */
+.shot-troubles { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; max-height: 30vh; overflow-y: auto; }
+.shot-trouble { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 8px; border: 1px solid var(--warn); border-radius: 10px; background: var(--panel2); color: var(--text); font-size: 13px; line-height: 1.35; }
+.trouble-words { flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
+.trouble-words .note-sign { color: var(--warn); }
+.trouble-acts { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.trouble-acts .chip { font-size: 13px; min-height: 36px; padding: 0 14px; border-radius: 10px; color: var(--text); cursor: pointer; }
+@media (pointer: coarse) { .trouble-acts .chip { min-height: 44px; } .send-error .retry { min-height: 44px; padding: 0 14px; } }
 .shot-note { color: var(--text); font-size: 12px; margin-bottom: 6px; max-height: 22vh; overflow-y: auto; } /* story #277: a long note never squeezes the chat away */
 .shot-note .note-line + .note-line { margin-top: 2px; }
 .shot-note .note-line.warn .note-sign { color: var(--warn); }
 /* Story #277: a file in the tray and in his bubble: a drawn type label (no emoji in UI), its name and its size. */
-.shot.file { line-height: 1.3; padding: 8px 30px 8px 8px; max-width: 280px; min-height: 64px; display: flex; flex-direction: column; justify-content: center; gap: 4px; background: var(--panel2); }
-.shot.file .shot-state { position: static; background: none; color: var(--dim); padding: 0; font-size: 12px; }
-.shot.file.failed .shot-state { background: none; color: var(--warn); }
+.shot.file { line-height: 1.3; padding: 8px 44px 8px 8px; max-width: 280px; min-height: 64px; display: flex; flex-direction: column; justify-content: center; gap: 4px; background: var(--panel2); }
+.shot.file .shot-state { position: static; background: none; color: var(--dim); padding: 0; font-size: 12px; font-weight: 400; text-align: left; }
+.shot.file .shot-bar { background: var(--grid); } .shot.file .shot-bar::-webkit-progress-bar { background: var(--grid); }
+.shot.file.failed .shot-state, .shot.file.waiting .shot-state { background: none; color: var(--warn); }
 .file-chip { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .file-type { flex: none; box-sizing: border-box; min-width: 36px; height: 44px; padding: 0 4px 6px; border: 1px solid var(--grid); border-radius: 4px 12px 4px 4px; display: flex; align-items: flex-end; justify-content: center; font: 700 10px/1 var(--mono); letter-spacing: .04em; color: var(--accent); background: var(--bg); }
 .file-text { display: flex; flex-direction: column; min-width: 0; }

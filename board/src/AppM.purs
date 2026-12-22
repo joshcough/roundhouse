@@ -48,9 +48,9 @@ instance MonadBridge AppM where
     env <- asks identity
     liftAff (getBlobUrl env p)
   dropImageUrl u = liftEffect (revokeBlobUrl u)
-  postShot m b = do
+  postShot f m b = do
     env <- asks identity
-    liftAff (postBytes env "../v1/shot" m b)
-  postFile n b = do
+    liftAff (postBytes env f "../v1/shot" m b)
+  postFile f n b = do
     env <- asks identity
-    liftAff (postBytes env ("../v1/file?" <> fileQuery n) "application/octet-stream" b)
+    liftAff (postBytes env f ("../v1/file?" <> fileQuery n) "application/octet-stream" b)

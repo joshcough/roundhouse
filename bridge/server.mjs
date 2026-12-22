@@ -656,6 +656,7 @@ export function watcherArgs(argv, cmd) {
 //                                                 checked, the bridge never calls the forge. GET /v1/stories names the
 //                                                 open to-dos and live agents on each story
 //   --todo-story <id> <owner/repo#n>|none         set or clear a row's story (this Mac only)
+//   --todo-title <id> <title>                     rename a row (roundhouse#485; this Mac only)
 //   --todo-group <id> <name>|none                 set or clear a row's hand-made group (story #358): the To-do panel
 //                                                 draws a group's rows under one header (a story's rows group by
 //                                                 themselves); --group <name> on --todo-add too
@@ -806,6 +807,11 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, every: v.toLowerCase() === "none" ? "none" : everyArg(v, "--todo-every " + id)}};
   }
   if (action === "group") return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, group: groupArg(P.list[1], "--todo-group " + id) || "none"}}; // story #358
+  if (action === "title") { // roundhouse#485: rename a row; the bridge checks it again (todos.mjs parseTodoTitle)
+    const v = P.list.slice(1).join(" ").replace(/\s+/g, " ").trim();
+    if (!v || v.startsWith("--")) throw new Error("--todo-title needs the new title: --todo-title " + id + " \"Release format: both changes\"");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, title: v}};
+  }
   if (action === "not-before") { // to-do #211: the server parses it again with its own clock
     const v = notBeforeArg(P.list[1], "--todo-not-before " + id);
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "notbefore", notBefore: v === "" ? "none" : v}};
@@ -1267,6 +1273,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-pass") { const t = j.todo || {}, y = t.yourStep; console.log("to-do #" + r.path.split("/")[3] + ": " + (t.turn === "you" ? "his move" + (y ? " (his step " + y.n + " of " + y.of + ": " + y.text + ")" : "") : "still " + (t.turn || "open"))); }
         else if (["--todo-every", "--todo-pause", "--todo-resume"].includes(todoCmd) || ((todoCmd === "--todo-done" || todoCmd === "--todo-step") && j.todo && j.todo.repeat && (j.run || j.notDue))) console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.repeat ? (j.run ? "run " + j.run.n + " recorded under Done (#" + j.run.id + ") · " : j.notDue ? "not due, nothing recorded · " : "") + "repeats " + todoRepeatText(j.todo.repeat) : "no longer repeats" + waitsText(j.todo))); // story #324
         else if (todoCmd === "--todo-group") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.group ? "in group \"" + j.todo.group + "\"" : "in no group"));
+        else if (todoCmd === "--todo-title") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo ? j.todo.title : "renamed"));
         else if (todoCmd === "--todo-story") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.story ? "story " + j.todo.story : "no story"));
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
@@ -1315,10 +1322,10 @@ export function main(argv, profile) {
   if (is("--ask")) { // to-do #242 (msg #384): checked here with the bridge's own rule, then POST /v1/questions
     const q = {text: String(P.pos.text || "").trim(), options: P.all("--option"), ...(has("--recommend") ? {recommended: flag("--recommend", "")} : {}), ...(has("--no-recommendation") ? {noRecommendation: flag("--no-recommendation", "")} : {}),
       ...(has("--default") ? {default: flag("--default", "")} : {}), ...(has("--expires") ? {expires: flag("--expires", "")} : {}), ...(has("--context") ? {context: flag("--context", "")} : {}),
-      ...(has("--your-step") ? {yourStep: P.all("--your-step")} : {}), ...(has("--no-work") ? {noWork: P.all("--no-work")} : {})};
+      ...(has("--your-step") ? {yourStep: P.all("--your-step")} : {}), ...(has("--no-work") ? {noWork: P.all("--no-work")} : {}), ...(has("--title") ? {title: flag("--title", "")} : {})};
     const askRow = has("--todo") ? String(flag("--todo", "")).replace(/^#/, "") : "";
     if (has("--todo") && !(/^\d+$/.test(askRow) && +askRow > 0)) { console.error("--ask --todo takes a to-do number: --todo 450; nothing was sent"); process.exit(2); }
-    try { questionNote(q); } catch (err) { console.error("--ask refused: " + err.message.replace(/^(yourStep|noWork|recommended|noRecommendation|options|default|expires|context|text)\b/, m => ({yourStep: "--your-step", noWork: "--no-work", recommended: "--recommend", noRecommendation: "--no-recommendation", options: "--option", default: "--default", expires: "--expires", context: "--context", text: "the question"})[m] || m) + "; nothing was sent"); process.exit(2); }
+    try { questionNote(q); } catch (err) { console.error("--ask refused: " + err.message.replace(/^(yourStep|noWork|recommended|noRecommendation|options|default|expires|context|text|title)\b/, m => ({title: "--title", yourStep: "--your-step", noWork: "--no-work", recommended: "--recommend", noRecommendation: "--no-recommendation", options: "--option", default: "--default", expires: "--expires", context: "--context", text: "the question"})[m] || m) + "; nothing was sent"); process.exit(2); }
     uploadImages().then(images => fetch(base() + "/v1/questions", {method: "POST", headers: authHeaders(), body: JSON.stringify({...q, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(askRow ? {todo: +askRow} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + (j.note && j.note.id) + " delivered" + (j.todo ? "; to-do #" + j.todo.id + " [question] " + j.todo.title : "") + (j.waits ? "; to-do #" + j.waits + " now waits on the answer" : "")); process.exit(0); })
       .catch(err => { console.error("--ask not sent: " + err.message); process.exit(1); });

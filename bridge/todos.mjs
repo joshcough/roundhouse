@@ -89,7 +89,7 @@
 //   (answers: true: his words are the answer, option or not; answers: false: a comment, it stays open). He may tick or delete one by hand (answered out loud);
 //   the coordinator may --todo-undo one that something other than his pick or tick closed (questionReopenable).
 //   Follow-up (to-do #1052): his pick never just makes the question disappear while its work is still to do. It makes a
-//   linked row "Doing: <answer>" (questionFollowUp): for Claude, or for him when Claude marked that answer as his step
+//   linked row named for the job (questionFollowUp, followUpName; roundhouse#485): for Claude, or for him when Claude marked that answer as his step
 //   (`[your step: a | b]`, --ask --your-step); none for an answer marked `[no work: c]` (--ask --no-work). It closes on its
 //   own signal (its worker's done report or merge, a closes-on) or by hand. Served: followUpOf {todo, title, answer} on
 //   the follow-up (tag "Follow-up", under the Questions chip) and followUp {todo, title, done} on the answered question.
@@ -209,7 +209,7 @@ export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 // A kind stored by an older bridge (state files written before the rename): read as the current one, never accepted from a client.
 const STORED_KINDS = {"for-josh": "for-you"};
 const KIND_ALIASES = {"for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story", "group", "pause", "resume", "drop", "every", "part"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "dismiss", "later", "back", "block", "unblock", "order", "closes", "decide", "seen", "priority", "start", "notbefore", "image", "step", "pass", "stale", "story", "group", "pause", "resume", "drop", "every", "part", "title"];
 export const TODO_PRIORITIES = ["high", "normal", "low"];
 // "high" | "normal" | "low" (any case, spaces trimmed); anything else throws {code: 400}.
 export function parsePriority(v) {
@@ -253,7 +253,7 @@ export const todoNotDue = (t, now = Date.now()) => todoRepeats(t) && todoNotYet(
 export const TODO_RUNS_KEEP = 20; // run records kept per recurring row
 export const TODO_REPEAT_KINDS = ["for-you", "for-claude"];
 export const TODO_SEEN_MAX = 250; // ids in one Mark all seen (todosSeen)
-export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "story", "every", "part"]; // every: a row's schedule (story #324); decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
+export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decide", "start", "notbefore", "image", "story", "every", "part", "title"]; // every: a row's schedule (story #324); decide: the asking Claude closes its own note question (--question-close), never a web page or an app; // this Mac only (server.mjs localCallerError); unblock is also
 // open to the apps' "Move to ready" on a bridge with a tailnet decision listener (server.mjs todoActionError)
 export const TODO_ORDER_MAX = 9999;
 export const TODO_IMAGES_MAX = 10; // pictures on one row (to-do #212)
@@ -882,6 +882,15 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
     if (had.length + fresh.length > TODO_IMAGES_MAX) throw fail(400, "#" + t.id + " has " + had.length + " pictures; at most " + TODO_IMAGES_MAX + " on a row");
     t.images = [...had, ...fresh];
     t.rev = ++box.last;
+    return {todo: t, changed: true};
+  }
+  if (action === "title") { // roundhouse#485: --todo-title renames a row (this Mac only); a source's row takes its source's title
+    if (todoIsExternal(t)) throw fail(400, "#" + t.id + " comes from its " + t.source + "; its title is the " + t.source + "'s");
+    const v = String(body && typeof body.title === "string" ? body.title : "").replace(/\s+/g, " ").trim();
+    if (!v) throw fail(400, "title: the new title, one line");
+    if (v.length > TODO_TITLE_MAX) throw fail(400, "title: at most " + TODO_TITLE_MAX + " characters");
+    if (t.title === v) return {todo: t, changed: false};
+    t.title = v; t.rev = ++box.last;
     return {todo: t, changed: true};
   }
   if (t.source === "question" && !["done", "undo", "delete"].includes(action)) throw fail(400, "#" + t.id + " is a question to him: only he ticks, un-ticks or deletes it (no waits, order or closes-on)");
@@ -1960,12 +1969,12 @@ const UNIT_MS = {s: 1000, m: 60000, min: 60000, h: 3600000, d: 86400000};
 const REC_RX = /\s*\(recommended\)\s*$/i;
 export function noteQuestion(line, opts = {}) { const q = questionParse(line, opts); delete q.marked; delete q.noRec; return q; }
 function questionParse(line, {minMs = QUESTION_EXPIRES_MIN_MS} = {}) {
-  let text = String(line == null ? "" : line), dflt = "", exp = null, noRec = null, yours = [], noWork = [];
+  let text = String(line == null ? "" : line), dflt = "", exp = null, noRec = null, yours = [], noWork = [], job = "";
   for (let br; (br = /\s*\[([^\[\]]*)\]\s*$/.exec(text));) { // trailing brackets, each `key: value; ...` (to-do #242: `no recommendation: <reason>` may stand in its own)
-    const parts = br[1].split(";").map(p => /^\s*(default|expires|no recommendation|your step|no work)\s*:\s*(.*?)\s*$/i.exec(p)).filter(Boolean);
+    const parts = br[1].split(";").map(p => /^\s*(default|expires|no recommendation|your step|no work|title)\s*:\s*(.*?)\s*$/i.exec(p)).filter(Boolean);
     if (!parts.length) break;
     text = text.slice(0, br.index);
-    for (const [, k, v] of parts) { const key = k.toLowerCase().replace(/\s+/g, " "); if (key === "default") dflt = v; else if (key === "expires") exp = v; else if (key === "your step") yours = v.split("|"); else if (key === "no work") noWork = v.split("|"); else noRec = v; }
+    for (const [, k, v] of parts) { const key = k.toLowerCase().replace(/\s+/g, " "); if (key === "default") dflt = v; else if (key === "expires") exp = v; else if (key === "your step") yours = v.split("|"); else if (key === "no work") noWork = v.split("|"); else if (key === "title") job = v; else noRec = v; }
   }
   const om = /\bOptions:\s*(.+?)\s*$/i.exec(text);
   const opts = om ? om[1].split("|").map(o => o.trim()).filter(Boolean) : [];
@@ -1985,7 +1994,7 @@ function questionParse(line, {minMs = QUESTION_EXPIRES_MIN_MS} = {}) {
   // each matched to an option (case and spacing aside); a word that names no option is dropped. They decide the follow-up.
   const named = list => [...new Set(list.map(x => options.find(o => optionKey(o) === optionKey(x))).filter(Boolean))];
   const optionsYours = named(yours), optionsNoWork = named(noWork).filter(o => !optionsYours.includes(o));
-  return {title: qTitle(text), options, ...(optionsYours.length ? {optionsYours} : {}), ...(optionsNoWork.length ? {optionsNoWork} : {}), ...(rec ? {recommended: rec} : {}), ...(why ? {noRecommendation: why} : {}), ...(pick ? {default: qTitle(pick).slice(0, 120)} : {}), expiresIn, marked, noRec};
+  return {title: qTitle(text), options, ...(optionsYours.length ? {optionsYours} : {}), ...(optionsNoWork.length ? {optionsNoWork} : {}), ...(qTitle(job) ? {jobTitle: qTitle(job).slice(0, QUESTION_JOB_TITLE_MAX)} : {}), ...(rec ? {recommended: rec} : {}), ...(why ? {noRecommendation: why} : {}), ...(pick ? {default: qTitle(pick).slice(0, 120)} : {}), expiresIn, marked, noRec};
 }
 // To-do #242: the note's words before a QUESTION: line (its other QUESTION: lines left out), so the row stands alone: blank
 // runs cut to one, trimmed, and past QUESTION_CONTEXT_MAX bytes the end kept (the words nearest the question), "…" first.
@@ -2090,6 +2099,7 @@ export function todosNoteQuestions(box, note, now = Date.now(), opts = {}) {
     if (q.noRecommendation) t.noRecommendation = q.noRecommendation; else delete t.noRecommendation; // why Claude has no pick (msg #383)
     if (q.optionsYours) t.optionsYours = q.optionsYours; else delete t.optionsYours; // to-do #1052: whose follow-up each answer makes
     if (q.optionsNoWork) t.optionsNoWork = q.optionsNoWork; else delete t.optionsNoWork;
+    if (q.jobTitle) t.jobTitle = q.jobTitle; else delete t.jobTitle; // roundhouse#485: the follow-up's title (--ask --title)
     if (q.context) t.detail = q.context; else delete t.detail; // the note's words before the question: the row stands alone
     if (pics.length) t.images = pics; // to-do #212: the note's pictures, so the row shows what it asks about
   };
@@ -2118,7 +2128,7 @@ export function todosNoteQuestions(box, note, now = Date.now(), opts = {}) {
 // options; absent: the recommended one, else refused), expires? (30m|2h|1d|never; absent: 2 h), context?}. Every field is
 // checked; a bad one throws a 400 whose message starts with the field's name. Answers the note's text: the context, then
 // one QUESTION: line the free-text parser reads back to exactly these fields (checked here too).
-export const QUESTION_ASK_OPTIONS_MIN = 2, QUESTION_ASK_OPTIONS_MAX = 4, QUESTION_ASK_TEXT_MAX = 300;
+export const QUESTION_ASK_OPTIONS_MIN = 2, QUESTION_ASK_OPTIONS_MAX = 4, QUESTION_ASK_TEXT_MAX = 300, QUESTION_JOB_TITLE_MAX = 80;
 export function questionNote(q) {
   const bad = (field, why) => { throw fail(400, field + ": " + why); };
   if (!q || typeof q !== "object" || Array.isArray(q)) bad("question", "send a JSON object {text, options, recommended | noRecommendation, default, expires, context}");
@@ -2159,6 +2169,8 @@ export function questionNote(q) {
   };
   const yours = answers("yourStep", q.yourStep), noWork = answers("noWork", q.noWork);
   if (noWork.some(o => yours.includes(o))) bad("noWork", "an answer is his step or no work, not both");
+  const job = plain("title", q.title, QUESTION_JOB_TITLE_MAX, {need: false}); // roundhouse#485: the short job title its follow-up row takes
+  if (/[;\[\]]/.test(job)) bad("title", "must not contain ; [ or ]");
   let expires = "";
   if (q.expires != null && q.expires !== "") {
     expires = plain("expires", q.expires, 20).toLowerCase();
@@ -2172,10 +2184,10 @@ export function questionNote(q) {
     if (/^QUESTION:/m.test(context)) bad("context", "no line may start with QUESTION: (one question per call)");
   }
   const line = "QUESTION: " + text + " Options: " + options.map(o => o === recommended ? o + " (recommended)" : o).join(" | ") +
-    " [" + (why ? "no recommendation: " + why + "; " : "") + "default: " + dflt + (yours.length ? "; your step: " + yours.join(" | ") : "") + (noWork.length ? "; no work: " + noWork.join(" | ") : "") + (expires ? "; expires: " + expires : "") + "]";
+    " [" + (why ? "no recommendation: " + why + "; " : "") + "default: " + dflt + (yours.length ? "; your step: " + yours.join(" | ") : "") + (noWork.length ? "; no work: " + noWork.join(" | ") : "") + (job ? "; title: " + job : "") + (expires ? "; expires: " + expires : "") + "]";
   const note = (context ? context + "\n\n" : "") + line;
   const back = noteQuestionsFull(note)[0]; // the free-text reader must give back exactly these fields
-  if (questionRefusal(note) || !back || back.options.join("|") !== options.join("|") || (back.recommended || "") !== recommended || back.default !== dflt || (back.noRecommendation || "") !== why || (back.optionsYours || []).join("|") !== yours.join("|") || (back.optionsNoWork || []).join("|") !== noWork.join("|")) bad("question", "could not be written as a note the bridge reads back the same; reword it");
+  if (questionRefusal(note) || !back || back.options.join("|") !== options.join("|") || (back.recommended || "") !== recommended || back.default !== dflt || (back.noRecommendation || "") !== why || (back.optionsYours || []).join("|") !== yours.join("|") || (back.optionsNoWork || []).join("|") !== noWork.join("|") || (back.jobTitle || "") !== job) bad("question", "could not be written as a note the bridge reads back the same; reword it");
   return note;
 }
 // Rows stored before to-do #212 with a note link and no pictures: each gets its note's pictures (findNote(id) answers the
@@ -2236,13 +2248,34 @@ export function todosLoneQuestion(box, text, {app = "", now = Date.now()} = {}) 
   return pick ? {row: open[0], pick} : null;
 }
 // To-do #1052: an answered question never just disappears while its work is still to do. His pick makes a follow-up row
-// linked both ways (question.followUp = row id, row.followUpOf = question id): "Doing: <answer>", for Claude (for-claude),
+// linked both ways (question.followUp = row id, row.followUpOf = question id): titled by followUpName, for Claude (for-claude),
 // or for him (for-you) when Claude marked that answer as his step ([your step: ...], --ask --your-step). An answer marked
 // [no work: ...] makes none. A row that already waits on the question (--ask --todo) IS its follow-up: linked, no twin.
 // It closes like any row: its worker's done report or merge (`work`, a brief with "To-do: #n"), a closes-on, or a hand
 // tick (his for his step). At the 200-open cap none is made (the question still closes). followUpMade (never served)
 // marks a row made here, so his un-tick of the question can take an untouched one back (questionFollowUpUndo).
-export const FOLLOW_UP_CLAUDE = "Doing: ", FOLLOW_UP_YOURS = "Your step: ", FOLLOW_UP_DONE = "Done: ";
+export const FOLLOW_UP_YOURS = "Your step: ", FOLLOW_UP_DONE = "Done: ";
+// Roundhouse#485: a follow-up's title says what the job is on its own, never "Doing: <answer>" ("Doing: Yes" says nothing).
+// It is the question's subject: the job title Claude gave (--ask --title), else the question's first clause without a
+// leading "Should I" / "Do you want me to", cut at a word near FOLLOW_UP_SUBJECT_MAX characters; then ": <answer>" unless
+// the answer is a plain yes / ok. His own step keeps "Your step: " in front. Rows made before keep their stored title.
+export const FOLLOW_UP_SUBJECT_MAX = 60;
+const PLAIN_YES_RX = /^(?:y|yes|yeah|yep|yup|ok|okay|k|sure|go|go ahead|do it|yes please|please do|sounds good|fine|👍)[.!]*$/i;
+const ASK_LEAD_RX = /^(?:(?:should|shall|can|may|could) (?:i|we)|do you want(?: me| us)?(?: to)?|would you like(?: me| us)?(?: to)?|want me to|(?:is it )?ok(?:ay)? (?:if i |to ))\s*/i;
+export function questionSubject(q) {
+  if (q && q.jobTitle) return q.jobTitle;
+  let s = questionBare(q && q.title).replace(/^QUESTION:\s*/i, "").replace(ASK_LEAD_RX, "");
+  const end = /[?;:!]|\.(?:\s|$)|,\s| [-–—] /.exec(s); // the first clause
+  if (end) s = s.slice(0, end.index);
+  s = s.replace(/\s+/g, " ").trim();
+  const max = FOLLOW_UP_SUBJECT_MAX;
+  if (s.length > max) { const sp = s.lastIndexOf(" ", max - 1); s = (sp >= max / 2 ? s.slice(0, sp) : s.slice(0, max - 1)).replace(/[\s,;:.-]+$/, "") + "…"; }
+  return s ? s[0].toUpperCase() + s.slice(1) : "";
+}
+export function followUpName(q, answer) {
+  const subject = questionSubject(q), a = String(answer || "").replace(/\s+/g, " ").trim();
+  return !subject ? a : PLAIN_YES_RX.test(a) ? subject : subject + ": " + a;
+}
 // A follow-up's title as served: a finished one made here reads "Done: <answer>", never "Doing:" (stored as made, so an
 // un-tick reads as before).
 const followUpTitle = t => t.followUpMade && t.done ? String(t.title || "").replace(/^(Doing|Your step): /, FOLLOW_UP_DONE) : t.title;
@@ -2256,7 +2289,7 @@ function questionFollowUp(box, q, answer, now) {
   if (openCount(box) >= TODOS_OPEN_MAX) return null;
   const mine = (q.optionsYours || []).includes(answer), ask = questionBare(q.title);
   const detail = (mine ? "Your step: it closes when you tick it." : "Claude's to do: it closes when that work lands (its worker reports done, or its change merges), or by hand.") + "\nAsked: " + ask + (q.detail ? "\n\n" + q.detail : "");
-  const t = todosAdd(box, {title: (mine ? FOLLOW_UP_YOURS : FOLLOW_UP_CLAUDE) + answer, kind: mine ? "for-you" : "for-claude", detail, app: q.app || "", note: q.note || 0, ...(q.images && q.images.length ? {images: q.images} : {})}, now);
+  const t = todosAdd(box, {title: (mine ? FOLLOW_UP_YOURS : "") + followUpName(q, answer), kind: mine ? "for-you" : "for-claude", detail, app: q.app || "", note: q.note || 0, ...(q.images && q.images.length ? {images: q.images} : {})}, now);
   t.followUpOf = q.id; t.followUpMade = true;
   q.followUp = t.id;
   return t;

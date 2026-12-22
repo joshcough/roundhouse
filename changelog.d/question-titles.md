@@ -1,0 +1,2 @@
+- An answered question's follow-up row is named for the job, not "Doing: <answer>": the question's subject (`--ask --title "<short job title>"`, else the question's first clause without "Should I"), then ": <answer>" unless the answer is a plain yes or ok. "Doing: Yes" becomes "Release format", and a picked option reads "Release format: Both changes" (roundhouse#485).
+- `--todo-title <to-do> "<title>"` renames any row from this Mac (a source's row keeps its source's title).

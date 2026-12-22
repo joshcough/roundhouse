@@ -89,13 +89,12 @@ a { color: var(--accent); }
 .conn { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
   background: var(--panel2); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 10px; min-height: 32px; cursor: pointer; }
 .conn.bad { color: var(--bad); }
-/* msg #1848: the plan chip left of the connection chip: "Week 19% · 5h 12%", just "19%" on a phone; warn when used is
-   ahead of the time gone, bad from 90%; words come with the colour (title, aria-label) */
-.plan-chip { font-size: 12px; color: var(--text); white-space: nowrap; flex: 0 1 auto; min-height: 32px; border-radius: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; }
+/* msg #1848: the plan chip left of the connection chip: the percent used alone ("19%", #2057), at every width; warn when
+   used is ahead of the time gone, bad from 90%; words come with the colour (title, aria-label, the popover) */
+.plan-chip { font-size: 12px; color: var(--text); white-space: nowrap; flex: none; min-height: 32px; border-radius: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; }
 .plan-chip.plan-chip-warn { color: var(--warn); border-color: var(--warn); }
 .plan-chip.plan-chip-bad { color: var(--bad); border-color: var(--bad); }
-.plan-chip .plan-chip-short { display: none; }
-@media (max-width: 600px) { .plan-chip { padding: 5px 8px; } .plan-chip .plan-chip-long { display: none; } .plan-chip .plan-chip-short { display: inline; } }
+@media (max-width: 600px) { .plan-chip { padding: 5px 8px; } }
 @media (pointer: coarse) { .plan-chip { min-height: 44px; } }
 .conn.reconnecting { color: var(--dim); }
 /* the bridge's or Claude's words when there are any ("Claude busy", "Wrong token: check Settings") */
@@ -632,9 +631,11 @@ svg.graph { overflow: visible; }
 /* story #326: search everything (Component.Search). The header's magnifier (its word hides on a phone), the sheet near
    the top (room for the keyboard on a phone), the hits as rows; a matched word is marked in an accent tint (gold is the
    brand), never colour alone: it is also bold. */
-.search-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 10px; min-height: 32px; cursor: pointer; font: inherit; font-size: 13px; }
+/* #2057: the magnifying glass alone (its aria-label and title say "Search"), the same square as the gear beside it, and
+   it grows with Text size as the gear does */
+.search-btn { display: inline-flex; align-items: center; justify-content: center; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 0; width: 2.4em; min-height: 32px; cursor: pointer; font: inherit; }
+.search-btn svg { width: 1.15em; height: 1.15em; display: block; }
 @media (hover: hover) { .search-btn:hover { border-color: var(--accent); } }
-@media (max-width: 600px) { .search-btn-word { display: none; } }
 @media (pointer: coarse) { .search-btn { min-height: 44px; min-width: 44px; justify-content: center; } }
 .search-sheet { align-items: flex-start; padding-top: 6vh; }
 .search-backdrop { position: absolute; inset: 0; }
@@ -2112,6 +2113,24 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
   .brand { gap: 6px; letter-spacing: .06em; font-size: 13px; }
   .brand-icon { width: 24px; height: 24px; border-radius: 6px; }
 }
+/* #2057: every top-bar control on one row at 390 px with the longest values (the plan's percent, "Direct · VPN", the
+   Claude menu, the relay gauge): on a phone the wordmark is the icon alone (the name stays for a screen reader; it was
+   cut to "R…" beside the Claude menu), the connection chip says the last part of its word ("VPN"; its popover and label
+   say all of it), and the relay gauge steps aside: the gear's dot warns from 80% and Settings > Connection has the
+   full bar. At the larger text sizes the icon steps aside too and the row is a little tighter, so the controls still
+   share one row (at Huge the search button went to a row of its own). */
+@media (max-width: 500px) {
+  .brand, .ts-big .brand { flex: 1 1 0; min-width: 24px; }
+  .brand .gold, .ts-big .brand .gold { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .top .conn-word.has-short { display: none; }
+  .top .conn-word-short { display: inline; }
+  .top .relay-gauge { display: none; }
+  .top .status { order: 5; }
+  .ts-big .top { gap: 4px; padding-left: 12px; padding-right: 12px; }
+  .ts-big .brand { min-width: 0; }
+  .ts-big .brand-icon { display: none; }
+}
+.conn-word-short { display: none; }
 /* #2010 review round 1: "New messages" was a gold button (gold is the brand, never a control): the Secondary chip */
 .new-pill { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); }
 @media (max-width: 500px) {

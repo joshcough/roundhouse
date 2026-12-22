@@ -25,7 +25,7 @@ import Data.Argonaut.Core (Json)
 import Data.Array (concatMap, filter, find, mapMaybe, null, sortBy)
 import Data.Foldable (maximum, minimum)
 import Data.Int (floor, round, toNumber)
-import Data.Maybe (Maybe(..), fromMaybe, isNothing, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, take, toLower)
 import Utils.Json (arr, boolOr, num, obj, str)
 import Utils.Time (clock, dayText, monthDay, span)
@@ -127,10 +127,11 @@ nbLabel = replaceAll (Pattern "-") (Replacement "\x2011")
 
 
 
--- | The header's chip (always visible): the week's percent USED ("Week 19%"), then the 5-hour window's when there is
--- | one ("5h 12%"). An account with a monthly allotment and no week: "Month 90% · resets Jan 1". `short` is the lead window's percent alone, for a phone. `tone` is "bad" from 90% used, "warn" when
--- | a window is used faster than its time has gone (pace), else "". `tip` spells it out for the title and aria-label.
-type PlanChip = { word :: String, long :: String, short :: String, tone :: String, tip :: String }
+-- | The header's chip (always visible): the lead window's percent USED and nothing else ("19%"; #2057: no "Week" or
+-- | "Month", no reset date: the popover says those). The lead is the week, else the first window (a monthly allotment).
+-- | `tone` is "bad" from 90% used, "warn" when the lead or the 5-hour window is used faster than its time has gone
+-- | (pace), else "". `tip` spells it out for the title and aria-label, the 5-hour window too.
+type PlanChip = { text :: String, tone :: String, tip :: String }
 
 planChip :: Number -> Number -> PlanUsage -> Maybe PlanChip
 planChip tz now p = do
@@ -143,15 +144,12 @@ planChip tz now p = do
     toneOf w = if w.used >= 90.0 then 2 else if paced w then 1 else 0
     worst = fromMaybe 0 (maximum (map toneOf shown))
     month = lead.key == "spend_limit" && lead.period == Just "monthly"
-    word = if lead.key == "seven_day" then "Week" else if month then "Month" else nbLabel lead.label
     what = if lead.key == "seven_day" then "this week's plan" else if month then "this month's plan" else "the " <> toLower lead.label <> (if lead.key == "five_hour" then " window" else "")
     tip = usedPct lead <> " of " <> what <> " used, resets " <> windowReset tz now lead
       <> maybe "" (\w -> ". 5-hour window: " <> usedPct w <> " used, resets in " <> span (w.resetsAt - now)) five
       <> (if worst == 2 then ". Almost used up." else if worst == 1 then ". Used faster than the time has gone." else "")
   pure
-    { word
-    , long: word <> " " <> usedPct lead <> maybe "" (\w -> " · 5h " <> usedPct w) five <> (if month && isNothing five then " · resets " <> windowReset tz now lead else "")
-    , short: usedPct lead
+    { text: usedPct lead
     , tone: if worst == 2 then "bad" else if worst == 1 then "warn" else ""
     , tip
     }

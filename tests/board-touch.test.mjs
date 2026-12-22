@@ -197,3 +197,16 @@ test("to-dos #2139 and #2063: a row's Reply is in the row, never floating over t
   assert.ok(has(coarse, ".row-extra", /min-height:\s*44px/));
   assert.match(read("board/src/Utils/RowFit.js"), /:scope > \.row-act/, "the row's tags leave Reply its room");
 });
+
+test("#2057: the top bar on a phone: the chip has no long and short words, Search is the icon at every width, and at 500 px or less the wordmark is the icon (the name kept for a screen reader), the connection chip says its short word and the relay gauge steps aside; at the larger sizes the icon steps aside too (node board/tools/header-check.mjs measures it)", () => {
+  assert.ok(!/plan-chip-long|plan-chip-short|search-btn-word/.test(css), "no long or short chip words and no Search word left in board.css");
+  assert.ok(has(topRules(), ".search-btn svg", /width:\s*1\.15em/), "the magnifying glass grows with Text size");
+  assert.ok(has(rulesIn(COARSE), ".search-btn", /min-width:\s*44px/), "search is 44 px wide under a finger");
+  const phone = rulesIn(/max-width: 500px/);
+  assert.ok(has(phone, ".brand .gold", /position:\s*absolute/) && has(phone, ".brand .gold", /clip:/), "the name is visually hidden, not removed");
+  assert.ok(!has(phone, ".brand .gold", /display:\s*none/), "a screen reader still reads Roundhouse");
+  assert.ok(has(phone, ".top .conn-word.has-short", /display:\s*none/) && has(phone, ".top .conn-word-short", /display:\s*inline/), "the connection chip's short word on a phone");
+  assert.ok(has(topRules(), ".conn-word-short", /display:\s*none/), "the short word is not drawn on a wider screen");
+  assert.ok(has(phone, ".top .relay-gauge", /display:\s*none/), "the relay gauge steps aside on a phone");
+  assert.ok(has(phone, ".ts-big .brand-icon", /display:\s*none/), "at the larger sizes the icon steps aside");
+});

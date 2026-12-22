@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {configDir} from "../tools/bridge-target.mjs";
 
 export const PROFILE_FILE = "claude-profile.json";
 export class ClaudeProfileError extends Error { constructor(m) { super(m); this.code = "CLAUDE_PROFILE"; } }
@@ -21,7 +22,7 @@ const exists = p => { try { fs.statSync(p); return true; } catch { return false;
 const tilde = (p, home) => String(p).replace(/^~(?=\/|$)/, home);
 const real = p => { try { return fs.realpathSync(p); } catch { return p; } }; // a symlinked folder is the same profile
 const short = (p, home) => p === home || p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
-export const defaultConfigDir = (home = os.homedir()) => path.join(home, ".claude");
+export const defaultConfigDir = (home = os.homedir()) => configDir({env: {}, home}); // the resolver's own rule (tools/bridge-target.mjs)
 
 /** The Claude profiles in use on this Mac, by folder name: ~/.claude, then ~/.claude-<name> with settings.json or projects/. */
 export function profilesOnMac(home = os.homedir()) {

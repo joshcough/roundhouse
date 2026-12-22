@@ -3,6 +3,13 @@ import CryptoKit
 import Security
 import Network
 
+/// To-do #2270: how far a long request (a picture, a file) got through the relay. Whoever starts one sets `report` for
+/// its task (`UploadProgress.$report.withValue(…) { … }`); `PhoneLink.rpc(…, bytes:…)` calls it with (sent, total)
+/// after the head and after each piece. The app's board shows it as a percent on the picture (BoardShell).
+public enum UploadProgress {
+    @TaskLocal public static var report: (@Sendable (Int, Int) -> Void)? = nil
+}
+
 /// The phone's end of the phone relay (PhoneRelay; docs/phone-approvals.md): pairing from the board's QR code, the open
 /// prompts, Allow / Deny. Stores the pairing in the Keychain (this device only, after first unlock never: when unlocked).
 @MainActor
@@ -287,9 +294,12 @@ public final class PhoneLink: ObservableObject {
         do {
             // each piece is signed as it goes, so one sent after a wait (a "slow down") is never older than its send
             try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc", body: b, device: deviceSigner!))
-            for p in split.pieces {
+            let total = split.pieces.count, report = UploadProgress.report
+            report?(0, total)
+            for (i, p) in split.pieces.enumerated() {
                 guard paired != nil else { throw PhoneRelay.Failure.notPaired }   // forgotten meanwhile
                 try await postPatiently(relay, s.channel.toBridge, try PhoneRelay.envelope(key, type: "rpc-part", body: p, device: deviceSigner!))
+                report?(i + 1, total)
             }
         } catch PhoneRelay.Failure.notPaired { throw PhoneRelay.Failure.notPaired } catch { throw relayFailed(s, error) }
         return try await reply(rid, path: "")

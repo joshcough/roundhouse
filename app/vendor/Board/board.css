@@ -1557,6 +1557,8 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 @container work-rows (max-width: 480px) { .ticket-line { min-width: 0; } }
 .ticket-src { flex: none; font-size: calc(12px * var(--ts, 1)); color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; line-height: calc(18px * var(--ts, 1)); } /* "Jira": what the key is */
 .ticket-link { margin-right: 4px; }
+button.ticket-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; } /* to-do #2307: a to-do's or story's "#41" is the link that opens it (a button: it does something on the board) */
+@media (pointer: coarse) { button.ticket-link { min-width: 44px; justify-content: center; } }
 .ticket-title-tap:hover { color: var(--accent); }
 .ticket-todo { background: none; border: 0; padding: 0; font: inherit; color: var(--dim); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; } /* a Jira card's to-do: opens it in the To do list */
 .ticket-todo:hover { color: var(--text); }

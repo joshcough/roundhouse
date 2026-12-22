@@ -27,7 +27,7 @@ save url id = fromEffectFnAff (saveImpl url id)
 -- | What the viewer says after a Save: nothing when the share sheet said it all (shared, or he closed it).
 saveNote :: String -> Maybe String
 saveNote = case _ of
-  "downloaded" -> Just "Saved to your downloads."
+  "downloaded" -> Just "Sent to your downloads."
   "shared" -> Nothing
   "cancelled" -> Nothing
   _ -> Just "Not saved: this device could not share or download the picture."

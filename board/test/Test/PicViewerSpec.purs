@@ -30,9 +30,9 @@ spec = describe "the picture viewer (to-do #2299)" do
   it "a Save under way says so; what it did is said after" do
     let f = htmlFacts (PicViewer.render (M.singleton "img_abc123" "blob:pic-1") v { saving = true })
     elem "text=Saving…" f `shouldEqual` true
-    let g = htmlFacts (PicViewer.render (M.singleton "img_abc123" "blob:pic-1") v { note = Just "Saved to your downloads." })
+    let g = htmlFacts (PicViewer.render (M.singleton "img_abc123" "blob:pic-1") v { note = Just "Sent to your downloads." })
     elem "testid=board.picViewer.note" g `shouldEqual` true
-    elem "text=Saved to your downloads." g `shouldEqual` true
+    elem "text=Sent to your downloads." g `shouldEqual` true
   it "no bytes yet, or none to be had: the words, Close, and no Save" do
     let loading = htmlFacts (PicViewer.render (M.singleton "img_abc123" imageLoading) v)
     elem "text=Loading picture…" loading `shouldEqual` true

@@ -114,6 +114,14 @@ async function main() {
         if (touch) { await tap(img.cx, img.cy); await sleep(80); await tap(img.cx, img.cy); } else await click(img.cx, img.cy, 1).then(() => sleep(80)).then(() => click(img.cx, img.cy, 2));
         await sleep(400);
         check(await scale() > 2, `${tag} ${who}: a double tap zooms in (scale ${await scale()})`);
+        if (touch) {
+          await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x: img.cx, y: img.cy}]});
+          for (let d = 30; d <= 600; d += 30) { await b.send("Input.dispatchTouchEvent", {type: "touchMove", touchPoints: [{x: img.cx, y: img.cy - d}]}); await sleep(16); }
+          await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(200);
+          const edge = await ev(`(() => { const i = document.querySelector('[data-testid="board.picViewer.img"]').getBoundingClientRect(), s = document.querySelector('[data-testid="board.picViewer.stage"]').getBoundingClientRect(); return i.height <= s.height + 1 ? Math.abs((i.top + i.bottom) / 2 - (s.top + s.bottom) / 2) < 6 : i.bottom >= s.bottom - 1; })()`);
+          check(edge, `${tag} ${who}: a pan stops at the picture's edge (no black past it)`);
+          await sleep(400);
+        }
         if (who === "claude") await shot(`${tag}-${who}-zoomed`);
         if (touch) { await tap(img.cx, img.cy); await sleep(80); await tap(img.cx, img.cy); } else await click(img.cx, img.cy, 1).then(() => sleep(80)).then(() => click(img.cx, img.cy, 2));
         await sleep(400);
@@ -142,13 +150,15 @@ async function main() {
           const want = who === "claude" ? fs.readFileSync(claudePic) : null;
           await ev(`document.querySelector(${JSON.stringify(sel)}).click()`); await sleep(300);
           const before2 = new Set(fs.readdirSync(downloads));
+          const imgAt = JSON.stringify(await rect('[data-testid="board.picViewer.img"]'));
           await ev(`document.querySelector('[data-testid="board.picViewer.save"]').click()`);
           let got = null;
           for (let i = 0; i < 50 && !got; i++) { await sleep(100); got = fs.readdirSync(downloads).find(f => !before2.has(f) && !f.endsWith(".crdownload")) || null; }
           check(!!got && got.endsWith(".png"), `${tag} ${who}: Save downloads ${got} (a .png)`);
           if (got && who === "claude") check(/^img_[a-z0-9]+\.png$/.test(got) && fs.readFileSync(path.join(downloads, got)).equals(want), `${tag} ${who}: the download is the picture's own bytes under its own name`);
           if (got && who === "mine") check(/^\d{4}-\d{2}-\d{2}T[\d-]+Z(-\d+)?\.png$/.test(got) && fs.readFileSync(path.join(downloads, got)).subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47])), `${tag} ${who}: the download is his picture's file under the bridge's name`);
-          check(await waitFor(`(document.querySelector('[data-testid="board.picViewer.note"]') || {}).textContent === "Saved to your downloads."`, 3000), `${tag} ${who}: the viewer says where it went`);
+          check(await waitFor(`(document.querySelector('[data-testid="board.picViewer.note"]') || {}).textContent === "Sent to your downloads."`, 3000), `${tag} ${who}: the viewer says where it went`);
+          check(JSON.stringify(await rect('[data-testid="board.picViewer.img"]')) === imgAt, `${tag} ${who}: the note after Save moves the picture not at all`);
           await shot(`${tag}-${who}-saved`);
           await ev(`document.querySelector('[data-testid="board.picViewer.close"]').click()`); await sleep(200);
         }

@@ -14,15 +14,17 @@ const stateOf = img => {
   if (!v || v.src !== img.currentSrc + "|" + img.getAttribute("src")) { v = {src: img.currentSrc + "|" + img.getAttribute("src"), s: 1, x: 0, y: 0}; st.set(img, v); }
   return v;
 };
-// keeps a zoomed picture's edges from leaving the screen's middle (a pan never loses it)
+// a zoomed picture pans only as far as it is bigger than the stage (UI review: never black past its edge)
 const clamp = (img, v) => {
   if (v.s <= 1) { v.s = 1; v.x = 0; v.y = 0; return; }
-  const w = img.offsetWidth * (v.s - 1) / 2, h = img.offsetHeight * (v.s - 1) / 2;
+  const stage = img.closest(STAGE), sw = stage ? stage.clientWidth : img.offsetWidth, sh = stage ? stage.clientHeight : img.offsetHeight;
+  const w = Math.max(0, (img.offsetWidth * v.s - sw) / 2), h = Math.max(0, (img.offsetHeight * v.s - sh) / 2);
   v.x = Math.max(-w, Math.min(w, v.x)); v.y = Math.max(-h, Math.min(h, v.y));
 };
 const draw = (img, v, dy = 0, animate = false) => {
   img.style.transition = animate ? "transform .18s ease-out" : "none";
   img.style.transform = `translate(${v.x}px, ${v.y + dy}px) scale(${v.s})`;
+  img.classList.toggle("zoomed", v.s > 1); // the cursor says a double-click zooms out and a drag pans
   const stage = img.closest(STAGE), back = stage && stage.closest(".pic-viewer");
   if (back) back.style.setProperty("--pic-viewer-fade", String(Math.max(0.35, 1 - Math.abs(dy) / 400)));
 };
@@ -111,7 +113,7 @@ export const install = () => {
     e.preventDefault();
     if (!h.img || !e.ctrlKey) return;
     const v = stateOf(h.img);
-    zoomAt(h.img, v, Math.max(1, Math.min(MAX, v.s * Math.exp(-e.deltaY / 100))), e.clientX, e.clientY);
+    zoomAt(h.img, v, Math.max(1, Math.min(MAX, v.s * Math.exp(Math.max(-0.25, Math.min(0.25, -e.deltaY / 100))))), e.clientX, e.clientY); // a step at most 1.28x (UI review)
     draw(h.img, v);
   }, {passive: false});
 };

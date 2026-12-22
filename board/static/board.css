@@ -762,10 +762,12 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .pic-viewer-bar .chip, .pic-viewer-bar .send { font-size: 15px; border-radius: 10px; min-height: 44px; min-width: 76px; padding: 0 16px; cursor: pointer; color: var(--text); }
 .pic-viewer-bar .send { color: #fff; }
 .pic-viewer-bar .send:disabled { color: var(--dim); }
-.pic-viewer-note { margin: 0 12px 8px; align-self: flex-end; max-width: 40ch; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 6px 10px; }
+/* UI review: the note floats over the stage under Save, so the picture never moves or shrinks when it shows */
+.pic-viewer-note { position: absolute; z-index: 1; top: calc(max(8px, env(safe-area-inset-top)) + 52px); right: max(12px, env(safe-area-inset-right)); margin: 0; max-width: min(40ch, calc(100% - 24px)); box-sizing: border-box; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 6px 10px; }
 .pic-viewer-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
-  padding: 0 max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+  margin: 0 max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); } /* a margin, not padding: the stage is the box a pan stops at */
 .pic-viewer-img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; -webkit-user-drag: none; -webkit-touch-callout: none; cursor: zoom-in; }
+.pic-viewer-img.zoomed { cursor: grab; }
 .pic-viewer-missing { color: var(--dim); font-size: 14px; }
 .pic-loading, .pic-missing { font-size: 12px; color: var(--dim); padding: 6px 8px; line-height: 1.3; cursor: default; }
 /* to-do #2291 UI review: a picture of unknown size waits in a picture-sized box, not a one-line one, so the thread

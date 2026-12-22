@@ -62,6 +62,10 @@ export const steadyCases = () => {
     f.notes.children[2].h += 60; f.notes.children[8].h -= 30; keepPlace(f.log);
     say("two changes above", f.top(13) - y);
   }
+  { // his scroll (or the pill's jump) whose event has not come yet, then a redraw: it is not undone
+    const f = back(); f.log.scrollTop = 988; f.notes.children[20].h += 10; keepPlace(f.log);
+    out.push("scroll not yet heard: " + (f.log.scrollTop === 988 ? "kept" : "undone to " + f.log.scrollTop));
+  }
   { // at the end (data-follow="1"): a picture lands in the newest note: still glued to the end
     const f = fakeLog(Array(30).fill(80), true); f.log.scrollTop = 1e9; markPlace(f.log);
     f.notes.children[29].h += 150; keepPlace(f.log);

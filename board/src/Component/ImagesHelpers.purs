@@ -7,12 +7,14 @@ module Component.ImagesHelpers
   , imagePlan
   , imageLoading
   , picBox
+  , sizedImage
   ) where
 
 import Prelude
 
 import Data.Int (round, toNumber)
 import Data.Maybe (Maybe(..))
+import Bridge.Types.Image (Image)
 
 import Data.Array (filter, fromFoldable, nub, takeEnd)
 import Data.Map (Map)
@@ -41,6 +43,12 @@ imagePlan cap wanted held =
 -- | To-do #2271: the box a picture of w x h px is drawn in, as board.css draws it (.pic img: at most 220 x 160, never
 -- | enlarged, its shape kept). Known before the bytes come, so the note keeps that room from its first paint and
 -- | nothing moves when the picture lands. Nothing: the size is not known (a picture he sent is named, not measured).
+-- | To-do #2271: an image whose size the thread did not say (his own pictures) with the one the device knows.
+sizedImage :: M.Map String { w :: Int, h :: Int } -> Image -> Image
+sizedImage m im = if im.w > 0 && im.h > 0 then im else case M.lookup im.id m of
+  Just s -> im { w = s.w, h = s.h }
+  Nothing -> im
+
 picBox :: Int -> Int -> Maybe { w :: Int, h :: Int }
 picBox w h
   | w <= 0 || h <= 0 = Nothing

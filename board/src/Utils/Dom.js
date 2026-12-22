@@ -205,28 +205,35 @@ export const revealTab = id => () => {
 // chat: the list jumped back, skipped, or would not leave the end. Who is scrolling: a touch on the page, then every
 // scroll event while it lasts and for 300 ms after the last one (the fling decelerating); a wheel the same. A scroll the
 // board makes itself, with nobody touching, does not count.
-const userScroll = {touching: 0, mouse: false, until: 0, on: false};
+// To-do #2271 (UI review): a tap is not a scroll. The 300 ms after a lift count only when his finger (or a held mouse)
+// moved the page; a tap (the pill, Send) leaves the end followed at once. Leaving the end (Board's ChatScrolled) asks
+// userActed: a touch, a press or a key in the last 600 ms (a card he opened scrolls the log after his tap).
+const userScroll = {touching: 0, mouse: false, moved: false, until: 0, acted: -1e9, on: false};
 const nowMs = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
 export const watchUserScroll = () => {
   if (userScroll.on || typeof document === "undefined") return;
   userScroll.on = true;
   const settle = () => { userScroll.until = nowMs() + 300; };
+  const act = () => { userScroll.acted = nowMs(); };
   const opt = {capture: true, passive: true};
-  document.addEventListener("touchstart", e => { userScroll.touching = e.touches ? e.touches.length : 1; settle(); }, opt);
-  const up = e => { userScroll.touching = e.touches ? e.touches.length : 0; settle(); };
+  document.addEventListener("touchstart", e => { userScroll.touching = e.touches ? e.touches.length : 1; userScroll.moved = false; act(); }, opt);
+  const up = e => { userScroll.touching = e.touches ? e.touches.length : 0; act(); if (userScroll.moved) settle(); };
   document.addEventListener("touchend", up, opt);
   document.addEventListener("touchcancel", up, opt);
-  document.addEventListener("wheel", settle, opt);
-  // to-do #2271: a mouse held down (a scrollbar dragged, text being selected) and the keys (arrows, Page Up, Home) are his
-  // too: only his own scroll takes the chat off its end, and nothing follows the end under a held mouse
-  document.addEventListener("pointerdown", e => { if (e.pointerType !== "touch") { userScroll.mouse = true; settle(); } }, opt);
-  const mouseUp = e => { if (e.pointerType !== "touch") { userScroll.mouse = false; settle(); } };
+  document.addEventListener("wheel", () => { settle(); act(); }, opt);
+  // a mouse held down (a scrollbar dragged, text being selected) and the keys (arrows, Page Up, Home) are his too
+  document.addEventListener("pointerdown", e => { if (e.pointerType !== "touch") { userScroll.mouse = true; userScroll.moved = false; act(); } }, opt);
+  const mouseUp = e => { if (e.pointerType !== "touch") { userScroll.mouse = false; act(); if (userScroll.moved) settle(); } };
   document.addEventListener("pointerup", mouseUp, opt);
   document.addEventListener("pointercancel", mouseUp, opt);
-  document.addEventListener("keydown", e => { const t = e.target; if (!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")))) settle(); }, opt); // typing in the box is not scrolling
-  document.addEventListener("scroll", () => { if (userScrolling()) settle(); }, opt);
+  document.addEventListener("keydown", e => { const t = e.target; if (!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")))) { settle(); act(); } }, opt); // typing in the box is not scrolling
+  document.addEventListener("scroll", () => {
+    if (userScroll.touching > 0 || userScroll.mouse) { userScroll.moved = true; settle(); }
+    else if (nowMs() < userScroll.until) settle(); // a fling going on after the lift
+  }, opt);
 };
 export const userScrolling = () => userScroll.touching > 0 || userScroll.mouse || nowMs() < userScroll.until;
+export const userActed = () => userScrolling() || nowMs() < userScroll.acted + 600;
 
 // To-do #1257: "sometimes I grab with my thumb and nothing happens". A long press on one of Claude's notes opens its
 // reactions. That press used to be four Halogen touch listeners on every note: listeners the page must answer before
@@ -379,7 +386,7 @@ export const markPlace = el => {
     if (!plain) plain = kids[j];
   }
   if (plain) node = plain;
-  places.set(el, {node, id: node.id || "", y: node.getBoundingClientRect().top + pageY()});
+  places.set(el, {node, id: node.id || "", y: node.getBoundingClientRect().top + pageY(), st: el.scrollTop});
 };
 export const keepPlace = el => {
   if (el.clientHeight === 0) { places.delete(el); return; }
@@ -389,8 +396,10 @@ export const keepPlace = el => {
     // slow round, seconds on a slow link)
     if (!el.__again) el.__again = setTimeout(() => { el.__again = 0; keepPlace(el); }, 350);
   }
+  // UI review: a place taken before a scroll whose event has not come yet (his finger, the pill's jump to the end) is
+  // stale: putting it back undid his scroll (a slow drag off the end was pinned back, the pill did not go down)
   const p = places.get(el);
-  if (p) {
+  if (p && Math.abs(el.scrollTop - p.st) <= 0.5) {
     // a note drawn again as a new element (it has an id: a message or a note) is found by it
     const node = p.node.isConnected ? p.node : (p.id ? document.getElementById(p.id) : null);
     if (node && el.contains(node)) {

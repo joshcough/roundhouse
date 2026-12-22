@@ -48,6 +48,7 @@ import Data.Tuple (Tuple(..))
 import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), agentWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
+import Component.ImagesHelpers (sizedImage)
 import Data.Array (elem, filter, index, mapWithIndex, null)
 import Data.Array as Data.Array
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -117,6 +118,7 @@ type Props =
   , follow :: Boolean
   -- | story #212: the Starred list is shown instead of the conversation; the list; whether it came; stars on their way
   , starredOpen :: Boolean
+  , sizes :: M.Map String { w :: Int, h :: Int } -- to-do #2271: his pictures' sizes, known before they load
   , stars :: Array Star
   , starsLoaded :: Boolean
   , starring :: Array String
@@ -486,10 +488,11 @@ cells p = mapWithIndex cell its
   cellOf it = case it of
     Separator _ -> base it false false "" []
     Trace _ -> base it false false "" []
-    Mine x -> base it false false (pics x.shots) []
+    -- to-do #2271: his pictures get their box before they load (their size from when he sent them or saw them)
+    Mine x -> let y = x { shots = map (sizedImage p.sizes) x.shots } in base (Mine y) false false (pics y.shots) []
     Theirs x -> base it (p.reactOpen == Just x.id) (elem x.id p.reacting) (pics x.images <> "|" <> refLook x.key x.text) (fromMaybe [] (M.lookup x.id p.noteQs))
   base it open busy look qs = { it, refs: p.refs, images: p.images, zoomed: p.zoomed, open, busy, look, qs }
-  pics ims = joinWith "," (ims <#> \im -> im.id <> "=" <> fromMaybe "-" (M.lookup im.id p.images) <> (if elem im.id p.zoomed then "+" else ""))
+  pics ims = joinWith "," (ims <#> \im -> im.id <> ":" <> show im.w <> "x" <> show im.h <> "=" <> fromMaybe "-" (M.lookup im.id p.images) <> (if elem im.id p.zoomed then "+" else ""))
   refLook key text = joinWith "," (map (show <<< target p.refs) (keepOn ("refs:" <> key) text \_ -> refsIn text))
 
 -- | The references in a note's words (outside web addresses), each as written.

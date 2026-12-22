@@ -51,12 +51,12 @@ domId s = "row-" <> replaceAll (Pattern ":") (Replacement "-") (replaceAll (Patt
 -- | size when it is known (to-do #2271: the note does not grow under his eyes when the bytes land).
 picture :: forall w. Map String String -> Array String -> String -> Image -> HH.HTML w Action
 picture urls zoomed label im = case M.lookup im.id urls of
-  Just u | u == imageLoading -> waiting "pic-loading" "loading picture…"
-  Just "" -> waiting "pic-missing" "picture not available"
+  Just u | u == imageLoading -> waiting "pic-loading" "Loading picture…"
+  Just "" -> waiting "pic-missing" "Picture not available"
   Just url ->
     HH.button [ cls [ "pic", clsIf (elem im.id zoomed) "zoomed" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleImage im.id, testId ("ai.image." <> im.id), HP.title "Click to enlarge or shrink" ]
       [ HH.img ([ HP.src url, HP.alt label ] <> maybe [] (\b -> [ HP.width b.w, HP.height b.h ]) box) ]
-  Nothing -> waiting "pic-loading" "loading picture…"
+  Nothing -> waiting "pic-loading" "Loading picture…"
   where
   box = picBox im.w im.h
   waiting c words = case box of

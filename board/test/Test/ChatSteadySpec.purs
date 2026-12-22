@@ -8,12 +8,13 @@ import Prelude
 
 import Bridge.Types.Thread (ThreadRow(..))
 import Component.Action (Action)
-import Component.ImagesHelpers (imageLoading, picBox)
+import Component.ImagesHelpers (imageLoading, picBox, sizedImage)
 import Component.View (picture)
 import Data.Array (filter)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), contains)
+import Data.Tuple (Tuple(..))
 import Component.ChatHelpers (newAtEnd)
 import Effect (Effect)
 import Effect.Class (liftEffect)
@@ -39,6 +40,7 @@ spec = describe "To-do #2271: the chat stays put" do
       , "new note while back: moved 0, scroll kept"
       , "note drawn again: moved 0"
       , "two changes above: moved 0"
+      , "scroll not yet heard: kept"
       , "follow: gap 10"
       , "hidden: untouched"
       ]
@@ -54,6 +56,11 @@ spec = describe "To-do #2271: the chat stays put" do
     picBox 300 900 `shouldEqual` Just { w: 53, h: 160 }
     picBox 1200 300 `shouldEqual` Just { w: 220, h: 55 }
     picBox 0 0 `shouldEqual` Nothing
+  it "his own pictures take the size the device knows; a size the thread gave wins" do
+    let m = M.fromFoldable [ Tuple "a.png" { w: 600, h: 400 } ]
+    sizedImage m { id: "a.png", w: 0, h: 0 } `shouldEqual` { id: "a.png", w: 600, h: 400 }
+    sizedImage m { id: "b.png", w: 0, h: 0 } `shouldEqual` { id: "b.png", w: 0, h: 0 }
+    sizedImage m { id: "a.png", w: 10, h: 20 } `shouldEqual` { id: "a.png", w: 10, h: 20 }
   it "a loading picture of known size is drawn in that box, and the picture itself at it" do
     let im = { id: "img_abcdef12", w: 600, h: 400 }
     canvasSizes (picture (M.singleton im.id imageLoading) [] "p" im) `shouldEqual` [ "canvas 220x147" ]

@@ -33,6 +33,7 @@ module Utils.Dom
   , growComposer
   , watchUserScroll
   , userScrolling
+  , userActed
   , watchLongPress
   , watchTouches
   , chatAtEnd
@@ -84,6 +85,8 @@ foreign import pageHidden :: Effect Boolean
 foreign import watchUserScroll :: Effect Unit
 -- | True while he touches the page or a scroll he started is still moving: no programmatic scroll may fight it.
 foreign import userScrolling :: Effect Boolean
+-- | To-do #2271: a touch, a press or a key in the last 600 ms, or a scroll of his going on: only then does the chat leave its end.
+foreign import userActed :: Effect Boolean
 -- | To-do #1257: a long press (500 ms, a still finger) on an element with data-press="<note id>" gives the id. Passive
 -- | listeners on the document, installed once (Init): no note carries a touch listener a scroll would wait on.
 foreign import watchLongPress :: (Int -> Effect Unit) -> Effect Unit

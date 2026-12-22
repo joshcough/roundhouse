@@ -19,6 +19,10 @@ module Utils.Pictures
   , fileInfo
   , fileBytes
   , terminalPath
+  , keptSizes
+  , keepSize
+  , bytesSize
+  , urlSize
   ) where
 
 import Prelude (Unit)
@@ -70,3 +74,15 @@ thumbUrl bytes mime = fromEffectFnAff (thumbUrlImpl bytes mime)
 
 prepImage :: Boolean -> File -> Aff Prepared
 prepImage slow f = fromEffectFnAff (prepImageImpl (if slow then "slow" else "fast") f)
+
+-- | To-do #2271: his pictures' sizes kept on the device (Pictures.js), so each keeps its box before it loads.
+foreign import keptSizes :: Effect (Array { id :: String, w :: Int, h :: Int })
+foreign import keepSize :: String -> Int -> Int -> Effect Unit
+foreign import bytesSizeImpl :: ArrayBuffer -> String -> EffectFnAff { w :: Int, h :: Int }
+foreign import urlSizeImpl :: String -> EffectFnAff { w :: Int, h :: Int }
+
+bytesSize :: ArrayBuffer -> String -> Aff { w :: Int, h :: Int }
+bytesSize b t = fromEffectFnAff (bytesSizeImpl b t)
+
+urlSize :: String -> Aff { w :: Int, h :: Int }
+urlSize u = fromEffectFnAff (urlSizeImpl u)

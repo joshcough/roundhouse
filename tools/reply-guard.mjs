@@ -67,7 +67,9 @@ const readOnly = b => READ_TOOLS.has(b.name) || (b.name === "Bash" && /^\s*(cat|
 //     call to the CLI printed the bridge's receipt for a delivered note (#387)
 //   text: the turn's final text (the assistant's words after its last tool or hook feedback)
 //   toolsAfterHook: a tool ran after the last hook feedback (after a refusal: the session went on working)
-//   quiet (renewOnly, its old name): a housekeeping turn that stays silent (#367). Its input is a task notice (never a
+//   quiet (renewOnly, its old name): a turn that stays silent. #457: any turn that owes the user no reply (owesReply:
+//     no typed prompt, no unanswered TERMINAL MSG/ANSWER/GRANT/QUESTION EXPIRED). Before #457 (#367), only a
+//     housekeeping turn: its input is a task notice (never a
 //     prompt typed by the person) and nothing in it needs an answer (no TERMINAL MSG, GRANT, REPORT, ANSWER), and either
 //     - every watcher header seen is QUEUE READY or MERGE QUEUE (maybe with WATCH RENEW/DUPLICATE) and no worker was
 //       started and no file edited (QUEUE READY at the worker cap; a merge's worktree cleanup), or
@@ -102,9 +104,27 @@ export function lastTurn(entries, extra = "") {
   const earWake = /EAR GUARD WAKE/.test(seen) && !MESSAGE_RX.test(seen) && restartOnly; // EAR GUARD WAKE (story #362): the ear guard woke the session only to restart its watcher
   const inText = textOf(blocks(input));
   const waiting = NOTICE_RX.test(inText) && WAITING_RX.test(inText) && !MESSAGE_RX.test(inText + "\n" + results) && !tools.some(b => WORK_TOOLS.has(b.name)); // #384
-  const quiet = earWake || waiting || fromTask && (queueish ? !tools.some(b => WORK_TOOLS.has(b.name))
+  const quiet = earWake || waiting || !owesReply(inText, seen, tools, failed) || fromTask && (queueish ? !tools.some(b => WORK_TOOLS.has(b.name))
     : heads.length ? restartOnly : restartOnly && tools.some(watcherStart) && (!!String(extra).trim() || tools.some(readOnly)));
   return {quiet, renewOnly: quiet, key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: delivered || tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook};
+}
+
+// #457 (to-do #2201): does this turn owe the user a reply? Only when it handled a message from him that is owed one:
+//   - a prompt typed at the terminal (the input is neither a task notice nor a watcher line), or
+//   - a TERMINAL MSG, ANSWER, GRANT or QUESTION EXPIRED line the turn saw (its input, the watcher's output or a tool's
+//     result) whose row no CLI call of the turn answered (--done n, --read n, --reply n; a call that failed answered nothing).
+// Everything else (a task's end, a worker's report, REPORT, PEER MSG, TODO READY/IDLE, WATCH RENEW, QUEUE READY, MERGE
+// QUEUE, REACTION...) ends quietly (#1966: no notes for invisible work). Rows the bridge still counts as unanswered are
+// the stop guard's owed check (bridge-hook.mjs owedText), not this one.
+const OWED_LINE_RX = /^(?:TERMINAL MSG|ANSWER|GRANT|QUESTION EXPIRED) #(\d+)/gm;
+const ANSWERS_RX = /\s--(?:done|read|reply)[\s=]+#?(\d+)/g;
+function owesReply(inText, seen, tools, failed) {
+  const typed = !NOTICE_RX.test(inText) && !new RegExp(HEADER_RX.source, "m").test(inText.trimStart().split("\n")[0]);
+  if (typed) return true;
+  const answered = new Set(tools.filter(b => b.name === "Bash" && !failed.has(b.id))
+    .flatMap(b => String(b.input && b.input.command || "").split(/\n|;|&&|\|\|/).filter(seg => RUNS_CLI.test(seg)))
+    .flatMap(seg => [...seg.matchAll(ANSWERS_RX)].map(m => m[1])));
+  return [...String(seen).matchAll(OWED_LINE_RX)].some(m => !answered.has(m[1]));
 }
 
 // The output file a task notice names (<output-file>…</output-file>), so the hook can look for WATCH RENEW in it.

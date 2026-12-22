@@ -64,7 +64,7 @@ spec = describe "a waiting row says why (to-do #2195)" do
     let f = facts [] []
     hasLike "text=Waits until Jan " f `shouldEqual` true
     has "text=Waits on #20 Ship the fix" f `shouldEqual` true
-    has "text=Waits on #20 Ship the fix, #22 Write the release note" f `shouldEqual` true
+    has "text=, #22 Write the release note" f `shouldEqual` true -- to-do #2204: a piece per wait (RowFit counts the hidden ones)
     has "text=Waits on agent build-fix (failed)" f `shouldEqual` true
     has "text=Waits on PR #462" f `shouldEqual` true
     map (\n -> has ("testid=ai.todos.waitwhy." <> show n) f) [ 21, 22, 23, 24, 25 ] `shouldEqual` [ true, true, true, true, true ]
@@ -88,7 +88,7 @@ spec = describe "a waiting row says why (to-do #2195)" do
     let f = facts [] []
     has "text=▾ Blocked 4" f `shouldEqual` true
     has "text=▾ Scheduled 1" f `shouldEqual` true
-    has "text= · each starts on its date" f `shouldEqual` true
+    has "text=\x00a0· each starts on its date" f `shouldEqual` true
     before "testid=ai.todos.blocked" "testid=ai.todos.scheduled" f `shouldEqual` true
     before "testid=ai.todos.scheduled" "testid=ai.todos.row.21" f `shouldEqual` true
     let g = facts [] [ "~scheduled" ]

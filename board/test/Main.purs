@@ -88,6 +88,7 @@ import Test.TodoDismissSpec as TodoDismiss
 import Test.TodoLaterSpec as TodoLater
 import Test.TodoRepeatSpec as TodoRepeat
 import Test.TodoBlockedWhySpec as TodoBlockedWhy
+import Test.UiPolishSpec as UiPolish
 import Test.TodoGroupsSpec as TodoGroups
 import Test.TodoWorkSpec as TodoWork
 import Test.TodoEndedSpec as TodoEnded
@@ -181,6 +182,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoLater.spec
   TodoRepeat.spec
   TodoBlockedWhy.spec
+  UiPolish.spec
   TodoGroups.spec
   TodoWork.spec
   TodoEnded.spec

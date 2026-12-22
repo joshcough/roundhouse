@@ -57,7 +57,10 @@ function fitAll() {
     const pinned = pinnedEls.reduce((a, c) => a + c.getBoundingClientRect().width, 0);
     const room_ = Math.max(room, Math.ceil(pinned + gap * pinnedEls.length + 1)); // review (story #253): the pinned ones always fit whole, never clipped
     const keep = keepCount(chips.map(c => c.getBoundingClientRect().width), room_, pinned + gap * Math.max(0, pinnedEls.length - 1), MORE_W * ts, gap);
-    plan.push({m, more, hide: chips.slice(keep), n: chips.length - keep, room: room_});
+    // to-do #2204: room for "+N" too, whole, when chips are left out (at Huge with Bring back in the row there was room for
+    // the number alone, and "+N" was pushed out of the row's left edge)
+    const roomMore = keep < chips.length ? Math.max(room_, Math.ceil(pinned + gap * pinnedEls.length + MORE_W * ts + 1)) : room_;
+    plan.push({m, more, hide: chips.slice(keep), n: chips.length - keep, room: roomMore});
   }
   // write: hide what did not fit and say how many
   for (const {m, more, hide, n, room} of plan) {
@@ -72,13 +75,36 @@ function fitAll() {
   }
 }
 
+// To-do #2204: a closed waiting row's why line ("Waits on #12 Title, #14 Other · until Jan 10") is cut with "…" where
+// the row ends; "+N more" after it counts the waits that did not show at all (a wait cut part way showed). Each wait is
+// a .why-item in .why-text (TodosPanel); the count's own room shrinks the line, so it is measured again until it settles.
+export function hiddenCount(lefts, right) {
+  return lefts.filter(l => l >= right - 2).length;
+}
+
+function fitWhy() {
+  for (const line of document.querySelectorAll(".row.todo .row-sub.wait-why")) {
+    const text = line.querySelector(":scope > .why-text"), more = line.querySelector(":scope > .why-more");
+    if (!text || !more || !line.offsetParent) continue;
+    for (let i = 0; i < 3; i++) {
+      const cut = text.scrollWidth > text.clientWidth + 0.5;
+      const right = text.getBoundingClientRect().right;
+      const n = cut ? hiddenCount([...text.querySelectorAll(":scope > .why-item")].map(e => e.getBoundingClientRect().left), right) : 0;
+      const want = n > 0 ? "+" + n + " more" : "";
+      if (more.textContent === want) break;
+      more.textContent = want;
+    }
+  }
+}
+
 export const install = () => {
   if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
   let queued = false;
-  const soon = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; fitAll(); }); };
+  const soon = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; fitAll(); fitWhy(); }); };
   // the board's own draws (rows, chips, a row opened or closed); our writes are a style or the "+N" text, which settle
   // after one pass (nothing changes the second time)
-  new MutationObserver(muts => { if (muts.some(m => !(m.target.classList && m.target.classList.contains("meta-more")) && !(m.target.parentElement && m.target.parentElement.classList.contains("meta-more")))) soon(); })
+  const ours = el => !!el && !!el.classList && (el.classList.contains("meta-more") || el.classList.contains("why-more"));
+  new MutationObserver(muts => { if (muts.some(m => !ours(m.target) && !ours(m.target.parentElement))) soon(); })
     .observe(document.documentElement, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"]});
   // a lane made wider or narrower, the window, Text size (--ts on <html>)
   new MutationObserver(soon).observe(document.documentElement, {attributes: true, attributeFilter: ["style"]});

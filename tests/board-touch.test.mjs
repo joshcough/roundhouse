@@ -210,3 +210,17 @@ test("#2057: the top bar on a phone: the chip has no long and short words, Searc
   assert.ok(has(phone, ".top .relay-gauge", /display:\s*none/), "the relay gauge steps aside on a phone");
   assert.ok(has(phone, ".ts-big .brand-icon", /display:\s*none/), "at the larger sizes the icon steps aside");
 });
+
+test("to-dos #2198/#2204 (the reviews of #462, #464, #469): the Keys sheet over the notify button, its buttons and the search box 44 px under a finger, the search sheet held at the top, the top bar's controls over a popover's backdrop, the plan chip's sign in em, the to-do ticks clear of the lane divider", () => {
+  const z = sel => +((topRules().find(r => r.sels.includes(sel) && /z-index/.test(r.body)) || {body: "z-index: 0"}).body.match(/z-index:\s*(\d+)/)[1]);
+  assert.ok(z(".sheet") > z(".nr-notify"), "a sheet (Keys, Update) is drawn over Turn on notifications");
+  assert.ok(z(".top > button") > z(".session-backdrop"), "a top-bar chip takes a tap while another chip's popover is open");
+  assert.ok(has(rulesIn(COARSE), ".sheet-actions .chip", /min-height:\s*44px/) && has(rulesIn(COARSE), ".sheet-actions .send", /min-height:\s*44px/), "Reset layout and Close 44 px");
+  assert.ok(has(rulesIn(COARSE), ".search-box", /min-height:\s*44px/), "the search box 44 px");
+  const coarseBox = css.indexOf("@media (pointer: coarse) { .search-box { min-height: 44px; } }"), baseBox = css.indexOf(".search-box { flex: 1;");
+  assert.ok(coarseBox > baseBox, "the touch rule comes after the base rule's 40 px");
+  assert.ok(has(topRules(), ".sheet.search-sheet", /align-items:\s*flex-start/), "the search sheet stays at the top (no jump when results come)");
+  assert.ok(has(topRules(), ".plan-chip .notice-sign svg", /width:\s*1\.15em/), "the plan chip's sign grows with Text size");
+  assert.ok(has(rulesIn(/\(pointer: coarse\) and \(min-width: 600px\)/), ".row.todo button.tick", /margin-left:\s*8px/), "a tick clear of the divider's grab");
+  assert.ok(has(rulesIn(COARSE), ".row.todo:not(.open) .row-meta", /padding-left:\s*9px/), "a leading +N keeps its 44 px inside the meta's clip");
+});

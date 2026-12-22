@@ -3,6 +3,20 @@ export const scrollIntoViewById = id => () => {
   const el = document.getElementById(id);
   if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest"});
 };
+// To-do #2204: a to-do opened at the foot of its lane: its why lines (under the title) scrolled into view after the
+// draw, by the least scroll ("nearest"); a row with none, its head. Never past the head: a tall row keeps its title.
+export const focusNoScroll = id => () => {
+  const el = document.getElementById(id);
+  if (el && el.focus) el.focus({preventScroll: true});
+};
+export const revealOpened = id => () => {
+  requestAnimationFrame(() => {
+    const row = document.getElementById(id); if (!row || !row.classList.contains("open")) return;
+    const head = row.querySelector(".row-head"), why = row.querySelector(".why-full");
+    const el = why || head; if (!el || !el.scrollIntoView) return;
+    el.scrollIntoView({block: "nearest"});
+  });
+};
 // #2005: a question card opened whole on a short phone screen shows from its top (its question first)
 export const scrollStartById = id => () => {
   const el = document.getElementById(id);

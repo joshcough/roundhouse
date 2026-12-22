@@ -5,6 +5,7 @@
 module Component.PlanPopover
   ( popover
   , rows
+  , legend
   , PlanRow
   , updatedText
   ) where
@@ -15,7 +16,7 @@ import Bridge.Types.PlanUsage (PlanUsage, dollarsOf, nbLabel, usedPct, windowLen
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
-import Data.Array (filter, sortWith)
+import Data.Array (any, filter, sortWith)
 import Data.Foldable (maximum)
 import Data.Int (round)
 import Data.Maybe (Maybe(..))
@@ -54,6 +55,15 @@ rows tz now p = map row (sortWith rank p.windows)
     Just len -> Just (max 0.0 (min 1.0 (1.0 - (w.resetsAt - now) / len)))
     Nothing -> Nothing
 
+-- | To-do #2198: the popover's key, only for what its bars show: the blue fill (used), the tick (some window has a time), amber (some window
+-- | is used ahead of its time) and red (90% or more). Each colour with its words: the class and the text.
+legend :: Array PlanRow -> Array { key :: String, text :: String }
+legend rs =
+  (if any (\r -> r.tone == "") rs then [ { key: "used", text: "used" } ] else [])
+    <> (if any (\r -> r.elapsed /= Nothing) rs then [ { key: "tick", text: "time gone" } ] else [])
+    <> (if any (\r -> r.tone == "warn") rs then [ { key: "warn", text: "used faster than time passes" } ] else [])
+    <> (if any (\r -> r.tone == "bad") rs then [ { key: "bad", text: "90% or more used" } ] else [])
+
 -- | "Updated 3m ago" from the newest reading; "" when none says when.
 updatedText :: Number -> PlanUsage -> String
 updatedText now p =
@@ -72,6 +82,7 @@ popover tz now open = case _ of
     HH.div
       [ cls [ "plan-pop" ], HP.id "plan-popover", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Plan usage", testId "board.planPopover" ]
       ( map line (rows tz now p)
+          <> legendView (legend (rows tz now p))
           <> [ HH.div [ cls [ "plan-pop-foot" ] ]
                  [ HH.span [ cls [ "plan-pop-updated" ], testId "board.planPopover.updated" ] [ HH.text (updatedText now p) ]
                  , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HP.id "plan-settings-link", HE.onClick \_ -> PlanPopSettings, testId "board.planPopover.settings" ] [ HH.text "Usage settings" ]
@@ -80,6 +91,9 @@ popover tz now open = case _ of
       )
   _ -> HH.text ""
   where
+  legendView = case _ of
+    [] -> []
+    ls -> [ HH.div [ cls [ "plan-pop-legend" ], testId "board.planPopover.legend" ] (map (\l -> HH.span [ cls [ "lg" ] ] [ HH.span [ cls [ "lg-swatch", "lg-" <> l.key ], HP.attr (HH.AttrName "aria-hidden") "true" ] [], HH.text l.text ]) ls) ]
   line r =
     HH.div [ cls [ "plan-pop-row", "plan-pop-" <> r.key ], testId ("board.planPopover.row." <> r.key) ]
       [ HH.div [ cls [ "plan-pop-head" ] ]

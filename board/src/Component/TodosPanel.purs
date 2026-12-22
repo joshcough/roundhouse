@@ -203,14 +203,15 @@ renderWithFilters filtersOpen p =
         ( if null blocked then []
           else
             [ HH.button [ cls [ "group", "blocked-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.blocked", HE.onClick \_ -> FoldBlocked, HP.attr (HH.AttrName "aria-expanded") (if p.folded then "false" else "true") ]
-                [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length blocked)), HH.span [ cls [ "group-note" ] ] [ HH.text " · each waits on other work" ] ]
+                [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length blocked)), HH.span [ cls [ "group-note" ] ] [ HH.text "\x00a0· each waits on other work" ] ]
+            -- to-do #2204: a no-break space before the dot (under a finger the header is a flex box, which drops a leading space)
             ] <> (if p.folded then [] else map (row true) blocked)
         )
       <>
         ( if null scheduled then []
           else
             [ HH.button [ cls [ "group", "blocked-head", "scheduled-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.scheduled", HE.onClick \_ -> FoldTodoGroup scheduledKey, HP.title "Nothing blocks these: each starts on its date", HP.attr (HH.AttrName "aria-expanded") (if scheduledFolded then "false" else "true") ]
-                [ HH.text ((if scheduledFolded then "▸ " else "▾ ") <> "Scheduled " <> show (length scheduled)), HH.span [ cls [ "group-note" ] ] [ HH.text " · each starts on its date" ] ]
+                [ HH.text ((if scheduledFolded then "▸ " else "▾ ") <> "Scheduled " <> show (length scheduled)), HH.span [ cls [ "group-note" ] ] [ HH.text "\x00a0· each starts on its date" ] ]
             ] <> (if scheduledFolded then [] else map (row true) scheduled)
         )
   -- story #358: the names in use, offered by every opened row's Group field
@@ -512,7 +513,7 @@ renderWithFilters filtersOpen p =
                   , HP.id ("todo-group-" <> show t.id)
                   , HP.type_ HP.InputText
                   , HP.value draft
-                  , HP.placeholder "A name, e.g. Release prep"
+                  , HP.placeholder "e.g. Release prep"
                   , HP.attr (HH.AttrName "list") "todo-group-names"
                   , HP.attr (HH.AttrName "maxlength") "40"
                   , HP.attr (HH.AttrName "autocomplete") "off"
@@ -678,7 +679,11 @@ renderWithFilters filtersOpen p =
   whyOf' t = if t.done || isJust t.repeat then Nothing else let w = whyOf p t in if w.has then Just w else Nothing
   whyLine opened t = case whyOf' t of
     Nothing -> HH.text ""
-    Just w | not opened -> HH.div [ cls [ "row-sub", "wait-why", clsIf (any _.warn w.lines) "warn" ], HP.title (joinWith "\n" (map _.text w.lines)), HE.onClick \_ -> ToggleTodo t.id, testId ("ai.todos.waitwhy." <> show t.id) ] [ HH.text w.short ]
+    Just w | not opened -> HH.div [ cls [ "row-sub", "wait-why", clsIf (any _.warn w.lines) "warn" ], HP.title (joinWith "\n" (map _.text w.lines)), HE.onClick \_ -> ToggleTodo t.id, testId ("ai.todos.waitwhy." <> show t.id) ]
+        -- to-do #2204: each wait in its own span, so Utils/RowFit.js can say how many a cut line hides ("+2 more")
+        [ HH.span [ cls [ "why-text" ] ] (map (\pt -> HH.span [ cls [ "why-item" ] ] [ HH.text (pt.sep <> pt.text) ]) w.parts)
+        , HH.span [ cls [ "why-more" ], testId ("ai.todos.waitwhy.more." <> show t.id) ] []
+        ]
     Just w ->
       HH.div [ cls [ "wait-why", "why-full" ], testId ("ai.todos.waitwhy." <> show t.id) ]
         ( mapWithIndex

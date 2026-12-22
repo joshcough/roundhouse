@@ -1,0 +1,1 @@
+- Work tab on a phone: the header is one slim row (the notice one line, tap it for the whole list), the lane bar one row (the tabs scroll sideways, Project stays at the right) and the first "Working" heading steps aside under Filters, so the first worker card starts at 188 px instead of 275 to 343 px at 320 and 390 wide. Chat, an iPad and a desktop are unchanged. (to-do #2277)

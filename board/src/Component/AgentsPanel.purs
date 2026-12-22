@@ -494,10 +494,10 @@ renderOpen ph folds ws p =
           , HP.type_ HP.ButtonButton
           , HE.onClick \_ -> ReplyTo (replyToCard t title cardCauseNow)
           , HP.title ("Reply to Claude about " <> name <> " as a whole" <> maybe "" (\x -> ": your message quotes it and says what is " <> toLower x.word) cardCauseNow)
-          , HP.attr (HH.AttrName "aria-label") ("Reply to " <> name)
+          , HP.attr (HH.AttrName "aria-label") ("Reply to " <> (if t.kind == "jira" then name else toLower name))
           , testId (tid <> ".reply")
           ]
-          [ HH.text (if ph.on then "Reply about " <> (if t.kind == "jira" then name else toLower name) else if t.kind == "todo" then "Reply to #" <> show t.num else "Reply to it") ] -- to-do #2269: alone in a menu it names what it is about -- never a bare second "Reply" beside its rows'; "Ask Claude" is the one-tap question (to-do #2143)
+          [ HH.text (if ph.on && t.kind == "jira" then "Reply about " <> name else if t.kind /= "jira" then "Reply" else "Reply to it") ] -- to-do #2269: alone in a menu it names what it is about -- never a bare second "Reply" beside its rows'; "Ask Claude" is the one-tap question (to-do #2143)
       -- msg #1840: a Finished card opens for this session only (FoldTicket's folds are kept)
       foldAct = if g == "finished" then OpenFinished t.key else FoldTicket t.key
       foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"
@@ -539,26 +539,37 @@ renderOpen ph folds ws p =
                 <> metaHtml
                 <> phoneMenu []
             )
+        -- to-do #2307: "#41" is the link that opens the to-do (or story); no Open button. A link inside the fold button
+        -- would be invalid HTML, so (as on a Jira card) the chevron is its own button and a tap on the title folds too
         _ ->
           let
             opener = if t.kind == "story" then PlanOpen (Just t.ref) else Jump ("todo:" <> show t.num)
             openWord = if t.kind == "story" then "Open story" else "Open to-do"
-            openChip = (if t.kind == "story" && title == Nothing then [] else [ HH.button [ cls [ "chip", "ticket-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> opener, HP.title (openWord <> " " <> t.ref <> (if t.kind == "story" then " on the Plan" else " in the To do list")), HP.attr (HH.AttrName "aria-label") (openWord <> " " <> name), testId (tid <> ".open") ] [ HH.text openWord ] ]) -- a story the Plan has not loaded would open the bare list: no button
+            short = "#" <> show t.num
+            nameEl =
+              if t.kind == "story" && title == Nothing then HH.span [ cls [ "ticket-name" ], testId (tid <> ".name") ] [ HH.text short ] -- a story the Plan has not loaded would open the bare list: no link
+              else HH.button [ cls [ "ticket-name", "ticket-link" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> opener, HP.title (openWord <> " " <> t.ref <> (if t.kind == "story" then " on the Plan" else " in the To do list")), HP.attr (HH.AttrName "aria-label") (openWord <> " " <> short), testId (tid <> ".open") ] [ HH.text short ]
           in
             HH.div [ cls [ "ticket-head" ] ]
-              ( [ HH.button
-                    [ cls [ "ticket-toggle" ]
-                    , HP.type_ HP.ButtonButton
-                    , HE.onClick \_ -> foldAct
-                    , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
-                    , HP.title (maybe "" (\x -> name <> ": " <> x <> "\n") title <> foldWords) -- the whole title on the name too, not only over the cut words
-                    , testId (tid <> ".toggle")
-                    ]
-                    ( [ chev, HH.span [ cls [ "ticket-name" ] ] [ HH.text name ] ] <> titleSpan )
+              ( [ HH.div [ cls [ "ticket-line" ] ]
+                    ( [ HH.button
+                          [ cls [ "ticket-chev" ]
+                          , HP.type_ HP.ButtonButton
+                          , HE.onClick \_ -> foldAct
+                          , HP.attr (HH.AttrName "aria-expanded") (if shut then "false" else "true")
+                          , HP.attr (HH.AttrName "aria-label") ("Agents on " <> name)
+                          , HP.title foldWords
+                          , testId (tid <> ".toggle")
+                          ]
+                          [ chev ]
+                      , nameEl
+                      ]
+                        <> map (\x -> HH.span [ cls [ "ticket-title", "ticket-title-tap" ], HE.onClick \_ -> foldAct, HP.title (name <> ": " <> x <> "\n" <> foldWords), HP.attr (HH.AttrName "aria-label") x, testId (tid <> ".title") ] [ HH.text x ]) (maybe [] pure title)
+                    )
                 ]
-                  <> phoneMore openChip
+                  <> phoneMore []
                   <> metaHtml
-                  <> phoneMenu openChip
+                  <> phoneMenu []
               )
 
   -- msg #806: an agent's Job rows fold into one line under it (its chevron; from 2 jobs up unless he chose otherwise);

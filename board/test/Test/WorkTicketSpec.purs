@@ -125,7 +125,7 @@ finishedSpec = describe "Work › Finished grouped as Now (msg #1824)" do
       p = (props finishedRows') { tab = "finished", work = work { finishedOpen = [ "todo:77", "todo:41" ] } } -- both cards opened (msg #1840: they start folded)
       f = htmlFacts (AgentsPanel.render [] p)
       flat = joinWith "|" f
-    for_ [ "testid=ai.agents.ticket.finished.todo:41", "testid=ai.agents.ticket.finished.todo:77", "text=To-do #41", "text=Fix the tick", "text=1 agent · 3 helpers", "testid=ai.agents.helper.h4", "testid=ai.agents.helper.h2", "testid=ai.agents.ticket.finished.agent:n1", "testid=ai.agents.helper.h5", "testid=ai.agents.row.nj", "testid=ai.agents.row.z1", "testid=ai.agents.search" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.ticket.finished.todo:41", "testid=ai.agents.ticket.finished.todo:77", "text=#41", "text=Fix the tick", "text=1 agent · 3 helpers", "testid=ai.agents.helper.h4", "testid=ai.agents.helper.h2", "testid=ai.agents.ticket.finished.agent:n1", "testid=ai.agents.helper.h5", "testid=ai.agents.row.nj", "testid=ai.agents.row.z1", "testid=ai.agents.search" ] \x -> has f x `shouldEqual` { x, has: true }
     for_ [ "testid=ai.agents.ticket.finished.other", "text=No to-do or story", "testid=ai.agents.ticket.finished.agent:z1" ] \x -> has f x `shouldEqual` { x, has: false }
     (indexOf (Pattern "ticket.finished.todo:77") flat < indexOf (Pattern "ticket.finished.todo:41") flat && indexOf (Pattern "ticket.finished.todo:41") flat < indexOf (Pattern "ticket.finished.agent:n1") flat) `shouldEqual` true
     AgentsPanel.rowIds p `shouldEqual` map ("agent:" <> _) [ "a1", "w1", "h4", "h3", "h2", "n1", "nj", "h5", "z1" ]
@@ -149,7 +149,7 @@ foldedSpec = describe "Work › Finished cards start folded (msg #1840)" do
     card = "testid=ai.agents.ticket.finished.todo:41"
   it "folded at the start: each card shows only its head (name, title, count); the cursor skips its rows" do
     let f = htmlFacts (AgentsPanel.render [] p)
-    for_ [ card, card <> ".toggle", card <> ".title", "text=To-do #41", "text=Fix the tick", "text=1 agent · 3 helpers", "aria-expanded=false", "testid=ai.agents.ticket.finished.todo:77" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ card, card <> ".toggle", card <> ".title", "text=#41", "text=Fix the tick", "text=1 agent · 3 helpers", "aria-expanded=false", "testid=ai.agents.ticket.finished.todo:77" ] \x -> has f x `shouldEqual` { x, has: true }
     for_ [ "testid=ai.agents.row.w1", "testid=ai.agents.row.h4", "testid=ai.agents.helper.h2", "testid=ai.agents.row.a1" ] \x -> has f x `shouldEqual` { x, has: false }
     AgentsPanel.rowIds p `shouldEqual` map ("agent:" <> _) [ "n1", "nj", "h5", "z1" ] -- rows on no ticket have no head to fold under
     -- a saved Now fold ("+key": opened) does not open a Finished card; only this session's opens do
@@ -270,17 +270,19 @@ oldSpec = describe "Work by ticket (story #282)" do
     let
       f = htmlFacts (AgentsPanel.render [] (props [ loose, worker, reviewer, storyWorker ]))
       card = "testid=ai.agents.ticket.working.todo:41"
-    for_ [ card, card <> ".toggle", card <> ".open", card <> ".count", "text=To-do #41", "text=Fix the tick", "text=1 agent · 1 helper", "text=Open to-do", "testid=ai.agents.ticket.working.other", "text=No to-do or story", "testid=ai.agents.ticket.working.story:acme/app#282", "text=Story #282", "text=Open story", "testid=ai.agents.row.r1", "testid=ai.agents.helper.r1" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ card, card <> ".toggle", card <> ".open", card <> ".count", "text=#41", "text=Fix the tick", "text=1 agent · 1 helper", card <> ".reply", "text=Reply", "testid=ai.agents.ticket.working.other", "text=No to-do or story", "testid=ai.agents.ticket.working.story:acme/app#282", "text=#282", "testid=ai.agents.ticket.working.story:acme/app#282.open", "testid=ai.agents.row.r1", "testid=ai.agents.helper.r1" ] \x -> has f x `shouldEqual` { x, has: true }
+    -- to-do #2307: "#41" is the link that opens it (no Open button, no "To-do" prefix)
+    for_ [ "text=Open to-do", "text=Open story", "text=To-do #41" ] \x -> has f x `shouldEqual` { x, has: false }
     has f "testid=ai.agents.ticket.working.story:acme/app#282.count" `shouldEqual` { x: "testid=ai.agents.ticket.working.story:acme/app#282.count", has: false } -- one agent: no count
     let g = htmlFacts (AgentsPanel.render [] (props [ loose ]))
     for_ [ "testid=ai.agents.ticket.working.other", "text=No to-do or story" ] \x -> has g x `shouldEqual` { x, has: false }
     has g "testid=ai.agents.row.o1" `shouldEqual` { x: "testid=ai.agents.row.o1", has: true }
     let s = htmlFacts (AgentsPanel.render [] ((props [ worker, reviewer ]) { work = work { ticketFolds = [ "-todo:41" ] } }))
-    for_ [ card, "text=To-do #41" ] \x -> has s x `shouldEqual` { x, has: true }
+    for_ [ card, "text=#41" ] \x -> has s x `shouldEqual` { x, has: true }
     for_ [ "testid=ai.agents.row.w1", "testid=ai.agents.row.r1" ] \x -> has s x `shouldEqual` { x, has: false }
     -- the worker's card comes before Other when its first row is first
     let order = htmlFacts (AgentsPanel.render [] (props [ worker, loose ]))
-    (indexOf (Pattern "To-do #41") (joinWith "|" order) < indexOf (Pattern "text=No to-do or story") (joinWith "|" order)) `shouldEqual` true
+    (indexOf (Pattern "#41") (joinWith "|" order) < indexOf (Pattern "text=No to-do or story") (joinWith "|" order)) `shouldEqual` true
   it "Just finished: a row says the ticket it was on" do
     let
       done = ag """{"id": "f1", "label": "Finished worker", "worker": "agent", "todos": [41], "state": "done", "startedAt": 1796984000000, "finishedAt": 1796985600000, "show": {"group": "finished", "kind": "done", "tone": "grey", "line": "Done · {when}", "step": false}}"""

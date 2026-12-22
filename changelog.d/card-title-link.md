@@ -1,0 +1,1 @@
+- Work cards: a to-do's or story's "#41" in the card head is now the link that opens it, so the "Open to-do" and "Open story" buttons are gone and the title gets the room. The reply button just says "Reply".

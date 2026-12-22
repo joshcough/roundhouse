@@ -2118,6 +2118,8 @@ async function tidyRun(port, out, baseline) {
   return failed;
 }
 
+  const STATE = `(() => { const box = document.getElementById("composer"); const h = s => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === "none") return 0; return Math.round(e.getBoundingClientRect().height); }; const send = document.querySelector('[data-testid="ai.chat.send"]').getBoundingClientRect(); const br = box.getBoundingClientRect(); return {inner: innerHeight, typing: document.documentElement.classList.contains("phone-typing"), focus: document.activeElement === box, log: h(".chatlog"), top: h(".board > .top"), tabs: h(".board > .tabs"), laneHead: h(".pane.p-chat .lane-head"), hf: h(".handsfree"), boxH: Math.round(br.height), boxOn: br.top >= 0 && br.bottom <= innerHeight + 1, sendOn: send.top >= 0 && send.bottom <= innerHeight + 1 && send.height >= 44, scrolls: box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY === "auto", value: box.value}; })()`;
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }

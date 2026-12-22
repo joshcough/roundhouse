@@ -2433,3 +2433,51 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
 .row.agent.phone-row > .progress { margin-top: 6px; }
 .row.agent.phone-row > .row-head > .row-btn { min-height: 44px; }
 .filters-toggle .filters-chev { display: inline-flex; align-items: center; }
+/* To-do #2277 ("I have to scroll down to see any wip"; "layout of the imessage app is what im hoping for"): a phone under
+   a finger, every lane but Chat (Chat keeps #2251's own arrangement). The header took three rows (the buttons, the
+   notice in two lines, the question line) and the lane bar two (the tabs, then Project), so the first worker card sat
+   half way down a 320 px phone. Here the header is one slim row: the notice is one line cut with an ellipsis beside
+   Direct, the gear and Search (a tap opens the whole list, as before); with the question line up too, the question
+   takes the header row and the notice a second row. The lane bar is one row: the tabs scroll sideways in their own
+   strip (#960's soft edge says so) and the Project menu sits beside it, its word dropped (its "All projects" says it).
+   The same on every lane but Chat, so the tabs never move under a finger. Every control keeps its 44 px. An iPad, a
+   desktop and a narrow window with a mouse are unchanged. Measured by board/tools/shots.mjs --worktab. */
+.tab-strip { display: contents; }
+@media (max-width: 500px) and (hover: none) and (pointer: coarse) {
+  .board:not(:has(> .tabs .tab-chat.on)) > .top { flex-wrap: wrap; gap: 4px; row-gap: 0; padding-top: 0; padding-bottom: 0; min-height: 0; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .brand { flex: none; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .brand .gold { display: none; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .status { display: contents; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .notice-line { flex: 1 1 0; min-width: 0; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top:has(.linkish.cards) .notice-line { order: 5; flex-basis: 100%; margin-bottom: 2px; } /* with the question line up: the notice, the longer, takes the second row */
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .notice-open { min-width: 0; max-width: 100%; border-radius: 10px; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .notice-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .linkish.cards { display: block; flex: 1 1 0; max-width: max-content; margin: 2px 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: calc(42px * var(--ts, 1)); padding: 0 10px; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .linkish.cards::before { display: inline-block; vertical-align: middle; margin: -2px 6px 0 0; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top > .brand, .board:not(:has(> .tabs .tab-chat.on)) > .top > .chip.conn, .board:not(:has(> .tabs .tab-chat.on)) > .top > .help-btn, .board:not(:has(> .tabs .tab-chat.on)) > .top > .search-btn { margin-top: 2px; margin-bottom: 2px; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .top > .chip.conn { margin-left: auto; } /* the buttons at the right when the status has a row of its own */
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs { flex-wrap: nowrap; gap: 0; padding: 0; overflow: hidden; background: var(--bg); }
+  /* the strip scrolls by itself and carries #960's soft edges (the .tabs rule above), so the edge shows beside Project */
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .tab-strip { display: flex; flex: 1 1 auto; min-width: 0; overflow-x: auto; padding-left: 4px;
+    background:
+      linear-gradient(to right, var(--bg) 40%, transparent) left center / 32px 100% no-repeat local,
+      linear-gradient(to left, var(--bg) 40%, transparent) right center / 32px 100% no-repeat local,
+      linear-gradient(to right, color-mix(in srgb, var(--text) 28%, transparent), transparent) left center / 18px 100% no-repeat scroll,
+      linear-gradient(to left, color-mix(in srgb, var(--text) 28%, transparent), transparent) right center / 18px 100% no-repeat scroll,
+      var(--bg); }
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .tab { flex: none; padding-left: 7px; padding-right: 7px; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick { flex: none; margin-left: 0; padding: 0 4px 0 2px; border-left: 1px solid var(--grid); }
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-word { display: none; }
+  /* a menu in the bar, as a tab is (its own words at the tabs' size, no box touching the bar's lines); narrowed to one
+     project it keeps its accent edge */
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select { max-width: 7.5em; text-overflow: ellipsis; font-size: calc(14px * var(--ts, 1)); background: none; border-color: transparent; padding: 0 4px 0 8px; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick.on .proj-select { border-color: var(--accent); }
+  /* the Filters line says "Now · ..." just above, so the first group's own "Working" heading steps aside (the groups
+     after it keep theirs) */
+  .pane.p-agents .panel-body > .filters-toggle { margin-bottom: 0; }
+  .pane.p-agents .rows > [data-testid="ai.agents.group.working"]:first-child { display: none; }
+  .pane.p-agents .panel-body:has(> .filters-toggle) > .rows > [data-testid="ai.agents.group.working"]:first-child + * { margin-top: 4px; }
+}
+@media (max-width: 360px) and (hover: none) and (pointer: coarse) {
+  .board:not(:has(> .tabs .tab-chat.on)) > .top .brand { display: none; } /* its icon is already gone here: no empty gap before the first pill */
+}

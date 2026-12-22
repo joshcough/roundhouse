@@ -2007,7 +2007,7 @@ async function keyboardRun(port, out) {
 // Hands-free switch sits in the composer's row (no row of its own), every control 44 px and inside the window, and the
 // messages get most of the screen. An iPad (1194 touch) and a desktop (1280 mouse) are measured and written to
 // <out>/tidy-wide.json; with --baseline <file> they must match it (the layouts that must not change).
-export const TIDY_PHONES = [[390, 740], [440, 850], [320, 490]];
+export const TIDY_PHONES = [[390, 740], [440, 850], [320, 490], [360, 640], [375, 667]];
 const TIDY_PLAN = (now => ({windows: [{key: "seven_day", used: 100, resetsAt: now + 2 * 86400000}, {key: "five_hour", used: 100, resetsAt: now + 3600000}], at: now}))(Date.now());
 const tidyStage = (size, quiet) => `(() => { const f = window.fetch.bind(window);
   window.fetch = async (...a) => { const r = await f(...a); if (!/\\/v1\\/status/.test(String(a[0] && a[0].url || a[0]))) return r;
@@ -2073,13 +2073,15 @@ async function tidyRun(port, out, baseline) {
       } else say(m.ctl.length >= 5 && Math.max(...mids) - Math.min(...mids) <= 6 && inside(m, m.ctl), `${tag}: the top bar is one row, every control inside the window`, m.ctl);
       // at 320 Huge the lane bar's tabs take a second row themselves: All / Starred may start a third
       const oneRow = !!m.project && !!m.starAll && Math.abs(m.project.mid - m.starAll.mid) <= 6;
+      const bar = m.tabsNav && m.tabsNav.h, menuOk = !!m.projectSelect && m.projectSelect.w >= 60;
+      say(menuOk && bar <= 100, `${tag}: the lane bar is two rows (${bar} px), the Project menu ${m.projectSelect && m.projectSelect.w} px wide`, {bar, select: m.projectSelect});
       say(!!m.project && !!m.starAll && !!m.starStarred && (oneRow || (w <= 360 && size === "huge")) && !m.laneHead && inside(m, [m.project, m.starAll, m.starStarred]) && m.starAll.h >= 44, `${tag}: Project and All / Starred ${oneRow ? "share one row" : "on the lane bar"}, 44 px, inside the window; the lane's own head row steps aside`, {project: m.project, all: m.starAll, starred: m.starStarred, laneHead: m.laneHead});
       say(!m.hfRow && !!m.hfMini && m.hfMini.h >= 44 && inside(m, [m.hfMini, m.attach, m.speak, m.send]), `${tag}: Hands-free is a 44 px switch in the composer's row, no row of its own`, {row: m.hfRow, mini: m.hfMini});
       say(m.sideways <= 0, `${tag}: no sideways scroll`, m.sideways);
       // reported, not checked: at 430-440 wide Chat opens 231 px short of its end on main too (UI review round 1; a follow-up)
       console.log(`       ${tag}: Chat opened ${gapAtOpen} px short of its newest message`);
       // 320 by 490 is a small phone with little height: the larger sizes leave less, still far more than before (55 / 20 / 20 px)
-      const want = w > 360 ? (size === "huge" ? 0.55 : 0.6) : ({default: 0.45, large: 0.25, huge: 0.15})[size];
+      const want = w >= 390 ? (size === "huge" ? 0.55 : 0.6) : w > 320 ? (size === "huge" ? 0.4 : 0.5) : ({default: 0.45, large: 0.25, huge: 0.15})[size];
       say(!!m.log && m.log.h >= m.inner * want, `${tag}: the messages get ${m.log && m.log.h} of ${m.inner} px (at least ${Math.round(want * 100)}%)`, m.log);
     }
     // Hands-free on: its row comes back with what the loop is doing (the state line), the mini switch steps aside

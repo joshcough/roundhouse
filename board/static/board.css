@@ -2348,11 +2348,14 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
   .compose-row:has(.hf-mini) { gap: 6px; }
   .compose-row .hf-mini { padding: 0 10px; }
   .compose-row .hf-mini .hf-track { display: none; }
-  /* at the larger text sizes 320 has no room for the word Project beside the menu and All / Starred: the menu's own
-     "All projects" says it, and it may shrink */
-  .ts-big .tabs:has(.bar-chat-mode) .proj-word { display: none; }
-  .ts-big .tabs:has(.bar-chat-mode) .proj-pick { min-width: 0; }
   /* UI review round 1: hands-free on, the switch and its state line are the row; how to end it is the switch itself
      (and the app's own Stop under the page), so the hint steps aside and the box stays on screen at Huge */
   .chat .handsfree.on .hf-hint { display: none; }
+}
+/* at the larger text sizes up to 389 px (an iPhone SE is 375) there is no room for the word Project beside the menu and
+   All / Starred: the menu's own "All projects" says it, and it may shrink, but never under 76 px (confirmation pass: at
+   360 Large it slid onto the tabs' row as an 18 px sliver) */
+@media (max-width: 389px) and (hover: none) and (pointer: coarse) {
+  .ts-big .tabs:has(.bar-chat-mode) .proj-word { display: none; }
+  .ts-big .tabs:has(.bar-chat-mode) .proj-pick { min-width: 76px; }
 }

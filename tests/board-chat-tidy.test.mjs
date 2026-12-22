@@ -52,7 +52,8 @@ test("#2251: on a phone Project and All | Starred share the lane bar's row and t
   // UI review round 1: the word Project stays at 320 at the default size (the menu read as Jira's); only the larger
   // sizes at 360 px and under drop it, where the menu, its word and All / Starred cannot share a row
   assert.ok(!has(rulesIn(SMALL), ".tabs:has(.bar-chat-mode) .proj-word", /display:\s*none/), "kept at the default size");
-  assert.ok(has(rulesIn(SMALL), ".ts-big .tabs:has(.bar-chat-mode) .proj-word", /display:\s*none/), "dropped only at the larger sizes");
+  assert.ok(has(rulesIn(/^\(max-width: 389px\) and \(hover: none\) and \(pointer: coarse\)\s*$/), ".ts-big .tabs:has(.bar-chat-mode) .proj-word", /display:\s*none/), "dropped only at the larger sizes, up to 389 px");
+  assert.ok(has(rulesIn(/^\(max-width: 389px\)/), ".ts-big .tabs:has(.bar-chat-mode) .proj-pick", /min-width:\s*76px/), "never a sliver (confirmation pass: 18 px at 360 Large)");
   assert.ok(has(rulesIn(SMALL), ".chat .handsfree.on .hf-hint", /display:\s*none/), "hands-free on at 360 px and under: the switch and its state, no hint");
   // the bar's copy: the same action and words as the lane head's, its own test ids, and only while Chat is on screen
   assert.match(board, /elem Chat v\.panes then \[ chatModeInBar s \]/);

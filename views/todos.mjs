@@ -156,5 +156,48 @@ export function notBeforeText(ms, now = Date.now(), zone = undefined) {
 export const todoRepeatText = (rp, now = Date.now(), zone = undefined) => rp.text + " · " + (rp.paused ? "paused" : rp.next ? "next " + notBeforeText(rp.next, now, zone) : rp.due ? "due since " + notBeforeText(rp.due, now, zone) : "due now");
 /** A start time's chip and its wait's label: "from Dec 14 21:00"; on a recurring row "next …" or "paused". */
 export const startText = (ms, repeats, paused, now = Date.now(), zone = undefined) => repeats ? (paused ? "paused" : "next " + notBeforeText(ms, now, zone)) : "from " + notBeforeText(ms, now, zone);
+/** "Jan 10" (the year too when it is not this year's; the time too when it is today's), in `zone`: a closed row's date. */
+export function dayText(ms, now = Date.now(), zone = undefined) {
+  const a = partsIn(ms, zone), b = partsIn(now, zone);
+  if (a.y === b.y && a.mo === b.mo && a.day === b.day) return p2(a.h) + ":" + p2(a.mi);
+  return MONTHS[a.mo] + " " + a.day + (a.y !== b.y ? " " + a.y : "");
+}
+
+// --- why a row waits (to-do #2195): the words on a blocked row, closed (`short`, one line) and opened (`lines`, one per
+// wait, each with where a tap jumps). From the served `waits`: {notBefore}, {todo, title}, {agent, label, problem?},
+// {change, label (its ref), problem?}; a change's title is never served on the row (the privacy rule), so the board
+// passes its changes ({id, ref, title}) and `one`, its word for one change ("PR"). `dated`: it waits on a date only
+// (the board draws those under Scheduled, not Blocked). null for a row that waits on nothing.
+/** {dated, until (the latest date's ms, 0: none), short, lines: [{text, target ("todo:3" | "agent:x" | "change:y" | ""), warn}]}, or null. */
+export function blockedWhy(r, {now = Date.now(), zone = undefined, changes = [], one = "Change"} = {}) {
+  const ws = !r || r.done || !Array.isArray(r.waits) ? [] : r.waits.filter(w => w && typeof w === "object");
+  if (!ws.length) return null;
+  const noun = String(one || "Change");
+  const problem = w => w.problem ? String(w.problem) : "";
+  const change = id => (Array.isArray(changes) ? changes : []).find(c => c && c.id === id);
+  const changeRef = w => { const c = change(w.change); return noun + " " + ((c && c.ref) || w.label || w.change); };
+  const times = ws.filter(w => w.notBefore != null).map(w => +w.notBefore || 0);
+  const rows = ws.filter(w => w.todo != null), agents = ws.filter(w => w.todo == null && w.agent != null);
+  const chs = ws.filter(w => w.todo == null && w.agent == null && w.change != null);
+  const other = ws.filter(w => w.notBefore == null && w.todo == null && w.agent == null && w.change == null && w.label);
+  const lines = [
+    ...rows.map(w => ({text: "Waits on #" + w.todo + (w.title ? " " + w.title : ""), target: "todo:" + w.todo, warn: false})),
+    ...chs.map(w => { const c = change(w.change); return {text: "Waits on " + changeRef(w) + (c && c.title ? " " + c.title : "") + (problem(w) ? " · " + problem(w) : ""), target: "change:" + w.change, warn: !!problem(w)}; }),
+    ...agents.map(w => ({text: "Waits on agent " + (w.label || w.agent) + (problem(w) ? " · " + problem(w) : ""), target: "agent:" + w.agent, warn: !!problem(w)})),
+    ...other.map(w => ({text: "Waits on " + w.label, target: "", warn: false})),
+    ...times.map(ms => ({text: "Waits until " + notBeforeText(ms, now, zone), target: "", warn: false})),
+  ];
+  const tail = w => problem(w) ? " (" + problem(w) + ")" : "";
+  const on = [
+    ...rows.map(w => "#" + w.todo + (w.title ? " " + w.title : "")), // UI review: the titles too, as far as the line goes
+    ...chs.map(w => changeRef(w) + tail(w)),
+    ...agents.map(w => "agent " + (w.label || w.agent) + tail(w)),
+    ...other.map(w => w.label),
+  ];
+  const until = times.length ? dayText(Math.max(...times), now, zone) : "";
+  const short = on.length ? "Waits on " + on.join(", ") + (until ? " · until " + until : "") : "Waits until " + until;
+  return {dated: !on.length, until: times.length ? Math.max(...times) : 0, short, lines};
+}
+
 /** A finished run of a recurring row (story #324): "Run 3 · Dec 19 07:12", at when it was ticked. */
 export const runText = (n, at, now = Date.now(), zone = undefined) => "Run " + (+n || 0) + " · " + notBeforeText(+at || 0, now, zone);

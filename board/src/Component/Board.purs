@@ -1302,7 +1302,7 @@ finishedOf s = case s.finishedCounts of
   Nothing -> s.finished
 
 todosProps :: State -> TodosPanel.Props
-todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, scope: Proj.scopeWords s.project, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, dropAsk: s.dropAsk }
+todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, scope: Proj.scopeWords s.project, images: s.images, zoomed: s.zoomed, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, dropAsk: s.dropAsk, changeOne: (changeWordsOf s).one }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -4044,7 +4044,7 @@ jumpRow t = do
     Just n -> do
       for_ (find (\x -> show x.id == n) s.todos) \row -> do
         let k = map _.key (TH.groupKeyOf row) -- story #358: its group opens too, so the jump lands on the row
-        for_ k \key -> when (elem key s.todoGroupFolds) do
+        for_ (fromMaybe [] (pure <$> k) <> [ "~scheduled" ]) \key -> when (elem key s.todoGroupFolds) do -- to-do #2195: the Scheduled header's fold too
           s' <- H.modify \st -> st { todoGroupFolds = filter (_ /= key) st.todoGroupFolds }
           liftEffect (Prefs.set "todoGroupFolds" (joinWith "\n" s'.todoGroupFolds))
         H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.todoShown st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row

@@ -39,7 +39,7 @@ mine = todo """{"id": 42, "title": "Sign in", "kind": "for-you", "detail": "d", 
 facts :: Tab -> Maybe Todo -> Array Int -> Array String
 facts tab t open = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos: fromMaybe [] (pure <$> t), tab, folded: false, filter: "", now: 1000.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk: Nothing, groupFolds: [] }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, zoomed: [], stories: M.empty, dropAsk: Nothing, groupFolds: [], changeOne: "PR" }
 
 extras :: Todo -> Array String
 extras t = map (\e -> e.key <> ":" <> e.label) (todoBar t).extras

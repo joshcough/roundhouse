@@ -59,7 +59,7 @@ facts todos open = htmlFacts $ TodosPanel.render
   , zoomed: []
   , stories: M.empty
   , dropAsk: Nothing
-  , groupFolds: []
+  , groupFolds: [], changeOne: "PR"
   }
 
 spec :: Spec Unit

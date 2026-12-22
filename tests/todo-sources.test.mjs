@@ -75,8 +75,8 @@ test("todosSync: bounds and refusals leave the box as it was", () => {
   ];
   for (const [body, rx] of bad) assert.throws(() => todosSync(b, body, 2), e => e.code === 400 && rx.test(e.message), JSON.stringify(body).slice(0, 120));
   assert.equal(JSON.stringify(b), before, "nothing changed");
-  const long = todosSync(b, {source: "issue", repos: ["o/r"], rows: [iss(1, "One"), iss(9, "x".repeat(400))]}, 3);
-  assert.equal(b.todos.find(t => t.id === long.added[0]).title.length, 300, "a title is cut to 300");
+  const long = todosSync(b, {source: "issue", repos: ["o/r"], rows: [iss(1, "One"), iss(9, "x".repeat(2400))]}, 3);
+  assert.equal(b.todos.find(t => t.id === long.added[0]).title.length, 2000, "a title is cut to 2000");
   const full = box();
   for (let i = 0; i < TODOS_OPEN_MAX; i++) full.todos.push({id: i + 1, title: "q", kind: "for-you", created: 0, done: false, rev: 0});
   full.next = TODOS_OPEN_MAX;

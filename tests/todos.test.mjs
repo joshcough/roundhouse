@@ -70,7 +70,7 @@ test("todos: bad bodies and actions are refused; bounds", () => {
   assert.throws(() => todosAct(b, 9, "done"), e => e.code === 404);
   todosAdd(b, {title: "x"});
   assert.throws(() => todosAct(b, 1, "explode"), e => e.code === 400);
-  assert.ok(todosAdd(b, {title: "t".repeat(500)}).title.length <= 300);
+  assert.equal(todosAdd(b, {title: "t".repeat(500)}).title.length, 500, "a title is kept whole (to-do #2190)");
   const d = todosAdd(b, {title: "big", detail: "é".repeat(10000)}).detail;
   assert.ok(Buffer.byteLength(d) <= TODO_DETAIL_MAX && d.endsWith("…") && !d.includes("�"));
 

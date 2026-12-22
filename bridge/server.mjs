@@ -2605,7 +2605,7 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHE
   onFailing: (id, label, error) => {
     if (!todosReadable(TODOS_FILE)) return 0;
     const box = todosLoad(TODOS_FILE);
-    const t = todosAdd(box, {title: `The ${label} watcher is failing: ${error}`.slice(0, 280), kind: "for-you", detail: `Its last three passes failed (board: Settings > Watchers shows each one). The newest error:\n${error}\n\nThis row ticks itself on the next good pass.`}, Date.now());
+    const t = todosAdd(box, {title: `The ${label} watcher is failing: ${error}`, kind: "for-you", detail: `Its last three passes failed (board: Settings > Watchers shows each one). The newest error:\n${error}\n\nThis row ticks itself on the next good pass.`}, Date.now());
     todosSave(TODOS_FILE, box);
     console.log(`to-do #${t.id}: watcher ${id} failing`);
     return t.id;

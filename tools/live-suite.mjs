@@ -102,7 +102,7 @@ export function runSuite(repo, branch, sha, {bridge = path.join(HERE, "bridge.mj
     log(`${branch}: the full suite FAILED on ${sha.slice(0, 9)} (${failed.join(", ") || "see the log"}); dropped from live`);
     try { build(repo); } catch (e) { log(`live --build after the drop failed: ${e.message}`); }
     const what = failed.length ? failed.join("; ") : r.ok ? "passed, but no whole-suite stamp (a tracked file changed during the run)" : "see the log";
-    cli("--todo-add", `${branch} failed the full suite after --try: ${what}`.slice(0, 300), "--kind", "for-claude",
+    cli("--todo-add", `${branch} failed the full suite after --try: ${what}`, "--kind", "for-claude",
       "--why", `${branch} went into live at ${sha.slice(0, 9)} on the fast tier (tools/live.sh --try); the full suite then failed, so it is out of live and live was rebuilt.${slept ? ` It ran twice: the Mac slept during the first run (output: ${sleptLog}).` : ""} Whole output: ${logFile}`,
       "--step", `Fix the failing tests on ${branch}, push, then tools/live.sh <repo> --try ${branch} <new sha> again`,
       "--done-when", `${branch} is back in live, or its PR is closed`);

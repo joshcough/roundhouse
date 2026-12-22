@@ -187,7 +187,21 @@ const isUserBy = by => by === "user" || by === "josh";
 
 export const TODOS_OPEN_MAX = 200;
 export const TODOS_DONE_MAX = 200;
-export const TODO_TITLE_MAX = 300;
+// A title is stored whole (to-do #2190): the board clamps it at 2 lines and shows it all when the row is opened. Only one
+// past TODO_TITLE_MAX is split (todoTitleSplit), and the rest leads the detail: no word is ever dropped.
+export const TODO_TITLE_MAX = 2000;
+export const TODO_NOTE_MAX = 300; // a done note ("Answered: …", "Claude decided: …")
+// {title, more}: `s` whole when it fits; else cut at the last sentence or clause end ("." ";" ":" "," " - " ")"), else
+// the last space, else hard, in the second half of `max`; the title ends with "…" and `more` is every word after the cut.
+export function todoTitleSplit(s, max = TODO_TITLE_MAX) {
+  const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  if (t.length <= max) return {title: t, more: ""};
+  const win = t.slice(0, max), floor = Math.floor(max / 2); // win[max - 1] is the "…"'s place, so a cut is at most max - 1
+  let at = -1;
+  for (const m of win.matchAll(/[.;:,)!?] | [-–—] /g)) { const end = m[0][0] === " " ? m.index : m.index + 1; if (end >= floor && end <= max - 1) at = end; }
+  if (at < 0) { const sp = win.lastIndexOf(" ", max - 1); at = sp >= floor ? sp : max - 1; }
+  return {title: t.slice(0, at).trimEnd() + "…", more: t.slice(at).trim()};
+}
 export const TODO_DETAIL_MAX = 8 * 1024;
 export const RESULT_NOTE = "A result: a record, not a to-do";
 export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
@@ -687,12 +701,15 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   if (!b || typeof b !== "object") throw fail(400, "a to-do needs a title");
   const title = String(b.title == null ? "" : b.title).replace(/\s+/g, " ").trim();
   if (!title) throw fail(400, "a to-do needs a title");
+  const cut = todoTitleSplit(title); // to-do #2190: one past the cap leads the detail (or the why), never dropped
+  const more = cut.more ? "…" + cut.more : "";
   const kind = b.kind == null || b.kind === "" ? "for-you" : KIND_ALIASES[String(b.kind)] || String(b.kind);
   if (!TODO_KINDS.includes(kind)) throw fail(400, "kind is " + TODO_KINDS.join(" or "));
-  const parts = todoParts(b); // to-do #283: why / steps / doneWhen
+  const parts0 = todoParts(b); // to-do #283: why / steps / doneWhen
+  const parts = parts0 && more ? {...parts0, why: more + (parts0.why ? "\n\n" + parts0.why : "")} : parts0;
   const given = b.detail == null ? "" : String(b.detail).replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
   if (parts && given) throw fail(400, "give a detail or why / steps / doneWhen, not both");
-  const detail = parts ? todoPartsText(parts) : given;
+  const detail = parts ? todoPartsText(parts) : more ? more + (given ? "\n\n" + given : "") : given;
   const app = b.app == null ? "" : String(b.app).trim().slice(0, 40);
   if (app && !/^[\w.-]+$/.test(app)) throw fail(400, "bad app id");
   const note = b.note == null || b.note === "" ? 0 : Math.floor(+b.note);
@@ -719,7 +736,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   const noDetail = !detail && TODO_NEEDS_DETAIL.includes(kind) && (opts.posted || b.noDetail === true);
   if (noDetail && b.noDetail !== true) throw fail(400, "a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
   const from = opts.posted || b.from != null ? todoFrom(b.from, {app, now, findAgent}) : null;
-  const t = {id: ++box.next, title: title.length > TODO_TITLE_MAX ? title.slice(0, TODO_TITLE_MAX - 1).trimEnd() + "…" : title, kind, created: now, done: false, rev: ++box.last};
+  const t = {id: ++box.next, title: cut.title, kind, created: now, done: false, rev: ++box.last};
   if (detail) t.detail = clip(detail, TODO_DETAIL_MAX);
   if (parts) { const {stepMeta, ...p} = parts; Object.assign(t, p); if (stepMeta) t.stepState = stepMeta; }
   if (app) t.app = app;
@@ -754,7 +771,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
 
 // The row a new add would repeat (see the header's Duplicates), or null. from: the body's raw `from`; an agent id is
 // matched through findAgent (its own id or aka).
-const dupTitle = s => String(s || "").replace(/\s+/g, " ").trim().toLowerCase().replace(/…$/, "").slice(0, TODO_TITLE_MAX - 1);
+const dupTitle = s => todoTitleSplit(s).title.toLowerCase().replace(/…$/, "");
 function todoDup(box, kind, title, from, now, findAgent) {
   const f = from && typeof from === "object" && !Array.isArray(from) ? from : {};
   const msg = f.msg != null && f.msg !== "" ? +String(f.msg).replace(/^#/, "") || 0 : 0;
@@ -1143,7 +1160,7 @@ export function todoAutoTick(box, id, note, now = Date.now()) {
 export function todoRefresh(box, id, title, detail) {
   const t = box.todos.find(x => x.id === id);
   if (!t || t.done) return false;
-  const ti = String(title).replace(/\s+/g, " ").trim().slice(0, TODO_TITLE_MAX), d = String(detail || "");
+  const cut = todoTitleSplit(title), ti = cut.title, d = cut.more ? "…" + cut.more + (detail ? "\n\n" + detail : "") : String(detail || "");
   if (!ti || (t.title === ti && (t.detail || "") === d)) return false;
   t.title = ti; if (d) t.detail = d; else delete t.detail;
   t.rev = ++box.last;
@@ -1898,7 +1915,7 @@ export function questionOutcome(status, answers) {
   if (status === "answered") {
     const a = Object.entries(answers && typeof answers === "object" ? answers : {}).map(([q, v]) => [q, Array.isArray(v) ? v.join(", ") : String(v)]);
     const text = a.length === 1 ? a[0][1] : a.map(([q, v]) => q + " \u2192 " + v).join("; ");
-    return {outcome: "answered", doneNote: text ? clip("Answered: " + text, TODO_TITLE_MAX) : "Answered"};
+    return {outcome: "answered", doneNote: text ? clip("Answered: " + text, TODO_NOTE_MAX) : "Answered"};
   }
   if (status === "expired") return {outcome: "timed out", doneNote: "Timed out, unanswered: Claude went on with its own default"};
   if (status === "gone") return {outcome: "withdrawn", doneNote: "Withdrawn: the Claude that asked stopped before an answer"};
@@ -2178,7 +2195,7 @@ export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Dat
     if (late && free) continue; // his marked answer is for the one open question, never a closed one beside it
     const pick = questionPick(t, text) || (late ? "" : free); // a closed (late) row takes only an option pick
     if (!pick) continue; // a reply, not a pick: linked only
-    todoTick(box, t, now, {doneBy: "source", outcome: "answered", doneNote: clip("Answered: " + pick + (late ? " (after: " + (t.doneNote || t.outcome) + ")" : ""), TODO_TITLE_MAX)});
+    todoTick(box, t, now, {doneBy: "source", outcome: "answered", doneNote: clip("Answered: " + pick + (late ? " (after: " + (t.doneNote || t.outcome) + ")" : ""), TODO_NOTE_MAX)});
     t.picked = pick;
     questionFollowUp(box, t, pick, now);
     out.push(t.id);
@@ -2255,7 +2272,7 @@ export function todosQuestionsExpire(box, now = Date.now()) {
   const out = [];
   for (const t of [...box.todos]) {
     if (t.done || t.source !== "question" || t.ask || !(t.expiresAt > 0) || t.expiresAt > now || !box.todos.includes(t)) continue;
-    todoTick(box, t, now, {doneBy: "source", outcome: "timed out", doneNote: t.default ? clip("Claude went with: " + t.default, TODO_TITLE_MAX) : "Timed out: Claude picks its own default"});
+    todoTick(box, t, now, {doneBy: "source", outcome: "timed out", doneNote: t.default ? clip("Claude went with: " + t.default, TODO_NOTE_MAX) : "Timed out: Claude picks its own default"});
     out.push({id: t.id, app: t.app || "", title: t.title, ...(t.default ? {default: t.default} : {})});
   }
   return out;
@@ -2267,11 +2284,11 @@ function questionDecide(box, t, now, body) {
   if (todoIsCardQuestion(t)) throw fail(400, "#" + t.id + " is a question card: its card is live; his answer or its timeout closes it");
   if (t.source !== "question") throw fail(400, "#" + t.id + " is not a question; --question-close only closes a question row");
   const text = String(body && body.decided != null ? body.decided : "").replace(/\s+/g, " ").trim();
-  if (!text || text.length > TODO_TITLE_MAX) throw fail(400, "--decided takes what Claude decided, 1 to " + TODO_TITLE_MAX + " characters");
+  if (!text || text.length > TODO_NOTE_MAX) throw fail(400, "--decided takes what Claude decided, 1 to " + TODO_NOTE_MAX + " characters");
   const att = parseAttention(body && body.attention); // against-pref: its pick went against what he said he wants
   if (att) t.attention = att;
-  if (!t.done) { todoTick(box, t, now, {doneBy: "source", outcome: QUESTION_DECIDED, doneNote: clip("Claude decided: " + text, TODO_TITLE_MAX)}); return {todo: t, changed: true}; }
-  if (t.outcome === "timed out" && !t.default && !/^Claude went with: /.test(t.doneNote || "")) { t.doneNote = clip("Claude went with: " + text, TODO_TITLE_MAX); catchUpMark(t); t.rev = ++box.last; return {todo: t, changed: true}; }
+  if (!t.done) { todoTick(box, t, now, {doneBy: "source", outcome: QUESTION_DECIDED, doneNote: clip("Claude decided: " + text, TODO_NOTE_MAX)}); return {todo: t, changed: true}; }
+  if (t.outcome === "timed out" && !t.default && !/^Claude went with: /.test(t.doneNote || "")) { t.doneNote = clip("Claude went with: " + text, TODO_NOTE_MAX); catchUpMark(t); t.rev = ++box.last; return {todo: t, changed: true}; }
   throw fail(400, "#" + t.id + " is closed already (" + (t.outcome || "done") + ")");
 }
 

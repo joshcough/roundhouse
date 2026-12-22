@@ -338,7 +338,7 @@ them); the loop does not depend on them (the false barge-in rule).
 
 ## Steps (one builder, this worktree, in order)
 
-1. (mechanical) `changelog.d/hands-free.md`, `app/changelog.d/hands-free.md`.
+1. (mechanical) Changelog entries for both changelogs (since folded into CHANGELOG.md and app/CHANGELOG.md 1.1).
 2. (judgment) The machine and its tests: `board/src/Component/HandsFree.purs` (step, stop phrases, `matchOption`,
    echo rule, the cards' and hold's words), `board/test/Test/HandsFreeSpec.purs`, registered in `board/test/Main.purs`.
 3. (mechanical) Messages and events: `board/src/Bridge/NativeHelpers.purs` (`handsFreeMessage`,

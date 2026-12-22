@@ -1,1 +1,0 @@
-- Board: the chat's Hands-free switch (story #323), offered only in the app. A pure state machine (`Component/HandsFree.purs`) runs listen, send, wait, read and listen again; the app does the microphone and the voice through four `nrNative` messages and `handsfree` events. No voice can decide an Allow / Deny card.

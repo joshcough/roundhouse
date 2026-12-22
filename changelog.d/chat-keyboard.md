@@ -1,1 +1,0 @@
-- Chat on a phone: while you type, the header, the lane bar, All / Starred and the Hands-free row step aside so the messages and the box get the screen; they come back when the keyboard goes down. Send keeps the keyboard up so you can type on, a long message scrolls inside the box, and the page is sized to what the keyboard leaves (to-do #2244).

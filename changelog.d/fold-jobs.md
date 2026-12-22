@@ -1,1 +1,0 @@
-- An agent's background jobs on the Agents panel fold into one line under its card ("2 jobs running · newest: Wait for baseline test output"), from 2 jobs up; the "▸ 2 jobs" chip on the card, or the line itself, unfolds them, and the choice is kept per agent on that device (`board.workJobFolds`). A failed, stuck or may-be-stuck job is never folded away (msg #806).

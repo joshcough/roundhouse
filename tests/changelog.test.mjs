@@ -45,7 +45,8 @@ test("--release: Unreleased and the entry files become the new version's section
   assert.deepEqual(release(d, "1.1 (2026-12-15)"), {lines: 2, files: 1});
   assert.equal(readFileSync(path.join(d, "CHANGELOG.md"), "utf8"),
     "# Changelog\n\nIntro.\n\n## Unreleased\n\n## 1.1 (2026-12-15)\n\n- old line\n- x entry\n\n## 1.0\n\n- first\n");
-  assert.deepEqual(readdirSync(path.join(d, "changelog.d")), []);
+  // The folder stays (the docs name it): only a .gitkeep is left, so git keeps it.
+  assert.deepEqual(readdirSync(path.join(d, "changelog.d")), [".gitkeep"]);
   assert.throws(() => release(d, "1.2"), /nothing unreleased/);
   assert.throws(() => release(repo(), "Unreleased"), /heading/);
 });

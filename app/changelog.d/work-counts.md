@@ -1,1 +1,0 @@
-- Work: the tab titles print the bridge's counts, "Now · 4 agents · 1 needs you" and "Finished" with no number, the same as the board.

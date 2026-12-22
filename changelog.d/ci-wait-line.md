@@ -1,1 +1,0 @@
-- Workers are told to wait on CI with claude-skills tools/ci-wait.sh (one watch, 45-minute cap) instead of their own `gh pr checks` loops; docs/github-budget.md points at it.

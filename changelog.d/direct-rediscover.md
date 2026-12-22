@@ -1,1 +1,0 @@
-- The bridge also lists its IPv6 LAN addresses (never link-local) to the paired phone when it listens on `::`, after its IPv4 ones, so the app can find it again after the Mac's address changes (to-do #1954).

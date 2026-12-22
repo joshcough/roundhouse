@@ -1,2 +1,0 @@
-- `live.sh --try`'s fast tier compiles the app in a throwaway copy re-vendored from the branch's own `swift/`, so a branch that changes `swift/` and `app/` together can pass it without touching the worktree.
-- `tools/built-files.mjs --guard` and `--restore` no longer count main's own rebuild as the branch's change when the checkout's `origin/main` is older than the branch's main.

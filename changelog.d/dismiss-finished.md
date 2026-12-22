@@ -1,1 +1,0 @@
-- Board: each Just finished row now has View (opens it under Finished, as Show in Finished did) and Dismiss (takes it out of Just finished at once, on every device; it stays under Finished). The bridge keeps the dismissed rows for a day (POST /v1/board/dismissed, your own tap only; served on GET /v1/watchers as host.dismissedFinished). (to-do #1039)

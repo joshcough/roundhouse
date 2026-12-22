@@ -1,1 +1,0 @@
-- Tests: the app-key test "a refused pairing is not asked again for ten minutes" uses a fixed clock, so a Mac that sleeps mid-run no longer fails it; it now also checks that pairing is asked again after ten minutes.

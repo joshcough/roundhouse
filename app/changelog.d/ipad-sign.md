@@ -1,3 +1,0 @@
-- iPad and iPhone: tools/build-ipad.sh builds again with no hand edit. It asks Apple (read-only) whether the App Group the widget needs is allowed, leaves the widget out when it is not, and says so in one line; ROUNDHOUSE_WIDGET=1 or 0 forces it (to-do #2112).
-- tools/build-ipad.sh --build-only builds and signs for any iOS device and installs nothing.
-- docs/app.md, "Allow the widget": the steps on Apple's developer site.

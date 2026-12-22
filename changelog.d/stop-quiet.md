@@ -1,1 +1,0 @@
-- The Stop hook asks for a chat reply only when the turn handled a message from you that is owed one (an unanswered TERMINAL MSG, ANSWER, GRANT or QUESTION EXPIRED, or a prompt typed at the terminal). Turns that only handled a task ending, a worker's report, a PEER MSG, a TODO line or a WATCH RENEW end quietly (#457).

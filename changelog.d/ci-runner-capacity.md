@@ -1,1 +1,0 @@
-- The merge queue re-runs a job GitHub never gave a runner ("The job was not acquired by Runner") once per head by itself instead of filing "CI red".

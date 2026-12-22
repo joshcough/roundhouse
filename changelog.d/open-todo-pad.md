@@ -1,1 +1,0 @@
-- Work tab: the ticket card's Open to-do / Open story button sits inside the card with even padding, and the agent row's Reply circle no longer overlaps it.

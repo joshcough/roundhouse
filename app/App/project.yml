@@ -122,7 +122,7 @@ targets:
       base:
         # Dev-only, never the App Store: one direct-install id.
         PRODUCT_BUNDLE_IDENTIFIER: com.joshcough.nightroll.chat.dev
-        MARKETING_VERSION: "1.0"
+        MARKETING_VERSION: "1.1"
         CURRENT_PROJECT_VERSION: "1"
   RoundhouseChatProd:
     templates: [ChatApp]
@@ -150,7 +150,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(STORE_BUNDLE_ID)
         # Version and build live here (tools/testflight.sh <build> passes its own CURRENT_PROJECT_VERSION to
         # xcodebuild and edits nothing; this one is for local builds).
-        MARKETING_VERSION: "1.0"
+        MARKETING_VERSION: "1.1"
         CURRENT_PROJECT_VERSION: "5"
       configs:
         Release:
@@ -183,7 +183,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.joshcough.nightroll.chat.dev.widgets
-        MARKETING_VERSION: "1.0"
+        MARKETING_VERSION: "1.1"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1,2"

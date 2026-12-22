@@ -1,1 +1,0 @@
-- To-do: any for-you or for-Claude row can move to Later and keep whose it is (a "For you" / "For Claude" tag); "Bring back" returns it to its owner's column. Claude never starts a row while it sits in Later. CLI: `--todo-later <row>` and `--todo-now <row>` (story #253).

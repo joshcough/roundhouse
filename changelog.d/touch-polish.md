@@ -1,5 +1,0 @@
-- Board on a touch screen: the lane bar, header buttons, a lane's ⋯, × and menu, the To do lane's chips and repo menu, group openers, a note's Reply and ⋯, the composer and the watcher sheet's buttons are at least 44 px (to-do #980).
-- Board: a row's own buttons (Stop, Resume, Ask Claude, Fix it, its story chip, a question's answers, priority, the box) are small chips on one line again, not big stacked buttons; under a finger each keeps a 44 px tap area through an invisible area around it (msg #1067).
-- Board: the lane bar no longer cuts off a tab on a phone at Huge; a lane title never shortens to "TO …" (its buttons go under it); the gear matches the ? and grows with Text size; a note's hover Reply stays inside the Chat lane (to-do #985).
-- Board: a Work row's bare ▾ now reads "Details ▾"; the app's Work group says "Queued", as the board does (to-do #980).
-- Board: the Jira lane stays on a GitLab bridge (Jira does not depend on the code host); `board/tools/shots.mjs <port> --touch` sweeps every lane at 390 and 1194, Default and Huge.

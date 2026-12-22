@@ -1,1 +1,0 @@
-- QUEUE READY says "SLOTS FREE: n of limit; next ready: ..." and never counts a "Hold:" row as work to start (an install hold stops installs only).

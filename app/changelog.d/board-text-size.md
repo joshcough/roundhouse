@@ -1,1 +1,0 @@
-- Settings: Text size, at the top of Settings, now changes the whole board's text (it had stopped doing anything once the app showed the web board). The size you chose in the app before is used the first time, and the app's own sheets follow the same setting.

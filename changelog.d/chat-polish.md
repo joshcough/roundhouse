@@ -1,5 +1,0 @@
-- Chat on a phone (to-do #2291): a picture that failed to upload says "Not sent" on its own line with its 44 px Try again, instead of a line that pointed at a button that was not there.
-- Chat keeps your place: reopening the app (or reloading) while scrolled back lands on the note you were reading, not the newest; `#/chat` opens Chat on a browser that never showed it.
-- The reactions row floats over the notes (above the note, as in iMessage) instead of pushing them down; the header settles once on open; the "new message" pill is small, floats over the chat, and says "New message" for one; the box's placeholder is readable (6.9:1).
-- A picture you send keeps its size from the "Sending" bubble to the sent one, and the chat no longer jumps 19 px at 320 wide when you send one.
-- On a slow link a new note shows in about 4-5 s instead of 40-50 s: the board's polls go together instead of one after another, pictures load off the poll (two at a time), and pictures are kept on the device so an open draws them without fetching them again.

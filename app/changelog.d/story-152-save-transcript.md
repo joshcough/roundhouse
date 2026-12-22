@@ -1,1 +1,0 @@
-- Save transcript (Settings > General) opens the app's share sheet with the Markdown file (story #152).

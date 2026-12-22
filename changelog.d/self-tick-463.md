@@ -1,1 +1,0 @@
-- A worker that ticks several steps with a loop (`for n in 1 2 3; do node .../bridge.mjs --agent-step --self $n; done`) now has every tick counted. The hook could not read the number, so each request was refused with "the hook noted no such call" (roundhouse#463). Numbers written out, `{a..b}` and `$(seq a b)` are read; a number from any other variable is still refused.

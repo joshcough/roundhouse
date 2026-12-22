@@ -1,1 +1,0 @@
-- Work tab on a phone: the agents on to-dos and stories come first, with the coordinator's waits and installs folded into one "Background jobs (n)" line under them (it says "1 stuck" when one is). Each card and row has its buttons behind one ⋯, so titles get the width, and Filters is a slim line. iPad and desktop are unchanged.

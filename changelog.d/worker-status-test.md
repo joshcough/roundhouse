@@ -1,1 +1,0 @@
-- The shared AI panel test `testWorkerReplyAndStatusAppear` opens the status row from the ⋯ menu (Recent activity) before checking it; the row has been hidden while idle since 2026-12-10, so the test failed in every app (tuner to-do #694).

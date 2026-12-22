@@ -1,1 +1,0 @@
-- Chat: a drag on one of Claude's notes always scrolls the list; the long press for reactions still works (to-do #1257).

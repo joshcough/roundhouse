@@ -1,1 +1,0 @@
-- The app's two failing UI tests (adding and switching profiles, a new address in Settings) now open the Connection tab first and use the current address placeholder; they had not been updated for the Settings tabs.

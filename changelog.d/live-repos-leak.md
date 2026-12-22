@@ -1,1 +1,0 @@
-- Tests no longer write throwaway repos into the bridge's real live-repos.json.

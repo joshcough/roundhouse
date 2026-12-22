@@ -1,1 +1,0 @@
-- Settings > Tokens shows what Roundhouse adds as "about $X/day (low $L to high $H)" and the four sources of it (the main session, bridge-only calls, caches rebuilt after a pause, helpers a worker started) in plain words, and no longer lists the old hooks and skills parts.

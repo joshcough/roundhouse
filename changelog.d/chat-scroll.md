@@ -1,1 +1,0 @@
-- Board chat on a phone (to-do #1013): the log follows its end only when you are at the bottom and not touching it; new notes, status lines and a resized lane no longer scroll it under your finger or during a fling, and a scroll no longer redraws the whole board every frame.

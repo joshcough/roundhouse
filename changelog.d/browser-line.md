@@ -1,1 +1,0 @@
-- The UI brief check's Browser line now says the Chrome extension controls the owner's own Chrome, signed in as him (it wrongly said a real browser on another machine). Briefs with the old wording are still accepted: the check looks only at "headless Chromium only, never the Chrome extension".

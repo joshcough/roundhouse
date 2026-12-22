@@ -1,1 +1,0 @@
-- The hook no longer tells the AI "the watcher was not running" right after a bridge restart while its watcher (task or lock pid) is alive.

@@ -1,5 +1,6 @@
 module Utils.Dom
   ( scrollIntoViewById
+  , placeReactBar
   , revealOpened
   , revealMenu
   , focusNoScroll
@@ -134,3 +135,6 @@ foreign import keyboardFocused :: Event -> Boolean
 -- | A Copy button's click: the text on the clipboard (navigator.clipboard, else a hidden textarea and execCommand for
 -- | WKWebView pages that have no clipboard API), and the clicked .copy-btn marked data-copied for 1.5 s ("Copied").
 foreign import copyText :: String -> Event -> Effect Unit
+
+-- | To-do #2291: a tapback bar just opened, placed over its note (or under it) without moving the log.
+foreign import placeReactBar :: String -> Effect Unit

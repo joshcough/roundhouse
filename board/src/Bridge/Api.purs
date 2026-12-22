@@ -31,13 +31,12 @@ import Data.Time.Duration (Milliseconds(..))
 import Effect.Aff (Aff, attempt, delay, parallel, sequential)
 import Effect.Aff.Compat (EffectFnAff, fromEffectFnAff)
 import Effect.Class (liftEffect)
-import Data.String.CodeUnits (take)
 import Effect.Ref (Ref)
 import Effect.Ref as Ref
 import Fetch (Method(..), fetch)
 import Utils.Json (field, obj, parse, str)
 import Utils.Prefs as Prefs
-import Web.File.Url (createObjectURL, revokeObjectURL)
+import Utils.PicCache as PicCache
 
 type Env = { key :: String, token :: Ref String }
 
@@ -168,7 +167,7 @@ postBytes env progress path mime body = do
 -- | page draws them from an object URL (the CSP allows blob: for img-src only).
 -- | Let a picture's bytes go (the board drops a picture that left the screen): only ever a blob: URL this page made.
 revokeBlobUrl :: String -> Effect Unit
-revokeBlobUrl u = when (take 5 u == "blob:") (revokeObjectURL u)
+revokeBlobUrl = PicCache.revoke
 
 getBlobUrl :: Env -> String -> Aff (Either ApiError String)
 getBlobUrl env path = bounded imageTimeout do
@@ -182,7 +181,7 @@ getBlobUrl env path = bounded imageTimeout do
       | res.status == 200 -> do
           b <- attempt res.blob
           case b of
-            Right blob -> Right <$> liftEffect (createObjectURL blob)
+            Right blob -> Right <$> liftEffect (PicCache.blobUrl blob)
             Left _ -> pure (Left BadAnswer)
       | otherwise -> answer { status: res.status, text: res.text } <#> case _ of
           Left e -> Left e

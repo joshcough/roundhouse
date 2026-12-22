@@ -22,6 +22,8 @@ module Component.ChatHelpers
   , composerHeight
   , mergeRows
   , newAtEnd
+  , newSince
+  , pillWords
   , oldestT
   , newestNoteT
   , noteImages
@@ -354,6 +356,19 @@ newAtEnd shown rows = case last shown, last rows of
   Just a, Just b -> rowKey a /= rowKey b && rowOrder a b == LT
   Nothing, Just _ -> true
   _, _ -> false
+
+-- | To-do #2291: how many rows came after `from` (the newest row when the "new" pill came on): the pill's count.
+newSince :: Maybe ThreadRow -> Array ThreadRow -> Int
+newSince from rows = case from of
+  Nothing -> length rows
+  Just a -> length (filter (\r -> rowKey r /= rowKey a && rowOrder a r == LT) rows)
+
+-- | To-do #2291: the "new" pill's words, short as iMessage's: one says so, more say how many.
+pillWords :: Int -> String
+pillWords n
+  | n == 1 = "New message"
+  | n > 1 = show n <> " new messages"
+  | otherwise = "New messages"
 
 oldestT :: Array ThreadRow -> Maybe Number
 oldestT rows = rowT <$> head rows

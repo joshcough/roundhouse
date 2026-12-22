@@ -183,3 +183,58 @@ export const pruneImpl = detail => () => { const k = shellKeys(detail, inAppPage
 // `shell` event's {prefix, keys} (null: not one)
 export const bridgeImpl = () => one.bridge || "";
 export const pruneKeysImpl = detail => () => shellKeys(detail, inAppPage(globalThis)) || null;
+
+// ---- to-do #2291: the chat's place, kept for the next open (the app reopened, a reload). Saved a moment after the log
+// stops moving (a save at pagehide read a log the page was already taking down): scrolled back, the first note on
+// screen and how far its top is under the log's top; at the end (the log's data-follow is "1"), nothing, so the next
+// open is at the end. One small string in localStorage per bridge (the key `open` found); never an error.
+const placeKey = b => "board.chatPlace@" + b;
+const savePlace = () => {
+  try {
+    const b = one.bridge; if (!b) return;
+    const log = globalThis.document.querySelector(".chatlog:not(.starred-log)");
+    if (!log || !log.offsetParent) return; // Chat not on screen: what was kept stays
+    if (log.dataset.follow === "1") { globalThis.localStorage.removeItem(placeKey(b)); return; }
+    const top = log.getBoundingClientRect().top;
+    const n = [...log.querySelectorAll(".bubble[id]")].find(x => x.getBoundingClientRect().bottom > top + 1);
+    if (n) globalThis.localStorage.setItem(placeKey(b), JSON.stringify({id: n.id, off: Math.round(n.getBoundingClientRect().top - top)}));
+  } catch (_) { /* blocked storage */ }
+};
+let placeHooked = false, placeTimer = null;
+export const watchPlaceImpl = () => {
+  if (placeHooked || !globalThis.document) return;
+  placeHooked = true;
+  globalThis.document.addEventListener("scroll", e => {
+    const t = e.target;
+    if (!t || !t.classList || !t.classList.contains("chatlog")) return;
+    clearTimeout(placeTimer);
+    placeTimer = setTimeout(() => { placeTimer = null; savePlace(); }, 300);
+  }, {capture: true, passive: true});
+  // leaving within that moment: the save that was waiting goes now
+  globalThis.document.addEventListener("visibilitychange", () => { if (globalThis.document.visibilityState === "hidden" && placeTimer) { clearTimeout(placeTimer); placeTimer = null; savePlace(); } });
+};
+export const placeImpl = () => { try { return (one.bridge && globalThis.localStorage.getItem(placeKey(one.bridge))) || ""; } catch (_) { return ""; } };
+// the kept place put back: the note's top that far under the log's top again (false: no such note on screen). For the
+// first few seconds the page settles (the header's notice, the pictures' boxes, the first round's rows) and the place is
+// held there, until his own finger, wheel or key moves the log.
+export const restorePlaceImpl = raw => () => {
+  try {
+    const p = JSON.parse(raw), log = globalThis.document.querySelector(".chatlog:not(.starred-log)");
+    const n = p && typeof p.id === "string" ? globalThis.document.getElementById(p.id) : null;
+    if (!log || !n || !log.contains(n) || typeof p.off !== "number") return false;
+    const put = () => {
+      const el = globalThis.document.getElementById(p.id);
+      if (!el || !log.isConnected) return;
+      const by = el.getBoundingClientRect().top - log.getBoundingClientRect().top - p.off;
+      if (Math.abs(by) >= 0.5) log.scrollTop += by;
+    };
+    put();
+    const ro = new ResizeObserver(put), stops = ["pointerdown", "touchstart", "wheel", "keydown"];
+    const stop = () => { ro.disconnect(); for (const k of stops) globalThis.removeEventListener(k, stop, true); };
+    ro.observe(log);
+    if (log.firstElementChild) ro.observe(log.firstElementChild);
+    for (const k of stops) globalThis.addEventListener(k, stop, {capture: true, passive: true});
+    setTimeout(stop, 4000);
+    return true;
+  } catch (_) { return false; }
+};

@@ -15,6 +15,9 @@ module Utils.Kept
   , withCur
   , bridge
   , pruneKeys
+  , watchPlace
+  , place
+  , restorePlace
   ) where
 
 import Prelude
@@ -37,6 +40,9 @@ foreign import clearImpl :: Effect Unit
 foreign import pruneImpl :: Json -> Effect Unit
 foreign import bridgeImpl :: Effect String
 foreign import pruneKeysImpl :: Json -> Effect Json
+foreign import watchPlaceImpl :: Effect Unit
+foreign import placeImpl :: Effect String
+foreign import restorePlaceImpl :: String -> Effect Boolean
 
 -- | An answer against what was kept: nothing moved; the whole answer as it is now (a delta folded in, or everything);
 -- | or a delta that does not fit what is kept (the cursor is dropped and the next ask gets everything).
@@ -86,3 +92,15 @@ bridge = bridgeImpl
 -- | Story #213: a `shell` event's detail as {prefix, keys} of the profiles it lists (null: not a shell event).
 pruneKeys :: Json -> Effect Json
 pruneKeys = pruneKeysImpl
+
+-- | To-do #2291: the chat's place is kept a moment after the log stops moving (Utils/Kept.js), once hooked.
+watchPlace :: Effect Unit
+watchPlace = watchPlaceImpl
+
+-- | The place kept for this bridge ("": none, or he was at the end), known once `open` is back.
+place :: Effect String
+place = placeImpl
+
+-- | The kept place put back in the drawn log; false when its note is not there.
+restorePlace :: String -> Effect Boolean
+restorePlace = restorePlaceImpl

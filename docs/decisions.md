@@ -204,3 +204,21 @@ writes them here from its Catch up list; edit or remove an entry freely.
 - Link back: to-do #2079 (the To-do tab's Catch up)
 
 <!-- decision 2026-12-21 #2079 -->
+
+## 2026-12-22
+
+### Tell the owner: After the work bridge restarts, switch Plan usage on in Settings > Watchers on the work board on the Mac, then look at the figure at the top.
+
+- Worth knowing: your to-do, done by Claude
+- Why: Proof: Fast tier (live.sh --try) passed at ba16959ba: board build, board stamp, 96 test files. Live built with it: live is 31bcf6f9d. Local test files, all passing: watch-plan 10, plan-usage 22, watchers 13, watcher-cards 8, watcher-live 6, watchers-builtin 18, watcher-groups 2, served-contract 19, code-host 7, docs-check 7; board specs 876/876. Browser: a throwaway bridge with Claude off, a fake 
+- Link back: to-do #2100 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-22 #2100 -->
+
+### Tell the owner: To-do #2105: allow one restart of com.nrchat.live-merge.home, after the checkout is updated; later updates are then picked up without a manual restart
+
+- Worth knowing: your to-do, done by Claude
+- Why: Proof: Fast tier passed at 096275430: 28 test files, recorded 'trying'. live is 1a72e69aa (origin/main + PR #452 + PR #453). Final runs one file at a time, 0 failures: live 29, live-try 19 (includes the live-suite tests), merge-queue 17. Run once before a last small edit to live.mjs, live-reds.mjs and live-suite.mjs, 0 failures: ci-watch 21, live-regen 6, live-catchup 8, live-registry-guard 2, cli
+- Link back: to-do #2160 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-22 #2160 -->

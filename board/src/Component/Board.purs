@@ -826,7 +826,10 @@ header s =
         , HP.attr (HH.AttrName "aria-controls") "plan-popover"
         , HP.attr (HH.AttrName "aria-label") (c.tip <> " (opens a breakdown)")
         ]
-        [ HH.text c.text ] -- #2057: the percent alone at every width; the popover has the period, the reset and the rest
+        -- #2057: the percent alone at every width; the popover has the period, the reset and the rest. Near or over
+        -- the limit, the notices' sign comes with the colour (review: never colour alone): a triangle when used ahead
+        -- of the time gone, a circle with "!" from 90%
+        ( (if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ] )
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings on its Connection tab
   connRoad = liveRoad s.road (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost

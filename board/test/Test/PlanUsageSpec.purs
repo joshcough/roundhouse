@@ -98,6 +98,14 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
     elem "text=Direct · VPN" vpn `shouldEqual` true
     elem "text=VPN" vpn `shouldEqual` true
     (elemIndex "testid=board.connWord" vpn < elemIndex "testid=board.connWord.short" vpn) `shouldEqual` true
+  it "#2057 review: near or over the limit the chip carries a sign beside its colour; at 100% the words say used up" do
+    low <- liftEffect (headerFacts (Just (chipJson 10.0 1798361200000.0 12.0)))
+    elem "testid=board.planChip" low `shouldEqual` true
+    elem "role=img" low `shouldEqual` false
+    over <- liftEffect (headerFacts (Just (chipJson 100.0 (now + 86400000.0) 12.0)))
+    (elemIndex "testid=board.planChip" over < elemIndex "role=img" over && elemIndex "role=img" over < elemIndex "text=100%" over) `shouldEqual` true
+    (parse (chipJson 100.0 (now + 86400000.0) 12.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tip <#> contains (Pattern ". Used up.")) `shouldEqual` Just true
+    (parse (chipJson 91.0 (now + 86400000.0) 12.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tip <#> contains (Pattern ". Almost used up.")) `shouldEqual` Just true
   it "the title spells it out" do
     case parse (chipJson 10.0 1798361200000.0 12.0) >>= decodePlanUsage >>= planChip 0.0 now of
       Just c -> do

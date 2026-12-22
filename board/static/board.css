@@ -91,7 +91,7 @@ a { color: var(--accent); }
 .conn.bad { color: var(--bad); }
 /* msg #1848: the plan chip left of the connection chip: the percent used alone ("19%", #2057), at every width; warn when
    used is ahead of the time gone, bad from 90%; words come with the colour (title, aria-label, the popover) */
-.plan-chip { font-size: 12px; color: var(--text); white-space: nowrap; flex: none; min-height: 32px; border-radius: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.plan-chip { font-size: 12px; color: var(--text); white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; border-radius: 8px; padding: 5px 10px; cursor: pointer; font-variant-numeric: tabular-nums; }
 .plan-chip.plan-chip-warn { color: var(--warn); border-color: var(--warn); }
 .plan-chip.plan-chip-bad { color: var(--bad); border-color: var(--bad); }
 @media (max-width: 600px) { .plan-chip { padding: 5px 8px; } }
@@ -2127,6 +2127,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
   .top .relay-gauge { display: none; }
   .top .status { order: 5; }
   .ts-big .top { gap: 4px; padding-left: 12px; padding-right: 12px; }
+  .ts-big .top .chip { padding-left: 6px; padding-right: 6px; }
   .ts-big .brand { min-width: 0; }
   .ts-big .brand-icon { display: none; }
 }

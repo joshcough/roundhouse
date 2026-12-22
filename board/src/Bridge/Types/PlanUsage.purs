@@ -23,7 +23,7 @@ import Prelude
 
 import Data.Argonaut.Core (Json)
 import Data.Array (concatMap, filter, find, mapMaybe, null, sortBy)
-import Data.Foldable (maximum, minimum)
+import Data.Foldable (any, maximum, minimum)
 import Data.Int (floor, round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, take, toLower)
@@ -147,7 +147,7 @@ planChip tz now p = do
     what = if lead.key == "seven_day" then "this week's plan" else if month then "this month's plan" else "the " <> toLower lead.label <> (if lead.key == "five_hour" then " window" else "")
     tip = usedPct lead <> " of " <> what <> " used, resets " <> windowReset tz now lead
       <> maybe "" (\w -> ". 5-hour window: " <> usedPct w <> " used, resets in " <> span (w.resetsAt - now)) five
-      <> (if worst == 2 then ". Almost used up." else if worst == 1 then ". Used faster than the time has gone." else "")
+      <> (if any (\w -> w.used >= 100.0) shown then ". Used up." else if worst == 2 then ". Almost used up." else if worst == 1 then ". Used faster than the time has gone." else "")
   pure
     { text: usedPct lead
     , tone: if worst == 2 then "bad" else if worst == 1 then "warn" else ""

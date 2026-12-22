@@ -1,4 +1,4 @@
-// tests/todo-full-titles.test.mjs — to-do #2190 (Josh #2062): a to-do never loses the words of its title. Row #1976 ended
+// tests/todo-full-titles.test.mjs — to-do #2190 (msg #2062): a to-do never loses the words of its title. Row #1976 ended
 // mid-word ("retro-player#5 (Play a") because a worker's handoff `what` was cut at 200 characters and the rest dropped.
 // The bridge stores the title whole (the board clamps it at 2 lines); one past TODO_TITLE_MAX is split at a sentence,
 // clause or word, and the rest leads the detail (or the why, for a row with parts): nothing is dropped.

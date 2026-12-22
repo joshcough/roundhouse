@@ -12,6 +12,7 @@ import {sourceHash, sourceFiles, embedBuild, embeddedBuild, STATIC} from "../boa
 import {capture} from "../board/tools/fixtures.mjs";
 import {launch} from "../board/tools/shots.mjs";
 import {testPort} from "./helpers/port.mjs";
+import {tempDir} from "./helpers/temp.mjs";
 import {scaleText} from "../board/tools/text-scale.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,8 +37,7 @@ test("bridge/board was built from the board/ sources in this commit (cd board &&
 // views file alone marks bridge/board stale.
 test("#2031: the stamp hashes views/*.mjs: a change to a views file alone changes the hash", t => {
   assert.ok(sourceFiles().some(f => f === path.join(ROOT, "views", "plan-usage.mjs")), "the real views are sources");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rh-stamp-"));
-  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const dir = tempDir(t, "rh-stamp-");
   const board = path.join(dir, "board"), put = (p, s) => { fs.mkdirSync(path.dirname(path.join(dir, p)), {recursive: true}); fs.writeFileSync(path.join(dir, p), s); };
   put("board/src/Main.purs", "module Main where\n"); put("board/static/index.html", "<!doctype html>\n"); put("board/tools/text-scale.mjs", "\n");
   for (const f of ["spago.yaml", "spago.lock", "package.json", "package-lock.json"]) put("board/" + f, "{}\n");

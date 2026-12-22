@@ -29,7 +29,7 @@ spec = describe "Send queues (#1999)" do
     sendCheck { draft: "hi", shots: [], maxChars: 100 } `shouldEqual` Go
   it "a picture still uploading: Send waits for it and says so; one that failed or a message too long: Send says why" do
     sendCheck { draft: "look", shots: [ picture 1 "blob:x" ], maxChars: 100 } `shouldEqual` WaitUpload
-    sendCheck { draft: "look", shots: [ (picture 1 "blob:x") { error = Just "too big" } ], maxChars: 100 } `shouldEqual` Fix "a picture could not be uploaded: press Try again on it, or take it off"
+    sendCheck { draft: "look", shots: [ (picture 1 "blob:x") { error = Just "too big" } ], maxChars: 100 } `shouldEqual` Fix "a picture is not uploaded. Press Try again under the pictures, or take it off"
     sendCheck { draft: "0123456789", shots: [], maxChars: 5 } `shouldEqual` Fix "too long: 10 of at most 5 characters"
   it "only a road that did not answer is tried again; a refusal comes back to the box" do
     map retryable [ Unreachable, Failed 502 "x", Failed 429 "slow down", BadAnswer ] `shouldEqual` [ true, true, true, true ]

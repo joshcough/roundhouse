@@ -86,7 +86,7 @@ sendCheck c =
 -- | To-do #2270: why Send cannot go while a picture failed for good (its own line under the tray has Try again; the
 -- | box's Retry would only say this again, so it is not shown with it).
 pictureFailed :: String
-pictureFailed = "a picture could not be uploaded: press Try again on it, or take it off"
+pictureFailed = "a picture is not uploaded. Press Try again under the pictures, or take it off"
 
 -- | Tried again: the road did not answer, or answered that it is busy or broken. Anything else is the bridge's no.
 retryable :: ApiError -> Boolean

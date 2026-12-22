@@ -9,6 +9,7 @@ module Utils.Pictures
   , fileIsFolder
   , fileUntyped
   , objectUrl
+  , bytesUrl
   , prepImage
   , guardDrops
   , leftPane
@@ -39,6 +40,9 @@ foreign import fileIsFolder :: File -> Boolean
 -- | Story #277: no type and no extension, as a folder the browser did not mark looks.
 foreign import fileUntyped :: File -> Boolean
 foreign import objectUrl :: File -> Effect String
+
+-- | To-do #2270 review: the tray tile draws the prepared (smaller) picture, never the camera's 12 MP original.
+foreign import bytesUrl :: ArrayBuffer -> String -> Effect String
 foreign import guardDrops :: Effect Unit
 foreign import leftPane :: Event -> Effect Boolean
 -- | The app's attach menu's pictures (Bridge.NativeHelpers.decodeAttachEvent) as files, so they go the picker's way.

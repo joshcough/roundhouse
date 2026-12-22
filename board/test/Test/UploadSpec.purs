@@ -8,7 +8,7 @@ import Prelude
 import Bridge.Api (ApiError(..), Env, postBytes)
 import Bridge.Native as Native
 import Component.Outbox (SendCheck(..), retryable, sendCheck)
-import Component.ShotHelpers (picture, retryWait, shotBadge, shotTrouble, uploading)
+import Component.ShotHelpers (picture, retryWait, shotBadge, shotTrouble, trayTroubles, uploading)
 import Data.Argonaut.Core (stringify)
 import Data.Array (last, length, nub, snoc)
 import Data.ArrayBuffer.Types (ArrayBuffer)
@@ -61,14 +61,30 @@ spec = describe "to-do #2270: picture uploads on a slow link" do
     shotTrouble 0.0 p `shouldEqual` Nothing
     shotTrouble 0.0 p { sent = 0.5 } `shouldEqual` Nothing
     shotTrouble 1000.0 p { tries = 2, retryAt = 8500.0, why = "the bridge is not answering" }
-      `shouldEqual` Just { words: "Not up yet: the bridge is not answering. Trying again in 8 s.", waiting: true }
+      `shouldEqual` Just { words: "Not uploaded yet: the bridge is not answering. Trying again in 8 s.", waiting: true }
     shotTrouble 0.0 p { tries = 2, why = "the bridge is not answering", sent = 0.3 }
-      `shouldEqual` Just { words: "Trying again (try 3). Last try: the bridge is not answering.", waiting: false }
+      `shouldEqual` Nothing -- a try again that moves shows its percent, no warning (UI review)
     shotTrouble 0.0 p { error = Just "too big to send through the relay (at most 1 MB)" }
       `shouldEqual` Just { words: "Couldn't upload this picture: too big to send through the relay (at most 1 MB).", waiting: false }
     shotTrouble 0.0 p { file = Just { name: "a.pdf", size: 10.0 }, error = Just "too big" }
       `shouldEqual` Just { words: "Not uploaded: too big. Send leaves it out.", waiting: false }
     shotTrouble 0.0 p { path = Just "/x/s.png", tries = 3 } `shouldEqual` Nothing
+
+  it "UI review: one line per kind of trouble under the tray, however many pictures; the buttons act on all of it" do
+    let
+      p = picture 1 "blob:x"
+      q = picture 2 "blob:y"
+      w = p { tries = 1, retryAt = 4500.0, why = "no connection" }
+      ts = trayTroubles 1000.0 [ w, q { tries = 2, retryAt = 9000.0, why = "no connection" }, (picture 3 "blob:z") { path = Just "/x/c.png" } ]
+    map _.words ts `shouldEqual` [ "2 pictures not uploaded yet: no connection. Trying again in 4 s." ]
+    map (\t -> [ t.retry, t.off ]) ts `shouldEqual` [ [ [ 1, 2 ], [] ] ]
+    map _.retryLabel ts `shouldEqual` [ "Try now" ]
+    let
+      bad = trayTroubles 0.0 [ p { error = Just "that picture is too big for this bridge" }, q { error = Just "x", again = false }, (picture 4 "blob:f") { file = Just { name: "a.pdf", size: 9.0 }, error = Just "too big", again = false } ]
+    map _.words bad `shouldEqual` [ "Couldn't upload 2 pictures: that picture is too big for this bridge.", "Not uploaded: a.pdf (too big). Send leaves it out." ]
+    map (\t -> { retry: t.retry, off: t.off, label: t.offLabel }) bad `shouldEqual` [ { retry: [ 1 ], off: [ 1, 2 ], label: "Take them off" }, { retry: [], off: [ 4 ], label: "Take it off" } ]
+    map _.words (trayTroubles 0.0 [ w ]) `shouldEqual` [ "Picture not uploaded yet: no connection. Trying again in 5 s." ]
+    trayTroubles 0.0 [ p { sent = 0.4, tries = 3 } ] `shouldEqual` []
 
   it "send after upload: a picture uploading or waiting to try again holds the message, which goes once it is up" do
     let p = picture 1 "blob:x"
@@ -76,7 +92,7 @@ spec = describe "to-do #2270: picture uploads on a slow link" do
     sendCheck { draft: "look", shots: [ p { retryAt = 9.0, tries = 1, why = "the bridge is not answering" } ], maxChars: 1000 } `shouldEqual` WaitUpload
     uploading [ p { retryAt = 9.0 } ] `shouldEqual` true
     sendCheck { draft: "look", shots: [ p { path = Just "/x/a.png" }, (picture 2 "blob:y") { path = Just "/x/b.png" } ], maxChars: 1000 } `shouldEqual` Go
-    sendCheck { draft: "look", shots: [ p { error = Just "too big" } ], maxChars: 1000 } `shouldEqual` Fix "a picture could not be uploaded: press Try again on it, or take it off"
+    sendCheck { draft: "look", shots: [ p { error = Just "too big" } ], maxChars: 1000 } `shouldEqual` Fix "a picture is not uploaded. Press Try again under the pictures, or take it off"
 
   it "downscale: on the relay a picture goes at most 1568 px, 1.15 MP and 250 KB; on the bridge's own address 2752 px and 2 MB" do
     keeps "slow" 200000.0 1179.0 2556.0 "png" `shouldEqual` false -- an iPhone screenshot is taller than 1568

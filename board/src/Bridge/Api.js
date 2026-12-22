@@ -28,3 +28,5 @@ export const xhrPostImpl = req => onProgress => (onError, onSuccess) => {
   } catch (_) { done({status: 0, text: ""}); }
   return (cancelError, onCancelerError, onCancelerSuccess) => { alive = false; clearTimeout(timer); off(); try { if (x) x.abort(); } catch (_) { /* gone */ } onCancelerSuccess(); };
 };
+
+export const browserOnline = () => typeof navigator === "undefined" || navigator.onLine !== false;

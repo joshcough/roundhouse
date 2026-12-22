@@ -18,7 +18,7 @@ import Prelude
 
 import Control.Alt ((<|>))
 
-import Bridge.Api (ApiError(..), errorText, forgetToken)
+import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
 import Component.HandsFree as HF
@@ -34,7 +34,7 @@ import Data.String.Regex.Flags (noFlags) as R277
 import Data.String.Regex.Unsafe (unsafeRegex) as R277
 import Bridge.Types.Image (Image, imagePath)
 import Component.CardsHelpers (Pick, answeredText, armCards, armed, answers, answersOnTap, emptyPick, openOther, toggle, typeOther)
-import Component.ImagesHelpers (imagePlan, maxImages)
+import Component.ImagesHelpers (imageLoading, imagePlan, maxImages)
 import Data.Map (Map)
 import Data.Map as M
 import Bridge.Types.Agent (Agent, AgentCounts, decodeAgentsPage, finishTime)
@@ -1116,7 +1116,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp, hintAt: s.sendHintAt, now: s.now }, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, zoomed: s.zoomed, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1553,8 +1553,12 @@ handleAction = case _ of
   Tick -> do
     clock
     flushOutbox -- #1999: the queue's next try, when it is due
-    up <- H.gets \st -> st.sendWhenUp && sendCheck { draft: st.draft, shots: st.shots, maxChars } /= WaitUpload
-    when up (handleAction SendNow)
+    -- to-do #2270: Send pressed while pictures upload (or one failed and he tries it again) goes once they are up
+    st0 <- H.get
+    when st0.sendWhenUp case sendCheck { draft: st0.draft, shots: st0.shots, maxChars } of
+      Go -> handleAction SendNow
+      Empty -> H.modify_ _ { sendWhenUp = false }
+      _ -> pure unit
     barClosed
     followCatchUp
     liftEffect watchChatEnd
@@ -2122,7 +2126,7 @@ handleAction = case _ of
       Empty -> do -- #2005: Send looks disabled with nothing in the box; a tap says why over the box
         now <- liftEffect nowMs
         H.modify_ _ { sendHintAt = now }
-      Fix why -> H.modify_ _ { sendError = Just why, sendWhenUp = false }
+      Fix why -> H.modify_ _ { sendError = Just why, sendWhenUp = why == pictureFailed } -- a picture tried again and up sends it
       WaitUpload -> H.modify_ _ { sendWhenUp = true, sendError = Nothing } -- Tick sends it once the pictures are up
       Go -> do
         now <- liftEffect nowMs
@@ -2171,9 +2175,11 @@ handleAction = case _ of
     s <- H.get
     do -- #1999: a message leaves the tray when it is queued, so the tray is always his to change
       for_ (find (\x -> x.n == n) s.shots) \sh -> when (sh.url /= "") (dropImageUrl sh.url)
-      H.modify_ \st -> st { shots = filter (\x -> x.n /= n) st.shots, shotNote = Nothing, sendError = clearPictureFailed st.sendError } -- story #277 review: a note about the tray is stale once he changes it
+      H.modify_ \st -> st { shots = filter (\x -> x.n /= n) st.shots, shotNote = Nothing, sendError = clearPictureFailed st.sendError, sendWhenUp = false } -- to-do #2270 review: a waiting send stops (his message may need it); story #277 review: a note about the tray is stale once he changes it
   ShotSent n f -> setShot n \sh -> if isJust sh.path || isJust sh.line || isJust sh.error then sh else sh { sent = f }
   -- to-do #2270: Try now (a try again that waits) or Try again (one that failed for good): upLoop sees it and goes
+  RetryShots ns -> for_ ns (handleAction <<< RetryShot)
+  RemoveShots ns -> for_ ns (handleAction <<< RemoveShot)
   RetryShot n -> do
     setShot n \sh -> if sh.again then sh { error = Nothing, retryAt = 0.0, sent = -1.0 } else sh
     H.modify_ \st -> st { sendError = clearPictureFailed st.sendError } -- the line about it is stale once he acts on it
@@ -3687,7 +3693,15 @@ addPicture f = do
       prep <- liftAff (attempt (Pictures.prepImage st.native f))
       case prep of
         Left err -> setShot n _ { error = Just (message err), again = false }
-        Right p -> upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path })
+        Right p -> do
+          small <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
+          here <- inTray n
+          case here of
+            Nothing -> dropImageUrl small
+            Just _ -> do
+              setShot n _ { url = small }
+              dropImageUrl url
+              upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path })
 
 -- | To-do #2270: "a picture could not be uploaded" over the box goes once he tries it again or takes it off.
 clearPictureFailed :: Maybe String -> Maybe String
@@ -3718,7 +3732,8 @@ upLoop n go ok = do
     Left e -> do
       failed e
       now <- liftEffect nowMs
-      if retryable e then setShot n \sh -> sh { tries = sh.tries + 1, retryAt = now + retryWait (sh.tries + 1), why = busyWords e, sent = -1.0 }
+      online <- liftEffect browserOnline
+      if retryable e then setShot n \sh -> sh { tries = sh.tries + 1, retryAt = now + retryWait (sh.tries + 1), why = if online then busyWords e else "no connection", sent = -1.0 }
       else setShot n _ { error = Just (errorText e), retryAt = 0.0, sent = -1.0 }
       whenM (awaitTry n) (upLoop n go ok)
 
@@ -3756,14 +3771,16 @@ loadImages = do
   H.modify_ \st -> st { images = M.filterKeys (\k -> M.member k plan.keep || not (M.member k s.images)) st.images, zoomed = filter (\z -> M.member z plan.keep) st.zoomed }
   for_ plan.revoke dropImageUrl
   for_ todo \im -> for_ (imagePath im) \path -> do
-    H.modify_ \st -> st { images = M.insert im.id "" st.images }
+    H.modify_ \st -> st { images = M.insert im.id imageLoading st.images }
     r <- getImageUrl path
     case r of
       Right url -> do
         st <- H.get
         -- dropped (or fetched by another round) while it loaded: let this copy go
-        if M.lookup im.id st.images == Just "" then H.modify_ _ { images = M.insert im.id url st.images } else dropImageUrl url
-      Left e -> failed e
+        if M.lookup im.id st.images == Just imageLoading then H.modify_ _ { images = M.insert im.id url st.images } else dropImageUrl url
+      Left e -> do
+        H.modify_ \st -> if M.lookup im.id st.images == Just imageLoading then st { images = M.insert im.id "" st.images } else st
+        failed e
 
 -- | Note when each open question card was first drawn (the one-tap arm delay); `fresh` (Chat just shown) draws all anew.
 drawCards :: forall o m. MonadAff m => Boolean -> H.HalogenM State Action () o m Unit

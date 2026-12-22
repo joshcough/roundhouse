@@ -13,6 +13,7 @@ import Prelude
 import Bridge.Types.Image (Image)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.ImagesHelpers (imageLoading)
 import Data.Array (elem)
 import Data.Map (Map)
 import Data.Map as M
@@ -49,6 +50,7 @@ domId s = "row-" <> replaceAll (Pattern ":") (Replacement "-") (replaceAll (Patt
 -- | bridge could not send it). A click makes it full width and back. Until it arrives: a small placeholder.
 picture :: forall w. Map String String -> Array String -> String -> Image -> HH.HTML w Action
 picture urls zoomed label im = case M.lookup im.id urls of
+  Just u | u == imageLoading -> HH.span [ cls [ "pic", "pic-loading" ], testId ("ai.image." <> im.id) ] [ HH.text "loading picture…" ]
   Just "" -> HH.span [ cls [ "pic", "pic-missing" ], testId ("ai.image." <> im.id) ] [ HH.text "picture not available" ]
   Just url ->
     HH.button [ cls [ "pic", clsIf (elem im.id zoomed) "zoomed" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleImage im.id, testId ("ai.image." <> im.id), HP.title "Click to enlarge or shrink" ]

@@ -36,9 +36,8 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Bridge.NativeHelpers (maxDraft)
 import Component.Outbox (pictureFailed)
-import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText)
+import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayTroubles)
 import Data.Int (floor) as I
-import Data.Foldable (any)
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
 import Web.Event.Event (EventType(..))
 import Utils.DataFold (quoteText, segments, Seg(..))
@@ -80,6 +79,7 @@ type Props =
   -- | over the box while Send waits for a picture to upload
   , pending :: Array { key :: Int, words :: String, pics :: Int, chip :: Maybe String, line :: String }
   , sendNote :: Maybe String
+  , waitingUp :: Boolean
   -- | #1999 (Component.NoteQuestions): each note's questions (--ask), drawn as a card in the note
   , noteQs :: Map Int (Array NoteQ)
   , newPill :: Boolean
@@ -239,7 +239,7 @@ render p =
             Just t -> HH.div [ cls [ "shot-note" ], testId "ai.chat.shots.note" ] (map noteLine (Str.split (Str.Pattern "\n") t)) -- story #277 UI review: one line per outcome
             Nothing -> HH.text ""
         , if null p.shots then HH.text "" else HH.div [ cls [ "shot-tray" ], testId "ai.chat.shots" ] (map shot p.shots)
-        , if any (isJust <<< shotTrouble p.now) p.shots then HH.div [ cls [ "shot-troubles" ], testId "ai.chat.shots.troubles" ] (map troubleLine p.shots) else HH.text ""
+        , let ts = trayTroubles p.now p.shots in if null ts then HH.text "" else HH.div [ cls [ "shot-troubles" ], testId "ai.chat.shots.troubles" ] (map troubleLine ts)
         , HH.div [ cls [ "compose-row" ] ]
             [ if p.attachMenu then
                 HH.button
@@ -294,8 +294,9 @@ render p =
             -- #1999 (chat #1947): grey only with nothing to send; a message on its way never holds it (the queue takes it)
             -- #2005: an empty box draws Send as disabled (the style guide's look) but a tap still answers, with why in words
             -- over the box (Board: Empty sets the line), never a dead grey button with only a hover title
-            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf empty "idle" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
-                [ HH.text "Send" ]
+            -- to-do #2270 UI review: while it waits for pictures Send says so (the disabled look; a tap still answers)
+            , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf (empty || p.waitingUp) "idle" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HP.attr (HH.AttrName "aria-disabled") (if empty then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
+                [ HH.text (if p.waitingUp then "Waiting…" else "Send") ]
             ]
         , if p.speak && (p.dictNote /= "" || p.refining) then
             HH.div [ cls [ "dict-note", "dim", "small" ], testId "ai.chat.dictation.note", HP.attr (HH.AttrName "role") "status" ]
@@ -330,24 +331,14 @@ render p =
         ]
   -- to-do #2270: a picture or file in trouble, a line of its own under the tray: its thumbnail or name, why in words
   -- he can read, and 44 px buttons: Try now (a try again that waits), Try again (one that failed), Take it off
-  troubleLine sh = case shotTrouble p.now sh of
-    Nothing -> HH.text ""
-    Just t ->
-      let
-        what = if isJust sh.file then "file" else "picture"
-      in
-        HH.div [ cls [ "shot-trouble" ], testId ("ai.chat.shot." <> show sh.n <> ".trouble"), HP.attr (HH.AttrName "role") "status" ]
-          [ case sh.file of
-              Just f -> HH.span [ cls [ "trouble-name" ] ] [ HH.text f.name ]
-              Nothing -> HH.img [ cls [ "trouble-thumb" ], HP.src sh.url, HP.alt "" ]
-          , HH.span [ cls [ "trouble-words" ] ] [ HH.span [ cls [ "note-sign" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "⚠ " ], HH.text t.words ]
-          , HH.span [ cls [ "trouble-acts" ] ]
-              [ if t.waiting then button [ "chip" ] ("ai.chat.shot." <> show sh.n <> ".retry") (RetryShot sh.n) "Try now"
-                else if isJust sh.error && sh.again then button [ "chip" ] ("ai.chat.shot." <> show sh.n <> ".retry") (RetryShot sh.n) "Try again"
-                else HH.text ""
-              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.attr (HH.AttrName "aria-label") ("Take this " <> what <> " off"), testId ("ai.chat.shot." <> show sh.n <> ".takeOff") ] [ HH.text "Take it off" ]
-              ]
+  troubleLine t =
+    HH.div [ cls [ "shot-trouble" ], testId ("ai.chat.shots.trouble." <> t.key), HP.attr (HH.AttrName "role") "status" ]
+      [ HH.span [ cls [ "trouble-words" ] ] [ HH.span [ cls [ "note-sign" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "⚠ " ], HH.text t.words ]
+      , HH.span [ cls [ "trouble-acts" ] ]
+          [ if null t.retry then HH.text "" else button [ "chip" ] ("ai.chat.shots.trouble." <> t.key <> ".retry") (RetryShots t.retry) t.retryLabel
+          , if null t.off then HH.text "" else HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShots t.off, testId ("ai.chat.shots.trouble." <> t.key <> ".takeOff") ] [ HH.text t.offLabel ]
           ]
+      ]
   -- the plain words first, in normal text; then the raw command, small and monospace, cut to 3 lines (Show all opens it); then why
   holdBody h = cardView h.id (cardTextOf h)
   hold h

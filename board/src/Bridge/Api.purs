@@ -5,6 +5,7 @@ module Bridge.Api
   ( Env
   , ApiError(..)
   , errorText
+  , browserOnline
   , answerOf
   , forgetToken
   , bounded
@@ -39,6 +40,9 @@ import Utils.Prefs as Prefs
 import Web.File.Url (createObjectURL, revokeObjectURL)
 
 type Env = { key :: String, token :: Ref String }
+
+-- | To-do #2270: does the browser think it is on a network (an upload that failed offline says "no connection").
+foreign import browserOnline :: Effect Boolean
 
 foreign import xhrPostImpl :: { url :: String, headers :: Array (Array String), body :: ArrayBuffer, idleMs :: Number, answerMs :: Number } -> (Number -> Effect Unit) -> EffectFnAff { status :: Int, text :: String }
 
@@ -115,6 +119,10 @@ uploadIdle = 30000.0
 uploadAnswer :: Number
 uploadAnswer = 60000.0
 
+-- | To-do #2270: a picture is fetched for up to 2 minutes (a 1.8 MB one takes about 40 s on slow 3G).
+imageTimeout :: Number
+imageTimeout = 120000.0
+
 bounded :: forall a. Number -> Aff (Either ApiError a) -> Aff (Either ApiError a)
 bounded ms a = sequential (parallel a <|> parallel (delay (Milliseconds ms) $> Left Unreachable))
 
@@ -163,7 +171,7 @@ revokeBlobUrl :: String -> Effect Unit
 revokeBlobUrl u = when (take 5 u == "blob:") (revokeObjectURL u)
 
 getBlobUrl :: Env -> String -> Aff (Either ApiError String)
-getBlobUrl env path = bounded requestTimeout do
+getBlobUrl env path = bounded imageTimeout do
   token <- liftEffect (Ref.read env.token)
   r <- attempt
     if token == "" then fetch path { method: GET, headers: { "x-board-key": env.key } }

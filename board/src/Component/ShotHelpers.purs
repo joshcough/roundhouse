@@ -28,6 +28,8 @@ module Component.ShotHelpers
   , shotBadge
   , shotTrouble
   , Trouble
+  , TrayTrouble
+  , trayTroubles
   , ready
   , canSendWith
   , tooMany
@@ -39,13 +41,14 @@ module Component.ShotHelpers
 
 import Prelude
 
-import Data.Array (filter, length, mapMaybe, null)
+import Data.Array (catMaybes, filter, head, length, mapMaybe, null)
 import Data.Array (index, mapWithIndex, take) as A
 import Data.Int (ceil, floor, round) as I
 import Data.Int (pow, toNumber)
 import Data.Number.Format (fixed, toStringWith) as NF
 import Data.String.Regex.Flags (noFlags)
-import Data.Foldable (foldMap)
+import Data.Foldable (all, foldMap, minimum)
+import Data.String (joinWith)
 import Data.Array.NonEmpty as NEA
 import Data.Either (hush)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -224,9 +227,42 @@ shotTrouble now s = case s.error of
         let
           secs = max 1 (I.ceil ((s.retryAt - now) / 1000.0))
         in
-          Just { words: "Not up yet: " <> s.why <> ". Trying again in " <> show secs <> " s.", waiting: true }
-    | s.tries > 0 -> Just { words: "Trying again (try " <> show (s.tries + 1) <> ")." <> (if s.why == "" then "" else " Last try: " <> s.why <> "."), waiting: false }
-    | otherwise -> Nothing
+          Just { words: "Not uploaded yet: " <> s.why <> ". Trying again in " <> show secs <> " s.", waiting: true }
+    | otherwise -> Nothing -- a try again that is moving is an upload like any other: its tile's percent and bar (UI review)
+
+-- | To-do #2270 UI review: the lines under the tray, one per kind of trouble however many pictures are in it (one line
+-- | each pushed the box and Send off a small screen): the ones waiting to be tried again (Try now), the pictures that
+-- | failed for good (Try again, Take it off), the files that failed (Take it off). Each tile says which: Waiting or
+-- | Failed. `retry` and `off` are the tray numbers the buttons act on; an empty one is no button.
+type TrayTrouble = { key :: String, words :: String, retry :: Array Int, retryLabel :: String, off :: Array Int, offLabel :: String }
+
+trayTroubles :: Number -> Array Shot -> Array TrayTrouble
+trayTroubles now shots = catMaybes [ waitLine, picLine, fileLine ]
+  where
+  waiting = filter (\s -> isNothing s.error && isNothing s.path && isNothing s.line && s.retryAt > 0.0) shots
+  badPics = filter (\s -> isJust s.error && isNothing s.file) shots
+  badFiles = filter (\s -> isJust s.error && isJust s.file) shots
+  ns = map _.n
+  again = ns <<< filter _.again
+  offLabel xs = if length xs == 1 then "Take it off" else "Take them off"
+  noun xs = if all (isJust <<< _.file) xs then "file" else if all (isNothing <<< _.file) xs then "picture" else "upload"
+  counted xs = case length xs of
+    1 -> case noun xs of
+      "file" -> "File"
+      "upload" -> "Upload"
+      _ -> "Picture"
+    k -> show k <> " " <> noun xs <> "s"
+  firstWhy xs = fromMaybe "" (_.why <$> head xs)
+  firstError xs = fromMaybe "" (head xs >>= _.error)
+  waitLine = if null waiting then Nothing else
+    let
+      secs = max 1 (I.ceil ((fromMaybe now (minimum (map _.retryAt waiting)) - now) / 1000.0))
+    in
+      Just { key: "waiting", words: counted waiting <> " not uploaded yet: " <> firstWhy waiting <> ". Trying again in " <> show secs <> " s.", retry: ns waiting, retryLabel: "Try now", off: [], offLabel: "" }
+  picLine = if null badPics then Nothing else
+    Just { key: "failed", words: (if length badPics == 1 then "Couldn't upload this picture: " else "Couldn't upload " <> show (length badPics) <> " pictures: ") <> firstError badPics <> ".", retry: again badPics, retryLabel: "Try again", off: ns badPics, offLabel: offLabel badPics }
+  fileLine = if null badFiles then Nothing else
+    Just { key: "files", words: "Not uploaded: " <> joinWith ", " (mapMaybe (map _.name <<< _.file) badFiles) <> " (" <> firstError badFiles <> "). Send leaves " <> (if length badFiles == 1 then "it" else "them") <> " out.", retry: again badFiles, retryLabel: "Try again", off: ns badFiles, offLabel: offLabel badFiles }
 
 uploading :: Array Shot -> Boolean
 uploading = not <<< null <<< filter (\s -> isNothing s.path && isNothing s.error)

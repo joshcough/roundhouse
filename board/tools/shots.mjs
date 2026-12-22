@@ -2191,6 +2191,8 @@ async function uploadsRun(port, out, mac = 0) {
           await tap('[data-testid="ai.chat.send"]');
           const note = await js(`((document.querySelector('[data-testid="ai.chat.sendNote"]') || {}).textContent || "")`);
           say(/once the upload/.test(note), `${w}: Send while they upload: "${note}"`, note);
+          const label = await js(`document.querySelector('[data-testid="ai.chat.send"]').textContent`);
+          say(label === "Waiting…", `${w}: Send itself says it waits ("${label}")`, label);
           await shot(`up-${w}-2-waits.png`);
         }
         if (t.length === 0) break;
@@ -2213,15 +2215,24 @@ async function uploadsRun(port, out, mac = 0) {
       if (!waiting) console.log("       no wait seen; the tray: " + JSON.stringify(await tiles()));
       await sleep(300);
       const tr = await trouble();
-      say(!!waiting && tr.length === 1 && /Not up yet: .*Trying again in \d+ s\./.test(tr[0].words), `${w}: dropped: it waits and says why and when ("${tr[0] && tr[0].words}")`, tr);
+      say(!!waiting && tr.length === 1 && /not uploaded yet: .*Trying again in \d+ s\./.test(tr[0].words), `${w}: dropped: it waits and says why and when ("${tr[0] && tr[0].words}")`, tr);
       say(tr.length === 1 && tr[0].size >= 13 && tr[0].inside, `${w}: the line is readable (${tr[0] && tr[0].size} px) and inside the screen`, tr);
-      say(tr.length === 1 && tr[0].buttons.length === 2 && tr[0].buttons.every(x => x.h >= 44 && x.w >= 44) && tr[0].buttons[0].label === "Try now", `${w}: Try now and Take it off are 44 px (${tr[0] && tr[0].buttons.map(x => x.label + " " + x.w + "x" + x.h).join(", ")})`, tr);
+      say(tr.length === 1 && tr[0].buttons.length === 1 && tr[0].buttons.every(x => x.h >= 44 && x.w >= 44) && tr[0].buttons[0].label === "Try now", `${w}: one line, its Try now 44 px (the tile's ✕ takes it off) (${tr[0] && tr[0].buttons.map(x => x.label + " " + x.w + "x" + x.h).join(", ")})`, tr);
       await shot(`up-${w}-4-dropped.png`);
       await link(latency); // back: no tap
       const up = await until("up again", `document.querySelectorAll(".shot-tray .shot").length === 1 && !document.querySelector(".shot-state") && !document.querySelector(".shot-trouble")`, mac ? 240000 : 120000);
       say(!!up, `${w}: back on the link, it went up by itself (no tap)`, up);
       await shot(`up-${w}-5-recovered.png`);
-      await tap('[data-testid$=".remove"]');
+      // taking a picture off while a send waits stops the send: the words stay in the box (UI review 3)
+      await attach([w + 4]);
+      await until("second uploading", `document.querySelectorAll(".shot-tray .shot").length === 2`, 30000);
+      await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); document.execCommand("insertText", false, "keep me ${w}"); })()`); await sleep(150);
+      await tap('[data-testid="ai.chat.send"]'); await sleep(300);
+      await tap('.shot-tray .shot:last-child [data-testid$=".remove"]'); await sleep(2500);
+      const kept = await js(`({box: document.querySelector("#composer").value, sent: [...document.querySelectorAll("[data-testid^='ai.chat.msg.'], [data-testid^='ai.chat.pending.']")].some(e => e.textContent.includes("keep me ${w}")), note: !!document.querySelector('[data-testid="ai.chat.sendNote"]')})`);
+      say(kept && kept.box === "keep me " + w && !kept.sent && !kept.note, `${w}: a picture taken off while Send waits: nothing goes, the words stay in the box`, kept);
+      await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); x.select(); document.execCommand("delete"); })()`);
+      for (let k = 0; k < 3 && await js(`!!document.querySelector('.shot-tray [data-testid$=".remove"]')`); k++) { await tap('.shot-tray [data-testid$=".remove"]'); await sleep(300); }
       // 4. refused (the bridge's address only): why in words, Try again and Take it off, Send says what to do
       if (!mac) {
         await link(0);
@@ -2236,16 +2247,16 @@ async function uploadsRun(port, out, mac = 0) {
         await b.evalJs(`(() => { const x = document.querySelector("#composer"); x.focus(); document.execCommand("insertText", false, "refused at ${w}"); })()`);
         await tap('[data-testid="ai.chat.send"]'); await sleep(300);
         const why = await js(`(() => { const e = document.querySelector('[data-testid="ai.chat.notSent"]'); if (!e) return null; return {text: e.textContent, retry: !!e.querySelector(".retry")}; })()`);
-        say(!!why && /press Try again on it, or take it off/.test(why.text) && !why.retry, `${w}: Send says what to do ("${why && why.text}"), with no Retry of its own (the picture's line has Try again)`, why);
+        say(!!why && /Press Try again under the pictures, or take it off/.test(why.text) && !why.retry, `${w}: Send says what to do ("${why && why.text}"), with no Retry of its own (the picture's line has Try again)`, why);
         await shot(`up-${w}-6-refused.png`);
         refuse = false;
         await tap('.shot-trouble [data-testid$=".retry"]');
-        const ok = await until("up after Try again", `!document.querySelector(".shot-trouble") && document.querySelectorAll(".shot-tray .shot").length === 1 && !document.querySelector(".shot-state")`, 30000);
-        say(!!ok, `${w}: Try again sent it`, ok);
-        say(!(await js(`!!document.querySelector('[data-testid="ai.chat.notSent"]')`)), `${w}: the "could not be uploaded" line went with it`, null);
+        const ok = await until("sent after Try again", `!document.querySelector(".shot-trouble") && document.querySelectorAll(".shot-tray .shot").length === 0 && [...document.querySelectorAll("[data-testid^='ai.chat.msg.'], [data-testid^='ai.chat.pending.']")].some(e => e.textContent.includes("refused at ${w}"))`, 30000);
+        say(!!ok, `${w}: Try again uploaded it, and the message he had pressed Send for went by itself`, ok);
+        say(!(await js(`!!document.querySelector('[data-testid="ai.chat.notSent"]')`)), `${w}: the "not uploaded" line went with it`, null);
         clearInterval(answer);
         await b.send("Fetch.disable");
-        await tap('[data-testid="ai.chat.send"]'); await sleep(1500);
+        await sleep(1500);
         await shot(`up-${w}-7-tried-again.png`);
       }
     }

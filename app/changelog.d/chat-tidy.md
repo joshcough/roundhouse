@@ -1,0 +1,1 @@
+- iPhone: while you type, the strip under the board (Via relay and the other chips) steps aside so the message box sits right on the keyboard; it comes back when the keyboard goes down. A Hands-free or Listening Stop stays. iPad unchanged (to-do #2251).

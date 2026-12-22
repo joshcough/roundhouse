@@ -1,0 +1,1 @@
+- Chat on a phone with the keyboard down: the top bar stays on one row, Project and All / Starred share a row, and Hands-free is a switch beside Speak and Send instead of a row of its own, so the messages get most of the screen (at 390 px, 471 of 740 px instead of 259). iPad and desktop are unchanged (to-do #2251).

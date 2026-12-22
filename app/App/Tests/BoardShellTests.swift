@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 import WebKit
 import BridgeChat
 @testable import RoundhouseChat
@@ -13,6 +14,42 @@ final class BoardShellTests: XCTestCase {
     private func decide(onMac: Bool = false, hosted: Bool = false, macBoard: (url: URL, token: String?)? = nil,
                         seen: Bool? = true) -> Shell.Decision {
         Shell.decide(onMac: onMac, hostedTests: hosted, macBoard: macBoard, seen: seen)
+    }
+
+    // MARK: The strip under the board while typing (to-do #2251)
+
+    /// On an iPhone with the keyboard up the strip (Via relay and the other chips) steps aside; the Hands-free or
+    /// Listening sign stays (the microphone is never on without a native Stop); an iPad, and the keyboard down, keep all.
+    func testTheStripStepsAsideWhileAPhoneTypes() {
+        XCTAssertEqual(BoardShellView.strip(keyboardUp: true, phone: true, stopSign: false), .nothing)
+        XCTAssertEqual(BoardShellView.strip(keyboardUp: true, phone: true, stopSign: true), .stopSignOnly)
+        XCTAssertEqual(BoardShellView.strip(keyboardUp: false, phone: true, stopSign: false), .all)
+        XCTAssertEqual(BoardShellView.strip(keyboardUp: true, phone: false, stopSign: false), .all, "an iPad keeps its strip")
+        XCTAssertEqual(BoardShellView.strip(keyboardUp: false, phone: false, stopSign: true), .all)
+    }
+
+    /// The keyboard is up when its end frame covers at least 120 pt of the screen: not a hardware keyboard's bar, not a
+    /// frame below the screen, not an empty one.
+    func testTheKeyboardIsUpOnlyWhenItCoversTheScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+        XCTAssertTrue(KeyboardWatch.isUp(end: CGRect(x: 0, y: 516, width: 393, height: 336), screen: screen))
+        XCTAssertFalse(KeyboardWatch.isUp(end: CGRect(x: 0, y: 852, width: 393, height: 336), screen: screen), "moved below the screen")
+        XCTAssertFalse(KeyboardWatch.isUp(end: CGRect(x: 0, y: 797, width: 393, height: 55), screen: screen), "a hardware keyboard's bar")
+        XCTAssertFalse(KeyboardWatch.isUp(end: .zero, screen: screen))
+        XCTAssertFalse(KeyboardWatch.isUp(end: nil, screen: screen))
+    }
+
+    /// The watch follows UIKit's notifications: a frame change up, a hide down.
+    func testTheKeyboardWatchFollowsUIKit() {
+        let center = NotificationCenter()
+        let watch = KeyboardWatch(center: center)
+        XCTAssertFalse(watch.up)
+        let shown = UIScreen.main.bounds
+        center.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                    userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: CGRect(x: 0, y: shown.height - 300, width: shown.width, height: 300))])
+        XCTAssertTrue(watch.up)
+        center.post(name: UIResponder.keyboardWillHideNotification, object: nil, userInfo: nil)
+        XCTAssertFalse(watch.up)
     }
 
     // MARK: Shell.current (steps 3 to 5: the app is the board)

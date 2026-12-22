@@ -48,7 +48,7 @@ import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), agentWords, isAwa
 import Component.View (button, domId, picture, testId)
 import Data.Array (elem, filter, index, mapWithIndex, null)
 import Data.Array as Data.Array
-import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (joinWith, trim)
 import Data.String.CodeUnits (length) -- UTF-16 units, as the bridge counts (to-do #195)
 import Data.String as Str
@@ -159,6 +159,28 @@ handsFreeRow = case _ of
           )
       ]
 
+-- | To-do #2251: the same switch in the composer's row, off and with nothing to say. Only a phone under a finger shows it
+-- | (board.css), and the row over the box steps aside there, so the messages get its room; the row comes back while
+-- | hands-free is on or has a state line. Why it cannot come on yet is its title and its spoken name.
+handsFreeMini :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
+handsFreeMini = case _ of
+  Just r | not r.on && isNothing r.line ->
+    HH.button
+      [ cls [ "hf-switch", "hf-mini" ]
+      , HP.type_ HP.ButtonButton
+      , HE.onClick \_ -> HandsFreeToggle
+      , HP.disabled (not r.canStart)
+      , HP.attr (HH.AttrName "role") "switch"
+      , HP.attr (HH.AttrName "aria-checked") "false"
+      , HP.attr (HH.AttrName "aria-label") (if r.canStart || r.why == "" then "Hands-free" else "Hands-free: " <> r.why)
+      , HP.title (if r.canStart then "Talk to Claude and hear the answers, without tapping" else r.why)
+      , testId "ai.chat.handsfree.mini"
+      ]
+      [ HH.span [ cls [ "hf-track" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.span [ cls [ "hf-knob" ] ] [] ]
+      , HH.span [ cls [ "hf-label" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Hands-free" ]
+      ]
+  _ -> HH.text ""
+
 render :: forall m. Props -> H.ComponentHTML Action () m
 render p | p.starredOpen = starredView p
 render p =
@@ -264,6 +286,7 @@ render p =
                 , testId "ai.chat.composer"
                 , HP.attr (HH.AttrName "aria-label") "Message"
                 ]
+            , handsFreeMini p.handsFree
             -- #1999 (chat #1947): grey only with nothing to send; a message on its way never holds it (the queue takes it)
             -- #2005: an empty box draws Send as disabled (the style guide's look) but a tap still answers, with why in words
             -- over the box (Board: Empty sets the line), never a dead grey button with only a hover title

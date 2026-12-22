@@ -555,6 +555,8 @@ struct BoardShellView: View {
     @State private var relay = false
     @ObservedObject private var link = RelayBoard.link
     @ObservedObject private var roads = RoadWatch.shared
+    /// To-do #2251: the keyboard up on an iPhone hides the strip under the board (Self.strip).
+    @ObservedObject private var keyboard = KeyboardWatch.shared
     /// P3-R8: a sheet the page asked for takes no touch for its first 0.7 s (a tap already on its way lands on nothing).
     @State private var cardsLocked = false
     /// The board's 📎 (msg #470): the app's own attach menu, with a screenshot of the app taken just before it opened.
@@ -586,6 +588,8 @@ struct BoardShellView: View {
     var body: some View {
         // on the relay the cards are Phone approvals' prompts (Face ID), counted on the antenna button: no second capsule
         let asks = RelayBoard.on() ? 0 : model.monitor.asks.count
+        let shows = Self.strip(keyboardUp: keyboard.up, phone: UIDevice.current.userInterfaceIdiom == .phone,
+                               stopSign: handsFree?.on == true || dictation?.listening == true)
         // P3-R9: the native row is a strip under the board, never over its composer (attach, Speak, Send)
         VStack(spacing: 0) {
             ZStack {
@@ -594,55 +598,57 @@ struct BoardShellView: View {
             }
             // to-do #352: no gear and no profile chip here: Settings (Profiles first) and the chip are the board's
             HStack(spacing: 8) {
-                if let words = PermissionCardsView.capsuleWords(asks) {
-                    Button { cards = true } label: {
-                        Label(words, systemImage: "hand.raised").font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .accessibilityIdentifier("shell.cards")
-                }
-                if link.updateNeeded {   // to-do #333: the bridge is newer than this app's relay protocol
-                    Button { relay = true } label: {
-                        Label("Update the app", systemImage: "arrow.down.app").font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .accessibilityIdentifier("shell.updateApp")
-                }
-                if RelayBoard.on(), let words = Self.relayWords(trouble: link.trouble, reconnecting: link.reconnecting) {
-                    // to-do #402: which road failed and why, or that a new socket is on its way; never a silent failure
-                    Button { relay = true } label: {
-                        Label(words, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(RoundhouseTheme.text)
-                            .lineLimit(2).multilineTextAlignment(.leading)
-                            .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
-                    }
-                    .accessibilityIdentifier("shell.relayTrouble")
-                }
-                if RelayBoard.mode() == .auto, roads.road == .relay, link.trouble == nil, !link.reconnecting {
-                    // to-do #477: the automatic road took the relay (the Mac's address does not answer on this network)
-                    Button { relay = true } label: {
-                        Label("Via relay", systemImage: "antenna.radiowaves.left.and.right").font(.footnote).foregroundStyle(RoundhouseTheme.text)
-                            .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
-                    }
-                    .accessibilityLabel("Using the relay: the Mac's address does not answer on this network")
-                    .accessibilityIdentifier("shell.road")
-                }
-                if !link.prompts.isEmpty {   // the relay's prompts waiting for Allow / Deny (Face ID)
-                    Button { relay = true } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 15))
-                            Text("\(link.prompts.count) waiting").font(.subheadline.weight(.semibold))
+                if shows == .all {
+                    if let words = PermissionCardsView.capsuleWords(asks) {
+                        Button { cards = true } label: {
+                            Label(words, systemImage: "hand.raised").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14).frame(minHeight: 44)
+                                .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
                         }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.accent))
-                        .contentShape(Rectangle())
+                        .accessibilityIdentifier("shell.cards")
                     }
-                    .accessibilityLabel("Device relay, \(link.prompts.count) waiting for your OK")
-                    .accessibilityIdentifier("shell.relay")
+                    if link.updateNeeded {   // to-do #333: the bridge is newer than this app's relay protocol
+                        Button { relay = true } label: {
+                            Label("Update the app", systemImage: "arrow.down.app").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14).frame(minHeight: 44)
+                                .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .accessibilityIdentifier("shell.updateApp")
+                    }
+                    if RelayBoard.on(), let words = Self.relayWords(trouble: link.trouble, reconnecting: link.reconnecting) {
+                        // to-do #402: which road failed and why, or that a new socket is on its way; never a silent failure
+                        Button { relay = true } label: {
+                            Label(words, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(RoundhouseTheme.text)
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                                .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
+                        }
+                        .accessibilityIdentifier("shell.relayTrouble")
+                    }
+                    if RelayBoard.mode() == .auto, roads.road == .relay, link.trouble == nil, !link.reconnecting {
+                        // to-do #477: the automatic road took the relay (the Mac's address does not answer on this network)
+                        Button { relay = true } label: {
+                            Label("Via relay", systemImage: "antenna.radiowaves.left.and.right").font(.footnote).foregroundStyle(RoundhouseTheme.text)
+                                .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
+                        }
+                        .accessibilityLabel("Using the relay: the Mac's address does not answer on this network")
+                        .accessibilityIdentifier("shell.road")
+                    }
+                    if !link.prompts.isEmpty {   // the relay's prompts waiting for Allow / Deny (Face ID)
+                        Button { relay = true } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 15))
+                                Text("\(link.prompts.count) waiting").font(.subheadline.weight(.semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.accent))
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Device relay, \(link.prompts.count) waiting for your OK")
+                        .accessibilityIdentifier("shell.relay")
+                    }
                 }
                 if handsFree?.on == true {   // story #323: the whole hands-free session has a native sign he can stop
                     Button { handsFree?.end(why: "") } label: {
@@ -667,7 +673,7 @@ struct BoardShellView: View {
                     .accessibilityLabel("Listening. Stop dictation")
                     .accessibilityIdentifier("shell.listening")
                 }
-                if model.monitor.halt == .token {   // the bridge refused the profile's token (or wants one): the board's Settings
+                if shows == .all, model.monitor.halt == .token {   // the bridge refused the profile's token (or wants one): the board's Settings
                     Button { page?.evaluate(BoardSettings.openScript) } label: {
                         HStack(spacing: 8) {
                             Text("The bridge wants its token.").foregroundStyle(RoundhouseTheme.text)
@@ -679,7 +685,8 @@ struct BoardShellView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
+            // nothing to show (the keyboard up): no height at all; the strip stays in the tree for its Attach menu
+            .padding(.horizontal, 8).padding(.vertical, shows == .nothing ? 0 : 6)
             .background(RoundhouseTheme.background.ignoresSafeArea(edges: .bottom))
             .confirmationDialog("Attach", isPresented: $attachMenu, titleVisibility: .hidden) {
                 if attachShot != nil {
@@ -804,6 +811,16 @@ struct BoardShellView: View {
         return reconnecting ? "Reconnecting to the relay…" : nil
     }
 
+    /// What the strip under the board shows (to-do #2251). On an iPhone with the keyboard up the strip (Via relay and the
+    /// other chips, about 60 pt) sat between the board's message box and the keyboard: it steps aside then, and comes
+    /// back when the keyboard goes down. The one exception is the Hands-free or Listening sign: the microphone is never on
+    /// without a native sign he can stop. An iPad keeps the strip as it was.
+    enum StripShows: Equatable { case all, stopSignOnly, nothing }
+    static func strip(keyboardUp: Bool, phone: Bool, stopSign: Bool) -> StripShows {
+        guard phone, keyboardUp else { return .all }
+        return stopSign ? .stopSignOnly : .nothing
+    }
+
     /// P3-R8: the board's "Allow or deny in the app" (a page message, so possibly not his tap): only while the app is in
     /// front and no sheet is up, after a fresh status read (never an empty sheet), and deaf to touch for 0.7 s.
     private func openCardsForPage() {
@@ -839,5 +856,34 @@ extension View {
     /// sheet instead of the narrow form sheet; an iPhone's sheet is the full width already.
     @ViewBuilder func settingsPageSizing() -> some View {
         if #available(iOS 18.0, macOS 15.0, *) { self.presentationSizing(.page) } else { self }
+    }
+}
+
+/// To-do #2251: whether the software keyboard is on screen, from UIKit's keyboard notifications (the strip under the
+/// board steps aside while it is, on an iPhone: BoardShellView.strip).
+@MainActor
+final class KeyboardWatch: ObservableObject {
+    static let shared = KeyboardWatch()
+    @Published private(set) var up = false
+    private var observers: [NSObjectProtocol] = []
+
+    init(center: NotificationCenter = .default) {
+        observers.append(center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] n in
+            let end = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+            MainActor.assumeIsolated { self?.set(Self.isUp(end: end, screen: UIScreen.main.bounds)) }
+        })
+        observers.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.set(false) }
+        })
+    }
+
+    private func set(_ v: Bool) { if up != v { up = v } }
+
+    /// A keyboard is up when its end frame covers at least 120 pt of the screen's bottom: a hardware keyboard's bar
+    /// (about 55 pt) or a frame below the screen is not one.
+    nonisolated static func isUp(end: CGRect?, screen: CGRect) -> Bool {
+        guard let end, !end.isEmpty else { return false }
+        let shown = end.intersection(screen)
+        return !shown.isNull && shown.height >= 120
     }
 }

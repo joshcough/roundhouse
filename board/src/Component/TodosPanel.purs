@@ -39,7 +39,7 @@ import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
 import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
 import Component.View (button, domId, empty, picture, testId)
-import Data.Array (any, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null)
+import Data.Array (any, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null, sortWith)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -85,7 +85,7 @@ waitGroups p ts =
     rest = filter (\t -> isNothing t.repeat) ts
     dated t = (whyOf p t).dated
   in
-    { repeating: filter (\t -> isJust t.repeat) ts, blocked: filter (not <<< dated) rest, scheduled: filter dated rest }
+    { repeating: filter (\t -> isJust t.repeat) ts, blocked: filter (not <<< dated) rest, scheduled: sortWith (\t -> (whyOf p t).until) (filter dated rest) }
 
 -- | The tab's rows split into its groups (story #358) and the ungrouped ready and blocked rows.
 layout :: Props -> { groups :: Array TodoGroup, ready :: Array Todo, blocked :: Array Todo }
@@ -202,14 +202,14 @@ renderWithFilters filtersOpen p =
         ( if null blocked then []
           else
             [ HH.button [ cls [ "group", "blocked-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.blocked", HE.onClick \_ -> FoldBlocked, HP.attr (HH.AttrName "aria-expanded") (if p.folded then "false" else "true") ]
-                [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length blocked)) ]
+                [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length blocked)), HH.span [ cls [ "group-note" ] ] [ HH.text " · each waits on other work" ] ]
             ] <> (if p.folded then [] else map (row true) blocked)
         )
       <>
         ( if null scheduled then []
           else
             [ HH.button [ cls [ "group", "blocked-head", "scheduled-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.scheduled", HE.onClick \_ -> FoldTodoGroup scheduledKey, HP.title "Nothing blocks these: each starts on its date", HP.attr (HH.AttrName "aria-expanded") (if scheduledFolded then "false" else "true") ]
-                [ HH.text ((if scheduledFolded then "▸ " else "▾ ") <> "Scheduled " <> show (length scheduled)) ]
+                [ HH.text ((if scheduledFolded then "▸ " else "▾ ") <> "Scheduled " <> show (length scheduled)), HH.span [ cls [ "group-note" ] ] [ HH.text " · each starts on its date" ] ]
             ] <> (if scheduledFolded then [] else map (row true) scheduled)
         )
   -- story #358: the names in use, offered by every opened row's Group field
@@ -297,6 +297,8 @@ renderWithFilters filtersOpen p =
                     -- a no-break space joins the caret to the last word: it never wraps onto a line by itself
                     [ HH.span [ cls [ "title-text" ] ] [ HH.text t.title ], HH.span [ cls [ "dim", "caret" ] ] [ HH.text (if opened then "\x00a0▾" else "\x00a0▸") ] ]
                 ]
+            -- to-do #2195 (UI review): opened, why it waits comes straight under the title, before the badges
+            , if opened then whyLine true t else HH.text ""
             -- the badges, kind, status, priority and number: beside a short title, under a long one (one line with the badges)
             , HH.span [ cls [ "row-meta" ] ]
                 -- to-do #1272: a closed row keeps its meta on one line; what does not fit is hidden from the end (never the
@@ -334,7 +336,7 @@ renderWithFilters filtersOpen p =
             , RowActions.render "todos" (show t.id) (rowBar t)
             ]
         , if opened then HH.text "" else repeatLine t -- story #324 (UI review): its own line, the title keeps its width
-        , whyLine opened t -- to-do #2195: why it waits, in full colour on a greyed row
+        , if opened then HH.text "" else whyLine false t -- to-do #2195: why it waits, in full colour on a greyed row
         -- to-do #1272: a closed row is its head only (title at most 2 lines, meta 1); answers, steps, waits, times and
         -- the detail show when it is opened
         , if not opened then HH.text ""
@@ -673,7 +675,7 @@ renderWithFilters filtersOpen p =
   whyOf' t = if t.done || isJust t.repeat then Nothing else let w = whyOf p t in if w.has then Just w else Nothing
   whyLine opened t = case whyOf' t of
     Nothing -> HH.text ""
-    Just w | not opened -> HH.div [ cls [ "row-sub", "wait-why", clsIf (any _.warn w.lines) "warn" ], HP.title (joinWith "\n" (map _.text w.lines)), testId ("ai.todos.waitwhy." <> show t.id) ] [ HH.text w.short ]
+    Just w | not opened -> HH.div [ cls [ "row-sub", "wait-why", clsIf (any _.warn w.lines) "warn" ], HP.title (joinWith "\n" (map _.text w.lines)), HE.onClick \_ -> ToggleTodo t.id, testId ("ai.todos.waitwhy." <> show t.id) ] [ HH.text w.short ]
     Just w ->
       HH.div [ cls [ "wait-why", "why-full" ], testId ("ai.todos.waitwhy." <> show t.id) ]
         ( mapWithIndex

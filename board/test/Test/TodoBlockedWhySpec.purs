@@ -63,8 +63,8 @@ spec = describe "a waiting row says why (to-do #2195)" do
   it "closed: one short line per row, for a date, one row, two rows, an agent and a change" do
     let f = facts [] []
     hasLike "text=Waits until Jan " f `shouldEqual` true
-    has "text=Waits on #20" f `shouldEqual` true
-    has "text=Waits on #20, #22" f `shouldEqual` true
+    has "text=Waits on #20 Ship the fix" f `shouldEqual` true
+    has "text=Waits on #20 Ship the fix, #22 Write the release note" f `shouldEqual` true
     has "text=Waits on agent build-fix (failed)" f `shouldEqual` true
     has "text=Waits on PR #462" f `shouldEqual` true
     map (\n -> has ("testid=ai.todos.waitwhy." <> show n) f) [ 21, 22, 23, 24, 25 ] `shouldEqual` [ true, true, true, true, true ]
@@ -82,11 +82,13 @@ spec = describe "a waiting row says why (to-do #2195)" do
     has "text=Waits on PR #462" f `shouldEqual` true
     hasLike "text=Waits until Jan " f `shouldEqual` true
     length (filter (contains (Pattern "testid=ai.todos.waitwhy.23.")) f) `shouldEqual` 2
-    has "text=Waits on #20, #22" f `shouldEqual` false -- the short line is the closed row's
+    before "testid=ai.todos.waitwhy.23" "testid=ai.todos.owner.23" f `shouldEqual` true -- UI review: straight under the title, before the badges
+    has "text=Waits on #20 Ship the fix, #22 Write the release note" f `shouldEqual` false -- the short line is the closed row's
   it "a row that waits on a date only is under Scheduled, after Blocked; each header folds on its own" do
     let f = facts [] []
     has "text=▾ Blocked 4" f `shouldEqual` true
     has "text=▾ Scheduled 1" f `shouldEqual` true
+    has "text= · each starts on its date" f `shouldEqual` true
     before "testid=ai.todos.blocked" "testid=ai.todos.scheduled" f `shouldEqual` true
     before "testid=ai.todos.scheduled" "testid=ai.todos.row.21" f `shouldEqual` true
     let g = facts [] [ "~scheduled" ]

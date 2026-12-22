@@ -32,7 +32,7 @@ foreign import runWords :: Int -> Number -> Number -> String
 -- | and its word for one change, the time in the device's zone. has false: it waits on nothing.
 foreign import blockedWhyOf :: Array Json -> Number -> Array { id :: String, ref :: String, title :: String } -> String -> BlockedWhy
 
-type BlockedWhy = { has :: Boolean, dated :: Boolean, short :: String, lines :: Array { text :: String, target :: String, warn :: Boolean } }
+type BlockedWhy = { has :: Boolean, dated :: Boolean, until :: Number, short :: String, lines :: Array { text :: String, target :: String, warn :: Boolean } }
 
 -- | One thing a row waits on: a to-do, an agent, a change, or a kind a newer bridge adds (its label only).
 data Wait

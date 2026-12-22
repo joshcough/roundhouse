@@ -423,10 +423,15 @@ button.group { cursor: pointer; }
 .icon { width: 16px; text-align: center; flex: none; }
 .tone-green { color: var(--ok); } .tone-orange { color: var(--warn); } .tone-red { color: var(--bad); }
 .tone-blue { color: var(--accent); } .tone-gold, .tone-yellow { color: var(--gold); } .tone-grey, .tone-gray, .tone-dim { color: var(--dim); }
-.row.blocked > :not(.wait-why) { opacity: .55; } /* to-do #2195: greyed, but never the line that says why */
-.row.todo .row-sub.wait-why { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* to-do #2195: a waiting row is greyed, but never the line that says why; opened, only its head (title and badges)
+   stays grey: the why lines, its detail and its buttons are at full strength (they all work) */
+.row.blocked:not(.open) > :not(.wait-why), .row.blocked.open > .row-head > :not(.wait-why) { opacity: .55; }
+.row.todo .row-sub.wait-why { color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .row.todo .wait-why.warn, .row.todo .wait-why .warn, .row.todo .wait-why .warn .why-link { color: var(--warn); }
-.row.todo .why-full { padding: 2px 0 6px 34px; font-size: 14px; color: var(--text); }
+.row-head > .why-full { flex: 1 0 100%; order: 0; padding: 2px 0 4px 34px; font-size: 14px; color: var(--text); }
+.group .group-note { font-weight: 400; text-transform: none; letter-spacing: normal; color: var(--dim); }
+.row.todo { scroll-margin-top: 64px; } /* a jump to a row lands with its title clear of the lane's sticky bar */
+.row.todo .row-meta .chip.unblocks { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.todo .why-full .why-line { padding: 1px 0; overflow-wrap: anywhere; }
 .row.todo .why-link { color: var(--text); font: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
 @media (pointer: coarse) { .row.todo .why-link { min-height: 44px; } }

@@ -23,5 +23,5 @@ export const runWords = n => at => now => runText(n, at, yearNow(now));
 // To-do #2195: why a row waits ({has: false, ...} when it waits on nothing), its date in the device's zone.
 export const blockedWhyOf = waits => now => changes => one => {
   const w = blockedWhy({waits}, {now: yearNow(now), changes, one});
-  return w ? {has: true, dated: w.dated, short: w.short, lines: w.lines} : {has: false, dated: false, short: "", lines: []};
+  return w ? {has: true, dated: w.dated, until: w.until, short: w.short, lines: w.lines} : {has: false, dated: false, until: 0, short: "", lines: []};
 };

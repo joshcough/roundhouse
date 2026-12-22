@@ -168,7 +168,7 @@ export function dayText(ms, now = Date.now(), zone = undefined) {
 // {change, label (its ref), problem?}; a change's title is never served on the row (the privacy rule), so the board
 // passes its changes ({id, ref, title}) and `one`, its word for one change ("PR"). `dated`: it waits on a date only
 // (the board draws those under Scheduled, not Blocked). null for a row that waits on nothing.
-/** {dated, short, lines: [{text, target ("todo:3" | "agent:x" | "change:y" | ""), warn}]}, or null. */
+/** {dated, until (the latest date's ms, 0: none), short, lines: [{text, target ("todo:3" | "agent:x" | "change:y" | ""), warn}]}, or null. */
 export function blockedWhy(r, {now = Date.now(), zone = undefined, changes = [], one = "Change"} = {}) {
   const ws = !r || r.done || !Array.isArray(r.waits) ? [] : r.waits.filter(w => w && typeof w === "object");
   if (!ws.length) return null;
@@ -189,14 +189,14 @@ export function blockedWhy(r, {now = Date.now(), zone = undefined, changes = [],
   ];
   const tail = w => problem(w) ? " (" + problem(w) + ")" : "";
   const on = [
-    ...(rows.length ? [rows.map(w => "#" + w.todo).join(", ")] : []),
+    ...rows.map(w => "#" + w.todo + (w.title ? " " + w.title : "")), // UI review: the titles too, as far as the line goes
     ...chs.map(w => changeRef(w) + tail(w)),
     ...agents.map(w => "agent " + (w.label || w.agent) + tail(w)),
     ...other.map(w => w.label),
   ];
   const until = times.length ? dayText(Math.max(...times), now, zone) : "";
   const short = on.length ? "Waits on " + on.join(", ") + (until ? " · until " + until : "") : "Waits until " + until;
-  return {dated: !on.length, short, lines};
+  return {dated: !on.length, until: times.length ? Math.max(...times) : 0, short, lines};
 }
 
 /** A finished run of a recurring row (story #324): "Run 3 · Dec 19 07:12", at when it was ticked. */

@@ -79,7 +79,7 @@ test("#387: a receipt that only shows up in a log the turn read, or a call that 
   }
 });
 
-test("#384: a task notice that a worker is waiting on its own background work stays silent unless the turn started work", async t => {
+test("#384 + #457: a task notice that a worker is waiting on its own background work stays silent, even when the turn started work; a message beside it is caught", async t => {
   const b = await fakeBridge(t);
   const WAITING = "<task-notification>\n<task-id>a51</task-id>\n<output-file>/nonexistent/a51.output</output-file>\n<status>completed</status>\n<summary>Agent \"Build favorites\" is waiting on its own background work</summary>\n<note>This agent stopped with background work of its own still running.</note>\n<result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.\n</result>\n</task-notification>";
   const quiet = setup(t, [input(WAITING), say("The favorites worker hasn't reported yet. Nothing needs you now.")]);
@@ -87,7 +87,7 @@ test("#384: a task notice that a worker is waiting on its own background work st
   const peek = setup(t, [input(WAITING), bash(`${CLI_CMD} --agents`), result("2 running"), say("Still waiting.")]);
   assert.equal((await stop(peek, b)).out, "", "a look at the agents is still housekeeping");
   const work = setup(t, [input(WAITING), tool("Agent", {prompt: "fix #12"}), result("started"), say(REPLY)]);
-  assert.equal((await stop(work, b)).json.decision, "block", "the turn started a worker: caught");
+  assert.equal((await stop(work, b)).out, "", "#457: starting a worker owes the user no note");
   const msg = setup(t, [input(WAITING + "\nTERMINAL MSG #1833 [chat · Web]: status?"), say(REPLY)]);
   assert.equal((await stop(msg, b)).json.decision, "block", "a message beside it: caught");
   assert.deepEqual(b.posts(), []);
@@ -120,11 +120,9 @@ test("AC4: after the refusal the session sends --say itself: nothing is posted b
   assert.deepEqual(b.posts(), []);
 });
 
-test("AC3: turns started by GRANT, REPORT, a worker's hand-back and a task notice are caught too", async t => {
+test("AC3: turns started by GRANT or ANSWER are caught too (#457: a REPORT, a worker's hand-back or a task notice alone are not)", async t => {
   const b = await fakeBridge(t);
-  const inputs = ["GRANT #518 [chat]: allow push", "REPORT #77 [chat]: the build is green",
-    "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent \"reply-to-chat\" completed</summary>\n<result>{\"status\":\"done\"}</result>\n</task-notification>",
-    "<task-notification>\n<task-id>b9</task-id>\n<status>failed</status>\n<summary>Background command \"npm test\" failed with exit code 1</summary>\n</task-notification>"];
+  const inputs = ["GRANT #518 [chat]: allow push", "ANSWER #9 [chat] (question Which?): a"];
   for (const text of inputs) {
     const x = setup(t, [input(text), bash("git -C /tmp/x status"), result("clean"), say(REPLY)]);
     const r = await stop(x, b);
@@ -142,7 +140,7 @@ test("AC5: a turn whose only work was restarting the watcher after WATCH RENEW s
   const r = setup(t, [input(NOTICE("/nonexistent/b1.output")), tool("Read", {file_path: "/nonexistent/b1.output"}), result("WATCH RENEW (no messages; relaunch me)"), bash(WATCH_CMD), result("running"), say("Watcher back on.")]);
   assert.equal((await stop(r, b)).out, "", "renew read from the output in the turn");
   const more = setup(t, [input(NOTICE(out)), bash(WATCH_CMD), result("running"), bash("git -C /tmp/x push"), result("pushed"), say(REPLY)]);
-  assert.equal((await stop(more, b)).json.decision, "block", "the turn did more than restart the watcher");
+  assert.equal((await stop(more, b)).out, "", "#457: more work after a renew still owes no note");
   assert.deepEqual(b.posts(), []);
 });
 
@@ -162,7 +160,7 @@ test("#367: housekeeping turns stay silent: QUEUE READY with nothing started, ME
   assert.deepEqual(b.posts(), []);
 });
 
-test("#367: a QUEUE READY turn that started a worker, and turns with a REPORT, GRANT, ANSWER or a typed prompt are still caught", async t => {
+test("#367 + #457: turns with a GRANT, ANSWER or a typed prompt are still caught", async t => {
   const b = await fakeBridge(t);
   const caught = async (lines, rest, why, first) => {
     const x = setup(t, []);
@@ -171,12 +169,62 @@ test("#367: a QUEUE READY turn that started a worker, and turns with a REPORT, G
     const r = await stop(x, b);
     assert.equal(r.json && r.json.decision, "block", why + " → " + r.out);
   };
-  await caught("QUEUE READY: SLOTS FREE: 1 of 3; next ready: #12 Fix it (high)\n", [tool("Agent", {prompt: "fix #12"}), result("started"), bash(WATCH_CMD), result("running"), say(REPLY)], "QUEUE READY that started a worker");
-  await caught("REPORT #77 [chat] (the bridge's, not from the user): the build is green\nQUEUE READY: SLOTS FREE: 0 of 3\n", [bash(WATCH_CMD), result("running"), say(REPLY)], "a REPORT beside QUEUE READY");
   await caught("GRANT #518 [chat] (ask push): allow\nMERGE QUEUE: merged x#1\n", [bash(WATCH_CMD), result("running"), say(REPLY)], "a GRANT beside MERGE QUEUE");
   await caught("ANSWER #9 [chat] (question Which?): a\nWATCH RENEW (no messages; relaunch me)\n", [bash(WATCH_CMD), result("running"), say(REPLY)], "an ANSWER beside WATCH RENEW");
   await caught("", [bash(WATCH_CMD), result("running"), say(REPLY)], "a typed prompt", "restart the watcher please");
-  await caught("", [bash(WATCH_CMD), result("running"), say(REPLY)], "a REPORT input", "REPORT #78 [chat] (the bridge's, not from the user): done");
+});
+
+test("#457: a turn that handled no message owed a reply ends quietly: a task's end, a worker's report, PEER MSG, TODO READY/IDLE, WATCH RENEW", async t => {
+  const b = await fakeBridge(t);
+  const quiet = async (first, lines, rest, why) => {
+    const x = setup(t, []);
+    const out = path.join(x.dir, "b1.output"); writeFileSync(out, lines);
+    x.add(input(first || NOTICE(out)), ...rest);
+    const r = await stop(x, b);
+    assert.equal(r.out, "", why + " → " + r.out);
+  };
+  const work = [bash("git -C /tmp/x push"), result("pushed"), tool("Edit", {file_path: "/tmp/x/a"}), result("ok"), say(REPLY)];
+  await quiet("<task-notification>\n<task-id>b9</task-id>\n<status>completed</status>\n<summary>Background command \"update the bridges\" completed (exit code 0)</summary>\n</task-notification>", "", work, "a background task ended");
+  await quiet("<task-notification>\n<task-id>b9</task-id>\n<status>failed</status>\n<summary>Background command \"npm test\" failed with exit code 1</summary>\n</task-notification>", "", work, "a test run failed");
+  await quiet("<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent \"reply-to-chat\" completed</summary>\n<result>{\"status\":\"done\"}</result>\n</task-notification>", "", [tool("Agent", {prompt: "next job"}), result("started"), say(REPLY)], "a worker's hand-back");
+  await quiet("REPORT #77 [chat] (the bridge's, not from the user): the build is green", "", work, "a REPORT line");
+  await quiet(null, "REPORT #77 [chat] (the bridge's, not from the user): the build is green\n", work, "a REPORT in the watcher's output");
+  await quiet(null, "PEER MSG #12 from work Claude: the relay is back up\n", work, "a PEER MSG");
+  await quiet("PEER MSG #13 from work Claude: thanks", "", work, "a PEER MSG input");
+  await quiet(null, "TODO READY #2201 [for-claude] Stop hook: no forced notes\n", [tool("Agent", {prompt: "do #2201"}), result("started"), bash(WATCH_CMD), result("running"), say(REPLY)], "a TODO READY that started a worker");
+  await quiet(null, "TODO IDLE: 2 of Claude's rows have no worker\n", work, "a TODO IDLE");
+  await quiet(null, "WATCH RENEW (no messages; relaunch me)\n", [bash(WATCH_CMD), result("running"), bash("git -C /tmp/x status"), result("clean"), say(REPLY)], "a WATCH RENEW whose turn did more");
+  await quiet(null, "QUEUE READY: SLOTS FREE: 1 of 3; next ready: #12 Fix it (high)\n", [tool("Agent", {prompt: "fix #12"}), result("started"), say(REPLY)], "a QUEUE READY that started a worker");
+  assert.deepEqual(b.posts(), [], "nothing posted for invisible work");
+});
+
+test("#457: a TERMINAL MSG not answered is still refused; one answered with --done, --read --no-reply or --reply ends quietly", async t => {
+  const b = await fakeBridge(t);
+  const turn = async (lines, rest) => {
+    const x = setup(t, []);
+    const out = path.join(x.dir, "b1.output"); writeFileSync(out, lines);
+    x.add(input(NOTICE(out)), ...rest);
+    return stop(x, b);
+  };
+  const MSG = "TERMINAL MSG #2300 [chat · Web]: is the build green?\n";
+  const r1 = await turn(MSG, [bash("git -C /tmp/x log -1"), result("abc"), say(REPLY)]);
+  assert.equal(r1.json && r1.json.decision, "block", "unanswered → " + r1.out);
+  assert.match(r1.json.reason, REFUSAL);
+  const r2 = await turn(MSG + "PEER MSG #14 from work Claude: hi\n", [bash(WATCH_CMD), result("running"), say(REPLY)]);
+  assert.equal(r2.json && r2.json.decision, "block", "unanswered beside a PEER MSG → " + r2.out);
+  for (const [cmd, out] of [[`${CLI_CMD} --done 2300 "Yes, green."`, "#2300 done, note #9 delivered"], [`${CLI_CMD} --read 2300 --no-reply`, "#2300 read"], [`${CLI_CMD} --todo-add "x" --reply 2300 --reply-text "on it"`, "to-do #1 added\n#2300 done, note #10 delivered"]]) {
+    const r = await turn(MSG, [tool("Bash", {command: cmd}, "tA"), result(out, "tA"), say(REPLY)]);
+    assert.equal(r.out, "", cmd + " → " + r.out);
+  }
+  const r3 = await turn("REACTION ❤️ on note #50\n", [bash(`${CLI_CMD} --read 2301`), result("#2301 read"), say(REPLY)]);
+  assert.equal(r3.out, "", "a REACTION acked with --read: quiet");
+  const r4 = await turn(MSG, [tool("Bash", {command: `${CLI_CMD} --read 2300`}, "tB"), result("--read refused: #2300 is a message he typed", "tB", true), say(REPLY)]);
+  assert.equal(r4.json && r4.json.decision, "block", "a --read the bridge refused did not answer it");
+  const r5 = await turn("ANSWER #9 [chat] (question Which?): a\nQUESTION EXPIRED #31 [chat]: \"Which?\" went with \"a\"\n", [bash("git -C /tmp/x status"), result("clean"), say(REPLY)]);
+  assert.equal(r5.json && r5.json.decision, "block", "ANSWER / QUESTION EXPIRED lines unanswered → " + r5.out);
+  const r6 = await turn("QUESTION EXPIRED #31 [chat]: \"Which?\" went with \"a\"\n", [bash("git -C /tmp/x status"), result("clean"), say(REPLY)]);
+  assert.equal(r6.json && r6.json.decision, "block", "a QUESTION EXPIRED line alone → " + r6.out);
+  assert.deepEqual(b.posts(), []);
 });
 
 test("silent: ear.off, another session, a subagent, no final text, or guards.replyToChat off", async t => {
@@ -230,7 +278,7 @@ test("after a refusal: new work and a new final text post the new text; a task n
   const r = await stop(y, b);
   assert.equal(b.posts().length, 2, "the overtaken reply went: " + r.out);
   assert.equal(b.posts()[1].text, REPLY);
-  assert.equal(r.json.decision, "block", "the new turn is judged on its own");
+  assert.ok(!r.json || r.json.decision !== "block", "the new turn is judged on its own: a bare task notice owes nothing (#457)");
 });
 
 test("the stop guard's loop guard (a watcher start refused) still gives a refused reply its post", async t => {

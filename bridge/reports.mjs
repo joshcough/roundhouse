@@ -100,7 +100,8 @@ export function reportsSave(dir, box, now = Date.now()) {
 // SubagentHandback (a foreground agent's result goes straight to its caller, which is awake anyway).
 export const reportHandled = a => isObj(a) && !a.parent && !a.task;
 
-const label = a => one(a && (a.label || a.id), 80) || "a worker";
+export const reportLabel = a => one(a && (a.label || a.id), 80) || "a worker"; // also bridge/note-repeat.mjs: which agent a Finished note names
+const label = reportLabel;
 
 // The reasons to wake the coordinator that need no gh: [] when none. entry: the report's merge queue entry, if any.
 export function reportTriage(a, {reviewer = "UI review:", entry = null} = {}) {

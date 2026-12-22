@@ -4,7 +4,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {todosAdd, todosAct, todosSettle, todosStart, todosView, todosNeedAgents, todosNeedChanges} from "../bridge/todos.mjs";
-import {jobPartsParse, JOB_PARTS_MAX} from "../bridge/todo-job-parts.mjs";
+import {jobPartsParse, JOB_PARTS_MAX, jobPartReadyText} from "../bridge/todo-job-parts.mjs";
+import {briefPart} from "../tools/brief-steps.mjs";
+import {agentsAuto, agentsSweep, agentsView, AGENT_YOUNG_MS} from "../bridge/agents.mjs";
 import {todoArgs} from "../bridge/server.mjs";
 
 const box = () => ({last: 0, next: 0, todos: []});
@@ -92,4 +94,44 @@ test("CLI: --part at add; --todo-part adds, sets worker / PR / park / done; noth
   assert.deepEqual(ta(["--todo-part", "7", "3", "--undo"]).body, {action: "part", n: 3, done: false});
   assert.throws(() => ta(["--todo-part", "7", "3"]), /needs what to change/);
   assert.throws(() => ta(["--todo-part", "7", "3", "--park", "--unpark"]), /not both/);
+});
+
+// Story #460 AC8: one worker per part, in order. "Part: n" in the brief ties a worker to its part; a part's merge makes
+// the row ready again for the next part (TODO READY names it), by the settle alone.
+test("AC8: the brief's 'Part: n' line reaches the agent row (never served) and puts the worker on that part", () => {
+  assert.equal(briefPart("Goal: x\nTo-do: #7\nPart: 2\n"), 2);
+  assert.equal(briefPart("- part: #3."), 3);
+  assert.equal(briefPart("Part: two"), null);
+  assert.equal(briefPart("Part of o/r#460"), null, "a PR body line is not a part line");
+  assert.equal(briefPart(null), null);
+  const ab = {last: 0, agents: [], young: [], spawns: [], made: []}, T = 10_000_000;
+  agentsAuto(ab, {event: "spawn", session: "s1", toolUseId: "tu1", description: "Part two", model: "opus", agentType: "general-purpose", prompt: "brief", todos: [7], part: 2}, T);
+  agentsAuto(ab, {event: "start", session: "s1", agentId: "a1", agentType: "general-purpose", toolUseId: "tu1"}, T + 100);
+  agentsSweep(ab, T + AGENT_YOUNG_MS + 200);
+  const row = [...ab.agents, ...ab.young].find(x => x.id === "a1");
+  assert.deepEqual([row.todoIds, row.todoPart], [[7], 2]);
+  assert.equal("todoPart" in agentsView(ab).agents.find(x => x.id === "a1"), false, "never served");
+  const b = box(), t = add(b);
+  todosStart(b, [t.id], agent("w2", "running", {todoPart: 2}), T0);
+  assert.deepEqual(t.parts.map(p => p.agent), [undefined, "w2", undefined], "part 2, not the first open one");
+  todosStart(b, [t.id], agent("w9", "running", {todoPart: 2}), T0);
+  assert.deepEqual(t.parts.map(p => p.agent), [undefined, "w2", undefined], "part 2 is taken: on no part, never another one");
+});
+
+test("AC8: a part's merge makes the row ready for the next part (TODO READY names it); the last one closes the row", () => {
+  const b = box(), t = add(b, ["Store parts", "Draw the card"]);
+  todosAct(b, t.id, "part", T0, {n: 2, issue: "o/r#462"}, () => null, () => null);
+  assert.equal(served(b, t.id).parts[1].issue, "o/r#462", "the part's sub-issue, served");
+  assert.throws(() => todosAct(b, t.id, "part", T0, {n: 2, issue: "not an issue"}, () => null, () => null), e => e.code === 400);
+  todosStart(b, [t.id], agent("w1", "running", {todoPart: 1}), T0);
+  const agents = [agent("w1", "done", {change: "o/r#1", result: {status: "done"}})];
+  assert.deepEqual(todosSettle(b, agents, T0 + 1, [{id: "o/r#1", state: "open"}]).ready, [], "not merged: not ready");
+  const r = todosSettle(b, agents, T0 + 2, [{id: "o/r#1", state: "merged"}]);
+  assert.deepEqual(r.ready, [t.id], "part 1 merged: ready for part 2, no model turn");
+  assert.equal(jobPartReadyText(t), "Job · part 2 of 2: Draw the card (o/r#462)");
+  assert.deepEqual(todosSettle(b, agents, T0 + 3, [{id: "o/r#1", state: "merged"}]).ready, [], "once");
+  todosStart(b, [t.id], agent("w2", "running", {todoPart: 2}), T0 + 4);
+  const last = todosSettle(b, [...agents, agent("w2", "done", {change: "o/r#2", result: {status: "done"}})], T0 + 5, [{id: "o/r#1", state: "merged"}, {id: "o/r#2", state: "merged"}]);
+  assert.deepEqual([last.ready, last.closed, t.done], [[], [t.id], true]);
+  assert.equal(jobPartReadyText({title: "Plain"}), "Plain");
 });

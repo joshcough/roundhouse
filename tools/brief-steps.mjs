@@ -104,6 +104,17 @@ export function briefTodos(prompt, {goal = false} = {}) {
   return null;
 }
 
+// The part of its to-do a worker is on (story #460 AC8): one brief line "Part: 2" (also "Part: #2"), in the first 8 KB,
+// holding only the number. Answers it (1 to 99), or null: the start then puts the worker on the first open part.
+export function briefPart(prompt) {
+  if (typeof prompt !== "string" || !/part:/i.test(prompt)) return null;
+  for (const line of prompt.slice(0, 8192).split("\n")) {
+    const m = /^\s*(?:[-*]\s*)?part:\s*#?(\d{1,2})\.?\s*$/i.exec(line);
+    if (m && +m[1] > 0) return +m[1];
+  }
+  return null;
+}
+
 // The story a worker is on (story #282, the Work column's ticket card): one brief line "Story: owner/repo#12" (a closing
 // "(read its criteria ...)" or other words after the reference are ignored) or the coordinator's "Goal: story
 // owner/repo#12", in the first 8 KB. Answers "owner/repo#12", or null. Only the shape is checked (stories-store storyRef).

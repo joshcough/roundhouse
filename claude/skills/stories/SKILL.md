@@ -45,6 +45,8 @@ every command; docs/stories.md in that checkout is the reference.
 - **Criteria**: 1 to 12, each one line, each one behaviour someone can check: a screen, a file, a test name, an exit
   code. A criterion names what is seen, not how it is built. More than 8 usually means two stories.
 - `--blocked-by <ref>` for each story or issue it waits for; `--plan <path>` and `--todo <n>` go into the notes.
+- A story of several pull requests: `STORIES parts <ref> --part "<title>" --part ...` (in order) makes each part a
+  GitHub sub-issue and a part of the story's to-do, one worker each; run again, it adds only the new ones.
 - It goes to the end of the order unless the user gave its place (`--top`, `--before <ref>`, `--after <ref>`,
   `--to <n>`).
 

@@ -69,7 +69,7 @@ import { AI_APPS, formatRows, readCursor, advanceCursor, setCursor, cursorFile }
 import { jobLabel, jobCommand, isCommandText, NO_COMMAND_LABEL } from "./job-label.mjs";
 import { inputHash, summaryOf as summaryOfCall } from "./call-hash.mjs";
 import { reportResult, reportProblem } from "./report-result.mjs";
-import { briefSteps, briefTodos, briefStory } from "./brief-steps.mjs";
+import { briefSteps, briefTodos, briefStory, briefPart } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
 import { watchStart, withWatchStart, bashStart } from "./watch-usage.mjs";
 import { slowForeground, SLOW_FG_TEXT, subagentWait, subagentWaitText } from "./slow-command.mjs";
@@ -1112,7 +1112,7 @@ function agentEvent(ev) {
   if (e === "SessionEnd") return session && {event: "session-end", session, reason: String(ev.reason || "").slice(0, 40)};
   if (e === "PostToolUseFailure") return SPAWN.has(tool) && okId(ev.tool_use_id) && {event: "failed", toolUseId: ev.tool_use_id, error: String(ev.error || "").slice(0, 300)};
   if (e === "PreToolUse") {
-    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !aloneTickBrief(input.prompt) && !uiMissing(input) && !spawnGate(ev, input).deny && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt, {goal: !me}) ? {todos: briefTodos(input.prompt, {goal: !me})} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {}), ...(briefStory(input.prompt) ? {story: briefStory(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301); its "Story:" line: the row's story (story #282)
+    if (SPAWN.has(tool)) return session && okId(ev.tool_use_id) && !badDescription(tool, input) && !untickedBrief(input.prompt) && !aloneTickBrief(input.prompt) && !uiMissing(input) && !spawnGate(ev, input).deny && {event: "spawn", session, toolUseId: ev.tool_use_id, description: String(input.description || "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(input.model || "").slice(0, 40), agentType: String(input.subagent_type || "").slice(0, 40), prompt: clipB(input.prompt, 8192), ...(me ? {parent: me} : {}), ...(briefPlace(input.prompt) || {}), ...(briefTodos(input.prompt, {goal: !me}) ? {todos: briefTodos(input.prompt, {goal: !me})} : {}), ...(briefSteps(input.prompt) ? {steps: briefSteps(input.prompt)} : {}), ...(briefStory(input.prompt) ? {story: briefStory(input.prompt)} : {}), ...(briefPart(input.prompt) ? {part: briefPart(input.prompt)} : {})}; // the brief's numbered list: the row's steps (to-do #301); its "Story:" line: the row's story (story #282)
     if (!me) return null;
     if (tool === "SubagentHandback") return {event: "handback", agentId: me, phase: "pre", text: clipB(textOf(input.message), 8192)};
     if (tool !== "Bash" && !stepDue(me)) return null;

@@ -16,7 +16,9 @@
 //   refuseComments: true    a new comment is refused (502)
 //   pulls: [{repo, number, body, state, baseRefName, closes: ["o/r#2"], headRefOid}]   pull requests (StoryPrCheck)
 //   runs: [{id, workflow, head_sha, event}]   workflow runs (GET .../actions/workflows/<file>/runs, POST .../runs/<id>/rerun)
-//   refuseRerun: true       a re-run is refused (403)}
+//   refuseRerun: true       a re-run is refused (403)
+//   refuseSubIssues: true   adding a sub-issue is refused (422)}
+// An issue's `parent` ("o/r#n") makes it a sub-issue (GET/POST .../issues/<n>/sub_issues, story #460).
 // StoryRecord answers an issue with its comments, `prs` as its closing pull requests and `mentions` as its cross-references
 // (each [{number, url, title, state, merged, body, authorAssociation, headRefOid, mergeCommit, commits, repository}]).
 // PATCH repos/<o>/<r>/issues/comments/<id> edits a comment.
@@ -146,6 +148,7 @@ function main(argv) {
     state.issues.push(i);
     out({number, id: i.id, node_id: "I_" + i.id, html_url: `https://github.com/${repo}/issues/${number}`});
   }
+  if (/^issues\?/.test(rest) && method === "GET") out(state.issues.filter(i => i.repo === repo && i.state === "OPEN").sort((a, b) => b.number - a.number).map(i => ({id: i.id, number: i.number, title: i.title, body: i.body, state: "open"})));
   if ((x = /^issues\/comments\/(\d+)$/.exec(rest)) && method === "PATCH") {
     const c = state.issues.flatMap(i => i.comments).find(c => c.id === +x[1]);
     if (!c) refuse(404, "Not Found");
@@ -173,6 +176,13 @@ function main(argv) {
     if (sub === "comments" && method === "POST") { if (state.refuseComments) refuse(502, "Bad Gateway"); const id = 9000 + (state.commentSeq = (state.commentSeq || 0) + 1); i.comments.push({id, body: body.body, createdAt: now(), authorAssociation: state.commentAs || "OWNER"}); out({id}); }
     if (sub === "labels" && method === "POST") { for (const l of body.labels || []) if (!i.labels.includes(l)) i.labels.push(l); out(i.labels.map(name => ({name}))); }
     if ((x = /^labels\/(.+)$/.exec(sub)) && method === "DELETE") { if (!i.labels.includes(x[1])) refuse(404, "Label does not exist"); i.labels = i.labels.filter(l => l !== x[1]); out(i.labels.map(name => ({name}))); }
+    if (sub.split("?")[0] === "sub_issues" && method === "GET") out(state.issues.filter(q => q.parent && q.parent.toLowerCase() === key(i.repo, i.number)).map(q => ({id: q.id, number: q.number, title: q.title, state: q.state.toLowerCase(), url: `https://api.github.com/repos/${q.repo}/issues/${q.number}`})));
+    if (sub === "sub_issues" && method === "POST") {
+      const c = state.issues.find(q => q.id === body.sub_issue_id);
+      if (state.refuseSubIssues || !c || typeof body.sub_issue_id !== "number") refuse(422, "Validation Failed");
+      c.parent = i.repo + "#" + i.number;
+      out({number: i.number});
+    }
     if (sub === "dependencies/blocked_by" && method === "POST") {
       const b = state.issues.find(q => q.id === body.issue_id);
       if (state.refuseDeps || !b) refuse(state.refuseDeps ? 404 : 422, state.refuseDeps ? "Not Found" : "Validation Failed");

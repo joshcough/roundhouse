@@ -1,0 +1,2 @@
+- `stories.mjs parts <ref> --part "<title>"...` makes a story's parts as GitHub sub-issues and gives its to-do the matching parts (story #460).
+- A brief's `Part: <n>` line puts its worker on that part; a part's merge makes the row ready for the next part, and TODO READY names it (story #460).

@@ -1,0 +1,1 @@
+- Settings > Tokens > Plan pace: the board words the pace sentence and its facts itself (views/plan-usage.mjs paceWords) from the numbers the bridge serves; the bridge still serves the same words for an older board (thin bridge M10, to-do #2045).

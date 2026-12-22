@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {readPace, writePace, paceChange, pacePlan, pacedLimit, resetTime, localField, PACE_FILE, WEEK_MS, HOUR_MS} from "../bridge/pace.mjs";
 import {buildReport} from "../bridge/tokens.mjs";
+import {paceWords} from "../views/plan-usage.mjs";
 import {writeTokenFixture, CHAT_HELPER} from "./helpers/token-fixture.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {addonsBridge} from "./helpers/addons-bridge.mjs";
@@ -119,4 +120,44 @@ test("AC4 bridge: per bridge in its state folder; changed from the board on this
   assert.equal(r.json.pace.status, "ahead"); assert.equal(r.json.pace.limit, 2);
   assert.match(r.json.pace.line, /^Using it faster than an even pace: about 70% used/);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(b.state, PACE_FILE), "utf8"))).sort(), ["at", "on", "resetAt", "used"]);
+});
+
+// Thin bridge M10: the board words the pace itself (views/plan-usage.mjs paceWords, by FFI in Bridge/Types/Tokens.js)
+// from the numbers served on GET /v1/tokens `pace`; the served line and facts (for an older board) come from the same
+// function. Every status, the 5-hour window and a monthly spend limit setting the limit, a typed reading with and
+// without tokens counted since.
+test("M10: the board's pace words, from the served numbers, are the served line and facts", () => {
+  const H = HOUR_MS, auto = windows => ({windows});
+  const w = (used, resetIn, extra = {}) => ({used, resetsAt: NOW + resetIn, at: NOW - 5 * 60000, from: "statusline", ...extra});
+  const byHour = Array.from({length: 120}, (_, i) => ({at: NOW - (119 - i) * H, tokens: 20000, usd: 0.5}));
+  const cases = [
+    {pace: {on: false, reading: null}},
+    {pace: {on: true, reading: null}},
+    {pace: on(40, -H, 2 * D)},
+    {pace: on(40, 3.5 * D, 10 * H)},
+    {pace: on(40, 3.5 * D, 10 * H), report: {byHour}},
+    {pace: on(40, 3.5 * D, 10 * H), report: {byHour: []}},
+    {pace: on(95, 3.5 * D, 30 * 60000)},
+    {pace: on(100, 3.5 * D)},
+    {pace: on(10, 2 * D, 0)},
+    {pace: {on: true, reading: null}, auto: auto({seven_day: w(62, 3 * D), five_hour: w(81, 2.3 * H)})},
+    {pace: {on: true, reading: null}, auto: auto({seven_day: w(100, 3 * D), five_hour: w(100, 2 * H)})},
+    {pace: {on: true, reading: null}, auto: auto({spend_limit: w(90, 10 * D, {period: "monthly", usedUsd: 90, limitUsd: 100})})},
+    {pace: {on: true, reading: null}, auto: auto({five_hour: w(100, H)})},
+    {pace: on(40, 3.5 * D, 10 * H), auto: auto({five_hour: w(20, 3 * H)})},
+    {pace: {on: false, reading: null}, forced: true, auto: auto({seven_day: w(20, 5 * D), spend_limit: w(97, 4 * D)})},
+  ];
+  const statuses = new Set();
+  for (const c of cases) {
+    const p = pacePlan({base: 3, now: NOW, ...c}), served = JSON.parse(JSON.stringify(p));
+    statuses.add(p.status);
+    assert.equal(served.at, NOW);
+    if (p.by) assert.deepEqual(Object.keys(served.window).filter(k => k !== "period").sort(), ["left", "resetsAt"], "the window that set the limit");
+    assert.deepEqual(paceWords(served), {line: p.line, facts: p.facts}, JSON.stringify(c));
+    assert.ok(p.line.length > 0 && !/undefined|NaN/.test(p.line + p.facts.join(" ")), p.line);
+  }
+  assert.deepEqual([...statuses].sort(), ["ahead", "behind", "none", "off", "on track", "spent", "stale"]);
+  const month = pacePlan({base: 3, now: NOW, ...cases[11]});
+  assert.equal(month.line, "This month: 10% left, resets in 10d. Limit now: 1 worker at once (normally 3).");
+  assert.deepEqual(month.window, {period: "monthly", left: 10, resetsAt: NOW + 10 * D});
 });

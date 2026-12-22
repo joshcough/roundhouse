@@ -2052,8 +2052,11 @@ async function tidyRun(port, out, baseline) {
     await b.evalJs(`(() => { const t = document.querySelector(".tabs .tab-chat"); if (t && !t.classList.contains("on")) t.click(); })()`); await sleep(800);
     await b.evalJs(`window.dispatchEvent(new CustomEvent("nr-native", {detail: {kind: "road", road: "relay", host: ""}}))`); await sleep(400);
     await b.evalJs(TIDY_SPEAK); await sleep(300);
+    // UI review round 1: where the chat opened (px short of its end) before anything scrolls it
+    gapAtOpen = await js(`JSON.stringify((() => { const l = document.querySelector(".chatlog"); return l ? Math.round(l.scrollHeight - l.scrollTop - l.clientHeight) : null; })())`);
     await b.evalJs(`(() => { const l = document.querySelector(".chatlog"); if (l) l.scrollTop = l.scrollHeight; })()`); await sleep(300);
   };
+  let gapAtOpen = null;
   const inside = (m, xs) => xs.filter(Boolean).every(c => c.x >= 0 && c.r <= m.vw + 1);
   try {
     for (const [w, h] of TIDY_PHONES) for (const size of ["default", "large", "huge"]) {
@@ -2073,6 +2076,8 @@ async function tidyRun(port, out, baseline) {
       say(!!m.project && !!m.starAll && !!m.starStarred && (oneRow || (w <= 360 && size === "huge")) && !m.laneHead && inside(m, [m.project, m.starAll, m.starStarred]) && m.starAll.h >= 44, `${tag}: Project and All / Starred ${oneRow ? "share one row" : "on the lane bar"}, 44 px, inside the window; the lane's own head row steps aside`, {project: m.project, all: m.starAll, starred: m.starStarred, laneHead: m.laneHead});
       say(!m.hfRow && !!m.hfMini && m.hfMini.h >= 44 && inside(m, [m.hfMini, m.attach, m.speak, m.send]), `${tag}: Hands-free is a 44 px switch in the composer's row, no row of its own`, {row: m.hfRow, mini: m.hfMini});
       say(m.sideways <= 0, `${tag}: no sideways scroll`, m.sideways);
+      // reported, not checked: at 430-440 wide Chat opens 231 px short of its end on main too (UI review round 1; a follow-up)
+      console.log(`       ${tag}: Chat opened ${gapAtOpen} px short of its newest message`);
       // 320 by 490 is a small phone with little height: the larger sizes leave less, still far more than before (55 / 20 / 20 px)
       const want = w > 360 ? (size === "huge" ? 0.55 : 0.6) : ({default: 0.45, large: 0.25, huge: 0.15})[size];
       say(!!m.log && m.log.h >= m.inner * want, `${tag}: the messages get ${m.log && m.log.h} of ${m.inner} px (at least ${Math.round(want * 100)}%)`, m.log);
@@ -2083,6 +2088,13 @@ async function tidyRun(port, out, baseline) {
     const on = await js(TIDY_MEASURE);
     await shot("tidy-390-handsfree-on.png");
     say(!!on.hfRow && !on.hfMini, `390 touch, Hands-free on: its row (switch and state) is back, the composer's switch steps aside`, {row: on.hfRow, mini: on.hfMini});
+    // UI review round 1: at 320 Huge the state line beside the switch was a tall column that pushed the box off screen
+    await open(320, 490, true, "huge");
+    await b.evalJs(`(() => { const s = document.querySelector(".compose-row .hf-mini"); if (s) s.click(); })()`); await sleep(600);
+    const small = await js(TIDY_MEASURE);
+    await shot("tidy-320-huge-handsfree-on.png");
+    const onScreen = [small.box, small.send].every(r => r && r.y >= 0 && r.y + r.h <= small.inner + 1);
+    say(!!small.hfRow && onScreen, `320 touch Huge, Hands-free on: its row ${small.hfRow && small.hfRow.h} px, the box and Send still on screen`, {row: small.hfRow, box: small.box, send: small.send});
     const wide = {};
     for (const [w, h, touch, name] of [[1194, 834, true, "ipad"], [1280, 900, false, "desktop"]]) {
       await open(w, h, touch, "default", false); // as the baseline was measured: with the "Claude is not running" notice

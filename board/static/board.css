@@ -2319,12 +2319,19 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
   .top { gap: 4px; padding-left: 12px; padding-right: 12px; }
   .top .chip { padding-left: 8px; padding-right: 8px; }
   .brand, .ts-big .brand { min-width: 0; overflow: hidden; }
-  .tabs:has(.bar-chat-mode) .proj-pick { margin-left: 0; min-width: 0; flex: 0 1 auto; }
-  .tabs:has(.bar-chat-mode) .proj-select { min-width: 0; text-overflow: ellipsis; }
+  /* UI review round 1: the picker keeps its word Project at every width (at 320 "Jira [All projects]" read as Jira's
+     menu); it takes the row's room, at least 9.5em (so it never squeezes onto the tabs' row), and a long project name
+     gives way with an ellipsis before All / Starred wraps */
+  .tabs:has(.bar-chat-mode) .proj-pick { margin-left: 0; flex: 1 1 0; min-width: 9.5em; max-width: max-content; }
+  .tabs:has(.bar-chat-mode) .proj-select { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; }
   .tabs .bar-chat-mode { display: inline-flex; margin-left: auto; flex: none; }
   .board:has(.tabs .bar-chat-mode) .pane.p-chat .lane-head { display: none; }
   .board:has(#composer:focus) .tabs .bar-chat-mode { display: none; }
   .chat .handsfree:not(.on):not(:has(.hf-state)) { display: none; }
+  /* UI review round 1: at 320 and Huge with hands-free on, its state beside the switch was a 100 px column 214 px tall
+     that pushed the box off the screen: with too little room it goes under the switch, the full width */
+  .chat .handsfree { flex-wrap: wrap; row-gap: 4px; }
+  .chat .handsfree .hf-text { flex: 1 1 12em; }
   .compose-row .hf-mini { display: inline-flex; padding: 0 10px 0 8px; }
   .compose-row:has(.hf-mini) { flex-wrap: wrap; }
   .compose-row:has(.hf-mini) textarea { order: -1; flex-basis: 100%; }
@@ -2336,10 +2343,16 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
   .top { padding-left: 8px; padding-right: 8px; }
   .top .chip { padding-left: 6px; padding-right: 6px; }
   .top .brand-icon { display: none; }
-  .tabs:has(.bar-chat-mode) .proj-word { display: none; }
   /* the clip, Speak, Hands-free and Send share the row under the box: the switch is its word alone (it only turns
      hands-free on; the row with the switch and its state comes back then) */
   .compose-row:has(.hf-mini) { gap: 6px; }
   .compose-row .hf-mini { padding: 0 10px; }
   .compose-row .hf-mini .hf-track { display: none; }
+  /* at the larger text sizes 320 has no room for the word Project beside the menu and All / Starred: the menu's own
+     "All projects" says it, and it may shrink */
+  .ts-big .tabs:has(.bar-chat-mode) .proj-word { display: none; }
+  .ts-big .tabs:has(.bar-chat-mode) .proj-pick { min-width: 0; }
+  /* UI review round 1: hands-free on, the switch and its state line are the row; how to end it is the switch itself
+     (and the app's own Stop under the page), so the hint steps aside and the box stays on screen at Huge */
+  .chat .handsfree.on .hf-hint { display: none; }
 }

@@ -46,9 +46,14 @@ test("#2251: on a phone Project and All | Starred share the lane bar's row and t
   const phone = rulesIn(PHONE);
   assert.ok(has(phone, ".board:has(.tabs .bar-chat-mode) .pane.p-chat .lane-head", /display:\s*none/), "the lane head only when the bar has All | Starred");
   assert.ok(has(phone, ".tabs .bar-chat-mode", /margin-left:\s*auto/), "All | Starred at the right of the row");
-  assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-pick", /min-width:\s*0/) && has(phone, ".tabs:has(.bar-chat-mode) .proj-select", /text-overflow:\s*ellipsis/), "a long project name gives way, not All | Starred");
+  assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-pick", /min-width:\s*9\.5em/) && has(phone, ".tabs:has(.bar-chat-mode) .proj-pick", /flex:\s*1 1 0/), "the picker takes the row's room, never squeezed onto the tabs' row");
+  assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-select", /min-width:\s*0/) && has(phone, ".tabs:has(.bar-chat-mode) .proj-select", /text-overflow:\s*ellipsis/), "a long project name gives way, not All | Starred");
   assert.ok(has(phone, ".board:has(#composer:focus) .tabs .bar-chat-mode", /display:\s*none/), "it steps aside while he types, as Project does (#2010)");
-  assert.ok(has(rulesIn(SMALL), ".tabs:has(.bar-chat-mode) .proj-word", /display:\s*none/), "at 360 px and under the word Project gives way (the menu's label still says it)");
+  // UI review round 1: the word Project stays at 320 at the default size (the menu read as Jira's); only the larger
+  // sizes at 360 px and under drop it, where the menu, its word and All / Starred cannot share a row
+  assert.ok(!has(rulesIn(SMALL), ".tabs:has(.bar-chat-mode) .proj-word", /display:\s*none/), "kept at the default size");
+  assert.ok(has(rulesIn(SMALL), ".ts-big .tabs:has(.bar-chat-mode) .proj-word", /display:\s*none/), "dropped only at the larger sizes");
+  assert.ok(has(rulesIn(SMALL), ".chat .handsfree.on .hf-hint", /display:\s*none/), "hands-free on at 360 px and under: the switch and its state, no hint");
   // the bar's copy: the same action and words as the lane head's, its own test ids, and only while Chat is on screen
   assert.match(board, /elem Chat v\.panes then \[ chatModeInBar s \]/);
   const fn = board.slice(board.indexOf("chatModeInBar ::"), board.indexOf("skippedLine ::"));
@@ -61,6 +66,7 @@ test("#2251: on a phone Hands-free is a switch in the composer's row; its own ro
   const phone = rulesIn(PHONE);
   assert.ok(has(phone, ".chat .handsfree:not(.on):not(:has(.hf-state))", /display:\s*none/), "the row with the explainer steps aside only while off and quiet");
   assert.ok(has(phone, ".compose-row:has(.hf-mini) textarea", /flex-basis:\s*100%/) && has(phone, ".compose-row:has(.hf-mini)", /flex-wrap:\s*wrap/), "the box keeps the first line; the clip, Speak, Hands-free and Send share the next");
+  assert.ok(has(phone, ".chat .handsfree", /flex-wrap:\s*wrap/) && has(phone, ".chat .handsfree .hf-text", /flex:\s*1 1 12em/), "UI review round 1: with hands-free on at 320 Huge its state goes under the switch, not a tall column");
   assert.ok(has(phone, "html.phone-typing .compose-row .hf-mini", /display:\s*none/), "with the keyboard up it steps aside, as the row does (#2244)");
   assert.ok(has(rulesIn(SMALL), ".compose-row .hf-mini .hf-track", /display:\s*none/), "at 360 px and under it is its word alone");
   // drawn only while off with no state line, as a switch with the row's action and a 44 px target (.hf-switch)

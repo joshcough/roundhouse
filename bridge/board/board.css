@@ -2292,3 +2292,18 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .keys-sheet .sheet-backdrop { position: absolute; inset: 0; }
 .keys-sheet .sheet-body { position: relative; padding-bottom: 0; }
 .keys-sheet .sheet-actions { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--grid); margin: 12px -20px 0; padding: 12px 20px 16px; }
+/* To-do #2244 ("Chat is almost unusable when the keyboard comes up. I get two rows of text"): typing on a phone.
+   Utils/Keyboard.js sets html.phone-typing while the message box has the focus on a touch screen up to 500 px wide.
+   The keyboard leaves the board 250 to 490 px, and the header, the lane bar with the Project row, All / Starred and
+   the Hands-free row took all but two lines of it (none at 320 px). They step aside while he types and come back when
+   the box lets go (the keyboard's ✓ lets it go). The page is the height the keyboard leaves (--vvh, the visual
+   viewport); the clip, the box and Send share one line (Speak steps aside: the keyboard has its own microphone; it
+   stays while it listens), and the box grows to about four lines, then scrolls inside. */
+html.phone-typing body { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh); }
+html.phone-typing .board > .top, html.phone-typing .board > .tabs, html.phone-typing .pane.p-chat .lane-head,
+html.phone-typing .chat:not(.hf-on) .handsfree, html.phone-typing .compose-row .speak:not(.on) { display: none; }
+html.phone-typing .composer { padding: 8px 12px; }
+html.phone-typing .compose-row:not(:has(.speak.on)) { flex-wrap: nowrap; }
+html.phone-typing .compose-row:not(:has(.speak.on)) textarea { order: 0; flex-basis: auto; }
+html.phone-typing .compose-row:not(:has(.speak.on)) .send { margin-left: 0; }
+html.phone-typing .compose-row textarea { max-height: 6.5em; }

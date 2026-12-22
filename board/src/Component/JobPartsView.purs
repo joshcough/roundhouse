@@ -35,21 +35,18 @@ jobPartsList tid t =
       [ HH.span [ cls [ "jp-mark", "jp-tone-" <> p.tone ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text p.mark ]
       , HH.span [ cls [ "jp-body" ] ]
           [ HH.span [ cls [ "jp-title" ] ] [ HH.text (show p.n <> ". " <> p.title) ]
-          , HH.span [ cls [ "jp-meta" ] ] ([ HH.span [ cls [ "jp-word", "jp-tone-" <> p.tone ], testId (tid <> ".part." <> show p.n <> ".state") ] [ HH.text p.word ] ] <> worker p <> pr p)
+          , HH.span [ cls [ "jp-meta" ] ] ([ HH.span [ cls [ "jp-word", "jp-tone-" <> p.tone ], testId (tid <> ".part." <> show p.n <> ".state") ] [ HH.text p.word ] ] <> worker p <> pr p) -- each item its own box, spaced by CSS: a wrap never leaves a dangling dot
           ]
       ]
   worker :: JobPart -> Array (HH.HTML w Action)
   worker p =
     if p.agent == "" || p.state == "done" then []
     else
-      [ HH.text " · "
-      , HH.button [ cls [ "linkish", "jp-worker" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("agent:" <> p.agent), HP.title ("Go to " <> p.worker <> ", the worker on part " <> show p.n), testId (tid <> ".part." <> show p.n <> ".worker") ] [ HH.text p.worker ]
-      ]
+      [ HH.span [ cls [ "jp-item" ] ] [ HH.text "Agent ", HH.button [ cls [ "linkish", "jp-worker" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("agent:" <> p.agent), HP.title ("Go to " <> p.worker <> ", the agent on part " <> show p.n), testId (tid <> ".part." <> show p.n <> ".worker") ] [ HH.text p.worker ] ] ]
   pr :: JobPart -> Array (HH.HTML w Action)
   pr p
     | p.pr == "" = []
-    | p.url == "" = [ HH.text " · ", HH.span [ cls [ "jp-pr" ], testId (tid <> ".part." <> show p.n <> ".pr") ] [ HH.text p.pr ] ]
+    | p.url == "" = [ HH.span [ cls [ "jp-item", "jp-pr" ], testId (tid <> ".part." <> show p.n <> ".pr") ] [ HH.text p.pr ] ]
     | otherwise =
-        [ HH.text " · "
-        , HH.a [ cls [ "jp-pr", "jp-pr-link" ], HP.href p.url, HP.target "_blank", HP.rel "noopener noreferrer", HP.title ("Open " <> p.pr <> " (part " <> show p.n <> ")"), testId (tid <> ".part." <> show p.n <> ".pr") ] [ HH.text (p.pr <> " ↗") ]
+        [ HH.a [ cls [ "jp-item", "jp-pr", "jp-pr-link" ], HP.href p.url, HP.target "_blank", HP.rel "noopener noreferrer", HP.title ("Open " <> p.pr <> " (part " <> show p.n <> ")"), testId (tid <> ".part." <> show p.n <> ".pr") ] [ HH.text (p.pr <> " ↗") ]
         ]

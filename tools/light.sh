@@ -24,7 +24,7 @@
 #   LIGHT_YIELD         1: this bridge gives way to others. Before taking a slot it waits while the 1-minute load
 #                       average is above LIGHT_LOAD_MAX (default: the number of CPU cores), naming the 3 busiest
 #                       processes; after LIGHT_YIELD_SECS (default 600) it gives up, exit 75. Set it in the settings
-#                       "env" of the profile whose work comes second (a home profile on a work Mac).
+#                       "env" of the profile whose work comes second.
 #   LIGHT_LOAD_CMD      optional: a shell command printing the 1-minute load average (tests use it)
 #   LIGHT_NOT_SERVER    1: take a slot even though the command looks like a server
 # How a slot is held: this script takes slot.i (mkdir is atomic), writes its own pid, then EXECs the command, so the

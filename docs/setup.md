@@ -499,7 +499,7 @@ Each bridge has its own slots, in `<state folder>/light` (from the profile's `NR
 never wait on the other's. A job waiting for a slot names the pid and command holding each one, again every 2 minutes,
 and gives up after 10 minutes (`LIGHT_WAIT_SECS`) with exit 75 and "not run".
 
-To make one profile give way to the other (say, home work on a work Mac), add `"LIGHT_YIELD": "1"` to that profile's
+To make one profile give way to the other (its work comes second), add `"LIGHT_YIELD": "1"` to that profile's
 `settings.json` `env`. Its jobs then wait while the 1-minute load average is above the number of CPU cores
 (`LIGHT_LOAD_MAX`), naming the 3 busiest processes every 2 minutes, and give up after 10 minutes (`LIGHT_YIELD_SECS`).
 

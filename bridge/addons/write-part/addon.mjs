@@ -278,10 +278,10 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
   // A Claude writer: one child per take, in turn; ONE silent retry of the same prompt when the answer has no notes.
   function startClaude(job, req) {
     const model = job.writer.replace(/^claude-/, ""), label = "Claude " + MODEL_NAME[model], ms = claudeMs[model] || 120000;
-    const env = {...childEnv(), NR_BRIDGE_CHILD: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"};
     const runOnce = prompt => new Promise(resolve => {
       if (job.status !== "running" || job.cancelling) return resolve({stop: true});
-      let child; try { child = spawnGroup(job, claudeBin, claudeArgs(model, writerSys), {cwd: jobDir(job.id), stdio: ["pipe", "pipe", "pipe"], env}); } catch (err) { return resolve({error: "could not start Claude: " + err.message}); }
+      // childEnv: the bridge's profile (to-do #2228); it throws when none is set on a Mac with two, and that is this take's error
+      let child; try { const env = {...childEnv(), NR_BRIDGE_CHILD: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"}; child = spawnGroup(job, claudeBin, claudeArgs(model, writerSys), {cwd: jobDir(job.id), stdio: ["pipe", "pipe", "pipe"], env}); } catch (err) { return resolve({error: "could not start Claude: " + err.message}); }
       save(job);
       let out = "", errText = "", settled = false;
       const t0 = now();

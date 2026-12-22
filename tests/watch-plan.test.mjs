@@ -62,7 +62,7 @@ function fakeClaude(t, mode, rate = null) {
   fs.writeFileSync(bin, `#!${process.execPath}
 const fs = require("node:fs"); let b = "";
 const say = j => process.stdout.write(JSON.stringify(j) + "\\n");
-const note = () => fs.writeFileSync(${JSON.stringify(got)}, JSON.stringify({args: process.argv.slice(2), env: Object.keys(process.env), child: process.env.NR_BRIDGE_CHILD, stdin: b}));
+const note = () => fs.writeFileSync(${JSON.stringify(got)}, JSON.stringify({args: process.argv.slice(2), env: Object.keys(process.env), child: process.env.NR_BRIDGE_CHILD, cfg: process.env.CLAUDE_CONFIG_DIR || "", stdin: b}));
 process.stdin.on("data", d => { b += d; note(); if (!b.includes("\\n")) return; const id = JSON.parse(b.split("\\n")[0]).request_id;
   const mode = ${JSON.stringify(mode)};
   say({type: "system", subtype: "init", email: "person@example.com"});
@@ -94,6 +94,22 @@ test("a pass sends the one control request and nothing else, keeps the numbers o
   const raw = fs.readFileSync(path.join(f.state, "plan-usage.json"), "utf8"), w = JSON.parse(raw).windows.spend_limit;
   assert.deepEqual([w.used, w.usedUsd, w.limitUsd, w.from], [40, 400, 1000, "watcher"]);
   for (const s of [raw, r.stdout, r.stderr]) for (const leak of ["person@", "fake-plan", "session"]) assert.ok(!s.includes(leak), leak);
+});
+
+// to-do #2228 (#2088): on a Mac with two Claude profiles, a bridge with none set showed the default profile's (work) spend
+test("the pass asks with the bridge's own profile; with two on the Mac and none set it fails out loud and starts no claude", t => {
+  const f = fakeClaude(t, "ok", month()), home = path.join(f.dir, "home");
+  fs.mkdirSync(path.join(home, ".claude"), {recursive: true}); fs.mkdirSync(path.join(home, ".claude-home", "projects"), {recursive: true});
+  const {CLAUDE_CONFIG_DIR: _drop, ...noProfile} = env(f, {HOME: home});
+  const bare = spawnSync(process.execPath, [path.join(ROOT, "tools", "watch-plan.mjs"), "--once"], {encoding: "utf8", env: noProfile});
+  assert.notEqual(bare.status, 0, "a refused profile is a failed pass (the board's watcher error)");
+  assert.match(bare.stdout + bare.stderr, /more than one Claude profile \(~\/\.claude, ~\/\.claude-home\)/);
+  assert.ok(!f.ran(), "no claude started");
+  assert.ok(!fs.existsSync(path.join(f.state, "plan-usage.json")), "nothing recorded");
+  fs.writeFileSync(path.join(f.state, "claude-profile.json"), JSON.stringify({configDir: path.join(home, ".claude-home")}));
+  const ok = spawnSync(process.execPath, [path.join(ROOT, "tools", "watch-plan.mjs"), "--once"], {encoding: "utf8", env: noProfile});
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(f.got().cfg, path.join(home, ".claude-home"), "claude ran under the bridge's profile");
 });
 
 test("skipped while every figure is under 5 minutes old; asked when one is older", async t => {

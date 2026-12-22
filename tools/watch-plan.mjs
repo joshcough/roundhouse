@@ -9,7 +9,9 @@
 // Prints percents only: no account, session or dollar data, and nothing of what Claude Code wrote. Exit 0 with one
 // WATCHER-RESULT line (tools/watcher-pass.mjs), no rows; 1 when a model turn ran.
 import {spawn} from "node:child_process";
+import os from "node:os";
 import {fromGetUsage, liveWindows, readUsage, recordUsage} from "../bridge/plan-usage.mjs";
+import {claudeChildEnv} from "../bridge/claude-profile.mjs";
 import {sortWindows, windowLabel} from "../views/plan-usage.mjs";
 import {watcherMain} from "./watcher-pass.mjs";
 
@@ -18,7 +20,8 @@ export const REQUEST = {type: "control_request", request_id: "plan-usage", reque
 // no MCP servers, no settings (so no hooks), no saved session
 export const CLAUDE_ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--no-session-persistence"];
 
-// Claude's environment: this pass's own, less the bridge's address and token; NR_BRIDGE_CHILD: our hooks skip it.
+// Claude's environment: this pass's own, less the bridge's address and token; NR_BRIDGE_CHILD: our hooks skip it. The caller
+// (planPass) has already set CLAUDE_CONFIG_DIR to the bridge's profile (to-do #2228).
 const claudeEnv = env => ({...Object.fromEntries(Object.entries(env).filter(([k]) => !/^(BRIDGE_|WATCHER_)/.test(k))), CLAUDECODE: "", NR_BRIDGE_CHILD: "1"});
 
 // What shows that a model turn ran: an assistant message, a result with turns or a cost, a session cost in the answer.
@@ -57,11 +60,13 @@ const words = reading => sortWindows(Object.entries(reading.windows).map(([key, 
 // "not available for": the board then says "Can't read", never a green "On" (WatchersSettings.purs blind)
 const cannot = why => ({rows: [], note: `Plan usage not available for now: ${why}`});
 
-export async function planPass({dir, env = process.env}, {now = Date.now, ask = askUsage} = {}) {
+export async function planPass({dir, env = process.env}, {now = Date.now, ask = askUsage, home = os.homedir()} = {}) {
   const t = now(), had = {windows: liveWindows(readUsage(dir), t)}, ws = Object.values(had.windows);
   if (ws.length && ws.every(w => t - w.at < FRESH_MS)) return {rows: [], note: `${words(had)} (read moments ago, not asked again)`};
   if (env.PLAN_CLAUDE === "off") return cannot("this bridge runs without Claude, and Plan usage is not switched on in Settings > Watchers");
-  const r = await ask({bin: env.CLAUDE_BIN || "claude", cwd: dir, env});
+  // the bridge's own profile, never the Mac's default by guess (to-do #2228): a refusal throws, so the pass fails with its
+  // words and the board shows them as this watcher's error (bridge/claude-profile.mjs)
+  const r = await ask({bin: env.CLAUDE_BIN || "claude", cwd: dir, env: claudeChildEnv(env, {stateDir: dir, home})});
   if (r.why) return cannot(r.why);
   const read = fromGetUsage(r.answer, now());
   if (!read) return cannot("Claude Code gave no usage figures for this login");

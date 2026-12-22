@@ -383,6 +383,7 @@ import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
 import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
 import {projectsDirOf} from "./tokens.mjs";
+import {claudeChildEnv, claudeProfile, claudeProfileText} from "./claude-profile.mjs";
 import {readPace, writePace, paceChange, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
 import {fromRateLimitEvent, recordUsage, readUsage, usageView, quotaCompat} from "./plan-usage.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
@@ -1664,7 +1665,9 @@ function keychainToken() {
   }
   return keychainTok.v;
 }
-const childEnv = () => { const tok = keychainToken(); return {...process.env, CLAUDECODE: "", NR_BRIDGE_CHILD: "1", ...(tok ? {CLAUDE_CODE_OAUTH_TOKEN: tok} : {})}; }; // the hooks (Phase 2) skip a session that carries NR_BRIDGE_CHILD
+// Every Claude child's env (to-do #2228, bridge/claude-profile.mjs): this bridge's profile as CLAUDE_CONFIG_DIR; throws
+// ClaudeProfileError when none is set and the Mac has more than one profile (never the default profile's login by guess).
+const childEnv = () => { const tok = keychainToken(); return claudeChildEnv({...process.env, CLAUDECODE: "", NR_BRIDGE_CHILD: "1", ...(tok ? {CLAUDE_CODE_OAUTH_TOKEN: tok} : {})}, {env: process.env, stateDir: STATE_DIR}); }; // the hooks (Phase 2) skip a session that carries NR_BRIDGE_CHILD
 // A lean chat's Claude runs without this Mac's coding setup: --safe-mode drops CLAUDE.md, plugins, hooks and MCP servers
 // (never --bare, which would also drop the login); auto-memory (MEMORY.md) is switched off by setting and env; and a NEW
 // one starts at the newest inbox note (no Worker backlog; later notes still reach it). Which chats are lean is an
@@ -1678,7 +1681,8 @@ const AUTO_UPSTREAMS = [{name: "lmstudio", url: "http://localhost:1234"}, {name:
 
 let claudeOk = false;
 if (CLAUDE_MODE !== "off") {
-  try { claudeOk = spawnSync(CLAUDE_BIN, ["--version"], {timeout: 8000, stdio: "pipe"}).status === 0; } catch (err) { claudeOk = false; }
+  let env = process.env; try { env = childEnv(); } catch { env = process.env; } // --version uses no login; a refused profile is told per turn
+  try { claudeOk = spawnSync(CLAUDE_BIN, ["--version"], {timeout: 8000, stdio: "pipe", env}).status === 0; } catch (err) { claudeOk = false; }
 }
 
 // ---------------------------------------------------------------- prompts
@@ -4346,7 +4350,8 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
   // no skills list — the chat client uses neither.
   args.push("--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands");
   if (lean) args.push(...LEAN_CHAT_ARGS);
-  const child = spawn(CLAUDE_BIN, args, {cwd: job.route && job.route.dir || REPO, stdio: ["pipe", "pipe", "pipe"], env: lean ? leanChatEnv() : childEnv()});
+  let env; try { env = lean ? leanChatEnv() : childEnv(); } catch (e) { console.error("claude: " + e.message); return jobEnd(job, e); } // to-do #2228: no profile, no Claude
+  const child = spawn(CLAUDE_BIN, args, {cwd: job.route && job.route.dir || REPO, stdio: ["pipe", "pipe", "pipe"], env});
   job.child = child;
   let buf = "", err = "", sawText = false, held = "", holding = true, pend = "", turnUsage = null, lastAssistantUsage = null, apiCalls = 0;
   const text = t => { // hold the first characters back: a one-line tool call must not stream as prose
@@ -4472,7 +4477,8 @@ function runCompact(sessionId, model, key, note = "") { // note: from compactNot
   return new Promise((resolve, reject) => {
     const lean = !!addons.chatKind(key || ""); // a lean chat compacts as it runs: no CLAUDE.md/memory re-attached after the compact
     const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, ...(lean ? LEAN_CHAT_ARGS : []), compactText(note)]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
-    const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env: lean ? leanChatEnv() : childEnv()});
+    const env = lean ? leanChatEnv() : childEnv(); // throws on a refused profile (to-do #2228): the promise rejects with its words
+    const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env});
     let buf = "", err = "", pre = null, post = null, cost = 0, sawResult = false;
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("compact took longer than 3 min")); }, 3 * 60 * 1000);
     child.stdout.on("data", d => {
@@ -6358,6 +6364,7 @@ server.listen(PORT, HOST, async () => {
     (PEER_HEADER ? `\n  WARNING:     BRIDGE_TESTS_PEER_HEADER is set (${PEER_HEADER}): callers can claim any address. Tests only.` : "") +
     `\n  board:       ${BOARD_ON ? `http://${HOST === "0.0.0.0" || HOST === "::" ? "127.0.0.1" : HOST}:${PORT}/board/ (this Mac only; chat app ${BOARD_APP}; key ${BOARD_KEY_AT.how}${BOARD_KEY_AT.note ? ": " + BOARD_KEY_AT.note : ""})` : "off" + (BOARD_NOTE ? " (" + BOARD_NOTE + ")" : "")}` +
     `\n  claude code: ${claudeOk ? "yes (read-only, repo " + REPO + ")" : CLAUDE_MODE === "off" ? "off" + (CLAUDE_NOTE ? " (did not understand " + CLAUDE_NOTE + ")" : "") : "not installed"}` +
+    `\n  profile:     ${claudeProfileText(claudeProfile({env: process.env, stateDir: STATE_DIR}))}` +
     `\n  upstreams:   ${(upstreams.length ? upstreams : AUTO_UPSTREAMS).map(u => u.name + "=" + u.url).join(", ")}${upstreams.length ? "" : " (auto: listed only while running)"}` +
     `\n  models now:  ${models.map(m => m.id).join(", ") || "(none reachable)"}` +
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +

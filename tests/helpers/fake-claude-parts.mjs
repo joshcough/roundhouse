@@ -15,7 +15,7 @@ let stdin = "";
 process.stdin.on("data", d => { stdin += d; });
 process.stdin.on("end", () => {
   const n = fs.readdirSync(process.cwd()).filter(f => /^call-\d+\.json$/.test(f)).length + 1;
-  fs.writeFileSync(path.join(process.cwd(), `call-${n}.json`), JSON.stringify({args, stdin, env: {NR_BRIDGE_CHILD: process.env.NR_BRIDGE_CHILD || null, CLAUDE_CODE_DISABLE_AUTO_MEMORY: process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY || null}}));
+  fs.writeFileSync(path.join(process.cwd(), `call-${n}.json`), JSON.stringify({args, stdin, env: {NR_BRIDGE_CHILD: process.env.NR_BRIDGE_CHILD || null, CLAUDE_CODE_DISABLE_AUTO_MEMORY: process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY || null, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR || null}}));
   const notes = [{bar: 5, beat: 1, dur_beats: 1, pitch: "A2", key: "A minor", chord: "Am"}, {bar: 5, beat: 2.5, dur_beats: 0.5, pitch: "E3", why: "because"}, {bar: 6, beat: 1, dur_beats: 2, pitch: "H9"}];
   const usage = {input_tokens: 1200, output_tokens: 300, cache_read_input_tokens: 0, cache_creation_input_tokens: 0};
   const model = args[args.indexOf("--model") + 1];

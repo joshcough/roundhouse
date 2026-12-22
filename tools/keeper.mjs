@@ -18,6 +18,7 @@ import path from "node:path";
 import {execFileSync, spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {resolveBridge, BridgeTargetError} from "./bridge-target.mjs";
+import {claudeChildEnv} from "../bridge/claude-profile.mjs";
 import {TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, KEEPER_LOG, LEGACY_KEEPER_LOG, movePair, sayOnce} from "./legacy.mjs";
 
 export const CFG = {
@@ -97,12 +98,15 @@ export function decideLogin({now, jobs = [], state = {}}) {
   return {state: s};
 }
 
-// The session's environment: the real one AI, so no bridge-child markers; the stored token when there is one.
-export function sessionEnv(base, token) {
-  const env = {...base};
+// The session's environment: the real one AI, so no bridge-child markers; the stored token when there is one. With
+// profile ({stateDir, env?, home?}): the bridge's Claude profile as CLAUDE_CONFIG_DIR (bridge/claude-profile.mjs, to-do
+// #2228); throws ClaudeProfileError when none is set and the Mac has more than one.
+export function sessionEnv(base, token, profile = null) {
+  let env = {...base};
   for (const k of ["NR_BRIDGE_CHILD", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]) delete env[k];
   if (!env.LANG) env.LANG = "en_US.UTF-8";
   if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
+  if (profile) env = claudeChildEnv(env, {env: profile.env || base, stateDir: profile.stateDir, ...(profile.home ? {home: profile.home} : {})});
   return env;
 }
 const q = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
@@ -255,9 +259,10 @@ export async function pass({dryRun = false, now = Date.now(), env = process.env}
     if (d.clearRestart && !dryRun) fs.rmSync(P.restart, {force: true});
     if (start) {
       const token = env.KEEPER_TOKEN === "off" ? "" : readToken({stateDir: P.stateDir, say: log});
-      log(`start: screen ${SCREEN_NAME} in ${P.repo}, ${P.claude} (login token from keychain: ${token ? "yes" : "no"})`);
-      if (!dryRun) {
-        const child = spawn("/usr/bin/screen", startArgs(P.claude), {cwd: P.repo, env: sessionEnv(process.env, token), detached: true, stdio: "ignore"});
+      let senv = null; try { senv = sessionEnv(process.env, token, {env, stateDir: P.stateDir}); } catch (e) { log("start refused: " + e.message); } // to-do #2228
+      if (senv) log(`start: screen ${SCREEN_NAME} in ${P.repo}, ${P.claude} (login token from keychain: ${token ? "yes" : "no"}; profile ${senv.CLAUDE_CONFIG_DIR || "the default"})`);
+      if (!dryRun && senv) {
+        const child = spawn("/usr/bin/screen", startArgs(P.claude), {cwd: P.repo, env: senv, detached: true, stdio: "ignore"});
         child.on("error", e => log("start failed: " + e.message));
         child.unref();
       }

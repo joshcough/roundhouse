@@ -18,6 +18,7 @@ module Component.ChatHelpers
   , returnKey
   , afterSent
   , unseen
+  , seenToSend
   , composerRows
   , composerHeight
   , mergeRows
@@ -325,6 +326,11 @@ unseen seen rows = length (filter fresh rows)
   fresh = case _ of
     Note n -> not n.routine && n.t > seen
     _ -> false
+
+-- | To-do #2424: the seen time to tell the bridge (POST /v1/board/seen), so the app icon's badge is this same count on
+-- | every device: once per page load (`sent` starts at 0), then each time he has seen a newer note. Nothing before any note.
+seenToSend :: Number -> Number -> Maybe Number
+seenToSend sent t = if t > 0.0 && t > sent then Just t else Nothing
 
 newestNoteT :: Array ThreadRow -> Number
 newestNoteT rows = fromMaybe 0.0 (maximum (map rowT (filter isNote rows)))

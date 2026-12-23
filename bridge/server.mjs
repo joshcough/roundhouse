@@ -411,6 +411,7 @@ import {workCheckApply, workCheckLine, workCheckEnd} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
+import {chatReadLoad, chatReadChange, chatReadSave, chatUnread, CHAT_READ_BODY_MAX} from "./chatread.mjs";
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
 import {createArchive, threadPage, CACHE_ALL_FILES} from "./history.mjs"; // story #213: older chat pages from the archive
 import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript.mjs"; // story #152: Save transcript
@@ -2584,7 +2585,7 @@ const asks = new Map(); // id → card {id, kind: "permission"|"blocked", sessio
 const grants = []; // {session, agent ("" = the main thread), tool, hash, expires}: the user's one-time OK for a blocked call. Never in a file the AI could write; consumed by GET /v1/grants
 const asksWaiters = new Set(); // long-polls parked on GET /v1/asks/:id?wait=N: {id, res, timer}
 const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413 past this
-const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge(), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
+const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: app => pushBadge(app), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
 const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read back
 // Add-ons (bridge/addons.mjs, docs/add-ons.md): optional features, each a folder with addon.json + addon.mjs under
 // bridge/addons/ (Dictation: bridge/addons/dictation/; Write part: bridge/addons/write-part/), loaded into this process and listed at GET /v1/addons. <state>/local-addons/ holds this Mac's own; BRIDGE_ADDONS_DIRS (folders of add-on folders,
@@ -3574,10 +3575,8 @@ function asksSweep() {
 const askCard = a => ({id: a.id, kind: a.kind, ...(a.waits ? {retry: true} : {}), ...(a.kind === "question" ? {} : {head: cardHead(a), ...cardButtons(a)}), tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.worker ? {worker: a.worker} : {}), ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
 const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind !== "question").map(askCard); }; // what every app build draws as Allow/Deny
 const openCards = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind === "question").map(askCard); }; // the new kinds: only new builds read this field
-// The app icon's badge (O5): what waits on the person now — open cards of every kind plus ready for-you to-dos. Every push
-// carries it and GET /v1/status answers it, so the apps set the same number on each poll. A count only; no side effects
-// (no sweep: an expired card is counted out by its time).
-// The to-do half is cached by the file's identity (should-fix 3): the apps poll the status every few seconds.
+// The ready for-you to-dos (the Lock Screen's number), cached by the file's identity (should-fix 3): the apps poll the
+// status every few seconds.
 let badgeTodosCache = null; // {key: "ino:mtime:size", n}
 function badgeTodos() {
   let st; try { st = fs.statSync(TODOS_FILE); } catch (err) { return 0; }
@@ -3587,11 +3586,10 @@ function badgeTodos() {
   badgeTodosCache = {key, n};
   return n;
 }
-function pushBadge(now = Date.now()) {
-  let n = 0;
-  for (const a of asks.values()) if (a.status === "open" && now < a.expiresAt) n++;
-  return n + badgeTodos();
-}
+// The app icon's badge (to-do #2424): his unread chat notes in that app, the board's own count (bridge/chatread.mjs). Every
+// push carries it (each device its app's number) and GET /v1/status answers it, so the apps set the same number on each
+// poll. A count only; no side effects.
+function pushBadge(app = BOARD_APP) { const a = appIdOf(app); return chatUnread(inboxAll().notes, a, chatReadLoad(STATE_DIR, a), appIdOf); }
 // The Lock Screen's numbers (story #325, bridge/activity.mjs): workers running, cards waiting, ready for-you to-dos and
 // the names line. GET /v1/status carries them as `activity`; every ACTIVITY_TICK_MS they go to the devices that asked for
 // a Live Activity or the widget (apns.notifyActivity: quiet when nothing changed). The worker rows are read again only
@@ -3616,8 +3614,9 @@ const activityState = (now = Date.now()) => activityNow({workers: activityRows()
   t.unref();
   queueMicrotask(() => server.once("close", () => clearInterval(t)));
 }
-// A badge-only push (should-fix 1) after the count went down without an alert push: a card decided, answered, gone or
-// expired, a for-you to-do ticked or deleted. apns coalesces it (one per device per 30 s) and skips an unchanged number.
+// A badge-only push (should-fix 1) after the count changed without an alert push: he read the chat (POST /v1/board/seen).
+// A note that pushes no alert sends none either (#1916: no push for the bridge's own words); the next push or the app's
+// status poll carries it. (Cards and to-dos still call it: no longer on the badge, an unchanged number is skipped.) apns coalesces it (one per device per 30 s) and skips an unchanged number.
 // Asked at the end of the turn, once: several cards closed together (a session ended, one sweep) are one push with the
 // count after the last of them, not a push with the count after the first and the right number 30 s later.
 let badgeQueued = false;
@@ -5208,6 +5207,16 @@ const server = http.createServer(async (req, res) => {
     let list; try { list = dismissedAdd(STATE_DIR, dismissedChange(b)); } catch (err) { return json(res, err.code || 500, {error: {message: err.message}}); }
     return json(res, 200, {dismissedFinished: list});
   }
+  if (url.pathname === "/v1/board/seen" && req.method === "POST") { // to-do #2424: the board saw the chat up to {t} (its newest note's time): the icon's badge drops; his own board or paired app only
+    if (!allows("chat-seen", actor(req))) { console.log(`chat seen refused (403): not his board (${actor(req)})`); return personRefused(res, "marking the chat read is the user's own board or paired app, never the CLI"); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, CHAT_READ_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let t; try { t = chatReadChange(b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const app = boardAppFor(req), was = chatReadLoad(STATE_DIR, app);
+    let mark; try { mark = chatReadSave(STATE_DIR, app, t); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
+    if (mark !== was) badgeChanged();
+    return json(res, 200, {seen: mark, badge: pushBadge(app)});
+  }
   if (url.pathname === "/v1/board/star" && req.method === "POST") { // story #212: star or unstar one message of the board's thread {kind: msg|note, id, on}: his own tap only; kept in <state>/board-stars.json
     if (!allows("star", actor(req))) { console.log(`star refused (403): not his tap (${actor(req)})`); return personRefused(res, "starring a message is the user's own tap on the board or in a paired app, never the CLI"); }
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
@@ -6255,7 +6264,7 @@ const server = http.createServer(async (req, res) => {
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(app), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi
         ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});

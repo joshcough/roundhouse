@@ -59,6 +59,7 @@ module Bridge.MonadBridge
   , tabsPost
   , storyOrderPost
   , dismissFinishedPost
+  , chatSeenPost
   ) where
 
 import Prelude
@@ -342,3 +343,8 @@ tabsPost hidden = postJson "../v1/board/tabs" (fromObject (O.fromFoldable [ Tupl
 -- | back on GET /v1/watchers (host.dismissedFinished).
 dismissFinishedPost :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 dismissFinishedPost id = postJson "../v1/board/dismissed" (fromObject (O.singleton "id" (fromString id)))
+
+-- | To-do #2424: the chat seen up to a note's time (POST /v1/board/seen {t}); the bridge counts the app icon's unread
+-- | badge from it.
+chatSeenPost :: forall m. MonadBridge m => Number -> m (Either ApiError Json)
+chatSeenPost t = postJson "../v1/board/seen" (fromObject (O.singleton "t" (fromNumber t)))

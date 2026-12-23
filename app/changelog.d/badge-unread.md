@@ -1,0 +1,1 @@
+- The app's board may send "chat seen" through the app, so the icon's unread-messages badge drops to 0 once you have read the chat (to-do #2424).

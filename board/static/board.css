@@ -2492,8 +2492,8 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
   /* the Filters line says "Now · ..." just above, so the state groups' own headings (Working, Paused, Queued) step
      aside together (Just finished and Watchers keep theirs); to-do #2306 */
   .pane.p-agents .panel-body > .filters-toggle { margin-bottom: 0; }
-  .pane.p-agents .rows > :is([data-testid="ai.agents.group.working"], [data-testid="ai.agents.group.paused"], [data-testid="ai.agents.group.idle"]) { display: none; }
-  .pane.p-agents .panel-body:has(> .filters-toggle) > .rows > :is([data-testid="ai.agents.group.working"], [data-testid="ai.agents.group.paused"], [data-testid="ai.agents.group.idle"]) + * { margin-top: 4px; }
+  .pane.p-agents .rows > [data-testid="ai.agents.group.working"], .pane.p-agents .rows > [data-testid="ai.agents.group.paused"], .pane.p-agents .rows > [data-testid="ai.agents.group.idle"] { display: none; }
+  .pane.p-agents .panel-body:has(> .filters-toggle) > .rows > [data-testid="ai.agents.group.working"] + *, .pane.p-agents .panel-body:has(> .filters-toggle) > .rows > [data-testid="ai.agents.group.paused"] + *, .pane.p-agents .panel-body:has(> .filters-toggle) > .rows > [data-testid="ai.agents.group.idle"] + * { margin-top: 4px; }
   /* to-do #2306: the question pill says "1 question" (the rest of its sentence does not fit at 320 px); a tap still goes to Chat */
   .board:not(:has(> .tabs .tab-chat.on)) > .top .linkish.cards .q-rest { display: none; }
   /* to-do #2306: the open notice panel does not repeat what the pill says: the pill shows its whole sentence while the

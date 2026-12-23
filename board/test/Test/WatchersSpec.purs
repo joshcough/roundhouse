@@ -331,12 +331,12 @@ settingsSpec = describe "Settings > Watchers (to-do #483)" do
     let f = facts (changesPage "github")
     for' [ "testid=board.watcherAbout.changes", "text=Fills the PRs lane" ] \x -> elem x f `shouldEqual` true
   it "not read yet: says so; a refused change shows its words" do
-    let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") Nothing { text: "", error: Nothing } now))
+    let f = htmlFacts (HH.div_ (watchersBody Nothing (Just "every is whole seconds") Nothing { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
     elem "testid=board.watchersNone" f `shouldEqual` true
     elem "text=every is whole seconds" f `shouldEqual` true
   where
-  facts p = htmlFacts (HH.div_ (watchersBody p Nothing Nothing { text: "", error: Nothing } now))
-  page' id p = htmlFacts (HH.div_ (watchersBody p Nothing (Just id) { text: "", error: Nothing } now))
+  facts p = htmlFacts (HH.div_ (watchersBody p Nothing Nothing { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
+  page' id p = htmlFacts (HH.div_ (watchersBody p Nothing (Just id) { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
   for' xs f = void (traverse f xs)
 
 changesPage :: String -> Maybe WatchersPage

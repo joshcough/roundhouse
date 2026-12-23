@@ -33,7 +33,7 @@ import Component.WatchersHelpers (watcherBit)
 import Data.Array (any, elem, filter, find, length, mapMaybe, mapWithIndex, nub, null)
 import Data.Int (floor, round)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
-import Data.String (joinWith)
+import Data.String (drop, joinWith, take, toUpper)
 import Data.Tuple (Tuple(..))
 import Halogen.HTML as HH
 import Halogen.HTML.Elements.Keyed as HK
@@ -55,13 +55,17 @@ type Props =
   , loadedAt :: Number
   }
 
+-- | "filed" → "Filed": a pass's action tag in sentence case (UI review, story #432).
+upperFirst :: String -> String
+upperFirst s = toUpper (take 1 s) <> drop 1 s
+
 sheet :: forall w. Props -> HH.HTML w Action
 sheet p =
   HH.div [ cls [ "sheet", "watcher-sheet" ], testId "board.watcherCard", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") (p.label <> " watcher") ]
     [ HH.div [ cls [ "sheet-body" ] ]
         ( [ HH.div [ cls [ "watcher-card-head" ] ]
               [ HH.h2_ [ HH.text p.label ]
-              , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherClose, testId "board.watcherCard.close" ] [ HH.text "Close" ]
+              , HH.button [ cls [ "chip", "watcher-run", "watcher-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherClose, testId "board.watcherCard.close" ] [ HH.text "Close" ]
               ]
           ]
             <> case p.card of
@@ -93,7 +97,7 @@ stateLine :: Number -> Watcher -> String
 stateLine now w = case w.state of
   "ok" -> "OK · last run " <> ran
   "late" -> "Late: it missed two runs · last run " <> ran
-  "error" -> "Failing" <> maybe "" (\n -> " (" <> show n <> " in a row)") (if w.fails > 0 then Just w.fails else Nothing) <> ": " <> maybe "no detail" identity w.error
+  "error" -> (if w.fails >= 2 then "Failed " <> show w.fails <> " times in a row" else "Failing") <> ": " <> maybe "no detail" identity w.error
   "running" -> "Running now · last run " <> ran
   "new" -> "On; it has not run yet"
   "off" -> "Off: turn it on in Settings > Watchers"
@@ -107,7 +111,7 @@ nextLine p w c =
       [ HH.span [ cls [ "dim" ] ] [ HH.text (if w.byBridge then "Next run " else "Next report due ") ]
       , HH.text (if w.byBridge && not w.on then "none (off)" else if w.state == "running" then "after this one ends" else when)
       ]
-  , HH.div_ [ HH.span [ cls [ "dim" ] ] [ HH.text "It will check " ], HH.text c.next ]
+  , HH.div_ [ HH.span [ cls [ "dim" ] ] [ HH.text (if take 4 w.id == "own-" then "It runs " else "It will check ") ], HH.text c.next ]
   ]
     <>
       -- story #197 (AC3): while a pass runs, a status in this place, never a button that looks pressable; idle, the
@@ -167,7 +171,7 @@ runStatusText elapsed limit = joinWith " · " (maybe [] (\ms -> [ "for " <> elap
 
 -- | What Run now does, beside it while nothing runs.
 runHint :: Maybe Number -> String
-runHint limit = "Checks once now, without waiting for the next run." <> maybe "" (\l -> " A run is stopped if it goes past " <> limitText l <> ".") limit
+runHint limit = "Runs once now, without waiting for the next run." <> maybe "" (\l -> " A run is stopped if it goes past " <> limitText l <> ".") limit
 
 -- | Under a kept pass with no output: why (i: its place, newest first; the bridge keeps the newest keep outputs).
 outputNote :: Int -> Int -> String
@@ -233,7 +237,7 @@ passHead tz now ps = passWhen tz now ps <> maybe "" (\t -> " · took " <> t) (pa
 passStatus :: WatcherPass -> { words :: String, tone :: String }
 passStatus ps
   | ps.ok = { words: "OK", tone: "ok" }
-  | ps.timedOut = { words: "Stopped", tone: "bad" }
+  | ps.timedOut = { words: "Timed out", tone: "bad" }
   | ps.interrupted = { words: "Interrupted", tone: "warn" }
   | otherwise = { words: "Failed", tone: "bad" }
 
@@ -242,7 +246,7 @@ passStatus ps
 passSummary :: WatcherPass -> String
 passSummary ps
   | ps.interrupted = "stopped by a bridge restart"
-  | ps.timedOut = "stopped at its time limit"
+  | ps.timedOut = "ran past its time limit and was stopped"
   | not ps.ok = fromMaybe "failed" ps.error
   | null ps.actions && ps.more <= 0 = "nothing new"
   | otherwise = joinWith ", " (map (\d -> show (count d) <> " " <> d) (nub (map _.did ps.actions)) <> (if ps.more > 0 then [ "+" <> show ps.more <> " more" ] else []))
@@ -310,7 +314,7 @@ passRow p c open i ps =
 actionRow :: forall w. Props -> WatcherCard -> WatcherAction -> HH.HTML w Action
 actionRow p c a =
   HH.li [ cls [ "watcher-action" ] ]
-    [ HH.span [ cls [ "watcher-did", "tone-" <> didTone a.did ] ] [ HH.text a.did ]
+    [ HH.span [ cls [ "watcher-did", "tone-" <> didTone a.did ] ] [ HH.text (upperFirst a.did) ]
     , HH.span [ cls [ "watcher-action-text" ] ]
         ( [ HH.text a.text ]
             <> maybe [] (\n -> [ HH.text " ", todoLink p n ("#" <> show n), HH.text " ", stateOf n ]) a.todo

@@ -157,6 +157,7 @@ export const BOARD_ID_ROUTES = [
   ["POST", /^\/v1\/agents\/[\w.:-]{1,64}\/react$/],     // ❓ on a Work row (story #170): a REACTION line to the main session, ❓ only
   ["GET", /^\/v1\/agents\/[\w.:-]{1,64}\/output$/],     // Show output on an agent row (story #306): its last few messages and tools, read only when asked
   ["GET", /^\/v1\/watchers\/[a-z0-9][a-z0-9_-]{0,39}$/], // a watcher's card (to-do #710): what it watches, its last passes; read only
+  ["POST", /^\/v1\/watchers\/own-[a-z0-9][a-z0-9-]{0,35}$/], // story #432: your own watcher on or off (the route takes only {on} from the app's board; its command is the Mac's board's)
   ["GET", /^\/v1\/shots\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(-[1-9]\d?)?\.(png|jpg)$/], // a picture he sent (docs/plans/2026-12-11-board-send-pictures.md): the bridge's own file names only
 ];
 // Phone pairing (bridge/phonerelay.mjs): the Mac's keyed board only, never the app's board (APP_BOARD_ROUTES has none of
@@ -174,7 +175,8 @@ export const BOARD_ADMIN_ROUTES = new Set(["POST /v1/bridge/settings", "POST /v1
 // Watchers (bridge/watchers.mjs, to-do #483): turning one on or off, its settings and Run now are the Mac's keyed board's
 // only (the app's board shows them read-only). The id is one of the bridge's own watchers: made from WATCHER_TABLE, so a new
 // watcher's switch works on the board without a second list (worktrees was missing from a hand-written one).
-export const BOARD_ADMIN_ID_ROUTES = [["POST", new RegExp("^/v1/watchers/(" + WATCHER_TABLE.map(w => w.id).join("|") + ")(/run)?$")]];
+export const BOARD_ADMIN_ID_ROUTES = [["POST", new RegExp("^/v1/watchers/(" + WATCHER_TABLE.map(w => w.id).join("|") + ")(/run)?$")],
+  ["POST", /^\/v1\/watchers\/(own|own-[a-z0-9][a-z0-9-]{0,35}\/run)$/]]; // story #432: add a watcher of your own; Run now on one
 // Add-ons (bridge/addons.mjs, docs/add-ons.md): one add-on's switch, settings and jobs are the Mac's keyed board's only
 // (Settings > Add-ons; the list itself, GET /v1/addons, is on both boards: the app's shows it read-only). The id is the
 // add-on id syntax, the whole pathname; the route itself answers 404 for an unknown one.
@@ -190,7 +192,7 @@ export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method
 export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 // Written out, not derived: BOARD_ROUTES without GET /v1/board/notices and POST /v1/stories/order (a test pins the
 // equality, so a route added to the board later is a choice made here). The app's native relay (swift BoardRelay) and a
-// paired browser (board/src/Bridge/Link.js) keep the same list. The id routes are BOARD_ID_ROUTES, all eight.
+// paired browser (board/src/Bridge/Link.js) keep the same list. The id routes are BOARD_ID_ROUTES, all nine.
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",

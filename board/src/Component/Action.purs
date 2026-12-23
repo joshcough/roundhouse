@@ -142,6 +142,14 @@ data Action
   | GitlabHostOpen -- to-do #998: "Use a different host" shows the field
   | WatcherSet String Json
   | WatcherRun String
+  -- | Story #432: your own watchers. Open the form (Nothing: a new one; Just id: edit that one), a field as he types
+  -- | (name | command | every | limit), Save (add or change), Cancel; ask before Delete (Nothing: Cancel), Delete.
+  | OwnFormOpen (Maybe String)
+  | OwnFormField String String
+  | OwnFormSave
+  | OwnFormCancel
+  | OwnDeleteAsk (Maybe String)
+  | OwnDelete String
   -- | Settings, Watchers (to-do #838): open one watcher's own page from the list (Nothing: back to the list)
   | WatcherPick (Maybe String)
   -- | A watcher's card (to-do #710): open it (a Watchers row tapped; GET /v1/watchers/<id>), close it, read it again

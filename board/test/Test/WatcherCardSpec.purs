@@ -116,12 +116,12 @@ spec = describe "a watcher's card (to-do #710)" do
   it "story #197: idle, Run now says what it does; a kept run shows its output; a run past its limit reads Stopped" do
     let
       idle = htmlFacts (HH.div_ [ sheet (props (map (\c -> c { limitSec = Just 600.0, passes = [ (pass [] 0) { output = Just "all green\n" }, (pass [] 0) { at = now - 60000.0 } ] }) (ciCard true)) Nothing) ])
-    for' [ "testid=board.watcherCard.run", "text=Checks once now, without waiting for the next run. A run is stopped if it goes past 10 min.", "testid=board.watcherCard.output.0", "text=all green\n", "testid=board.watcherCard.noOutput.1" ] \x -> elem x idle `shouldEqual` true
-    runHint Nothing `shouldEqual` "Checks once now, without waiting for the next run."
+    for' [ "testid=board.watcherCard.run", "text=Runs once now, without waiting for the next run. A run is stopped if it goes past 10 min.", "testid=board.watcherCard.output.0", "text=all green\n", "testid=board.watcherCard.noOutput.1" ] \x -> elem x idle `shouldEqual` true
+    runHint Nothing `shouldEqual` "Runs once now, without waiting for the next run."
     outputNote 5 6 `shouldEqual` "Output is kept for the newest 5 runs only."
     let stopped = (pass [] 0) { ok = false, timedOut = true, error = Just "ran past its 10 min time limit and was stopped" }
-    (passStatus stopped).words `shouldEqual` "Stopped"
-    passSummary stopped `shouldEqual` "stopped at its time limit"
+    (passStatus stopped).words `shouldEqual` "Timed out"
+    passSummary stopped `shouldEqual` "ran past its time limit and was stopped"
     passMark stopped `shouldEqual` Just "bad"
     map elapsedText [ 0.0, 42999.0, 65000.0, 3725000.0 ] `shouldEqual` [ "0 s", "42 s", "1 min 05 s", "1 h 02 min" ]
     map limitText [ 45.0, 600.0 ] `shouldEqual` [ "45 s", "10 min" ]

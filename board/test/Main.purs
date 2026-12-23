@@ -100,6 +100,7 @@ import Test.TodoRecordedSpec as TodoRecorded
 import Test.WorkTimesSpec as WorkTimes
 import Test.WatchersSpec as Watchers
 import Test.WatcherCardSpec as WatcherCard
+import Test.OwnWatchersSpec as OwnWatchers
 import Test.AddonsSpec as Addons
 import Test.TokensSpec as TokensSpec
 import Test.PlanUsageSpec as PlanUsageSpec
@@ -217,6 +218,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   CodeHost.spec
   GitlabCi.spec
   WatcherCard.spec
+  OwnWatchers.spec
   Addons.spec
   TokensSpec.spec
   PlanUsageSpec.spec

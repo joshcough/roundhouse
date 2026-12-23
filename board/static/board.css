@@ -304,6 +304,9 @@ a { color: var(--accent); }
 /* a watcher's card (to-do #710, Component.WatcherCard): what it watches, what it will do, what it did */
 .watcher-sheet { align-items: flex-start; }
 .watcher-sheet .sheet-body { max-width: 640px; padding: 14px 18px 18px; }
+.watcher-sheet .watcher-run.watcher-close { margin-top: 0; min-height: 36px; padding: 0 14px; font-size: 13px; border-radius: 10px; cursor: pointer; color: var(--text); }
+.watcher-sheet .ref { min-height: 36px; display: inline-flex; align-items: center; }
+@media (pointer: coarse) { .watcher-sheet .watcher-run.watcher-close, .watcher-sheet .ref { min-height: 44px; } }
 .watcher-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: -14px; background: var(--panel); padding: 2px 0 8px; margin-top: -2px; z-index: 1; }
 .watcher-card-head h2 { font-size: 16px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .watcher-about { margin: 0 0 8px; }
@@ -338,7 +341,7 @@ a { color: var(--accent); }
 /* its passes as a table (msg #890): one folded row each (chip, when, took, one line, a mark), the newest open */
 .watcher-pass-table { border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; font-size: 13px; }
 .watcher-pass-cols, .watcher-pass-row { display: grid; grid-template-columns: calc(84px * var(--ts, 1)) calc(138px * var(--ts, 1)) calc(48px * var(--ts, 1)) minmax(0, 1fr) 14px; /* story #197 review: the columns grow with Settings > Text size (Huge overlapped When and Took) */ align-items: baseline; gap: 0 10px; padding: 0 10px; }
-.watcher-pass-cols { padding-top: 5px; padding-bottom: 5px; background: var(--panel2); border-bottom: 1px solid var(--grid); color: var(--dim); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.watcher-pass-cols { padding-top: 5px; padding-bottom: 5px; background: var(--panel2); border-bottom: 1px solid var(--grid); color: var(--dim); font-size: 12px; font-weight: 600; }
 .watcher-pass { border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
 .watcher-pass:first-child { border-top: 0; }
 .watcher-pass-row { min-height: 40px; align-items: center; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; box-shadow: inset 3px 0 0 transparent; }
@@ -346,7 +349,7 @@ a { color: var(--accent); }
 .watcher-pass-row:hover { background: var(--panel2); }
 .watcher-pass-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .watcher-pass-row.mark-warn { box-shadow: inset 3px 0 0 var(--warn); } .watcher-pass-row.mark-bad { box-shadow: inset 3px 0 0 var(--bad); }
-.watcher-pass-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.watcher-pass-tag { font-size: 12px; font-weight: 600; }
 .watcher-pass-when, .watcher-pass-took { white-space: nowrap; }
 .watcher-pass-sum { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .watcher-pass-sum-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1708,6 +1711,22 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .settings-input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 16px; }
 .settings-input:focus { outline: none; border-color: var(--accent); }
 .settings-input::placeholder { color: var(--dim); }
+/* story #432: your own watchers (Settings > Watchers): their heading, the Add / Edit form, the command as code */
+.own-heading { margin: 20px 0 8px; font-size: 15px; font-weight: 600; color: var(--text); }
+.own-form .own-field + .own-field, .own-form .own-field + .settings-pick { margin-top: 12px; }
+.own-form .settings-pick + .bridge-note, .own-form .bridge-note { margin: 8px 0 0; }
+.own-label { font-size: 14px; color: var(--text); }
+.own-form .settings-field input { min-height: 44px; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: 16px; }
+.own-form .settings-field input:focus { outline: none; border-color: var(--accent); }
+.own-form .settings-field input::placeholder { color: var(--dim); }
+.own-form .own-command-input { font-family: var(--mono); font-size: 14px; }
+.own-command { display: block; margin: 4px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; font: 13px/1.45 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.own-actions { margin-top: 12px; }
+.own-actions .chip, .own-actions .send, .own-actions .destructive, .chip.own-add, .chip.own-doc { min-height: 44px; padding: 0 14px; border-radius: 10px; font-size: 15px; cursor: pointer; }
+.chip.own-add, .chip.own-doc { color: var(--text); }
+.chip.own-doc { display: inline-flex; align-items: center; text-decoration: none; margin-top: 8px; }
+.own-example { display: block; margin: 6px 0; padding: 6px 8px; background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; font: 12px/1.45 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; color: var(--text); }
+.own-field-error { margin: 6px 0 0; }
 /* story #175: Settings > General > Code host: the Text size control with two worded steps */
 .settings-seg.settings-seg-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .settings-seg-btn.settings-seg-word { height: 48px; font-size: 15px; }

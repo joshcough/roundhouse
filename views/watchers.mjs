@@ -9,6 +9,7 @@ export const WATCHER_GROUPS = [
   {id: "source", label: "Source control"},
   {id: "roundhouse", label: "Roundhouse"},
   {id: "computer", label: "This computer"},
+  {id: "own", label: "Your own"}, // story #432: the watchers you added (Settings > Watchers > Add a watcher)
   {id: "outside", label: "Outside jobs"},
 ];
 export const WATCHER_OUTSIDE_GROUP = "outside";
@@ -31,6 +32,10 @@ const names = (list, max = 4) => list.length <= max ? list.join(", ") : list.sli
 /** {about, next} for watcher id; settings: its served settings (none: an outside job, or none served). */
 export function watcherAbout(id, settings) {
   const c = settings && typeof settings === "object" ? settings : {};
+  if (c.own === true || /^own-/.test(String(id))) { // story #432: your own watcher: its command, its time limit
+    const lim = Number(c.timeoutSec) || 60;
+    return {about: "Your own watcher: runs your command and adds the to-dos it lists", next: (c.command ? c.command : "its command") + " · time limit " + (lim < 60 ? plural(lim, "second") : plural(Math.round(lim / 60), "minute"))};
+  }
   switch (id) {
     case "ci": {
       const parts = [];

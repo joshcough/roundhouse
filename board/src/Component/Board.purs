@@ -47,6 +47,8 @@ import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeGhLine, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
+import Component.WatchersSettings (OwnForm, ownFormBody, ownFormCheck, ownFormNew, ownFormOf, ownFormSet, ownErrOnName) as Own -- story #432
+import Bridge.MonadBridge (ownWatcherAdd) -- story #432
 import Component.WatcherCard as WatcherCard
 import Component.DiffPanel as DiffPanel
 import Component.DiffHelpers (anchorKey, commentFor, commentKey, diffQuery, dropComment, reviewMessage, saveComment, canSave)
@@ -438,6 +440,8 @@ type State =
   , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check and what it found
   , codeHostAsk :: Maybe String -- the host tapped and not yet confirmed (UI review: the change is asked about first)
   , watcherOpen :: Maybe String -- Settings > Watchers (to-do #838): the watcher whose own page is open (Nothing: the list)
+  , ownForm :: Maybe Own.OwnForm -- story #432: Add a watcher or Edit, open (Nothing: closed)
+  , ownDeleting :: Maybe String -- story #432: the watcher of your own whose Delete is being asked about
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String, loadedAt :: Number } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>); loadedAt (story #197): when it was last read
   , tokensPage :: Maybe TokensPage -- Settings > Tokens (story #194): GET /v1/tokens, read when the sheet opens, then every 3 s while a count runs
   , tokensError :: Maybe String
@@ -686,6 +690,8 @@ initialState i =
   , gitlabHost: gitlabHostIdle
   , codeHostAsk: Nothing
   , watcherOpen: Nothing
+  , ownForm: Nothing
+  , ownDeleting: Nothing
   , watcherCard: Nothing
   , tokensPage: Nothing
   , tokensError: Nothing
@@ -884,7 +890,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, ownUi: { form: s.ownForm, deleting: s.ownDeleting }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -2752,7 +2758,7 @@ handleAction = case _ of
     failing <- H.gets \st -> isRight r && id /= "worktrees" && maybe false (\p -> isJust (find (\w -> w.id == id && w.on && w.state == "error") p.watchers)) st.watcherPage
     when failing (handleAction (WatcherRun id))
   WatcherPick id -> do
-    H.modify_ _ { watcherOpen = id, watcherError = Nothing }
+    H.modify_ _ { watcherOpen = id, watcherError = Nothing, ownForm = Nothing, ownDeleting = Nothing }
     liftEffect (focusById (maybe "settings-tab-watchers" (const "watcher-back") id))
     liftEffect (scrollIntoViewById "settings-top")
   WatcherRun id -> do
@@ -2774,6 +2780,55 @@ handleAction = case _ of
         still <- H.gets \st' -> passRunning id st'.watchers
         when (pageOpen && still) (follow (n + 1))
     when (isRight r) (follow 0)
+  -- story #432: your own watchers' form (Add a watcher on the list, Edit on a watcher's page) and Delete
+  OwnFormOpen which -> do
+    s <- H.get
+    let f = maybe Own.ownFormNew Own.ownFormOf (which >>= \id -> s.watcherPage >>= \p -> find (\o -> o.id == id) p.own)
+    H.modify_ _ { ownForm = Just f, ownDeleting = Nothing, watcherError = Nothing }
+    liftEffect (focusById "own-name")
+  OwnFormField k v -> H.modify_ \st -> st { ownForm = map (Own.ownFormSet k v) st.ownForm }
+  OwnFormCancel -> do
+    was <- H.gets _.ownForm
+    H.modify_ _ { ownForm = Nothing }
+    liftEffect (focusById (if maybe true (\f -> f.id == "") was then "own-add" else "watcher-back"))
+  OwnFormSave -> do
+    s <- H.get
+    for_ s.ownForm \f -> unless f.saving case Own.ownFormCheck f of
+      Just why -> do
+        H.modify_ _ { ownForm = Just f { error = Just why } }
+        liftEffect (focusById (if Own.ownErrOnName why then "own-name" else "own-command"))
+      Nothing -> do
+        H.modify_ _ { ownForm = Just f { saving = true, error = Nothing } }
+        r <- if f.id == "" then ownWatcherAdd (Own.ownFormBody f) else watcherPost f.id false (Own.ownFormBody f)
+        case r of
+          Left e -> do
+            H.modify_ _ { ownForm = Just f { saving = false, error = Just (errorText e) } }
+            liftEffect (focusById (if Own.ownErrOnName (errorText e) then "own-name" else "own-command"))
+          Right j -> do
+            let id = if f.id == "" then fromMaybe "" (toObject j >>= O.lookup "id" >>= J1007.toString) else f.id
+            H.modify_ _ { ownForm = Nothing, watcherOpen = if id == "" then Nothing else Just id }
+            handleAction WatchersLoad
+            liftEffect (scrollIntoViewById "settings-top")
+            liftEffect (focusById "watcher-back")
+            -- a new one runs once at once: its page reads again until that first run has ended (at most ~20 s)
+            let
+              follow n = when (n < 12 && f.id == "") do
+                liftAff (delay (Milliseconds (if n < 6 then 1000.0 else 2500.0)))
+                handleAction WatchersLoad
+                done <- H.gets \st -> maybe true (\p -> maybe true (\o -> isJust o.last && not (passRunning id st.watchers)) (find (\o -> o.id == id) p.own)) st.watcherPage
+                unless done (follow (n + 1))
+            follow 0
+  OwnDeleteAsk which -> do
+    H.modify_ _ { ownDeleting = which }
+    liftEffect (focusById (if isJust which then "own-delete-cancel" else "own-delete-ask-btn"))
+  OwnDelete id -> do
+    r <- watcherPost id false (fromObject (O.fromFoldable [ Tuple "delete" (fromBoolean true) ]))
+    case r of
+      Left e -> H.modify_ _ { watcherError = Just (errorText e), ownDeleting = Nothing }
+      Right _ -> do
+        H.modify_ _ { ownDeleting = Nothing, watcherOpen = Nothing, watcherError = Nothing }
+        liftEffect (focusById "own-heading")
+    handleAction WatchersLoad
   WatcherOpen id -> do
     H.modify_ \st -> st { watcherCard = Just { id, card: Nothing, error: Nothing, loadedAt: st.now } }
     handleAction WatcherCardLoad
@@ -3104,6 +3159,7 @@ key = case _ of
   Escape -> do
     s <- H.get
     if isJust s.picViewer then handleAction PicViewerClose -- to-do #2299: the picture viewer is over everything
+    else if isJust s.watcherCard && s.settingsOpen then handleAction WatcherClose -- story #432 (UI review): a watcher's run sheet sits over Settings; it closes first
     else if s.planPop then do -- msg #1854: the plan popover closes, the focus back on its chip
       H.modify_ _ { planPop = false }
       liftEffect (focusById "plan-chip-btn")

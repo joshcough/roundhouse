@@ -16,6 +16,8 @@ module Bridge.Types.Watcher
   , WorktreesSettings
   , ChangesSettings
   , StoriesSettings
+  , OwnSettings
+  , OwnLast
   , GhLine
   , decodeWatcher
   , decodeWatchers
@@ -154,6 +156,13 @@ type ChangesSettings = { on :: Boolean, everySec :: Number, forge :: String, rev
 -- | and how many days a closed story stays on the Plan lane.
 type StoriesSettings = { on :: Boolean, everySec :: Number, repos :: Array String, order :: String, doneDays :: Number }
 
+-- | Story #432: a watcher of your own (Settings > Watchers > Add a watcher): its name, the command it runs (secrets
+-- | taken out on the app's board), how often, its time limit in seconds, and its last run (the bridge's words and output).
+type OwnSettings = { id :: String, name :: String, command :: String, everySec :: Number, timeoutSec :: Number, on :: Boolean, last :: Maybe OwnLast }
+
+-- | Its last run: when it ended, ok, stopped at its time limit, its error, and the end of what it printed.
+type OwnLast = { at :: Number, ok :: Boolean, timedOut :: Boolean, error :: Maybe String, output :: String }
+
 -- | Who `gh` is signed in as and the owners that login can see; or why it cannot be asked.
 -- | GitLab (to-do #1069) also says the host it asked (Nothing: glab's own default), how that host was found (from:
 -- | setting | default | only), why it failed (why: missing | pick | signin | failed), the hosts to pick from, and
@@ -174,6 +183,8 @@ type WatchersPage =
   , stories :: Maybe StoriesSettings
   , work :: Maybe WorkSettings
   , plan :: Maybe PlanSettings -- Plan usage (Nothing: an older bridge)
+  , own :: Array OwnSettings -- story #432: your own watchers, in the order you added them (none: an older bridge)
+  , ownSwitch :: Boolean -- story #432: this board may switch your own watchers on and off (the app's board too)
   , gh :: Maybe GhLine -- a GitHub bridge's sign-in line
   , glab :: Maybe GhLine -- a GitLab bridge's (story #175; owners always empty)
   , host :: Maybe { id :: String, label :: String } -- the bridge's code host (Nothing: an older bridge, GitHub)
@@ -208,7 +219,10 @@ decodeWatchersPage j = do
     plan = part "plan" <#> \c -> { on: boolOr false c "on", everySec: every c, claudeOff: boolOr false c "claudeOff" }
     line k = field o k >>= decodeGhLine
     host = field o "host" >>= obj >>= \h -> str h "id" <#> \id -> { id, label: strOr id h "label" }
-  pure { watchers: sortWatchers (mapMaybe decodeWatcher (arr o "watchers")), ci, issues, minutes, relay, disk, worktrees, changes, stories, work, plan, gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
+    ws = mapMaybe decodeWatcher (arr o "watchers")
+    lastOf c = field c "last" >>= obj >>= \l -> num l "at" <#> \at -> { at, ok: boolOr false l "ok", timedOut: boolOr false l "timedOut", error: str l "error", output: strOr "" l "output" }
+    ownOf w = part w.id >>= \c -> if boolOr false c "own" then Just { id: w.id, name: strOr w.label c "name", command: strOr "" c "command", everySec: every c, timeoutSec: numOr 60.0 c "timeoutSec", on: boolOr false c "on", last: lastOf c } else Nothing
+  pure { watchers: sortWatchers ws, ci, issues, minutes, relay, disk, worktrees, changes, stories, work, plan, own: mapMaybe ownOf ws, ownSwitch: boolOr false o "ownSwitch" || boolOr false o "editable", gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
 
 -- | A sign-in line (`gh` or `glab`): on the Watchers page, and in Save and check's answer (to-do #1000).
 decodeGhLine :: Json -> Maybe GhLine

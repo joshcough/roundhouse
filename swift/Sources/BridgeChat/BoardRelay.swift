@@ -100,7 +100,7 @@ public final class BoardRelay: Sendable {
         "POST /v1/session/compact", // to-do #516, #1492: Compact
         "POST /v1/session/clear", "POST /v1/session/restart", // to-do #1834: Clear and Restart; the bridge takes them from a paired device only, as Compact
     ]
-    /// bridge/board.mjs BOARD_ID_ROUTES, all eight, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
+    /// bridge/board.mjs BOARD_ID_ROUTES, all nine, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and
     /// digits; JavaScript's do not), case-sensitive (SEC-3).
     static let idRoutes: [(method: String, re: NSRegularExpression)] = [
@@ -111,6 +111,7 @@ public final class BoardRelay: Sendable {
         ("POST", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/react\z"#),
         ("GET", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/output\z"#), // story #306: Show output on an agent row
         ("GET", #"\A/v1/watchers/[a-z0-9][a-z0-9_-]{0,39}\z"#),
+        ("POST", #"\A/v1/watchers/own-[a-z0-9][a-z0-9-]{0,35}\z"#), // story #432: your own watcher on or off (the bridge takes only {on} from the app)
         ("GET", #"\A/v1/shots/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z(-[1-9][0-9]?)?\.(png|jpg)\z"#),
     ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
     /// A query's characters: cursors, limits and times (`since=AbC_dEf-123`, `finished=1&limit=50&before=…`). No `?`, `#`,

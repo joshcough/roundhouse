@@ -29,7 +29,7 @@ gitlabCi = parse ("{\"editable\": true, \"host\": {\"id\": \"gitlab\", \"label\"
   <> ", \"worktrees\": {\"on\": true, \"everySec\": 3600, \"dryRun\": false, \"stuckDays\": 7, \"minIdleHours\": 2, \"repos\": [], \"roots\": []}}}") >>= decodeWatchersPage
 
 page :: WatchersPage -> String -> Array String
-page p id = htmlFacts (HH.div_ (watchersBody (Just p) Nothing (Just id) { text: "", error: Nothing } now))
+page p id = htmlFacts (HH.div_ (watchersBody (Just p) Nothing (Just id) { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
 
 has :: String -> Array String -> Boolean
 has = elem

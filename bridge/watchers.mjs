@@ -23,6 +23,7 @@ import {readLimit, noteLimit, holdUntil, isRateLimited, limitText, WATCHER_WAIT_
 import {readGitlabLimit, noteGitlabLimit, holdGitlab, isGitlabLimited, gitlabLimitText} from "../tools/gitlab-limit.mjs";
 import {redactSecrets, secretValues, tailLines} from "./redact.mjs";
 import {WATCHER_GROUPS, WATCHER_OUTSIDE_GROUP} from "../views/watchers.mjs";
+import {ownListCheck, ownTable, ownArgv, ownBareResult, isOwnId, OWN_PREFIX} from "./own-watchers.mjs";
 export {WATCHER_GROUPS, WATCHER_OUTSIDE_GROUP};
 
 export const WATCHERS_MAX = 20, WATCHER_LABEL_MAX = 60, WATCHER_ERROR_MAX = 200;
@@ -95,6 +96,7 @@ export function watcherParse(b) {
 export function watcherBeat(box, body, now) {
   const b = watcherParse(body);
   if (tableOf(b.id)) throw fail(400, b.id + " is a watcher the bridge runs itself; its passes are recorded by the bridge");
+  if (b.id.startsWith(OWN_PREFIX)) throw fail(400, "ids that start with " + OWN_PREFIX + " are your own watchers', which the bridge runs (story #432)");
   const old = box.watchers[b.id];
   const e = {label: b.label, at: now, everySec: b.everySec, ...(b.error ? {error: b.error} : {})};
   const okAt = b.error ? old && old.okAt : now;
@@ -389,6 +391,7 @@ export const minutesOwners = cfg => (cfg.minutes && cfg.minutes.owners.length ? 
 export function watchersConfigCheck(j, ctx = {}) {
   const out = {};
   for (const t of WATCHER_TABLE) out[t.id] = watcherConfigCheck(t.id, isObj(j) ? j[t.id] : null, {...ctx, ciOwners: out.ci && out.ci.on ? out.ci.owners : []});
+  out.own = ownListCheck(isObj(j) ? j.own : null); // story #432: your own watchers (bridge/own-watchers.mjs)
   if (isObj(j) && isObj(j.migrated)) out.migrated = {from: Array.isArray(j.migrated.from) ? j.migrated.from.filter(x => typeof x === "string").slice(0, 4) : [], at: Number.isFinite(+j.migrated.at) ? +j.migrated.at : 0};
   return out;
 }
@@ -529,7 +532,7 @@ export function changesMigrateFind({agentsDir, home, port, stateDir, profileDir,
 export function watchersConfigFile(cfg) {
   const out = {};
   for (const [k, v] of Object.entries(cfg)) {
-    if (k === "bad") continue;
+    if (k === "bad" || (k === "own" && Array.isArray(v) && !v.length)) continue;
     if (isObj(v) && v.offHost) { const {offHost, keptOn, on, ...rest} = v; out[k] = keptOn == null ? rest : {...rest, on: keptOn}; continue; } // eslint-disable-line no-unused-vars
     if (isObj(v) && v.claudeOff) { const {claudeOff, keptOn, auto, on, ...rest} = v, own = keptOn != null ? keptOn : auto ? null : on; out[k] = own == null ? rest : {...rest, on: own}; continue; } // eslint-disable-line no-unused-vars
     if (!isObj(v) || !v.auto) { out[k] = v; continue; }
@@ -611,20 +614,36 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   return watchersConfigCheck(file, ctx);
 }
 
+// Story #432: a change to your own watchers (bridge/own-watchers.mjs ownAdd, ownPatch, ownDelete: list → {list, ...}),
+// written with the rest of watchers.json as it is. A file that does not parse is never rewritten (409). Answers the new
+// config and what fn answered.
+export function watchersOwnChange(dir, fn, ctx = {}) {
+  const cfg = watchersConfigLoad(dir, ctx);
+  if (cfg.bad) throw fail(409, "watchers.json does not parse; fix it (or ask Claude to) before adding or changing a watcher");
+  const r = fn(cfg.own || []);
+  const list = Array.isArray(r) ? r : r.list;
+  const file = watchersConfigFile({...cfg, own: ownListCheck(list)});
+  watchersSave(path.join(dir, WATCHERS_CONFIG_FILE), file);
+  return {cfg: watchersConfigCheck(file, ctx), result: r};
+}
+
 // GET /v1/watchers with the bridge-run table: each built-in watcher (on or off) first, then the beats of jobs outside the
 // bridge (a legacy launch agent's beat hidden while the bridge runs that watcher). A run watcher's state: off, running,
 // error (its last pass failed), late (the scheduler missed two intervals), new (on, never ran yet), else ok.
 // The name a watcher is shown by: the Changes watcher is named for its host (to-do #974: the board's Settings and Work
 // lane call it the same), every other one by its table label.
 const servedLabel = (t, c) => t.id === "changes" ? (c && c.forge === "gitlab" ? "Merge requests" : "Pull requests") : t.label;
+// running: the id of the pass running now, or a list of them (story #432: your own watchers run in a lane of their own).
+// Your own watchers (story #432) follow the built-in ones, in the "own" group, in the order you added them.
 export function watchersViewAll(box, cfg, now, {running = null} = {}) {
-  const beats = watchersView({watchers: Object.fromEntries(Object.entries((box && box.watchers) || {}).filter(([id, e]) => e.by !== "bridge" && !tableOf(id)))}, now).watchers;
+  const isRunning = id => Array.isArray(running) ? running.includes(id) : running === id;
+  const beats = watchersView({watchers: Object.fromEntries(Object.entries((box && box.watchers) || {}).filter(([id, e]) => e.by !== "bridge" && !tableOf(id) && !isOwnId(id)))}, now).watchers;
   const hidden = new Set(WATCHER_TABLE.filter(t => cfg[t.id] && cfg[t.id].on).map(t => t.legacy));
-  const run = WATCHER_TABLE.filter(t => !(cfg[t.id] && cfg[t.id].offHost)).map(t => {
-    const c = cfg[t.id] || {on: false, everySec: t.everySec}, e = (box && box.watchers && box.watchers[t.id]) || {};
+  const run = [...WATCHER_TABLE, ...ownTable(cfg.own)].filter(t => !(cfg[t.id] && cfg[t.id].offHost)).map(t => {
+    const c = (t.own ? t.cfg : cfg[t.id]) || {on: false, everySec: t.everySec}, e = (box && box.watchers && box.watchers[t.id]) || {};
     const at = e.at || 0, nextAt = e.nextAt || (at ? at + c.everySec * 1000 : now);
     const waiting = !!(e.waitUntil && e.waitUntil > now && e.wait);
-    const state = !c.on ? "off" : running === t.id ? "running" : e.error ? "error" : waiting ? "limited" : !at ? "new" : now - nextAt > LATE_INTERVALS * c.everySec * 1000 ? "late" : "ok";
+    const state = !c.on ? "off" : isRunning(t.id) ? "running" : e.error ? "error" : waiting ? "limited" : !at ? "new" : now - nextAt > LATE_INTERVALS * c.everySec * 1000 ? "late" : "ok";
     return {id: t.id, label: servedLabel(t, c), group: t.group, ...(at ? {at} : {}), everySec: c.everySec, nextAt, state, ...(e.error ? {error: e.error} : {}), ...(waiting && c.on ? {wait: e.wait, waitUntil: e.waitUntil} : {}), ...(e.okAt ? {okAt: e.okAt} : {}), by: "bridge", on: !!c.on, ...(e.fails ? {fails: e.fails} : {}), ...(e.note && c.on ? {note: e.note} : {}), ...(e.rows && c.on ? {open: Object.keys(e.rows).length} : {})};
   });
   // story #298: each names its group; the board draws them in WATCHER_GROUPS order (views/watchers.mjs sortWatchers)
@@ -634,7 +653,7 @@ export function watchersViewAll(box, cfg, now, {running = null} = {}) {
 
 // The board's settings for one watcher (no secrets: issues' Jira block is reduced to its host and the counts).
 // host (story #175): the bridge's code host; the issues watcher then counts only that host's repos (its poll reads no other).
-export function watcherSettingsView(cfg, host = null) {
+export function watcherSettingsView(cfg, host = null, {hide = false} = {}) {
   const out = {};
   for (const t of WATCHER_TABLE) {
     const c = cfg[t.id];
@@ -643,6 +662,9 @@ export function watcherSettingsView(cfg, host = null) {
     out[t.id] = t.id === "issues" ? {on: c.on, everySec: c.everySec, sources: {github: host === "gitlab" ? 0 : (c.github || []).length, gitlab: host === "github" ? 0 : (c.gitlab || []).length, plans: (c.plans || []).length, jira: !!c.jira}}
       : t.id === "minutes" ? {...shown, watched: minutesOwners(cfg)} : {...shown};
   }
+  // story #432: your own watchers, each under its id ({name, command, everySec, timeoutSec, on}); hide (the app's board,
+  // which shows them read-only) takes the secrets a command line may hold out of it (bridge/redact.mjs)
+  for (const w of cfg.own || []) out[w.id] = {name: w.name, command: hide ? redactSecrets(w.command) : w.command, everySec: w.everySec, timeoutSec: w.timeoutSec, on: w.on, own: true};
   return out;
 }
 
@@ -665,9 +687,17 @@ export function watcherSettingsView(cfg, host = null) {
 // changes it wrote), added to that pass; ignored when that watcher is not the one running.
 // What an older bridge wrote for a pass it lost to a restart (counted as a failure then; start() undoes it).
 const RESTART_ERROR = "stopped by a bridge restart";
+// Story #432: a pass of your own watcher that printed no result line (it only acts): fine, its to-dos are left as they were.
+export const OWN_NO_RESULT = "it listed no to-dos";
 
 export function watcherScheduler(deps) {
-  const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, onRows = (id, label, rows, have) => have, envFor = () => ({}), configCtx = () => ({}), setTimer = setTimeout, clearTimer = clearTimeout, historyFile = null} = deps;
+  const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, onRows = (id, label, rows, have) => have, envFor = () => ({}), configCtx = () => ({}), setTimer = setTimeout, clearTimer = clearTimeout, historyFile = null, ownLane = false, home = null} = deps;
+  // story #432: ownLane (true) makes this scheduler the lane of your own watchers (watchers.json "own", bridge/own-watchers.mjs):
+  // its table is that list, each one's settings are inline (t.cfg), and a pass runs its command's words with no shell, in
+  // home. The built-in lane (own false) never sees them, so a slow script of yours never holds a built-in watcher up.
+  const tab = cfg => ownLane ? ownTable(cfg.own) : WATCHER_TABLE;
+  const cfgOf = (t, cfg) => t.own ? t.cfg : cfg[t.id];
+  const findT = id => tab(cfgLoad()).find(t => t.id === id);
   const remember = (id, p) => { if (!historyFile) return; try { watcherHistoryAdd(historyFile, id, p); } catch (err) { log("watcher " + id + ": history: " + err.message); } };
   const cfgLoad = () => watchersConfigLoad(configDir, configCtx());
   const hostNow = () => { try { return configCtx().host || null; } catch { return null; } }; // story #175: WATCHER_HOST for the pass
@@ -681,7 +711,7 @@ export function watcherScheduler(deps) {
   // once: each watcher keeps its nextAt, a new one starts a staggered half minute on.
   function start() {
     const box = load(), cfg = cfgLoad(), t0 = now();
-    WATCHER_TABLE.forEach((t, i) => {
+    tab(cfg).forEach((t, i) => {
       const e = box.watchers[t.id];
       if (e && e.pid) {
         if (alive(e.pid)) { killGroup(e.pid, "SIGKILL"); log(`watcher ${t.id}: stopped the pass the last bridge left running`); }
@@ -695,18 +725,18 @@ export function watcherScheduler(deps) {
         delete e.error; e.fails = (e.fails || 1) - 1; if (!e.fails) delete e.fails;
         e.nextAt = t0 + 60000;
       }
-      if (cfg[t.id].on) { const x = entryOf(box, t); if (!x.nextAt) x.nextAt = t0 + 30000 * (i + 1); }
+      if (cfgOf(t, cfg).on) { const x = entryOf(box, t); if (!x.nextAt) x.nextAt = t0 + 30000 * (i + 1); }
     });
     save(box);
   }
 
-  function due(t, cfg, e, at) { return cfg[t.id].on && (!e || !e.nextAt || e.nextAt <= at); }
+  function due(t, cfg, e, at) { return cfgOf(t, cfg).on && (!e || !e.nextAt || e.nextAt <= at); }
 
   // One look: start the first due watcher, if none is running. Answers the id started, or null.
   function tick() {
     if (running) return null;
     const cfg = cfgLoad(), box = load(), at = now();
-    const t = WATCHER_TABLE.find(x => due(x, cfg, box.watchers[x.id], at));
+    const t = tab(cfg).find(x => due(x, cfg, box.watchers[x.id], at));
     if (!t) return null;
     return runOne(t, cfg, box, at);
   }
@@ -720,7 +750,7 @@ export function watcherScheduler(deps) {
   // waits until the limit ends and says so once, as a wait (no failure, no backoff, no failing row).
   // to-do #974: the same for a GitLab watcher while GitLab limits us (<state>/gitlab-limit.json).
   // forgeOf: which host's limit this pass is under ("github", "gitlab" or null).
-  const forgeOf = (t, cfg) => { const c = cfg[t.id], h = hostNow(); return !c ? null : t.gitlab && t.gitlab(c, h) ? "gitlab" : t.github && t.github(c, h) ? "github" : null; };
+  const forgeOf = (t, cfg) => { const c = t.own ? null : cfg[t.id], h = hostNow(); return !c ? null : t.gitlab && t.gitlab(c, h) ? "gitlab" : t.github && t.github(c, h) ? "github" : null; };
   const limitOf = (t, cfg, at) => { const f = forgeOf(t, cfg); return f === "gitlab" ? readGitlabLimit(configDir, at) : f === "github" ? readLimit(configDir, at) : null; };
 
   function runOne(t, cfg, box, at) {
@@ -729,12 +759,18 @@ export function watcherScheduler(deps) {
     if (lim) { finish(t, {exit: 0, error: "", wait: {until: lim.until, note: (forgeOf(t, cfg) === "gitlab" ? gitlabLimitText : limitText)(lim.until)}, skipped: true}); return null; }
     let child, own = {};
     try {
+      if (t.own) { // story #432: your own command, as its words, no shell; as you, niced, in your home folder
+        const argv = ownArgv(t.command, home || env.HOME || "/");
+        own = envFor(t.id);
+        child = spawn("/usr/bin/nice", ["-n", "15", ...argv], {detached: true, cwd: home || env.HOME || "/", stdio: ["ignore", "pipe", "pipe"], env: {...env, ...own, WATCHER_BY_BRIDGE: "1", WATCHER_ID: t.id}});
+      } else {
       // envFor reaches every watcher (to-do #999: the GitLab CI watcher, too, asks the host the sign-in check found)
       own = {...(t.rows || t.config ? (() => { const {auto, watchKept, ...c} = cfg[t.id]; return {WATCHER_CONFIG: JSON.stringify(t.id === "minutes" ? {...c, owners: minutesOwners(cfg)} : c)}; })() : {}), ...envFor(t.id)}; // eslint-disable-line no-unused-vars
       child = spawn("/usr/bin/nice", ["-n", "15", node, ...argsOf(t)], {detached: true, stdio: ["ignore", "pipe", "pipe"], env: {...env, ...own, WATCHER_BY_BRIDGE: "1", ...(hostNow() ? {WATCHER_HOST: hostNow()} : {})}});
+      }
     } catch (err) { finish(t, {exit: -1, error: "could not start: " + err.message}); return null; }
     running = {id: t.id, pid: child.pid, out: "", err: "", log: "", startedAt: at, limitSec: t.timeoutSec || 600, acts: [], said: {}, secrets: secretValues({...env, ...own})};
-    e.startedAt = at; e.pid = child.pid; e.label = t.label; e.everySec = cfg[t.id].everySec;
+    e.startedAt = at; e.pid = child.pid; e.label = t.label; e.everySec = cfgOf(t, cfg).everySec;
     save(box);
     const me = running;
     const keep = (k, d) => { me[k] = (me[k] + d).slice(k === "out" ? (t.rows ? -WATCHER_OUT_KEEP : -65536) : -4096); me.log = (me.log + d).slice(-2 * WATCHER_LIVE_MAX); };
@@ -756,8 +792,9 @@ export function watcherScheduler(deps) {
     running = null;
     const lastLine = s => String(s).split("\n").map(l => l.trim()).filter(Boolean).pop() || "";
     let error = me.timedOut ? timeLimitText(me.limitSec) : code === 0 ? "" : why || lastLine(me.err).replace(/^[a-z-]+: /, "") || "exit " + code;
-    let result = !error && t.rows ? watcherResultParse(me.out) : null;
-    if (!error && t.rows && !result && !watcherWaitParse(me.out)) error = "the pass ended without its result line";
+    let result = !error && t.rows ? watcherResultParse(me.out) || (t.own ? ownBareResult(me.out, watcherResultParse) : null) : null;
+    // story #432: your own script may print no result at all (it only acts): a good pass, its to-dos left as they were
+    if (!error && t.rows && !result && !t.own && !watcherWaitParse(me.out)) error = "the pass ended without its result line";
     const sum = watcherSummaryParse(me.out);
     // GitHub limited the pass: its WATCHER-WAIT line, or (an older script, a forge CLI's own words) a rate-limit error,
     // which waits for the time on file, else 15 minutes (the bridge never runs gh itself here: it would block)
@@ -777,9 +814,15 @@ export function watcherScheduler(deps) {
   }
 
   function finish(t, {exit, error, startedAt, result = null, summary = {}, again = false, wait = null, skipped = false, output = "", cut = false, timedOut = false, limitSec = 0}) {
-    const box = load(), e = entryOf(box, t), cfg = cfgLoad(), at = now();
+    const cfg0 = cfgLoad();
+    if (t.own) { // story #432: deleted while it ran: nothing is kept; else its settings as they are now
+      const now_ = tab(cfg0).find(x => x.id === t.id);
+      if (!now_) { const b = load(); delete b.watchers[t.id]; save(b); return; }
+      t = now_;
+    }
+    const box = load(), e = entryOf(box, t), cfg = cfg0, at = now();
     const acts = [...(summary.actions || [])];
-    const every = (cfg[t.id] && cfg[t.id].everySec) || t.everySec;
+    const every = (cfgOf(t, cfg) && cfgOf(t, cfg).everySec) || t.everySec;
     if (wait) { // GitHub limits us: the last good pass's at, okAt, rows and note stay; said once, not every pass
       const was = e.waitUntil && e.waitUntil > at;
       delete e.pid; delete e.startedAt; delete e.interruptedAt; delete e.error;
@@ -807,16 +850,16 @@ export function watcherScheduler(deps) {
           if (isObj(r) && Array.isArray(r.actions)) acts.push(...r.actions);
           if (isObj(m) && Object.keys(m).length) e.rows = m; else delete e.rows;
         } catch (err) { log("watcher " + t.id + ": rows: " + err.message); }
-      }
+      } else if (t.own) e.note = OWN_NO_RESULT;
     } else {
       e.error = line(error, WATCHER_ERROR_MAX);
       e.fails = (e.fails || 0) + 1;
       e.nextAt = at + Math.max(every, Math.min(WATCHER_BACKOFF_MAX_S, every * 2 ** (e.fails - 1))) * 1000;
-      if (e.fails >= WATCHER_FAILS_ROW && !e.failTodo) { try { const id = onFailing(t.id, t.label, e.error); if (id) { e.failTodo = id; acts.push({did: "filed", text: "failing " + e.fails + " passes in a row", todo: id}); } } catch (err) { log("watcher " + t.id + ": " + err.message); } }
+      if (e.fails >= WATCHER_FAILS_ROW && !e.failTodo) { try { const id = onFailing(t.id, t.label, e.error); if (id) { e.failTodo = id; acts.push({did: "filed", text: "added after " + e.fails + " failed runs in a row", todo: id}); } } catch (err) { log("watcher " + t.id + ": " + err.message); } }
     }
     if (again) e.nextAt = at; // Run now came while this pass ran: what it asked for may be newer than what the pass read
     save(box);
-    const found = summary.found || (result ? result.note || (result.rows.length ? plural(result.rows.length, "row") + " true now" : "nothing to report") : "");
+    const found = summary.found || (result ? result.note || (result.rows.length ? plural(result.rows.length, "row") + " true now" : "nothing to report") : t.own && !error ? OWN_NO_RESULT : "");
     remember(t.id, {at, startedAt, error, checked: summary.checked, found, actions: acts, output, ...(cut ? {cut: true} : {}), ...(timedOut ? {timedOut: true, limitSec} : {})});
     log(`watcher ${t.id}: pass ${error ? "failed" : "ok"}`); // the id only: the error is on the board
   }
@@ -824,7 +867,7 @@ export function watcherScheduler(deps) {
   // Run now (the board's button, an answer --done leaves for the Stories watcher): due at once; started on this call when
   // nothing else runs. While that watcher's own pass runs, one more pass follows it (the pass may have read before the ask).
   function runNow(id) {
-    const t = tableOf(id);
+    const t = findT(id);
     if (!t) throw fail(404, "no watcher " + JSON.stringify(String(id).slice(0, 40)));
     if (!watcherOnHost(id, hostNow())) throw fail(409, offHostText(id, hostNow()));
     if (running && running.id === id) { running.again = true; return {started: false, running: true}; }
@@ -837,7 +880,7 @@ export function watcherScheduler(deps) {
 
   // The watcher turned off: the rows it filed tick (nothing watches them now), and its note goes.
   function clearRows(id) {
-    const t = tableOf(id);
+    const t = findT(id);
     if (!t || !t.rows) return;
     const box = load(), e = box.watchers[id];
     if (!e || (!e.rows && !e.note)) return;

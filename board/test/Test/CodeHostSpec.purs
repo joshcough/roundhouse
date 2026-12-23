@@ -49,7 +49,7 @@ glabPage editable glab saved = parse ("{\"editable\": " <> show editable <> ", \
   <> ", \"watchers\": [], \"settings\": {\"changes\": {\"on\": true, \"everySec\": 300, \"forge\": \"gitlab\", \"review\": true, \"recentDays\": 14, \"watch\": [], \"gitlabHost\": \"" <> saved <> "\"}}}") >>= decodeWatchersPage
 
 view :: Maybe WatchersPage -> Tab -> SettingsView
-view p tab = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: p, watchersError: Nothing, codeHost: p >>= _.codeHost, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, tokens: Nothing, tokensError: Nothing, paceDraft: { used: Nothing, reset: Nothing, error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing } }
+view p tab = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: Nothing, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: p, watchersError: Nothing, codeHost: p >>= _.codeHost, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, ownUi: { form: Nothing, deleting: Nothing }, tokens: Nothing, tokensError: Nothing, paceDraft: { used: Nothing, reset: Nothing, error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing } }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -95,19 +95,19 @@ spec = describe "Code host (story #175)" do
     case gitlabPage true, githubPage of
       Just gl, Just gh -> do
         map _.id (entries gl) `shouldEqual` [ "issues", "changes", "disk" ]
-        let f = htmlFacts (HH.div_ (watchersBody (Just gl) Nothing Nothing { text: "", error: Nothing } now))
+        let f = htmlFacts (HH.div_ (watchersBody (Just gl) Nothing Nothing { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
         has "testid=board.watchersHost" f `shouldEqual` true
         hasText "GitHub" f `shouldEqual` false
         hasText "gh auth" f `shouldEqual` false
-        let ch = htmlFacts (HH.div_ (watchersBody (Just gl) Nothing (Just "changes") { text: "", error: Nothing } now))
+        let ch = htmlFacts (HH.div_ (watchersBody (Just gl) Nothing (Just "changes") { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
         has "testid=board.watcherSet.changes.forge" ch `shouldEqual` false
         has "text=Code host: GitLab (set under General)." ch `shouldEqual` true
         has "text=Signed in to GitLab as labber." ch `shouldEqual` true
         hasText "GitHub" ch `shouldEqual` false
-        let is = htmlFacts (HH.div_ (watchersBody (Just gl) Nothing (Just "issues") { text: "", error: Nothing } now))
+        let is = htmlFacts (HH.div_ (watchersBody (Just gl) Nothing (Just "issues") { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
         hasText "GitHub" is `shouldEqual` false
         map _.id (entries gh) `shouldEqual` [ "ci", "changes" ]
-        let g = htmlFacts (HH.div_ (watchersBody (Just gh) Nothing (Just "changes") { text: "", error: Nothing } now))
+        let g = htmlFacts (HH.div_ (watchersBody (Just gh) Nothing (Just "changes") { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
         hasText "GitLab" g `shouldEqual` false
         has "text=Signed in to GitHub as hubber." g `shouldEqual` true
       _, _ -> fail "the pages did not decode"

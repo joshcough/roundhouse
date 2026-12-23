@@ -224,14 +224,14 @@ spec = describe "the Plan lane (story #149)" do
         map _.id (entries set) `shouldEqual` [ "stories" ]
         map (\e -> (rowState e).word) (entries set) `shouldEqual` [ "On" ]
         map (rowLine now) (entries empty0) `shouldEqual` [ "Reads your stories for the Plan lane" ]
-        let f = htmlFacts (HH.div_ (watchersBody (Just set) Nothing (Just "stories") { text: "", error: Nothing } now))
+        let f = htmlFacts (HH.div_ (watchersBody (Just set) Nothing (Just "stories") { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
         has "testid=board.watcher.stories" f `shouldEqual` true
         has "testid=board.watcherStoriesRepo.acme/app" f `shouldEqual` true
         has "testid=board.watcherStoriesRemove.acme/tools" f `shouldEqual` true
         has "testid=board.watcherStoriesInput" f `shouldEqual` true
         has "testid=board.watcherSet.stories.order" f `shouldEqual` true
         has "text= · order issue" f `shouldEqual` true
-        let g = htmlFacts (HH.div_ (watchersBody (Just empty0) Nothing (Just "stories") { text: "", error: Nothing } now))
+        let g = htmlFacts (HH.div_ (watchersBody (Just empty0) Nothing (Just "stories") { text: "", error: Nothing } { form: Nothing, deleting: Nothing } now))
         has "testid=board.watcherStoriesNone" g `shouldEqual` true
         has "text=Add a repo under \"Repos\" below before you switch it on." g `shouldEqual` true
       _, _ -> fail "the watchers page did not decode"

@@ -48,7 +48,7 @@ import Prelude
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingGroups, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
-import Component.WatchersSettings (GitlabHostField, glabWords, hostLogin, watcherNameOn, watchersBody)
+import Component.WatchersSettings (GitlabHostField, OwnUi, glabWords, hostLogin, watcherNameOn, watchersBody)
 import Web.UIEvent.KeyboardEvent as KE
 import Bridge.Types.CodeHost (CodeHost)
 import Data.String (Pattern(..), joinWith, split)
@@ -110,6 +110,7 @@ type SettingsView =
   , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check's result
   , watcher :: Maybe String -- Settings > Watchers: the watcher whose own page is open (Nothing: the list; to-do #838)
   , storyRepoDraft :: { text :: String, error :: Maybe String } -- Settings > Watchers > Stories: the repo being typed, and why Add refused it (story #149)
+  , ownUi :: OwnUi -- story #432: your own watchers' form and Delete question
   , tokens :: Maybe TokensPage -- Settings > Tokens (story #194)
   , tokensError :: Maybe String
   , paceDraft :: { used :: Maybe String, reset :: Maybe String, error :: Maybe String } -- Settings > Tokens > Plan pace: the reading as he types it (Nothing: the saved value; story #191)
@@ -749,7 +750,7 @@ codeHostSection v = { id: "codehost", title: "", body: [ HH.div [ cls [ "setting
 
 -- | Watchers (to-do #483, Component.WatchersSettings): the bridge's own watchers, on or off, their settings and Run now.
 watchersSection :: forall w. SettingsView -> Section w
-watchersSection v = { id: "watchers", title: "", body: watchersBody v.watchers v.watchersError v.watcher v.storyRepoDraft v.now }
+watchersSection v = { id: "watchers", title: "", body: watchersBody v.watchers v.watchersError v.watcher v.storyRepoDraft v.ownUi v.now }
 
 -- | Tokens (story #194, Component.TokensSettings): where the tokens went and the switches that cut them; read-only in
 -- | the app (its board cannot send them).

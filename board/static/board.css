@@ -1708,6 +1708,21 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .settings-input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 16px; }
 .settings-input:focus { outline: none; border-color: var(--accent); }
 .settings-input::placeholder { color: var(--dim); }
+/* story #432: your own watchers (Settings > Watchers): their heading, the Add / Edit form, the command as code */
+.own-heading { margin: 20px 0 8px; font-size: 15px; font-weight: 600; color: var(--text); }
+.own-form .own-field + .own-field, .own-form .own-field + .settings-pick { margin-top: 12px; }
+.own-form .settings-pick + .bridge-note, .own-form .bridge-note { margin: 8px 0 0; }
+.own-label { font-size: 14px; color: var(--text); }
+.own-form .settings-field input { min-height: 44px; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: 16px; }
+.own-form .settings-field input:focus { outline: none; border-color: var(--accent); }
+.own-form .settings-field input::placeholder { color: var(--dim); }
+.own-form .own-command-input { font-family: var(--mono); font-size: 14px; }
+.own-doc { display: inline-block; margin-top: 8px; font-size: 14px; color: var(--accent); }
+.own-command { display: block; margin: 4px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; font: 13px/1.45 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.own-actions { margin-top: 12px; }
+.own-actions .chip, .own-actions .send, .own-actions .destructive, .chip.own-add { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 15px; cursor: pointer; }
+.chip.own-add { color: var(--text); }
+@media (pointer: coarse) { .own-actions .chip, .own-actions .send, .own-actions .destructive, .chip.own-add { min-height: 44px; } }
 /* story #175: Settings > General > Code host: the Text size control with two worded steps */
 .settings-seg.settings-seg-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .settings-seg-btn.settings-seg-word { height: 48px; font-size: 15px; }

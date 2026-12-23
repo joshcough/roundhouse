@@ -47,6 +47,7 @@ module Bridge.MonadBridge
   , bridgeSettingsSave
   , bridgeRestart
   , watcherPost
+  , ownWatcherAdd
   , codeHostPost
   , gitlabHostPost
   , addonPost
@@ -285,6 +286,11 @@ bridgeRestart = postJson "../v1/bridge/restart" (fromObject O.empty)
 -- | Settings > Watchers (to-do #483): one change to a watcher ({key: value}), or Run now. The Mac's keyed board only.
 watcherPost :: forall m. MonadBridge m => String -> Boolean -> Json -> m (Either ApiError Json)
 watcherPost id run body = postJson ("../v1/watchers/" <> id <> (if run then "/run" else "")) body
+
+-- | Story #432: add a watcher of your own {name, command, everySec, timeoutSec}. The Mac's keyed board only (its edit,
+-- | delete and on/off go through watcherPost with its own- id; the app's board may send only {on}).
+ownWatcherAdd :: forall m. MonadBridge m => Json -> m (Either ApiError Json)
+ownWatcherAdd = postJson "../v1/watchers/own"
 
 -- | Settings > General > Code host (story #175): POST /v1/code-host {host}. The Mac's keyed board only.
 codeHostPost :: forall m. MonadBridge m => String -> m (Either ApiError Json)

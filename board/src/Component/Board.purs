@@ -78,7 +78,7 @@ import Component.SessionMenu as SessionMenu -- story #357
 import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
 import Bridge.MonadBridge (tabsPost) -- to-do #1007
 import Bridge.MonadBridge (dismissFinishedPost) -- to-do #1039
-import Bridge.MonadBridge (pacePost, pacingPost) -- story #191; to-do #1952
+import Bridge.MonadBridge (pacePost, pacingPost, pacingPostBody) -- story #191; to-do #1952; story #505
 import Data.Argonaut.Core (toArray, toString) as J1007
 import Data.Array (mapMaybe) as A1007
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
@@ -446,6 +446,7 @@ type State =
   , tokensPage :: Maybe TokensPage -- Settings > Tokens (story #194): GET /v1/tokens, read when the sheet opens, then every 3 s while a count runs
   , tokensError :: Maybe String
   , pacingError :: Maybe String -- to-do #1952: the usage popover's Pacing: the bridge refused the last step
+  , pacingDraft :: Maybe { count :: Int, hours :: Int } -- story #505: the pin being set in that popover
   , tokensAt :: Maybe Number
   , paceDraft :: { used :: Maybe String, reset :: Maybe String, error :: Maybe String } -- Settings > Tokens > Plan pace: the reading being typed, and why Save refused it (kept across reloads; story #191)
   , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
@@ -696,6 +697,7 @@ initialState i =
   , tokensPage: Nothing
   , tokensError: Nothing
   , pacingError: Nothing
+  , pacingDraft: Nothing
   , tokensAt: Nothing
   , paceDraft: { used: Nothing, reset: Nothing, error: Nothing }
   , addonsPage: Nothing
@@ -829,7 +831,7 @@ header s =
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
     , SessionMenu.menu (sessionIn s)
     , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
-    , PlanPopover.popover s.tz s.now s.planPop { editable: not s.native, error: s.pacingError } (s.status >>= _.plan)
+    , PlanPopover.popover s.tz s.now s.planPop { editable: not s.native, error: s.pacingError, draft: s.pacingDraft } (s.status >>= _.plan)
     , if s.connPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ConnPopover false, testId "board.connBackdrop" ] [] else HH.text ""
     , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell, why: relayWhy, tried: relayTriedWords }
     ]
@@ -2957,12 +2959,13 @@ handleAction = case _ of
           H.modify_ \st -> st { compactBox = st.compactBox { busy = false, error = Just (SessionMenu.whyText "compact" (errorText e)) }, sessionRefused = if open then st.sessionRefused else Just (SessionMenu.refusedText "compact" (errorText e)) }
           when open (liftEffect (focusById "compact-note"))
   PlanPopover open -> do
-    H.modify_ \st -> (if open then closePopovers st else st) { planPop = open }
+    H.modify_ \st -> (if open then closePopovers st else st) { planPop = open, pacingDraft = Nothing }
     liftEffect (focusById (if open then "plan-settings-link" else "plan-chip-btn"))
   PacingStep key n -> do -- to-do #1952: shown at once, then what the bridge saved (or its refusal, and the saved values back)
     let
       setP f st = st { status = map (\x -> x { plan = map (\p -> p { pacing = f p.pacing }) x.plan }) st.status }
       step p = case key of
+        "max" -> p { max = n }
         "onPace" -> p { onPace = n }
         "ahead" -> p { ahead = n }
         _ -> p { pauseAt = n }
@@ -2976,6 +2979,18 @@ handleAction = case _ of
       Left e -> do
         H.modify_ (setP (const before) <<< _ { pacingError = Just (errorText e) })
         when (e == StaleKey) staleKey
+  PacingMode m -> do -- story #505: Auto or Manual; the line and the steppers follow what the bridge answers
+    H.modify_ _ { pacingDraft = Nothing }
+    void (pacingSend (fromObject (O.singleton "mode" (fromString m))))
+  PacingPinDraft d -> H.modify_ _ { pacingDraft = d, pacingError = Nothing }
+  PacingPinSave -> do -- story #505: the draft's count until now + its hours
+    d <- H.gets _.pacingDraft
+    now <- H.gets _.now
+    case d of
+      Nothing -> pure unit
+      Just x -> do
+        ok <- pacingSend (fromObject (O.singleton "pin" (fromObject (O.fromFoldable [ Tuple "count" (J.fromNumber (toNumber x.count)), Tuple "until" (J.fromNumber (now + toNumber x.hours * 3600000.0)) ]))))
+        when ok (H.modify_ _ { pacingDraft = Nothing })
   PlanPopSettings -> do
     H.modify_ _ { planPop = false }
     handleAction (SettingsShow SettingsTab.Tokens)
@@ -4413,6 +4428,24 @@ failed = case _ of
     s <- H.modify \st -> st { refused = st.refused + 1 }
     when (s.refused >= 6 && s.lastOk == 0.0) (H.modify_ _ { problem = Just Refusing })
   _ -> pure unit
+
+-- | Story #505: a pacing change from the usage popover (a mode or a pin): what the bridge saved, or its refusal in the
+-- | popover. True when saved.
+pacingSend :: forall o m. MonadAff m => MonadBridge m => Json -> H.HalogenM State Action () o m Boolean
+pacingSend body = do
+  let setP f st = st { status = map (\x -> x { plan = map (\p -> p { pacing = f p.pacing }) x.plan }) st.status }
+  H.modify_ _ { pacingError = Nothing }
+  r <- pacingPostBody body
+  case r of
+    Right j -> do
+      H.modify_ (setP (\p -> case decodePacing j of
+        Just v -> Just v
+        Nothing -> p))
+      pure true
+    Left e -> do
+      H.modify_ _ { pacingError = Just (errorText e) }
+      when (e == StaleKey) staleKey
+      pure false
 
 -- | A stale key (the bridge's key really changed: --rotate-board-key; a plain restart keeps it, #141): the bar says so and
 -- | offers Reload. #132: never a reload by itself (it took his half-written reply); his Reload keeps his text and place.

@@ -49,7 +49,8 @@ type PlanUsage = { windows :: Array PlanWindow, at :: Maybe Number, old :: Boole
 -- | To-do #1952: the pacing rules (bridge/pacing.mjs, plan.pacing and POST /v1/pacing's answer): workers when on pace and
 -- | when ahead of pace, the weekly use that pauses new work (100 = never), whether they were saved, and what they allow
 -- | now (limit, rule "on pace" | "ahead" | "paused", the week's use when there is a reading). Nothing from an older bridge.
-type Pacing = { onPace :: Int, ahead :: Int, pauseAt :: Int, saved :: Boolean, limit :: Int, rule :: String, usedNow :: Maybe Number }
+-- | Story #505: the mode in force (off | auto | manual | pin), Auto's most workers, the week's time gone, and the pin.
+type Pacing = { mode :: String, max :: Int, onPace :: Int, ahead :: Int, pauseAt :: Int, saved :: Boolean, limit :: Int, rule :: String, usedNow :: Maybe Number, evenNow :: Maybe Number, pin :: Maybe { count :: Int, until :: Number } }
 
 decodePacing :: Json -> Maybe Pacing
 decodePacing j = do
@@ -57,7 +58,13 @@ decodePacing j = do
   onPace <- round <$> num o "onPace"
   ahead <- round <$> num o "ahead"
   pauseAt <- round <$> num o "pauseAt"
-  pure { onPace, ahead, pauseAt, saved: boolOr false o "saved", limit: maybe onPace round (num o "limit"), rule: fromMaybe "on pace" (str o "rule"), usedNow: num o "usedNow" }
+  let
+    pin = do
+      p <- field o "pin" >>= obj
+      count <- round <$> num p "count"
+      until <- num p "until"
+      pure { count, until }
+  pure { mode: fromMaybe "manual" (str o "mode"), max: maybe onPace round (num o "max"), onPace, ahead, pauseAt, saved: boolOr false o "saved", limit: maybe onPace round (num o "limit"), rule: fromMaybe "on pace" (str o "rule"), usedNow: num o "usedNow", evenNow: num o "evenNow", pin }
 
 decodePlanUsage :: Json -> Maybe PlanUsage
 decodePlanUsage j = do

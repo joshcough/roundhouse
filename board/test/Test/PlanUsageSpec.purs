@@ -8,7 +8,7 @@ import Prelude
 
 import Bridge.Types.PlanUsage (decodePacing, decodePlanUsage, dollarsOf, planChip)
 import Component.Board (header, initialState)
-import Component.PlanPopover (pacingNow, pauseText, popover, rows, updatedText)
+import Component.PlanPopover (hoursText, pacingNow, pauseText, popover, rows, updatedText)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (elemIndex, filter)
 import Data.Either (hush)
@@ -54,8 +54,8 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
     (parse "{\"onPace\":1}" >>= decodePacing) `shouldEqual` Nothing
     f <- liftEffect (headerOpen (Just fableJson))
     elem "testid=board.planPopover.pacing" f `shouldEqual` false
-  it "a stepper per rule with its value, the words for now, under a Pacing title; 100% reads Never" do
-    f <- liftEffect (headerOpen (Just (pacedJson "{\"onPace\":2,\"ahead\":1,\"pauseAt\":100,\"saved\":true,\"limit\":2,\"rule\":\"on pace\"}")))
+  it "Manual: a stepper per rule with its value, the words for now, under a Pacing title; 100% reads Never" do
+    f <- liftEffect (headerOpen (Just (pacedJson "{\"mode\":\"manual\",\"onPace\":2,\"ahead\":1,\"pauseAt\":100,\"saved\":true,\"limit\":2,\"rule\":\"on pace\"}")))
     elem "testid=board.planPopover.pacing" f `shouldEqual` true
     elem "text=Pacing" f `shouldEqual` true
     elem "text=Most workers when on pace" f `shouldEqual` true
@@ -65,19 +65,54 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
     elem "testid=board.planPopover.pacing.onPace.more" f `shouldEqual` true
     elem "testid=board.planPopover.pacing.pauseAt.more" f `shouldEqual` true
     elem "text=Never" f `shouldEqual` true
-    elem "text=Now: up to 2 workers (on pace)" f `shouldEqual` true
+    elem "text=Manual: on pace → 2 workers" f `shouldEqual` true
+    elem "testid=board.planPopover.pacing.mode.manual" f `shouldEqual` true
+    elem "testid=board.planPopover.pacing.max" f `shouldEqual` false
     elem "testid=board.planPopover.pacingReadOnly" f `shouldEqual` false
-  it "the words for now: paused with the week's use, ahead, one worker" do
-    let p = { onPace: 2, ahead: 1, pauseAt: 95, saved: true, limit: 0, rule: "paused", usedNow: Just 96.4 }
-    pacingNow p `shouldEqual` "Now: no new workers (96% used; pause at 95%)"
-    pacingNow (p { limit = 1, rule = "ahead", usedNow = Nothing }) `shouldEqual` "Now: up to 1 worker (used too fast)"
-    pacingNow (p { ahead = 0, limit = 0, rule = "ahead" }) `shouldEqual` "Now: no new workers (used too fast)"
+  it "the one line of why (story #505): auto with the week, manual, pinned, paused, off" do
+    let p = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: 95, saved: true, limit: 2, rule: "auto", usedNow: Just 38.2, evenNow: Just 51.6, pin: Nothing }
+    pacingNow 0.0 now p `shouldEqual` "Auto: 38% of the week used, 52% gone → 2 workers"
+    pacingNow 0.0 now (p { usedNow = Nothing, evenNow = Nothing, limit = 3 }) `shouldEqual` "Auto: no weekly reading yet, so the most → 3 workers"
+    pacingNow 0.0 now (p { mode = "manual", rule = "ahead", limit = 1, usedNow = Just 70.0, evenNow = Just 50.0 }) `shouldEqual` "Manual: used too fast (70% used, 50% gone) → 1 worker"
+    pacingNow 0.0 now (p { mode = "manual", rule = "ahead", limit = 0, usedNow = Nothing }) `shouldEqual` "Manual: used too fast → no new workers"
+    pacingNow 0.0 now (p { rule = "paused", limit = 0, usedNow = Just 96.4 }) `shouldEqual` "Paused: 96% of the week used (pause at 95%) → no new workers"
+    pacingNow 0.0 now (p { mode = "off", rule = "off", limit = 3 }) `shouldEqual` "Not paced on this bridge → up to 3 workers"
+    contains (Pattern "Pinned: 1 worker until ") (pacingNow 0.0 now (p { mode = "pin", rule = "pin", limit = 1, pin = Just { count: 1, until: now + 3600000.0 } })) `shouldEqual` true
+    contains (Pattern ", then Auto") (pacingNow 0.0 now (p { mode = "pin", rule = "pin", limit = 1, pin = Just { count: 1, until: now + 3600000.0 } })) `shouldEqual` true
     pauseText 95 `shouldEqual` "95%"
     pauseText 100 `shouldEqual` "Never"
+    hoursText 4 `shouldEqual` "4 hours"
+    hoursText 1 `shouldEqual` "1 hour"
+    hoursText 48 `shouldEqual` "2 days"
+    hoursText 168 `shouldEqual` "1 week"
+  it "the mode switch (story #505): Auto shows Most workers and the pause; off shows only the switch; a pin draft shows its count, length and Pin" do
+    case parse (pacedJson "{\"mode\":\"auto\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"saved\":true,\"limit\":2,\"rule\":\"auto\",\"usedNow\":38,\"evenNow\":52}") >>= decodePlanUsage of
+      Just p -> do
+        let f = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))
+        elem "text=Auto: 38% of the week used, 52% gone → 2 workers" f `shouldEqual` true
+        elem "testid=board.planPopover.pacing.max" f `shouldEqual` true
+        elem "text=Most workers" f `shouldEqual` true
+        elem "testid=board.planPopover.pacing.pauseAt" f `shouldEqual` true
+        elem "testid=board.planPopover.pacing.onPace" f `shouldEqual` false
+        elem "aria-pressed=true" f `shouldEqual` true
+        let d = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Just { count: 2, hours: 4 } } (Just p))
+        elem "testid=board.planPopover.pacing.pinCount" d `shouldEqual` true
+        elem "text=4 hours" d `shouldEqual` true
+        elem "text=Pin 2 workers" d `shouldEqual` true
+        elem "testid=board.planPopover.pacing.pinCancel" d `shouldEqual` true
+        elem "testid=board.planPopover.pacing.max" d `shouldEqual` false
+      Nothing -> true `shouldEqual` false
+    case parse (pacedJson "{\"mode\":\"off\",\"max\":3,\"onPace\":3,\"ahead\":3,\"pauseAt\":100,\"saved\":false,\"limit\":3,\"rule\":\"off\"}") >>= decodePlanUsage of
+      Just p -> do
+        let f = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))
+        elem "testid=board.planPopover.pacing.offHint" f `shouldEqual` true
+        elem "testid=board.planPopover.pacing.pauseAt" f `shouldEqual` false
+        elem "aria-pressed=true" f `shouldEqual` false
+      Nothing -> true `shouldEqual` false
   it "read-only on the app's board, and the bridge's refusal shown as an alert" do
     case parse (pacedJson "{\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":1,\"rule\":\"on pace\"}") >>= decodePlanUsage of
       Just p -> do
-        let f = htmlFacts (popover 0.0 now true { editable: false, error: Just "Ahead of pace can't allow more workers than on pace." } (Just p))
+        let f = htmlFacts (popover 0.0 now true { editable: false, error: Just "Ahead of pace can't allow more workers than on pace.", draft: Nothing } (Just p))
         elem "testid=board.planPopover.pacingReadOnly" f `shouldEqual` true
         elem "testid=board.planPopover.pacingError" f `shouldEqual` true
         elem "role=alert" f `shouldEqual` true

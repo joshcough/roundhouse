@@ -2207,7 +2207,7 @@ function todoPassedBack(box, t, p) {
 // (auto) stay quiet; a quick answer (auto + quick) is a real reply and pushes.
 const NOTE_PUSH_APPS = ["chat"];
 const QUIET_APPS = ["chat"]; // apps whose messages get ticks only while any watcher is live or the AI is busy: no canned "busy" note, no helper answer (#1439)
-function notePush(n) { if (!n.routine) setImmediate(() => badgeChanged()); if (!NOTE_PUSH_APPS.includes(n.app) || (n.auto && !n.quick)) return; apns.notifyNote(n).catch(err => console.error("APNs: " + err.message)); }
+function notePush(n) { if (!NOTE_PUSH_APPS.includes(n.app) || (n.auto && !n.quick)) return; apns.notifyNote(n).catch(err => console.error("APNs: " + err.message)); }
 // one current status line (null when idle) plus the last 10 it ever said,
 // each with a timestamp. Clearing only blanks `now` — `recent` is history
 // and never shrinks from a clear.
@@ -3614,8 +3614,9 @@ const activityState = (now = Date.now()) => activityNow({workers: activityRows()
   t.unref();
   queueMicrotask(() => server.once("close", () => clearInterval(t)));
 }
-// A badge-only push (should-fix 1) after the count changed without an alert push: he read the chat (POST /v1/board/seen),
-// or a note came that pushes no alert. (Cards and to-dos still call it: no longer on the badge, an unchanged number is skipped.) apns coalesces it (one per device per 30 s) and skips an unchanged number.
+// A badge-only push (should-fix 1) after the count changed without an alert push: he read the chat (POST /v1/board/seen).
+// A note that pushes no alert sends none either (#1916: no push for the bridge's own words); the next push or the app's
+// status poll carries it. (Cards and to-dos still call it: no longer on the badge, an unchanged number is skipped.) apns coalesces it (one per device per 30 s) and skips an unchanged number.
 // Asked at the end of the turn, once: several cards closed together (a session ended, one sweep) are one push with the
 // count after the last of them, not a push with the count after the first and the right number 30 s later.
 let badgeQueued = false;

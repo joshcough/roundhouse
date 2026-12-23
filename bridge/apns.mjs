@@ -85,7 +85,7 @@ export function forDevice(base, d) {
 }
 
 // A badge-only push (#2006 should-fix 1): {aps: {badge}} and nothing else, so a device nobody opens still shows the right
-// number after he read the chat on another device or a note came that pushes no alert. At most one per BADGE_GAP_MS per device; a change
+// number after he read the chat on another device. At most one per BADGE_GAP_MS per device; a change
 // inside the gap is sent once at its end, with the count at that moment.
 export const BADGE_GAP_MS = 30000;
 

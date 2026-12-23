@@ -29,8 +29,8 @@ Notes too, for the apps in server.mjs `NOTE_PUSH_APPS` (today only `chat`, Round
   clears it on all. `GET /v1/status` answers the same number as `badge`, and BridgeChat sets the icon to it on every
   status poll (`setBadgeCount`). An older bridge (no `badge`): asks + cards. Cards and to-dos are not on it (the Lock
   Screen still counts them). A device nobody opens (no polls) gets a **badge-only push** (`{aps: {badge}}`, no alert, no
-  sound, no `content-available`; priority 5, collapse id `badge`) when the chat is marked seen or a note came that pushes
-  no alert (`apns.notifyBadge`). At most one per device per 30 s: a change inside the gap goes out once at its end with
+  sound, no `content-available`; priority 5, collapse id `badge`) when the chat is marked seen (`apns.notifyBadge`); a note
+  that pushes no alert sends none (#1916), the next push or status poll carries it. At most one per device per 30 s: a change inside the gap goes out once at its end with
   the count then; a device whose last number (from any push) is already this one gets nothing.
 - **Your turn (O3).** When the bridge itself moves a `for-you` to-do from blocked to ready (its agent finished, its
   change merged, the to-do it waited on was ticked), it pushes "Your turn" + the row's title (cut to 110) to the devices

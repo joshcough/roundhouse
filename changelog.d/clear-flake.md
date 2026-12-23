@@ -1,0 +1,1 @@
+- Tests: the Clear test waits for Restart's tmux check to answer before comparing the Mac's and the app's menus, so it no longer fails now and then on CI (to-do #2397).

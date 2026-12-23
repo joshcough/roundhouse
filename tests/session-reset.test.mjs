@@ -123,7 +123,9 @@ async function bridge(t, {start = LAUNCH([]), env = {}, args = []} = {}) {
 test("Clear: greyed mid-turn, his tap only; types /clear when idle, then the wake line once the cleared session registers", async t => {
   const b = await bridge(t);
   await b.register(); await b.hook("PreToolUse");
-  let s = await until(b.session);
+  // wait for Restart's own tmux check to answer: until then the status says "Still checking", and the two snapshots
+  // compared below could fall either side of its answer (CI run 51274910568, to-do #2397)
+  let s = await until(async () => { const x = await b.session(); return x && !/Still checking/.test(x.restart.why) && x; });
   assert.equal(s.clear.ready, false); assert.match(s.clear.why, /middle of a turn/);
   const app = (await b.req("GET", "/v1/status", {"x-nr-board": "app", "x-nr-app": "chat"})).json;
   assert.ok(app.compact); assert.deepEqual(app.session, await b.session(), "the app's board gets the same menu (to-do #1834)");

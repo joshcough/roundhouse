@@ -44,7 +44,7 @@ export function ownArgv(command, home = os.homedir()) {
       continue;
     }
     if (c === " " || c === "\t") { end(); continue; }
-    if ("|;&><$`".includes(c)) throw fail(400, `the command has ${c} outside quotes, and there is no shell here: pipes, ;, &&, > and $VARIABLES do not work. Put the command in a script and run the script (or quote the ${c} if you mean it as it is)`);
+    if ("|;&><$`".includes(c)) throw fail(400, `This command has a ${c} outside quotes. Put it in a script and run the script, or put the ${c} in quotes.`);
     if (!inWord) { inWord = true; tilde = c === "~" && (i + 1 >= s.length || s[i + 1] === "/" || s[i + 1] === " " || s[i + 1] === "\t"); }
     if (c === "'" || c === "\"") { quote = c; continue; }
     if (c === "\\") { if (i + 1 < s.length) cur += s[++i]; continue; }
@@ -105,7 +105,7 @@ export function ownListCheck(list, home = os.homedir()) {
 
 // A new watcher from the board's form: {name, command, everySec?, timeoutSec?, on?} (on by default). Answers the new list
 // and the new id. reserved: ids that are taken elsewhere (none today: built-in ids never start with own-).
-const sameName = (list, name, id) => { const n = oneLine(name).toLowerCase(); const o = list.find(w => w.id !== id && w.name.toLowerCase() === n); if (o) throw fail(409, `you already have a watcher called "${o.name}"`); };
+const sameName = (list, name, id) => { const n = oneLine(name).toLowerCase(); const o = list.find(w => w.id !== id && w.name.toLowerCase() === n); if (o) throw fail(409, `You already have a watcher called "${o.name}".`); };
 export function ownAdd(list, body, home = os.homedir()) {
   if (!isObj(body)) throw fail(400, "a watcher of your own is {name, command, everySec?, timeoutSec?, on?}");
   for (const k of Object.keys(body)) if (!OWN_KEYS.includes(k)) throw fail(400, JSON.stringify(k.slice(0, 40)) + " is not a setting of a watcher (" + OWN_KEYS.join(", ") + ")");

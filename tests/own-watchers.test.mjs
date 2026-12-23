@@ -23,7 +23,7 @@ test("the command is split into words as a shell would, and nothing more: quotes
   assert.deepEqual(ownArgv("node ~/bin/jira-ready.mjs --project DEMO", HOME), ["node", HOME + "/bin/jira-ready.mjs", "--project", "DEMO"]);
   assert.deepEqual(ownArgv(`python3 "my script.py" 'a b' c\\ d`, HOME), ["python3", "my script.py", "a b", "c d"]);
   assert.deepEqual(ownArgv("echo '$HOME;' \"a | b\" \\> '`id`' *", HOME), ["echo", "$HOME;", "a | b", ">", "`id`", "*"], "quoted, every word is literal: no shell ever sees it");
-  for (const c of ["|", ";", "&&", ">", "<", "$HOME", "`id`"]) assert.throws(() => ownArgv("echo hi " + c + " x", HOME), /outside quotes, and there is no shell here/, c);
+  for (const c of ["|", ";", "&&", ">", "<", "$HOME", "`id`"]) assert.throws(() => ownArgv("echo hi " + c + " x", HOME), /This command has a .+ outside quotes/, c);
   assert.deepEqual(ownArgv(`say "a \\"quoted\\" word" x~/y`, HOME), ["say", `a "quoted" word`, "x~/y"], "~ only at a word's start");
   assert.deepEqual(ownArgv("  ~  ", HOME), [HOME]);
   for (const [bad, why] of [["", /empty/], ["   ", /empty/], ["echo 'open", /never closed/], ["a\nb", /one line/], [Array(70).fill("w").join(" "), /more than 64 words/]]) assert.throws(() => ownArgv(bad, HOME), why, JSON.stringify(bad));
@@ -46,7 +46,7 @@ test("add: a name, a command, how often and a time limit, checked; on by default
   ]) assert.throws(() => ownAdd([], body, HOME), why, JSON.stringify(body));
   const full = Array.from({length: OWN_MAX}, (_, i) => ownCheck({id: "own-w" + i, name: "w" + i, command: "true"}, HOME));
   assert.throws(() => ownAdd(full, {name: "one more", command: "true"}, HOME), e => e.code === 409);
-  assert.throws(() => ownAdd([ownCheck({id: "own-a", name: "Nightly report", command: "true"}, HOME)], {name: "nightly  report", command: "true"}, HOME), /already have a watcher called "Nightly report"/);
+  assert.throws(() => ownAdd([ownCheck({id: "own-a", name: "Nightly report", command: "true"}, HOME)], {name: "nightly  report", command: "true"}, HOME), /You already have a watcher called "Nightly report"\./);
 });
 
 test("edit and delete: any of name, command, every, time limit, on; the id stays; an unknown one is a 404", () => {

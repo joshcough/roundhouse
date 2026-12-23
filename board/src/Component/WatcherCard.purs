@@ -33,7 +33,7 @@ import Component.WatchersHelpers (watcherBit)
 import Data.Array (any, elem, filter, find, length, mapMaybe, mapWithIndex, nub, null)
 import Data.Int (floor, round)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
-import Data.String (joinWith, take)
+import Data.String (drop, joinWith, take, toUpper)
 import Data.Tuple (Tuple(..))
 import Halogen.HTML as HH
 import Halogen.HTML.Elements.Keyed as HK
@@ -55,13 +55,17 @@ type Props =
   , loadedAt :: Number
   }
 
+-- | "filed" → "Filed": a pass's action tag in sentence case (UI review, story #432).
+upperFirst :: String -> String
+upperFirst s = toUpper (take 1 s) <> drop 1 s
+
 sheet :: forall w. Props -> HH.HTML w Action
 sheet p =
   HH.div [ cls [ "sheet", "watcher-sheet" ], testId "board.watcherCard", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") (p.label <> " watcher") ]
     [ HH.div [ cls [ "sheet-body" ] ]
         ( [ HH.div [ cls [ "watcher-card-head" ] ]
               [ HH.h2_ [ HH.text p.label ]
-              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherClose, testId "board.watcherCard.close" ] [ HH.text "Close" ]
+              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherClose, testId "board.watcherCard.close", cls [ "watcher-close" ] ] [ HH.text "Close" ]
               ]
           ]
             <> case p.card of
@@ -167,7 +171,7 @@ runStatusText elapsed limit = joinWith " · " (maybe [] (\ms -> [ "for " <> elap
 
 -- | What Run now does, beside it while nothing runs.
 runHint :: Maybe Number -> String
-runHint limit = "Checks once now, without waiting for the next run." <> maybe "" (\l -> " A run is stopped if it goes past " <> limitText l <> ".") limit
+runHint limit = "Runs once now, without waiting for the next run." <> maybe "" (\l -> " A run is stopped if it goes past " <> limitText l <> ".") limit
 
 -- | Under a kept pass with no output: why (i: its place, newest first; the bridge keeps the newest keep outputs).
 outputNote :: Int -> Int -> String
@@ -310,7 +314,7 @@ passRow p c open i ps =
 actionRow :: forall w. Props -> WatcherCard -> WatcherAction -> HH.HTML w Action
 actionRow p c a =
   HH.li [ cls [ "watcher-action" ] ]
-    [ HH.span [ cls [ "watcher-did", "tone-" <> didTone a.did ] ] [ HH.text a.did ]
+    [ HH.span [ cls [ "watcher-did", "tone-" <> didTone a.did ] ] [ HH.text (upperFirst a.did) ]
     , HH.span [ cls [ "watcher-action-text" ] ]
         ( [ HH.text a.text ]
             <> maybe [] (\n -> [ HH.text " ", todoLink p n ("#" <> show n), HH.text " ", stateOf n ]) a.todo

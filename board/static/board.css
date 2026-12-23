@@ -304,6 +304,9 @@ a { color: var(--accent); }
 /* a watcher's card (to-do #710, Component.WatcherCard): what it watches, what it will do, what it did */
 .watcher-sheet { align-items: flex-start; }
 .watcher-sheet .sheet-body { max-width: 640px; padding: 14px 18px 18px; }
+.watcher-sheet .chip.watcher-close { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 15px; }
+.watcher-sheet .ref { min-height: 36px; display: inline-flex; align-items: center; }
+@media (pointer: coarse) { .watcher-sheet .chip.watcher-close, .watcher-sheet .ref { min-height: 44px; } }
 .watcher-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: -14px; background: var(--panel); padding: 2px 0 8px; margin-top: -2px; z-index: 1; }
 .watcher-card-head h2 { font-size: 16px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .watcher-about { margin: 0 0 8px; }

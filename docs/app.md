@@ -40,7 +40,10 @@ Account Holder or an Admin (with your own ids if you changed them):
    select the group, Continue, Assign, Done. Then Save, and Confirm if a warning appears.
 3. **The widget's App ID**, `com.joshcough.nightroll.chat.dev.widgets`. If it is not in the list, register it first:
    the add button (+), **App IDs**, Continue, type App, Continue, a description, **Explicit**, that id, tick
-   **App Groups**, Continue, Register. Then give it the group as in step 2.
+   **App Groups**, Continue, Register. Then give it the group as in step 2: Edit, App Groups, **Configure**, select
+   the group, Assign, Save. Ticking the box alone is not enough: Apple then signs the widget with no group, and an
+   App Store Connect key cannot assign it ("Authentication failed: Make sure a bearer token was provided"). The check
+   says "is not assigned to" when an active development profile shows this.
 4. Run `app/tools/build-ipad.sh` again. It should print "Widget included".
 
 Changing an App ID makes the provisioning profiles that contain it invalid. The profiles Xcode manages are not listed on

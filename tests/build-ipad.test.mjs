@@ -46,7 +46,8 @@ function run({ args = [], env = {}, answer, profiles = [], xcodebuild = "echo '*
         globalThis.fetch = async (url, o = {}) => {
           appendFileSync(${JSON.stringify(log)}, "apple " + (o.method ?? "GET") + " " + decodeURIComponent(url) + "\\n");
           if (!/^Bearer [\\w-]+\\.[\\w-]+\\.[\\w-]{86}$/.test(o.headers.authorization)) return new Response("", { status: 401 });
-          const a = ${JSON.stringify(answer)};
+          const all = ${JSON.stringify(answer)};
+          const a = all?.profiles && /\\/v1\\/profiles/.test(url) ? all.profiles : all?.profiles ? all.bundleIds : all;
           return typeof a === "number" ? new Response("", { status: a }) : Response.json(a);
         };`);
       node = `--import=${pathToFileURL(mock).href}`;
@@ -78,6 +79,22 @@ test("Apple has App Groups on both App IDs: builds the full app", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(spec(r), "project.yml");
   assert.deepEqual(widgetLines(r), ["Widget included: Apple has App Groups switched on for the app and the widget."]);
+});
+
+test("App Groups ticked but the group never assigned (to-do #2193): an active dev profile shows it, the widget is left out", () => {
+  const caps = apple({ [APP]: ["APP_GROUPS"], [WIDGET]: ["APP_GROUPS"] });
+  const devProfiles = (...pairs) => ({
+    data: pairs.map(([id, group], i) => ({ type: "profiles", attributes: { profileContent: Buffer.from(profile(id, group), "latin1").toString("base64") },
+      relationships: { bundleId: { data: { type: "bundleIds", id: `b${i}` } } } })),
+    included: pairs.map(([id], i) => ({ type: "bundleIds", id: `b${i}`, attributes: { identifier: id } })),
+  });
+  const none = run({ answer: { bundleIds: caps, profiles: devProfiles([APP, GROUP], [WIDGET, ""]) } });
+  assert.equal(none.status, 0, none.stderr);
+  assert.equal(spec(none), "project-nowidget.yml");
+  assert.deepEqual(widgetLines(none), [`Widget left out: App Groups is switched on but ${GROUP} is not assigned to ${WIDGET} (App Groups, Configure, select it, Assign). To add it, see "Allow the widget" in docs/app.md.`]);
+  assert.match(none.log, /^apple GET .*\/v1\/profiles\?.*filter\[profileState\]=ACTIVE/m);
+  assert.equal(spec(run({ answer: { bundleIds: caps, profiles: devProfiles([APP, GROUP], [WIDGET, GROUP]) } })), "project.yml", "assigned");
+  assert.equal(spec(run({ answer: { bundleIds: caps, profiles: devProfiles() } })), "project.yml", "no profiles: the capability decides");
 });
 
 test("App Groups on the app only: the widget is left out and only its id is named", () => {

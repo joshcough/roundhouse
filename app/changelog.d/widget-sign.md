@@ -1,0 +1,1 @@
+- Device builds: the widget check now also sees when App Groups is ticked on an App ID but the group was never assigned to it, and leaves the widget out with that reason instead of failing at signing (to-do #2193).

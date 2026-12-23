@@ -1,15 +1,15 @@
 {
  "configured": true,
- "last": "1797391762.1aaetxr",
- "checkedAt": 1797391761384,
+ "last": "1798006450.1aaetxr~1v0lzi4",
+ "checkedAt": 1798006449274,
  "repos": [
   {
    "repo": "acme/app",
-   "at": 1797391761384
+   "at": 1798006449274
   },
   {
    "repo": "acme/tools",
-   "at": 1797391761384
+   "at": 1798006449274
   },
   {
    "repo": "acme/site",
@@ -406,5 +406,92 @@
   }
  ],
  "errors": [],
- "next": "acme/app#12"
+ "next": "acme/app#12",
+ "work": {
+  "running": [
+   {
+    "kind": "agent",
+    "id": "w1",
+    "title": "Piano store build",
+    "state": "running",
+    "since": 1798006446218,
+    "story": "acme/app#14"
+   },
+   {
+    "kind": "agent",
+    "id": "w5",
+    "title": "Metronome sound pass",
+    "state": "paused",
+    "since": 1798006447193
+   }
+  ],
+  "next": [
+   {
+    "kind": "todo",
+    "id": 10,
+    "title": "Publish the rate limiter docs",
+    "priority": "normal"
+   },
+   {
+    "kind": "story",
+    "ref": "acme/app#12",
+    "title": "Sign in with a passkey",
+    "rank": 1
+   },
+   {
+    "kind": "story",
+    "ref": "acme/tools#7",
+    "title": "Nightly backups of the song library",
+    "rank": 4
+   },
+   {
+    "kind": "story",
+    "ref": "acme/app#21",
+    "title": "Dark icon for the home screen"
+   }
+  ],
+  "later": [
+   {
+    "kind": "todo",
+    "id": 2,
+    "title": "Upload the Piano build",
+    "priority": "normal",
+    "waits": [
+     {
+      "todo": 1,
+      "title": "Create the Piano app record in App Store Connect"
+     },
+     {
+      "agent": "w1",
+      "label": "Piano store build"
+     }
+    ]
+   },
+   {
+    "kind": "todo",
+    "id": 3,
+    "title": "Install the Piano build on your iPad",
+    "priority": "normal",
+    "waits": [
+     {
+      "todo": 2,
+      "title": "Upload the Piano build"
+     }
+    ]
+   },
+   {
+    "kind": "todo",
+    "id": 5,
+    "title": "Ship the rate limiter once it merges",
+    "priority": "normal",
+    "story": "acme/app#16",
+    "waits": [
+     {
+      "change": "shop-api!41",
+      "label": "!41"
+     }
+    ]
+   }
+  ]
+ }
 }

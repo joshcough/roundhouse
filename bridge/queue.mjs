@@ -21,7 +21,7 @@
 // The server adds the line as a terminal row of kind "queueready" (the bridge's own: never owed, never an outage);
 // tools/term-watch.sh and tools/ear-core.mjs print it as `QUEUE READY: #12 Title (high); #9 Other (normal)`.
 // Pure: no reads, no writes, no clock (the server passes now and the loaded stores).
-import {todoReady, todoPriorityRank, todoTurn} from "./todos.mjs";
+import {todoReady, todoPriorityRank, todoTurn, todoWaits, todoStarted} from "./todos.mjs";
 import {liveWorkerRows} from "./agents.mjs";
 import {OWNER_ONLY_AC, claudeOpen} from "../tools/stories-format.mjs";
 
@@ -119,7 +119,53 @@ export const storyWorkable = (s, owners = []) => !!s && s.state === "ready" && !
 // trusted, unblocked, no open PR or live agent; `on` empty: no to-do or agent carries it) with at least one open
 // criterion that does not need the owner. → [{ref, title}]
 export function queueReadyStories(stories, owners = []) {
-  return (Array.isArray(stories) ? stories : []).filter(s => storyWorkable(s, owners)).map(s => ({ref: String(s.ref), title: String(s.title || "")}));
+  return (Array.isArray(stories) ? stories : []).filter(s => storyWorkable(s, owners)).map(s => ({ref: String(s.ref), title: String(s.title || ""), ...(Number.isInteger(s.rank) ? {rank: s.rank} : {})}));
+}
+// ---- the work order (story #399: "I can't tell what order we are planning to work on things") ----
+// THE one answer to "what will Claude do next, and after that": the live workers (liveWorkerRows, oldest first), then the
+// ready for-claude to-dos (queueReadyRows: priority, then oldest), then the ready stories with a criterion Claude can
+// meet (queueReadyStories: rank order); `later`: Claude's to-dos and stories that wait (on a row, an agent, a change, a
+// start time, a hold) or are marked for the owner, each with what it waits on. QUEUE READY, the Stop hook's work check
+// (GET /v1/queue-ready) and the Plan tab's Up next (GET /v1/stories `work`) all read this, so they never disagree
+// (tests/work-order.test.mjs pins it). Pure. agents: agents.json rows (young ones too); box: a settled todos.json;
+// stories: storiesView rows (joined: state, on); owners: ownerNamesLoad. → {running, todos, stories, later}
+export const WORK_ORDER_MAX = 50;
+export function workQueue({agents = [], box = {todos: []}, stories = [], owners = [], now = Date.now()} = {}) {
+  const tb = box && Array.isArray(box.todos) ? box : {todos: []};
+  const running = liveRows(agents).slice().sort((a, b) => (+a.startedAt || 0) - (+b.startedAt || 0));
+  const todos = queueReadyRows(tb, now), held = queueHoldsWork(tb);
+  const ready = held ? [] : queueReadyStories(stories, owners);
+  const byId = new Map(tb.todos.map(x => [x.id, x])), hold = queueHoldOn(tb), readyIds = new Set(todos.map(t => t.id));
+  const laterTodos = tb.todos.filter(t => !t.done && !queueIsHold(t) && todoTurn(t) === "claude" && !todoStarted(t) && !readyIds.has(t.id))
+    .map(t => {
+      const w = todoWaits(tb, t, byId, now).map(x => x.notBefore != null ? {notBefore: x.notBefore} : x.todo != null ? {todo: x.todo, title: String((byId.get(x.todo) || {}).title || "")} :
+        x.change != null ? {change: x.change, label: x.label || x.change, ...(x.st ? {problem: x.st} : {})} : {agent: x.agent, label: x.label || x.agent, ...(x.st ? {problem: x.st} : {})});
+      if (held) w.push({label: "the hold on new work"});
+      else if (hold && queueWaitsOnInstall(t)) w.push({label: "the install hold"});
+      return w.length ? {t, waits: w} : null;
+    }).filter(Boolean)
+    .sort((a, b) => todoPriorityRank(a.t) - todoPriorityRank(b.t) || (a.t.created || 0) - (b.t.created || 0) || a.t.id - b.t.id);
+  // stories nobody is on that Claude could work but for a wait: an open blocker, the owner's mark, or a hold on new work
+  const laterStories = (Array.isArray(stories) ? stories : []).filter(s => s && s.trusted !== false && (s.state === "ready" || s.state === "blocked") && !(Array.isArray(s.on) && s.on.length) &&
+    claudeOpen(s.criteria, owners).length > 0 && !(!held && storyWorkable(s, owners)))
+    .map(s => ({s, waits: [...(s.blockedBy || []).filter(b => b && b.open).map(b => ({story: String(b.ref), title: String(b.title || "")})), ...(s.waitsOnOwner ? [{owner: true}] : []), ...(held ? [{label: "the hold on new work"}] : [])]}))
+    .filter(x => x.waits.length);
+  return {running, todos, stories: ready, later: [...laterTodos, ...laterStories]};
+}
+const storyOf = x => x && typeof x.story === "string" && x.story ? {story: x.story} : {};
+// The served work order (GET /v1/stories `work`; the board draws it, words and all, with views/work-order.mjs).
+//   running: [{kind: "agent", id, title, state, since, story?, todos?}]
+//   next:    [{kind: "todo", id, title, priority, story?} | {kind: "story", ref, title, rank?}]
+//   later:   the same with `waits`: a to-do's as GET /v1/todos serves them ({todo, title} | {agent, label, problem?} |
+//            {change, label, problem?} | {notBefore} | {label}); a story's {story, title} | {owner: true} | {label}.
+export function workOrderServed(q) {
+  const todo = t => ({kind: "todo", id: t.id, title: String(t.title || ""), priority: PRIO_WORD[todoPriorityRank(t)], ...storyOf(t)});
+  const story = s => ({kind: "story", ref: String(s.ref), title: String(s.title || ""), ...(Number.isInteger(s.rank) ? {rank: s.rank} : {})});
+  return {
+    running: q.running.slice(0, WORK_ORDER_MAX).map(a => ({kind: "agent", id: String(a.id), title: String(a.label || a.id), state: a.state, since: +a.startedAt || 0, ...storyOf(a), ...(Array.isArray(a.todoIds) && a.todoIds.length ? {todos: a.todoIds.slice(0, 10)} : {})})),
+    next: [...q.todos.map(todo), ...q.stories.map(story)].slice(0, WORK_ORDER_MAX),
+    later: q.later.slice(0, WORK_ORDER_MAX).map(x => ({...(x.t ? todo(x.t) : story(x.s)), waits: x.waits})),
+  };
 }
 // The signature of a ready list: the same list is not said again for QUEUE_REPEAT_MS.
 export const queueSig = (rows, stories = []) => [...(rows || []).map(t => "#" + t.id), ...(stories || []).map(s => s.ref)].join(",");

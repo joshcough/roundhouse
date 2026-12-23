@@ -50,7 +50,7 @@ draw x =
         }
     )
   where
-  pageOf ss = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: ss, errors: [], next: Nothing, more: false, error: Nothing }
+  pageOf ss = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: ss, errors: [], next: Nothing, more: false, error: Nothing, work: Nothing }
 
 gprops :: Array Story -> GraphPanel.Props
 gprops ss =
@@ -109,7 +109,7 @@ spec = describe "Plan live (story #177)" do
     map _.ref g.upNext `shouldEqual` [ "acme/app#12", "acme/app#16", "acme/tools#7", "acme/tools#9", "acme/app#21", "acme/app#23" ]
     map _.ref g.inProgress `shouldEqual` [ "acme/app#14" ]
     map _.ref g.done `shouldEqual` [ "acme/app#9", "acme/app#5", "acme/tools#3" ]
-    planCount g `shouldEqual` "6 up next · 1 in progress · 3 done"
+    planCount g `shouldEqual` "6 not started · 1 in progress · 3 done"
     -- a to-do alone is not in progress; a paused agent or an open pull request is
     let s16 = find (\s -> s.ref == "acme/app#16") pg.stories
     (inProgress <$> s16) `shouldEqual` Just false
@@ -197,7 +197,7 @@ spec = describe "Plan live (story #177)" do
         has "testid=ai.jira.open" sp `shouldEqual` false
   it "story #248: a project with no stories says the Project menu hides them, never \"No stories yet\"" do
     let
-      f sc = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: PlanPanel.noOrder, plan: applyStories now { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: [], errors: [], next: Nothing, more: false, error: Nothing } noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes, graph: Nothing, scope: sc })
+      f sc = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: PlanPanel.noOrder, plan: applyStories now { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: [], errors: [], next: Nothing, more: false, error: Nothing, work: Nothing } noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes, graph: Nothing, scope: sc })
     has "text=No stories in docs" (f (Just "in docs")) `shouldEqual` true
     has "text=Pick All projects on the lane bar to see every story." (f (Just "in docs")) `shouldEqual` true
     has "text=No stories yet" (f Nothing) `shouldEqual` true

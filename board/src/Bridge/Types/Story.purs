@@ -59,6 +59,7 @@ type Story =
   , on :: Array OnIt
   , state :: String -- not-trusted | done | dropped | blocked | doing | ready (served)
   , worked :: Boolean -- blocked, and someone is on it anyway
+  , waitsOnOwner :: Boolean -- marked waits-on-owner (stories.mjs wait-owner): never Claude's work until he says go
   }
 
 -- | A repo the watcher reads; error: its last read failed (its stories are the ones it had before).
@@ -77,6 +78,7 @@ type StoriesPage =
   , next :: Maybe String
   , more :: Boolean
   , error :: Maybe String -- stories.json does not parse (the bridge says so)
+  , work :: Maybe Json -- story #399: the work order (Bridge.Types.WorkOrder makes its words); Nothing from an older bridge
   }
 
 decodeLink :: Json -> Maybe StoryLink
@@ -135,6 +137,7 @@ decodeStory j = do
     , on: mapMaybe decodeOn (arr o "on")
     , state: strOr "" o "state"
     , worked: boolOr false o "worked"
+    , waitsOnOwner: boolOr false o "waitsOnOwner"
     }
 
 decodeStoriesPage :: Json -> Maybe StoriesPage
@@ -159,6 +162,7 @@ decodeStoriesPage j = do
     , next: nonEmpty (str o "next")
     , more: boolOr false o "more"
     , error: nonEmpty (str o "error")
+    , work: field o "work"
     }
 
 nonEmpty :: Maybe String -> Maybe String

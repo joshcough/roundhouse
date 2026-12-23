@@ -92,7 +92,7 @@ spec = describe "Plan work order (story #399)" do
     movePlace [ st "a/a#1" Nothing "ready" [] "", st "a/a#2" Nothing "ready" [] "" ] "a/a#2" 0 `shouldEqual` Just Top
   it "the list: the numbers, the warning line, a grip per Up next row on the Mac's board only" do
     let
-      page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing }
+      page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing, work: Nothing }
       draw o = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: o, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
       mac = draw PlanPanel.noOrder { canDrag = true }
     has "testid=ai.plan.grip.a/a#30" mac `shouldEqual` true
@@ -100,3 +100,20 @@ spec = describe "Plan work order (story #399)" do
     has "testid=ai.plan.ahead.a/a#34" mac `shouldEqual` true
     has "testid=ai.plan.rank.a/a#30" mac `shouldEqual` true
     has "testid=ai.plan.grip.a/a#30" (draw PlanPanel.noOrder) `shouldEqual` false
+  it "story #399 AC1-AC4: the work order opens the list: Up next numbered from what runs, then ready to-dos and stories; Later says what each waits on and until when" do
+    let
+      work = hush (jsonParser """{"running": [{"kind": "agent", "id": "w1", "title": "Plan order", "state": "running", "since": 0, "story": "a/a#31"}], "next": [{"kind": "todo", "id": 12, "title": "Fix CI", "priority": "high"}, {"kind": "story", "ref": "a/a#30", "title": "T a/a#30", "rank": 2}], "later": [{"kind": "todo", "id": 14, "title": "Ship it", "priority": "normal", "waits": [{"todo": 12, "title": "Fix CI"}]}, {"kind": "story", "ref": "a/a#34", "title": "T a/a#34", "rank": 3, "waits": [{"story": "a/a#36", "title": "T a/a#36"}]}]}""")
+      page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing, work }
+      f = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: PlanPanel.noOrder, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
+      rows = filter (\x -> x == "testid=ai.plan.work.row.agent:w1" || x == "testid=ai.plan.work.row.todo:12" || x == "testid=ai.plan.work.row.story:a/a#30" || x == "testid=ai.plan.work.row.todo:14") f
+    rows `shouldEqual` [ "testid=ai.plan.work.row.agent:w1", "testid=ai.plan.work.row.todo:12", "testid=ai.plan.work.row.story:a/a#30", "testid=ai.plan.work.row.todo:14" ]
+    has "text=Up next 3" f `shouldEqual` true
+    has "text=Running now 1" f `shouldEqual` true
+    has "text=Then, in order 2" f `shouldEqual` true
+    has "text=Later 2" f `shouldEqual` true
+    has "text=High priority" f `shouldEqual` true
+    has "text=Number 1 in the story order" f `shouldEqual` true
+    has "text=After to-do #12 is done: Fix CI" f `shouldEqual` true
+    has "text=After story a#36 is closed: T a/a#36" f `shouldEqual` true
+    has "text=Blocked" f `shouldEqual` true
+    has "testid=ai.plan.next" f `shouldEqual` false

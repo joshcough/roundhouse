@@ -425,7 +425,7 @@ const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when e
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {AUTOFIX_FILE, autofixLoad, autofixSave, autofixSet, autofixCovers, autofixPass, autofixServed, autofixOverlay} from "./autofix.mjs"; // story #327
 import {runTermBoard} from "./termboard.mjs";
-import {queueWorkers, queueLimitOf, queuePaceOf, queuePauseOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
+import {queueWorkers, queueLimitOf, queuePaceOf, queuePauseOf, queueReadyRows, queueHoldsWork, queueReadyStories, workQueue, workOrderServed, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, compactNote, compactText, COMPACT_NOTE_MAX, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
@@ -4097,32 +4097,48 @@ const QUEUE_GRACE = envMs("BRIDGE_QUEUE_GRACE_MS", QUEUE_GRACE_MS); // a drop is
 const QUEUE_IDLE = envMs("BRIDGE_QUEUE_IDLE_MS", QUEUE_IDLE_MS), QUEUE_REPEAT = envMs("BRIDGE_QUEUE_REPEAT_MS", QUEUE_REPEAT_MS);
 // When the registered AI's main thread ended its last turn (its last hook was Stop), else null (working, or unknown).
 const queueIdleSince = () => aiSession && aiHook && aiHook.session === aiSession.id && aiHook.event === "Stop" ? aiHook.at : null;
-// The ready stories Claude can work on (bridge/queue.mjs queueReadyStories), from the stored snapshot joined with the
-// to-dos and agents (a story a to-do or a live agent carries is not ready to start). [] with no snapshot.
-function queueStoriesNow(todos, agents) {
+// The stored stories snapshot joined with the to-dos and agents (storiesView rows: state, on), [] with none.
+function queueStoryRows(todos, agents) {
   try {
-    if (queueHoldsWork({todos})) return []; // "Hold: no new workers ..." (#1394)
     const sb = storiesLoad(STORIES_FILE);
     if (!sb || sb.bad) return [];
-    return queueReadyStories(storiesView(sb, null, {todos, agents}).stories, ownerNamesLoad(STATE_DIR)); // his name in a criterion: "the owner" (private-words.txt "@owner" lines)
+    return storiesView(sb, null, {todos, agents}).stories;
   } catch (err) { console.error("queue ready (stories): " + err.message); return []; }
+}
+// The work order now (bridge/queue.mjs workQueue, story #399): THE one list QUEUE READY, the Stop hook (GET /v1/queue-ready)
+// and the Plan tab (GET /v1/stories `work`) read. rows: agents.json rows (young ones too); box: a settled todos.json.
+function workNow(rows, box, now = Date.now()) {
+  return workQueue({agents: rows, box, stories: queueStoryRows(box.todos, rows), owners: ownerNamesLoad(STATE_DIR), now}); // his name in a criterion: "the owner" (private-words.txt "@owner" lines)
 }
 // The work available now, for the Stop hook (GET /v1/queue-ready): the same lists the QUEUE READY line names.
 function queueNow() {
   const {rows, live} = queueWorkers(agentsLoad(AGENTS_FILE)); // the QUEUE READY line's own count
-  const now = Date.now(), box = todosReadable(TODOS_FILE) ? todosSettled(null) : {todos: []}, ready = todosReadable(TODOS_FILE) ? queueReadyRows(box, now) : [];
-  const stories = queueStoriesNow(box.todos, rows), {limit, paced} = queueLimitNow();
+  const box = todosReadable(TODOS_FILE) ? todosSettled(null) : {todos: []}, w = workNow(rows, box), ready = w.todos, stories = w.stories;
+  const {limit, paced} = queueLimitNow();
   const slots = {free: Math.max(0, limit - live), limit, ...(paced ? {paced: true} : {})};
   const any = limit > 0 && ready.length + stories.length > 0; // a limit of 0 (paused by the pacing rules, or the plan used up): no work to start, the Stop hook refuses nothing
   return {live, limit, ...(limit > 0 ? {} : {paused: true}), free: slots.free, todos: ready.slice(0, QUEUE_IDS_MAX).map(t => ({id: t.id, title: t.title})), stories: stories.slice(0, QUEUE_IDS_MAX), sig: queueSig(ready, stories), text: any ? queueText(ready, {...slots, free: Math.max(1, slots.free)}, stories) : ""};
 }
+// GET /v1/stories: the stories view with the work order (story #399, `work`: workOrderServed of workNow), whose own mark
+// joins `last`, so a board asking ?since= gets the whole answer again when either changed.
+function storiesWithWork(since) {
+  const {rows} = queueWorkers(agentsLoad(AGENTS_FILE)), box = todosReadable(TODOS_FILE) ? todosSettled(null) : {todos: []};
+  const v = storiesView(storiesLoad(STORIES_FILE), null, {todos: box.todos, agents: rows});
+  if (!v.configured) return v; // no stories yet: the Plan tab shows how to set them up, not a work order
+  let work = null;
+  try { work = workOrderServed(workQueue({agents: rows, box, stories: v.stories, owners: ownerNamesLoad(STATE_DIR), now: Date.now()})); } catch (err) { console.error("work order: " + err.message); }
+  if (!work) return since != null && since !== "" && v.last === String(since) ? {last: v.last, unchanged: true, checkedAt: v.checkedAt} : v;
+  const last = (v.last || "") + "~" + workMark(JSON.stringify(work));
+  if (since != null && since !== "" && last === String(since)) return {last, unchanged: true, ...(v.checkedAt != null ? {checkedAt: v.checkedAt} : {})};
+  return {...v, last, work};
+}
+function workMark(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
 function queueReadyCheck(abox, tbox) {
   try {
     if (!abox) { abox = agentsLoad(AGENTS_FILE); if (!agentsLoaded(abox)) return; } // not loaded: no count, no drop
     const {rows, live, ids} = queueWorkers(abox);
     if (!todosReadable(TODOS_FILE)) return;
-    const now = Date.now(), box = tbox || todosSettled(null), ready = queueReadyRows(box, now);
-    const stories = queueStoriesNow(box.todos, rows);
+    const now = Date.now(), box = tbox || todosSettled(null), w = workNow(rows, box, now), ready = w.todos, stories = w.stories;
     const {limit, paced} = queueLimitNow(); // plan pacing on: the paced limit (story #191); 0 (plan used up): no line
     const n = ready.length + stories.length;
     const why = queueStep(queueState, {running: live, live: ids, limit, ready: limit > 0 ? n : 0, now, remindMs: QUEUE_REMIND, graceMs: QUEUE_GRACE, idleSince: queueIdleSince(), idleMs: QUEUE_IDLE, repeatMs: QUEUE_REPEAT, sig: queueSig(ready, stories)});
@@ -5269,7 +5285,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/v1/stories") { // the stories list (docs/stories.md): GET ?since=last from the boards; POST only from this Mac (the Stories watcher)
     const joined = box => storiesView(box, null, {todos: todosLoad(TODOS_FILE).todos, agents: agentsLoad(AGENTS_FILE).agents});
-    if (req.method === "GET") return json(res, 200, storiesView(storiesLoad(STORIES_FILE), url.searchParams.get("since"), {todos: todosLoad(TODOS_FILE).todos, agents: agentsLoad(AGENTS_FILE).agents}));
+    if (req.method === "GET") return json(res, 200, storiesWithWork(url.searchParams.get("since")));
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`stories sync refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }

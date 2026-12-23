@@ -244,12 +244,12 @@ test("apns O3: notifyTodo — Your turn + the title (cut to 110), thread todos, 
 });
 
 // A real bridge process with a fake APNs: the badge it counts, and the one "Your turn" push per row.
-async function pushBridge(t, {key = true, gap = 0} = {}) {
+async function pushBridge(t, {key = true, gap = 0, work = false} = {}) { // work: the finished-card push (story #392) is off unless asked, so the to-do tests count only their own pushes
   const F = await fakeApns(); t.after(() => F.server.close());
   const dir = key ? dirWithKey().dir : mkdtempSync(path.join(tmpdir(), "nr-apns-nokey-"));
   const {spawn} = await import("node:child_process"), port = testPort(), jobs = tempDir(t, "nr-apnsb-");
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--no-claude", "--port", String(port), "--jobs-dir", jobs],
-    {stdio: "ignore", env: {...process.env, BRIDGE_APNS_DIR: dir, BRIDGE_APNS_TEST_HOST: F.url, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + testPort(), ...(gap ? {BRIDGE_BADGE_GAP_MS: String(gap)} : {})}});
+    {stdio: "ignore", env: {...process.env, BRIDGE_APNS_DIR: dir, BRIDGE_APNS_TEST_HOST: F.url, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + testPort(), BRIDGE_PUSH_WORK_DONE: work ? "on" : "off", ...(gap ? {BRIDGE_BADGE_GAP_MS: String(gap)} : {})}});
   stopFirst(t, child);
   const base = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   await healthUp(base);
@@ -478,4 +478,30 @@ test("apns #329: forget drops the token; registering again without profile clear
   assert.deepEqual(forDevice(base, {label: "W"}).aps.alert, {title: "t", body: "b", subtitle: "W"});
   assert.deepEqual(base.aps.alert, {title: "t", body: "b"}, "the shared payload is never changed");
   assert.deepEqual(forDevice({aps: {badge: 2}}, {label: "W", profile: "p"}), {aps: {badge: 2}, profile: "p"}, "a badge-only push gets no alert");
+});
+
+test("apns story #392: notifyCard — one push per card to the chat devices, collapse id per card, payload {aps, card}; off = nothing", async t => {
+  const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
+  const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development"});
+  p.register({app: "guitar", bundleId: "com.j.guitar", token: TOKEN2, env: "development"});
+  assert.deepEqual(await p.notifyCard({key: "story:o/r#9", title: "Metronome", outcome: "failed"}, ["chat"]), {sent: 1, tried: 1});
+  const {headers, body} = F.seen[0], j = JSON.parse(body);
+  assert.equal(headers["apns-collapse-id"], "card-story_o_r_9");
+  assert.deepEqual(j, {aps: {alert: {title: "Work failed", body: "Metronome"}, sound: "default", "thread-id": "work", "interruption-level": "active"}, card: "story:o/r#9"});
+  const off = createApns({dir: mkdtempSync(path.join(tmpdir(), "nr-apns-off-")), log: () => {}});
+  assert.deepEqual(await off.notifyCard({key: "todo:1", title: "x", outcome: "done"}, ["chat"]), {sent: 0, off: true});
+});
+
+test("bridge story #392: a card's agent finishing pushes one 'Work finished'; the switch off pushes none", async t => {
+  for (const work of [true, false]) {
+    const B = await pushBridge(t, {work});
+    await B.post("/v1/agents", {id: "w1", event: "start", label: "Fix the tick"});
+    await B.settle();
+    assert.equal(B.F.seen.filter(s => JSON.parse(s.body).card).length, 0, "a running agent pushes nothing");
+    await B.post("/v1/agents", {id: "w1", event: "done", state: "done"});
+    await B.settle(); await B.settle();
+    const cards = B.F.seen.map(s => JSON.parse(s.body)).filter(j => j.card);
+    assert.deepEqual(cards.map(j => [j.aps.alert.title, j.aps.alert.body]), work ? [["Work finished", "Fix the tick"]] : []);
+  }
 });

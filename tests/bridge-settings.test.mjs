@@ -29,7 +29,7 @@ const rid = () => R.b64u(crypto.randomBytes(16));
 test("precedence: a flag, then the settings file, then the launch agent's env, then the default (off, ntfy.sh)", () => {
   const env = {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_URL: "https://env.example", BRIDGE_MAC_CONFIRM: "1"};
   const all = S.resolveSettings({flags: {}, file: {}, env: {}});
-  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.value, v.source]])), {phoneRelay: [false, "default"], phoneRelayBoard: [false, "default"], phoneRelayUrl: ["", "default"], agentShowAfter: [10, "default"], macConfirm: [false, "default"], compactWhenDone: [false, "default"]});
+  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [v.value, v.source]])), {phoneRelay: [false, "default"], phoneRelayBoard: [false, "default"], phoneRelayUrl: ["", "default"], agentShowAfter: [10, "default"], macConfirm: [false, "default"], compactWhenDone: [false, "default"], pushWorkDone: [true, "default"]});
   const e = S.resolveSettings({flags: {}, file: {}, env});
   assert.deepEqual([e.phoneRelay.value, e.phoneRelay.source, e.phoneRelayUrl.value, e.macConfirm.value], [true, "env", "https://env.example", true]);
   const f = S.resolveSettings({flags: {}, file: {phoneRelay: false, phoneRelayUrl: "https://file.example"}, env});
@@ -88,9 +88,9 @@ test("the words (#312): every setting has a plain label and one help line of wha
     assert.doesNotMatch(x.label + " " + x.help, /settings file|launch agent|--|BRIDGE_|env/, x.key + ": says what it does, not where it is stored");
   }
   // thin bridge M13: served as `source` only; the board words it (views/settings.mjs), the app too (BridgeAdminView fromText)
-  assert.deepEqual(v.map(x => x.source), ["file", "env", "default", "default", "flag", "default"]);
+  assert.deepEqual(v.map(x => x.source), ["file", "env", "default", "default", "flag", "default", "default"]);
   assert.ok(v.every(x => !("from" in x)), "no `from`: the clients word the source");
-  assert.deepEqual(v.map(x => sourceText(x.source)), ["saved from the board or the app", "from the launch agent's setup", "the default", "the default", "set by a flag when the bridge starts (change it there)", "the default"]);
+  assert.deepEqual(v.map(x => sourceText(x.source)), ["saved from the board or the app", "from the launch agent's setup", "the default", "the default", "set by a flag when the bridge starts (change it there)", "the default", "the default"]);
   assert.deepEqual(["", "toString", "nope"].map(sourceText), ["the default", "the default", "the default"], "anything else: the default");
 });
 
@@ -231,7 +231,7 @@ test("the keyed board: reads, saves (0600), a live setting applies at once, the 
   const b = await bridge(t);
   const g = await b.keyed("GET", "/v1/bridge/settings");
   assert.equal(g.status, 200);
-  assert.deepEqual(g.json.settings.map(s => s.key), ["phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "agentShowAfter", "macConfirm"]);
+  assert.deepEqual(g.json.settings.map(s => s.key), ["phoneRelay", "phoneRelayBoard", "phoneRelayUrl", "agentShowAfter", "macConfirm", "pushWorkDone"]);
   assert.equal(g.json.restart.supervised, false); assert.equal(g.json.restartNeeded, false);
   assert.ok(g.json.readOnly.some(r => r.label === "Token" && r.value === "none"));
   assert.ok(!g.text.includes(b.key), "never the board key");

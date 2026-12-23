@@ -95,3 +95,10 @@ gets its pushes exactly as before. See [phone-approvals.md](phone-approvals.md#s
 
 Debug/dev builds register with `env: development` and are pushed through `api.sandbox.push.apple.com`;
 TestFlight/Release builds use `production`. One key works for both.
+
+## Work cards (story #392)
+
+One push when a card in Work finishes (`bridge/cards.mjs`: the board's grouping rule, `cardChanges`; `apns.notifyCard`): title
+"Work finished", "Work failed" or "Needs you", body the card's title; collapse id `card-<key>`, so a card that restarts and
+finishes again replaces its banner. Helpers and jobs never push on their own. The switch is the bridge setting
+`pushWorkDone` ("Push when work finishes", on by default; `--push-work-done on|off`, `BRIDGE_PUSH_WORK_DONE`).

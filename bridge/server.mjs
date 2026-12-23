@@ -389,6 +389,7 @@ import {readPacing, writePacing, pacingChange, pacingLimit, PACING_BODY_MAX} fro
 import {fromRateLimitEvent, recordUsage, readUsage, usageView, quotaCompat} from "./plan-usage.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
+import {cardChanges, cardPushes} from "./cards.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
 import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS} from "./note-repeat.mjs";
@@ -1562,8 +1563,23 @@ function macNotice(n) {
 function saveAgents(box) {
   agentsSave(AGENTS_FILE, box);
   try { const r = notifyChanges(notifySeen, [...(box.agents || []), ...(box.young || []).filter(a => a.state === "failed")]); notifySeen = r.seen; for (const a of r.fire) notice(agentNotice(a)); } catch (err) { console.error("notify: " + err.message); }
+  cardPush(box);
   queueSoon(); // a worker that just left the Work column may free a slot (QUEUE READY)
   youngSoon(box);
+}
+// Story #392: one push when a Work card finishes (its last agent ended; bridge/cards.mjs holds the grouping rule). Seeded at
+// start, so a restart never replays; the switch is the setting "Push when work finishes" (on by default).
+let cardSeen = null; const cardPlaced = new Map();
+function cardPush(box) {
+  try {
+    const todos = (todosLoad(TODOS_FILE).todos || []);
+    const r = cardChanges(cardSeen, box.agents || [], todos, cardPlaced); cardSeen = r.seen;
+    if (!r.fire.length) return;
+    const on = resolveSettings({flags: SETTING_FLAGS, file: readSettingsFile(SETTINGS_PATH).values, env: process.env}).pushWorkDone.value;
+    const stories = (storiesLoad(STORIES_FILE) || {}).stories || [];
+    for (const f of r.fire) console.log(`card ${f.card.key} ${f.outcome}: ${on ? "pushed" : "not pushed (Push when work finishes is off)"}`);
+    if (apns.configured()) for (const p of cardPushes(r.fire, todos, stories, on)) apns.notifyCard(p, NOTE_PUSH_APPS).catch(err => console.error("APNs: " + err.message));
+  } catch (err) { console.error("card push: " + err.message); }
 }
 // A young row is listed when its young time is up (to-do #517), not at the next minute's sweep: one timer, set for the
 // earliest row due, sweeps and saves then (the save sets the next one).
@@ -1594,6 +1610,7 @@ const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel 
 const WATCHERS_HISTORY = path.join(STATE_DIR, WATCHER_HISTORY_FILE); // to-do #710: each watcher's last passes (GET /v1/watchers/<id>)
 const WATCHERS_FILE = path.join(STATE_DIR, "watchers-state.json"); // Watchers (bridge/watchers.mjs): each scheduled job's last pass. Absent until the first beat
 const STORIES_FILE = path.join(STATE_DIR, "stories.json"); // the stories list: bridge/stories-store.mjs. Absent until the Stories watcher's first pass
+try { cardPush(agentsLoad(AGENTS_FILE)); } catch (err) {} // seeds the finished-card watch: a restart never replays
 const STORIES_TALK_FILE = path.join(STATE_DIR, "stories-talk.json"); // the story comments already shown in chat, and Claude's answers still to post
 const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments

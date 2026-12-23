@@ -1,0 +1,1 @@
+- The Work-card grouping rule now has one shared test fixture that both the board and the bridge's "work finished" push must pass; the push now also reads a Jira key from an agent's or to-do's title (when a Jira host is known), as the board does.

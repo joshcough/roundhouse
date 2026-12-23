@@ -1,0 +1,135 @@
+{
+  "about": "Which agents share one Work card. Read by tests/card-contract.test.mjs (bridge/cards.mjs) and board/test/Test/CardContractSpec.purs (ticketIn): both must give `groups`, the cards in order of their first agent, each with its agents in list order. host: the Jira poll's host (null: none).",
+  "cases": [
+    {
+      "name": "a worker, its helper and a job on one to-do; a story worker; a loose agent",
+      "host": null,
+      "todos": [{"id": 41, "title": "Fix the tick"}, {"id": 51, "title": "Part of the story", "story": "acme/app#282"}],
+      "agents": [
+        {"id": "w1", "label": "Build it", "todos": [41]},
+        {"id": "r1", "label": "Review it", "parent": "w1"},
+        {"id": "j1", "label": "Tests", "parent": "r1"},
+        {"id": "s1", "label": "Story work", "story": "Acme/App#282"},
+        {"id": "s2", "label": "Via the to-do", "todos": [51]},
+        {"id": "o1", "label": "Loose"}
+      ],
+      "groups": [
+        {"card": "todo:41", "agents": ["w1", "r1", "j1"]},
+        {"card": "story:acme/app#282", "agents": ["s1", "s2"]},
+        {"card": "agent:o1", "agents": ["o1"]}
+      ]
+    },
+    {
+      "name": "the open to-do an agent works (by id or aka); a done to-do does not count",
+      "host": null,
+      "todos": [{"id": 50, "title": "By hand", "work": {"agent": "h1"}}, {"id": 52, "title": "Done", "done": true, "work": {"agent": "d1"}}],
+      "agents": [
+        {"id": "h1", "label": "Hand"},
+        {"id": "x9", "aka": "h1", "label": "Same worker, restarted"},
+        {"id": "d1", "label": "Old"}
+      ],
+      "groups": [
+        {"card": "todo:50", "agents": ["h1", "x9"]},
+        {"card": "agent:d1", "agents": ["d1"]}
+      ]
+    },
+    {
+      "name": "a restart: the new row has the old one as its parent, by id and by aka",
+      "host": null,
+      "todos": [{"id": 60, "title": "Long job"}],
+      "agents": [
+        {"id": "a1", "aka": "named", "label": "First try", "todos": [60], "state": "failed"},
+        {"id": "a2", "label": "Second try", "parent": "named"},
+        {"id": "a3", "label": "Third try", "parent": "a2"}
+      ],
+      "groups": [{"card": "todo:60", "agents": ["a1", "a2", "a3"]}]
+    },
+    {
+      "name": "a parent chain more than 4 hops long, and a cycle, end on their own card",
+      "host": null,
+      "todos": [],
+      "agents": [
+        {"id": "c0", "label": "root", "todos": [7]},
+        {"id": "c1", "label": "1", "parent": "c0"},
+        {"id": "c2", "label": "2", "parent": "c1"},
+        {"id": "c3", "label": "3", "parent": "c2"},
+        {"id": "c4", "label": "4", "parent": "c3"},
+        {"id": "c5", "label": "5", "parent": "c4"},
+        {"id": "y1", "label": "cycle a", "parent": "y2"},
+        {"id": "y2", "label": "cycle b", "parent": "y1"}
+      ],
+      "groups": [
+        {"card": "todo:7", "agents": ["c0", "c1", "c2", "c3", "c4"]},
+        {"card": "agent:c5", "agents": ["c5"]},
+        {"card": "agent:y1", "agents": ["y1"]},
+        {"card": "agent:y2", "agents": ["y2"]}
+      ]
+    },
+    {
+      "name": "Jira key: a brief's Ticket line, a to-do's Jira ext, a helper with its own brief line",
+      "host": null,
+      "todos": [{"id": 433, "title": "Fix the cache", "ext": "issue:jira:acme.atlassian.net/PROJ-126"}, {"id": 8, "title": "Plain", "ext": "issue:jira:acme.atlassian.net/not a key"}],
+      "agents": [
+        {"id": "wj", "label": "Fix the cache", "todos": [433]},
+        {"id": "wb", "label": "Cache tests", "brief": "Goal: more tests.\nTicket: PROJ-126\nSteps: 1. write them"},
+        {"id": "rv", "label": "Review", "parent": "wb"},
+        {"id": "hb", "label": "Helper", "parent": "wj", "brief": "Ticket: PROJ-777"},
+        {"id": "wn", "label": "Bad ext", "todos": [8]},
+        {"id": "wo", "label": "No ticket word", "brief": "Ticketing: AB-1"}
+      ],
+      "groups": [
+        {"card": "jira:PROJ-126", "agents": ["wj", "wb", "rv"]},
+        {"card": "jira:PROJ-777", "agents": ["hb"]},
+        {"card": "todo:8", "agents": ["wn"]},
+        {"card": "agent:wo", "agents": ["wo"]}
+      ]
+    },
+    {
+      "name": "Jira key by title, the poll names a host: an agent's label, a to-do's title, not a helper's label",
+      "host": "acme.atlassian.net",
+      "todos": [{"id": 90, "title": "[PROJ-200] bucket store"}, {"id": 91, "title": "Clean up the tick"}],
+      "agents": [
+        {"id": "l1", "label": "PROJ-200 bucket store"},
+        {"id": "l2", "label": "Other words", "todos": [90]},
+        {"id": "l3", "label": "PROJ-999 review", "parent": "l2"},
+        {"id": "l4", "label": "Cleanup", "todos": [91]},
+        {"id": "l5", "label": "Fix PROJ-300 later"},
+        {"id": "l6", "label": "CVE-2026-1234 patch"}
+      ],
+      "groups": [
+        {"card": "jira:PROJ-200", "agents": ["l1", "l2", "l3"]},
+        {"card": "todo:91", "agents": ["l4"]},
+        {"card": "agent:l5", "agents": ["l5"]},
+        {"card": "agent:l6", "agents": ["l6"]}
+      ]
+    },
+    {
+      "name": "the same titles with no Jira host known: a title's key is not read",
+      "host": null,
+      "todos": [{"id": 90, "title": "[PROJ-200] bucket store"}, {"id": 92, "title": "UTF-8 cleanup"}],
+      "agents": [
+        {"id": "l1", "label": "PROJ-200 bucket store"},
+        {"id": "l2", "label": "Other words", "todos": [90]},
+        {"id": "l3", "label": "Cleanup", "todos": [92]}
+      ],
+      "groups": [
+        {"card": "agent:l1", "agents": ["l1"]},
+        {"card": "todo:90", "agents": ["l2"]},
+        {"card": "todo:92", "agents": ["l3"]}
+      ]
+    },
+    {
+      "name": "a Jira ext on any to-do makes the host known; a story beats a Jira key",
+      "host": null,
+      "todos": [{"id": 1, "title": "A", "ext": "issue:jira:h.example/AB-1"}, {"id": 51, "title": "B", "story": "acme/app#282"}],
+      "agents": [
+        {"id": "t1", "label": "AB-5 work"},
+        {"id": "t2", "label": "AB-1 story work", "brief": "Ticket: AB-1", "todos": [51]}
+      ],
+      "groups": [
+        {"card": "jira:AB-5", "agents": ["t1"]},
+        {"card": "story:acme/app#282", "agents": ["t2"]}
+      ]
+    }
+  ]
+}

@@ -177,9 +177,14 @@ coordinator rules (one command per call, keep output small, the fast tier). Chat
 | `--agent-step` tick: command + receipt | 131 | 49 | each worker step |
 | Worker brief boilerplate (the skill's brief shape) | 4,041 | 1,497 | each worker, once |
 | Worker report JSON shape | 417 | 154 | each worker, once |
+| Past decisions block at its cap (tools/recall.mjs, story #493) | 1,080 | 400 | each worker the coordinator starts, when the owner said something on its topic |
 | Hook hand-over (watcher was down), wrapper around one message | 774 | 287 | rare |
 | Stop refused because no watcher is alive | 599 | 222 | rare |
 | Refusal of a worker brief with steps but no tick line (names the line to add) | 366 | 136 | rare |
+
+The Past decisions block is a cap, not a typical size: it is left out when nothing matches, and it holds whole lines
+only. Its 400 tokens were added to the worker budget in tests/token-overhead.test.mjs (after the 10%), a deliberate
+choice: up to 400 tokens a worker for fewer repeated corrections (docs/plans/2026-12-23-decision-recall.md).
 
 The Monitor tool's own notification wrapper around a watcher line is Claude Code's, not counted here; the transcript
 numbers below include it.

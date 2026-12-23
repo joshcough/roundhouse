@@ -5,11 +5,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {fixedItems, eventItems, sessionSum, estTokens, skillSource} from "../tools/token-overhead.mjs";
+import {RECALL_CAP_TOKENS} from "../tools/recall.mjs";
 
 const MEASURED = {home: 13557, generic: 12335, worker: 1753}; // tokens, 2026-12-15, one coordinator skill (to-do #570; docs/token-overhead.md)
 // The briefs alone, cut to their new size when the home brief was shortened to arrive whole (to-do #539): 3,518 → 3,007
 const BRIEF_MEASURED = {"brief-home": 3007, "brief-generic": 1785};
 const BUDGET = Object.fromEntries(Object.entries(MEASURED).map(([k, v]) => [k, Math.round(v * 1.1)]));
+// Decision recall (story #493): a worker the coordinator starts may also carry its "Past decisions" block, at most
+// RECALL_CAP_TOKENS. The worker budget grows by exactly that cap (added after the 10%), a decision recorded in
+// docs/token-overhead.md: up to 400 tokens a worker for fewer repeat corrections.
+BUDGET.worker += RECALL_CAP_TOKENS;
 
 test("the fixed overhead of a main session (brief + coordinator skill + config) stays inside its budget", async () => {
   const items = await fixedItems();
@@ -32,7 +37,9 @@ test("what every worker carries (the skill-list entry + the brief boilerplate) s
   const [fixed, events] = [await fixedItems(), await eventItems()];
   const brief = events.find(i => i.id === "worker-brief"), listing = fixed.find(i => i.id === "skill-listing");
   assert.ok(brief.text.length > 1000, "the brief shape was not found in the coordinator skill");
-  const worker = estTokens(brief.text + listing.text);
+  const recall = events.find(i => i.id === "recall-block");
+  assert.ok(estTokens(recall.text) <= RECALL_CAP_TOKENS, `recall block: ${estTokens(recall.text)} tokens, cap ${RECALL_CAP_TOKENS}`);
+  const worker = estTokens(brief.text + listing.text + recall.text);
   assert.ok(worker <= BUDGET.worker, `worker: ${worker} tokens, budget ${BUDGET.worker}`);
 });
 

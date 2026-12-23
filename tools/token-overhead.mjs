@@ -21,6 +21,7 @@ import {spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {formatRows} from "./ear-core.mjs";
 import {reportTemplate} from "./report-result.mjs";
+import {HEADER as RECALL_HEADER, MAX_CHARS as RECALL_MAX_CHARS} from "./recall.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = path.join(ROOT, "tools/bridge-hook.mjs");
@@ -116,6 +117,7 @@ export async function eventItems() {
     {id: "tick-call", what: "--agent-step tick by a worker: command + receipt", when: "each worker step", text: `node /Users/someone/roundhouse/tools/bridge.mjs --agent-step --self 2` + "Tick step 2" + "agent a0123456789abcdef: running, 2 of 4 steps done"},
     {id: "worker-brief", what: "worker brief boilerplate (the coordinator skill's brief shape, the job's own words not counted)", when: "each worker, once", text: briefBlock()},
     {id: "worker-report", what: "worker report JSON shape (tools/report-result.mjs)", when: "each worker, once (written by it, read by the coordinator)", text: reportTemplate()},
+    {id: "recall-block", what: "Past decisions block at its cap (tools/recall.mjs: header + whole lines, at most RECALL_CAP_TOKENS)", when: "each worker the coordinator starts, once, when the owner said something on its topic", text: RECALL_HEADER + "\n" + "x".repeat(RECALL_MAX_CHARS - RECALL_HEADER.length - 1)},
     {id: "handover", what: "hook hand-over when the watcher was down (wrapper around one message)", when: "rare: a message waited 60 s with no watcher", text: await hookText({profile: "generic", ev: {hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {}}, st: {ear: false, rows: [{id: ROW, app: "chat", text: ""}]}})},
     {id: "stop-block", what: "Stop refused because no watcher is alive", when: "rare: the watcher died", text: await hookText({profile: "generic", ev: {hook_event_name: "Stop", stop_hook_active: false}, st: {ear: false, rows: []}})},
     {id: "tick-note", what: "refusal of a worker brief with steps but no tick line (names the line to add)", when: "rare: a brief without its tick command", text: await hookText({profile: "generic", ev: {hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {description: "Build the feature now", prompt: steps}}})},

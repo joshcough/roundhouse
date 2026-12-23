@@ -6,6 +6,7 @@ module Component.BoardHelpers
   , paneName
   , changeWords
   , questionsLine
+  , questionsParts
   , paneSlug
   , parsePane
   , Route
@@ -70,10 +71,15 @@ paneName = case _ of
 -- | The header's "1 question for you: answer in Chat": n open question cards; chatOn: Chat is on screen, its card with
 -- | it, so the line would only point at what is already there (to-do #2017). Nothing: no line.
 questionsLine :: Int -> Boolean -> Maybe String
-questionsLine n chatOn
+questionsLine n chatOn = (\p -> p.short <> p.rest) <$> questionsParts n chatOn
+
+-- | The same line in two parts: "1 question" and " for you: answer in Chat". A phone's header shows the first part only
+-- | (to-do #2306: the whole sentence was cut to "1 question fo…" at 320 px).
+questionsParts :: Int -> Boolean -> Maybe { short :: String, rest :: String }
+questionsParts n chatOn
   | n <= 0 || chatOn = Nothing
-  | n == 1 = Just "1 question for you: answer in Chat"
-  | otherwise = Just (show n <> " questions for you: answer in Chat")
+  | n == 1 = Just { short: "1 question", rest: " for you: answer in Chat" }
+  | otherwise = Just { short: show n <> " questions", rest: " for you: answer in Chat" }
 
 changeWords :: Maybe String -> Maybe { one :: String, many :: String } -> { one :: String, many :: String }
 changeWords host names = case host, names of

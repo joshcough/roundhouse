@@ -8,7 +8,7 @@ import Prelude
 
 import Bridge.Types.Change (decodeChange)
 import Component.AgentsPanel as AgentsPanel
-import Component.BoardHelpers (questionsLine)
+import Component.BoardHelpers (questionsLine, questionsParts)
 import Component.ChatHelpers (agentWords, askText)
 import Component.ChatPanel (holdHead)
 import Data.Array (catMaybes, elem)
@@ -27,6 +27,10 @@ spec = describe "phone leftovers (#2017)" do
       questionsLine 3 false `shouldEqual` Just "3 questions for you: answer in Chat"
       questionsLine 1 true `shouldEqual` Nothing
       questionsLine 0 false `shouldEqual` Nothing
+    it "has a short part for a phone (to-do #2306: \"1 question\" fits at 320 px) and the rest of the sentence" do
+      map _.short (questionsParts 1 false) `shouldEqual` Just "1 question"
+      map _.short (questionsParts 3 false) `shouldEqual` Just "3 questions"
+      map _.rest (questionsParts 2 false) `shouldEqual` Just " for you: answer in Chat"
   describe "an agent row's details" do
     it "name its change with the tab's word (PR on a GitHub bridge), the label and the link alike" do
       let

@@ -91,7 +91,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketFolded, ticketIn, jiraKnown, toggleJobsFold, toggleKind, toggleTicketFold, toggleFinishedOpen, workRows)
 import Component.AgentsPanel as AgentsPanel
-import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, questionsLine, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
+import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, questionsParts, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab, tabsOffOf, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
 import Component.Lanes as Lanes
 import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
@@ -799,8 +799,8 @@ header s =
         [ if not (connWordsShown st (map _.id (noticesOf s))) then HH.text "" else HH.span [ cls [ "conn-words", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.connWords", HP.title st.tip ] [ HH.text st.label ]
         , compactWords s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
-        , case questionsLine (length (openCards s)) (chatOn s) of -- to-do #2017: not while Chat (and its card) is on screen
-            Just t -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions" ] [ HH.text t ]
+        , case questionsParts (length (openCards s)) (chatOn s) of -- to-do #2017: not while Chat (and its card) is on screen
+            Just t -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions", HP.attr (HH.AttrName "aria-label") (t.short <> t.rest) ] [ HH.text t.short, HH.span [ cls [ "q-rest" ] ] [ HH.text t.rest ] ]
             Nothing -> HH.text ""
         , case s.status of
             Just st | st.macConfirm && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny: in Chat" else " cards to allow or deny: in Chat")) ]

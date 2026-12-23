@@ -56,12 +56,24 @@ test("#2277: the lane bar is one row: the tabs keep their width and scroll in th
   assert.ok(has(w, `${WORK} > .tabs .tab-strip`, /overflow-x:\s*auto/) && has(w, `${WORK} > .tabs .tab-strip`, /min-width:\s*0/), "the strip scrolls by itself");
   assert.ok(has(w, `${WORK} > .tabs .tab`, /flex:\s*none/), "a tab never squeezed under its words");
   assert.ok(has(w, `${WORK} > .tabs .proj-pick`, /flex:\s*none/) && !has(w, `${WORK} > .tabs .proj-pick`, /position:\s*sticky/), "the Project menu beside the strip, never over a tab");
-  assert.ok(has(w, `${WORK} > .tabs .proj-pick.on .proj-select`, /border-color:\s*var\(--accent\)/), "narrowed, it keeps its accent edge");
+  assert.ok(has(w, `${WORK} > .tabs .proj-pick.on::after`, /border:\s*1px solid var\(--accent\)/) && has(w, `${WORK} > .tabs .proj-pick.on::after`, /inset:\s*6px/), "narrowed, it keeps its accent edge, drawn 6 px off the bar's lines (to-do #2306)");
   assert.ok(has(w, `${WORK} > .tabs .proj-word`, /display:\s*none/), "its word dropped");
 });
 
-test("#2277: the first group's Working heading steps aside under the Filters line; the later groups keep theirs", () => {
+test("#2277 / #2306: the state groups' headings (Working, Paused, Queued) step aside together under the Filters line; the other groups keep theirs", () => {
   const w = work();
-  assert.ok(has(w, `.pane.p-agents .rows > [data-testid="ai.agents.group.working"]:first-child`, /display:\s*none/), "Working only, and only as the first group");
-  assert.ok(!w.some(r => r.sels.some(s => /\.group(?!.*working)/.test(s)) && /display:\s*none/.test(r.body)), "no other heading hidden");
+  for (const g of ["working", "paused", "idle"]) assert.ok(has(w, `.pane.p-agents .rows > [data-testid="ai.agents.group.${g}"]`, /display:\s*none/), `${g} heading steps aside`);
+  assert.ok(!w.some(r => r.sels.some(s => /group\.(justFinished|watchers)/.test(s)) && /display:\s*none/.test(r.body)), "no other heading hidden");
+});
+
+test("#2306: the real select keeps the 16 px floor (iOS zooms the page on focus into a smaller one, #410)", () => {
+  assert.ok(/textarea, select, input[^{]*\{\s*font-size:\s*max\(16px, 1em\)\s*!important/.test(css), "the global floor stands");
+  assert.ok(!work().some(r => r.sels.some(s => /proj-select$/.test(s)) && /font-size/.test(r.body)), "no phone rule sets the select's own size");
+});
+
+test("#2306: the question pill drops the rest of its sentence, the Project menu is the tabs' size, the open notice panel does not repeat the pill", () => {
+  const w = work();
+  assert.ok(has(w, `${WORK} > .top .linkish.cards .q-rest`, /display:\s*none/), "the pill says \"1 question\" only");
+  assert.ok(has(w, `${WORK} > .tabs .proj-face`, /font-size:\s*14px/) && has(w, `${WORK} > .tabs .proj-select`, /opacity:\s*0/), "the Project menu looks the tabs' 14 px: a 14 px face under an invisible select");
+  assert.ok(has(w, `${WORK} > .top .notices-list .notice-item:first-child .notice-body > span:first-child`, /display:\s*none/), "the panel's first notice does not repeat the pill's words");
 });

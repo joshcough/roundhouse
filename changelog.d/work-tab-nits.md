@@ -1,0 +1,1 @@
+- Work tab on a phone, reviewer nits: the Project menu is the tabs' size, its accent box has room above and below, the open notice panel no longer repeats the pill's sentence, the question pill reads "1 question" (fits at 320 px), the Paused and Queued headings step aside with Working, and a running job part has no empty line before its PR link. Chat is unchanged. (to-do #2306)

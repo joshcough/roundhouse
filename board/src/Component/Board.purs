@@ -91,7 +91,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketFolded, ticketIn, jiraKnown, toggleJobsFold, toggleKind, toggleTicketFold, toggleFinishedOpen, workRows)
 import Component.AgentsPanel as AgentsPanel
-import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, questionsLine, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
+import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, questionsParts, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab, tabsOffOf, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
 import Component.Lanes as Lanes
 import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
@@ -799,8 +799,8 @@ header s =
         [ if not (connWordsShown st (map _.id (noticesOf s))) then HH.text "" else HH.span [ cls [ "conn-words", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ], testId "board.connWords", HP.title st.tip ] [ HH.text st.label ]
         , compactWords s
         , Notices.line { notices: noticesOf s, open: s.noticesOpen }
-        , case questionsLine (length (openCards s)) (chatOn s) of -- to-do #2017: not while Chat (and its card) is on screen
-            Just t -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions" ] [ HH.text t ]
+        , case questionsParts (length (openCards s)) (chatOn s) of -- to-do #2017: not while Chat (and its card) is on screen
+            Just t -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions", HP.attr (HH.AttrName "aria-label") (t.short <> t.rest) ] [ HH.text t.short, HH.span [ cls [ "q-rest" ] ] [ HH.text t.rest ] ]
             Nothing -> HH.text ""
         , case s.status of
             Just st | st.macConfirm && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny: in Chat" else " cards to allow or deny: in Chat")) ]
@@ -925,8 +925,13 @@ laneBar s =
 -- | for; All (the default) shows everything. Kept as the device's board.project.
 projectPicker :: forall w. State -> HH.HTML w Action
 projectPicker s =
+  let
+    isSel e = toLower e.value == toLower (fromMaybe "" (Proj.projectPref s.project))
+    face = maybe "All projects" _.label (find isSel (projectEntries s))
+  in
   HH.label [ cls [ "proj-pick", clsIf (Proj.narrowed s.project) "on" ], HP.title "Show one project's to-dos, work, changes and stories" ]
     [ HH.span [ cls [ "proj-word" ] ] [ HH.text "Project" ]
+    , HH.span [ cls [ "proj-face" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text face ] -- to-do #2306: a phone draws this at the tabs' 14 px over the 16 px select (iOS zooms a smaller one)
     , HH.select [ cls [ "proj-select" ], HE.onValueChange SetProject, testId "board.project", HP.attr (HH.AttrName "aria-label") "Project: show one project on every panel" ]
         (map (\e -> HH.option [ HP.value e.value, HP.selected (toLower e.value == toLower (fromMaybe "" (Proj.projectPref s.project))), HP.title e.full ] [ HH.text e.label ]) (projectEntries s))
     ]

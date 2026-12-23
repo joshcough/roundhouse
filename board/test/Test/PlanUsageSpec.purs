@@ -58,26 +58,28 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
     f <- liftEffect (headerOpen (Just (pacedJson "{\"mode\":\"manual\",\"onPace\":2,\"ahead\":1,\"pauseAt\":100,\"saved\":true,\"limit\":2,\"rule\":\"on pace\"}")))
     elem "testid=board.planPopover.pacing" f `shouldEqual` true
     elem "text=Pacing" f `shouldEqual` true
-    elem "text=Most workers when on pace" f `shouldEqual` true
-    elem "text=Most workers when using too fast" f `shouldEqual` true
+    elem "text=Most workers when not over pace" f `shouldEqual` true
+    elem "text=Most workers when over pace" f `shouldEqual` true
     elem "text=Pause new work when this week reaches" f `shouldEqual` true
     elem "testid=board.planPopover.pacing.onPace.less" f `shouldEqual` true
     elem "testid=board.planPopover.pacing.onPace.more" f `shouldEqual` true
     elem "testid=board.planPopover.pacing.pauseAt.more" f `shouldEqual` true
     elem "text=Never" f `shouldEqual` true
-    elem "text=Manual: on pace → 2 workers" f `shouldEqual` true
+    elem "text=Manual: not over pace → up to 2 workers at once" f `shouldEqual` true
     elem "testid=board.planPopover.pacing.mode.manual" f `shouldEqual` true
     elem "testid=board.planPopover.pacing.max" f `shouldEqual` false
     elem "testid=board.planPopover.pacingReadOnly" f `shouldEqual` false
   it "the one line of why (story #505): auto with the week, manual, pinned, paused, off" do
     let p = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: 95, saved: true, limit: 2, rule: "auto", usedNow: Just 38.2, evenNow: Just 51.6, pin: Nothing }
-    pacingNow 0.0 now p `shouldEqual` "Auto: 38% of the week used, 52% gone → 2 workers"
-    pacingNow 0.0 now (p { usedNow = Nothing, evenNow = Nothing, limit = 3 }) `shouldEqual` "Auto: no weekly reading yet, so the most → 3 workers"
-    pacingNow 0.0 now (p { mode = "manual", rule = "ahead", limit = 1, usedNow = Just 70.0, evenNow = Just 50.0 }) `shouldEqual` "Manual: used too fast (70% used, 50% gone) → 1 worker"
-    pacingNow 0.0 now (p { mode = "manual", rule = "ahead", limit = 0, usedNow = Nothing }) `shouldEqual` "Manual: used too fast → no new workers"
+    pacingNow 0.0 now p `shouldEqual` "Auto: under pace (38% used, 52% of the week gone) → up to 2 of 3 workers at once"
+    pacingNow 0.0 now (p { usedNow = Just 52.0 }) `shouldEqual` "Auto: on pace (52% used, 52% of the week gone) → up to 2 of 3 workers at once"
+    pacingNow 0.0 now (p { usedNow = Just 70.0, limit = 1 }) `shouldEqual` "Auto: over pace (70% used, 52% of the week gone) → up to 1 of 3 workers at once"
+    pacingNow 0.0 now (p { usedNow = Nothing, evenNow = Nothing, limit = 3 }) `shouldEqual` "Auto: no weekly reading yet, so the most → up to 3 of 3 workers at once"
+    pacingNow 0.0 now (p { mode = "manual", rule = "ahead", limit = 1, usedNow = Just 70.0, evenNow = Just 50.0 }) `shouldEqual` "Manual: over pace (70% used, 50% of the week gone) → up to 1 worker at once"
+    pacingNow 0.0 now (p { mode = "manual", rule = "ahead", limit = 0, usedNow = Nothing }) `shouldEqual` "Manual: over pace → no new workers"
     pacingNow 0.0 now (p { rule = "paused", limit = 0, usedNow = Just 96.4 }) `shouldEqual` "Paused: 96% of the week used (pause at 95%) → no new workers"
-    pacingNow 0.0 now (p { mode = "off", rule = "off", limit = 3 }) `shouldEqual` "Not paced on this bridge → up to 3 workers"
-    contains (Pattern "Pinned: 1 worker until ") (pacingNow 0.0 now (p { mode = "pin", rule = "pin", limit = 1, pin = Just { count: 1, until: now + 3600000.0 } })) `shouldEqual` true
+    pacingNow 0.0 now (p { mode = "off", rule = "off", limit = 3 }) `shouldEqual` "Not paced on this bridge → up to 3 workers at once"
+    contains (Pattern "Pinned: up to 1 worker until ") (pacingNow 0.0 now (p { mode = "pin", rule = "pin", limit = 1, pin = Just { count: 1, until: now + 3600000.0 } })) `shouldEqual` true
     contains (Pattern ", then Auto") (pacingNow 0.0 now (p { mode = "pin", rule = "pin", limit = 1, pin = Just { count: 1, until: now + 3600000.0 } })) `shouldEqual` true
     pauseText 95 `shouldEqual` "95%"
     pauseText 100 `shouldEqual` "Never"
@@ -89,7 +91,7 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
     case parse (pacedJson "{\"mode\":\"auto\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"saved\":true,\"limit\":2,\"rule\":\"auto\",\"usedNow\":38,\"evenNow\":52}") >>= decodePlanUsage of
       Just p -> do
         let f = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))
-        elem "text=Auto: 38% of the week used, 52% gone → 2 workers" f `shouldEqual` true
+        elem "text=Auto: under pace (38% used, 52% of the week gone) → up to 2 of 3 workers at once" f `shouldEqual` true
         elem "testid=board.planPopover.pacing.max" f `shouldEqual` true
         elem "text=Most workers" f `shouldEqual` true
         elem "testid=board.planPopover.pacing.pauseAt" f `shouldEqual` true
@@ -101,6 +103,8 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
         elem "text=Pin 2 workers" d `shouldEqual` true
         elem "testid=board.planPopover.pacing.pinCancel" d `shouldEqual` true
         elem "testid=board.planPopover.pacing.max" d `shouldEqual` false
+        elem "testid=board.planPopover.pacing.pinNotYet" d `shouldEqual` true
+        elem "text=Pause new workers" (htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Just { count: 0, hours: 4 } } (Just p))) `shouldEqual` true
       Nothing -> true `shouldEqual` false
     case parse (pacedJson "{\"mode\":\"off\",\"max\":3,\"onPace\":3,\"ahead\":3,\"pauseAt\":100,\"saved\":false,\"limit\":3,\"rule\":\"off\"}") >>= decodePlanUsage of
       Just p -> do

@@ -101,24 +101,27 @@ hoursText h
 pauseText :: Int -> String
 pauseText n = if n >= 100 then "Never" else show n <> "%"
 
--- | Story #505: which mode is in force and why, in one line: "Auto: 38% of the week used, 52% gone → 2 workers",
--- | "Pinned: 2 workers until today 6:30 PM, then Auto", "Paused: 96% of the week used (pause at 95%) → no new workers".
+-- | Story #505: which mode is in force and why, in one line, the same words for the week in every mode (under, on or
+-- | over pace: within 5 points of the time gone is on pace, as bridge/pace.mjs PACE_SLACK):
+-- | "Auto: under pace (38% used, 52% of the week gone) → up to 2 of 3 workers at once",
+-- | "Pinned: up to 2 workers until today 6:30 PM, then Auto", "Paused: 96% of the week used (pause at 95%) → no new workers".
 pacingNow :: Number -> Number -> Pacing -> String
 pacingNow tz now p = case p.rule of
   "paused" -> "Paused: " <> maybe "" (\u -> show (round u) <> "% of the week used ") p.usedNow <> "(pause at " <> show p.pauseAt <> "%) → no new workers"
-  "off" -> "Not paced on this bridge → up to " <> workers p.limit
-  "pin" -> "Pinned: " <> count p.limit <> maybe "" (\x -> " until " <> resetText tz now x.until) p.pin <> ", then Auto"
-  "auto" -> "Auto: " <> week <> " → " <> count p.limit
-  r -> "Manual: " <> (if r == "ahead" then "used too fast" else "on pace") <> weekTail <> " → " <> count p.limit
+  "off" -> "Not paced on this bridge → up to " <> workers p.limit <> " at once"
+  "pin" -> "Pinned: " <> upTo p.limit <> maybe "" (\x -> " until " <> resetText tz now x.until) p.pin <> ", then Auto"
+  "auto" -> "Auto: " <> week <> " → " <> (if p.limit <= 0 then "no new workers" else "up to " <> show p.limit <> " of " <> workers p.max <> " at once")
+  r -> "Manual: " <> (if r == "ahead" then "over pace" else "not over pace") <> weekTail <> " → " <> upTo p.limit <> (if p.limit > 0 then " at once" else "")
   where
   workers n = show n <> (if n == 1 then " worker" else " workers")
-  count n = if n <= 0 then "no new workers" else workers n
+  upTo n = if n <= 0 then "no new workers" else "up to " <> workers n
   week = case p.usedNow, p.evenNow of
-    Just u, Just e -> show (round u) <> "% of the week used, " <> show (round e) <> "% gone"
+    Just u, Just e -> band u e <> " (" <> show (round u) <> "% used, " <> show (round e) <> "% of the week gone)"
     _, _ -> "no weekly reading yet, so the most"
   weekTail = case p.usedNow, p.evenNow of
-    Just u, Just e -> " (" <> show (round u) <> "% used, " <> show (round e) <> "% gone)"
+    Just u, Just e -> " (" <> show (round u) <> "% used, " <> show (round e) <> "% of the week gone)"
     _, _ -> ""
+  band u e = if u - e > 5.0 then "over pace" else if u - e < -5.0 then "under pace" else "on pace"
 
 popover :: forall w. Number -> Number -> Boolean -> PacingIn -> Maybe PlanUsage -> HH.HTML w Action
 popover tz now open pin = case _ of
@@ -153,9 +156,9 @@ popover tz now open pin = case _ of
       ]
   modes pc =
     HH.div [ cls [ "settings-seg", "plan-pace-modes" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Pacing mode", testId "board.planPopover.pacing.modes" ]
-      [ modeBtn "auto" "Auto" (pc.mode == "auto" && pin.draft == Nothing) (PacingMode "auto")
-      , modeBtn "manual" "Manual" (pc.mode == "manual" && pin.draft == Nothing) (PacingMode "manual")
-      , modeBtn "pin" "Pin" (pc.mode == "pin" || pin.draft /= Nothing) (PacingPinDraft (Just { count: if pc.mode == "pin" then pc.limit else max 1 pc.limit, hours: 4 }))
+      [ modeBtn "auto" "Auto" (pc.mode == "auto") (PacingMode "auto")
+      , modeBtn "manual" "Manual" (pc.mode == "manual") (PacingMode "manual")
+      , modeBtn "pin" "Pin" (pc.mode == "pin") (PacingPinDraft (Just { count: if pc.mode == "pin" then pc.limit else max 1 pc.limit, hours: 4 }))
       ]
   modeBtn key word on act =
     HH.button
@@ -172,19 +175,19 @@ popover tz now open pin = case _ of
     _ -> case pc.mode of
       "off" -> [ hint "board.planPopover.pacing.offHint" "Pick Auto to follow the week's use, or Manual for fixed counts." ]
       "auto" ->
-        [ stepper "max" "Most workers" "Under pace: up to this many. On pace: about half. Over pace: 1." (show pc.max) pc.max 1 9 1
+        [ stepper "max" "Most workers" "All of them when the week is used at half the speed time passes or slower; about half on pace; 1 when over pace." (show pc.max) pc.max 1 9 1
         , pause pc
         ]
       "pin" ->
-        [ hint "board.planPopover.pacing.pinHint" "Tap Auto to end the pin now, or Pin to change it."
+        [ hint "board.planPopover.pacing.pinHint" "The pause below still applies. Auto or Manual ends the pin now; Pin changes it."
         , pause pc
         ]
       _ ->
-        [ stepper "onPace" "Most workers when on pace" "Week use keeping to time. 1 to 9." (show pc.onPace) pc.onPace 1 9 1
-        , stepper "ahead" "Most workers when using too fast" "Week used faster than time passes. 0 to 9; 0 means none." (show pc.ahead) pc.ahead 0 9 1
+        [ stepper "onPace" "Most workers when not over pace" "The week used no faster than time passes." (show pc.onPace) pc.onPace 1 9 1
+        , stepper "ahead" "Most workers when over pace" "The week used faster than time passes. 0 means none." (show pc.ahead) pc.ahead 0 9 1
         , pause pc
         ]
-  pause pc = stepper "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset. 50% to 95%, then Never." (pauseText pc.pauseAt) pc.pauseAt 50 100 5
+  pause pc = stepper "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset." (pauseText pc.pauseAt) pc.pauseAt 50 100 5
   hint key t = HH.div [ cls [ "plan-pop-sub" ], testId key ] [ HH.text t ]
   -- the pin being set: how many and for how long, then Pin (primary) or Cancel
   pinDraft d =
@@ -193,11 +196,12 @@ popover tz now open pin = case _ of
       hoursAt i = fromMaybe d.hours (index pinHours i)
       until = now + toNumber d.hours * 3600000.0
     in
-      [ draftStep "pinCount" "Workers" "0 means no new workers until then." (show d.count) (d.count > 0) (d.count < 9) (d { count = d.count - 1 }) (d { count = d.count + 1 })
-      , draftStep "pinHours" "For" ("Until " <> resetText tz now until <> ", then Auto.") (hoursText d.hours) (at > 0) (at < 8) (d { hours = hoursAt (at - 1) }) (d { hours = hoursAt (at + 1) })
+      [ HH.div [ cls [ "plan-pop-sub" ], testId "board.planPopover.pacing.pinNotYet" ] [ HH.text "Not pinned yet: pick how many and how long, then Pin." ]
+      , draftStep "pinCount" "Workers" "0: no new workers until the pin ends." (show d.count) (d.count > 0) (d.count < 9) (d { count = d.count - 1 }) (d { count = d.count + 1 })
+      , draftStep "pinHours" "How long" ("Until " <> resetText tz now until <> ", then Auto.") (hoursText d.hours) (at > 0) (at < 8) (d { hours = hoursAt (at - 1) }) (d { hours = hoursAt (at + 1) })
       , HH.div [ cls [ "plan-pace-actions" ] ]
           [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PacingPinDraft Nothing, testId "board.planPopover.pacing.pinCancel" ] [ HH.text "Cancel" ]
-          , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PacingPinSave, testId "board.planPopover.pacing.pinSave" ] [ HH.text ("Pin " <> (if d.count == 1 then "1 worker" else show d.count <> " workers")) ]
+          , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PacingPinSave, testId "board.planPopover.pacing.pinSave" ] [ HH.text (if d.count == 0 then "Pause new workers" else "Pin " <> (if d.count == 1 then "1 worker" else show d.count <> " workers")) ]
           ]
       ]
   draftStep key label hint' shown canLess canMore less more =

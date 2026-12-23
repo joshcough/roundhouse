@@ -423,7 +423,7 @@ const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when e
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {AUTOFIX_FILE, autofixLoad, autofixSave, autofixSet, autofixCovers, autofixPass, autofixServed, autofixOverlay} from "./autofix.mjs"; // story #327
 import {runTermBoard} from "./termboard.mjs";
-import {queueWorkers, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
+import {queueWorkers, queueLimitOf, queuePaceOf, queuePauseOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, compactNote, compactText, COMPACT_NOTE_MAX, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
@@ -4046,7 +4046,7 @@ queueTick.unref();
 let queueDir = {session: "", dir: ""};
 // Story #364: the same read gives `- pace by plan: on|off` (queueCoordPace: true/false, null when the file has no such line).
 // To-do #1952: the pacing rules (bridge/pacing.mjs, the usage popover's Pacing) set the count; unsaved, the coordinator's.
-function queueRules() { return readPacing(STATE_DIR, queueCoord().workers); }
+function queueRules() { const c = queueCoord(); return readPacing(STATE_DIR, c.workers, c.pause); }
 function queueBase() { return queueRules().onPace; }
 function queueCoordPace() { return queueCoord().pace; }
 let queueCoordMemo = {at: 0, file: "", v: null};
@@ -4062,12 +4062,12 @@ function queueCoord() {
     }
     if (queueDir.dir) file = path.join(queueDir.dir, "coordinator.md");
   }
-  const none = {workers: QUEUE_LIMIT_DEFAULT, pace: null};
+  const none = {workers: QUEUE_LIMIT_DEFAULT, pace: null, pause: null};
   if (!file) return none;
   const now = Date.now();
   if (queueCoordMemo.v && queueCoordMemo.file === file && now - queueCoordMemo.at < 5000) return queueCoordMemo.v;
   let text = ""; try { text = fs.readFileSync(file, "utf8"); } catch { return none; }
-  const v = {workers: queueLimitOf(text) || QUEUE_LIMIT_DEFAULT, pace: queuePaceOf(text), file};
+  const v = {workers: queueLimitOf(text) || QUEUE_LIMIT_DEFAULT, pace: queuePaceOf(text), pause: queuePauseOf(text), file};
   queueCoordMemo = {at: now, file, v};
   return v;
 }

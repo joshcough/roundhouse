@@ -327,15 +327,20 @@ test("pacing rules (to-do #1952): the saved on-pace count replaces the coordinat
 
 test("pacing rules (to-do #1952): at the pause the queue starts nothing: no QUEUE READY line, and the Stop hook is handed no work; a change on the board frees the slots at once", async t => {
   const now = Date.now(), D = 86400e3;
-  const b = await bridge(t, {agents: [worker("w1")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 96, resetAt: now + 0.5 * D, at: now - 60e3}});
+  // no pause line, nothing saved (the work bridge, #2162): 96% used never pauses
+  const free = await bridge(t, {agents: [worker("w1")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 96, resetAt: now + 0.5 * D, at: now - 60e3}});
+  const fq = await queueReady(free.port);
+  assert.equal(fq.limit, 3); assert.equal(fq.paused, undefined);
+  // the home-style config: `- pause new work at: 95%`
+  const b = await bridge(t, {agents: [worker("w1")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, limit: "- workers: 3\n- pause new work at: 95%", pace: {on: false, used: 96, resetAt: now + 0.5 * D, at: now - 60e3}});
   await sleep(600);
   await b.done("w1");
   await sleep(800);
-  assert.equal(b.queue().length, 0, "96% used, the default pause at 95%: no line");
+  assert.equal(b.queue().length, 0, "96% used, the coordinator's pause at 95%: no line");
   let q = await queueReady(b.port);
   assert.equal(q.limit, 0); assert.equal(q.paused, true); assert.equal(q.text, "", "the Stop hook's WORK AVAILABLE needs text: none");
   const v = JSON.parse((await raw(b.port, "GET", "/v1/pacing")).text);
-  assert.deepEqual({rule: v.rule, saved: v.saved, pauseAt: v.pauseAt, onPace: v.onPace}, {rule: "paused", saved: false, pauseAt: 95, onPace: 3}, "unsaved: the coordinator's 3 and the pause at 95");
+  assert.deepEqual({rule: v.rule, saved: v.saved, pauseAt: v.pauseAt, onPace: v.onPace}, {rule: "paused", saved: false, pauseAt: 95, onPace: 3}, "unsaved: the coordinator's 3 and its pause at 95");
   const set = await raw(b.port, "POST", "/v1/pacing", {pauseAt: 100}); // a program on this Mac, as the board would (tests/pacing.test.mjs: a web page may not)
   assert.equal(set.status, 200, set.text);
   q = await queueReady(b.port);

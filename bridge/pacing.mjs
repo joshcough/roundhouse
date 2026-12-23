@@ -2,15 +2,16 @@
 // pace and when it is ahead of pace, and the weekly use at which no new work starts. Set from the usage chip's popover
 // (the board's "Pacing" section), stored by this bridge in <state>/pacing.json as {onPace, ahead, pauseAt} and nothing
 // else, and read by the queue (QUEUE READY, the Stop hook's WORK AVAILABLE) on every count: no restart.
-// Until a value is saved, the counts are what the queue used before (the coordinator.md `## Limits` `- workers: N` line,
-// else QUEUE_LIMIT_DEFAULT) and the pause is at 95%. Once saved, the file decides: the coordinator line no longer counts.
+// Until a value is saved, each is what the queue used before: the counts the coordinator.md `## Limits` `- workers: N`
+// line (else QUEUE_LIMIT_DEFAULT), the pause its `- pause new work at: N%` line, else never (send-back on PR #498: a
+// bridge that has not opted in, such as the work one, #2162, is never newly limited). Once saved, the file decides.
 // Pure but for readPacing / writePacing.
 import fs from "node:fs";
 import path from "node:path";
 
 export const PACING_FILE = "pacing.json";
 export const PACING_BODY_MAX = 512;
-export const PAUSE_DEFAULT = 95;
+export const PAUSE_DEFAULT = 95; // the board's suggestion only: unsaved and with no coordinator line, never
 export const PAUSE_NEVER = 100; // 100: never paused by these rules (a used-up plan still stops work: pace.mjs "spent")
 // Each value's range: workers from 1 (on pace) or 0 (ahead: 0 = no new workers while ahead), the pause in steps of 5.
 export const PACING_RANGE = {onPace: [1, 9], ahead: [0, 9], pauseAt: [50, PAUSE_NEVER]};
@@ -18,10 +19,14 @@ const KEYS = Object.keys(PACING_RANGE);
 
 const okInt = (k, v) => Number.isInteger(v) && v >= PACING_RANGE[k][0] && v <= PACING_RANGE[k][1];
 
-/** The rules now. base: the queue's count without them (coordinator.md, else the default). Never throws. */
-export function readPacing(stateDir, base = 1) {
+/**
+ * The rules now. base: the queue's count without them (coordinator.md, else the default); pause: coordinator.md's pause
+ * line (null: never). Each value missing from the file falls back alone. Never throws.
+ */
+export function readPacing(stateDir, base = 1, pause = null) {
   const b = Math.max(1, Math.min(PACING_RANGE.onPace[1], Math.round(+base) || 1));
-  const def = {onPace: b, ahead: b, pauseAt: PAUSE_DEFAULT, saved: false};
+  const p = Number.isInteger(pause) && pause >= PACING_RANGE.pauseAt[0] && pause <= PAUSE_NEVER ? pause : PAUSE_NEVER;
+  const def = {onPace: b, ahead: b, pauseAt: p, saved: false};
   let j; try { j = JSON.parse(fs.readFileSync(path.join(stateDir, PACING_FILE), "utf8")); } catch { return def; }
   if (!j || typeof j !== "object" || Array.isArray(j)) return def;
   const onPace = okInt("onPace", j.onPace) ? j.onPace : def.onPace;

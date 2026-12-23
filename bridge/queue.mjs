@@ -76,6 +76,19 @@ export function queuePaceOf(text) {
   return null;
 }
 
+// To-do #1952: `- pause new work at: 95%` under `## Limits`: the pacing rules' pause until the board saves one
+// (bridge/pacing.mjs). No such line: null (never paused: a bridge that has not opted in is not newly limited).
+export function queuePauseOf(text) {
+  let inLimits = false;
+  for (const line of String(text || "").split("\n")) {
+    if (/^##\s/.test(line)) { inLimits = /^##\s+Limits\s*$/i.test(line.trim()); continue; }
+    if (!inLimits) continue;
+    const m = /^\s*[-*]\s*pause new work at\s*:\s*(\d{1,3})\s*%?/i.exec(line);
+    if (m && +m[1] >= 1 && +m[1] <= 100) return +m[1];
+  }
+  return null;
+}
+
 // A row whose title starts "Hold:" records an install hold (installs to the iPad and iPhone wait), never work to start (#1092).
 export const queueIsHold = t => /^\s*hold\s*:/i.test(String(t && t.title || ""));
 // An install hold is on while an open "Hold:" row exists; a row about installs ("... when installs resume", "Install

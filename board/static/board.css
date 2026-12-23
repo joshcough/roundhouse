@@ -2525,3 +2525,4 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
 .plan-pace-val { min-width: 48px; text-align: center; font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
 .plan-pace-now { font-size: 13px; font-weight: 600; color: var(--text); }
 .plan-pace .settings-error { margin: 0; font-size: 12px; }
+.plan-pace-label .plan-pop-sub { text-wrap: pretty; } /* no word left alone on a hint's last line ("9.") */

@@ -385,6 +385,7 @@ import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitche
 import {projectsDirOf} from "./tokens.mjs";
 import {claudeChildEnv, claudeProfile, claudeProfileText, sharedLoginUnsafe} from "./claude-profile.mjs";
 import {readPace, writePace, paceChange, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
+import {readPacing, writePacing, pacingChange, pacingLimit, PACING_BODY_MAX} from "./pacing.mjs";
 import {fromRateLimitEvent, recordUsage, readUsage, usageView, quotaCompat} from "./plan-usage.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
@@ -422,7 +423,7 @@ const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when e
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {AUTOFIX_FILE, autofixLoad, autofixSave, autofixSet, autofixCovers, autofixPass, autofixServed, autofixOverlay} from "./autofix.mjs"; // story #327
 import {runTermBoard} from "./termboard.mjs";
-import {queueWorkers, queueLimitOf, queuePaceOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
+import {queueWorkers, queueLimitOf, queuePaceOf, queuePauseOf, queueReadyRows, queueHoldsWork, queueReadyStories, queueSig, queueText, queueStill, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS, QUEUE_GRACE_MS, QUEUE_IDLE_MS, QUEUE_REPEAT_MS, QUEUE_IDS_MAX, QUEUE_TOP} from "./queue.mjs";
 import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
 import {compactBlockers, autoCompactDue, compactNote, compactText, COMPACT_NOTE_MAX, sendCompact, sendClear, sendRestart, sendKeys, restartFacts, findTmux, validTarget} from "./compact.mjs";
@@ -1980,7 +1981,7 @@ function planStatus() {
   const now = Date.now(), v = usageView(planUsageNow(), now);
   if (!v.windows.length) return null;
   const q = paceMemo.v || queueLimitNow(); // the queue's last answer when there is one: a status poll never starts a token count
-  return {...v, ...(q.paced ? {limit: q.limit, base: q.base} : {})};
+  return {...v, ...(q.paced ? {limit: q.limit, base: q.base} : {}), pacing: pacingView(q)};
 }
 const WORK_ASK_AGAIN_MS = 15 * 60 * 1000; // story #170: a ❓ on a Work row shows "sent" this long; another one before then sends nothing
 const REACTIONS = ["\u2764\uFE0F", "\u{1F44D}", "\u{1F44E}", "\u203C\uFE0F", "\u2753"]; // ❤️ 👍 👎 ‼️ ❓ (#1814): the tapbacks a note can carry, one at a time
@@ -2444,15 +2445,23 @@ function tokensRead({fresh = false} = {}) {
 // reading: the paced one, from the reading and the token report (read again here, which starts a count when it is 10
 // minutes old). Worked out at most every 30 s.
 let paceMemo = {at: 0, v: null};
+// To-do #1952: the pacing rules first (bridge/pacing.mjs: on pace, ahead, paused at N% of the week), from the week's
+// reading whether or not plan pacing is on; plan pacing, when on, can only lower that.
 function queueLimitNow() {
-  const base = queueBase(), forced = queueCoordPace(), now = Date.now();
-  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.base === base && paceMemo.v.forced === forced) return paceMemo.v;
-  const pace = readPace(STATE_DIR), on = forced == null ? pace.on : forced;
+  const rules = queueRules(), base = rules.onPace, forced = queueCoordPace(), now = Date.now(), sig = `${rules.onPace}/${rules.ahead}/${rules.pauseAt}`;
+  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.sig === sig && paceMemo.v.forced === forced) return paceMemo.v;
+  const pace = readPace(STATE_DIR), on = forced == null ? pace.on : forced, auto = planUsageNow();
+  const week = pacePlan({pace, base, now, auto, forced: true}); // the week's status and use, for the rules alone
+  const rule = pacingLimit(rules, week);
   // on with a typed reading: the token report moves it forward (tokensRead); on with only Claude Code's reading, or off: no count needed
-  const plan = on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now, auto: planUsageNow(), forced});
-  const v = {...pacedLimit(plan, base), base, forced};
+  const plan = on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now, auto, forced});
+  const v = {...pacedLimit(plan, rule.limit), base, forced, sig, rule: rule.rule, rules, usedNow: week.usedNow, week: week.status};
   paceMemo = {at: now, v};
   return v;
+}
+// GET /v1/status plan.pacing and POST /v1/pacing's answer: the rules, whether saved, and what they allow now.
+function pacingView(q = queueLimitNow()) {
+  return {onPace: q.rules.onPace, ahead: q.rules.ahead, pauseAt: q.rules.pauseAt, saved: q.rules.saved, limit: q.limit, rule: q.rule, week: q.week, ...(q.usedNow != null ? {usedNow: Math.round(q.usedNow * 10) / 10} : {})};
 }
 const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(configDir(), "improve", "history.jsonl"); // this profile's config dir (bridge-target.mjs), never another's. GET /v1/usage (bridge/usage.mjs): only ever read
 const TERM_SEEN_AI = process.env.BRIDGE_TERM_SEEN || path.join(STATE_DIR, "term-seen-ai");
@@ -4005,8 +4014,8 @@ function queueNow() {
   const now = Date.now(), box = todosReadable(TODOS_FILE) ? todosSettled(null) : {todos: []}, ready = todosReadable(TODOS_FILE) ? queueReadyRows(box, now) : [];
   const stories = queueStoriesNow(box.todos, rows), {limit, paced} = queueLimitNow();
   const slots = {free: Math.max(0, limit - live), limit, ...(paced ? {paced: true} : {})};
-  const any = ready.length + stories.length > 0;
-  return {live, limit, free: slots.free, todos: ready.slice(0, QUEUE_IDS_MAX).map(t => ({id: t.id, title: t.title})), stories: stories.slice(0, QUEUE_IDS_MAX), sig: queueSig(ready, stories), text: any ? queueText(ready, {...slots, free: Math.max(1, slots.free)}, stories) : ""};
+  const any = limit > 0 && ready.length + stories.length > 0; // a limit of 0 (paused by the pacing rules, or the plan used up): no work to start, the Stop hook refuses nothing
+  return {live, limit, ...(limit > 0 ? {} : {paused: true}), free: slots.free, todos: ready.slice(0, QUEUE_IDS_MAX).map(t => ({id: t.id, title: t.title})), stories: stories.slice(0, QUEUE_IDS_MAX), sig: queueSig(ready, stories), text: any ? queueText(ready, {...slots, free: Math.max(1, slots.free)}, stories) : ""};
 }
 function queueReadyCheck(abox, tbox) {
   try {
@@ -4036,7 +4045,9 @@ queueTick.unref();
 // else QUEUE_LIMIT_DEFAULT. The dir is found once per session.
 let queueDir = {session: "", dir: ""};
 // Story #364: the same read gives `- pace by plan: on|off` (queueCoordPace: true/false, null when the file has no such line).
-function queueBase() { return queueCoord().workers; }
+// To-do #1952: the pacing rules (bridge/pacing.mjs, the usage popover's Pacing) set the count; unsaved, the coordinator's.
+function queueRules() { const c = queueCoord(); return readPacing(STATE_DIR, c.workers, c.pause); }
+function queueBase() { return queueRules().onPace; }
 function queueCoordPace() { return queueCoord().pace; }
 let queueCoordMemo = {at: 0, file: "", v: null};
 function queueCoord() {
@@ -4051,12 +4062,12 @@ function queueCoord() {
     }
     if (queueDir.dir) file = path.join(queueDir.dir, "coordinator.md");
   }
-  const none = {workers: QUEUE_LIMIT_DEFAULT, pace: null};
+  const none = {workers: QUEUE_LIMIT_DEFAULT, pace: null, pause: null};
   if (!file) return none;
   const now = Date.now();
   if (queueCoordMemo.v && queueCoordMemo.file === file && now - queueCoordMemo.at < 5000) return queueCoordMemo.v;
   let text = ""; try { text = fs.readFileSync(file, "utf8"); } catch { return none; }
-  const v = {workers: queueLimitOf(text) || QUEUE_LIMIT_DEFAULT, pace: queuePaceOf(text), file};
+  const v = {workers: queueLimitOf(text) || QUEUE_LIMIT_DEFAULT, pace: queuePaceOf(text), pause: queuePauseOf(text), file};
   queueCoordMemo = {at: now, file, v};
   return v;
 }
@@ -6070,6 +6081,18 @@ const server = http.createServer(async (req, res) => {
       appState = {composing: !!(b && b.composing), mic: !!(b && b.mic), t: Date.now()};
       return json(res, 200, appState);
     }
+  }
+  if (url.pathname === "/v1/pacing") { // to-do #1952: the usage popover's Pacing (bridge/pacing.mjs): GET the rules, POST any of {onPace, ahead, pauseAt}
+    if (req.method === "GET") return json(res, 200, pacingView());
+    if (req.method !== "POST") return json(res, 405, {error: {message: "GET /v1/pacing, or POST {onPace, ahead, pauseAt}"}});
+    if (!req.board && localCallerError(req)) return json(res, 403, {error: {message: "pacing is changed from the board", code: "settings-board"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, PACING_BODY_MAX)); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
+    const r = pacingChange(queueRules(), b);
+    if (r.error) return json(res, r.status, {error: {message: r.error, code: "pacing"}});
+    writePacing(STATE_DIR, r.pacing); paceMemo = {at: 0, v: null};
+    console.log(`pacing: ${r.pacing.onPace} on pace, ${r.pacing.ahead} ahead, pause at ${r.pacing.pauseAt}% (from the ${req.board ? "board" : "Mac"})`);
+    queueSoon(); // a higher count may free a slot: QUEUE READY
+    return json(res, 200, pacingView());
   }
   if (url.pathname === "/v1/tokens/pace") { // Settings > Tokens > Plan pace (story #191): {on} or a reading {used, reset}; nothing else is taken
     if (req.method !== "POST") return json(res, 405, {error: {message: "POST /v1/tokens/pace {on} or {used, reset}"}});

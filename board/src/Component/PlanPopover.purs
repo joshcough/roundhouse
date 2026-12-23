@@ -8,18 +8,21 @@ module Component.PlanPopover
   , legend
   , PlanRow
   , updatedText
+  , pacingNow
+  , pauseText
+  , PacingIn
   ) where
 
 import Prelude
 
-import Bridge.Types.PlanUsage (PlanUsage, dollarsOf, nbLabel, usedPct, windowLenMs, windowReset)
+import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, usedPct, windowLenMs, windowReset)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
 import Data.Array (any, filter, sortWith)
 import Data.Foldable (maximum)
 import Data.Int (round)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), maybe)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -76,13 +79,30 @@ updatedText now p =
       Just a -> "Updated " <> ago (max 0.0 (now - a))
       Nothing -> ""
 
-popover :: forall w. Number -> Number -> Boolean -> Maybe PlanUsage -> HH.HTML w Action
-popover tz now open = case _ of
+-- | To-do #1952: what the Pacing section needs besides the rules: whether this board may change them (the Mac's own) and
+-- | the bridge's refusal of the last step.
+type PacingIn = { editable :: Boolean, error :: Maybe String }
+
+-- | "95%", or "Never" at 100 (the rules never pause; a used-up plan still stops work).
+pauseText :: Int -> String
+pauseText n = if n >= 100 then "Never" else show n <> "%"
+
+-- | What the rules allow now, in words: "Now: up to 1 worker (on pace)", "Now: no new workers (96% of the week used)".
+pacingNow :: Pacing -> String
+pacingNow p = case p.rule of
+  "paused" -> "Now: no new workers (" <> maybe "" (\u -> show (round u) <> "% used; ") p.usedNow <> "pause at " <> show p.pauseAt <> "%)"
+  r -> "Now: " <> (if p.limit <= 0 then "no new workers" else "up to " <> workers p.limit) <> " (" <> (if r == "ahead" then "used too fast" else "on pace") <> ")"
+  where
+  workers n = show n <> (if n == 1 then " worker" else " workers")
+
+popover :: forall w. Number -> Number -> Boolean -> PacingIn -> Maybe PlanUsage -> HH.HTML w Action
+popover tz now open pin = case _ of
   Just p | open ->
     HH.div
       [ cls [ "plan-pop" ], HP.id "plan-popover", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Plan usage", testId "board.planPopover" ]
       ( map line (rows tz now p)
           <> legendView (legend (rows tz now p))
+          <> pacingView p.pacing
           <> [ HH.div [ cls [ "plan-pop-foot" ] ]
                  [ HH.span [ cls [ "plan-pop-updated" ], testId "board.planPopover.updated" ] [ HH.text (updatedText now p) ]
                  , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HP.id "plan-settings-link", HE.onClick \_ -> PlanPopSettings, testId "board.planPopover.settings" ] [ HH.text "Usage settings" ]
@@ -91,6 +111,43 @@ popover tz now open = case _ of
       )
   _ -> HH.text ""
   where
+  -- to-do #1952: the pacing rules, each a stepper (44 px buttons); read-only on the app's board
+  pacingView = case _ of
+    Nothing -> []
+    Just pc ->
+      [ HH.div [ cls [ "plan-pace" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-labelledby") "plan-pace-title", testId "board.planPopover.pacing" ]
+          ( [ HH.div [ cls [ "plan-pace-title" ], HP.id "plan-pace-title" ] [ HH.text "Pacing" ]
+            , HH.div [ cls [ "plan-pace-now" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.pacingNow" ] [ HH.text (pacingNow pc) ]
+            , stepper "onPace" "Most workers when on pace" "Week use keeping to time. 1 to 9." (show pc.onPace) pc.onPace 1 9 1
+            , stepper "ahead" "Most workers when using too fast" "Week used faster than time passes. 0 to 9; 0 means none." (show pc.ahead) pc.ahead 0 9 1
+            , stepper "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset. 50% to 95%, then Never." (pauseText pc.pauseAt) pc.pauseAt 50 100 5
+            ]
+              <> (if pin.editable then [] else [ HH.div [ cls [ "plan-pop-sub" ], testId "board.planPopover.pacingReadOnly" ] [ HH.text "To change these, open this board on the Mac." ] ])
+              <> maybe [] (\e -> [ HH.div [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.planPopover.pacingError" ] [ HH.text e ] ]) pin.error
+          )
+      ]
+  stepper key label hint shown v lo hi by =
+    HH.div [ cls [ "plan-pace-row" ], testId ("board.planPopover.pacing." <> key) ]
+      [ HH.div [ cls [ "plan-pace-label" ] ]
+          ( [ HH.span [ HP.id ("pace-" <> key <> "-label") ] [ HH.text label ] ]
+              <> (if hint == "" then [] else [ HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text hint ] ])
+          )
+      , HH.div [ cls [ "plan-pace-step" ] ]
+          [ stepBtn key label "\x2212" "Less" (v - by) (pin.editable && v - by >= lo)
+          , HH.span [ cls [ "plan-pace-val" ], HP.attr (HH.AttrName "aria-labelledby") ("pace-" <> key <> "-label"), testId ("board.planPopover.pacing." <> key <> ".value") ] [ HH.text shown ]
+          , stepBtn key label "+" "More" (v + by) (pin.editable && v + by <= hi)
+          ]
+      ]
+  stepBtn key label glyph word n ok =
+    HH.button
+      [ cls [ "chip", "plan-pace-btn" ]
+      , HP.type_ HP.ButtonButton
+      , HP.disabled (not ok)
+      , HP.attr (HH.AttrName "aria-label") (word <> ": " <> label)
+      , HE.onClick \_ -> PacingStep key n
+      , testId ("board.planPopover.pacing." <> key <> "." <> (if glyph == "+" then "more" else "less"))
+      ]
+      [ HH.text glyph ]
   legendView = case _ of
     [] -> []
     ls -> [ HH.div [ cls [ "plan-pop-legend" ], testId "board.planPopover.legend" ] (map (\l -> HH.span [ cls [ "lg" ] ] [ HH.span [ cls [ "lg-swatch", "lg-" <> l.key ], HP.attr (HH.AttrName "aria-hidden") "true" ] [], HH.text l.text ]) ls) ]

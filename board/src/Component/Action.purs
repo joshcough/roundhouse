@@ -111,6 +111,7 @@ data Action
   | CompactSession -- the header's Compact (to-do #516): POST /v1/session/compact
   | PlanPopover Boolean -- msg #1854: the plan chip's popover opens or closes
   | PlanPopSettings -- its "Usage settings" link: close it, open Settings > Tokens
+  | PacingStep String Int -- to-do #1952: a Pacing stepper in that popover: the key (onPace, ahead, pauseAt) and its new value
   | ConnPopover Boolean -- #2010: the connection chip's popover (what Direct or Relay means) opens or closes
   | ConnPopSettings -- its "Connection settings" link: close it, open Settings > Connection
   | KeepBoxFocus Event -- #2010 review: a press on Send keeps the focus (and a phone's keyboard) in the message box

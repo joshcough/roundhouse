@@ -6,6 +6,8 @@
 module Bridge.Types.PlanUsage
   ( PlanUsage
   , PlanWindow
+  , Pacing
+  , decodePacing
   , decodePlanUsage
   , leftPct
   , usedPct
@@ -27,7 +29,7 @@ import Data.Foldable (any, maximum, minimum)
 import Data.Int (floor, round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, take, toLower)
-import Utils.Json (arr, boolOr, num, obj, str)
+import Utils.Json (arr, boolOr, field, num, obj, str)
 import Utils.Time (clock, dayText, monthDay, span)
 
 type PlanWindow =
@@ -42,14 +44,27 @@ type PlanWindow =
   , period :: Maybe String
   }
 
-type PlanUsage = { windows :: Array PlanWindow, at :: Maybe Number, old :: Boolean, limit :: Maybe Int, base :: Maybe Int }
+type PlanUsage = { windows :: Array PlanWindow, at :: Maybe Number, old :: Boolean, limit :: Maybe Int, base :: Maybe Int, pacing :: Maybe Pacing }
+
+-- | To-do #1952: the pacing rules (bridge/pacing.mjs, plan.pacing and POST /v1/pacing's answer): workers when on pace and
+-- | when ahead of pace, the weekly use that pauses new work (100 = never), whether they were saved, and what they allow
+-- | now (limit, rule "on pace" | "ahead" | "paused", the week's use when there is a reading). Nothing from an older bridge.
+type Pacing = { onPace :: Int, ahead :: Int, pauseAt :: Int, saved :: Boolean, limit :: Int, rule :: String, usedNow :: Maybe Number }
+
+decodePacing :: Json -> Maybe Pacing
+decodePacing j = do
+  o <- obj j
+  onPace <- round <$> num o "onPace"
+  ahead <- round <$> num o "ahead"
+  pauseAt <- round <$> num o "pauseAt"
+  pure { onPace, ahead, pauseAt, saved: boolOr false o "saved", limit: maybe onPace round (num o "limit"), rule: fromMaybe "on pace" (str o "rule"), usedNow: num o "usedNow" }
 
 decodePlanUsage :: Json -> Maybe PlanUsage
 decodePlanUsage j = do
   o <- obj j
   let windows = sortBy (\a b -> compare (windowRank a.key) (windowRank b.key) <> compare a.key b.key) (mapMaybe window (arr o "windows"))
   if null windows then Nothing
-  else pure { windows, at: num o "at", old: boolOr false o "old", limit: round <$> num o "limit", base: round <$> num o "base" }
+  else pure { windows, at: num o "at", old: boolOr false o "old", limit: round <$> num o "limit", base: round <$> num o "base", pacing: field o "pacing" >>= decodePacing }
   where
   window x = do
     w <- obj x

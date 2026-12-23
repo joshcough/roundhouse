@@ -158,7 +158,7 @@ function raw(port, method, p, body) {
 const old = Date.now() - 10 * 60 * 1000;
 const worker = (id, over = {}) => ({id, label: "Worker " + id, model: "", state: "running", startedAt: old, brief: "", messages: [], rev: 5, ...over});
 const todo = (id, title, over = {}) => ({id, title, kind: "for-claude", created: old + id, done: false, rev: id, detail: "d", ...over});
-async function bridge(t, {agents, todos, env = {}, limit = "- workers: 3", pace = null}) {
+async function bridge(t, {agents, todos, env = {}, limit = "- workers: 3", pace = null, pacing = null}) {
   const dir = tempDir(t, "nr-queue-");
   const st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
@@ -166,6 +166,7 @@ async function bridge(t, {agents, todos, env = {}, limit = "- workers: 3", pace 
   writeFileSync(path.join(st, "todos.json"), JSON.stringify({last: 20, next: 21, todos}));
   writeFileSync(path.join(dir, "coordinator.md"), `# c\n\n## Limits\n\n${limit}\n`);
   if (pace) writeFileSync(path.join(st, "pace.json"), JSON.stringify(pace)); // plan pacing (story #191)
+  if (pacing) writeFileSync(path.join(st, "pacing.json"), JSON.stringify(pacing)); // the pacing rules (to-do #1952)
   const {port, out} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_AGENTS_SWEEP_MS: "200", BRIDGE_QUEUE_SOON_MS: "100", BRIDGE_QUEUE_GRACE_MS: "1", BRIDGE_COORDINATOR_FILE: path.join(dir, "coordinator.md"), BRIDGE_RECONCILE_MS: "3600000", ...env}});
   const terminal = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs; } catch { return []; } };
@@ -291,4 +292,70 @@ test("a story marked waits-on-owner, or whose criterion needs the owner, is neve
   const st = (ref, extra, text = "does x") => ({ref, title: "T", state: "ready", on: [], criteria: [{text, done: false, dropped: false}], ...extra});
   const got = queueReadyStories([st("o/r#1"), st("o/r#2", {waitsOnOwner: true}), st("o/r#3", {}, "He needs the owner to provide them"), st("o/r#4", {}, "Work needs owner input")]);
   assert.deepEqual(got.map(s => s.ref), ["o/r#1"]);
+});
+
+// GET /v1/queue-ready as the Stop hook asks it: a local program, JSON (bridge localCallerError)
+function queueReady(port) {
+  return new Promise((resolve, reject) => {
+    const r = httpx.request({host: "127.0.0.1", port, method: "GET", path: "/v1/queue-ready", headers: {host: "127.0.0.1:" + port, "content-type": "application/json"}}, res => {
+      let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; }); res.on("end", () => { try { resolve(JSON.parse(text)); } catch (e) { reject(e); } });
+    });
+    r.on("error", reject); r.end();
+  });
+}
+test("pacing rules (to-do #1952): the saved on-pace count replaces the coordinator's; ahead of pace, the ahead count; the Stop hook's list says the same", async t => {
+  const now = Date.now(), D = 86400e3;
+  // no weekly reading: on pace. 2 saved, though the coordinator says 3: 2 running -> 1 finishes -> 1 of 2 free
+  const b = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pacing: {onPace: 2, ahead: 1, pauseAt: 95}});
+  await sleep(600);
+  await b.done("w1");
+  for (let i = 0; i < 30 && !b.queue().length; i++) await sleep(100);
+  assert.match(b.queue()[0].text, /^SLOTS FREE: 1 of 2; next ready: #1 Waiting job/, b.out());
+  const q = await queueReady(b.port);
+  assert.equal(q.limit, 2); assert.equal(q.free, 1);
+  // ahead of pace (70% used with 3.5 days left), pacing switch off: the ahead count, 1
+  const a = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 70, resetAt: now + 3.5 * D, at: now - 60e3}, pacing: {onPace: 3, ahead: 1, pauseAt: 95}});
+  await sleep(600);
+  await a.done("w1");
+  await sleep(800);
+  assert.equal(a.queue().length, 0, "2 -> 1 with an ahead count of 1: no slot");
+  const qa = await queueReady(a.port);
+  assert.equal(qa.limit, 1);
+  const st = JSON.parse((await raw(a.port, "GET", "/v1/pacing")).text);
+  assert.deepEqual({rule: st.rule, limit: st.limit, onPace: st.onPace, ahead: st.ahead, saved: st.saved}, {rule: "ahead", limit: 1, onPace: 3, ahead: 1, saved: true});
+});
+
+test("pacing rules (to-do #1952): at the pause the queue starts nothing: no QUEUE READY line, and the Stop hook is handed no work; a change on the board frees the slots at once", async t => {
+  const now = Date.now(), D = 86400e3;
+  // no pause line, nothing saved (the work bridge, #2162): 96% used never pauses
+  const free = await bridge(t, {agents: [worker("w1")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 96, resetAt: now + 0.5 * D, at: now - 60e3}});
+  const fq = await queueReady(free.port);
+  assert.equal(fq.limit, 3); assert.equal(fq.paused, undefined);
+  // the home-style config: `- pause new work at: 95%`
+  const b = await bridge(t, {agents: [worker("w1")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, limit: "- workers: 3\n- pause new work at: 95%", pace: {on: false, used: 96, resetAt: now + 0.5 * D, at: now - 60e3}});
+  await sleep(600);
+  await b.done("w1");
+  await sleep(800);
+  assert.equal(b.queue().length, 0, "96% used, the coordinator's pause at 95%: no line");
+  let q = await queueReady(b.port);
+  assert.equal(q.limit, 0); assert.equal(q.paused, true); assert.equal(q.text, "", "the Stop hook's WORK AVAILABLE needs text: none");
+  const v = JSON.parse((await raw(b.port, "GET", "/v1/pacing")).text);
+  assert.deepEqual({rule: v.rule, saved: v.saved, pauseAt: v.pauseAt, onPace: v.onPace}, {rule: "paused", saved: false, pauseAt: 95, onPace: 3}, "unsaved: the coordinator's 3 and its pause at 95");
+  const set = await raw(b.port, "POST", "/v1/pacing", {pauseAt: 100}); // a program on this Mac, as the board would (tests/pacing.test.mjs: a web page may not)
+  assert.equal(set.status, 200, set.text);
+  q = await queueReady(b.port);
+  assert.equal(q.limit, 3, "Never: the rules no longer pause"); assert.match(q.text, /#1 Waiting job/);
+  for (let i = 0; i < 30 && !b.queue().length; i++) await sleep(100);
+  assert.match(b.queue()[0].text, /^SLOTS FREE: 3 of 3/, "the change itself checks the queue: QUEUE READY");
+});
+
+test("queueStep: a raised limit with a free slot and ready rows says it once (to-do #1952); no ready rows or no free slot, nothing", () => {
+  const st = {prev: null}, now = 1e12;
+  assert.equal(queueStep(st, {running: 1, limit: 1, ready: 2, now}), "");
+  assert.equal(queueStep(st, {running: 1, limit: 2, ready: 2, now: now + 1}), "raise");
+  assert.equal(queueStep(st, {running: 1, limit: 2, ready: 2, now: now + 2}), "", "once");
+  assert.equal(queueStep(st, {running: 1, limit: 3, ready: 0, now: now + 3}), "", "nothing ready");
+  const full = {prev: null};
+  queueStep(full, {running: 2, limit: 1, ready: 2, now});
+  assert.equal(queueStep(full, {running: 2, limit: 2, ready: 2, now: now + 1}), "", "still no free slot");
 });

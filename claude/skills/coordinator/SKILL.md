@@ -21,7 +21,7 @@ At session start and after a compaction read `~/.claude/coordinator.md` (fixed h
 |---|---|---|
 | `## Dispatch` | kind of work -> what the worker runs (skill, script, checklist) | 2 |
 | `## Approvals` | **no-ask**, **ask-first**, **always-ask** | 3, 5 |
-| `## Limits` | max workers, max simulators/devices | 2 |
+| `## Limits` | max workers (or bridge Pacing), max simulators/devices | 2 |
 | `## Locks` | name -> what must run one at a time | 2 |
 | `## Models` | mechanical, judgment, planner/reviewer model | 2 |
 | `## Repos` | each repo's path, test command, push command; `bridge_cli:` | 2, 6 |
@@ -49,7 +49,7 @@ First reply to each message: ONE plain sentence on what is happening, no "#<n>" 
 
 ## 2. Spawn a worker (full)
 
-One worker, one job, one worktree; a follow-up is a new worker, never sent to a running one. Check first: **Limits** (running workers vs `## Limits`; over: add a for-claude row, section 4, and stop), **Locks** (one another worker holds: queue behind it), **Dispatch**, **Model** (`## Models`: mechanical = exact files and changes named, no open choices; else judgment).
+One worker, one job, one worktree; a follow-up is a new worker, never sent to a running one. Check first: **Limits** (running workers vs `QUEUE READY` slots; over: add a for-claude row, section 4, and stop), **Locks** (one another worker holds: queue behind it), **Dispatch**, **Model** (`## Models`: mechanical = exact files and changes named, no open choices; else judgment).
 
 **Dispatch**: the matching `## Dispatch` line names what the worker runs, and wins (own build and review skills there replace Roundhouse's). No line: `node <roundhouse>/tools/repo-config.mjs <repo> --pick build|review` answers (`.roundhouse.json` `loop`, else `build-loop` / `review-loop` if installed, else none). For a loop skill, its steps go in the brief's numbered list before the last two: `node <roundhouse>/tools/brief-steps.mjs --skill <name>` prints them.
 
@@ -157,7 +157,7 @@ Then start what was waiting: `$BRIDGE --todo-list --ready --kind for-claude --sh
 - **Not before a time**: `--not-before <ISO time or 48h>` on `--todo-add` (later: `$BRIDGE --todo-not-before <row> <time>|none`); the bridge keeps it out of ready lists until then.
 - **Other outside waits** (CI, ticket state, deploy, untracked review): `$BRIDGE --todo-add "Watch: <event>" --kind for-claude --why "<what to check>" --step "<how>"... --done-when "<done>"`; dependents `--waits-on` it. Check in the background, never a foreground loop or asking him.
 - **Read every watcher line; never filter by type.**
-- `QUEUE READY: SLOTS FREE: n of N; ...` (a slot freed, or you idled with one free) and the Stop hook's `WORK AVAILABLE` mean: start the top item now (within Limits) or `--todo-not-before` it. **A hold stops installs only.** Dead rows end themselves; a `WORK CHECK` needs judgment.
+- `QUEUE READY: SLOTS FREE: n of N; ...` (a slot freed, or you idled) and the Stop hook's `WORK AVAILABLE` mean: start the top item now or `--todo-not-before` it. **A hold stops installs only.** Dead rows end themselves; a `WORK CHECK` needs judgment.
 - `TODO IDLE: #n <title> (5 d, low); ...` (once a day; `--todo-list --idle`): each named row is yours with no worker, no wait and no date. Settle every one now: start it, pass it (`--todo-pass`), date it (`--todo-not-before <row> <time>`, or `--todo-block <row> --waits-on ...`) or drop it. Idle a week: put it to the user.
 - The bridge refuses at add (400, the fix in the message): a for-claude or Later step that asks the user (make it `--step-you`, or `--ask "<q>" --todo <row>`: the row then waits on the answer), and a wait written in prose ("once #708 lands") without `--waits-on` or `--not-before`.
 - **Silent workers**: at every report and `QUEUE READY`, read `curl -s <bridge>/v1/agents` once. A worker silent 30 minutes: check its worktree (`git -C <worktree> status`, `git -C <worktree> log -3`), then nudge it (`SendMessage`) or close it (`$BRIDGE --agent-done <id> --state failed --report "<why>"`) and start a fresh one with what it left. Tell him first.
@@ -208,7 +208,7 @@ Place every action, yours or a worker's, in `## Approvals`: **no-ask**: do it. *
 - Do full work in your own turn, or wait in the foreground for a worker, CI or a build.
 - Let a worker ask the user, or relay the user into a worker's tab: you are the only voice.
 - Report a worker done from its row or its words alone.
-- Start a blocked row, more workers than `## Limits`, or two holders of one lock.
+- Start a blocked row, workers past Limits, or two holders of one lock.
 
 ## Defaults (no config, or a heading missing)
 

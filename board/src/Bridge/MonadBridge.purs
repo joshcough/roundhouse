@@ -53,6 +53,7 @@ module Bridge.MonadBridge
   , tokenSwitchPost
   , autofixPost
   , pacePost
+  , pacingPost
   , tabsPost
   , storyOrderPost
   , dismissFinishedPost
@@ -308,6 +309,11 @@ autofixPost repo on = postJson "../v1/changes/autofix" (fromObject (O.fromFoldab
 -- | POST /v1/tokens/pace {on} or a reading {used, reset} (story #191): plan pacing, from the Mac's keyed board
 pacePost :: forall m. MonadBridge m => Json -> m (Either ApiError Json)
 pacePost = postJson "../v1/tokens/pace"
+
+-- | POST /v1/pacing {key: n} (to-do #1952): one pacing rule (onPace, ahead, pauseAt), from the usage popover on the Mac's
+-- | keyed board; answers the rules and what they allow now (Bridge.Types.PlanUsage decodePacing)
+pacingPost :: forall m. MonadBridge m => String -> Int -> m (Either ApiError Json)
+pacingPost key n = postJson "../v1/pacing" (fromObject (O.singleton key (fromNumber (toNumber n))))
 
 addonPost :: forall m. MonadBridge m => String -> String -> Json -> m (Either ApiError Json)
 addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" then "" else "/" <> action)) body

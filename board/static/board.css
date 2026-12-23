@@ -2513,3 +2513,16 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
 @media (max-width: 360px) and (hover: none) and (pointer: coarse) {
   .board:not(:has(> .tabs .tab-chat.on)) > .top .brand { display: none; } /* its icon is already gone here: no empty gap before the first pill */
 }
+/* To-do #1952: the usage popover's Pacing: one row per rule, a label (and its hint) left, a stepper right; 44 px buttons */
+.plan-pace { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--grid); padding-top: 8px; }
+.plan-pace-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.plan-pace-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.plan-pace-label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text); min-width: 0; }
+.plan-pace-step { display: flex; align-items: center; gap: 4px; flex: none; }
+.plan-pace-btn { min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; font-size: 18px; line-height: 1; color: var(--text); cursor: pointer; }
+.plan-pace-btn:disabled { color: var(--dim); cursor: default; }
+.plan-pace-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.plan-pace-val { min-width: 48px; text-align: center; font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
+.plan-pace-now { font-size: 13px; font-weight: 600; color: var(--text); }
+.plan-pace .settings-error { margin: 0; font-size: 12px; }
+.plan-pace-label .plan-pop-sub { text-wrap: pretty; } /* no word left alone on a hint's last line ("9.") */

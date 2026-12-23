@@ -180,8 +180,9 @@ watcherRows now folds searching ws0 =
 nowWatchers :: WorkView -> String -> Array Watcher -> Array Watcher
 nowWatchers work q ws = if elem "watcher" work.kindsOff then [] else filter (\w -> q == "" || contains (Pattern (toLower q)) (toLower w.label)) ws
 
--- | Agents / Jobs / Services / Watchers after "Show:": a toggle each (never all off), a filter and not a stat. What it
--- | prints is AgentsHelpers.kindPill: a number only where it says something, a health dot on Services and Watchers.
+-- | To-do #2463: one row of the Work bar's Filter menu: Agents / Jobs / Services / Watchers, a checkbox each (never all
+-- | off), a filter and not a stat. What it prints is AgentsHelpers.kindPill: a number only where it says something, a
+-- | health dot on Services and Watchers (with words when one is wrong).
 kindChip :: forall w. Maybe NowCounts -> Array Watcher -> WorkView -> Array Agent -> String -> HH.HTML w Action
 kindChip counts ws work tabRows k =
   let
@@ -191,16 +192,20 @@ kindChip counts ws work tabRows k =
     dot = maybe [] (\t -> [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> t ], testId ("ai.agents." <> dotId <> ".dot." <> t), HP.title pill.fact ] [] ]) pill.dot
   in
     HH.button
-      [ cls [ "chip", "kind", clsIf on "on" ]
+      [ cls [ "kind-row", clsIf on "on" ]
       , HP.type_ HP.ButtonButton
       , HE.onClick \_ -> WorkKind k
       , testId ("ai.agents.kind." <> k)
-      , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+      , HP.attr (HH.AttrName "role") "menuitemcheckbox"
+      , HP.attr (HH.AttrName "aria-checked") (if on then "true" else "false")
       , HP.title ((if on then "Hide " else "Show ") <> toLower (kindName k) <> " in this list" <> (if pill.fact == "" then "" else " · " <> pill.fact))
       ]
-      -- to-do #1957: on or off is said by a mark and a fill, not by the border colour alone (style guide: a state colour never
-      -- carries meaning alone)
-      ((if on then [ HH.span [ cls [ "kind-mark" ], HP.attr (HH.AttrName "aria-hidden") "true", testId ("ai.agents.kind." <> k <> ".mark") ] [ HH.text "✓" ] ] else []) <> [ HH.text pill.name ] <> maybe [] (\n -> [ HH.text " ", HH.span [ cls [ "n", maybe "" (\t -> "n-" <> t) pill.dot ], testId ("ai.agents.kind." <> k <> ".n") ] [ HH.text n ] ]) pill.n <> dot)
+      -- on or off is said by a tick in a box, not by a colour alone (style guide: a state colour never carries meaning alone)
+      ( [ HH.span [ cls [ "kind-box" ], HP.attr (HH.AttrName "aria-hidden") "true" ] (if on then [ HH.span [ cls [ "kind-mark" ], testId ("ai.agents.kind." <> k <> ".mark") ] [ HH.text "✓" ] ] else [])
+        , HH.span [ cls [ "kind-name" ] ] [ HH.text pill.name ]
+        , HH.span [ cls [ "kind-fact" ] ] (maybe [] (\n -> [ HH.span [ cls [ "n", maybe "" (\t -> "n-" <> t) pill.dot ], testId ("ai.agents.kind." <> k <> ".n") ] [ HH.text n ] ]) pill.n <> dot)
+        ]
+      )
 
 shown :: Props -> Array Agent -> Array Agent
 shown p = filter (\a -> p.filter == "" || contains (Pattern (toLower p.filter)) (toLower (a.label <> " " <> a.id)))
@@ -259,13 +264,7 @@ searchOpen p
 renderOpen :: forall w. Phone -> Array String -> Array Watcher -> Props -> HH.HTML w Action
 renderOpen ph folds ws p =
   HH.div [ cls [ "panel-body" ], testId "ai.agents.panel" ]
-    [ filtersToggle
-    , HH.div [ cls [ "subtabs", "work-bar", "filters-body", clsIf filtersOpen "open" ], testId "ai.agents.filters.body" ]
-        [ nowTab
-        , button [ "subtab", clsIf (p.tab == "finished") "on" ] "ai.agents.tab.finished" (AgentsTab "finished") (if nowCounts == Nothing then "Finished " <> show finishedCount else "Finished")
-        , HH.span [ cls [ "kinds" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show kinds" ]
-            ([ HH.span [ cls [ "kinds-label", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Show:" ] ] <> map (kindChip nowCounts ws p.work tabRows) pillKinds)
-        ]
+    [ workBar
     , if p.tab == "finished" then HH.text "" else HH.text ""
     , if p.tab == "finished" then finished else now
     , hiddenLine
@@ -273,41 +272,65 @@ renderOpen ph folds ws p =
   where
   filtersOpen = ph.filtersOpen
   nowCounts = p.counts >>= _.now
-  -- msg #1893: on a phone the Now / Finished pills and the Show chips fold into one row, shut until opened: what is on in
-  -- a few words, and the watchers' red dot with "1 failing" while one fails
-  filtersToggle =
+  -- To-do #2463 ("i just dont like it"): the Work bar is one line at any width: Now | Finished as one segmented control,
+  -- and one Filter button whose menu holds the four kinds. The button says how many kinds are hidden, and a red or amber
+  -- dot with words while a service is down or a watcher fails or is late (the menu is shut most of the time).
+  workBar =
+    HH.div [ cls [ "work-bar" ], testId "ai.agents.bar" ]
+      ( [ HH.span [ cls [ "work-seg" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Running now or finished" ]
+            [ nowTab
+            , HH.button [ cls [ "subtab", "seg-finished", clsIf (p.tab == "finished") "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AgentsTab "finished", testId "ai.agents.tab.finished", HP.attr (HH.AttrName "aria-pressed") (if p.tab == "finished" then "true" else "false") ]
+                [ HH.text (if nowCounts == Nothing then "Finished " <> show finishedCount else "Finished") ]
+            ]
+        , filterButton
+        ]
+          <>
+            if filtersOpen then
+              [ HH.div [ cls [ "work-filter-backdrop" ], HE.onClick \_ -> WorkFilters, testId "ai.agents.filters.backdrop" ] []
+              , HH.div [ cls [ "work-filter-menu" ], HP.attr (HH.AttrName "role") "menu", HP.attr (HH.AttrName "aria-label") "Kinds to show", testId "ai.agents.filters.body" ]
+                  ([ HH.div [ cls [ "work-filter-head", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Show in this list" ] ] <> map (kindChip nowCounts ws p.work tabRows) pillKinds)
+              ]
+            else []
+      )
+  hiddenKinds = length p.work.kindsOff
+  filterButton =
     let
-      wp = kindPill nowCounts ws p.work tabRows "watcher"
-      alarm = case wp.dot of
-        Just t | t /= "ok" -> Just { tone: t, text: watcherWords (fromMaybe "" wp.n) }
-        _ -> Nothing
+      alarm = case filter (\x -> maybe false (_ /= "ok") x.dot) (map (\k -> (kindPill nowCounts ws p.work tabRows k) { name = k }) [ "service", "watcher" ]) of
+        [] -> Nothing
+        xs -> (\x -> { tone: fromMaybe "" x.dot, text: kindWords x.name (fromMaybe "" x.n) }) <$> A.head xs
     in
       HH.button
-        [ cls [ "chip", "filters-toggle", clsIf filtersOpen "open" ]
+        [ cls [ "chip", "work-filter", clsIf filtersOpen "open", clsIf (hiddenKinds > 0) "narrowed" ]
         , HP.type_ HP.ButtonButton
         , HE.onClick \_ -> WorkFilters
         , testId "ai.agents.filters.toggle"
+        , HP.attr (HH.AttrName "aria-haspopup") "menu"
         , HP.attr (HH.AttrName "aria-expanded") (if filtersOpen then "true" else "false")
+        , HP.title ("Filter: " <> filtersSummary (p.tab == "finished") p.work.kindsOff)
         ]
-        ( [ HH.span [ cls [ "filters-name" ] ] [ HH.text "Filters" ]
-          , HH.span [ cls [ "dim", "filters-summary" ], testId "ai.agents.filters.summary" ] [ HH.text (filtersSummary (p.tab == "finished") p.work.kindsOff) ]
+        ( [ funnel
+          , HH.span [ cls [ "filters-name" ] ] [ HH.text "Filter" ]
           ]
+            <> (if hiddenKinds > 0 then [ HH.span [ cls [ "filters-hidden" ], testId "ai.agents.filters.hidden" ] [ HH.text (show hiddenKinds <> " hidden") ] ] else [])
             <> maybe []
               ( \a -> [ HH.span [ cls [ "n", "n-" <> a.tone, "filters-alarm" ], testId "ai.agents.filters.alarm" ] [ HH.text a.text ]
                        , HH.span [ cls [ "watcher-dot", "watchers-fold-" <> a.tone ], testId ("ai.agents.filters.dot." <> a.tone) ] [] ] )
               alarm
-            <> [ HH.span [ cls [ "filters-chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ foldChev (not filtersOpen) ] ]
         )
-  -- "1 failing" → "1 watcher failing", "2 late" → "2 watchers late": the closed row says what it counts
-  watcherWords n = case split (Pattern " ") n of
-    [ c, w ] -> c <> (if c == "1" then " watcher " else " watchers ") <> w
+  -- a stroke funnel (the style guide: inline stroke icons on the web)
+  funnel =
+    SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 14.0, SA.height 14.0, SA.classes [ HH.ClassName "filters-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+      [ SE.path [ HP.attr (HH.AttrName "d") "M2.5 3.5 H13.5 L9.2 8.6 V12.4 L6.8 13.5 V8.6 Z", SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.6, HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]
+  -- "1 failing" → "1 watcher failing", "2 down" → "2 services down": the button says what it counts
+  kindWords k n = case split (Pattern " ") n of
+    [ c, w ] -> c <> " " <> (if k == "service" then "service" else "watcher") <> (if c == "1" then " " else "s ") <> w
     _ -> n
   -- "Now · 4 agents · 1 needs you": the bridge's counts (agents only; jobs sit under their agent). An older bridge with
   -- no counts keeps "Now 20", every unfinished row.
   nowTab = case nowCounts of
-    Nothing -> button [ "subtab", clsIf (p.tab /= "finished") "on" ] "ai.agents.tab.running" (AgentsTab "now") ("Now " <> show (length (nowRows (vis p))))
+    Nothing -> HH.button [ cls [ "subtab", "now-tab", clsIf (p.tab /= "finished") "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AgentsTab "now", testId "ai.agents.tab.running", HP.attr (HH.AttrName "aria-pressed") (if p.tab /= "finished" then "true" else "false") ] [ HH.text ("Now " <> show (length (nowRows (vis p)))) ]
     Just c ->
-      HH.button [ cls [ "subtab", "now-tab", clsIf (p.tab /= "finished") "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AgentsTab "now", testId "ai.agents.tab.running" ]
+      HH.button [ cls [ "subtab", "now-tab", clsIf (p.tab /= "finished") "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AgentsTab "now", testId "ai.agents.tab.running", HP.attr (HH.AttrName "aria-pressed") (if p.tab /= "finished" then "true" else "false"), HP.title ("Now · " <> joinWith " · " (map _.text (nowParts c))) ]
         ([ HH.text "Now" ] <> concatMap (\x -> [ HH.text " · ", HH.span [ cls [ "now-part", clsIf (x.tone /= "") ("tone-" <> x.tone) ], testId ("ai.agents.now." <> x.key) ] [ HH.text x.text ] ]) (nowParts c))
   -- the server's Finished count (agentsCounts: the rows it lists as finished, older ones too, system jobs only when shown):
   -- less the loaded rows a chip or a rule takes away

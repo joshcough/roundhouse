@@ -54,6 +54,12 @@ export function todoAlert(t) {
   return {title: "Your turn", body: title.length > 110 ? title.slice(0, 109) + "\u2026" : title || "A to-do is ready"};
 }
 
+// A Work card just finished (story #392): "Work finished" / "Work failed" / "Needs you", and the card's title (cut to 110).
+export function cardAlert(c) {
+  const title = one(c && c.title), words = {failed: "Work failed", "needs-you": "Needs you"}[c && c.outcome] || "Work finished";
+  return {title: words, body: title.length > 110 ? title.slice(0, 109) + "\u2026" : title || "A card finished"};
+}
+
 // Allow / Deny on the notification itself (O1): the apps register category NR_ASK with an Allow that needs the device
 // unlocked and a Deny. A question card needs the app (it has options to pick), so it gets no category.
 export const ASK_CATEGORY = "NR_ASK";
@@ -85,7 +91,7 @@ export const BADGE_GAP_MS = 30000;
 
 // opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests), badge (() => the count of
 // open cards + open question cards + ready for-you to-dos; a throw or a non-number leaves the badge out), badgeGapMs (tests).
-// Returns {register, notifyAsk, notifyNote, notifyTodo, notifyBadge, configured, devices}.
+// Returns {register, notifyAsk, notifyNote, notifyTodo, notifyCard, notifyBadge, configured, devices}.
 export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now, badge = null, badgeGapMs = BADGE_GAP_MS}) {
   const badgeNow = () => { if (!badge) return null; try { const n = badge(); return Number.isInteger(n) && n >= 0 ? n : null; } catch (err) { return null; } };
   const DEV_FILE = path.join(dir, "devices.json");
@@ -205,6 +211,19 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     return pushAll(targets, d => forDevice(base, d), "todo-" + row.id, Math.floor(t / 1000) + 86400, t);
   }
 
+  // A Work card finished (story #392): one push per card, to the devices of `apps`; collapse id per card, so a card that restarts
+  // and finishes again replaces its earlier banner. c: {key, title, outcome}.
+  async function notifyCard(c, apps) {
+    if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
+    const t = now();
+    const targets = devices().filter(d => !d.muted && (apps || []).includes(d.app));
+    if (!targets.length) return {sent: 0, tried: 0};
+    if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
+    if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
+    const base = {aps: withBadge({alert: cardAlert(c), sound: "default", "thread-id": "work", "interruption-level": "active"}, badgeNow()), card: String(c.key).slice(0, 80)};
+    return pushAll(targets, d => forDevice(base, d), ("card-" + String(c.key).replace(/[^\w.-]/g, "_")).slice(0, 64), Math.floor(t / 1000) + 86400, t);
+  }
+
   // Badge-only (should-fix 1): every unmuted device, each at most once per badgeGapMs; a device whose last known number
   // (from any push) is already this one is skipped. Inside the gap one timer sends the then-current count at the gap's end.
   const badgeLast = new Map(); // token → {at: last badge-only push, n: the last number any push gave it}
@@ -308,5 +327,5 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
   }
   // Any device to watch the numbers for (server.mjs skips its tick otherwise).
   const wantsActivity = () => devices().some(d => d.la && (d.la.on || d.la.widget));
-  return {register, notifyAsk, notifyNote, notifyTodo, notifyBadge, notifyActivity, wantsActivity, configured, devices};
+  return {register, notifyAsk, notifyNote, notifyTodo, notifyCard, notifyBadge, notifyActivity, wantsActivity, configured, devices};
 }

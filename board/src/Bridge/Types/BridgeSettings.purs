@@ -121,7 +121,8 @@ settingGroups :: Array Setting -> Array SettingGroup
 settingGroups all = filter (not <<< null <<< _.settings) (map (boardOnly <<< known) groups <> [ { id: "other", title: "Other", settings: filter (\s -> not (elem s.key (groups >>= _.keys))) all } ])
   where
   groups =
-    [ { id: "approve", title: "Approving Claude's requests", keys: [ "phoneRelay", "macConfirm" ] }
+    [ { id: "push", title: "Notifications", keys: [ "pushWorkDone" ] }
+    , { id: "approve", title: "Approving Claude's requests", keys: [ "phoneRelay", "macConfirm" ] }
     , { id: "away", title: "Away from home", keys: [ "phoneRelayBoard", "phoneRelayUrl" ] }
     , { id: "board", title: "Board and Claude", keys: [ "agentShowAfter", "compactWhenDone" ] }
     ]

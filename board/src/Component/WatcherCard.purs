@@ -65,7 +65,7 @@ sheet p =
     [ HH.div [ cls [ "sheet-body" ] ]
         ( [ HH.div [ cls [ "watcher-card-head" ] ]
               [ HH.h2_ [ HH.text p.label ]
-              , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherClose, testId "board.watcherCard.close", cls [ "watcher-close" ] ] [ HH.text "Close" ]
+              , HH.button [ cls [ "chip", "watcher-run", "watcher-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherClose, testId "board.watcherCard.close" ] [ HH.text "Close" ]
               ]
           ]
             <> case p.card of

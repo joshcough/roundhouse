@@ -416,7 +416,8 @@ import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript
 import {parseQuery as searchQuery, searchAll, chatRows as searchChatRows} from "./search.mjs"; // story #326: search everything
 import {agentsArchivePath} from "./agents.mjs"; // story #326: finished workers are searched too
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
-import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, WATCHER_ID} from "./watchers.mjs";
+import {changesMigrateFind, codeHostPreview, watcherReady, watchersHostSwitch, codeHostStopped, watcherOnHost, offHostText, watchersLoad, watchersSave, watcherBeat, watcherBeatText, WATCHERS_BODY_MAX, watchersViewAll, watchersConfigLoad, watchersConfigPatch, watcherSettingsView, watcherScheduler, WATCHER_TABLE, WATCHERS_CONFIG_BODY_MAX, WATCHER_HISTORY_FILE, watcherHistoryAdd, watcherHistoryLoad, watcherSummaryCheck, WATCHER_ID, watchersOwnChange} from "./watchers.mjs";
+import {ownAdd, ownPatch, ownDelete, isOwnId} from "./own-watchers.mjs";
 import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE, noticesOf, noticeClock} from "./served.mjs";
 import {askText} from "../views/thread.mjs"; // thin bridge M9: the Ask row's words (the Starred list)
 const stampNotices = noticeClock(); // /v1/status `notices` (to-do #309): when each was first served
@@ -2632,7 +2633,7 @@ function workCheckRows(rows) {
 }
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
 let glabHostUsed = ""; // to-do #1069: set by glabInfo below
-const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
+const watcherDeps = ({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
   configCtx: watchersCtx,
   envFor: id => {
     // a bridge started without Claude starts it here only while the owner has this watcher on (Run now on an off one asks nothing)
@@ -2674,10 +2675,29 @@ const watchers = watcherScheduler({stateFile: WATCHERS_FILE, historyFile: WATCHE
     todosSave(TODOS_FILE, box);
     console.log(`to-do #${todoId}: watcher ${id} works again`);
   }});
+const watchers = watcherScheduler(watcherDeps);
+// Story #432: your own watchers (bridge/own-watchers.mjs, Settings > Watchers > Add a watcher) run in a lane of their own,
+// one pass at a time, so a slow script of yours never holds up the built-in watchers (nor they yours). Their rows are For
+// You rows like a row watcher's; their `lines` are kept with the pass (never sent to Claude: a script is not a person).
+const ownWatchers = watcherScheduler({...watcherDeps, ownLane: true, home: os.homedir(), envFor: () => ({}),
+  onRows: (id, label, rows, have, result) => {
+    if (!todosReadable(TODOS_FILE)) throw new Error("the to-do list cannot be read");
+    const box = todosLoad(TODOS_FILE);
+    const r = watcherRowsApply(box, id, label, rows, have, watcherRowsNote(label), Date.now());
+    if (r.changed) todosSave(TODOS_FILE, box);
+    for (const [tid] of r.filed) console.log(`to-do #${tid}: watcher ${id} filed a row`); // the id only: its words are his
+    for (const [tid] of r.ticked) console.log(`to-do #${tid}: watcher ${id} ticked a row`);
+    const title = tid => (box.todos.find(x => x.id === tid) || {}).title || "";
+    const said = (result && Array.isArray(result.lines) ? result.lines : []).map(text => ({did: "said", text}));
+    return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid})), ...said]};
+  }});
+const watchersRunning = () => [watchers.running(), ownWatchers.running()].filter(Boolean);
+const watcherLane = id => isOwnId(id) ? ownWatchers : watchers;
 try { watchers.start(); } catch (err) { console.error("watchers: " + err.message); }
+try { ownWatchers.start(); } catch (err) { console.error("own watchers: " + err.message); }
 setTimeout(() => { try { if (codeHostLoad(STATE_DIR).host === "gitlab") glabInfo(watchersConfigLoad(STATE_DIR, watchersCtx()).changes.gitlabHost || ""); } catch { /* the board asks again */ } }, 0); // to-do #1069: the watchers' host, found once at start
-setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } }, envMs("BRIDGE_WATCHERS_TICK_MS", 10000)).unref();
-process.once("exit", () => watchers.stop()); // a pass running when the bridge stops goes with it (its process group)
+setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } try { ownWatchers.tick(); } catch (err) { console.error("own watchers: " + err.message); } }, envMs("BRIDGE_WATCHERS_TICK_MS", 10000)).unref();
+process.once("exit", () => { watchers.stop(); ownWatchers.stop(); }); // a pass running when the bridge stops goes with it (its process group)
 // The Settings part's GitHub line: who `gh` is signed in as and the owners that login can see (cached 10 minutes; at
 // most 10 s each; the token never leaves gh). BRIDGE_WATCHERS_GH replaces gh (tests: a missing or fake one).
 // GET /v1/watchers/<id> (to-do #710): one watcher's card. {watcher (as in the list), settings (its own, as Settings >
@@ -2691,7 +2711,7 @@ function watcherCard(id, editable) {
   if (!WATCHER_ID.test(String(id))) return [404, {error: {message: "no watcher"}}];
   if (!watcherOnHost(id, codeHostLoad(STATE_DIR).host)) return [404, {error: {message: offHostText(id, codeHostLoad(STATE_DIR).host)}}]; // story #175
   const cfg = watchersConfigLoad(STATE_DIR, watchersCtx()), box = watchersLoad(WATCHERS_FILE);
-  const w = watchersViewAll(box, cfg, Date.now(), {running: watchers.running()}).watchers.find(x => x.id === id);
+  const w = watchersViewAll(box, cfg, Date.now(), {running: watchersRunning()}).watchers.find(x => x.id === id);
   if (!w) return [404, {error: {message: "no watcher " + JSON.stringify(id)}}];
   const passes = watcherHistoryLoad(WATCHERS_HISTORY)[id] || [], e = box.watchers[id] || {};
   let tbox = null; try { if (todosReadable(TODOS_FILE)) tbox = todosSettled(null); } catch { tbox = null; }
@@ -2715,10 +2735,58 @@ function watcherCard(id, editable) {
     todos[t.id] = {id: t.id, title: t.title, done: !!t.done, kind: t.kind, ...(t.url ? {url: t.url} : {}), ...(work ? {work} : {})};
   }
   // story #197: the pass running now (its time so far and its output, secrets removed) and the time limit of a pass
-  const live = watchers.live(id), tt = WATCHER_TABLE.find(t => t.id === id);
-  const settings = watcherSettingsView(cfg, codeHostLoad(STATE_DIR).host)[id];
-  return [200, {watcher: w, ...(settings ? {settings} : {}), passes, open: [...new Set(open)], todos, editable, ...(tt ? {limitSec: tt.timeoutSec || 600} : {}), ...(live ? {live} : {})}];
+  const live = watcherLane(id).live(id), tt = WATCHER_TABLE.find(t => t.id === id), ow = (cfg.own || []).find(x => x.id === id);
+  const settings = watcherSettingsView(cfg, codeHostLoad(STATE_DIR).host, {hide: !editable})[id];
+  return [200, {watcher: w, ...(settings ? {settings} : {}), passes, open: [...new Set(open)], todos, editable, ...(tt ? {limitSec: tt.timeoutSec || 600} : ow ? {limitSec: ow.timeoutSec} : {}), ...(live ? {live} : {})}];
 }
+// Story #432: your own watchers. POST /v1/watchers/own {name, command, everySec?, timeoutSec?, on?} adds one; POST
+// /v1/watchers/<own-id> {name?, command?, everySec?, timeoutSec?, on?} changes it, {delete: true} deletes it (its rows
+// tick, its passes go), /run (or {runNow: true}) runs it now. Who may: adding, editing, deleting and Run now are the Mac's
+// keyed board's or a process on this Mac's (the rule of the Pacing settings: a command runs as you, so it is never typed
+// in from a phone); a paired app's board (his own tap, actor rule "own-watcher-switch") may only switch one on or off.
+async function ownWatcherPost(req, res, id, sub) {
+  let b; try { b = JSON.parse(await readBodyCapped(req, WATCHERS_CONFIG_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return json(res, 400, {error: {message: "a change is {name?, command?, everySec?, timeoutSec?, on?}, {delete: true} or {runNow: true}"}});
+  const mac = !!req.board || (!req.appBoard && !localCallerError(req)); // the app's board is never "the Mac", wherever it runs
+  const onOnly = id !== "own" && sub == null && Object.keys(b).length === 1 && typeof b.on === "boolean";
+  if (!mac && !(onOnly && allows("own-watcher-switch", actor(req)))) {
+    console.log(`own watcher change refused (403): ${onOnly ? "not his tap" : "not the Mac's board"} (${actor(req)})`);
+    return json(res, 403, {error: {message: onOnly ? "switching a watcher on or off is your own tap on the board or in a paired app" : "a watcher's command is added or changed on the Mac's own board (Settings > Watchers); here you can switch it on or off", code: "settings-board"}});
+  }
+  const ctx = watchersCtx();
+  if (id === "own") {
+    if (sub != null) return json(res, 405, {error: {message: "POST /v1/watchers/own adds a watcher"}});
+    let r; try { r = watchersOwnChange(STATE_DIR, list => ownAdd(list, b), ctx); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const nid = r.result.id;
+    console.log(`watcher ${nid}: added (own)`); // the id only: the command is his
+    if (r.cfg.own.find(x => x.id === nid).on) setImmediate(() => { try { ownWatchers.runNow(nid); } catch (err) { console.error("own watchers: " + err.message); } }); // a first pass now, so the card shows how it went
+    return json(res, 200, ownAnswer(r.cfg, nid, req));
+  }
+  const runNow = sub === "run" || b.runNow === true;
+  if (b.delete === true) {
+    if (Object.keys(b).length !== 1) return json(res, 400, {error: {message: "{delete: true} alone"}});
+    try { ownWatchers.clearRows(id); } catch (err) { console.error("own watchers: " + err.message); } // nothing watches its rows now: they tick
+    try { watchersOwnChange(STATE_DIR, list => ownDelete(list, id), ctx); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    try { const box = watchersLoad(WATCHERS_FILE); delete box.watchers[id]; watchersSave(WATCHERS_FILE, box); const h = watcherHistoryLoad(WATCHERS_HISTORY); if (h[id]) { delete h[id]; watchersSave(WATCHERS_HISTORY, h); } } catch (err) { console.error("own watchers: " + err.message); }
+    console.log(`watcher ${id}: deleted (own)`);
+    return json(res, 200, {deleted: id});
+  }
+  const patch = {...b}; delete patch.runNow;
+  let cfg;
+  try { cfg = Object.keys(patch).length ? watchersOwnChange(STATE_DIR, list => ownPatch(list, id, patch), ctx).cfg : watchersConfigLoad(STATE_DIR, ctx); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+  const w = (cfg.own || []).find(x => x.id === id);
+  if (!w) return json(res, 404, {error: {message: "no watcher of your own named " + JSON.stringify(String(id).slice(0, 40))}});
+  if (Object.keys(patch).length) console.log(`watcher ${id}: settings changed (${Object.keys(patch).join(", ")})`);
+  let run = null;
+  if (runNow) { try { run = ownWatchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
+  else if (patch.on === true) setImmediate(() => { try { ownWatchers.tick(); } catch (err) { console.error("own watchers: " + err.message); } });
+  if (patch.on === false) ownWatchers.clearRows(id);
+  return json(res, 200, {...ownAnswer(cfg, id, req), ...(run ? {run} : {})});
+}
+const ownAnswer = (cfg, id, req) => {
+  const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchersRunning()});
+  return {id, watcher: v.watchers.find(w => w.id === id), settings: watcherSettingsView(cfg, codeHostLoad(STATE_DIR).host, {hide: !req.board})[id]};
+};
 let ghInfoAt = 0, ghInfoVal = null;
 function ghInfo() {
   if (ghInfoVal && Date.now() - ghInfoAt < 10 * 60 * 1000) return Promise.resolve(ghInfoVal);
@@ -5121,7 +5189,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the boards; POST (a beat) only from a process on this Mac
     if (req.method === "GET") {
       const cfg = watchersConfigLoad(STATE_DIR, watchersCtx());
-      const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
+      const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchersRunning()});
       // to-do #974: the code host rides on the plain list too (the boards poll it): the lanes' names follow it, and the
       // Plan lane shows only where the Stories watcher works (lanes: what the host can fill)
       const hostNow = codeHostLoad(STATE_DIR).host;
@@ -5130,7 +5198,8 @@ const server = http.createServer(async (req, res) => {
       // Settings > Watchers: each watcher's settings (no secrets) and the gh line; changed from the Mac's board only
       const ch = codeHostLoad(STATE_DIR);
       // story #175: the code host rides on this page (both boards read it; only the Mac's board may change it: POST /v1/code-host)
-      return json(res, 200, {...v, settings: watcherSettingsView(cfg, ch.host), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
+      // story #432: your own watchers' commands in full on the Mac's board only; ownSwitch: this caller may switch one on or off
+      return json(res, 200, {...v, settings: watcherSettingsView(cfg, ch.host, {hide: !req.board}), ownSwitch: !!req.board || !localCallerError(req) || allows("own-watcher-switch", actor(req)), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
     }
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
     const why = localCallerError(req);
@@ -5140,13 +5209,14 @@ const server = http.createServer(async (req, res) => {
     let w; try { w = watcherBeat(box, b, Date.now()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     try { watchersSave(WATCHERS_FILE, box); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
     if (w.error) console.log(`watcher ${w.id}: error`); // the id only: the error text is on the board
-    try { watcherHistoryAdd(WATCHERS_HISTORY, w.id, {at: w.at, error: w.error, ...watcherSummaryCheck(b)}, new Set([...Object.keys(box.watchers), ...WATCHER_TABLE.map(t => t.id)])); } catch (err) { console.error("watcher history: " + err.message); }
+    try { watcherHistoryAdd(WATCHERS_HISTORY, w.id, {at: w.at, error: w.error, ...watcherSummaryCheck(b)}, new Set([...Object.keys(box.watchers), ...WATCHER_TABLE.map(t => t.id), ...(watchersConfigLoad(STATE_DIR, watchersCtx()).own || []).map(x => x.id)])); } catch (err) { console.error("watcher history: " + err.message); }
     return json(res, 200, w);
   }
   if (url.pathname.startsWith("/v1/watchers/")) { // POST /v1/watchers/<id> {on?, everySec?, owners?, ..., runNow?} and /v1/watchers/<id>/run: the Mac's board or a process on this Mac
     const [id, sub] = url.pathname.slice("/v1/watchers/".length).split("/");
     if (req.method === "GET" && sub == null) return json(res, ...watcherCard(id, !!req.board)); // to-do #710: a watcher's card (both boards)
     if (req.method !== "POST" || (sub != null && sub !== "run")) return json(res, 405, {error: {message: "POST /v1/watchers/<id> or /v1/watchers/<id>/run"}});
+    if (id === "own" || isOwnId(id)) return ownWatcherPost(req, res, id, sub);
     if (!req.board) { const why = localCallerError(req); if (why) { console.log(`watcher change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "watchers are changed from the board on this Mac" : why[1]}}); } }
     if (!WATCHER_TABLE.some(t => t.id === id)) return json(res, 404, {error: {message: "no watcher " + JSON.stringify(String(id).slice(0, 40)) + " (" + WATCHER_TABLE.map(t => t.id).join(", ") + ")"}});
     { const h = codeHostLoad(STATE_DIR).host; if (!watcherOnHost(id, h)) return json(res, 409, {error: {message: offHostText(id, h) + " (Settings > General)"}}); } // story #175
@@ -5163,7 +5233,7 @@ const server = http.createServer(async (req, res) => {
     if (runNow || firstAsk) { try { run = watchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
     else if (patch.on === true) setImmediate(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } });
     if (patch.on === false) watchers.clearRows(id); // nothing watches its rows now: they tick
-    const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchers.running()});
+    const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchersRunning()});
     return json(res, 200, {watcher: v.watchers.find(w => w.id === id), settings: watcherSettingsView(cfg, codeHostLoad(STATE_DIR).host)[id], ...(run ? {run} : {})});
   }
   if (url.pathname === "/v1/stories") { // the stories list (docs/stories.md): GET ?since=last from the boards; POST only from this Mac (the Stories watcher)

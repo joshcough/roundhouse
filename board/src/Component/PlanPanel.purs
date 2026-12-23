@@ -19,6 +19,9 @@ import Prelude
 
 import Bridge.Types.Story (OnIt, StoriesPage, Story, StoryLink)
 import Bridge.Types.Watcher (Watcher)
+import Bridge.Types.WorkOrder (WorkOrder, WorkRow, workOrderOf)
+import Data.Argonaut.Core (jsonNull)
+import Data.Int as Int
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.GraphPanel as GraphPanel
@@ -113,10 +116,13 @@ render p =
       all = groups (p.filter { repo = Nothing, ready = false, text = "" }) pg.stories
       nothing = null g.upNext && null g.inProgress && null g.done
       noRanks = null (filter (\s -> s.open && isJust s.rank) pg.stories)
+      wo = workOrderOf (fromMaybe jsonNull pg.work) p.now
+      workOn = wo.has && isNothing p.graph
     in
       problems pg
+        <> (if workOn then workGroups wo <> [ HH.h3 [ cls [ "plan-section" ], testId "ai.plan.storiesHead" ] [ HH.text "All stories" ] ] else [])
         <> [ HH.p [ cls [ "plan-count", "dim" ], testId "ai.plan.count", HP.attr (HH.AttrName "role") "status" ] [ HH.text (planCount all <> maybe "" (\t -> " · checked " <> ago (p.now - t)) pg.checkedAt) ] ]
-        <> nextLine pg
+        <> (if workOn then [] else nextLine pg)
         <> [ HH.div [ cls [ "subtabs", "plan-chips" ], testId "ai.plan.filters", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show" ]
                [ chip p.filter.ready "ai.plan.ready" (PlanReady (not p.filter.ready)) "Ready only" ]
            ]
@@ -134,6 +140,59 @@ render p =
               ]
                 <> (if p.filter.ready then [] else [ PL.group "ai.plan" { key: "inProgress", title: "In progress", rows: map item g.inProgress, note: if null g.inProgress then Just "Nobody is on a story right now." else Nothing } [] ])
                 <> (if null g.done then [] else [ PL.fold "ai.plan" { title: "Done", open: p.doneOpen, toggle: PlanDone, rows: map item g.done } ])
+  -- story #399: the work order (GET /v1/stories `work`, the one the queue and the Stop hook read): Up next, numbered
+  -- from what runs now, then Later (what waits, on what and until when)
+  workGroups :: WorkOrder -> Array (HH.HTML w Action)
+  workGroups wo =
+    let
+      up = wo.running <> wo.next
+      sub tid t = HH.h4 [ cls [ "plan-work-sub" ], testId tid ] [ HH.text t ]
+    in
+      [ HH.section [ cls [ "plan-group", "plan-workorder" ], testId "ai.plan.work" ]
+          ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ("Up next " <> show (length up)) ]
+            , HH.p [ cls [ "dim", "plan-work-hint" ], testId "ai.plan.work.hint" ] [ HH.text "The order Claude works in: what is running now, then ready to-dos by priority, then stories in story order." ]
+            ]
+              <> (if null up then [ empty "ai.plan.work.empty" "Nothing is running and nothing is ready to start." ] else [])
+              <> (if null wo.running then [] else [ sub "ai.plan.work.now" ("Running now " <> show (length wo.running)), HH.div [ cls [ "rows" ] ] (map workRow wo.running) ])
+              <> (if null wo.next then [] else [ sub "ai.plan.work.then" ((if null wo.running then "Ready to start " else "Then, in order ") <> show (length wo.next)), HH.div [ cls [ "rows" ] ] (map workRow wo.next) ])
+          )
+      , HH.section [ cls [ "plan-group", "plan-workorder", "plan-later" ], testId "ai.plan.later" ]
+          ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ("Later " <> show (length wo.later)) ]
+            , HH.p [ cls [ "dim", "plan-work-hint" ] ] [ HH.text "Claude's to-dos and stories that wait on something first, or have a start time." ]
+            ]
+              <> (if null wo.later then [ empty "ai.plan.later.empty" "Nothing is waiting." ] else [ HH.div [ cls [ "rows" ] ] (map workRow wo.later) ])
+          )
+      ]
+  workRow :: WorkRow -> HH.HTML w Action
+  workRow r =
+    let
+      st = if r.kind == "agent" then { word: r.state, tone: "ok" } else if r.n == "" then { word: r.state, tone: "warn" } else { word: "Ready", tone: "ok" }
+      waitLines = r.waits
+      prio = if r.kind == "story" then maybe "Not in the story order yet" (\k -> "Number " <> show k <> " in the story order") (M.lookup (toLower r.ref) nums) else r.prio
+    in
+      PL.row "ai.plan.work"
+        { key: r.key
+        , tid: "ai.plan.work.row." <> r.key
+        , rank: Int.fromString r.n
+        , rankWarn: false
+        , rankWord: Nothing
+        , title: r.title
+        , tag: r.tag
+        , tagTitle: r.tag
+        , tagMono: false
+        , state: st
+        , stateCls: "state-" <> (if r.kind == "agent" then "doing" else if r.n == "" then "blocked" else "ready")
+        , progress: Nothing
+        , noProgress: Nothing
+        , lines:
+            (if prio == "" then [] else [ { cls: [ "dim" ], tid: "ai.plan.work.prio." <> r.key, text: prio } ])
+              <> (if r.about == "" then [] else [ { cls: [ "dim" ], tid: "ai.plan.work.about." <> r.key, text: r.about } ])
+              <> map (\t -> { cls: [ "plan-wait" ], tid: "ai.plan.work.waits." <> r.key, text: t }) waitLines
+        , work: []
+        , open: if r.kind == "story" then PlanOpen (Just r.ref) else Jump r.key
+        , label: joinWith ". " ([ (if r.n == "" then "" else "Number " <> r.n <> ": ") <> r.title, r.tag, st.word ] <> filter (_ /= "") [ prio, r.about ] <> waitLines)
+        , ask: Nothing
+        }
   -- story #414: the graph's boxes open a story, so Ask Claude from the graph is a chooser of the stories drawn
   graphAsk :: Array Story -> HH.HTML w Action
   graphAsk shown =
@@ -167,12 +226,13 @@ render p =
   upNextGroup :: Array Story -> Maybe String -> Array (HH.HTML w Action) -> HH.HTML w Action
   upNextGroup up note after =
     let
+      wo = maybe { has: false } (\pg -> { has: (workOrderOf (fromMaybe jsonNull pg.work) p.now).has }) p.plan.page
       dragged = p.order.drag >>= \d -> findIndex (\s -> s.ref == d.ref) up <#> \i -> { i, over: d.over }
       canDrag = p.order.canDrag && length up > 1
     in
       HH.section [ cls [ "plan-group", "plan-upnext", clsIf (isJust dragged) "dragging-on" ], testId "ai.plan.group.upNext" ]
-        ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ("Up next " <> show (length up)) ] ]
-            <> (if null up then [] else [ HH.p [ cls [ "dim", "plan-drag-hint" ], testId "ai.plan.dragHint" ] [ HH.text (if canDrag then "Claude starts these from the top. To change the order, drag a story by its grip, or focus the grip and press the up or down arrow." else "Claude starts these from the top.") ] ])
+        ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ((if wo.has then "Story order " else "Up next ") <> show (length up)) ] ]
+            <> (if null up then [] else [ HH.p [ cls [ "dim", "plan-drag-hint" ], testId "ai.plan.dragHint" ] [ HH.text ((if wo.has then "Ready stories join Up next in this order." else "Claude starts these from the top.") <> (if canDrag then " To change the order, drag a story by its grip, or focus the grip and press the up or down arrow." else "")) ] ])
             <> maybe [] (\n -> [ empty "ai.plan.group.upNext.empty" n ]) note
             <> after
             <> [ HH.div [ cls [ "rows" ] ] (mapWithIndex (dragRow canDrag dragged (length up)) up) ]

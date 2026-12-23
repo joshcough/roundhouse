@@ -169,6 +169,7 @@ closedWithOpen s = not s.open && s.reason == "completed" && any (not <<< _.done)
 -- | The state's word and tone (the colour never stands alone).
 stateWord :: Story -> { word :: String, tone :: String }
 stateWord s = case s.state of
+  "ready" | s.waitsOnOwner -> { word: "Waits for your go", tone: "warn" } -- story #399 (UI review): the word the work order's Later uses
   "ready" -> { word: "Ready", tone: "ok" }
   "doing" -> { word: "Doing", tone: "running" }
   "blocked" -> { word: if s.worked then "Blocked, someone is on it" else "Blocked", tone: "warn" }
@@ -215,7 +216,7 @@ storyTags = case _ of
 
 -- | The lane's one line of counts: "5 up next · 2 in progress · 3 done".
 planCount :: Groups -> String
-planCount g = joinWith " · " [ show (length g.upNext) <> " up next", show (length g.inProgress) <> " in progress", show (length g.done) <> " done" ]
+planCount g = joinWith " · " [ show (length g.upNext) <> " not started", show (length g.inProgress) <> " in progress", show (length g.done) <> " done" ]
 
 -- | A story's format flags in words.
 flagWords :: Story -> Array String

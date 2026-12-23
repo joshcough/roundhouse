@@ -159,6 +159,13 @@ snapshot. The bridge stores and serves it; it makes no call to GitHub and holds 
   `next` and `stories` in rank order: ranked, then unranked oldest first, then the ones closed in the last `doneDays`.
   Each story has its title, why, criteria (`id`, `text`, `done`, `dropped`), notes, `blockedBy` and `blocks`, `prs` (a
   pull request that closes it, or one whose text says `Part of` it: `part`), `on` and one `state`.
+- **`work`** (story #399, on `GET /v1/stories` once stories are set up) is the work order the Plan tab opens on, from
+  `bridge/queue.mjs` `workQueue`: the same function the QUEUE READY line and the Stop hook's work check
+  (`GET /v1/queue-ready`) read, so the three never disagree. `running` (live workers, oldest first), `next` (ready
+  for-claude to-dos by priority then age, then ready stories with a criterion Claude can meet, in rank order) and
+  `later` (Claude's to-dos and stories that wait, each with `waits`: a to-do, agent, change, start time, story, the
+  owner's mark or a hold). Its mark joins `last`, so `?since=` answers in full when only the work moved. The board makes
+  the words (`views/work-order.mjs`).
 - **`on`** is who is on it: the open to-dos that carry the story and the live agents on those to-dos, plus a hand-made
   agent row that carries it. A to-do gets its story with `--todo-add ... --story owner/repo#12` or
   `--todo-story <to-do> owner/repo#12` (`none` clears it); a hand-made agent row with

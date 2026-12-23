@@ -40,7 +40,7 @@ load = do
   where
   fromMaybe' = case _ of
     Just x -> x
-    Nothing -> { configured: false, unchanged: false, last: "", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: [], errors: [], next: Nothing, more: false, error: Nothing }
+    Nothing -> { configured: false, unchanged: false, last: "", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories: [], errors: [], next: Nothing, more: false, error: Nothing, work: Nothing }
 
 now :: Number
 now = 1800000000000.0

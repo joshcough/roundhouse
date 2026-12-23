@@ -22,6 +22,9 @@
 //                      --retry-cards a worker's refusal waits on its card and, on the person's Retry, lets the worker retry
 //                      (refusal cards, below); a refusal that stands flags the worker's row (refusedFlag). A call the
 //                      user already allowed that is refused again gets no second card: a note instead (to-do #704)
+//   SubagentStart      decision recall (story #493, tools/recall.mjs): a spawn the guards let through leaves a marker
+//                      (a main-session spawn: the owner's past decisions on the brief's topic); the new agent's start
+//                      claims it and adds a non-empty block as additionalContext. PostToolUseFailure drops a failed spawn's
 //   SubagentStop, SessionEnd   tell the bridge that asker stopped: a stopped subagent's open `permission` cards close
 //                      as "gone" (a `blocked` card stays for the user's Allow); SessionEnd closes the session's, none on /clear
 //   PostToolUse, UserPromptSubmit   hand-over check; Stop: the stop guard, the reply guard (replyGuard, story #356), then the work guard (workGuard, #1421). (The old status-line refresh is gone: the
@@ -517,6 +520,7 @@ async function preToolUse(ev) {
     const g = spawnGate(ev, input);
     if (g.deny) return pre("deny", g.deny);
     if (g.review) noteReview(STATE, spawnParent(ev), g.review, helperKind({description: input.description, agentType: input.subagent_type}).round);
+    await recallPark(ev, input); // decision recall (story #493): the worker's "Past decisions" block, handed over at its SubagentStart
   }
   if (["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(tool) && ev.agent_id) noteEdit(STATE, String(ev.agent_id)); // a worker that edits after a review: its next review is a new round
   if (tool === "AskUserQuestion") { if (ASK_MODE === "deny" && await isAI(ev)) pre("deny", W.askDeny); return; } // terminal: the hook stays out and the question shows there; card: the --wait entry takes it
@@ -1251,7 +1255,34 @@ async function earGuard(ev) {
   return 0;
 }
 
-const HANDLERS = {SessionStart: sessionStart, PreToolUse: preToolUse, PermissionRequest: permissionRequest, PermissionDenied: permissionDenied, SubagentStop: askerStopped, SessionEnd: askerStopped, PostToolUse: toolTurn, UserPromptSubmit: toolTurn, Stop: stopGuard};
+// ---- decision recall (story #493, tools/recall.mjs, docs/plans/2026-12-23-decision-recall.md). Every spawn that passed
+// the guards leaves a marker in <state>/recall/pending/ (a main-session spawn: its "Past decisions" block, maybe empty; a
+// worker's helper: empty); the new agent's SubagentStart claims it and, when it holds a block, adds it to the agent's
+// context (additionalContext: the brief itself is never rewritten). A failed spawn drops its marker. Any error: nothing.
+const recallLib = () => import("./recall.mjs");
+async function recallPark(ev, input) {
+  try {
+    if (!okId(ev.session_id) || !okId(ev.tool_use_id)) return;
+    const R = await recallLib();
+    R.prepare(STATE, {session: ev.session_id, toolUseId: ev.tool_use_id, prompt: String(input.prompt || ""), description: String(input.description || ""), worker: !ev.agent_id, url: BRIDGE});
+  } catch {}
+}
+async function recallSpawnFailed(ev) {
+  try { if (SPAWN.has(ev.tool_name) && okId(ev.session_id) && okId(ev.tool_use_id) && fs.existsSync(path.join(STATE, "recall", "pending"))) (await recallLib()).dropMarker(STATE, {session: ev.session_id, toolUseId: ev.tool_use_id}); } catch {}
+}
+async function subagentStart(ev) {
+  try {
+    if (!inScope(ev) || !okId(ev.agent_id) || !okId(ev.session_id) || !fs.existsSync(path.join(STATE, "recall", "pending"))) return;
+    const R = await recallLib();
+    let r = R.claim(STATE, {session: ev.session_id, toolUseId: metaOf(ev).toolUseId || ""});
+    for (let i = 0; r.ambiguous && i < 10; i++) { await sleep(100); const id = metaOf(ev).toolUseId; if (id) r = R.claim(STATE, {session: ev.session_id, toolUseId: id}); } // two spawns at once: wait for meta.json to name ours, else nothing
+    if (!r.text) return;
+    R.logHandover(STATE, {agentId: ev.agent_id, toolUseId: r.toolUseId || "", text: r.text});
+    emit({hookSpecificOutput: {hookEventName: "SubagentStart", additionalContext: r.text}});
+  } catch {}
+}
+
+const HANDLERS = {SessionStart: sessionStart, SubagentStart: subagentStart, PostToolUseFailure: recallSpawnFailed, PreToolUse: preToolUse, PermissionRequest: permissionRequest, PermissionDenied: permissionDenied, SubagentStop: askerStopped, SessionEnd: askerStopped, PostToolUse: toolTurn, UserPromptSubmit: toolTurn, Stop: stopGuard};
 const HEARTBEAT = new Set(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "StopFailure"]); // StopFailure (story #362): a turn that ended on an API error is idle too, so the ear guard may wake it
 process.on("uncaughtException", () => process.exit(0));
 process.on("unhandledRejection", () => process.exit(0));

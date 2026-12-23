@@ -176,8 +176,10 @@ enum BoardSettings {
         case .relay: r = paired ? "relay" : "direct"
         case .auto: r = paired ? (inUse ?? guess).rawValue : "direct"
         }
+        // a Double always: `?? 0` inside the [String: Any] literal typed the 0 as an Int (CI: `as? Double` was nil)
+        let triedMs: Double = tried.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? 0.0
         return ["kind": "road", "road": r, "host": host ?? "", "why": RoadWatch.relayWhy(r, mode: mode, host: host), "net": net,
-                "tried": tried.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? 0]
+                "tried": triedMs]
     }
     /// The same for the live profile now.
     @MainActor static func road() -> [String: Any] {

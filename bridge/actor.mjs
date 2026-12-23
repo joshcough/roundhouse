@@ -40,6 +40,7 @@ export const RULES = Object.freeze({
   "agent-stop": ["person"],        // POST /v1/agents/:id/wrong {stop: true} on an agent row (story #151): only his tap asks the main session to stop one
   "dismiss-finished": ["person"],  // POST /v1/board/dismissed (to-do #1039): sending a Just finished row away on every board of this bridge
   "tabs": ["person"],              // POST /v1/board/tabs (to-do #1007): hiding or showing a lane's tab on every board of this bridge
+  "chat-seen": ["person"],         // POST /v1/board/seen (to-do #2424): the board saw the chat, so the icon's unread badge drops on every device
   "star": ["person"],              // POST /v1/board/star (story #212): starring or unstarring a chat message on every board of this bridge
   "transcript": ["person"],       // GET /v1/board/transcript (story #152): Save transcript, the whole conversation as a file: his tap only, never the CLI
   "compact": ["person"],           // POST /v1/session/compact (to-do #516, #1492): Compact on the Mac's board or the app's, his tap only

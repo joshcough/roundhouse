@@ -228,6 +228,18 @@ test("apns O5: a note is active at 0.5; every push carries the badge from the br
   assert.equal("badge" in JSON.parse(F.seen.at(-1).body).aps, false);
 });
 
+test("apns #2424: each device gets its own app's number (the badge is asked with the device's app)", async t => {
+  const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
+  const asked = [];
+  const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}, badge: app => { asked.push(app); return app === "chat" ? 4 : 1; }});
+  p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development"});
+  p.register({app: "guitar", bundleId: "com.j.guitar", token: TOKEN2, env: "development"});
+  await p.notifyAsk(card({app: "chat"}), false);
+  assert.deepEqual(F.seen.map(s => [s.headers["apns-topic"], JSON.parse(s.body).aps.badge]).sort(), [["com.j.chat", 4], ["com.j.guitar", 1]]);
+  assert.deepEqual(await p.notifyBadge(), {sent: 0, tried: 0}, "each device already has its number");
+  assert.ok(asked.every(a => a === "chat" || a === "guitar"));
+});
+
 test("apns O3: notifyTodo — Your turn + the title (cut to 110), thread todos, collapse todo-<id>, payload {aps, todo}; only the given apps, muted skipped; off = nothing", async t => {
   const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
   const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}});
@@ -259,20 +271,34 @@ async function pushBridge(t, {key = true, gap = 0, work = false} = {}) { // work
   return {F, base, post, settle, file: path.join(jobs, "state", "todos.json"), status: async () => (await (await fetch(base + "/v1/status?app=chat")).json())};
 }
 
-test("bridge O5: the badge counts open cards + question cards + ready for-you to-dos; pushes and GET /v1/status agree", async t => {
-  const B = await pushBridge(t);
+// To-do #2424: the icon said 15 (cards + for-you to-dos) whatever he read. The badge is his unread chat notes now.
+test("bridge #2424: the badge is his unread chat notes (not routine, newer than what the board saw); cards and to-dos are not on it; pushes and GET /v1/status agree", async t => {
+  const B = await pushBridge(t, {gap: 100});
   assert.equal((await B.status()).badge, 0);
-  const A = (await B.post("/v1/todos", {title: "Sign in to Xcode", detail: "why + steps"})).body.todo.id;
-  await B.post("/v1/todos", {title: "Blocked one", detail: "why + steps", blockedBy: [String(A)]}); // blocked: not counted
-  await B.post("/v1/todos", {title: "Claude's", detail: "why + steps", kind: "for-claude"}); // not his
-  await B.post("/v1/todos", {title: "A finding", kind: "result"});
-  assert.equal((await B.status()).badge, 1);
-  assert.equal((await B.post("/v1/asks", {id: "ask-badge-q01", kind: "question", app: "chat", questions: [{question: "Which?", options: [{label: "A"}, {label: "B"}]}]})).status, 200);
+  await B.post("/v1/todos", {title: "Sign in to Xcode", detail: "why + steps"}); // a ready for-you to-do: not a message
   assert.equal((await B.post("/v1/asks", {id: "ask-badge-p01", kind: "permission", tool: "Bash", summary: "ls", app: "chat"})).status, 200);
-  await waitFor(() => B.F.seen.length >= 2);
-  assert.deepEqual(B.F.seen.map(s => JSON.parse(s.body).aps.badge), [2, 3], "each push counts what is open at send time");
-  assert.deepEqual(B.F.seen.map(s => JSON.parse(s.body).aps.category), [undefined, "NR_ASK"]);
-  assert.equal((await B.status()).badge, 3);
+  await waitFor(() => B.F.seen.length >= 1);
+  assert.equal(JSON.parse(B.F.seen[0].body).aps.badge, 0, "a card is not an unread message");
+  assert.equal((await B.status()).badge, 0);
+  assert.equal((await B.status()).activity.forYou, 1, "the Lock Screen still counts the to-do");
+  for (const text of ["First note", "Second note"]) assert.equal((await B.post("/v1/inbox", {text, app: "chat"})).status, 200);
+  await waitFor(() => alerts(B.F).filter(j => j.note).length >= 2);
+  assert.deepEqual(alerts(B.F).filter(j => j.note).map(j => j.aps.badge), [1, 2], "each note's push carries the unread count with it");
+  assert.equal((await B.status()).badge, 2);
+  assert.equal((await B.post("/v1/inbox", {text: "other app", app: "guitar"})).status, 200);
+  assert.equal((await B.status()).badge, 2, "another app's note is not on this app's badge");
+  // he reads the chat: the board sends the newest note's time it showed
+  const notes = (await (await fetch(B.base + "/v1/inbox?app=chat")).json()).notes;
+  const APP = {"content-type": "application/json", ...pairedApp(path.dirname(B.file))};
+  const r = await B.post("/v1/board/seen", {t: notes.at(-1).t}, APP);
+  assert.deepEqual([r.status, r.body.badge], [200, 0]);
+  assert.equal((await B.status()).badge, 0, "read: zero");
+  await waitFor(() => badgeOnly(B.F).includes(0));
+  assert.equal(badgeOnly(B.F).at(-1), 0, "a badge-only push clears the other devices");
+  assert.equal((await B.post("/v1/board/seen", {t: notes[0].t}, APP)).body.badge, 0, "a device that saw less never raises it again");
+  assert.equal((await B.post("/v1/board/seen", {t: 1}, {"content-type": "application/json"})).status, 403, "the CLI cannot mark it read");
+  assert.equal((await B.post("/v1/inbox", {text: "Third note", app: "chat"})).status, 200);
+  assert.equal((await B.status()).badge, 1, "a new note after the read: one");
 });
 
 test("bridge O3: a for-you row the bridge moves to ready pushes Your turn once; for-claude/open/result, a hand unblock, a second settle and an added-ready row do not", async t => {
@@ -348,18 +374,13 @@ test("apns should-fix 1: notifyBadge sends {aps: {badge}} only, priority 5, ever
 
 const badgeOnly = F => F.seen.map(s => JSON.parse(s.body)).filter(j => !j.aps.alert).map(j => j.aps.badge);
 const alerts = F => F.seen.map(s => JSON.parse(s.body)).filter(j => j.aps.alert);
-test("bridge should-fix 1: an answered card and a ticked for-you to-do send a badge-only push", async t => {
-  const B = await pushBridge(t, {gap: 200});
-  const id = (await B.post("/v1/todos", {title: "Mine", detail: "why + steps"})).body.todo.id;
+test("bridge #2424: an answered card and its routine note leave the badge alone (no badge-only push)", async t => {
+  const B = await pushBridge(t, {gap: 100});
   assert.equal((await B.post("/v1/asks", {id: "ask-badge-q02", kind: "question", app: "chat", questions: [{question: "Which?", options: [{label: "A"}, {label: "B"}]}]})).status, 200);
   await waitFor(() => B.F.seen.length);
-  assert.equal(JSON.parse(B.F.seen[0].body).aps.badge, 2, "the card's own push");
-  assert.equal((await B.post("/v1/asks/ask-badge-q02", {answers: {"Which?": "A"}})).status, 200);
-  await waitFor(() => badgeOnly(B.F).length >= 1);
-  assert.deepEqual(badgeOnly(B.F), [1], "answered: the count drops to the one to-do");
-  assert.equal((await B.post("/v1/todos/" + id + "/action", {action: "done"}, {"content-type": "application/json", "x-nr-app": "chat"})).status, 200);
-  await waitFor(() => badgeOnly(B.F).length >= 2);
-  assert.deepEqual(badgeOnly(B.F), [1, 0], "ticked: zero, after the gap");
+  assert.equal((await B.post("/v1/asks/ask-badge-q02", {answers: {"Which?": "A"}})).status, 200); // writes a routine "Answered:" note
+  await B.settle();
+  assert.deepEqual(badgeOnly(B.F), [], "a card answered and its routine note: the number did not change");
   assert.equal((await B.status()).badge, 0);
 });
 
@@ -381,49 +402,46 @@ test("bridge should-fix 2: no Your turn for a row his own (paired) app tick or d
   assert.deepEqual(alerts(B.F).map(j => [j.aps.alert.title, j.todo]), [["Your turn", w3]]);
 });
 
-test("bridge should-fix 3: the badge's to-do count follows the file (an outside edit shows on the next status)", async t => {
+test("bridge should-fix 3: the Lock Screen's to-do count follows the file (an outside edit shows on the next status)", async t => {
   const B = await pushBridge(t);
   await B.post("/v1/todos", {title: "One", detail: "why + steps"});
-  assert.equal((await B.status()).badge, 1);
-  assert.equal((await B.status()).badge, 1, "the cached count");
+  assert.equal((await B.status()).activity.forYou, 1);
+  assert.equal((await B.status()).activity.forYou, 1, "the cached count");
   const box = JSON.parse(readFileSync(B.file, "utf8"));
   box.todos.push({...box.todos[0], id: 999, title: "Two", rev: ++box.last});
   writeFileSync(B.file, JSON.stringify(box));
-  assert.equal((await B.status()).badge, 2, "a rewritten file is read again");
+  assert.equal((await B.status()).activity.forYou, 2, "a rewritten file is read again");
 });
 
-test("bridge code review of should-fix 1: a session's cards closed together send one badge-only push, with the count after the last", async t => {
+test("bridge code review of should-fix 1: a session's cards closed together send no badge-only push (cards are not on the badge)", async t => {
   const B = await pushBridge(t, {gap: 60000}); // a trailing push would never arrive inside this test
   const LOCAL = {"content-type": "application/json"};
   for (const n of [1, 2, 3]) assert.equal((await B.post("/v1/asks", {id: "ask-badge-g0" + n, kind: "permission", session: "sess-gone-1", tool: "Bash", summary: "ls " + n, app: "chat", hash: "h".repeat(64)})).status, 200);
   await waitFor(() => alerts(B.F).length >= 3);
-  assert.deepEqual(alerts(B.F).map(j => j.aps.badge), [1, 2, 3]);
+  assert.deepEqual(alerts(B.F).map(j => j.aps.badge), [0, 0, 0]);
   assert.equal((await B.post("/v1/asks-gone", {session: "sess-gone-1"}, LOCAL)).body.closed.length, 3);
-  await waitFor(() => badgeOnly(B.F).length);
   await B.settle();
-  assert.deepEqual(badgeOnly(B.F), [0], "one push, zero: never the count after the first card only");
+  assert.deepEqual(badgeOnly(B.F), [], "the number did not change: nothing sent");
 });
 
-test("bridge #2012: a for-you row ticked by its closes-on lowers the badge with no alert; a row it frees gets its Your turn", async t => {
+test("bridge #2012: a for-you row ticked by its closes-on sends no alert; a row it frees gets its Your turn", async t => {
   const B = await pushBridge(t, {gap: 100});
   assert.equal((await B.post("/v1/agents", {id: "w9", event: "start", label: "Scroll fix"})).status, 200);
   const id = (await B.post("/v1/todos", {title: "Test the scroll fix", detail: "why + steps", closesOn: ["agent:w9:done"]})).body.todo.id;
   const next = (await B.post("/v1/todos", {title: "Then the release", detail: "why + steps", blockedBy: [String(id)]})).body.todo.id;
-  assert.equal((await B.status()).badge, 1);
+  assert.equal((await B.status()).activity.forYou, 1);
   assert.equal((await B.post("/v1/agents", {id: "w9", event: "done", state: "done"})).status, 200);
   const rows = (await (await fetch(B.base + "/v1/todos")).json()).todos;
   assert.deepEqual([rows.find(x => x.id === id).done, rows.find(x => x.id === id).doneBy], [true, "auto"]);
   await waitFor(() => alerts(B.F).length);
   await B.settle();
   assert.deepEqual(alerts(B.F).map(j => [j.aps.alert.title, j.todo]), [["Your turn", next]], "only the freed row pushes; the tick itself is silent");
-  assert.equal((await B.status()).badge, 1, "one ticked, one freed");
+  assert.equal((await B.status()).activity.forYou, 1, "one ticked, one freed");
   assert.equal((await B.post("/v1/agents", {id: "w8", event: "start", label: "Docs"})).status, 200);
   await B.post("/v1/todos/" + next + "/action", {action: "block", closesOn: ["agent:w8:done"]});
-  const before = badgeOnly(B.F).length;
   assert.equal((await B.post("/v1/agents", {id: "w8", event: "done", state: "done"})).status, 200);
   await fetch(B.base + "/v1/todos");
-  await waitFor(() => badgeOnly(B.F).length > before);
-  assert.deepEqual(badgeOnly(B.F).slice(before), [0], "the auto tick lowers the badge with a badge-only push");
+  await waitFor(async () => (await B.status()).activity.forYou === 0);
   assert.equal(alerts(B.F).length, 1, "and no alert");
 });
 

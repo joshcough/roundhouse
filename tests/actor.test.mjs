@@ -24,7 +24,7 @@ const LOGIN = "user@example.test", IPAD = "100.64.0.20", MAC = "100.64.0.10";
 const WANT = {
   "question-tick": ["person"], "row-seen": ["person"], "rows-seen": ["person"], "question-decide": ["claude"],
   "tap-no-turn": ["person"], "tick-by-him": ["person"], "reply-answers": ["person"], "notices": ["person"],
-  "agent-stop": ["person"], "agent-resume": ["person"], "tabs": ["person"], "dismiss-finished": ["person"], "star": ["person"], "transcript": ["person"],
+  "agent-stop": ["person"], "agent-resume": ["person"], "tabs": ["person"], "dismiss-finished": ["person"], "chat-seen": ["person"], "star": ["person"], "transcript": ["person"],
   "compact": ["person"], "session-reset": ["person"], "story-order": ["person"],
   "own-watcher-switch": ["person", "claude"],
 };
@@ -160,6 +160,7 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
     "session-reset": async c => (await c.send("POST", "/v1/session/clear", {})).status === 409 && (await c.send("POST", "/v1/session/restart", {})).status === 409, // story #357: his tap passes the gate (409: no tmux in the test, so nothing is typed or restarted); anyone else is refused
     "story-order": async c => { const n = 10 * ++b.n, mk = (x, rank) => ({ref: "o/a#" + x, title: "S" + x, url: "https://github.com/o/a/issues/" + x, open: true, trusted: true, rank, createdAt: "2026-12-01T00:00:00Z"}); await b.req("POST", "/v1/stories", b.local(), {repos: [{repo: "o/a"}], order: {ref: "o/a#1", url: "https://github.com/o/a/issues/1"}, stories: [mk(n, 1), mk(n + 1, 2)], errors: []}); const r = await c.send("POST", "/v1/stories/order", {ref: "o/a#" + (n + 1), top: true}); const top = (await b.req("GET", "/v1/stories", b.local())).json.stories[0].ref; return ok(r.status) && top === "o/a#" + (n + 1); }, // story #399: his drag on the Plan's Up next
     "dismiss-finished": async c => { const id = "jf" + (++b.n); const r = await c.send("POST", "/v1/board/dismissed", {id}); const got = (await b.req("GET", "/v1/watchers", b.local())).json.host.dismissedFinished; return ok(r.status) && got.includes(id); }, // to-do #1039: Dismiss on a Just finished row, his tap only
+    "chat-seen": async c => { const t = Date.now(); const r = await c.send("POST", "/v1/board/seen", {t}); return ok(r.status) && r.json.seen >= t; }, // to-do #2424: the chat seen (the icon's unread badge), his board or paired app only
   };
   endpoints["own-watcher-switch"] = async c => { const name = "switch me " + (++b.n), add = await b.req("POST", "/v1/watchers/own", b.local(), {name, command: "true", on: false}); const r = await c.send("POST", "/v1/watchers/" + add.json.id, {on: true}); const got = (await b.req("GET", "/v1/watchers", b.local())).json.watchers.find(w => w.id === add.json.id); return ok(r.status) && got.on === true; }; // story #432: on or off from the board, a paired app or the Mac; never a proxied call
   for (const [rule, run] of Object.entries(endpoints)) for (const [name, c] of Object.entries(callers)) {

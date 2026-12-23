@@ -67,7 +67,7 @@ export const ASK_CATEGORY = "NR_ASK";
 // with the approve key behind Face ID (the decision listener a background button uses is out of the relay's reach).
 export const ASK_APP_CATEGORY = "NR_ASK_APP";
 // How a push ranks itself (O5): a card breaks through a Focus (time-sensitive; it expires unseen otherwise), a note and a
-// to-do do not. The badge (`badge` below) is the number of things waiting on the person, the same number the apps set.
+// to-do do not. The badge (`badge` below) is the device's app's unread chat notes (to-do #2424), the same number the apps set.
 export function askAps(a, alert, badge) {
   const aps = {alert, sound: "default", "thread-id": "asks", "interruption-level": "time-sensitive", "relevance-score": 1};
   if (a.kind === "permission" || a.kind === "blocked") aps.category = ASK_CATEGORY;
@@ -85,15 +85,16 @@ export function forDevice(base, d) {
 }
 
 // A badge-only push (#2006 should-fix 1): {aps: {badge}} and nothing else, so a device nobody opens still shows the right
-// number after a card is decided or expires or a for-you to-do is ticked. At most one per BADGE_GAP_MS per device; a change
+// number after he read the chat on another device or a note came that pushes no alert. At most one per BADGE_GAP_MS per device; a change
 // inside the gap is sent once at its end, with the count at that moment.
 export const BADGE_GAP_MS = 30000;
 
-// opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests), badge (() => the count of
-// open cards + open question cards + ready for-you to-dos; a throw or a non-number leaves the badge out), badgeGapMs (tests).
+// opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests), badge (app => that app's
+// unread chat notes, bridge/chatread.mjs; asked per device, with the device's app; a throw or a non-number leaves it out), badgeGapMs (tests).
 // Returns {register, notifyAsk, notifyNote, notifyTodo, notifyCard, notifyBadge, configured, devices}.
 export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now, badge = null, badgeGapMs = BADGE_GAP_MS}) {
-  const badgeNow = () => { if (!badge) return null; try { const n = badge(); return Number.isInteger(n) && n >= 0 ? n : null; } catch (err) { return null; } };
+  const badgeNow = app => { if (!badge) return null; try { const n = badge(app); return Number.isInteger(n) && n >= 0 ? n : null; } catch (err) { return null; } };
+  const badged = (o, d) => { const n = badgeNow(d.app); return n == null ? o : {...o, aps: {...o.aps, badge: n}}; }; // one device's copy with its app's number
   const DEV_FILE = path.join(dir, "devices.json");
   let cfg, warned = false, jwt = null, jwtAt = 0, jwtSig = "", rejected = null; // rejected: {at, sig} after Apple refused the token
   const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (err) { return d; } };
@@ -178,9 +179,9 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     }
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; } // a changed key/config takes effect on the next push
     const alert = askAlert(a, t);
-    const base = {aps: askAps(a, alert, badgeNow()), ask: a.id, app: a.app};
+    const base = {aps: askAps(a, alert, null), ask: a.id, app: a.app};
     return pushAll(targets, d => {
-      const o = forDevice(base, d);
+      const o = badged(forDevice(base, d), d);
       return o.aps.category && d.road === "relay" ? {...o, aps: {...o.aps, category: ASK_APP_CATEGORY}} : o; // a copy: base serves every device
     }, String(a.id).slice(0, 64), Math.floor(a.expiresAt / 1000), t);
   }
@@ -194,8 +195,8 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (!targets.length) return {sent: 0, tried: 0};
     if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
-    const base = {aps: withBadge({alert: noteAlert(n), sound: "default", "thread-id": "notes", "interruption-level": "active", "relevance-score": 0.5}, badgeNow()), note: n.id, app: n.app};
-    return pushAll(targets, d => forDevice(base, d), "note-" + n.id, Math.floor(t / 1000) + 86400, t);
+    const base = {aps: withBadge({alert: noteAlert(n), sound: "default", "thread-id": "notes", "interruption-level": "active", "relevance-score": 0.5}, null), note: n.id, app: n.app};
+    return pushAll(targets, d => badged(forDevice(base, d), d), "note-" + n.id, Math.floor(t / 1000) + 86400, t);
   }
 
   // "Your turn" (O3): a for-you to-do the bridge itself moved from blocked to ready, to the devices of `apps` (the note-push
@@ -207,8 +208,8 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (!targets.length) return {sent: 0, tried: 0};
     if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
-    const base = {aps: withBadge({alert: todoAlert(row), sound: "default", "thread-id": "todos", "interruption-level": "active"}, badgeNow()), todo: row.id};
-    return pushAll(targets, d => forDevice(base, d), "todo-" + row.id, Math.floor(t / 1000) + 86400, t);
+    const base = {aps: withBadge({alert: todoAlert(row), sound: "default", "thread-id": "todos", "interruption-level": "active"}, null), todo: row.id};
+    return pushAll(targets, d => badged(forDevice(base, d), d), "todo-" + row.id, Math.floor(t / 1000) + 86400, t);
   }
 
   // A Work card finished (story #392): one push per card, to the devices of `apps`; collapse id per card, so a card that restarts
@@ -220,8 +221,8 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (!targets.length) return {sent: 0, tried: 0};
     if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
-    const base = {aps: withBadge({alert: cardAlert(c), sound: "default", "thread-id": "work", "interruption-level": "active"}, badgeNow()), card: String(c.key).slice(0, 80)};
-    return pushAll(targets, d => forDevice(base, d), ("card-" + String(c.key).replace(/[^\w.-]/g, "_")).slice(0, 64), Math.floor(t / 1000) + 86400, t);
+    const base = {aps: withBadge({alert: cardAlert(c), sound: "default", "thread-id": "work", "interruption-level": "active"}, null), card: String(c.key).slice(0, 80)};
+    return pushAll(targets, d => badged(forDevice(base, d), d), ("card-" + String(c.key).replace(/[^\w.-]/g, "_")).slice(0, 64), Math.floor(t / 1000) + 86400, t);
   }
 
   // Badge-only (should-fix 1): every unmuted device, each at most once per badgeGapMs; a device whose last known number
@@ -230,10 +231,11 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
   let badgeTimer = null;
   async function notifyBadge() {
     if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
-    const n = badgeNow();
-    if (n == null) return {sent: 0, tried: 0};
-    const t = now(), due = [], waits = [];
+    const t = now(), due = [], waits = [], nOf = new Map(); // app → its number, asked once per round
+    const numberFor = app => { if (!nOf.has(app)) nOf.set(app, badgeNow(app)); return nOf.get(app); };
     for (const d of devices().filter(x => !x.muted)) {
+      const n = numberFor(d.app);
+      if (n == null) continue;
       const L = badgeLast.get(d.token);
       if (L && L.n === n) continue;
       if (L && L.at && t - L.at < badgeGapMs) waits.push(L.at + badgeGapMs - t); else due.push(d);
@@ -246,7 +248,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: due.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
     for (const d of due) badgeLast.set(d.token, {at: t, n: (badgeLast.get(d.token) || {}).n});
-    return pushAll(due, {aps: {badge: n}}, "badge", Math.floor(t / 1000) + 3600, t, "5");
+    return pushAll(due, d => ({aps: {badge: numberFor(d.app)}}), "badge", Math.floor(t / 1000) + 3600, t, "5");
   }
 
   // The Lock Screen (story #325, bridge/activity.mjs): for each device that registered `la`, the Live Activity push its

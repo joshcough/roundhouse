@@ -78,6 +78,7 @@ import Component.SessionMenu as SessionMenu -- story #357
 import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
 import Bridge.MonadBridge (tabsPost) -- to-do #1007
 import Bridge.MonadBridge (dismissFinishedPost) -- to-do #1039
+import Bridge.MonadBridge (chatSeenPost) -- to-do #2424
 import Bridge.MonadBridge (pacePost, pacingPost, pacingPostBody) -- story #191; to-do #1952; story #505
 import Data.Argonaut.Core (toArray, toString) as J1007
 import Data.Array (mapMaybe) as A1007
@@ -109,7 +110,7 @@ import Component.Outbox (Outgoing, SendCheck(..), answerOf, decodeOutbox, encode
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, newAtEnd, newSince, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, setReaction, unseen)
+import Component.ChatHelpers (Reply, newAtEnd, newSince, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -274,6 +275,7 @@ type State =
   , cardTraces :: Array { key :: String, text :: String, full :: String, at :: Number }
   , sendHintAt :: Number
   , seenNoteT :: Number
+  , seenSent :: Number -- to-do #2424: the seen time last sent to the bridge (the app icon's unread badge); 0 = none this load
   , atBottom :: Boolean
   , newPill :: Boolean
   , searchBack :: Boolean -- story #326 (UI review): after a search opened an old note, a pill back to the newest
@@ -543,6 +545,7 @@ initialState i =
   , cardTraces: []
   , sendHintAt: 0.0
   , seenNoteT: 0.0
+  , seenSent: 0.0
   , atBottom: true
   , newPill: false
   , searchBack: false
@@ -4188,12 +4191,21 @@ abs' n = if n < 0.0 then -n else n
 domIdLaneMenu :: Lane -> String
 domIdLaneMenu l = "lane-menu-" <> laneSlug l
 
-markSeen :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+markSeen :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 markSeen = do
   s <- H.get
   let t = max s.seenNoteT (newestNoteT s.rows)
   H.modify_ _ { seenNoteT = t }
   liftEffect (Prefs.set "seenNoteT" (show t))
+  -- to-do #2424: the bridge counts the app icon's badge from this time (every device's newest wins); a failed send is
+  -- tried again on the next mark
+  for_ (seenToSend s.seenSent t) \st -> do
+    H.modify_ _ { seenSent = st }
+    void $ H.fork do
+      r <- chatSeenPost st
+      case r of
+        Left _ -> H.modify_ \x -> x { seenSent = if x.seenSent == st then 0.0 else x.seenSent }
+        Right _ -> pure unit
 
 -- | To-do #1013: the chat follows its end (new notes, a status line, the lane resized) only at the bottom and only while
 -- | nobody is scrolling: a scroll to the end under his finger or during its fling made the list jump back, skip, or

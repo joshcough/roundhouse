@@ -11,7 +11,7 @@ import Component.BoardHelpers (Pane(..), Poll(..), boardView, nextPolls)
 import Component.Lanes (Lane(..))
 import Component.Lanes as Lanes
 import Component.ChangesHelpers (safeUrl)
-import Component.ChatHelpers (Item(..), Piece(..), ReturnKey(..), afterSent, canSend, composerHeight, composerRows, items, mergeRows, pieces, returnKey, unseen)
+import Component.ChatHelpers (Item(..), Piece(..), ReturnKey(..), afterSent, canSend, composerHeight, composerRows, items, mergeRows, pieces, returnKey, seenToSend, unseen)
 import Data.Argonaut.Core (fromObject, fromString, stringify)
 import Data.Array (filter, length, replicate)
 import Data.Either (Either(..))
@@ -101,6 +101,11 @@ spec = do
       length (filter sep is) `shouldEqual` 2
     it "counts only new real notes" do
       unseen 1500.0 [ note 1 1000.0 "x" false, note 2 2000.0 "y" true, note 3 3000.0 "z" false ] `shouldEqual` 1
+    it "tells the bridge the seen time once per load, then only a newer one (to-do #2424)" do
+      seenToSend 0.0 5000.0 `shouldEqual` Just 5000.0
+      seenToSend 5000.0 5000.0 `shouldEqual` Nothing
+      seenToSend 5000.0 6000.0 `shouldEqual` Just 6000.0
+      seenToSend 0.0 0.0 `shouldEqual` Nothing
     it "merges pages once per row, the newest copy winning" do
       let read = Msg { id: 1, t: 0.0, text: "a", device: Nothing, receivedAt: Just 0.0, deliveredAt: Just 1.0, readAt: Just 2.0, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
       mergeRows [ msg 1 0.0 "a", note 1 5.0 "n" false ] [ read ] `shouldEqual` [ read, note 1 5.0 "n" false ]

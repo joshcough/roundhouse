@@ -52,6 +52,8 @@
   ["POST", "/v1/board/dismissed", true],
   ["GET", "/v1/board/dismissed", false],
   ["POST", "/v1/board/dismissed/x", false],
+  ["POST", "/v1/board/seen", true],
+  ["GET", "/v1/board/seen", false],
   ["POST", "/v1/board/star", true],
   ["GET", "/v1/board/stars", true],
   ["GET", "/v1/board/star", false],

@@ -22,14 +22,16 @@ Notes too, for the apps in server.mjs `NOTE_PUSH_APPS` (today only `chat`, Round
 - **Ranking (O5).** Card pushes (every kind) are `interruption-level: time-sensitive`, `relevance-score: 1`: they break
   through a Focus. Notes are `active`, `0.5`; "Your turn" is `active`. Time-sensitive needs the app's
   `com.apple.developer.usernotifications.time-sensitive` entitlement; without it iOS treats the push as active.
-- **Badge (O5).** Every push carries `aps.badge` = open cards of every kind + ready `for-you` to-dos at send time
-  (server.mjs `pushBadge`); `GET /v1/status` answers the same number as `badge`, and BridgeChat sets the icon to it on
-  every status poll (`setBadgeCount`), so the icon clears as he answers. An older bridge (no `badge`): asks + cards.
-  A device nobody opens (no polls) gets a **badge-only push** (`{aps: {badge}}`, no alert, no sound, no
-  `content-available`; priority 5, collapse id `badge`) when a card is decided, answered, gone or expired and when an open
-  `for-you` to-do is ticked done or deleted (`apns.notifyBadge`). At most one per device per 30 s: a change inside the
-  gap goes out once at its end with the count then; a device whose last number (from any push) is already this one gets
-  nothing. The to-do half of the count is cached by todos.json's identity (inode, mtime, size).
+- **Badge (O5, to-do #2424).** Every push carries `aps.badge` = his unread chat notes in the device's app at send time:
+  the app's notes that are not routine, newer than the time the board last saw the chat (bridge/chatread.mjs; the board's
+  own count, ChatHelpers `unseen`). The board sends that time with `POST /v1/board/seen {t}` (his board or paired app
+  only, actor rule `chat-seen`); the bridge keeps the newest per app in `<state>/chat-read.json`, so reading on any device
+  clears it on all. `GET /v1/status` answers the same number as `badge`, and BridgeChat sets the icon to it on every
+  status poll (`setBadgeCount`). An older bridge (no `badge`): asks + cards. Cards and to-dos are not on it (the Lock
+  Screen still counts them). A device nobody opens (no polls) gets a **badge-only push** (`{aps: {badge}}`, no alert, no
+  sound, no `content-available`; priority 5, collapse id `badge`) when the chat is marked seen or a note came that pushes
+  no alert (`apns.notifyBadge`). At most one per device per 30 s: a change inside the gap goes out once at its end with
+  the count then; a device whose last number (from any push) is already this one gets nothing.
 - **Your turn (O3).** When the bridge itself moves a `for-you` to-do from blocked to ready (its agent finished, its
   change merged, the to-do it waited on was ticked), it pushes "Your turn" + the row's title (cut to 110) to the devices
   of `NOTE_PUSH_APPS`: `thread-id: todos`, collapse id `todo-<id>`, payload `{aps, todo: <id>}`. Once per row ever

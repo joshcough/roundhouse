@@ -22,7 +22,8 @@ const HOME = "/Users/someone";
 test("the command is split into words as a shell would, and nothing more: quotes, backslashes, ~/; no $, globs, pipes or ;", () => {
   assert.deepEqual(ownArgv("node ~/bin/jira-ready.mjs --project DEMO", HOME), ["node", HOME + "/bin/jira-ready.mjs", "--project", "DEMO"]);
   assert.deepEqual(ownArgv(`python3 "my script.py" 'a b' c\\ d`, HOME), ["python3", "my script.py", "a b", "c d"]);
-  assert.deepEqual(ownArgv("echo $HOME; rm -rf / | cat `id` *", HOME), ["echo", "$HOME;", "rm", "-rf", "/", "|", "cat", "`id`", "*"], "every word is literal: no shell ever sees it");
+  assert.deepEqual(ownArgv("echo '$HOME;' \"a | b\" \\> '`id`' *", HOME), ["echo", "$HOME;", "a | b", ">", "`id`", "*"], "quoted, every word is literal: no shell ever sees it");
+  for (const c of ["|", ";", "&&", ">", "<", "$HOME", "`id`"]) assert.throws(() => ownArgv("echo hi " + c + " x", HOME), /outside quotes, and there is no shell here/, c);
   assert.deepEqual(ownArgv(`say "a \\"quoted\\" word" x~/y`, HOME), ["say", `a "quoted" word`, "x~/y"], "~ only at a word's start");
   assert.deepEqual(ownArgv("  ~  ", HOME), [HOME]);
   for (const [bad, why] of [["", /empty/], ["   ", /empty/], ["echo 'open", /never closed/], ["a\nb", /one line/], [Array(70).fill("w").join(" "), /more than 64 words/]]) assert.throws(() => ownArgv(bad, HOME), why, JSON.stringify(bad));
@@ -41,10 +42,11 @@ test("add: a name, a command, how often and a time limit, checked; on by default
     [{name: "x", command: "true", everySec: 30}, /1 minute to 24 hours/], [{name: "x", command: "true", everySec: 90000}, /1 minute to 24 hours/],
     [{name: "x", command: "true", timeoutSec: 1}, /time limit/], [{name: "x", command: "true", timeoutSec: 601}, /time limit/],
     [{name: "x", command: "true", on: "yes"}, /on is true or false/], [{name: "x", command: "true", shell: true}, /not a setting/],
-    [{name: "x".repeat(61), command: "true"}, /at most 60/], [{name: "x", command: "echo 'open"}, /never closed/],
+    [{name: "x".repeat(61), command: "true"}, /at most 60/], [{name: "x", command: "echo 'open"}, /never closed/], [{name: "x", command: "echo hi | wc"}, /outside quotes/],
   ]) assert.throws(() => ownAdd([], body, HOME), why, JSON.stringify(body));
   const full = Array.from({length: OWN_MAX}, (_, i) => ownCheck({id: "own-w" + i, name: "w" + i, command: "true"}, HOME));
   assert.throws(() => ownAdd(full, {name: "one more", command: "true"}, HOME), e => e.code === 409);
+  assert.throws(() => ownAdd([ownCheck({id: "own-a", name: "Nightly report", command: "true"}, HOME)], {name: "nightly  report", command: "true"}, HOME), /already have a watcher called "Nightly report"/);
 });
 
 test("edit and delete: any of name, command, every, time limit, on; the id stays; an unknown one is a 404", () => {
@@ -72,7 +74,7 @@ test("watchers.json: your own are kept under own, through a built-in watcher's c
   assert.deepEqual([v.label, v.group, v.on, v.everySec, v.state, v.by], ["Ready", "own", true, 300, "new", "bridge"]);
   const s = watcherSettingsView(cfg)["own-ready"];
   assert.deepEqual(s, {name: "Ready", command: "true", everySec: 300, timeoutSec: 60, on: true, own: true});
-  assert.match(watcherAbout("own-ready", s).next, /^true \(stopped after 1 minute\)$/);
+  assert.equal(watcherAbout("own-ready", s).next, "true · time limit 1 minute");
   watchersOwnChange(dir, list => ownPatch(list, "own-ready", {command: "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456' https://example.test"}));
   assert.doesNotMatch(watcherSettingsView(watchersConfigLoad(dir), null, {hide: true})["own-ready"].command, /abcdefghijklmnop/, "the app's board never sees a secret in a command line");
   assert.throws(() => watcherBeat({watchers: {}}, {id: "own-ready", label: "x"}, T), /your own/);
@@ -256,6 +258,8 @@ test("bridge: add from the Mac's board, its rows become For You to-dos, edit, of
   assert.equal(ed.status, 200, ed.text);
   assert.deepEqual([ed.json.watcher.label, ed.json.watcher.everySec], ["Ready for development", 1800]);
   assert.equal((await raw(port, "POST", "/v1/watchers/" + id, board, {command: "echo 'open"})).status, 400);
+  assert.equal((await raw(port, "POST", "/v1/watchers/" + id, board, {command: "echo hi | wc -c"})).status, 400, "a pipe outside quotes is refused: there is no shell");
+  assert.equal((await raw(port, "POST", "/v1/watchers/own", board, {name: "ready for DEVELOPMENT", command: "true"})).status, 409, "the same name twice is refused");
   // off: its row ticks (nothing watches it now); on again
   const off = await raw(port, "POST", "/v1/watchers/" + id, board, {on: false});
   assert.equal(off.status, 200, off.text); assert.equal(off.json.watcher.state, "off");

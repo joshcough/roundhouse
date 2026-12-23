@@ -120,8 +120,8 @@ spec = describe "a watcher's card (to-do #710)" do
     runHint Nothing `shouldEqual` "Checks once now, without waiting for the next run."
     outputNote 5 6 `shouldEqual` "Output is kept for the newest 5 runs only."
     let stopped = (pass [] 0) { ok = false, timedOut = true, error = Just "ran past its 10 min time limit and was stopped" }
-    (passStatus stopped).words `shouldEqual` "Stopped"
-    passSummary stopped `shouldEqual` "stopped at its time limit"
+    (passStatus stopped).words `shouldEqual` "Timed out"
+    passSummary stopped `shouldEqual` "ran past its time limit and was stopped"
     passMark stopped `shouldEqual` Just "bad"
     map elapsedText [ 0.0, 42999.0, 65000.0, 3725000.0 ] `shouldEqual` [ "0 s", "42 s", "1 min 05 s", "1 h 02 min" ]
     map limitText [ 45.0, 600.0 ] `shouldEqual` [ "45 s", "10 min" ]

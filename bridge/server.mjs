@@ -2778,7 +2778,8 @@ async function ownWatcherPost(req, res, id, sub) {
   if (!w) return json(res, 404, {error: {message: "no watcher of your own named " + JSON.stringify(String(id).slice(0, 40))}});
   if (Object.keys(patch).length) console.log(`watcher ${id}: settings changed (${Object.keys(patch).join(", ")})`);
   let run = null;
-  if (runNow) { try { run = ownWatchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
+  const fresh = !runNow && "command" in patch && w.on && patch.command !== undefined; // UI review: a new command runs once at once, so its page never shows the old command's run as its last
+  if (runNow || fresh) { try { run = ownWatchers.runNow(id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); } }
   else if (patch.on === true) setImmediate(() => { try { ownWatchers.tick(); } catch (err) { console.error("own watchers: " + err.message); } });
   if (patch.on === false) ownWatchers.clearRows(id);
   return json(res, 200, {...ownAnswer(cfg, id, req), ...(run ? {run} : {})});

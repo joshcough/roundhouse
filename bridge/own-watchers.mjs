@@ -24,9 +24,10 @@ const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 const oneLine = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
 
 // A command line → its words, the way a shell splits them and no further: 'single' and "double" quotes, a backslash
-// escapes the next character (inside double quotes only before " \ or $ ... kept literally otherwise), and a word that
-// starts with ~/ (or is ~) starts at home. Nothing is expanded: no $VAR, no globs, no ; | & > <, no backticks (they are
-// plain characters in a word). Throws a 400 naming what is wrong.
+// escapes the next character (inside double quotes only before " \ $ or a backtick), and a word that starts with ~/ (or
+// is ~) starts at home. Nothing is expanded. A shell character outside quotes (| ; & > < $ or a backtick) is refused
+// (UI review: "echo hi | wc" saved and ran as echo's words, looking fine): there is no shell, so say so; quoted or
+// after a backslash it is a plain character. Throws a 400 naming what is wrong.
 export function ownArgv(command, home = os.homedir()) {
   const s = String(command == null ? "" : command);
   if (/[\0\r\n]/.test(s)) throw fail(400, "the command is one line");
@@ -43,6 +44,7 @@ export function ownArgv(command, home = os.homedir()) {
       continue;
     }
     if (c === " " || c === "\t") { end(); continue; }
+    if ("|;&><$`".includes(c)) throw fail(400, `the command has ${c} outside quotes, and there is no shell here: pipes, ;, &&, > and $VARIABLES do not work. Put the command in a script and run the script (or quote the ${c} if you mean it as it is)`);
     if (!inWord) { inWord = true; tilde = c === "~" && (i + 1 >= s.length || s[i + 1] === "/" || s[i + 1] === " " || s[i + 1] === "\t"); }
     if (c === "'" || c === "\"") { quote = c; continue; }
     if (c === "\\") { if (i + 1 < s.length) cur += s[++i]; continue; }
@@ -103,10 +105,12 @@ export function ownListCheck(list, home = os.homedir()) {
 
 // A new watcher from the board's form: {name, command, everySec?, timeoutSec?, on?} (on by default). Answers the new list
 // and the new id. reserved: ids that are taken elsewhere (none today: built-in ids never start with own-).
+const sameName = (list, name, id) => { const n = oneLine(name).toLowerCase(); const o = list.find(w => w.id !== id && w.name.toLowerCase() === n); if (o) throw fail(409, `you already have a watcher called "${o.name}"`); };
 export function ownAdd(list, body, home = os.homedir()) {
   if (!isObj(body)) throw fail(400, "a watcher of your own is {name, command, everySec?, timeoutSec?, on?}");
   for (const k of Object.keys(body)) if (!OWN_KEYS.includes(k)) throw fail(400, JSON.stringify(k.slice(0, 40)) + " is not a setting of a watcher (" + OWN_KEYS.join(", ") + ")");
   if (list.length >= OWN_MAX) throw fail(409, `you have ${OWN_MAX} watchers of your own, the most there can be; delete one first`);
+  sameName(list, body.name, null);
   const id = ownIdFor(oneLine(body.name), new Set(list.map(w => w.id)));
   const w = ownCheck({on: true, ...body, id}, home);
   return {list: [...list, w], id};
@@ -119,6 +123,7 @@ export function ownPatch(list, id, patch, home = os.homedir()) {
   if (!isObj(patch)) throw fail(400, "a change is {name?, command?, everySec?, timeoutSec?, on?}");
   for (const k of Object.keys(patch)) if (!OWN_KEYS.includes(k)) throw fail(400, JSON.stringify(k.slice(0, 40)) + " is not a setting of a watcher (" + OWN_KEYS.join(", ") + ")");
   const w = ownCheck({...list[i], ...patch, id}, home);
+  sameName(list, w.name, id);
   return list.map((x, j) => j === i ? w : x);
 }
 

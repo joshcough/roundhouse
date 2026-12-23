@@ -47,7 +47,7 @@ import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeGhLine, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
-import Component.WatchersSettings (OwnForm, ownFormBody, ownFormCheck, ownFormNew, ownFormOf, ownFormSet) as Own -- story #432
+import Component.WatchersSettings (OwnForm, ownFormBody, ownFormCheck, ownFormNew, ownFormOf, ownFormSet, ownErrOnName) as Own -- story #432
 import Bridge.MonadBridge (ownWatcherAdd) -- story #432
 import Component.WatcherCard as WatcherCard
 import Component.DiffPanel as DiffPanel
@@ -2794,12 +2794,16 @@ handleAction = case _ of
   OwnFormSave -> do
     s <- H.get
     for_ s.ownForm \f -> unless f.saving case Own.ownFormCheck f of
-      Just why -> H.modify_ _ { ownForm = Just f { error = Just why } }
+      Just why -> do
+        H.modify_ _ { ownForm = Just f { error = Just why } }
+        liftEffect (focusById (if Own.ownErrOnName why then "own-name" else "own-command"))
       Nothing -> do
         H.modify_ _ { ownForm = Just f { saving = true, error = Nothing } }
         r <- if f.id == "" then ownWatcherAdd (Own.ownFormBody f) else watcherPost f.id false (Own.ownFormBody f)
         case r of
-          Left e -> H.modify_ _ { ownForm = Just f { saving = false, error = Just (errorText e) } }
+          Left e -> do
+            H.modify_ _ { ownForm = Just f { saving = false, error = Just (errorText e) } }
+            liftEffect (focusById (if Own.ownErrOnName (errorText e) then "own-name" else "own-command"))
           Right j -> do
             let id = if f.id == "" then fromMaybe "" (toObject j >>= O.lookup "id" >>= J1007.toString) else f.id
             H.modify_ _ { ownForm = Nothing, watcherOpen = if id == "" then Nothing else Just id }
@@ -2816,7 +2820,7 @@ handleAction = case _ of
             follow 0
   OwnDeleteAsk which -> do
     H.modify_ _ { ownDeleting = which }
-    liftEffect (focusById "own-delete-confirm")
+    liftEffect (focusById (if isJust which then "own-delete-cancel" else "own-delete-ask-btn"))
   OwnDelete id -> do
     r <- watcherPost id false (fromObject (O.fromFoldable [ Tuple "delete" (fromBoolean true) ]))
     case r of
@@ -3155,6 +3159,7 @@ key = case _ of
   Escape -> do
     s <- H.get
     if isJust s.picViewer then handleAction PicViewerClose -- to-do #2299: the picture viewer is over everything
+    else if isJust s.watcherCard && s.settingsOpen then handleAction WatcherClose -- story #432 (UI review): a watcher's run sheet sits over Settings; it closes first
     else if s.planPop then do -- msg #1854: the plan popover closes, the focus back on its chip
       H.modify_ _ { planPop = false }
       liftEffect (focusById "plan-chip-btn")

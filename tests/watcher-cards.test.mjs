@@ -115,7 +115,7 @@ test("scheduler: each pass is kept with its words and what came of it; report() 
   // failing: the error is kept; the third in a row files the row (an action); the next good pass ticks it
   for (let i = 0; i < WATCHER_FAILS_ROW; i++) { w.s.runNow("ci"); w.kids.at(-1).finish(1, "", "ci-watch: gh: HTTP 401\n"); }
   p = w.passes("ci")[0];
-  assert.deepEqual([p.ok, p.error, p.actions], [false, "gh: HTTP 401", [{did: "filed", text: "failing 3 passes in a row", todo: 77}]]);
+  assert.deepEqual([p.ok, p.error, p.actions], [false, "gh: HTTP 401", [{did: "filed", text: "added after 3 failed runs in a row", todo: 77}]]);
   w.s.runNow("ci"); w.kids.at(-1).finish(0, "");
   assert.deepEqual(w.passes("ci")[0].actions, [{did: "ticked", text: "works again: its failing row", todo: 77}]);
   assert.equal(w.passes("ci").length, 5, "newest first, one per pass");

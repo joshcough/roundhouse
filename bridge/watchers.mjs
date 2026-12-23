@@ -688,7 +688,7 @@ export function watcherSettingsView(cfg, host = null, {hide = false} = {}) {
 // What an older bridge wrote for a pass it lost to a restart (counted as a failure then; start() undoes it).
 const RESTART_ERROR = "stopped by a bridge restart";
 // Story #432: a pass of your own watcher that printed no result line (it only acts): fine, its to-dos are left as they were.
-export const OWN_NO_RESULT = "finished without a result line, so its to-dos were left as they were";
+export const OWN_NO_RESULT = "it listed no to-dos";
 
 export function watcherScheduler(deps) {
   const {stateFile, configDir, toolsDir, node = process.execPath, env = {}, spawn, kill, now = Date.now, log = () => {}, onFailing = () => 0, onRecovered = () => {}, onRows = (id, label, rows, have) => have, envFor = () => ({}), configCtx = () => ({}), setTimer = setTimeout, clearTimer = clearTimeout, historyFile = null, ownLane = false, home = null} = deps;
@@ -855,7 +855,7 @@ export function watcherScheduler(deps) {
       e.error = line(error, WATCHER_ERROR_MAX);
       e.fails = (e.fails || 0) + 1;
       e.nextAt = at + Math.max(every, Math.min(WATCHER_BACKOFF_MAX_S, every * 2 ** (e.fails - 1))) * 1000;
-      if (e.fails >= WATCHER_FAILS_ROW && !e.failTodo) { try { const id = onFailing(t.id, t.label, e.error); if (id) { e.failTodo = id; acts.push({did: "filed", text: "failing " + e.fails + " passes in a row", todo: id}); } } catch (err) { log("watcher " + t.id + ": " + err.message); } }
+      if (e.fails >= WATCHER_FAILS_ROW && !e.failTodo) { try { const id = onFailing(t.id, t.label, e.error); if (id) { e.failTodo = id; acts.push({did: "filed", text: "added after " + e.fails + " failed runs in a row", todo: id}); } } catch (err) { log("watcher " + t.id + ": " + err.message); } }
     }
     if (again) e.nextAt = at; // Run now came while this pass ran: what it asked for may be newer than what the pass read
     save(box);

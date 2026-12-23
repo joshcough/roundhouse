@@ -29,6 +29,7 @@ module Component.WatchersSettings
   , OwnForm
   , OwnUi
   , ownFormNew
+  , ownErrOnName
   , ownFormOf
   , ownFormCheck
   , ownFormBody
@@ -83,6 +84,10 @@ type OwnForm = { id :: String, name :: String, command :: String, every :: Numbe
 
 -- | The form (Nothing: closed) and the watcher whose Delete is being asked about.
 type OwnUi = { form :: Maybe OwnForm, deleting :: Maybe String }
+
+-- | Whether a form problem is about the name (shown under it, and focused) rather than the command.
+ownErrOnName :: String -> Boolean
+ownErrOnName e = contains (Pattern "name") e || contains (Pattern "called") e
 
 ownFormNew :: OwnForm
 ownFormNew = { id: "", name: "", command: "", every: 900.0, limit: 60.0, error: Nothing, saving: false }
@@ -251,7 +256,7 @@ rowState e
   | otherwise = case map _.state e.watcher of
       Just "error" -> { word: "Failing", tone: "bad" }
       Just "late" -> { word: "Late", tone: "warn" }
-      Just "running" -> { word: "Checking", tone: "running" }
+      Just "running" -> { word: if isJust e.command then "Running" else "Checking", tone: "running" }
       _ | idle e -> { word: "Nothing to watch", tone: "off" }
       _ | blind e -> { word: "Can't read", tone: "warn" }
       _ -> { word: "On", tone: "ok" }
@@ -298,7 +303,17 @@ rowLine now e
         "error", _ -> take 90 (failShort e (maybe "" identity w.error))
         "ok", Just n | idle e -> upperFirst (replace (Pattern ": nothing to watch") (Replacement "") n)
         "ok", Just n -> upperFirst n
+        _, _ | isJust e.command -> ranLine now w
         _, _ -> checkedLine now w
+
+-- | Story #432 (UI review): the same for a watcher of your own, in its own word ("run", never "check").
+ranLine :: Number -> Watcher -> String
+ranLine now w = case w.state of
+  "running" -> "Running now"
+  "new" -> "First run " <> next
+  _ -> "Ran " <> maybe "never" (\at -> ago (now - at)) w.at <> " · next run " <> next
+  where
+  next = if w.nextAt > now then "in " <> span (w.nextAt - now) else "due now"
 
 -- | When it last checked and when it will again, in this tab's own word ("check"; the Work view's line says "ran").
 checkedLine :: Number -> Watcher -> String
@@ -364,7 +379,7 @@ watchersBody page err open draft ownUi now = case page of
       <> (if null owns then [] else [ HH.div [ cls [ "settings-card", "settings-list" ], testId "board.ownList", HP.attr (HH.AttrName "aria-labelledby") "own-heading" ] (map row owns) ])
       <>
         [ card ""
-            ( (if null owns then [ HH.p [ cls [ "settings-about" ], testId "board.ownNone" ] [ HH.text "A watcher of your own runs a command or script you choose, on a schedule. For example, a script that moves tickets that are no longer blocked into Ready for development. If it prints rows, each becomes a to-do for you." ] ] else [])
+            ( (if null owns then [ HH.p [ cls [ "settings-about" ], testId "board.ownNone" ] [ HH.text "A watcher of your own runs a command or script you choose, on a schedule. For example, a script that moves tickets that are no longer blocked into Ready for development. If its last line lists to-dos, each one is added for you." ] ] else [])
                 <> case ownUi.form of
                   Just f | f.id == "" && p.editable -> [ ownFormView f ]
                   _ | p.editable -> [ HH.button [ cls [ "chip", "own-add" ], HP.id "own-add", HP.type_ HP.ButtonButton, HE.onClick \_ -> OwnFormOpen Nothing, testId "board.ownAdd" ] [ HH.text "Add a watcher" ] ]
@@ -379,6 +394,10 @@ watchersBody page err open draft ownUi now = case page of
       new = f.id == ""
       enter k = if KE.key k == "Enter" then OwnFormSave else OwnFormField "noop" ""
       field fid label kids = HH.div [ cls [ "settings-field", "own-field" ] ] ([ HH.label [ HP.for fid, cls [ "own-label" ] ] [ HH.text label ] ] <> kids)
+      -- UI review: a problem shows under the field it is about (the name's, else the command's)
+      errAt onName = case f.error of
+        Just e | ownErrOnName e == onName -> [ HH.p [ cls [ "settings-warn", "own-field-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.ownForm.error" ] [ HH.text e ] ]
+        _ -> []
       choice fid label k v choices txt =
         HH.label [ cls [ "settings-pick" ] ]
           [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text label ]
@@ -390,17 +409,21 @@ watchersBody page err open draft ownUi now = case page of
         ( (if new then [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Add a watcher" ] ] else [])
             <>
               [ field "own-name" "Name"
-                  [ HH.input [ HP.id "own-name", HP.type_ HP.InputText, HP.value f.name, HP.placeholder "Jira: unblocked to Ready", HP.attr (HH.AttrName "maxlength") "60", HE.onValueInput (OwnFormField "name"), HE.onKeyDown enter, testId "board.ownForm.name" ] ]
+                  ( [ HH.input [ HP.id "own-name", HP.type_ HP.InputText, HP.value f.name, HP.placeholder "Jira: unblocked to Ready", HP.attr (HH.AttrName "maxlength") "60", HE.onValueInput (OwnFormField "name"), HE.onKeyDown enter, testId "board.ownForm.name" ] ] <> errAt true )
               , field "own-command" "Command"
-                  [ HH.input [ HP.id "own-command", cls [ "own-command-input" ], HP.type_ HP.InputText, HP.value f.command, HP.placeholder "node ~/bin/jira-ready.mjs", HP.attr (HH.AttrName "autocomplete") "off", HP.attr (HH.AttrName "autocapitalize") "off", HP.attr (HH.AttrName "autocorrect") "off", HP.attr (HH.AttrName "spellcheck") "false", HP.attr (HH.AttrName "aria-describedby") "own-command-note", HE.onValueInput (OwnFormField "command"), HE.onKeyDown enter, testId "board.ownForm.command" ]
+                  ( [ HH.input [ HP.id "own-command", cls [ "own-command-input" ], HP.type_ HP.InputText, HP.value f.command, HP.placeholder "node ~/bin/jira-ready.mjs", HP.attr (HH.AttrName "autocomplete") "off", HP.attr (HH.AttrName "autocapitalize") "off", HP.attr (HH.AttrName "autocorrect") "off", HP.attr (HH.AttrName "spellcheck") "false", HP.attr (HH.AttrName "aria-describedby") "own-command-note", HE.onValueInput (OwnFormField "command"), HE.onKeyDown enter, testId "board.ownForm.command" ]
                   , HH.div [ cls [ "dim", "bridge-note" ], HP.id "own-command-note" ] [ HH.text "Runs as you on this Mac, in your home folder, with no shell: quotes work, but pipes, ; and $VARIABLES do not. Put those in a script and run the script." ]
-                  ]
+                  ] <> errAt false
+                  )
               , choice "own-every" "Run every" "every" f.every ownEveryChoices everyText
               , choice "own-limit" "Stop a run after" "limit" f.limit ownLimitChoices limitText
-              , hint "To add to-dos, the script's last line lists them: WATCHER-RESULT {\"rows\": [{\"key\": \"DEMO-7\", \"title\": \"DEMO-7 is ready\"}]}. A row it stops listing is ticked. A script that prints no such line just runs."
-              , HH.a [ cls [ "own-doc" ], HP.href "https://github.com/joshcough/roundhouse/blob/main/docs/own-watchers.md", HP.target "_blank", HP.rel "noopener" ] [ HH.text "How to write one, with an example" ]
+              , HH.div [ cls [ "dim", "bridge-note" ] ]
+                  [ HH.text "To add to-dos, its last line lists them, for example:"
+                  , HH.code [ cls [ "own-example" ] ] [ HH.text "WATCHER-RESULT {\"rows\": [{\"key\": \"DEMO-7\", \"title\": \"DEMO-7 is ready\"}]}" ]
+                  , HH.text "A to-do it stops listing is ticked. A script that prints no such line just runs."
+                  ]
+              , HH.a [ cls [ "chip", "own-doc" ], HP.href "https://github.com/joshcough/roundhouse/blob/main/docs/own-watchers.md", HP.target "_blank", HP.rel "noopener" ] [ HH.text "See an example (opens GitHub)" ]
               ]
-            <> maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], HP.attr (HH.AttrName "role") "alert", testId "board.ownForm.error" ] [ HH.text e ] ]) f.error
             <>
               [ HH.div [ cls [ "settings-actions", "own-actions" ] ]
                   [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OwnFormCancel, testId "board.ownForm.cancel" ] [ HH.text "Cancel" ]
@@ -520,7 +543,8 @@ watchersBody page err open draft ownUi now = case page of
                     ]
                       <>
                         -- story #197 (AC3): while a pass runs, a status where the button was, never a button that looks pressable
-                        ( if p.editable && running then [ HH.span [ cls [ "watcher-run-state", "watcher-running" ], testId ("board.watcherRunning." <> e.id) ] [ HH.span [ cls [ "watcher-dot" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [], HH.text "Running now" ] ]
+                        ( if p.editable && running && isJust e.command then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled true, testId ("board.watcherRunning." <> e.id) ] [ HH.text "Running…" ] ]
+                          else if p.editable && running then [ HH.span [ cls [ "watcher-run-state", "watcher-running" ], testId ("board.watcherRunning." <> e.id) ] [ HH.span [ cls [ "watcher-dot" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [], HH.text "Running now" ] ]
                           else if p.editable then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherRun e.id, HP.disabled (not e.on), testId ("board.watcherRun." <> e.id) ] [ HH.text runLabel ] ]
                           else []
                         )
@@ -528,12 +552,13 @@ watchersBody page err open draft ownUi now = case page of
               ]
             <> (if p.editable && not e.on then [ hint ("Switch it on to use \"" <> runLabel <> "\".") ] else [])
             -- story #197 review: what the button does, as on the watcher's sheet
-            <> (if p.editable && e.on && not running then [ hint (if isJust e.command then "\"Run now\" runs it once now, without waiting for its next run." else "\"" <> runLabel <> "\" checks once now, without waiting for the next check.") ] else [])
+            <> (if p.editable && e.on && not running && not (isJust e.command && map _.state e.watcher == Just "error") then [ hint (if isJust e.command then "\"Run now\" runs it once now, without waiting for its next run." else "\"" <> runLabel <> "\" checks once now, without waiting for the next check.") ] else [])
         )
 
   -- when it last checked and when it will again; a failing check's own words in full
   statusLine :: Entry -> String
   statusLine e
+    | isJust e.command = ownStatus e
     | not e.on = "It checks nothing while it is off."
     | Just x <- e.setup = x <> ". " <> fixHint e <> "."
     | otherwise = case e.watcher of
@@ -543,6 +568,25 @@ watchersBody page err open draft ownUi now = case page of
           _ | blind e && e.id == "plan" -> "Claude Code gave no usage figures. The reason is under \"Last check\" below. It tries again by itself."
           _ | blind e -> "GitHub did not give the numbers for an account, so it is not watched. The reason is under \"Last check\" below; if it names a command, run it in a terminal on the Mac. It tries again by itself."
           _ -> checkedLine now w <> "."
+
+  -- Story #432 (UI review): a watcher of your own: what went wrong, what to do, when it runs again, and the to-do it
+  -- added after 3 failed runs in a row
+  ownStatus :: Entry -> String
+  ownStatus e
+    | not e.on = "It does not run while it is off."
+    | otherwise = case e.watcher of
+        Nothing -> "Not run yet."
+        Just w -> case w.state of
+          "running" -> "Running now. What it prints shows under \"Last run\" when it ends."
+          "error" ->
+            let
+              raw = maybe "" identity w.error
+              again = if w.nextAt > now then " It runs again in " <> span (w.nextAt - now) <> "." else " It runs again soon."
+              todo = if w.fails >= 3 then " A to-do was added for you after " <> show w.fails <> " failed runs in a row." else ""
+            in
+              if contains (Pattern "time limit") raw then "The last run " <> raw <> ". To give it longer, press Edit below and change \"Stop a run after\"." <> again <> todo
+              else "The last run failed: " <> (if raw == "" then "no reason given" else raw) <> ". What it printed is under \"Last run\" below. Fix the command or script, then press \"Run now\"." <> again <> todo
+          _ -> ranLine now w <> "."
 
   -- where on this page the missing thing is set
   fixHint :: Entry -> String
@@ -558,7 +602,7 @@ watchersBody page err open draft ownUi now = case page of
   -- check's word beside a failure reads as the failure's reason)
   noteLine :: Entry -> Array (HH.HTML w Action)
   noteLine e = case e.watcher >>= _.note of
-    Just n | e.on && map _.state e.watcher /= Just "error" -> [ fact ("board.watcherNote." <> e.id) ("Last check: " <> n) ]
+    Just n | e.on && isNothing e.command && map _.state e.watcher /= Just "error" -> [ fact ("board.watcherNote." <> e.id) ("Last check: " <> n) ]
     _ -> []
 
   more :: String -> Array String -> HH.HTML w Action
@@ -817,10 +861,10 @@ watchersBody page err open draft ownUi now = case page of
   -- what it printed), and its command with Edit and Delete (the Mac's board).
   ownPage :: WatchersPage -> Entry -> OwnSettings -> Array (HH.HTML w Action)
   ownPage p e o =
-    [ about ("Runs your command every " <> everyText o.everySec <> ". If its last line lists rows, each becomes a to-do for you, and a row it stops listing is ticked.")
+    [ about ("Runs your command every " <> everyText o.everySec <> ". If its last line lists to-dos, each one is added for you, and one it stops listing is ticked.")
     , top p e o.everySec "Run now" []
     , card "Last run" lastRun
-    , card "Command" (case ownUi.form of
+    , card "Setup" (case ownUi.form of
         Just f | f.id == o.id && p.editable -> [ ownFormView f ]
         _ -> commandView)
     ]
@@ -833,7 +877,7 @@ watchersBody page err open draft ownUi now = case page of
             , HH.span [ cls [ "settings-status-line" ] ] [ HH.text (ago (now - l.at) <> (if l.ok then "" else maybe "" (\x -> ": " <> x) l.error)) ]
             ]
         ]
-          <> maybe [] (\n -> if l.ok then [ fact ("board.ownNote." <> o.id) ("It said: " <> n) ] else []) (e.watcher >>= _.note)
+          <> maybe [] (\n -> if l.ok then [ fact ("board.ownNote." <> o.id) (upperFirst n <> ".") ] else []) (e.watcher >>= _.note)
           <> (if l.output == "" then [ hint "It printed nothing." ] else [ HH.p [ cls [ "dim", "watcher-output-h" ] ] [ HH.text (if l.ok then "What it printed" else "What it printed before it stopped") ], HH.pre [ cls [ "watcher-output" ], HP.tabIndex 0, testId ("board.ownOutput." <> o.id) ] [ HH.text l.output ] ])
           <> [ HH.div [ cls [ "settings-actions", "own-actions" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherOpen o.id, testId ("board.ownRuns." <> o.id) ] [ HH.text "See every run" ] ] ]
     commandView =
@@ -845,14 +889,14 @@ watchersBody page err open draft ownUi now = case page of
           else if ownUi.deleting == Just o.id then
             [ HH.div [ cls [ "settings-actions", "own-actions" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Delete this watcher?" ]
                 [ HH.p [ cls [ "profile-remove-ask" ], HP.id "own-delete-ask" ] [ HH.text ("Delete \"" <> o.name <> "\"? It stops running, the to-dos it added are ticked, and its run history is removed.") ]
-                , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OwnDeleteAsk Nothing, testId "board.ownDelete.cancel" ] [ HH.text "Cancel" ]
+                , HH.button [ cls [ "chip" ], HP.id "own-delete-cancel", HP.type_ HP.ButtonButton, HE.onClick \_ -> OwnDeleteAsk Nothing, testId "board.ownDelete.cancel" ] [ HH.text "Cancel" ]
                 , HH.button [ cls [ "destructive" ], HP.id "own-delete-confirm", HP.type_ HP.ButtonButton, HE.onClick \_ -> OwnDelete o.id, testId "board.ownDelete.confirm" ] [ HH.text "Delete watcher" ]
                 ]
             ]
           else
             [ HH.div [ cls [ "settings-actions", "own-actions" ] ]
                 [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OwnFormOpen (Just o.id), testId ("board.ownEdit." <> o.id) ] [ HH.text "Edit" ]
-                , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> OwnDeleteAsk (Just o.id), testId ("board.ownDeleteAsk." <> o.id) ] [ HH.text "Delete" ]
+                , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.id "own-delete-ask-btn", HE.onClick \_ -> OwnDeleteAsk (Just o.id), testId ("board.ownDeleteAsk." <> o.id) ] [ HH.text "Delete" ]
                 ]
             ]
 

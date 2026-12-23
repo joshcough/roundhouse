@@ -12,7 +12,8 @@ On the Mac's own board: **Settings, Watchers, Add a watcher**. Give it
 - how often to **run** it (1 minute to 24 hours), and
 - when to **stop a run** that takes too long (10 seconds to 10 minutes; a stopped run shows as timed out).
 
-It is saved in `<state>/watchers.json` under `"own"`, switched on, and run once at once so you can see how it went. Its
+It is saved in `<state>/watchers.json` under `"own"`, switched on, and run once at once so you can see how it went (a
+changed command runs once at once too). Two watchers cannot have the same name. Its
 page shows the last run (finished, failed or timed out, with the end of what it printed), **Run now**, **Edit**,
 **Delete**, and **See every run** (each run's output, its rows and what it said). It also shows on the Work tab's
 Watchers line, under "Your own".
@@ -24,8 +25,9 @@ changing its command is done on the Mac's own board (or by a program on the Mac)
 
 - As you, on the Mac, in your home folder, at low priority, with the bridge's environment (`PATH` and the rest).
 - **No shell.** The command is split into words the way a shell would (quotes and `\` work, a word starting `~/` starts
-  at your home folder) and run as those words. Pipes, `;`, `&&`, `$VARIABLES` and `*` are plain characters, so to use
-  them put them in a script and run the script (or write `sh -c '...'` yourself).
+  at your home folder) and run as those words. Nothing is expanded. Pipes, `;`, `&&`, `>`, `<` and `$VARIABLES`
+  outside quotes are refused when you save, so to use them put them in a script and run the script (or write
+  `sh -c '...'` yourself). Inside quotes they are plain characters.
 - One run at a time, in a lane of its own: a slow script never holds up the built-in watchers, and the bridge answers
   as usual while it runs. A run past its time limit is stopped (the whole process group: TERM, then KILL 5 s later).
 - A run that exits with a code other than 0 has **failed**: its last line on stderr is the reason shown. Three failed

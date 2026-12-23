@@ -34,7 +34,7 @@ export function watcherAbout(id, settings) {
   const c = settings && typeof settings === "object" ? settings : {};
   if (c.own === true || /^own-/.test(String(id))) { // story #432: your own watcher: its command, its time limit
     const lim = Number(c.timeoutSec) || 60;
-    return {about: "Your own watcher: runs a command you set and turns the to-dos it prints into rows", next: (c.command ? c.command : "its command") + " (stopped after " + (lim < 60 ? plural(lim, "second") : plural(Math.round(lim / 60), "minute")) + ")"};
+    return {about: "Your own watcher: runs your command and adds the to-dos it lists", next: (c.command ? c.command : "its command") + " · time limit " + (lim < 60 ? plural(lim, "second") : plural(Math.round(lim / 60), "minute"))};
   }
   switch (id) {
     case "ci": {

@@ -6,9 +6,9 @@ module Test.PlanUsageSpec where
 
 import Prelude
 
-import Bridge.Types.PlanUsage (decodePlanUsage, dollarsOf, planChip)
+import Bridge.Types.PlanUsage (decodePacing, decodePlanUsage, dollarsOf, planChip)
 import Component.Board (header, initialState)
-import Component.PlanPopover (rows, updatedText)
+import Component.PlanPopover (pacingNow, pauseText, popover, rows, updatedText)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (elemIndex, filter)
 import Data.Either (hush)
@@ -41,6 +41,47 @@ spec :: Spec Unit
 spec = do
   chipSpec
   mainSpec
+  pacingSpec
+
+-- to-do #1952: the plan with the bridge's pacing rules (plan.pacing on GET /v1/status)
+pacedJson :: String -> String
+pacedJson pacing = "{\"windows\":[{\"key\":\"seven_day\",\"label\":\"This week\",\"used\":96,\"resetsAt\":" <> show (now + 86400000.0) <> "}],\"pacing\":" <> pacing <> "}"
+
+pacingSpec :: Spec Unit
+pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
+  it "decodes plan.pacing; an older bridge has none and the popover shows no Pacing" do
+    (parse (pacedJson "{\"onPace\":2,\"ahead\":1,\"pauseAt\":95,\"saved\":true,\"limit\":0,\"rule\":\"paused\",\"usedNow\":96.4}") >>= decodePlanUsage >>= _.pacing <#> _.onPace) `shouldEqual` Just 2
+    (parse "{\"onPace\":1}" >>= decodePacing) `shouldEqual` Nothing
+    f <- liftEffect (headerOpen (Just fableJson))
+    elem "testid=board.planPopover.pacing" f `shouldEqual` false
+  it "a stepper per rule with its value, the words for now, under a Pacing title; 100% reads Never" do
+    f <- liftEffect (headerOpen (Just (pacedJson "{\"onPace\":2,\"ahead\":1,\"pauseAt\":100,\"saved\":true,\"limit\":2,\"rule\":\"on pace\"}")))
+    elem "testid=board.planPopover.pacing" f `shouldEqual` true
+    elem "text=Pacing" f `shouldEqual` true
+    elem "text=Most workers when on pace" f `shouldEqual` true
+    elem "text=Most workers when using too fast" f `shouldEqual` true
+    elem "text=Pause new work when this week reaches" f `shouldEqual` true
+    elem "testid=board.planPopover.pacing.onPace.less" f `shouldEqual` true
+    elem "testid=board.planPopover.pacing.onPace.more" f `shouldEqual` true
+    elem "testid=board.planPopover.pacing.pauseAt.more" f `shouldEqual` true
+    elem "text=Never" f `shouldEqual` true
+    elem "text=Now: up to 2 workers (on pace)" f `shouldEqual` true
+    elem "testid=board.planPopover.pacingReadOnly" f `shouldEqual` false
+  it "the words for now: paused with the week's use, ahead, one worker" do
+    let p = { onPace: 2, ahead: 1, pauseAt: 95, saved: true, limit: 0, rule: "paused", usedNow: Just 96.4 }
+    pacingNow p `shouldEqual` "Now: no new workers (96% used; pause at 95%)"
+    pacingNow (p { limit = 1, rule = "ahead", usedNow = Nothing }) `shouldEqual` "Now: up to 1 worker (used too fast)"
+    pacingNow (p { ahead = 0, limit = 0, rule = "ahead" }) `shouldEqual` "Now: no new workers (used too fast)"
+    pauseText 95 `shouldEqual` "95%"
+    pauseText 100 `shouldEqual` "Never"
+  it "read-only on the app's board, and the bridge's refusal shown as an alert" do
+    case parse (pacedJson "{\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":1,\"rule\":\"on pace\"}") >>= decodePlanUsage of
+      Just p -> do
+        let f = htmlFacts (popover 0.0 now true { editable: false, error: Just "Ahead of pace can't allow more workers than on pace." } (Just p))
+        elem "testid=board.planPopover.pacingReadOnly" f `shouldEqual` true
+        elem "testid=board.planPopover.pacingError" f `shouldEqual` true
+        elem "role=alert" f `shouldEqual` true
+      Nothing -> true `shouldEqual` false
 
 mainSpec :: Spec Unit
 mainSpec = describe "Plan usage (story #364)" do

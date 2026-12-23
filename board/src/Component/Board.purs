@@ -67,7 +67,7 @@ import Component.PlanHelpers (PlanFilter, PlanState, Place(..), applyStories, as
 import Component.PlanHelpers (groups) as PlanGroups
 import Bridge.MonadBridge (storyOrderPost) -- story #399
 import Component.PlanPanel as PlanPanel
-import Bridge.Types.PlanUsage (planChip)
+import Bridge.Types.PlanUsage (decodePacing, planChip)
 import Component.PlanPopover as PlanPopover
 import Component.ConnPopover as ConnPopover
 import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
@@ -76,7 +76,7 @@ import Component.SessionMenu as SessionMenu -- story #357
 import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
 import Bridge.MonadBridge (tabsPost) -- to-do #1007
 import Bridge.MonadBridge (dismissFinishedPost) -- to-do #1039
-import Bridge.MonadBridge (pacePost) -- story #191
+import Bridge.MonadBridge (pacePost, pacingPost) -- story #191; to-do #1952
 import Data.Argonaut.Core (toArray, toString) as J1007
 import Data.Array (mapMaybe) as A1007
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
@@ -441,6 +441,7 @@ type State =
   , watcherCard :: Maybe { id :: String, card :: Maybe WatcherCard, error :: Maybe String, loadedAt :: Number } -- to-do #710: a watcher row tapped (GET /v1/watchers/<id>); loadedAt (story #197): when it was last read
   , tokensPage :: Maybe TokensPage -- Settings > Tokens (story #194): GET /v1/tokens, read when the sheet opens, then every 3 s while a count runs
   , tokensError :: Maybe String
+  , pacingError :: Maybe String -- to-do #1952: the usage popover's Pacing: the bridge refused the last step
   , tokensAt :: Maybe Number
   , paceDraft :: { used :: Maybe String, reset :: Maybe String, error :: Maybe String } -- Settings > Tokens > Plan pace: the reading being typed, and why Save refused it (kept across reloads; story #191)
   , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
@@ -688,6 +689,7 @@ initialState i =
   , watcherCard: Nothing
   , tokensPage: Nothing
   , tokensError: Nothing
+  , pacingError: Nothing
   , tokensAt: Nothing
   , paceDraft: { used: Nothing, reset: Nothing, error: Nothing }
   , addonsPage: Nothing
@@ -821,7 +823,7 @@ header s =
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
     , SessionMenu.menu (sessionIn s)
     , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
-    , PlanPopover.popover s.tz s.now s.planPop (s.status >>= _.plan)
+    , PlanPopover.popover s.tz s.now s.planPop { editable: not s.native, error: s.pacingError } (s.status >>= _.plan)
     , if s.connPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ConnPopover false, testId "board.connBackdrop" ] [] else HH.text ""
     , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell }
     ]
@@ -2898,6 +2900,23 @@ handleAction = case _ of
   PlanPopover open -> do
     H.modify_ \st -> (if open then closePopovers st else st) { planPop = open }
     liftEffect (focusById (if open then "plan-settings-link" else "plan-chip-btn"))
+  PacingStep key n -> do -- to-do #1952: shown at once, then what the bridge saved (or its refusal, and the saved values back)
+    let
+      setP f st = st { status = map (\x -> x { plan = map (\p -> p { pacing = f p.pacing }) x.plan }) st.status }
+      step p = case key of
+        "onPace" -> p { onPace = n }
+        "ahead" -> p { ahead = n }
+        _ -> p { pauseAt = n }
+    before <- H.gets \st -> st.status >>= _.plan >>= _.pacing
+    H.modify_ (setP (map step) <<< _ { pacingError = Nothing })
+    r <- pacingPost key n
+    case r of
+      Right j -> H.modify_ (setP (\p -> case decodePacing j of
+        Just v -> Just v
+        Nothing -> p))
+      Left e -> do
+        H.modify_ (setP (const before) <<< _ { pacingError = Just (errorText e) })
+        when (e == StaleKey) staleKey
   PlanPopSettings -> do
     H.modify_ _ { planPop = false }
     handleAction (SettingsShow SettingsTab.Tokens)

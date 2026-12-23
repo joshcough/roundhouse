@@ -10,6 +10,8 @@
 //     next rows from that report; a line said at once named those rows after their workers had started (#213, #218).
 //   - the reminder: no worker live, ready rows waiting, and nothing has happened for QUEUE_REMIND_MS (no worker, no new
 //     ready rows, no line): one more line, then again after another QUEUE_REMIND_MS.
+//   - a raise (to-do #1952): the limit went up since the last check (a pacing rule changed, the pause lifted) with a slot
+//     free and rows ready: one line for the new slots.
 //   - the idle wake (#1421: the coordinator sat idle 2 h 25 min with a free slot and ready stories, the old reminder held
 //     off by a dead row that still counted as a worker): the main thread's last hook was its Stop QUEUE_IDLE_MS ago, a
 //     slot is free and work is ready. Once per idle stretch (a stretch starts at that Stop); the same list is not said
@@ -147,8 +149,8 @@ export function queueStill(m, ready) {
 // unknown; sig: queueSig of the ready list. "idle": idle idleMs, a slot free, not said yet this stretch, and a new list
 // (or the same one QUEUE_REPEAT_MS after it was said).
 export function queueStep(st, {running, live = null, limit = QUEUE_LIMIT_DEFAULT, ready = 0, now, remindMs = QUEUE_REMIND_MS, graceMs = 0, idleSince = null, idleMs = QUEUE_IDLE_MS, repeatMs = QUEUE_REPEAT_MS, sig = ""}) {
-  const prev = st.prev;
-  st.prev = running;
+  const prev = st.prev, prevLimit = st.prevLimit;
+  st.prev = running; st.prevLimit = limit;
   let fresh = true; // a worker left for the first time (without ids: any fall)
   if (Array.isArray(live)) {
     const before = st.prevIds || null, gone = st.gone || (st.gone = []);
@@ -166,6 +168,7 @@ export function queueStep(st, {running, live = null, limit = QUEUE_LIMIT_DEFAULT
   let why = "";
   if (prev != null && running < prev && running < limit && fresh) { if (graceMs > 0) { if (st.dropAt == null) st.dropAt = now; } else why = "drop"; }
   if (!why && st.dropAt != null && now - st.dropAt >= graceMs) { st.dropAt = null; if (running < limit) why = "drop"; }
+  if (!why && prevLimit != null && limit > prevLimit && running < limit) why = "raise"; // to-do #1952: the limit went up (a pacing rule changed, the pause lifted): the new slots
   if (!why && running === 0 && now - Math.max(st.idleSince, st.readySince, st.lastAt || 0) >= remindMs) why = "remind";
   if (!why && idleSince != null && running < limit && now - idleSince >= idleMs && !(+st.lastAt > 0 && st.lastAt >= idleSince) &&
     (st.sig !== sig || now - (st.lastAt || 0) >= repeatMs)) why = "idle";

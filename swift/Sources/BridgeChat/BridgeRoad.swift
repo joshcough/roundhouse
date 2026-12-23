@@ -44,6 +44,10 @@ public enum Road: String, Sendable { case direct, relay }
 /// is used at once and probed again behind it. A call that fails on the address marks it down (the next calls take the
 /// relay; the caller sends a read again at once). NWPathMonitor (Wi-Fi to cellular, another Wi-Fi) forgets the answer
 /// and probes again.
+/// To-do #2328 ("I'm on the relay … I'm on the same WiFi"): while Automatic is on the relay because the address did not
+/// answer, the address is tried again by itself in the background (each try at most `retryTimeout`, waits of
+/// `retryDelay`: 2, 4, 8, 16, then every 30 s), at once when the app comes back to the front (`foreground`) or the
+/// network changes, and the road goes back to the address on its first answer, with no call or relaunch needed.
 public final class BridgeRoad: @unchecked Sendable {
     public static let shared = BridgeRoad()
     /// One GET /v1/status to the address, at most `timeout` seconds: any HTTP answer means it is there.
@@ -51,6 +55,12 @@ public final class BridgeRoad: @unchecked Sendable {
 
     public var ttl: TimeInterval = 60
     public var probeTimeout: TimeInterval = 3
+    /// A background try's own limit (to-do #2328): a LAN answers well inside it.
+    public var retryTimeout: TimeInterval = 2
+    /// The wait before the background try after `attempt` failed ones (to-do #2328): 2, 4, 8, 16, then 30 s.
+    public static func retryDelay(_ attempt: Int) -> TimeInterval { min(30, 2 * pow(2, Double(max(0, min(attempt, 8))))) }
+    /// How a background try waits (a test's own clock).
+    public typealias Sleep = @Sendable (_ seconds: TimeInterval) async -> Void
 
     private let probe: Probe
     private let now: @Sendable () -> Date
@@ -67,15 +77,40 @@ public final class BridgeRoad: @unchecked Sendable {
     private var watchers: [UUID: @Sendable (Road) -> Void] = [:]
     private var pathMonitor: NWPathMonitor?
     private var pathSeen: String?
+    /// The mode of the last call (only Automatic tries the address again by itself).
+    private var lastMode: RoadMode?
+    /// When the address was last tried (a call or a probe), for the header's "tried Direct … ago".
+    private var tried: Date?
+    private var tryWatchers: [UUID: @Sendable () -> Void] = [:]
+    private let sleep: Sleep
+    private var retryTask: Task<Void, Never>?
+    private var retryID = UUID()
+    private var retryAttempt = 0
 
-    public init(probe: @escaping Probe = BridgeRoad.statusProbe, now: @escaping @Sendable () -> Date = { Date() }) {
-        self.probe = probe; self.now = now
+    public init(probe: @escaping Probe = BridgeRoad.statusProbe, now: @escaping @Sendable () -> Date = { Date() },
+                sleep: @escaping Sleep = { s in try? await Task.sleep(nanoseconds: UInt64(max(0, s) * 1_000_000_000)) }) {
+        self.probe = probe; self.now = now; self.sleep = sleep
     }
 
     /// The road in use now (the last call's), nil before any call.
     public var road: Road? { lock.lock(); defer { lock.unlock() }; return inUse }
     /// What the address did last: true answered, false did not, nil not known.
     public var directUp: Bool? { lock.lock(); defer { lock.unlock() }; return up }
+    /// When the address was last tried (a call or a probe answered or failed), nil before any try (to-do #2328).
+    public var lastDirectTry: Date? { lock.lock(); defer { lock.unlock() }; return tried }
+    /// Whether a background try of the address is waiting or running (to-do #2328; tests).
+    public var retrying: Bool { lock.lock(); defer { lock.unlock() }; return retryTask != nil }
+    /// The network's kind now, from NWPathMonitor: "wifi", "cellular", or "" not known (the header's "on this Wi-Fi").
+    public var network: String { lock.lock(); defer { lock.unlock() }; return Self.networkKind(pathSeen) }
+    /// "wifi" / "cellular" / "" from a path signature (PhoneLink.pathSignature: "satisfied|wifi|en0").
+    public static func networkKind(_ signature: String?) -> String {
+        let parts = (signature ?? "").split(separator: "|", omittingEmptySubsequences: false)
+        guard parts.count >= 2 else { return "" }
+        let kinds = parts[1].split(separator: ",")
+        if kinds.contains("wifi") { return "wifi" }
+        if kinds.contains("cell") { return "cellular" }
+        return ""
+    }
 
     /// Told every time the road in use changes (the connection view, the shell's strip). Keep the token to stop.
     @discardableResult
@@ -84,7 +119,14 @@ public final class BridgeRoad: @unchecked Sendable {
         lock.lock(); watchers[id] = f; lock.unlock()
         return id
     }
-    public func unwatch(_ id: UUID) { lock.lock(); watchers[id] = nil; lock.unlock() }
+    public func unwatch(_ id: UUID) { lock.lock(); watchers[id] = nil; tryWatchers[id] = nil; lock.unlock() }
+    /// Told after every try of the address, whatever the road (the header's "tried Direct … ago"). Stop with `unwatch`.
+    @discardableResult
+    public func watchTries(_ f: @escaping @Sendable () -> Void) -> UUID {
+        let id = UUID()
+        lock.lock(); tryWatchers[id] = f; lock.unlock()
+        return id
+    }
 
     /// The road without waiting (what the last answer says): for a decision that cannot wait, such as which cards to show.
     public func guess(_ mode: RoadMode, paired: Bool) -> Road {
@@ -99,7 +141,10 @@ public final class BridgeRoad: @unchecked Sendable {
 
     /// The road for a call to `config` now, noted as the road in use.
     public func choose(_ mode: RoadMode, paired: Bool, config: BridgeConfig) async -> Road {
-        guard mode == .auto, paired else { let r = guess(mode, paired: paired); use(r); return r }
+        let auto = mode == .auto && paired
+        lock.withLock { lastMode = auto ? .auto : mode }
+        if !auto { stopRetry() }
+        guard auto else { let r = guess(mode, paired: paired); use(r); return r }
         // to-do #1318: no address at all (none typed, none learned, none built in): the relay, with no probe. The choice
         // stays Automatic, so the address is taken the moment there is one.
         if config.baseURL.host == BridgeConfig.noBridgeHost { use(.relay); return .relay }
@@ -121,13 +166,25 @@ public final class BridgeRoad: @unchecked Sendable {
 
     /// The address answered a call: it is there.
     public func directWorked(_ config: BridgeConfig) { mark(true, config) }
-    /// A call to the address failed on the network: the next calls take the relay until it answers again.
-    public func directFailed(_ config: BridgeConfig) { mark(false, config) }
+    /// A call to the address failed on the network: the next calls take the relay until it answers again. Only an
+    /// Automatic call reports one (BridgeClient, BoardRelay), so the address is tried again by itself behind it.
+    public func directFailed(_ config: BridgeConfig) { lock.withLock { lastMode = .auto }; mark(false, config) }
 
     /// The network changed (or a test says so): forget the address's answer and probe it again.
     public func reset() {
-        lock.lock(); up = nil; at = nil; let c = last; lock.unlock()
+        lock.lock(); up = nil; at = nil; retryAttempt = 0; let c = last; lock.unlock()
         if let c { _ = startProbe(c) }
+    }
+
+    /// The app came back to the front (to-do #2328): on Automatic's relay, try the address now (not at the next wait),
+    /// and start the waits again from the shortest.
+    public func foreground() {
+        let c: BridgeConfig? = lock.withLock {
+            guard lastMode == .auto, up == false, let c = last else { return nil }
+            retryAttempt = 0
+            return c
+        }
+        if let c { _ = startProbe(c, timeout: retryTimeout) }
     }
 
     /// The live profile's address or token changed, or another profile is live (BridgeProfiles calls it): everything
@@ -136,8 +193,9 @@ public final class BridgeRoad: @unchecked Sendable {
     /// answer, when it comes, says nothing about the new one.
     public func addressChanged() {
         lock.lock()
-        up = nil; at = nil; base = nil; last = nil; probing = nil; probingKey = nil; probeID = UUID()
+        up = nil; at = nil; base = nil; last = nil; probing = nil; probingKey = nil; probeID = UUID(); tried = nil
         lock.unlock()
+        stopRetry()
     }
 
     /// Re-probe whenever the network changes (never on the first report). Once per process; the app's install calls it.
@@ -161,9 +219,44 @@ public final class BridgeRoad: @unchecked Sendable {
         // a late answer about an address the app no longer uses (a call or probe started before the address changed)
         // says nothing about the one it uses now
         if let b = base, b != key { lock.unlock(); return }
-        base = key; last = config; up = ok; at = now()
+        base = key; last = config; up = ok; at = now(); tried = at
+        let tws = Array(tryWatchers.values)
+        let auto = lastMode == .auto
         lock.unlock()
         use(ok ? .direct : .relay)
+        if ok { stopRetry() } else if auto { startRetry() }
+        for f in tws { f() }
+    }
+
+    /// The background tries while Automatic is on the relay (to-do #2328): one loop at a time; each wait is
+    /// `retryDelay(attempt)`, then one short probe; it ends on an answer, a road that is no longer Automatic's relay, or
+    /// `stopRetry`.
+    private func startRetry() {
+        lock.lock(); defer { lock.unlock() }
+        guard retryTask == nil else { return }
+        let id = UUID()
+        retryID = id; retryAttempt = 0
+        retryTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                let d = self.lock.withLock { () -> TimeInterval in
+                    let d = Self.retryDelay(self.retryAttempt); self.retryAttempt += 1; return d
+                }
+                await self.sleep(d)
+                let c: BridgeConfig? = self.lock.withLock {
+                    guard self.retryID == id, self.lastMode == .auto, self.up == false else { return nil }
+                    return self.last
+                }
+                guard let c, !Task.isCancelled else { break }
+                if await self.startProbe(c, timeout: self.retryTimeout).value { break }
+            }
+            guard let self else { return }
+            self.lock.withLock { if self.retryID == id { self.retryTask = nil } }
+        }
+    }
+
+    private func stopRetry() {
+        lock.lock(); let t = retryTask; retryTask = nil; retryID = UUID(); lock.unlock()
+        t?.cancel()
     }
 
     private func use(_ r: Road) {
@@ -175,11 +268,11 @@ public final class BridgeRoad: @unchecked Sendable {
         for f in fs { f(r) }
     }
 
-    private func startProbe(_ config: BridgeConfig) -> Task<Bool, Never> {
+    private func startProbe(_ config: BridgeConfig, timeout: TimeInterval? = nil) -> Task<Bool, Never> {
         lock.lock(); defer { lock.unlock() }
         let key = config.baseURL.absoluteString
         if let p = probing, probingKey == key { return p }   // one probe per address: never another address's answer
-        let probe = self.probe, timeout = probeTimeout, id = UUID()
+        let probe = self.probe, timeout = timeout ?? probeTimeout, id = UUID()
         let t = Task<Bool, Never> { [weak self] in
             let ok = await probe(config, timeout)
             guard let self else { return ok }
@@ -217,6 +310,15 @@ public final class RoadWatch: ObservableObject {
     public init(_ r: BridgeRoad) {
         road = r.road
         r.watch { [weak self] n in Task { @MainActor in self?.road = n } }
+    }
+
+    /// Why the road is the relay (to-do #2328; the board's header says it in words, ConnHelpers.relayLine): "chosen"
+    /// (Relay only), "noAddress" (no address to try), "noAnswer" (the address did not answer); "" on the address.
+    nonisolated public static func relayWhy(_ road: String, mode: RoadMode, host: String?) -> String {
+        guard road == Road.relay.rawValue else { return "" }
+        if mode == .relay { return "chosen" }
+        if (host ?? "").isEmpty || host == BridgeConfig.noBridgeHost { return "noAddress" }
+        return "noAnswer"
     }
 
     /// His words for the road in use: "Using the address (this network reaches the Mac)", "Using the relay…".

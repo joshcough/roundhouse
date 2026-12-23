@@ -5,7 +5,7 @@ module Test.ConnSpec where
 import Prelude
 
 import Component.BoardHelpers (Problem(..))
-import Component.ConnHelpers (ConnIn, chatWarning, connState, hostOf, liveRoad, offline, roadWord, vpnHost)
+import Component.ConnHelpers (ConnIn, chatWarning, connState, hostOf, liveRoad, offline, relayLine, relayTried, roadWord, vpnHost)
 import Data.Maybe (Maybe(..), isJust)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -75,6 +75,19 @@ spec = describe "the header's one status light" do
     roadWord { offline: true, road: "relay", host: "" } `shouldEqual` "Offline"
     roadWord { offline: false, road: "demo", host: "127.0.0.1" } `shouldEqual` "Demo"
     roadWord { offline: true, road: "demo", host: "" } `shouldEqual` "Demo"
+  -- to-do #2328: on the relay, why in plain words, and when the app last tried the Mac's address
+  it "says why it is on the relay and when it last tried Direct" do
+    relayLine { road: "relay", why: "noAnswer", net: "wifi" } `shouldEqual` "Relay: this Mac isn't reachable on this Wi-Fi"
+    relayLine { road: "relay", why: "noAnswer", net: "cellular" } `shouldEqual` "Relay: this Mac isn't reachable on mobile data"
+    relayLine { road: "relay", why: "noAnswer", net: "" } `shouldEqual` "Relay: this Mac isn't reachable on this network"
+    relayLine { road: "relay", why: "chosen", net: "wifi" } `shouldEqual` "Relay: you picked Relay only in Settings"
+    relayLine { road: "relay", why: "noAddress", net: "wifi" } `shouldEqual` "Relay: no address for this Mac yet"
+    relayLine { road: "relay", why: "", net: "" } `shouldEqual` "" -- a browser or an older app: the bare word
+    relayLine { road: "direct", why: "noAnswer", net: "wifi" } `shouldEqual` ""
+    relayTried { road: "relay", why: "noAnswer", tried: 1000.0, now: 13000.0 } `shouldEqual` "Last tried Direct 12 s ago. Trying again by itself."
+    relayTried { road: "relay", why: "noAnswer", tried: 0.0, now: 13000.0 } `shouldEqual` ""
+    relayTried { road: "relay", why: "chosen", tried: 1000.0, now: 13000.0 } `shouldEqual` "" -- Relay only: never tried
+    relayTried { road: "direct", why: "", tried: 1000.0, now: 13000.0 } `shouldEqual` ""
   it "knows a Tailscale or VPN address" do
     map vpnHost [ "100.64.0.1", "100.127.255.255", "MAC.tail1.TS.NET.", "[fd7a:115c:a1e0::1]" ] `shouldEqual` [ true, true, true, true ]
     map vpnHost [ "100.63.0.1", "100.128.0.1", "192.168.1.2", "localhost", "", "ts.net.example.com" ] `shouldEqual` [ false, false, false, false, false, false ]

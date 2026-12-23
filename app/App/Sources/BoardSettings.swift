@@ -165,20 +165,26 @@ enum BoardSettings {
     /// The `road` event's detail (msg #750: the header's connection label, board ConnHelpers.roadWord): the road the
     /// live profile is on now ("direct", "relay", or "" before any call has picked) and the address's host (a Tailscale or
     /// VPN address says "Direct · VPN"). Sent on the page's hello and whenever BridgeRoad's road changes.
-    nonisolated static func road(mode: RoadMode, paired: Bool, inUse: Road?, guess: Road, host: String?) -> [String: Any] {
+    /// To-do #2328: on the relay, why (board ConnHelpers.relayLine says it in words): "chosen" (Relay only), "noAddress"
+    /// (no address to try), "noAnswer" (the address did not answer); `net` the network's kind ("wifi", "cellular", "");
+    /// `tried` when the address was last tried (epoch ms, 0 never). Sent again after every try.
+    nonisolated static func road(mode: RoadMode, paired: Bool, inUse: Road?, guess: Road, host: String?,
+                                 net: String = "", tried: Date? = nil) -> [String: Any] {
         let r: String
         switch mode {
         case .direct: r = "direct"
         case .relay: r = paired ? "relay" : "direct"
         case .auto: r = paired ? (inUse ?? guess).rawValue : "direct"
         }
-        return ["kind": "road", "road": r, "host": host ?? ""]
+        return ["kind": "road", "road": r, "host": host ?? "", "why": RoadWatch.relayWhy(r, mode: mode, host: host), "net": net,
+                "tried": tried.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? 0]
     }
     /// The same for the live profile now.
     @MainActor static func road() -> [String: Any] {
         if DemoMode.isLive() { return ["kind": "road", "road": "demo", "host": ""] }   // the header says Demo
         let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().load() != nil, road = NativeRelay.shared.road
-        return Self.road(mode: mode, paired: paired, inUse: road.road, guess: road.guess(mode, paired: paired), host: BoardShell.relayConfig().baseURL.host)
+        return Self.road(mode: mode, paired: paired, inUse: road.road, guess: road.guess(mode, paired: paired), host: BoardShell.relayConfig().baseURL.host,
+                         net: road.network, tried: road.lastDirectTry)
     }
 
     /// Test's good answer, by the road the call took.

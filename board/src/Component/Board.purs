@@ -20,7 +20,7 @@ import Control.Alt ((<|>))
 
 import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
+import Bridge.NativeHelpers (HandsFreeEvent(..), RoadEvent, attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
 import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
 import Foreign.Object as O
@@ -101,7 +101,7 @@ import Data.Number.Format (fixed, toStringWith)
 import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, installDevice, installRequest, parseKept, showKept)
 import Utils.Meta (nativeShell)
 import Component.ChangesPanel as ChangesPanel
-import Component.ConnHelpers (connState, connWordsShown, liveRoad, offline, roadWord)
+import Component.ConnHelpers (connState, connWordsShown, liveRoad, offline, relayLine, relayTried, roadWord)
 import Component.Reconnect (refetchAfter, reconnecting, retryDelay)
 import Component.Outbox (Outgoing, SendCheck(..), answerOf, decodeOutbox, encodeOutbox, landed, pendingLine, pictureFailed, queuedAnswers, retryable, sendCheck, sendNoteOf)
 import Component.NoteQuestions (noteQuestions, questionsByNote)
@@ -328,7 +328,7 @@ type State =
   , bridge :: Maybe BridgeSettings
   , bridgeError :: Maybe String
   , bridgeUrl :: Maybe String
-  , road :: Maybe { road :: String, host :: String } -- msg #750: the app's road now (its `road` event), for the header's label
+  , road :: Maybe RoadEvent -- msg #750: the app's road now (its `road` event), for the header's label; to-do #2328: why it is the relay
   , pageHost :: String -- the page's own host (a browser's board: the bridge that served it)
   , bridgeRestarting :: Maybe Number -- when Restart bridge was pressed
   , compactNote :: Maybe { text :: String, at :: Number } -- Compact's answer (to-do #516), shown beside it for 20 s; Clear's and Restart's too (story #357); a refusal is sessionRefused
@@ -823,7 +823,7 @@ header s =
     , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
     , PlanPopover.popover s.tz s.now s.planPop (s.status >>= _.plan)
     , if s.connPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ConnPopover false, testId "board.connBackdrop" ] [] else HH.text ""
-    , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell }
+    , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell, why: relayWhy, tried: relayTriedWords }
     ]
   where
   cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
@@ -850,7 +850,11 @@ header s =
         ( (if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ] )
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings on its Connection tab
-  connRoad = liveRoad s.road (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
+  connRoad = liveRoad (map (\r -> { road: r.road, host: r.host }) s.road) (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
+  -- to-do #2328: why the app is on the relay, and when it last tried the Mac's address (the app's own road only)
+  appRoad = fromMaybe { road: "", host: "", why: "", net: "", tried: 0.0 } s.road
+  relayWhy = if offline cin || connRoad.road /= "relay" then "" else relayLine { road: appRoad.road, why: appRoad.why, net: appRoad.net }
+  relayTriedWords = if relayWhy == "" then "" else relayTried { road: appRoad.road, why: appRoad.why, tried: appRoad.tried, now: s.now }
   connChip =
     let
       r = connRoad
@@ -858,7 +862,7 @@ header s =
       short = case split (Pattern " · ") word of
         [ _, end ] -> Just end
         _ -> Nothing
-      tip = word <> " · " <> st.tip
+      tip = (if relayWhy == "" then word else relayWhy) <> " · " <> st.tip
     in
       HH.button
         [ cls [ "chip", "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ]

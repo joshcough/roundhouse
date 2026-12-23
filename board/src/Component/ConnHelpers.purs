@@ -19,6 +19,8 @@ module Component.ConnHelpers
   , offline
   , RoadIn
   , roadWord
+  , relayLine
+  , relayTried
   , vpnHost
   , hostOf
   , liveRoad
@@ -84,6 +86,31 @@ roadWord r
   | r.road == "relay" = "Relay"
   | vpnHost r.host = "Direct · VPN"
   | otherwise = "Direct"
+
+-- | To-do #2328 ("I wonder why I'm on the relay now"): why the app is on the relay, in his words, for the connection
+-- | popover's first line and the chip's tooltip; "" when it is not on the relay or the app did not say why (a browser,
+-- | an older app). why / net: the app's `road` event (BoardSettings.road).
+relayLine :: { road :: String, why :: String, net :: String } -> String
+relayLine r
+  | r.road /= "relay" = ""
+  | r.why == "chosen" = "Relay: you picked Relay only in Settings"
+  | r.why == "noAddress" = "Relay: no address for this Mac yet"
+  | r.why == "noAnswer" = "Relay: this Mac isn't reachable on " <> netWords r.net
+  | otherwise = ""
+
+netWords :: String -> String
+netWords = case _ of
+  "wifi" -> "this Wi-Fi"
+  "cellular" -> "mobile data"
+  _ -> "this network"
+
+-- | To-do #2328: when the app last tried the Mac's address, for the same popover ("" when it is not trying: not the
+-- | relay, Relay only, or no try known). tried: epoch ms (0 never); now: the board's clock.
+relayTried :: { road :: String, why :: String, tried :: Number, now :: Number } -> String
+relayTried r
+  | r.road /= "relay" || r.why /= "noAnswer" = ""
+  | r.tried <= 0.0 = ""
+  | otherwise = "Last tried Direct " <> secondsAgo (r.now - r.tried) <> ". Trying again by itself."
 
 -- | The road and host for the label: the app's (its `road` event) when it sent one, else from the live profile (a
 -- | browser's: a relay profile is the relay, an address profile its address, "this" the page's own host).

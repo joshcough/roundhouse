@@ -6,7 +6,7 @@ module Test.NativeChatSpec where
 import Prelude
 
 import Bridge.Native as Native
-import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
+import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.ChatHelpers (SendPlan(..), dictatedDraft, sendPlan)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
@@ -35,6 +35,13 @@ j s = either (const jsonNull) identity (jsonParser s)
 
 spec :: Spec Unit
 spec = describe "the app's native chat pieces (step 4)" do
+  -- to-do #2328: the road event says why it is the relay and when the app last tried the address; an older app says neither
+  it "decodes the road event with its reason and last try" do
+    decodeRoadEvent (j "{\"kind\":\"road\",\"road\":\"relay\",\"host\":\"192.168.1.20\",\"why\":\"noAnswer\",\"net\":\"wifi\",\"tried\":1700000000000}")
+      `shouldEqual` Just { road: "relay", host: "192.168.1.20", why: "noAnswer", net: "wifi", tried: 1700000000000.0 }
+    decodeRoadEvent (j "{\"kind\":\"road\",\"road\":\"direct\",\"host\":\"mac\"}")
+      `shouldEqual` Just { road: "direct", host: "mac", why: "", net: "", tried: 0.0 }
+    decodeRoadEvent (j "{\"kind\":\"attach\"}") `shouldEqual` Nothing
   it "the messages: a start carries the box, stop and cancel do not, the cards message is only an op" do
     stringify (dictationMessage "start" "hello") `shouldEqual` "{\"v\":1,\"op\":\"dictation\",\"action\":\"start\",\"draft\":\"hello\"}"
     stringify (dictationMessage "stop" "hello") `shouldEqual` "{\"v\":1,\"op\":\"dictation\",\"action\":\"stop\"}"

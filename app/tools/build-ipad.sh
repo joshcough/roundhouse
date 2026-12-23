@@ -60,7 +60,7 @@ if [ -n "$BUILD_ONLY" ]; then DEST="generic/platform=iOS"; else DEST="id=$DEV"; 
 if ! xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -configuration Debug \
   -destination "$DEST" -derivedDataPath build -allowProvisioningUpdates "${AUTH[@]}" build \
   | grep -E "error:|BUILD"; then
-  if [ "$WIDGET" = 1 ]; then echo "If signing failed on App Groups: check that group.$BUNDLE_ID is ticked on both App IDs (docs/app.md, \"Allow the widget\"), or build without the widget: ROUNDHOUSE_WIDGET=0" >&2; fi
+  if [ "$WIDGET" = 1 ]; then echo "If signing failed on App Groups: check that group.$BUNDLE_ID is ticked on both App IDs and assigned to each (App Groups, Configure; docs/app.md, \"Allow the widget\"), or build without the widget: ROUNDHOUSE_WIDGET=0" >&2; fi
   exit 1
 fi
 if [ -n "$BUILD_ONLY" ]; then echo "Built only, nothing installed: app/App/build/Build/Products/Debug-iphoneos/RoundhouseChat.app"; exit 0; fi

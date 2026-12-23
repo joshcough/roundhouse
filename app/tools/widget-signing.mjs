@@ -19,14 +19,34 @@ function token({ keyId, issuer, key }) {
   return `${body}.${sign("sha256", Buffer.from(body), { key, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
 }
 
-/** GET /v1/bundleIds for these ids, with their capabilities. Throws with a plain reason (never the key or the token). */
-async function askApple(ids, auth) {
-  const q = new URLSearchParams({ "filter[identifier]": ids.join(","), include: "bundleIdCapabilities", limit: "200" });
-  const res = await fetch(`https://api.appstoreconnect.apple.com/v1/bundleIds?${q}`, {
+/** GET one App Store Connect path. Throws with a plain reason (never the key or the token). */
+async function get(path, params, auth) {
+  const res = await fetch(`https://api.appstoreconnect.apple.com${path}?${new URLSearchParams(params)}`, {
     headers: { authorization: `Bearer ${token(auth)}` }, signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`Apple answered ${res.status}`);
   return res.json();
+}
+
+/** GET /v1/bundleIds for these ids, with their capabilities. */
+const askApple = (ids, auth) =>
+  get("/v1/bundleIds", { "filter[identifier]": ids.join(","), include: "bundleIdCapabilities", limit: "200" }, auth);
+
+/** The active development profiles at Apple, with their App IDs. Their entitlements show which groups an App ID has. */
+const askProfiles = auth => get("/v1/profiles", { "filter[profileType]": "IOS_APP_DEVELOPMENT", "filter[profileState]": "ACTIVE",
+  include: "bundleId", limit: "200" }, auth);
+
+/** The ids whose App ID has App Groups switched on but not this group (to-do #2193): the box is ticked, the group was never
+ *  assigned (Configure, select it, Assign). The public API does not show the assignment; an active development profile for
+ *  the id does, since Apple writes the App ID's groups into it. Without such a profile nothing is known: no id is named. */
+export function groupNotAssigned(answer, ids, group) {
+  const idOf = new Map((answer.included ?? []).filter(b => b.type === "bundleIds").map(b => [b.id, b.attributes?.identifier]));
+  return ids.filter(id => (answer.data ?? []).some(p => {
+    if (idOf.get(p.relationships?.bundleId?.data?.id) !== id || !p.attributes?.profileContent) return false;
+    const text = Buffer.from(p.attributes.profileContent, "base64").toString("latin1");
+    const groups = text.match(/<key>com\.apple\.security\.application-groups<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1];
+    return groups !== undefined && !groups.includes(`<string>${group}</string>`);
+  }));
 }
 
 /** The ids that lack an App ID or its App Groups capability. The filter also matches longer ids, so compare exactly. */
@@ -60,8 +80,13 @@ async function decide(ids, group, env) {
   if (env.ASC_KEY_ID && env.ASC_ISSUER_ID && env.ASC_KEY_FILE) {
     try {
       const key = readFileSync(env.ASC_KEY_FILE, "utf8");
-      const missing = missingAppGroups(await askApple(ids, { keyId: env.ASC_KEY_ID, issuer: env.ASC_ISSUER_ID, key }), ids);
-      return missing.length ? `no Apple does not have App Groups switched on for ${missing.join(" and ")}`
+      const auth = { keyId: env.ASC_KEY_ID, issuer: env.ASC_ISSUER_ID, key };
+      const missing = missingAppGroups(await askApple(ids, auth), ids);
+      if (missing.length) return `no Apple does not have App Groups switched on for ${missing.join(" and ")}`;
+      let unassigned = [];
+      try { unassigned = groupNotAssigned(await askProfiles(auth), ids, group); } catch { /* the capability answer stands */ }
+      return unassigned.length
+        ? `no App Groups is switched on but ${group} is not assigned to ${unassigned.join(" and ")} (App Groups, Configure, select it, Assign)`
         : "yes Apple has App Groups switched on for the app and the widget";
     } catch (e) {
       noAnswer = `Apple could not be asked (${typeof e.code === "string" ? e.code : e.message})`;

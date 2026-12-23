@@ -2465,21 +2465,28 @@ function tokensRead({fresh = false} = {}) {
 let paceMemo = {at: 0, v: null};
 // To-do #1952: the pacing rules first (bridge/pacing.mjs: on pace, ahead, paused at N% of the week), from the week's
 // reading whether or not plan pacing is on; plan pacing, when on, can only lower that.
+// Story #505: Auto's last count (bridge/pacing.mjs autoCount's hysteresis), kept while Auto is in force; any other mode forgets it.
+let pacingPrev = null;
 function queueLimitNow() {
-  const rules = queueRules(), base = rules.onPace, forced = queueCoordPace(), now = Date.now(), sig = `${rules.onPace}/${rules.ahead}/${rules.pauseAt}`;
-  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.sig === sig && paceMemo.v.forced === forced) return paceMemo.v;
+  const rules = queueRules(), base = queueBase(rules), forced = queueCoordPace(), now = Date.now(), sig = `${rules.mode}/${rules.max}/${rules.onPace}/${rules.ahead}/${rules.pauseAt}/${rules.pin ? rules.pin.count + "@" + rules.pin.until : ""}`;
+  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.sig === sig && paceMemo.v.forced === forced && !(rules.pin && rules.pin.until <= now && paceMemo.v.mode === "pin")) return paceMemo.v;
   const pace = readPace(STATE_DIR), on = forced == null ? pace.on : forced, auto = planUsageNow();
   const week = pacePlan({pace, base, now, auto, forced: true}); // the week's status and use, for the rules alone
-  const rule = pacingLimit(rules, week);
+  const rule = pacingLimit(rules, week, {now, prev: pacingPrev});
+  pacingPrev = rule.rule === "auto" ? rule.limit : null;
   // on with a typed reading: the token report moves it forward (tokensRead); on with only Claude Code's reading, or off: no count needed
   const plan = on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now, auto, forced});
-  const v = {...pacedLimit(plan, rule.limit), base, forced, sig, rule: rule.rule, rules, usedNow: week.usedNow, week: week.status};
+  const v = {...pacedLimit(plan, rule.limit), base, forced, sig, rule: rule.rule, mode: rule.mode, rules, usedNow: week.usedNow, evenNow: week.evenNow, week: week.status};
   paceMemo = {at: now, v};
   return v;
 }
 // GET /v1/status plan.pacing and POST /v1/pacing's answer: the rules, whether saved, and what they allow now.
+// Story #505: the mode in force (off | auto | manual | pin; an expired pin is auto) and the numbers the board makes its one
+// line from (views stay on the board: thin bridge): the week's use and time gone, the limit, the pin.
 function pacingView(q = queueLimitNow()) {
-  return {onPace: q.rules.onPace, ahead: q.rules.ahead, pauseAt: q.rules.pauseAt, saved: q.rules.saved, limit: q.limit, rule: q.rule, week: q.week, ...(q.usedNow != null ? {usedNow: Math.round(q.usedNow * 10) / 10} : {})};
+  const r = q.rules, pin = q.mode === "pin" && r.pin ? {pin: {count: r.pin.count, until: r.pin.until}} : {};
+  return {mode: q.mode, max: r.max, onPace: r.onPace, ahead: r.ahead, pauseAt: r.pauseAt, saved: r.saved, limit: q.limit, rule: q.rule, week: q.week, ...pin,
+    ...(q.usedNow != null ? {usedNow: Math.round(q.usedNow * 10) / 10} : {}), ...(q.evenNow != null ? {evenNow: Math.round(q.evenNow * 10) / 10} : {})};
 }
 const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(configDir(), "improve", "history.jsonl"); // this profile's config dir (bridge-target.mjs), never another's. GET /v1/usage (bridge/usage.mjs): only ever read
 const TERM_SEEN_AI = process.env.BRIDGE_TERM_SEEN || path.join(STATE_DIR, "term-seen-ai");
@@ -4162,7 +4169,7 @@ let queueDir = {session: "", dir: ""};
 // Story #364: the same read gives `- pace by plan: on|off` (queueCoordPace: true/false, null when the file has no such line).
 // To-do #1952: the pacing rules (bridge/pacing.mjs, the usage popover's Pacing) set the count; unsaved, the coordinator's.
 function queueRules() { const c = queueCoord(); return readPacing(STATE_DIR, c.workers, c.pause); }
-function queueBase() { return queueRules().onPace; }
+function queueBase(r = queueRules()) { return r.mode === "manual" ? r.onPace : r.mode === "pin" && r.pin ? Math.max(r.max, r.pin.count) : r.max; } // the count before plan pacing (story #191) may lower it
 function queueCoordPace() { return queueCoord().pace; }
 let queueCoordMemo = {at: 0, file: "", v: null};
 function queueCoord() {
@@ -6199,15 +6206,15 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, appState);
     }
   }
-  if (url.pathname === "/v1/pacing") { // to-do #1952: the usage popover's Pacing (bridge/pacing.mjs): GET the rules, POST any of {onPace, ahead, pauseAt}
+  if (url.pathname === "/v1/pacing") { // to-do #1952: the usage popover's Pacing (bridge/pacing.mjs): GET the rules, POST any of {mode, max, onPace, ahead, pauseAt, pin} (story #505)
     if (req.method === "GET") return json(res, 200, pacingView());
-    if (req.method !== "POST") return json(res, 405, {error: {message: "GET /v1/pacing, or POST {onPace, ahead, pauseAt}"}});
+    if (req.method !== "POST") return json(res, 405, {error: {message: "GET /v1/pacing, or POST any of {mode, max, onPace, ahead, pauseAt, pin}"}});
     if (!req.board && localCallerError(req)) return json(res, 403, {error: {message: "pacing is changed from the board", code: "settings-board"}});
     let b; try { b = JSON.parse(await readBodyCapped(req, PACING_BODY_MAX)); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
-    const r = pacingChange(queueRules(), b);
+    const r = pacingChange(queueRules(), b, Date.now());
     if (r.error) return json(res, r.status, {error: {message: r.error, code: "pacing"}});
     writePacing(STATE_DIR, r.pacing); paceMemo = {at: 0, v: null};
-    console.log(`pacing: ${r.pacing.onPace} on pace, ${r.pacing.ahead} ahead, pause at ${r.pacing.pauseAt}% (from the ${req.board ? "board" : "Mac"})`);
+    console.log(`pacing: ${r.pacing.mode}${r.pacing.mode === "pin" ? ` ${r.pacing.pin.count} until ${new Date(r.pacing.pin.until).toISOString()}` : ""}, max ${r.pacing.max}, ${r.pacing.onPace} on pace, ${r.pacing.ahead} ahead, pause at ${r.pacing.pauseAt}% (from the ${req.board ? "board" : "Mac"})`);
     queueSoon(); // a higher count may free a slot: QUEUE READY
     return json(res, 200, pacingView());
   }

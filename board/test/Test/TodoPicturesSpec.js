@@ -12,6 +12,7 @@ export const htmlFacts = html => {
     if (k === "Property" && v.value0 === "href") out.push("href=" + v.value1); // story #177: where a link goes
     if (k === "Attribute" && v.value1 === "role") out.push("role=" + v.value2);
     if (k === "Attribute" && v.value1 === "aria-expanded") out.push("aria-expanded=" + v.value2); // to-do #1272: a row says whether it is open
+    if (k === "Attribute" && v.value1 === "aria-pressed") out.push("aria-pressed=" + v.value2); // story #505: which mode a switch shows
     if (k === "Text" && typeof v.value0 === "string") out.push("text=" + v.value0);
     for (const key of Object.keys(v)) walk(v[key]);
   };

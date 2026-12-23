@@ -10,19 +10,21 @@ module Component.PlanPopover
   , updatedText
   , pacingNow
   , pauseText
+  , pinHours
+  , hoursText
   , PacingIn
   ) where
 
 import Prelude
 
-import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, usedPct, windowLenMs, windowReset)
+import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, resetText, usedPct, windowLenMs, windowReset)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
-import Data.Array (any, filter, sortWith)
+import Data.Array (any, elemIndex, filter, find, index, sortWith)
 import Data.Foldable (maximum)
-import Data.Int (round)
-import Data.Maybe (Maybe(..), maybe)
+import Data.Int (round, toNumber)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -81,19 +83,45 @@ updatedText now p =
 
 -- | To-do #1952: what the Pacing section needs besides the rules: whether this board may change them (the Mac's own) and
 -- | the bridge's refusal of the last step.
-type PacingIn = { editable :: Boolean, error :: Maybe String }
+-- | Story #505: draft: the pin being set (its count and hours), Nothing while closed.
+type PacingIn = { editable :: Boolean, error :: Maybe String, draft :: Maybe { count :: Int, hours :: Int } }
+
+-- | The lengths a pin can run, in hours (the bridge takes up to a week).
+pinHours :: Array Int
+pinHours = [ 1, 2, 4, 8, 12, 24, 48, 72, 168 ]
+
+-- | "4 hours", "1 day", "1 week".
+hoursText :: Int -> String
+hoursText h
+  | h == 168 = "1 week"
+  | h >= 24 && h `mod` 24 == 0 = let d = h / 24 in show d <> (if d == 1 then " day" else " days")
+  | otherwise = show h <> (if h == 1 then " hour" else " hours")
 
 -- | "95%", or "Never" at 100 (the rules never pause; a used-up plan still stops work).
 pauseText :: Int -> String
 pauseText n = if n >= 100 then "Never" else show n <> "%"
 
--- | What the rules allow now, in words: "Now: up to 1 worker (on pace)", "Now: no new workers (96% of the week used)".
-pacingNow :: Pacing -> String
-pacingNow p = case p.rule of
-  "paused" -> "Now: no new workers (" <> maybe "" (\u -> show (round u) <> "% used; ") p.usedNow <> "pause at " <> show p.pauseAt <> "%)"
-  r -> "Now: " <> (if p.limit <= 0 then "no new workers" else "up to " <> workers p.limit) <> " (" <> (if r == "ahead" then "used too fast" else "on pace") <> ")"
+-- | Story #505: which mode is in force and why, in one line, the same words for the week in every mode (under, on or
+-- | over pace: within 5 points of the time gone is on pace, as bridge/pace.mjs PACE_SLACK):
+-- | "Auto: under pace (38% used, 52% of the week gone) → up to 2 of 3 workers at once",
+-- | "Pinned: up to 2 workers until today 6:30 PM, then Auto", "Paused: 96% of the week used (pause at 95%) → no new workers".
+pacingNow :: Number -> Number -> Pacing -> String
+pacingNow tz now p = case p.rule of
+  "paused" -> "Paused: " <> maybe "" (\u -> show (round u) <> "% of the week used ") p.usedNow <> "(pause at " <> show p.pauseAt <> "%) → no new workers"
+  "off" -> "Not paced on this bridge → up to " <> workers p.limit <> " at once"
+  "pin" -> "Pinned: " <> upTo p.limit <> maybe "" (\x -> " until " <> resetText tz now x.until) p.pin <> ", then Auto"
+  "auto" -> "Auto: " <> week <> " → " <> (if p.limit <= 0 then "no new workers" else "up to " <> show p.limit <> " of " <> workers p.max <> " at once")
+  r -> "Manual: " <> (if r == "ahead" then "over pace" else "not over pace") <> weekTail <> " → " <> upTo p.limit <> (if p.limit > 0 then " at once" else "")
   where
   workers n = show n <> (if n == 1 then " worker" else " workers")
+  upTo n = if n <= 0 then "no new workers" else "up to " <> workers n
+  week = case p.usedNow, p.evenNow of
+    Just u, Just e -> band u e <> " (" <> show (round u) <> "% used, " <> show (round e) <> "% of the week gone)"
+    _, _ -> "no weekly reading yet, so the most"
+  weekTail = case p.usedNow, p.evenNow of
+    Just u, Just e -> " (" <> show (round u) <> "% used, " <> show (round e) <> "% of the week gone)"
+    _, _ -> ""
+  band u e = if u - e > 5.0 then "over pace" else if u - e < -5.0 then "under pace" else "on pace"
 
 popover :: forall w. Number -> Number -> Boolean -> PacingIn -> Maybe PlanUsage -> HH.HTML w Action
 popover tz now open pin = case _ of
@@ -111,21 +139,91 @@ popover tz now open pin = case _ of
       )
   _ -> HH.text ""
   where
-  -- to-do #1952: the pacing rules, each a stepper (44 px buttons); read-only on the app's board
+  -- to-do #1952, story #505: the mode switch (Auto, Manual, Pin), the one line of why, then the mode's own steppers and
+  -- the pause; read-only on the app's board
   pacingView = case _ of
     Nothing -> []
     Just pc ->
       [ HH.div [ cls [ "plan-pace" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-labelledby") "plan-pace-title", testId "board.planPopover.pacing" ]
           ( [ HH.div [ cls [ "plan-pace-title" ], HP.id "plan-pace-title" ] [ HH.text "Pacing" ]
-            , HH.div [ cls [ "plan-pace-now" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.pacingNow" ] [ HH.text (pacingNow pc) ]
-            , stepper "onPace" "Most workers when on pace" "Week use keeping to time. 1 to 9." (show pc.onPace) pc.onPace 1 9 1
-            , stepper "ahead" "Most workers when using too fast" "Week used faster than time passes. 0 to 9; 0 means none." (show pc.ahead) pc.ahead 0 9 1
-            , stepper "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset. 50% to 95%, then Never." (pauseText pc.pauseAt) pc.pauseAt 50 100 5
+            , HH.div [ cls [ "plan-pace-now" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.pacingNow" ] [ HH.text (pacingNow tz now pc) ]
+            , modes pc
             ]
+              <> body pc
               <> (if pin.editable then [] else [ HH.div [ cls [ "plan-pop-sub" ], testId "board.planPopover.pacingReadOnly" ] [ HH.text "To change these, open this board on the Mac." ] ])
               <> maybe [] (\e -> [ HH.div [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.planPopover.pacingError" ] [ HH.text e ] ]) pin.error
           )
       ]
+  modes pc =
+    HH.div [ cls [ "settings-seg", "plan-pace-modes" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Pacing mode", testId "board.planPopover.pacing.modes" ]
+      [ modeBtn "auto" "Auto" (pc.mode == "auto") (PacingMode "auto")
+      , modeBtn "manual" "Manual" (pc.mode == "manual") (PacingMode "manual")
+      , modeBtn "pin" "Pin" (pc.mode == "pin") (PacingPinDraft (Just { count: if pc.mode == "pin" then pc.limit else max 1 pc.limit, hours: pinLeft pc }))
+      ]
+  modeBtn key word on act =
+    HH.button
+      [ cls ([ "settings-seg-btn", "settings-seg-word" ] <> (if on then [ "on" ] else []))
+      , HP.type_ HP.ButtonButton
+      , HP.disabled (not pin.editable)
+      , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
+      , HE.onClick \_ -> act
+      , testId ("board.planPopover.pacing.mode." <> key)
+      ]
+      [ HH.text word ]
+  body pc = case pin.draft of
+    Just d | pin.editable -> pinDraft pc d
+    _ -> case pc.mode of
+      "off" -> [ hint "board.planPopover.pacing.offHint" "Pick Auto to follow the week's use, or Manual for fixed counts." ]
+      "auto" ->
+        [ stepper "max" "Most workers" "All when well under pace, about half on pace, 1 when over pace." (show pc.max) pc.max 1 9 1
+        , pause pc
+        ]
+      "pin" ->
+        [ hint "board.planPopover.pacing.pinHint" "The pause below still applies. Auto or Manual ends the pin now; Pin changes it."
+        , pause pc
+        ]
+      _ ->
+        [ stepper "onPace" "Most workers when not over pace" "The week used no faster than time passes." (show pc.onPace) pc.onPace 1 9 1
+        , stepper "ahead" "Most workers when over pace" "The week used faster than time passes. 0 means none." (show pc.ahead) pc.ahead 0 9 1
+        , pause pc
+        ]
+  pause pc = stepper "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset." (pauseText pc.pauseAt) pc.pauseAt 50 100 5
+  hint key t = HH.div [ cls [ "plan-pop-sub" ], testId key ] [ HH.text t ]
+  -- the pin being set: how many and for how long, then Pin (primary) or Cancel
+  -- a pin in force: the draft starts at the step that covers what is left of it (a week-long pin is never cut short unseen)
+  pinLeft pc = case pc.pin of
+    Just x | pc.mode == "pin" -> fromMaybe 168 (find (\h -> toNumber h * 3600000.0 >= x.until - now) pinHours)
+    _ -> 4
+  pinDraft pc d =
+    let
+      at = fromMaybe 0 (elemIndex d.hours pinHours)
+      hoursAt i = fromMaybe d.hours (index pinHours i)
+      until = now + toNumber d.hours * 3600000.0
+    in
+      [ HH.div [ cls [ "plan-pop-sub" ], testId "board.planPopover.pacing.pinNotYet" ] [ HH.text (if pc.mode == "pin" then "Changing the pin: the current one stays until you save." else "Not pinned yet: pick how many and how long, then Pin.") ]
+      , draftStep "pinCount" "Workers" "0: no new workers until the pin ends." (show d.count) (d.count > 0) (d.count < 9) (d { count = d.count - 1 }) (d { count = d.count + 1 })
+      , draftStep "pinHours" "How long" ("Until " <> resetText tz now until <> ", then Auto.") (hoursText d.hours) (at > 0) (at < 8) (d { hours = hoursAt (at - 1) }) (d { hours = hoursAt (at + 1) })
+      , HH.div [ cls [ "plan-pace-actions" ] ]
+          [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PacingPinDraft Nothing, testId "board.planPopover.pacing.pinCancel" ] [ HH.text "Cancel" ]
+          , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PacingPinSave, testId "board.planPopover.pacing.pinSave" ] [ HH.text (if d.count == 0 then "Pause new workers" else "Pin " <> (if d.count == 1 then "1 worker" else show d.count <> " workers")) ]
+          ]
+      ]
+  draftStep key label hint' shown canLess canMore less more =
+    HH.div [ cls [ "plan-pace-row" ], testId ("board.planPopover.pacing." <> key) ]
+      [ HH.div [ cls [ "plan-pace-label" ] ]
+          [ HH.span [ HP.id ("pace-" <> key <> "-label") ] [ HH.text label ], HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text hint' ] ]
+      , HH.div [ cls [ "plan-pace-step" ] ]
+          [ draftBtn key label "\x2212" "Less" (PacingPinDraft (Just less)) canLess
+          , HH.span [ cls [ "plan-pace-val" ], HP.attr (HH.AttrName "aria-labelledby") ("pace-" <> key <> "-label"), testId ("board.planPopover.pacing." <> key <> ".value") ] [ HH.text shown ]
+          , draftBtn key label "+" "More" (PacingPinDraft (Just more)) canMore
+          ]
+      ]
+  draftBtn key label glyph word act ok =
+    HH.button
+      [ cls [ "chip", "plan-pace-btn" ], HP.type_ HP.ButtonButton, HP.disabled (not ok), HP.attr (HH.AttrName "aria-label") (word <> ": " <> label)
+      , HE.onClick \_ -> act, testId ("board.planPopover.pacing." <> key <> "." <> (if glyph == "+" then "more" else "less"))
+      ]
+      [ HH.text glyph ]
   stepper key label hint shown v lo hi by =
     HH.div [ cls [ "plan-pace-row" ], testId ("board.planPopover.pacing." <> key) ]
       [ HH.div [ cls [ "plan-pace-label" ] ]

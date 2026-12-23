@@ -10,7 +10,7 @@ import {writeFileSync, readFileSync, chmodSync} from "node:fs";
 import path from "node:path";
 import * as httpx from "./helpers/http-request.mjs";
 import {ownArgv, ownAdd, ownPatch, ownDelete, ownIdFor, ownCheck, OWN_MAX} from "../bridge/own-watchers.mjs";
-import {watchersConfigLoad, watchersConfigPatch, watchersOwnChange, watcherScheduler, watchersLoad, watchersViewAll, watcherResultLine, watcherHistoryLoad, watcherSettingsView, watcherBeat, OWN_NO_RESULT, WATCHERS_CONFIG_FILE} from "../bridge/watchers.mjs";
+import {watchersConfigLoad, watchersConfigPatch, watchersOwnChange, watcherScheduler, watchersLoad, watchersViewAll, watcherResultLine, watcherResultParse as watcherResultParseOf, watcherHistoryLoad, watcherSettingsView, watcherBeat, OWN_NO_RESULT, WATCHERS_CONFIG_FILE} from "../bridge/watchers.mjs";
 import {watcherAbout} from "../views/watchers.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
@@ -290,4 +290,48 @@ test("bridge: add from the Mac's board, its rows become For You to-dos, edit, of
   assert.equal((await raw(port, "GET", "/v1/watchers")).json.watchers.some(w => w.id === fail.json.id), false);
   assert.equal(JSON.parse(readFileSync(path.join(st, "watchers.json"), "utf8")).own.some(w => w.id === fail.json.id), false);
   assert.doesNotMatch(out, /no token|DEMO-7/, "the bridge's log names ids, never a script's words");
+});
+
+// AC4: the docs' worked example, run against a made-up Jira: the unblocked issue moves, the one Jira will not move is a
+// row, the blocked one stays; its last line is the protocol's result.
+test("docs/examples/jira-ready.mjs: moves an unblocked issue, files a row for one it cannot move, leaves a blocked one", async t => {
+  const http = await import("node:http");
+  const moved = [];
+  const link = (key, done) => ({type: {inward: "is blocked by"}, inwardIssue: {key, fields: {status: {statusCategory: {key: done ? "done" : "indeterminate"}}}}});
+  const issues = [
+    {key: "DEMO-7", fields: {summary: "Seven", issuelinks: [link("DEMO-5", true)]}},
+    {key: "DEMO-8", fields: {summary: "Eight", issuelinks: [link("DEMO-6", true)]}},
+    {key: "DEMO-4", fields: {summary: "Four", issuelinks: [link("DEMO-2", false)]}},
+  ];
+  const server = http.createServer((req, res) => {
+    let body = ""; req.on("data", d => { body += d; }); req.on("end", () => {
+      assert.equal(req.headers.authorization, "Basic " + Buffer.from("me@example.com:tok").toString("base64"));
+      const u = new URL(req.url, "http://x"), m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/transitions$/.exec(u.pathname);
+      const send = j => { res.writeHead(j ? 200 : 204, {"content-type": "application/json"}); res.end(j ? JSON.stringify(j) : ""); };
+      if (u.pathname === "/rest/api/3/search/jql") { assert.equal(u.searchParams.get("jql"), "project = DEMO AND status = Blocked"); return send({issues}); }
+      if (m && req.method === "GET") return send({transitions: m[1] === "DEMO-8" ? [{id: "9", name: "Done"}] : [{id: "31", name: "Ready for development"}]});
+      if (m && req.method === "POST") { moved.push([m[1], JSON.parse(body).transition.id]); return send(null); }
+      res.writeHead(404); res.end();
+    });
+  });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const run = extra => new Promise(resolve => {
+    const c = spawn(process.execPath, [new URL("../docs/examples/jira-ready.mjs", import.meta.url).pathname], {env: {...process.env, JIRA_URL: `http://127.0.0.1:${server.address().port}`, JIRA_EMAIL: "me@example.com", JIRA_TOKEN: "tok", ...extra}});
+    let out = ""; c.stdout.on("data", d => { out += d; }); c.on("close", code => resolve({code, out}));
+  });
+  const r = await run({});
+  assert.equal(r.code, 0, r.out);
+  const res = watcherResultParseOf(r.out);
+  assert.deepEqual(res.rows.map(x => x.key), ["DEMO-8"]);
+  assert.match(res.rows[0].title, /DEMO-8 is unblocked but cannot move to Ready for development/);
+  assert.deepEqual(res.lines, ["DEMO-7 moved to Ready for development (DEMO-5 done)"]);
+  assert.equal(res.note, "3 waiting; 1 moved; 1 needs you");
+  assert.deepEqual(moved, [["DEMO-7", "31"]]);
+  assert.match(r.out, /DEMO-4: still waiting on DEMO-2/);
+  const dry = await run({DRY_RUN: "1"});
+  assert.deepEqual(moved.length, 1, "a dry run moves nothing");
+  assert.match(watcherResultParseOf(dry.out).note, /1 could move/);
+  const none = await new Promise(resolve => { const c = spawn(process.execPath, [new URL("../docs/examples/jira-ready.mjs", import.meta.url).pathname], {env: {PATH: process.env.PATH}}); let e = ""; c.stderr.on("data", d => { e += d; }); c.on("close", code => resolve({code, e})); });
+  assert.equal(none.code, 1); assert.match(none.e, /set JIRA_URL, JIRA_EMAIL and JIRA_TOKEN/);
 });

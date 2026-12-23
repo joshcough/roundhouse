@@ -237,6 +237,10 @@ watchers that work with the bridge's code host are listed (see "Code host" above
 Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup, Work check, Decisions files and Plan usage are on from the start (Plan usage not on a bridge without Claude); Actions minutes and Relay usage
 turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
+**Your own watchers.** Settings, Watchers, Add a watcher: any command or script of yours, how often to run it and when to
+stop a slow run. It runs as you with no shell, and its last line can add To do rows the same way the built-in ones do.
+See [docs/own-watchers.md](own-watchers.md), with an example that moves Jira issues that are no longer blocked.
+
 - **CI failures (GitHub Actions).** Tick the GitHub owners whose repos to watch. A red workflow on any branch becomes
   one For Claude row ("CI failed: owner/repo tests on my-branch (PR #12)") with the failed jobs, the first error lines
   of the log and the run's link. A repeat updates that row; when the workflow on that branch is green again, or the

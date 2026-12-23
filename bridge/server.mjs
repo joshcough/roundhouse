@@ -2785,8 +2785,21 @@ async function ownWatcherPost(req, res, id, sub) {
 }
 const ownAnswer = (cfg, id, req) => {
   const v = watchersViewAll(watchersLoad(WATCHERS_FILE), cfg, Date.now(), {running: watchersRunning()});
-  return {id, watcher: v.watchers.find(w => w.id === id), settings: watcherSettingsView(cfg, codeHostLoad(STATE_DIR).host, {hide: !req.board})[id]};
+  return {id, watcher: v.watchers.find(w => w.id === id), settings: withOwnLast(watcherSettingsView(cfg, codeHostLoad(STATE_DIR).host, {hide: !req.board}))[id]};
 };
+// Story #432 (AC3): each of your own watchers' settings carry its last run, so its page shows a failed or timed-out run with
+// the end of what it printed (the history's own words: secrets already taken out when the pass was kept).
+const OWN_LAST_OUTPUT = 2000;
+function withOwnLast(settings) {
+  let h = {}; try { h = watcherHistoryLoad(WATCHERS_HISTORY); } catch { h = {}; }
+  for (const [id, s] of Object.entries(settings)) {
+    const p = s && s.own && (h[id] || [])[0];
+    if (!p) continue;
+    const o = String(p.output || "");
+    s.last = {at: p.at, ok: !!p.ok, ...(p.timedOut ? {timedOut: true} : {}), ...(p.error ? {error: p.error} : {}), output: o.length > OWN_LAST_OUTPUT ? "…" + o.slice(-OWN_LAST_OUTPUT) : o};
+  }
+  return settings;
+}
 let ghInfoAt = 0, ghInfoVal = null;
 function ghInfo() {
   if (ghInfoVal && Date.now() - ghInfoAt < 10 * 60 * 1000) return Promise.resolve(ghInfoVal);
@@ -5199,7 +5212,7 @@ const server = http.createServer(async (req, res) => {
       const ch = codeHostLoad(STATE_DIR);
       // story #175: the code host rides on this page (both boards read it; only the Mac's board may change it: POST /v1/code-host)
       // story #432: your own watchers' commands in full on the Mac's board only; ownSwitch: this caller may switch one on or off
-      return json(res, 200, {...v, settings: watcherSettingsView(cfg, ch.host, {hide: !req.board}), ownSwitch: !!req.board || !localCallerError(req) || allows("own-watcher-switch", actor(req)), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
+      return json(res, 200, {...v, settings: withOwnLast(watcherSettingsView(cfg, ch.host, {hide: !req.board})), ownSwitch: !!req.board || !localCallerError(req) || allows("own-watcher-switch", actor(req)), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
     }
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
     const why = localCallerError(req);

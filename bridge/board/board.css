@@ -2083,10 +2083,16 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph text.s.s-next { fill: var(--ok); }
 .graph text.s.s-warn { fill: var(--warn); }
 /* the list: the same numbers, and in Up next a grip to drag a story (or the arrow keys on it) */
-.plan-upnext .plan-rank { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; margin-right: 8px; border-radius: 10px; background: var(--gold); color: var(--bg); font: 500 calc(11px * var(--ts, 1)) var(--mono); text-align: center; align-self: flex-start; margin-top: 1px; }
+.plan-upnext .plan-rank, .plan-workorder .plan-rank { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; margin-right: 8px; border-radius: 10px; background: var(--gold); color: var(--bg); font: 500 calc(11px * var(--ts, 1)) var(--mono); text-align: center; align-self: flex-start; margin-top: 1px; }
 .plan-upnext .plan-rank.warn { background: var(--warn); }
 .plan-rank .rank-mark { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid var(--bg); }
 .plan-drag-hint, .plan-order-note { margin: 2px 0 8px; font-size: calc(13px * var(--ts, 1)); }
+/* story #399: the work order (Up next, Later) above the stories, and the heading that starts the stories' own list */
+.plan-work-hint { margin: 2px 0 8px; font-size: calc(13px * var(--ts, 1)); }
+.plan-later { margin-top: 16px; }
+.plan-work-sub { margin: 10px 0 6px; font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: var(--text); }
+.plan-wait { color: var(--text); }
+.plan-section { margin: 24px 0 8px; padding-top: 12px; border-top: 1px solid var(--grid); font-size: calc(15px * var(--ts, 1)); font-weight: 600; }
 .plan-order-note { color: var(--ok); }
 .plan-order-note.plan-warn { color: var(--warn); }
 .plan-drag-row { position: relative; display: flex; align-items: stretch; gap: 4px; }

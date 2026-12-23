@@ -1,0 +1,1 @@
+- Board: the connection popover's first line says why the app is on the relay (Relay only, no address yet, or the Mac not reachable on this Wi-Fi) and when the app last tried Direct; a browser or an older app still shows "Relay" (to-do #2328).

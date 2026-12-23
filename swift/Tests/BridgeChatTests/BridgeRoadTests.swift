@@ -16,8 +16,9 @@ final class BridgeRoadTests: XCTestCase {
     override func setUp() { super.setUp(); saved = NativeRelay.shared.road }
     override func tearDown() { NativeRelay.shared.uninstall(); NativeRelay.shared.road = saved; super.tearDown() }
 
+    /// The background tries (to-do #2328) wait for ever here (until stopped): these tests watch the calls' own probes.
     private func road(_ p: Probe, _ c: Clock) -> BridgeRoad {
-        BridgeRoad(probe: { _, _ in p.n += 1; return p.up }, now: { c.t })
+        BridgeRoad(probe: { _, _ in p.n += 1; return p.up }, now: { c.t }, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
     }
 
     func testImpliedModeKeepsSingleRoadProfilesAndMakesPairedOnesAutomatic() {
@@ -231,7 +232,7 @@ final class BridgeRoadTests: XCTestCase {
     }
 
     /// Automatic on the relay keeps asking the address: once the answer is a minute old the next call probes it behind
-    /// itself, and the calls after take the address when it answers.
+    /// itself, and the calls after take the address when it answers (the background tries, to-do #2328, are held here).
     func testAutomaticOnTheRelayTriesTheAddressAgainEveryMinute() async {
         let p = Probe(), c = Clock(), r = road(p, c)
         p.up = false
@@ -246,6 +247,90 @@ final class BridgeRoadTests: XCTestCase {
         for _ in 0..<50 where r.directUp != true { try? await Task.sleep(nanoseconds: 1_000_000) }
         got = await r.choose(.auto, paired: true, config: dead)
         XCTAssertEqual(got, .direct, "the address again")
+    }
+
+    /// To-do #2328: the waits between background tries: 2, 4, 8, 16, then every 30 s.
+    func testBackgroundTriesBackOffToThirtySeconds() {
+        XCTAssertEqual((0..<7).map(BridgeRoad.retryDelay), [2, 4, 8, 16, 30, 30, 30])
+        XCTAssertEqual(BridgeRoad.retryDelay(-1), 2); XCTAssertEqual(BridgeRoad.retryDelay(1000), 30)
+    }
+
+    /// To-do #2328 ("I'm back in the room right next to my computer"): Automatic on the relay tries the address again by
+    /// itself, with no call and no relaunch, each try short, and goes back to the address on its first answer.
+    func testAutomaticOnTheRelayTriesTheAddressByItselfAndGoesBackToIt() async {
+        final class Waits: @unchecked Sendable { var list: [TimeInterval] = []; var timeouts: [TimeInterval] = []; var tries = 0 }
+        let p = Probe(), c = Clock(), w = Waits()
+        let r = BridgeRoad(probe: { _, t in p.n += 1; w.timeouts.append(t); return p.up }, now: { c.t },
+                           sleep: { d in w.list.append(d); try? await Task.sleep(nanoseconds: 1_000_000) })
+        final class Seen: @unchecked Sendable { var roads: [Road] = [] }
+        let seen = Seen()
+        r.watch { seen.roads.append($0) }
+        r.watchTries { w.tries += 1 }
+        p.up = false
+        r.directFailed(dead)   // a call on the address failed: the relay
+        XCTAssertEqual(r.road, .relay); XCTAssertTrue(r.retrying)
+        XCTAssertEqual(r.lastDirectTry, c.t)
+        for _ in 0..<500 where p.n < 5 { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertGreaterThanOrEqual(p.n, 5)
+        XCTAssertEqual(Array(w.list.prefix(5)), [2, 4, 8, 16, 30], "backing off to every 30 s")
+        XCTAssertTrue(w.timeouts.allSatisfy { $0 == r.retryTimeout }, "each try short")
+        XCTAssertEqual(r.road, .relay, "still nothing: still the relay")
+        XCTAssertGreaterThanOrEqual(w.tries, 5, "the header is told after every try")
+        p.up = true; c.t += 100   // back on the Mac's Wi-Fi
+        for _ in 0..<500 where r.road != .direct { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(r.road, .direct, "the address again, by itself")
+        XCTAssertEqual(r.directUp, true); XCTAssertEqual(r.lastDirectTry, c.t)
+        XCTAssertEqual(seen.roads, [.relay, .direct])
+        for _ in 0..<100 where r.retrying { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertFalse(r.retrying, "no more tries once it answers")
+        let got = await r.choose(.auto, paired: true, config: dead)
+        XCTAssertEqual(got, .direct)
+    }
+
+    /// To-do #2328: back in front, Automatic on the relay tries the address at once (not at the next wait); Relay only
+    /// never tries it.
+    func testForegroundTriesTheAddressAtOnceAndRelayOnlyNever() async {
+        let p = Probe(), c = Clock(), r = road(p, c)
+        p.up = false
+        r.directFailed(dead)
+        XCTAssertTrue(r.retrying)
+        p.up = true
+        r.foreground()
+        for _ in 0..<200 where r.road != .direct { try? await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(r.road, .direct); XCTAssertEqual(p.n, 1)
+        XCTAssertFalse(r.retrying)
+        r.foreground()
+        try? await Task.sleep(nanoseconds: 5_000_000)
+        XCTAssertEqual(p.n, 1, "on the address already: nothing to try")
+        p.up = false
+        r.directFailed(dead)
+        XCTAssertTrue(r.retrying)
+        _ = await r.choose(.relay, paired: true, config: dead)   // he picked Relay only
+        XCTAssertFalse(r.retrying, "Relay only: no background tries")
+        r.foreground()
+        try? await Task.sleep(nanoseconds: 5_000_000)
+        XCTAssertEqual(p.n, 1, "nor one on coming back")
+    }
+
+    /// To-do #2328: the header's "on this Wi-Fi" comes from the path's kind.
+    func testNetworkKindFromThePathSignature() {
+        XCTAssertEqual(BridgeRoad.networkKind("satisfied|wifi|en0"), "wifi")
+        XCTAssertEqual(BridgeRoad.networkKind("satisfied|cell|pdp_ip0"), "cellular")
+        XCTAssertEqual(BridgeRoad.networkKind("satisfied|wifi,cell|en0,pdp_ip0"), "wifi")
+        XCTAssertEqual(BridgeRoad.networkKind("satisfied|wired|en1"), "")
+        XCTAssertEqual(BridgeRoad.networkKind(nil), ""); XCTAssertEqual(BridgeRoad.networkKind("cell"), "")
+        let r = BridgeRoad(probe: { _, _ in true })
+        r.networkChanged("satisfied|wifi|en0")
+        XCTAssertEqual(r.network, "wifi")
+    }
+
+    /// To-do #2328: why the header's road is the relay (the board turns it into words).
+    func testWhyTheRoadIsTheRelay() {
+        XCTAssertEqual(RoadWatch.relayWhy("direct", mode: .auto, host: "192.168.1.20"), "")
+        XCTAssertEqual(RoadWatch.relayWhy("relay", mode: .relay, host: "192.168.1.20"), "chosen")
+        XCTAssertEqual(RoadWatch.relayWhy("relay", mode: .auto, host: BridgeConfig.noBridgeHost), "noAddress")
+        XCTAssertEqual(RoadWatch.relayWhy("relay", mode: .auto, host: nil), "noAddress")
+        XCTAssertEqual(RoadWatch.relayWhy("relay", mode: .auto, host: "192.168.1.20"), "noAnswer")
     }
 
     func testTheRoadInUseInHisWords() {

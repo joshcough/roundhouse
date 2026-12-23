@@ -106,6 +106,13 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(r(.auto, guess: .relay), "relay", "before any call: what the address did last")
         let d = BoardSettings.road(mode: .auto, paired: true, inUse: .direct, guess: .direct, host: "mac.tail1.ts.net")
         XCTAssertEqual(d["kind"] as? String, "road"); XCTAssertEqual(d["host"] as? String, "mac.tail1.ts.net")
+        XCTAssertEqual(d["why"] as? String, ""); XCTAssertEqual(d["tried"] as? Double, 0)
+        // to-do #2328: on the relay, why, the network's kind and when the address was last tried (epoch ms)
+        let relay = BoardSettings.road(mode: .auto, paired: true, inUse: .relay, guess: .relay, host: "192.168.1.20",
+                                       net: "wifi", tried: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(relay["why"] as? String, "noAnswer"); XCTAssertEqual(relay["net"] as? String, "wifi")
+        XCTAssertEqual(relay["tried"] as? Double, 1_700_000_000_000)
+        XCTAssertEqual(BoardSettings.road(mode: .relay, paired: true, inUse: nil, guess: .relay, host: "192.168.1.20")["why"] as? String, "chosen")
     }
 
     /// To-do #836: the board gets the shared dictation rows, one choice ("note" then "choice" rows), and a pick saves

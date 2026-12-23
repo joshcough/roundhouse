@@ -343,6 +343,7 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Where the page starts: the board, or (BoardSettings.start) the board showing its Settings.
     @ObservationIgnored let start: URL
     @ObservationIgnored private var roadWatch: UUID?
+    @ObservationIgnored private var triesWatch: UUID?
     @ObservationIgnored private let dictation: Bool
     @ObservationIgnored private let handsFree: Bool
 
@@ -367,6 +368,8 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         startScripts()
         // msg #750: the header's connection label follows the road in use (BridgeRoad: the address or the relay)
         roadWatch = NativeRelay.shared.road.watch { _ in Task { @MainActor in box.page?.sendSettings(BoardSettings.road()) } }
+        // to-do #2328: and its "tried Direct … ago" after every try of the address
+        triesWatch = NativeRelay.shared.road.watchTries { Task { @MainActor in box.page?.sendSettings(BoardSettings.road()) } }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
@@ -380,7 +383,10 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         #endif
     }
 
-    deinit { if let w = roadWatch { NativeRelay.shared.road.unwatch(w) } }
+    deinit {
+        if let w = roadWatch { NativeRelay.shared.road.unwatch(w) }
+        if let w = triesWatch { NativeRelay.shared.road.unwatch(w) }
+    }
 
     /// `settings`: the page comes back on its Settings (to-do #544: after Edit saved a new address, he sees where he was).
     /// The scripts each load runs at document start; the device's board preferences and the live profile (to-do #1273)
@@ -807,6 +813,7 @@ struct BoardShellView: View {
         .onChange(of: scenePhase) {
             handsFree?.scene(scenePhase)   // story #323: never in the background
             if scenePhase == .active {
+                NativeRelay.shared.road.foreground()   // to-do #2328: on Automatic's relay, try the Mac's address now
                 page?.evaluate(MacShell.refreshScript)
                 // back from iPhone Settings: the board's This device shows the notification permission as it is now
                 if let p = page { Task { @MainActor in _ = await p.runSettings(.hello) } }

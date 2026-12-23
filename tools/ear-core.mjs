@@ -1,13 +1,14 @@
 // tools/ear-core.mjs — the watcher's row format and cursor, for the hooks that hand rows to the session (#1753).
 // formatRows is the ONE formatter: tools/term-watch.sh pipes the bridge's answer to `node ear-core.mjs --format <cursor
 // file>` and the hooks call formatRows, so the two printers cannot drift. A row with a kind this file does not know
-// prints as "BRIDGE ROW #n (kind k, not from the user)", never as TERMINAL MSG (that is the user's own words). Header lines (TERMINAL MSG / GRANT / ANSWERED / AGENT ACTION / REACTION / TODO READY / QUEUE READY / STALLED) are
+// prints as "BRIDGE ROW #n (kind k, not from the user)", never as TERMINAL MSG (that is the user's own words). Header lines (TERMINAL MSG / GRANT / ANSWERED / AGENT ACTION / REACTION / TODO READY / QUEUE READY / STALLED, and REPEAT / DEVICE right under a TERMINAL MSG) are
 // the only lines at column 0; every continuation line of a row's text is indented two spaces (review 2026-12-03, F1).
 // ANSWER is a question card answered after its hook stopped waiting (work-ready plan A2); SLASH follows the rows when a
 // message the person typed starts with /name (A4): the name is checked against SLASH_NAME, never the text echoed.
 import fs from "node:fs";
 import path from "node:path";
 import {PEER_NO_AUTHORITY} from "../bridge/peer.mjs";
+import {repeatLine, deviceLine} from "../bridge/repeat.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "./apps.mjs";
 
 export const AI_APPS = process.env.BRIDGE_AI_APPS || DEFAULT_APPS; // the hook's own set of apps (BRIDGE_AI_APPS overrides): one cursor, term-seen-ai
@@ -81,6 +82,11 @@ export function formatRows(msgs, {again = false} = {}) {
     const shot = m.shot ? `  [screenshot: ${flat(m.shot)}]` : "";
     const from = m.origin && typeof m.origin === "object" && m.origin.label ? ` · ${String(m.origin.label).replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 40)}` : ""; // the sending device (to-do #1322), as the board's chat names it; none on an older row
     out.push(`TERMINAL MSG #${m.id} [${app}${from}]${tag}${fwd}${src}${quick}${rep}: ${reTodo}${flat(m.text)}${shot}`);
+    // to-do #2448 (bridge/repeat.mjs): he sent this before and the answer missed; an install ask from a phone or iPad
+    const rp = Array.isArray(m.repeatOf) ? m.repeatOf.filter(i => +i > 0).map(i => Math.floor(+i)) : [];
+    if (rp.length) out.push(repeatLine(rp));
+    const dl = deviceLine(m);
+    if (dl) out.push(dl);
     // issue #435: a Work card's Reply names the row its header calls stuck, waiting, needs you or failed
     const ab = ["todo", "agent", "story", "ticket"].includes(r.kind) && r.about && typeof r.about === "object" && r.about.agent ? r.about : null;
     if (ab) out.push(`  about: ${{stuck: "stuck", waiting: "waiting", "needs-you": "needs you", failed: "failed"}[ab.why] || "about"} ${["agent", "job", "service"].includes(ab.work) ? ab.work : "agent"} ${flat(ab.agent)} "${q(ab.snippet)}"`);

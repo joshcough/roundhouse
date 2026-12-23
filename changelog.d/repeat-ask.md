@@ -1,0 +1,1 @@
+- The watcher flags a chat message that repeats one sent in the last 24 hours (`REPEAT of #a, #b: ...`, never for texts under 3 words), and an install ask from an iPhone or iPad gets a `DEVICE:` line saying "the app" means Roundhouse on that device. `BRIDGE_APP_NAMES` (comma list) names apps that switch the DEVICE line off.

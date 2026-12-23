@@ -306,7 +306,7 @@ function queueReady(port) {
 test("pacing rules (to-do #1952): the saved on-pace count replaces the coordinator's; ahead of pace, the ahead count; the Stop hook's list says the same", async t => {
   const now = Date.now(), D = 86400e3;
   // no weekly reading: on pace. 2 saved, though the coordinator says 3: 2 running -> 1 finishes -> 1 of 2 free
-  const b = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pacing: {onPace: 2, ahead: 1, pauseAt: 95}});
+  const b = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pacing: {mode: "manual", onPace: 2, ahead: 1, pauseAt: 95}});
   await sleep(600);
   await b.done("w1");
   for (let i = 0; i < 30 && !b.queue().length; i++) await sleep(100);
@@ -314,7 +314,7 @@ test("pacing rules (to-do #1952): the saved on-pace count replaces the coordinat
   const q = await queueReady(b.port);
   assert.equal(q.limit, 2); assert.equal(q.free, 1);
   // ahead of pace (70% used with 3.5 days left), pacing switch off: the ahead count, 1
-  const a = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 70, resetAt: now + 3.5 * D, at: now - 60e3}, pacing: {onPace: 3, ahead: 1, pauseAt: 95}});
+  const a = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 70, resetAt: now + 3.5 * D, at: now - 60e3}, pacing: {mode: "manual", onPace: 3, ahead: 1, pauseAt: 95}});
   await sleep(600);
   await a.done("w1");
   await sleep(800);
@@ -341,12 +341,51 @@ test("pacing rules (to-do #1952): at the pause the queue starts nothing: no QUEU
   assert.equal(q.limit, 0); assert.equal(q.paused, true); assert.equal(q.text, "", "the Stop hook's WORK AVAILABLE needs text: none");
   const v = JSON.parse((await raw(b.port, "GET", "/v1/pacing")).text);
   assert.deepEqual({rule: v.rule, saved: v.saved, pauseAt: v.pauseAt, onPace: v.onPace}, {rule: "paused", saved: false, pauseAt: 95, onPace: 3}, "unsaved: the coordinator's 3 and its pause at 95");
-  const set = await raw(b.port, "POST", "/v1/pacing", {pauseAt: 100}); // a program on this Mac, as the board would (tests/pacing.test.mjs: a web page may not)
+  const set = await raw(b.port, "POST", "/v1/pacing", {mode: "manual", pauseAt: 100}); // a program on this Mac, as the board would (tests/pacing.test.mjs: a web page may not)
   assert.equal(set.status, 200, set.text);
   q = await queueReady(b.port);
   assert.equal(q.limit, 3, "Never: the rules no longer pause"); assert.match(q.text, /#1 Waiting job/);
   for (let i = 0; i < 30 && !b.queue().length; i++) await sleep(100);
   assert.match(b.queue()[0].text, /^SLOTS FREE: 3 of 3/, "the change itself checks the queue: QUEUE READY");
+});
+
+test("auto pacing (story #505): the QUEUE READY line and the Stop hook count the slots Auto allows from the week; a pin overrides it; the work bridge stays unlimited", async t => {
+  const now = Date.now(), D = 86400e3;
+  // max 4 (saved), 20% used with 2.8 days left (60% gone): well under pace, all 4. 2 running, 1 finishes: 3 of 4 free
+  const u = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, limit: "- workers: 1\n- pause new work at: 95%", pace: {on: false, used: 20, resetAt: now + 2.8 * D, at: now - 60e3}, pacing: {mode: "auto", max: 4, onPace: 1, ahead: 1, pauseAt: 95}});
+  await sleep(600);
+  await u.done("w1");
+  for (let i = 0; i < 30 && !u.queue().length; i++) await sleep(100);
+  assert.match(u.queue()[0].text, /^SLOTS FREE: 3 of 4; next ready: #1 Waiting job/, u.out());
+  let v = JSON.parse((await raw(u.port, "GET", "/v1/pacing")).text);
+  assert.deepEqual({mode: v.mode, rule: v.rule, limit: v.limit, max: v.max, usedNow: v.usedNow, evenNow: Math.round(v.evenNow)}, {mode: "auto", rule: "auto", limit: 4, max: 4, usedNow: 20, evenNow: 60});
+  // over pace: 80% used with 3.5 days left: Auto allows 1, so 2 running -> 1 finishes -> no slot
+  const o = await bridge(t, {agents: [worker("w1"), worker("w2")], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 80, resetAt: now + 3.5 * D, at: now - 60e3}, pacing: {mode: "auto", max: 4, onPace: 3, ahead: 3, pauseAt: 95}});
+  await sleep(600);
+  await o.done("w1");
+  await sleep(800);
+  assert.equal(o.queue().length, 0, "over pace, Auto's 1: no slot");
+  assert.equal((await queueReady(o.port)).limit, 1);
+  // a pin of 3 for an hour overrides it at once, and the raise frees the slots
+  const set = await raw(o.port, "POST", "/v1/pacing", {pin: {count: 3, until: Date.now() + 3600e3}});
+  assert.equal(set.status, 200, set.text);
+  assert.equal((await queueReady(o.port)).limit, 3);
+  for (let i = 0; i < 30 && !o.queue().length; i++) await sleep(100);
+  assert.match(o.queue()[0].text, /^SLOTS FREE: 2 of 3/, "the pin itself checks the queue: QUEUE READY");
+  v = JSON.parse((await raw(o.port, "POST", "/v1/pacing", {mode: "auto"})).text);
+  assert.deepEqual({mode: v.mode, limit: v.limit}, {mode: "auto", limit: 1}, "back to Auto: 1 again");
+  // home's PR #498 file (1, 1, 95, no mode): Auto with the coordinator's max 1, so 1 as before, over pace or not
+  const h = await bridge(t, {agents: [], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, limit: "- workers: 1\n- pause new work at: 95%", pace: {on: false, used: 80, resetAt: now + 3.5 * D, at: now - 60e3}, pacing: {onPace: 1, ahead: 1, pauseAt: 95}});
+  const hq = await queueReady(h.port);
+  assert.equal(hq.limit, 1, "home: still 1 worker");
+  v = JSON.parse((await raw(h.port, "GET", "/v1/pacing")).text);
+  assert.deepEqual({mode: v.mode, max: v.max, saved: v.saved}, {mode: "auto", max: 1, saved: true});
+  // the work bridge (#2162): nothing saved, no pause line, 99% used and far over pace: never limited
+  const w = await bridge(t, {agents: [], todos: [todo(1, "Waiting job")], env: {CLAUDE_CONFIG_DIR: ""}, pace: {on: false, used: 99, resetAt: now + 5 * D, at: now - 60e3}});
+  const wq = await queueReady(w.port);
+  assert.equal(wq.limit, 3); assert.equal(wq.paused, undefined);
+  v = JSON.parse((await raw(w.port, "GET", "/v1/pacing")).text);
+  assert.deepEqual({mode: v.mode, rule: v.rule, saved: v.saved}, {mode: "off", rule: "off", saved: false});
 });
 
 test("queueStep: a raised limit with a free slot and ready rows says it once (to-do #1952); no ready rows or no free slot, nothing", () => {

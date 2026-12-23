@@ -104,6 +104,7 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
         elem "testid=board.planPopover.pacing.pinCancel" d `shouldEqual` true
         elem "testid=board.planPopover.pacing.max" d `shouldEqual` false
         elem "testid=board.planPopover.pacing.pinNotYet" d `shouldEqual` true
+        elem "text=Not pinned yet: pick how many and how long, then Pin." d `shouldEqual` true
         elem "text=Pause new workers" (htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Just { count: 0, hours: 4 } } (Just p))) `shouldEqual` true
       Nothing -> true `shouldEqual` false
     case parse (pacedJson "{\"mode\":\"off\",\"max\":3,\"onPace\":3,\"ahead\":3,\"pauseAt\":100,\"saved\":false,\"limit\":3,\"rule\":\"off\"}") >>= decodePlanUsage of

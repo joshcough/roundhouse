@@ -2557,4 +2557,4 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
 .plan-pace-modes .settings-seg-btn:disabled { cursor: default; color: var(--dim); }
 .plan-pace-modes .settings-seg-btn.on:disabled { color: #fff; opacity: .7; }
 .plan-pace-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.plan-pace-actions button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: 14px; } /* Cancel (Secondary) and Pin (Primary): one shape */
+.plan-pop .plan-pace-actions button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: 14px; } /* Cancel (Secondary) and Pin (Primary): one shape */

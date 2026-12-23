@@ -21,7 +21,7 @@ import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, resetText,
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
-import Data.Array (any, elemIndex, filter, index, sortWith)
+import Data.Array (any, elemIndex, filter, find, index, sortWith)
 import Data.Foldable (maximum)
 import Data.Int (round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
@@ -158,7 +158,7 @@ popover tz now open pin = case _ of
     HH.div [ cls [ "settings-seg", "plan-pace-modes" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Pacing mode", testId "board.planPopover.pacing.modes" ]
       [ modeBtn "auto" "Auto" (pc.mode == "auto") (PacingMode "auto")
       , modeBtn "manual" "Manual" (pc.mode == "manual") (PacingMode "manual")
-      , modeBtn "pin" "Pin" (pc.mode == "pin") (PacingPinDraft (Just { count: if pc.mode == "pin" then pc.limit else max 1 pc.limit, hours: 4 }))
+      , modeBtn "pin" "Pin" (pc.mode == "pin") (PacingPinDraft (Just { count: if pc.mode == "pin" then pc.limit else max 1 pc.limit, hours: pinLeft pc }))
       ]
   modeBtn key word on act =
     HH.button
@@ -171,11 +171,11 @@ popover tz now open pin = case _ of
       ]
       [ HH.text word ]
   body pc = case pin.draft of
-    Just d | pin.editable -> pinDraft d
+    Just d | pin.editable -> pinDraft pc d
     _ -> case pc.mode of
       "off" -> [ hint "board.planPopover.pacing.offHint" "Pick Auto to follow the week's use, or Manual for fixed counts." ]
       "auto" ->
-        [ stepper "max" "Most workers" "All of them when the week is used at half the speed time passes or slower; about half on pace; 1 when over pace." (show pc.max) pc.max 1 9 1
+        [ stepper "max" "Most workers" "All when well under pace, about half on pace, 1 when over pace." (show pc.max) pc.max 1 9 1
         , pause pc
         ]
       "pin" ->
@@ -190,13 +190,17 @@ popover tz now open pin = case _ of
   pause pc = stepper "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset." (pauseText pc.pauseAt) pc.pauseAt 50 100 5
   hint key t = HH.div [ cls [ "plan-pop-sub" ], testId key ] [ HH.text t ]
   -- the pin being set: how many and for how long, then Pin (primary) or Cancel
-  pinDraft d =
+  -- a pin in force: the draft starts at the step that covers what is left of it (a week-long pin is never cut short unseen)
+  pinLeft pc = case pc.pin of
+    Just x | pc.mode == "pin" -> fromMaybe 168 (find (\h -> toNumber h * 3600000.0 >= x.until - now) pinHours)
+    _ -> 4
+  pinDraft pc d =
     let
       at = fromMaybe 0 (elemIndex d.hours pinHours)
       hoursAt i = fromMaybe d.hours (index pinHours i)
       until = now + toNumber d.hours * 3600000.0
     in
-      [ HH.div [ cls [ "plan-pop-sub" ], testId "board.planPopover.pacing.pinNotYet" ] [ HH.text "Not pinned yet: pick how many and how long, then Pin." ]
+      [ HH.div [ cls [ "plan-pop-sub" ], testId "board.planPopover.pacing.pinNotYet" ] [ HH.text (if pc.mode == "pin" then "Changing the pin: the current one stays until you save." else "Not pinned yet: pick how many and how long, then Pin.") ]
       , draftStep "pinCount" "Workers" "0: no new workers until the pin ends." (show d.count) (d.count > 0) (d.count < 9) (d { count = d.count - 1 }) (d { count = d.count + 1 })
       , draftStep "pinHours" "How long" ("Until " <> resetText tz now until <> ", then Auto.") (hoursText d.hours) (at > 0) (at < 8) (d { hours = hoursAt (at - 1) }) (d { hours = hoursAt (at + 1) })
       , HH.div [ cls [ "plan-pace-actions" ] ]

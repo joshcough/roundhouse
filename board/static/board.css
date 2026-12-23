@@ -155,6 +155,7 @@ a { color: var(--accent); }
 /* story #248: the lane bar's Project menu narrows every panel to one repo; accent-edged while it narrows (not All) */
 .proj-pick { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--dim); white-space: nowrap; flex: none; }
 .proj-word { font-size: .85em; }
+.proj-face { display: none; }
 .proj-select { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 2px 8px; font: inherit; font-size: .9em; max-width: 12em; cursor: pointer; }
 .proj-pick.on .proj-select { border-color: var(--accent); }
 .proj-pick.on .proj-word { color: var(--text); }
@@ -2485,9 +2486,14 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-word { display: none; }
   /* a menu in the bar, as a tab is (its own words at the tabs' size, no box touching the bar's lines); narrowed to one
      project it keeps its accent edge */
-  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select { max-width: 7.5em; text-overflow: ellipsis; font-size: 14px !important; background: none; border-color: transparent; padding: 0 4px 0 8px; } /* to-do #2306: the tabs' size (the global 16 px floor for fields is why it was larger) */
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select { max-width: 7.5em; text-overflow: ellipsis; background: none; border-color: transparent; padding: 0 4px 0 8px; }
+  /* to-do #2306: the select stays 16 px (iOS zooms the page on focus into a smaller one, #410) but is laid invisibly over
+     a 14 px face with its own chevron, so the menu looks the tabs' size */
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick { position: relative; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-face { display: block; max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text); padding: 0 22px 0 10px; line-height: 44px; }
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-face::after { content: ""; position: absolute; right: 10px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border-right: 1.5px solid var(--dim); border-bottom: 1.5px solid var(--dim); transform: rotate(45deg); }
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select { position: absolute; inset: 0; width: 100%; opacity: 0; max-width: none; }
   /* narrowed to one project the accent box is drawn inside the 44 px tap area, 6 px off both of the bar's lines */
-  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick.on { position: relative; }
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick.on::after { content: ""; position: absolute; inset: 6px 4px 6px 0; border: 1px solid var(--accent); border-radius: 10px; pointer-events: none; }
   /* the Filters line says "Now · ..." just above, so the state groups' own headings (Working, Paused, Queued) step
      aside together (Just finished and Watchers keep theirs); to-do #2306 */

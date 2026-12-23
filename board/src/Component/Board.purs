@@ -925,8 +925,13 @@ laneBar s =
 -- | for; All (the default) shows everything. Kept as the device's board.project.
 projectPicker :: forall w. State -> HH.HTML w Action
 projectPicker s =
+  let
+    isSel e = toLower e.value == toLower (fromMaybe "" (Proj.projectPref s.project))
+    face = maybe "All projects" _.label (find isSel (projectEntries s))
+  in
   HH.label [ cls [ "proj-pick", clsIf (Proj.narrowed s.project) "on" ], HP.title "Show one project's to-dos, work, changes and stories" ]
     [ HH.span [ cls [ "proj-word" ] ] [ HH.text "Project" ]
+    , HH.span [ cls [ "proj-face" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text face ] -- to-do #2306: a phone draws this at the tabs' 14 px over the 16 px select (iOS zooms a smaller one)
     , HH.select [ cls [ "proj-select" ], HE.onValueChange SetProject, testId "board.project", HP.attr (HH.AttrName "aria-label") "Project: show one project on every panel" ]
         (map (\e -> HH.option [ HP.value e.value, HP.selected (toLower e.value == toLower (fromMaybe "" (Proj.projectPref s.project))), HP.title e.full ] [ HH.text e.label ]) (projectEntries s))
     ]

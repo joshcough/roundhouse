@@ -2,7 +2,7 @@
 // (board/src/Component/AgentsHelpers.purs ticketIn, minus the Jira poll's host, which only the board knows): an agent's card is
 // its story; else its to-do lifted to that to-do's story; else its brief's "Ticket: KEY" line; else that to-do's Jira ext key;
 // else its to-do; else the agent that started it (a helper's worker, a job's agent; by id or aka, at most 4 hops); else the
-// agent itself. tests/cards.test.mjs holds the shared cases. A card is Working while any of its agents (a helper too) has not
+// agent itself. tests/fixtures/work-cards.json holds the shared cases (tests/card-contract.test.mjs here, board/test/Test/CardContractSpec.purs there). A card is Working while any of its agents (a helper too) has not
 // ended; the moment the last one ends it moves to Just finished, and that is the one push.
 
 import {storyRef} from "./stories-store.mjs";
@@ -14,12 +14,18 @@ const LEAD_KEY = /^\s*\[?([A-Z][A-Z0-9_]+-[1-9][0-9]*)(?![A-Za-z0-9_]|-[0-9])/;
 const one = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
 
 const story = ref => { const r = storyRef(ref); return r ? {key: "story:" + r.toLowerCase(), kind: "story", ref: r, num: +r.slice(r.lastIndexOf("#") + 1)} : null; };
-const jira = k => ({key: "jira:" + k.toUpperCase(), kind: "jira", ref: k.toUpperCase(), num: 0});
+const jiraCard = k => ({key: "jira:" + k.toUpperCase(), kind: "jira", ref: k.toUpperCase(), num: 0});
 const todoCard = n => ({key: "todo:" + n, kind: "todo", ref: "#" + n, num: n});
-const extKey = e => { const m = /^issue:jira:[^/]+\/(.+)$/.exec(String(e || "")); const k = m && LEAD_KEY.exec(m[1]); return k && k[1] === m[1] ? k[1] : ""; };
+const extHost = e => { e = String(e || ""); const i = e.lastIndexOf("/"); return e.startsWith("issue:jira:") && i > 11 ? e.slice(11, i) : ""; };
+const extKey = e => { e = String(e || ""); const i = e.lastIndexOf("/"); const k = e.startsWith("issue:jira:") && i > 11 ? e.slice(i + 1) : ""; const m = k && LEAD_KEY.exec(k); return m && m[1] === k ? k : ""; };
+const leadKey = s => { const m = LEAD_KEY.exec(String(s || "")); return m ? m[1] : ""; };
+// A Jira host is known (the board's jiraKnown): the Jira poll names one, or a to-do is a Jira ticket's row. Without one a title's
+// leading key is not read (so "UTF-8 cleanup" never becomes a card); a brief's Ticket line and a Jira to-do's ext still count.
+export const jiraKnown = (host, todos) => !!host || (todos || []).some(t => extHost(t.ext));
 
 // The card an agent is on: {key, kind, ref, num} or null. rows: every loaded agent row; todos: the to-do list.
-export function cardOf(rows, todos, a0) {
+export function cardOf(rows, todos, a0, host = null) {
+  const jira = jiraKnown(host, todos);
   const todoOf = n => (todos || []).find(x => x.id === n);
   const walk = (n, seen, a) => {
     if (n > 4 || seen.includes(a.id)) return null;
@@ -29,10 +35,11 @@ export function cardOf(rows, todos, a0) {
     const td = tn != null ? todoOf(tn) : null;
     const lifted = td && story(td.story);
     if (lifted) return lifted;
-    const own = !a.parent && BRIEF_TICKET.exec(String(a.brief || ""));
-    if (own) return jira(own[1]);
-    const k = td && extKey(td.ext);
-    if (k) return jira(k);
+    const bk = BRIEF_TICKET.exec(String(a.brief || ""));
+    const own = bk ? bk[1] : (jira && !a.parent ? leadKey(a.label) : ""); // a helper's label never splits it from its worker's card (its brief line still counts)
+    if (own) return jiraCard(own);
+    const k = td && (extKey(td.ext) || (jira ? leadKey(td.title) : ""));
+    if (k) return jiraCard(k);
     if (tn != null) return todoCard(tn);
     const parent = a.parent && (rows || []).find(x => x.id === a.parent || (x.aka && x.aka === a.parent));
     return parent ? walk(n + 1, [...seen, a.id], parent) : null;
@@ -44,11 +51,11 @@ const isLive = a => !a.task && !ENDED.includes(a.state);
 
 // The cards of the agent rows: Map key -> {key, kind, ref, num, agents: [rows], live: bool}. A row on no ticket is its own
 // card "agent:<id>" (a helper with no worker found too). keyOf: ids already placed (a card survives its to-do being ticked).
-export function cardsOf(rows, todos, placed = new Map()) {
+export function cardsOf(rows, todos, placed = new Map(), host = null) {
   const cards = new Map();
   for (const a of rows || []) {
     if (!a || !a.id || a.task) continue;
-    const c = cardOf(rows, todos, a) || (placed.get(a.id) ? placed.get(a.id) : {key: "agent:" + a.id, kind: "agent", ref: "", num: 0});
+    const c = cardOf(rows, todos, a, host) || (placed.get(a.id) ? placed.get(a.id) : {key: "agent:" + a.id, kind: "agent", ref: "", num: 0});
     if (!cards.has(c.key)) cards.set(c.key, {...c, agents: [], live: false});
     const k = cards.get(c.key); k.agents.push(a); if (isLive(a)) k.live = true;
   }
@@ -77,8 +84,8 @@ export function cardTitle(card, todos, stories) {
 // What a save of the agent rows changed: {seen, fire}. seen: Map key -> live (null = the first look at start: seeds, fires
 // nothing); placed: Map agentId -> card (kept by the caller). fire: [{card, outcome}] for each card that was Working and now has
 // no live agent.
-export function cardChanges(seen, rows, todos, placed = new Map()) {
-  const cards = cardsOf(rows, todos, placed), next = new Map(), fire = [];
+export function cardChanges(seen, rows, todos, placed = new Map(), host = null) {
+  const cards = cardsOf(rows, todos, placed, host), next = new Map(), fire = [];
   for (const [key, c] of cards) {
     next.set(key, c.live);
     for (const a of c.agents) placed.set(a.id, {key: c.key, kind: c.kind, ref: c.ref, num: c.num});

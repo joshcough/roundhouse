@@ -1574,7 +1574,7 @@ let cardSeen = null; const cardPlaced = new Map();
 function cardPush(box) {
   try {
     const todos = (todosLoad(TODOS_FILE).todos || []);
-    const r = cardChanges(cardSeen, box.agents || [], todos, cardPlaced); cardSeen = r.seen;
+    const r = cardChanges(cardSeen, box.agents || [], todos, cardPlaced, (jiraLoad(JIRA_FILE) || {}).host); cardSeen = r.seen;
     if (!r.fire.length) return;
     const on = resolveSettings({flags: SETTING_FLAGS, file: readSettingsFile(SETTINGS_PATH).values, env: process.env}).pushWorkDone.value;
     const stories = (storiesLoad(STORIES_FILE) || {}).stories || [];

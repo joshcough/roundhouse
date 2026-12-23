@@ -44,7 +44,7 @@ const real = p => { try { return fs.realpathSync(p); } catch { return path.resol
 
 // ---- AC5: the target must be this profile's own bridge. A reason string, or "" when indexing is allowed.
 export function workRefusal({url = "", stateDir = "", env = process.env, home = env.HOME || os.homedir()} = {}) {
-  if (isDefaultProfile({env, home})) return ""; // the default profile indexes its own bridge (on the work Mac, its own data)
+  if (isDefaultProfile({env, home})) return ""; // the default profile indexes its own bridge, its own data
   let port = 0; try { const u = new URL(url); port = +(u.port || 0); } catch {}
   if (port === LEGACY_PORT) return `refused: this profile's bridge target is port ${LEGACY_PORT}, the default profile's bridge`;
   const s = real(String(stateDir || "")), def = path.join(home, LEGACY_STATE_NAME);

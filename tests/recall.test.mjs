@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as R from "../tools/recall.mjs";
+import {legacyOf} from "../tools/legacy.mjs";
 import {sandbox, run, hookEnv} from "./helpers/hook-runner.mjs";
 
 const DAY = 86400000, T0 = Date.parse("2026-12-01T12:00:00Z");
@@ -26,7 +27,7 @@ const BASE = {
     msg(1, "the zebra palette must never use purple on the tuner screen"),
     msg(2, "ok"), // too short
     msg(3, "merged roundhouse#9 zebra", {kind: "merge"}), // a bridge row
-    msg(4, "quokka marker from the other mac claude", {kind: "peer"}), // the work Claude's row
+    msg(4, "quokka marker from the other mac claude", {kind: "peer"}), // a peer row (the other profile's Claude)
     msg(5, "please add a metronome to the tuner screen with a big tap button"),
     msg(6, "the tuner screen metronome should stay quiet on the work computer always"),
     msg(8, "yes go ahead with the tuner screen", {replyTo: {kind: "todo", id: 12, snippet: "quokka request from the other mac"}}),
@@ -62,7 +63,7 @@ test("AC5: a work state folder beside the home one is never read, and a home pro
   const env = {HOME: parent, CLAUDE_CONFIG_DIR: path.join(parent, ".claude-home")};
   assert.match(R.workRefusal({url: "http://127.0.0.1:8787", stateDir: home, env, home: parent}), /8787/);
   assert.match(R.workRefusal({url: "http://127.0.0.1:8788", stateDir: path.join(parent, ".roundhouse-bridge"), env, home: parent}), /default profile's/);
-  assert.match(R.workRefusal({url: "http://127.0.0.1:8788", stateDir: path.join(parent, ".night-roll-bridge"), env, home: parent}), /default profile's/, "the old folder name too");
+  assert.match(R.workRefusal({url: "http://127.0.0.1:8788", stateDir: legacyOf(path.join(parent, ".roundhouse-bridge")), env, home: parent}), /default profile's/, "the old folder name too");
   fs.symlinkSync(path.join(parent, ".roundhouse-bridge"), path.join(parent, "link"));
   assert.match(R.workRefusal({url: "http://127.0.0.1:8788", stateDir: path.join(parent, "link"), env, home: parent}), /default profile's/, "by real path");
   assert.equal(R.workRefusal({url: "http://127.0.0.1:8788", stateDir: home, env, home: parent}), "");

@@ -48,6 +48,7 @@ import Test.PlanSpec as Plan
 import Test.PlanLiveSpec as PlanLive
 import Test.PlanOrderSpec as PlanOrder
 import Test.PlanAskSpec as PlanAsk
+import Test.PlanReplySpec as PlanReply
 import Test.TodoDetailSpec as TodoDetail
 import Test.JobPartsSpec as JobParts
 import Test.TodoTimesSpec as TodoTimes
@@ -207,6 +208,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   PlanLive.spec
   PlanOrder.spec
   PlanAsk.spec
+  PlanReply.spec
   Shots.spec
   ChatSteady.spec
   Upload.spec

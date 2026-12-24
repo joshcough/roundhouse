@@ -10,6 +10,7 @@ module Component.PlanList
   , askButton
   , askBox
   , askNote
+  , replyButton
   , row
   , group
   , fold
@@ -23,9 +24,10 @@ import Prelude
 
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.PlanHelpers (Work, askBtnId)
+import Component.PlanHelpers (ReplyView, Work, askBtnId)
 import Component.View (empty, testId)
 import Data.Array (length, null)
+import Data.String as S
 import Data.String (toLower, trim)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), maybe)
@@ -58,7 +60,18 @@ type Item =
   , open :: Action
   , label :: String
   , ask :: Maybe AskView -- story #414: Ask Claude about this row (Nothing: the Jira rows)
+  , reply :: Maybe ReplyView -- to-do #2469: Reply on a work-order row (a to-do or a story): the chat composer, tagged for it
   }
+
+-- | The Reply button: a Secondary chip (44 px on a touch screen), the same place and look as a story's Ask Claude.
+replyButton :: forall w. String -> ReplyView -> HH.HTML w Action
+replyButton tid r =
+  HH.button
+    [ cls [ "chip", "plan-ask-btn", "plan-reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r.reply, testId tid
+    , HP.title ("Ask Claude about this in Chat: your message is tagged with " <> r.name)
+    , HP.attr (HH.AttrName "aria-label") ("Reply to Claude about " <> r.name <> ": " <> (if S.length r.title > 80 then S.take 79 r.title <> "…" else r.title))
+    ]
+    [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩ " ], HH.text "Reply" ]
 
 -- | Story #414: Ask Claude about a story. ref and title name it; section is the page section it was asked from (Nothing:
 -- | from the story as a whole); open: its box is showing here; text: the words typed; busy: Ask Claude is sending; note:
@@ -127,6 +140,7 @@ row ids it =
       ]
         <> (if null it.work then [] else [ workStrip (ids <> ".work." <> it.key) it.work ])
         <> maybe [] (\a -> [ HH.div [ cls [ "plan-row-ask" ] ] [ askButton (ids <> ".ask." <> it.key) a ] ] <> askBox (ids <> ".askbox." <> it.key) a <> askNote (ids <> ".asknote." <> it.key) a) it.ask
+        <> maybe [] (\r -> [ HH.div [ cls [ "plan-row-ask" ] ] [ replyButton (ids <> ".reply." <> it.key) r ] ]) it.reply
     )
 
 -- | A group: its heading with the count, a note when it has one, the rows.

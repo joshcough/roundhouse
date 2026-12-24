@@ -50,12 +50,15 @@ module Component.PlanHelpers
   , moveBtnId
   , askMessage
   , askBtnId
+  , ReplyView
+  , workReply
   ) where
 
 import Prelude
 
 import Bridge.Types.Story (Criterion, OnIt, StoriesPage, Story)
 import Bridge.Types.WorkOrder (WorkRow)
+import Component.ChatHelpers (Reply, ticketReply)
 import Control.Alt ((<|>))
 import Data.Array (any, mapMaybe, deleteAt, filter, find, findIndex, foldl, head, index, insertAt, length, mapWithIndex, nub, null, reverse, take, drop)
 import Data.Tuple (Tuple(..))
@@ -429,3 +432,16 @@ askMessage ref section words = "[re story " <> ref <> "] " <> maybe "" (\s -> "(
 -- | The DOM id of the Ask chip for a story (and section), so focus goes back to it when its box closes.
 askBtnId :: String -> Maybe String -> String
 askBtnId ref section = "plan-askbtn-" <> ref <> maybe "" (\s -> "-" <> s) section
+
+-- | To-do #2469 (chat #2299): a row of the work order is asked about in one tap, as on the To do tab: Reply opens the
+-- | chat composer with a chip naming the row, and the message goes tagged [re to-do #n] (or [re story owner/repo#n]).
+-- | name: the row in words ("to-do #2467", "story owner/repo#14"); title: its title.
+type ReplyView = { reply :: Reply, name :: String, title :: String }
+
+-- | A work-order row's Reply: a to-do by its number (the To do tab's own reply), a story by its ref (a Work card's story
+-- | reply). An agent row (running now) has its own Reply on Work; anything else has none.
+workReply :: WorkRow -> Maybe ReplyView
+workReply r
+  | r.kind == "todo" && r.todo > 0 = Just { reply: { kind: "todo", id: r.todo, ref: "", snippet: "" }, name: "to-do #" <> show r.todo, title: r.title }
+  | r.kind == "story" && r.ref /= "" = Just { reply: ticketReply "story" r.ref r.title "" "" "", name: "story " <> r.ref, title: r.title }
+  | otherwise = Nothing

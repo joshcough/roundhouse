@@ -25,7 +25,7 @@ import Data.Int as Int
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.GraphPanel as GraphPanel
-import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, aheadLine, aheadOfBlocker, blockedLine, closedWithOpen, findStory, flagWords, gripId, groups, moveBtnId, inProgress, liveWork, numberOf, onLink, orderOf, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine, workStories, workTodos)
+import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, aheadLine, aheadOfBlocker, blockedLine, closedWithOpen, findStory, flagWords, gripId, groups, moveBtnId, inProgress, liveWork, numberOf, onLink, orderOf, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine, workReply, workStories, workTodos)
 import Component.PlanList as PL
 import Component.View (button, empty, testId)
 import Data.Array (concatMap, filter, find, findIndex, length, mapMaybe, mapWithIndex, null, zip)
@@ -222,6 +222,7 @@ render p =
         , open: if r.kind == "story" then PlanOpen (Just r.ref) else Jump r.key
         , label: joinWith ". " ([ (if r.n == "" then "" else "Number " <> r.n <> ": ") <> r.title, r.tag, st.word ] <> filter (_ /= "") [ prio, r.about ] <> waitLines)
         , ask: Nothing
+        , reply: workReply r
         }
   -- story #414: the graph's boxes open a story, so Ask Claude from the graph is a chooser of the stories drawn
   graphAsk :: Array Story -> HH.HTML w Action
@@ -363,6 +364,7 @@ render p =
       , open: PlanOpen (Just s.ref)
       , label: rowLabel s work
       , ask: Just (askFor s.ref s.title Nothing)
+      , reply: Nothing -- a story's own row has Ask Claude (story #414)
       }
   -- story #414: the Ask box's view for a story (and the page section it is asked from)
   askFor :: String -> String -> Maybe String -> PL.AskView

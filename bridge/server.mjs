@@ -395,7 +395,7 @@ import {proofRefusal} from "./proof-note.mjs";
 import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS} from "./note-repeat.mjs";
 import {parseEvery} from "./recur.mjs";
 import {jobPartReadyText} from "./todo-job-parts.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, parseGroup, todoRepeatText} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -5423,6 +5423,15 @@ const server = http.createServer(async (req, res) => {
     }
     if (moved.length) badgeChanged();
     return json(res, 200, {last: box.last, moved});
+  }
+  if (url.pathname === "/v1/todos/order" && req.method === "POST") { // to-do #2496: his drag of a to-do on the Plan's Up next or Later {ids, id?, priority?}: his own tap only
+    if (!allows("todo-order", actor(req))) { console.log(`to-do order refused (403): not his tap (${actor(req)})`); return personRefused(res, "reordering to-dos is the user's own drag on the board; Claude sets a step with --todo-order"); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 8 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let o; try { o = todosOrderBody(b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const box = todosLoad(TODOS_FILE), changed = todosReorder(box, o);
+    if (changed.length) { todosSave(TODOS_FILE, box); console.log(`to-dos reordered: ${o.ids.map(n => "#" + n).join(" ")}${o.priority ? ` (#${o.id} now ${o.priority} priority, his)` : ""}`); }
+    return json(res, 200, {...storiesWithWork(null), moved: o.id, changed}); // GET /v1/stories' whole answer: the Plan's Up next redraws in the new order at once
   }
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}

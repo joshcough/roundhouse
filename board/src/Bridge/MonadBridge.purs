@@ -58,6 +58,7 @@ module Bridge.MonadBridge
   , pacingPostBody
   , tabsPost
   , storyOrderPost
+  , todoOrderPost
   , dismissFinishedPost
   , chatSeenPost
   ) where
@@ -335,6 +336,11 @@ addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" t
 -- | Story #399: move a story in the order (his drag on the Plan's Up next): {ref, top: true} or {ref, before | after: ref}.
 storyOrderPost :: forall m. MonadBridge m => String -> String -> Maybe String -> m (Either ApiError Json)
 storyOrderPost ref how anchor = postJson "../v1/stories/order" (fromObject (O.fromFoldable [ Tuple "ref" (fromString ref), Tuple how (maybe (fromBoolean true) fromString anchor) ]))
+
+-- | To-do #2496: his drag of a to-do on the Plan's Up next or Later: the section's to-dos in the new order, the row moved
+-- | and, when the move crossed a priority, the priority it takes (POST /v1/todos/order {ids, id, priority?}).
+todoOrderPost :: forall m. MonadBridge m => Array Int -> Int -> Maybe String -> m (Either ApiError Json)
+todoOrderPost ids id prio = postJson "../v1/todos/order" (fromObject (O.fromFoldable ([ Tuple "ids" (fromArray (map (fromNumber <<< toNumber) ids)), Tuple "id" (fromNumber (toNumber id)) ] <> maybe [] (\p -> [ Tuple "priority" (fromString p) ]) prio)))
 
 tabsPost :: forall m. MonadBridge m => Array String -> m (Either ApiError Json)
 tabsPost hidden = postJson "../v1/board/tabs" (fromObject (O.fromFoldable [ Tuple "hidden" (fromArray (map fromString hidden)) ]))

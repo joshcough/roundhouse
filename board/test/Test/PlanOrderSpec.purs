@@ -8,7 +8,7 @@ import Prelude
 import Bridge.Types.Story (Story, decodeStory)
 import Component.PlanGraph (nextUp, storyGraph)
 import Bridge.Types.WorkOrder (workOrderOf)
-import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, moveBy, movePlace, noPlan, noPlanFilter, orderOf, workOrder, workStories)
+import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, isTodoList, moveBy, movePlace, noPlan, noPlanFilter, orderOf, todoMove, workOrder, workStories, workTodos)
 import Data.Argonaut.Core (jsonNull)
 import Component.PlanPanel as PlanPanel
 import Data.Argonaut.Parser (jsonParser)
@@ -151,3 +151,42 @@ spec = describe "Plan work order (story #399)" do
     let noted = draw PlanPanel.noOrder { canDrag = true, note = Just { list: "work", ref: "a/a#35", text: "Moved.", bad: false } }
     has "testid=ai.plan.work.orderNote" noted `shouldEqual` true
     has "testid=ai.plan.orderNote" noted `shouldEqual` false
+  it "to-do #2496: Up next's and Later's to-dos move too (grip, arrows) among the section's to-dos; a drop past another priority takes it; what runs has no grip and no blank room" do
+    let
+      work = hush (jsonParser """{"running": [{"kind": "agent", "id": "w1", "title": "Plan order", "state": "running", "since": 0}], "next": [{"kind": "todo", "id": 12, "title": "Fix CI", "priority": "high"}, {"kind": "todo", "id": 14, "title": "Tidy logs", "priority": "normal"}, {"kind": "todo", "id": 15, "title": "Rename tab", "priority": "normal"}, {"kind": "todo", "id": 16, "title": "Old notes", "priority": "low"}, {"kind": "story", "ref": "a/a#30", "title": "T a/a#30", "rank": 2}], "later": [{"kind": "todo", "id": 20, "title": "After CI", "priority": "normal", "waits": [{"todo": 12, "title": "Fix CI"}]}, {"kind": "todo", "id": 21, "title": "After logs", "priority": "normal", "waits": [{"todo": 14, "title": "Tidy logs"}]}]}""")
+      page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing, work }
+      draw o = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: o, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
+      mac = draw PlanPanel.noOrder { canDrag = true }
+      wo = workOrderOf (fromMaybe jsonNull work) now
+      td = workTodos wo.next
+    map _.todo td `shouldEqual` [ 12, 14, 15, 16 ]
+    map _.level td `shouldEqual` [ "high", "normal", "normal", "low" ]
+    map _.todo (workTodos wo.later) `shouldEqual` [ 20, 21 ]
+    isTodoList "todo" `shouldEqual` true
+    isTodoList "work" `shouldEqual` false
+    -- each to-do has a grip and arrows; the worker running now has neither, nor blank room for them
+    has "testid=ai.plan.todo.grip.todo:12" mac `shouldEqual` true
+    has "testid=ai.plan.todo.moveDown.todo:16" mac `shouldEqual` true
+    has "testid=ai.plan.latertodo.grip.todo:21" mac `shouldEqual` true
+    has "testid=ai.plan.work.row.agent:w1" mac `shouldEqual` true
+    has "testid=ai.plan.todo.drag.todo:14" mac `shouldEqual` true
+    filter (\x -> x == "testid=ai.plan.todo.drag.agent:w1" || x == "testid=ai.plan.work.drag.agent:w1") mac `shouldEqual` []
+    -- the app's board: no grips
+    has "testid=ai.plan.todo.grip.todo:12" (draw PlanPanel.noOrder) `shouldEqual` false
+    -- within one priority: the order only
+    todoMove td "todo:15" 1 `shouldEqual` Just { ids: [ 12, 15, 14, 16 ], id: 15, priority: Nothing }
+    -- a normal one to the top, above the high one: high now
+    todoMove td "todo:14" 0 `shouldEqual` Just { ids: [ 14, 12, 15, 16 ], id: 14, priority: Just "high" }
+    -- the high one below a normal one: normal now
+    todoMove td "todo:12" 1 `shouldEqual` Just { ids: [ 14, 12, 15, 16 ], id: 12, priority: Just "normal" }
+    -- the low one between two normals: normal
+    todoMove td "todo:16" 2 `shouldEqual` Just { ids: [ 12, 14, 16, 15 ], id: 16, priority: Just "normal" }
+    -- a normal one to the end, below the low one: low
+    todoMove td "todo:14" 3 `shouldEqual` Just { ids: [ 12, 15, 16, 14 ], id: 14, priority: Just "low" }
+    -- between one of its own priority and a lower one: it keeps its own
+    todoMove td "todo:14" 2 `shouldEqual` Just { ids: [ 12, 15, 14, 16 ], id: 14, priority: Nothing }
+    todoMove td "todo:12" 0 `shouldEqual` Nothing
+    todoMove td "todo:16" 9 `shouldEqual` Nothing
+    -- the note under the to-do moved
+    let noted = draw PlanPanel.noOrder { canDrag = true, note = Just { list: "todo", ref: "todo:14", text: "Moved.", bad: false } }
+    has "testid=ai.plan.todo.orderNote" noted `shouldEqual` true

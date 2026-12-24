@@ -21,7 +21,7 @@
 // The server adds the line as a terminal row of kind "queueready" (the bridge's own: never owed, never an outage);
 // tools/term-watch.sh and tools/ear-core.mjs print it as `QUEUE READY: #12 Title (high); #9 Other (normal)`.
 // Pure: no reads, no writes, no clock (the server passes now and the loaded stores).
-import {todoReady, todoPriorityRank, todoTurn, todoWaits, todoStarted} from "./todos.mjs";
+import {todoReady, todoPriorityRank, todoTurn, todoWaits, todoStarted, todoWorkCmp} from "./todos.mjs";
 import {liveWorkerRows} from "./agents.mjs";
 import {OWNER_ONLY_AC, claudeOpen} from "../tools/stories-format.mjs";
 
@@ -99,12 +99,12 @@ export const queueHoldOn = box => (box.todos || []).some(t => !t.done && queueIs
 export const queueHoldsWork = box => (box.todos || []).some(t => !t.done && queueIsHold(t) && /\bno new (?:workers?|work)\b/i.test(String(t.title || "")));
 export const queueWaitsOnInstall = t => /\binstall/i.test(String(t && t.title || ""));
 // Ready for-claude rows nobody is on: todos.mjs todoReady (open, not started, nothing to wait for: a not-before time still
-// ahead is a wait, to-do #211). Priority first, then oldest first. now: the clock (the server's, or a test's).
+// ahead is a wait, to-do #211). Priority first, then his order (the soft order his drag sets, to-do #2496), then oldest. now: the clock.
 export function queueReadyRows(box, now = Date.now()) {
   if (queueHoldsWork(box)) return [];
   const byId = new Map(box.todos.map(x => [x.id, x])), hold = queueHoldOn(box);
   return box.todos.filter(t => !queueIsHold(t) && !(hold && queueWaitsOnInstall(t)) && todoTurn(t) === "claude" && todoReady(box, t, byId, now)) // Claude's move (lanes): never a row waiting on his step
-    .sort((a, b) => todoPriorityRank(a) - todoPriorityRank(b) || (a.created || 0) - (b.created || 0) || a.id - b.id);
+    .sort(todoWorkCmp); // priority, then his order (to-do #2496: his drag on the Plan tab), then oldest
 }
 
 // A story criterion only the owner can meet: its "(owner)" marker, else its text (tried or checked on his device, in
@@ -123,7 +123,7 @@ export function queueReadyStories(stories, owners = []) {
 }
 // ---- the work order (story #399: "I can't tell what order we are planning to work on things") ----
 // THE one answer to "what will Claude do next, and after that": the live workers (liveWorkerRows, oldest first), then the
-// ready for-claude to-dos (queueReadyRows: priority, then oldest), then the ready stories with a criterion Claude can
+// ready for-claude to-dos (queueReadyRows: priority, then his order, then oldest), then the ready stories with a criterion Claude can
 // meet (queueReadyStories: rank order); `later`: Claude's to-dos and stories that wait (on a row, an agent, a change, a
 // start time, a hold) or are marked for the owner, each with what it waits on. QUEUE READY, the Stop hook's work check
 // (GET /v1/queue-ready) and the Plan tab's Up next (GET /v1/stories `work`) all read this, so they never disagree
@@ -144,7 +144,7 @@ export function workQueue({agents = [], box = {todos: []}, stories = [], owners 
       else if (hold && queueWaitsOnInstall(t)) w.push({label: "the install hold"});
       return w.length ? {t, waits: w} : null;
     }).filter(Boolean)
-    .sort((a, b) => todoPriorityRank(a.t) - todoPriorityRank(b.t) || (a.t.created || 0) - (b.t.created || 0) || a.t.id - b.t.id);
+    .sort((a, b) => todoWorkCmp(a.t, b.t));
   // stories nobody is on that Claude could work but for a wait: an open blocker, the owner's mark, or a hold on new work
   const laterStories = (Array.isArray(stories) ? stories : []).filter(s => s && s.trusted !== false && (s.state === "ready" || s.state === "blocked") && !(Array.isArray(s.on) && s.on.length) &&
     claudeOpen(s.criteria, owners).length > 0 && !(!held && storyWorkable(s, owners)))

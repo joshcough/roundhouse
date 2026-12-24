@@ -42,6 +42,10 @@ module Component.PlanHelpers
   , movePlace
   , moveBy
   , workStories
+  , workTodos
+  , isTodoList
+  , TodoMove
+  , todoMove
   , gripId
   , moveBtnId
   , askMessage
@@ -368,6 +372,46 @@ moveBy up ref d = do
 -- | not hold is dropped.
 workStories :: Array WorkRow -> Array Story -> Array Story
 workStories rows ss = mapMaybe (\r -> if r.kind == "story" then findStory r.ref ss else Nothing) rows
+
+-- | To-do #2496: the to-do rows of a work order section (Up next's or Later's), in its order: the list a to-do's grip or
+-- | arrows move in ("todo" in Up next, "latertodo" in Later; to-dos always come before the section's stories).
+workTodos :: Array WorkRow -> Array WorkRow
+workTodos = filter (\r -> r.kind == "todo" && r.todo > 0)
+
+-- | To-do #2496: whether a drag list holds to-dos (a move writes POST /v1/todos/order) or stories (POST /v1/stories/order).
+isTodoList :: String -> Boolean
+isTodoList l = l == "todo" || l == "latertodo"
+
+-- | To-do #2496: what one to-do move sends: the section's to-do ids in the new order, the row moved, and the priority
+-- | it takes when the move crossed a priority (Nothing: it keeps its own).
+type TodoMove = { ids :: Array Int, id :: Int, priority :: Maybe String }
+
+-- | To-do #2496: the to-do row `key` dropped at index `to` of its list (counted without it). The work order lists to-dos
+-- | by priority first, so a row dropped past one of another priority takes its new neighbours' (a high row dropped below
+-- | a normal one becomes normal; a low one dropped above a normal one, normal), and keeps its own between rows of its
+-- | own and a neighbouring priority. Nothing when it would not move.
+todoMove :: Array WorkRow -> String -> Int -> Maybe TodoMove
+todoMove rows key to = do
+  from <- findIndex (\r -> r.key == key) rows
+  me <- index rows from
+  rest <- deleteAt from rows
+  let at = max 0 (min (length rest) to)
+  if at == from then Nothing else pure unit
+  moved <- insertAt at me rest
+  let
+    rank r = case r.level of
+      "high" -> 0
+      "low" -> 2
+      _ -> 1
+    word k = if k == 0 then "high" else if k == 2 then "low" else "normal"
+    mine = rank me
+    above = if at == 0 then Nothing else rank <$> index rest (at - 1)
+    below = rank <$> index rest at
+    now = case above, below of
+      Just a, _ | a > mine -> a
+      _, Just b | b < mine -> b
+      _, _ -> mine
+  pure { ids: map _.todo moved, id: me.todo, priority: if now == mine then Nothing else Just (word now) }
 
 -- | To-do #2480: the DOM id of a story's grip in one list (focus stays on it after an arrow key moves it).
 gripId :: String -> String -> String

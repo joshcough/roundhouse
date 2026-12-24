@@ -99,7 +99,7 @@ test("todos: --todo-list text names the kind, the app and the detail", () => {
   todosAdd(w, {title: "Mine", kind: "for-claude"}, 3);
   const wr = todosView(w, null, {now: 4}).todos; // as of then: none of them has sat long enough to be idle
   assert.equal(todosText(wr), '#3 [for Claude] Mine\n#1 [for you] First\n#2 [for you] Then · waits on #1, agent "Scroll fix" (stopped)');
-  assert.equal(todosText(wr, {ready: true}), "#3 [for Claude] Mine\n#1 [for you] First");
+  assert.equal(todosText(wr, {ready: true}), "#1 [for you] First\n#3 [for Claude] Mine", "--ready: the work order's order (to-do #2496: priority, his order, then oldest), as the queue starts them");
   assert.equal(todosText(wr, {ready: true, kind: "for-me"}), "#1 [for you] First");
   assert.equal(todosText(wr, {ready: true, kind: "result"}), "no ready to-dos");
 });

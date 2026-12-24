@@ -12,6 +12,13 @@
 # it would hold a slot all day and every other job would wait. A command that looks like one (a word serve, start, up
 # or run-docker, `docker run`, `docker compose up`, or ending in `run`) gets a warning and runs without a slot.
 #   LIGHT_MAX           heavy jobs at once (default 2)
+#   LIGHT_SMALL_MAX     a second lane (to-do #2729): this many jobs that build no app and start no simulator run beside
+#                       the LIGHT_MAX ones, in small.1 .. small.N, so a browser walk or a unit test never waits half an
+#                       hour behind an iPad test. Default 0: one lane for everything, as before.
+#   LIGHT_LANE          big or small: say which lane when the guess is wrong. The guess: big when the command, or the
+#                       script it runs, names xcodebuild, simctl, sim-silent or gradle.
+#   <lock folder>/limits   optional file, "max=3" and "small=4" on lines of their own: changes both limits while jobs
+#                       wait (read again at every look); LIGHT_MAX and LIGHT_SMALL_MAX win over it.
 #   LIGHT_NICE          nice level (default 15)
 #   LIGHT_DIR           the lock folder: slot.1 .. slot.N, each a folder holding its job's pid. Default: <bridge state>/light
 #                       when NR_HOOK_STATE names an existing folder (each bridge has its own slots, so two bridges on one
@@ -21,11 +28,13 @@
 #   LIGHT_REPORT_SECS   how often a waiting job says again who it waits on (default 120)
 #   LIGHT_TIMEOUT_SECS  optional: kill the command (its whole process group) after this long running, exit 124. The
 #                       wait for a slot does not count (pr-gate uses this for its per-step limit).
-#   LIGHT_YIELD         1: this bridge gives way to others. Before taking a slot it waits while the 1-minute load
-#                       average is above LIGHT_LOAD_MAX (default: the number of CPU cores), naming the 3 busiest
-#                       processes; after LIGHT_YIELD_SECS (default 600) it gives up, exit 75. Set it in the settings
-#                       "env" of the profile whose work comes second.
-#   LIGHT_LOAD_CMD      optional: a shell command printing the 1-minute load average (tests use it)
+#   LIGHT_YIELD         1: this bridge gives way to others. Before taking a slot it waits while the machine is busy,
+#                       naming the 3 busiest processes; after LIGHT_YIELD_SECS (default 600) it gives up, exit 75. Set
+#                       it in the settings "env" of the profile whose work comes second. Busy on a Mac: the CPU cores in
+#                       use this second (top) are above LIGHT_LOAD_MAX (default 85% of the cores). Not the load average:
+#                       it stays high for minutes after the work ended, and counts waits that use no CPU. Elsewhere:
+#                       the 1-minute load average above LIGHT_LOAD_MAX (default: the number of cores).
+#   LIGHT_LOAD_CMD      optional: a shell command printing the number to compare (tests use it)
 #   LIGHT_NOT_SERVER    1: take a slot even though the command looks like a server
 # How a slot is held: this script takes slot.i (mkdir is atomic), writes its own pid, then EXECs the command, so the
 # slot's pid is the command's own pid for as long as it runs. When it ends, however it ends (done, killed, kill -9), the
@@ -37,7 +46,6 @@ set -u
 [ $# -ge 1 ] || { echo "usage: light.sh <cmd...>" >&2; exit 2; }
 if [ -n "${LIGHT_HELD:-}" ]; then exec "$@"; fi   # already inside a held slot (and already niced)
 
-MAX="${LIGHT_MAX:-2}"; [ "$MAX" -ge 1 ] 2>/dev/null || MAX=2
 NICE="${LIGHT_NICE:-15}"; [ "$NICE" -ge 0 ] 2>/dev/null || NICE=15
 
 # A server, or anything that runs until stopped: warn and run it without a slot. Words inside one argument count too
@@ -64,9 +72,42 @@ WAIT="${LIGHT_WAIT_SECS:-600}"; POLL="${LIGHT_POLL_SECS:-2}"; TO="${LIGHT_TIMEOU
 REPORT="${LIGHT_REPORT_SECS:-120}"; [ "$REPORT" -ge 1 ] 2>/dev/null || REPORT=120
 mkdir -p "$DIR" 2>/dev/null || { echo "light.sh: cannot make $DIR" >&2; exit 2; }
 
+# The lane: a job that builds an app or starts a simulator is big. Words inside one argument count, and so does the text of
+# a script it runs (tools/test.sh names xcodebuild only inside).
+is_big() {
+  local a w
+  case "${LIGHT_LANE:-}" in big) return 0 ;; small) return 1 ;; esac
+  case " $* " in *xcodebuild*|*simctl*|*sim-silent*|*gradle*) return 0 ;; esac
+  set -f
+  for a in "$@"; do for w in $a; do
+    case "$w" in *.sh|*.mjs|*.js|*.py|*.bash)
+      if [ -f "$w" ] && grep -qE 'xcodebuild|simctl|sim-silent|gradlew' "$w" 2>/dev/null; then set +f; return 0; fi ;;
+    esac
+  done; done
+  set +f
+  return 1
+}
+limit_of() { sed -n "s/^$1=\([0-9][0-9]*\)[[:space:]]*$/\1/p" "$DIR/limits" 2>/dev/null | tail -1; }
+BIG=1; is_big "$@" || BIG=0
+lane() {   # sets MAX, NAME and KIND; called again at every look
+  local small; small="${LIGHT_SMALL_MAX:-$(limit_of small)}"
+  MAX="${LIGHT_MAX:-$(limit_of max)}"; NAME=slot; KIND=heavy
+  if [ "$BIG" = 0 ] && [ "${small:-0}" -ge 1 ] 2>/dev/null; then MAX=$small; NAME=small; KIND=small; fi
+  [ "${MAX:-2}" -ge 1 ] 2>/dev/null || MAX=2
+  MAX="${MAX:-2}"
+}
+lane
+
 # Yield: a bridge marked LIGHT_YIELD=1 waits while the machine is busy (someone else's work comes first).
+# used_cores: the cores in use over one second. top's first sample is since boot, so the last one counts.
+used_cores() {
+  top -l 2 -n 0 -s 1 2>/dev/null | awk -v c="$(cores)" '
+    /^CPU usage/ { for (i = 2; i <= NF; i++) if ($i ~ /^idle/) v = $(i - 1) }
+    END { if (v == "") exit 1; sub(/%/, "", v); printf "%.1f\n", c * (100 - v) / 100 }'
+}
 load1() {
   if [ -n "${LIGHT_LOAD_CMD:-}" ]; then sh -c "$LIGHT_LOAD_CMD" 2>/dev/null
+  elif [ "$(uname)" = Darwin ]; then used_cores
   elif [ -r /proc/loadavg ]; then cut -d' ' -f1 /proc/loadavg
   else sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{print $1}'; fi
 }
@@ -76,7 +117,8 @@ busiest() {
     awk '{c=$1; p=$2; $1=""; $2=""; sub(/^ +/, ""); n=$0; sub(/.*\//, "", n); printf "  %s%% cpu  pid %s  %s\n", c, p, n}' >&2
 }
 if [ "${LIGHT_YIELD:-}" = 1 ]; then
-  LMAX="${LIGHT_LOAD_MAX:-$(cores)}"; YWAIT="${LIGHT_YIELD_SECS:-600}"; ywaited=0; ynext=0
+  if [ "$(uname)" = Darwin ]; then LMAX=$(cores | awk '{ print $1 * 0.85 }'); else LMAX=$(cores); fi
+  LMAX="${LIGHT_LOAD_MAX:-$LMAX}"; YWAIT="${LIGHT_YIELD_SECS:-600}"; ywaited=0; ynext=0
   while :; do
     l=$(load1); l="${l:-0}"
     awk -v l="$l" -v m="$LMAX" 'BEGIN { exit !(l + 0 > m + 0) }' || break
@@ -101,22 +143,23 @@ take() { mkdir "$1" 2>/dev/null && echo $$ > "$1/pid"; }
 holders() {
   local i pid cmd
   for i in $(seq 1 "$MAX"); do
-    pid=$(cat "$DIR/slot.$i/pid" 2>/dev/null || true)
-    [ -n "$pid" ] || { echo "  slot.$i: starting" >&2; continue; }
+    pid=$(cat "$DIR/$NAME.$i/pid" 2>/dev/null || true)
+    [ -n "$pid" ] || { echo "  $NAME.$i: starting" >&2; continue; }
     cmd=$(ps -o command= -p "$pid" 2>/dev/null | cut -c1-160)
-    echo "  slot.$i: pid $pid  ${cmd:-(gone)}" >&2
+    echo "  $NAME.$i: pid $pid  ${cmd:-(gone)}" >&2
   done
 }
 SLOT="" waited=0 said=0 next=0
 while :; do
+  lane
   for i in $(seq 1 "$MAX"); do
-    s="$DIR/slot.$i"
+    s="$DIR/$NAME.$i"
     if take "$s"; then SLOT=$s; break 2; fi
     # a stale slot is moved aside first (rename is atomic: of two waiters that both saw it stale, one wins), then taken
     if stale "$s" && mv "$s" "$s.gone.$$" 2>/dev/null; then rm -rf "$s.gone.$$"; if take "$s"; then SLOT=$s; break 2; fi; fi
   done
   if [ "$waited" -ge "$next" ]; then
-    if [ "$said" = 0 ]; then echo "light.sh: $MAX heavy jobs already running; waiting for a slot ($DIR). Held by:" >&2
+    if [ "$said" = 0 ]; then echo "light.sh: $MAX $KIND jobs already running; waiting for a slot ($DIR). Held by:" >&2
     else echo "light.sh: still waiting after ${waited}s. Held by:" >&2; fi
     holders; said=1; next=$((next + REPORT))
   fi

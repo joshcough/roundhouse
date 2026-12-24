@@ -503,9 +503,14 @@ Each bridge has its own slots, in `<state folder>/light` (from the profile's `NR
 never wait on the other's. A job waiting for a slot names the pid and command holding each one, again every 2 minutes,
 and gives up after 10 minutes (`LIGHT_WAIT_SECS`) with exit 75 and "not run".
 
+A second lane keeps small jobs (unit tests, browser walks) from waiting behind app builds and simulators: write a file
+`limits` in that `light` folder with `max=3` and `small=4` on two lines. Waiting jobs read it again, so it works at
+once. A job is big when its command, or the script it runs, names `xcodebuild`, `simctl`, `sim-silent` or `gradle`;
+`LIGHT_LANE=big` or `small` says otherwise. Without the file there is one lane, as before.
+
 To make one profile give way to the other (its work comes second), add `"LIGHT_YIELD": "1"` to that profile's
-`settings.json` `env`. Its jobs then wait while the 1-minute load average is above the number of CPU cores
-(`LIGHT_LOAD_MAX`), naming the 3 busiest processes every 2 minutes, and give up after 10 minutes (`LIGHT_YIELD_SECS`).
+`settings.json` `env`. Its jobs then wait while more than 85% of the CPU cores are in use
+(`LIGHT_LOAD_MAX`; not on a Mac: while the load average is above the number of cores), naming the 3 busiest processes every 2 minutes, and give up after 10 minutes (`LIGHT_YIELD_SECS`).
 
 Never run a server or anything that runs until stopped (`make run`, `npm start`, `docker compose up`) through
 `light.sh`: it would hold a slot all day. A command that looks like one gets a warning and runs without a slot. The

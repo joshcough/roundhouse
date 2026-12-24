@@ -91,6 +91,7 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 ## Other
 
+- `--plan-reset [--undo]`
 - `--stories-sync-file <path> [--json]`
 - `--merge-queue <pr> [--worktree <abs path>] [--branch <name>] [--agent <agent id>] [--ui-review] [--json]`
 - `--merge-queue-list [--json]`

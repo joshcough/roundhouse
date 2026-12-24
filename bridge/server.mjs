@@ -384,9 +384,10 @@ import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
 import {projectsDirOf} from "./tokens.mjs";
 import {claudeChildEnv, claudeProfile, claudeProfileText, sharedLoginUnsafe} from "./claude-profile.mjs";
-import {readPace, writePace, paceChange, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
-import {readPacing, writePacing, pacingChange, pacingLimit, PACING_BODY_MAX} from "./pacing.mjs";
-import {fromRateLimitEvent, recordUsage, readUsage, usageView, quotaCompat} from "./plan-usage.mjs";
+import {readPace, writePace, paceChange, paceRestart, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
+import {readPacing, writePacing, pacingChange, pacingLimit, countChanged, workersLine, PACING_BODY_MAX} from "./pacing.mjs";
+import {restartWords} from "../views/plan-usage.mjs";
+import {fromRateLimitEvent, recordUsage, readUsage, writeUsage, usageView, quotaCompat, markRestart, undoRestart} from "./plan-usage.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
 import {cardChanges, cardPushes} from "./cards.mjs";
@@ -1404,6 +1405,12 @@ export function main(argv, profile) {
       .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
     return;
   }
+  if (is("--plan-reset")) { // "I reset it now": the week's plan counts from 0 from now to its end (--undo: take it back)
+    fetch(base() + "/v1/pacing", {method: "POST", headers: authHeaders(), body: JSON.stringify({reset: !has("--undo")})})
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log(j.restartedAt ? restartWords({restartedAt: j.restartedAt, endsAt: j.endsAt, usedNow: j.usedNow || 0, now: Date.now()}) : "the reset is taken back"); process.exit(0); })
+      .catch(err => { console.error("plan reset: " + err.message); process.exit(1); });
+    return;
+  }
   if (is("--deploy-in")) { // an install's heads-up: post it to the running bridge and exit, mirroring --status (--app names the app being installed)
     const inSec = +String(P.pos.seconds == null ? "15" : P.pos.seconds).replace(/^#/, "");
     fetchOnce(base() + "/v1/deploy", {method: "POST", headers: authHeaders(), body: JSON.stringify({inSec, ...(has("--app") ? {app: flag("--app", "")} : {})})})
@@ -2299,7 +2306,7 @@ function rowText(text) {
 }
 // A question asked on a story from a board ("[re story owner/repo#12] ..."): Claude's answer is also posted under the story, as for a comment (story #414). Any other text: nothing.
 function askedStory(t) { const m = /^\[re story ([^\]\s]+)\]/.exec(String(t || "")); const ref = m ? storyRef(m[1]) : null; return ref ? {ref} : undefined; }
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.story ? {story: e.story} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(() => { if (e.kind || tapRow(e)) return {}; const rp = repeatsOf(text, box.msgs, nowT); return rp.length ? {repeatOf: rp} : {}; })(),...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.slots ? {slots: {free: +e.slots.free || 0, limit: +e.slots.limit || 0, ...(e.slots.paced ? {paced: true} : {})}} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: rowText(text), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.via ? {via: String(e.via).replace(/[^\x20-\x7e]/g, "").slice(0, 40)} : {}), ...(e.origin ? {origin: e.origin} : {}), ...(e.story ? {story: e.story} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(() => { if (e.kind || tapRow(e)) return {}; const rp = repeatsOf(text, box.msgs, nowT); return rp.length ? {repeatOf: rp} : {}; })(),...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(Array.isArray(e.queue) ? {queue: e.queue.slice(0, QUEUE_IDS_MAX).map(Number)} : {}), ...(e.workers ? {workers: e.workers} : {}), ...(e.slots ? {slots: {free: +e.slots.free || 0, limit: +e.slots.limit || 0, ...(e.slots.paced ? {paced: true} : {})}} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: rowText(text), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -2412,6 +2419,10 @@ function terminalPoll(apps, since, ahead = false) {
 // since the line was written is left out of it, and a line with none left is not served (it is moot). The to-dos are
 // settled in memory only (a GET writes nothing). A store that cannot be read leaves the rows as stored.
 function queueServed(rows) {
+  if (rows.some(m => m.kind === "workers" && m.workers)) { // a change of the worker numbers read later (no watcher ran): how many run is as of now
+    const box = agentsLoad(AGENTS_FILE);
+    if (agentsLoaded(box)) { const {live} = queueWorkers(box); rows = rows.map(m => m.kind === "workers" && m.workers ? {...m, text: workersLine({...m.workers, running: live})} : m); }
+  }
   if (!rows.some(m => m.kind === "queueready" && Array.isArray(m.queue))) return rows;
   let ready;
   try {
@@ -2479,16 +2490,58 @@ function queueLimitNow() {
   pacingPrev = rule.rule === "auto" ? rule.limit : null;
   // on with a typed reading: the token report moves it forward (tokensRead); on with only Claude Code's reading, or off: no count needed
   const plan = on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now, auto, forced});
-  const v = {...pacedLimit(plan, rule.limit), base, forced, sig, rule: rule.rule, mode: rule.mode, rules, usedNow: week.usedNow, evenNow: week.evenNow, week: week.status};
+  const v = {...pacedLimit(plan, rule.limit), base, forced, sig, rule: rule.rule, mode: rule.mode, rules, usedNow: week.usedNow, evenNow: week.evenNow, week: week.status, ...(week.restartedAt ? {restartedAt: week.restartedAt, endsAt: week.endsAt, byHand: handMarked(pace, auto, now)} : {})};
   paceMemo = {at: now, v};
   return v;
+}
+// "I reset it now" (POST /v1/pacing {reset: true}; the popover's button, --plan-reset) and its undo ({reset: false}): for
+// a usage reset whose new figure is read late. On Claude Code's weekly figure, else on the typed one.
+const handMarked = (pace, auto, now) => { const w = auto && auto.windows && auto.windows.seven_day; return w && w.resetsAt > now ? !!w.byHand : !!(pace.reading && pace.reading.restartedAt); };
+function planReset(on, now = Date.now()) {
+  const cur = readUsage(STATE_DIR), week = cur.windows.seven_day;
+  if (week && week.resetsAt > now) {
+    const next = on ? markRestart(cur, now) : undoRestart(cur, now);
+    if (!next) return {error: "There is no reset marked by hand to take back.", status: 409};
+    if (!writeUsage(STATE_DIR, next, now)) return {error: "The usage figure is being written: try again.", status: 503};
+    planUsageMemo = {at: now, v: next};
+  } else {
+    const next = paceRestart(readPace(STATE_DIR), on, now);
+    if (!next) return {error: on ? "There is no weekly figure yet to count from." : "There is no reset marked by hand to take back.", status: 409};
+    writePace(STATE_DIR, next);
+  }
+  paceMemo = {at: 0, v: null}; pacingPrev = null;
+  return {};
+}
+// The person changed the worker numbers on the board: one terminal row of kind "workers" (bridge/pacing.mjs workersLine)
+// wakes the main session. Taps on the steppers within PACING_SAY_MS are one change; put back meanwhile, none. A stop of
+// the bridge says it first. The row waits in the queue like any other, so a change made with no watcher running is read later.
+const PACING_SAY_MS = envMs("BRIDGE_PACING_SAY_MS", 2500);
+let pacingSay = null; // {rules, limit: before the first tap, timer}
+function pacingSaySoon(rules, limit) {
+  if (pacingSay) clearTimeout(pacingSay.timer); else pacingSay = {rules, limit};
+  pacingSay.timer = setTimeout(pacingSayNow, PACING_SAY_MS); pacingSay.timer.unref();
+}
+function pacingSayNow() {
+  const was = pacingSay; pacingSay = null;
+  if (!was) return;
+  clearTimeout(was.timer);
+  try {
+    const q = queueLimitNow(), r = q.rules;
+    if (countChanged(was.rules, r) || was.limit !== q.limit) {
+      const workers = {from: was.limit, to: q.limit, ...(q.mode === "auto" ? {most: r.max} : {})}, text = workersLine({...workers, running: queueWorkers(agentsLoad(AGENTS_FILE)).live});
+      terminalAdd(text, null, DEFAULT_APP, null, {kind: "workers", workers});
+      console.log(text);
+    }
+    queueReadyCheck(null); // more slots: the QUEUE READY line goes out with it, one wake for both
+    terminalNotify();
+  } catch (err) { console.error("workers changed: " + err.message); }
 }
 // GET /v1/status plan.pacing and POST /v1/pacing's answer: the rules, whether saved, and what they allow now.
 // Story #505: the mode in force (off | auto | manual | pin; an expired pin is auto) and the numbers the board makes its one
 // line from (views stay on the board: thin bridge): the week's use and time gone, the limit, the pin.
 function pacingView(q = queueLimitNow()) {
   const r = q.rules, pin = q.mode === "pin" && r.pin ? {pin: {count: r.pin.count, until: r.pin.until}} : {};
-  return {mode: q.mode, max: r.max, onPace: r.onPace, ahead: r.ahead, pauseAt: r.pauseAt, saved: r.saved, limit: q.limit, rule: q.rule, week: q.week, ...pin,
+  return {...(q.restartedAt ? {restartedAt: q.restartedAt, endsAt: q.endsAt, ...(q.byHand ? {byHand: true} : {})} : {}), mode: q.mode, max: r.max, onPace: r.onPace, ahead: r.ahead, pauseAt: r.pauseAt, saved: r.saved, limit: q.limit, rule: q.rule, week: q.week, ...pin,
     ...(q.usedNow != null ? {usedNow: Math.round(q.usedNow * 10) / 10} : {}), ...(q.evenNow != null ? {evenNow: Math.round(q.evenNow * 10) / 10} : {})};
 }
 const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(configDir(), "improve", "history.jsonl"); // this profile's config dir (bridge-target.mjs), never another's. GET /v1/usage (bridge/usage.mjs): only ever read
@@ -2537,7 +2590,7 @@ function alarmText(kind, id) {
 function earSweep() {
   const now = Date.now(), state = aiStateOf();
   let kind = null, rows = [];
-  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi" && m.kind !== "todoready" && m.kind !== "qexpired" && m.kind !== "queueready" && m.kind !== "todoidle" && m.kind !== "stalled"); if (rows.length) kind = state; } // a TODO READY row is the bridge's, never his: no outage
+  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi" && m.kind !== "todoready" && m.kind !== "qexpired" && m.kind !== "queueready" && m.kind !== "todoidle" && m.kind !== "stalled" && m.kind !== "workers"); if (rows.length) kind = state; } // a TODO READY row is the bridge's, never his: no outage
   if (!kind) { const s = stalledRow(now); if (s) { kind = "stalled"; rows = [s]; } } // handed over and then nothing: the watcher exits on delivery, so this is checked in every state
   if (!kind) { if (outage) outageEnd(now); return; }
   if (!outage) outage = {start: now, kind, ids: new Set(), app: appIdOf(rows[0].app), alarmedAt: 0};
@@ -2611,7 +2664,7 @@ const addonTokenCaller = req => !!TOKEN && !req.appBoard && !req.phoneRpc && Str
 const addonsReady = addons.load().then(() => { addonJobs.startup(); addons.startupCleanup(); addons.sweep(); }).catch(err => console.error("add-ons: " + (err.stack || err.message)));
 setInterval(() => addons.sweep(), 3600e3).unref();
 process.once("exit", () => { addonJobs.shutdown(); addons.stop("bridge exit"); }); // Dictation's warm engine holds 1.6 GB; never leave it behind
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { addonJobs.shutdown(); addons.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { pacingSayNow(); addonJobs.shutdown(); addons.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
 // Dictation (bridge/addons/dictation/, docs/transcribe.md) is an add-on; GET /v1/status keeps its `transcribe` field.
 const transcribeStatus = () => ({installed: false, warm: false, busy: 0, queued: 0, keep: 0, ...(addons.extra("dictation") || {}), ...(addons.installed("dictation") ? {} : {installed: false})});
 // Watchers (bridge/watchers.mjs, phase 3): the bridge runs each watcher that is on in <state>/watchers.json (CI failures,
@@ -6231,7 +6284,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, appState);
     }
   }
-  if (url.pathname === "/v1/pacing") { // to-do #1952: the usage popover's Pacing (bridge/pacing.mjs): GET the rules, POST any of {mode, max, onPace, ahead, pauseAt, pin} (story #505)
+  if (url.pathname === "/v1/pacing") { // to-do #1952: the usage popover's Pacing (bridge/pacing.mjs): GET the rules, POST any of {mode, max, onPace, ahead, pauseAt, pin} (story #505), or {reset: true|false} alone (planReset)
     if (req.method === "GET") return json(res, 200, pacingView());
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET /v1/pacing, or POST any of {mode, max, onPace, ahead, pauseAt, pin}"}});
     // to-do #2489: the Mac's board, a paired device (his phone or iPad, through the app or a paired browser), or a program
@@ -6240,11 +6293,19 @@ const server = http.createServer(async (req, res) => {
     if (!allows("pacing", who) || (req.appBoard && who !== "person")) { console.log(`pacing refused (403): not his tap (${who}${req.appBoard ? ", app board" : ""})`); return personRefused(res, "Pacing is changed on the Mac's board or a paired device"); }
     if (who === "claude" && localCallerError(req)) return json(res, 403, {error: {message: "pacing is changed from the board", code: "settings-board"}});
     let b; try { b = JSON.parse(await readBodyCapped(req, PACING_BODY_MAX)); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
-    const r = pacingChange(queueRules(), b, Date.now());
+    if (b && typeof b === "object" && "reset" in b) {
+      const r = typeof b.reset !== "boolean" || Object.keys(b).length > 1 ? {error: "reset is true or false, alone.", status: 400} : planReset(b.reset);
+      if (r.error) return json(res, r.status, {error: {message: r.error, code: "pacing"}});
+      console.log(`plan usage: ${b.reset ? "reset marked by hand" : "the reset marked by hand taken back"} (from the ${req.board ? "board" : req.appBoard ? "app board" : who === "person" ? "paired app" : "Mac"})`);
+      queueSoon();
+      return json(res, 200, pacingView());
+    }
+    const was = queueRules(), wasLimit = queueLimitNow().limit, r = pacingChange(was, b, Date.now());
     if (r.error) return json(res, r.status, {error: {message: r.error, code: "pacing"}});
     writePacing(STATE_DIR, r.pacing); paceMemo = {at: 0, v: null};
+    if (countChanged(was, r.pacing)) pacingPrev = null; // his new number counts at once: no holding on to the last count
     console.log(`pacing: ${r.pacing.mode}${r.pacing.mode === "pin" ? ` ${r.pacing.pin.count} until ${new Date(r.pacing.pin.until).toISOString()}` : ""}, max ${r.pacing.max}, ${r.pacing.onPace} on pace, ${r.pacing.ahead} ahead, pause at ${r.pacing.pauseAt}% (from the ${req.board ? "board" : req.appBoard ? "app board" : who === "person" ? "paired app" : "Mac"})`);
-    queueSoon(); // a higher count may free a slot: QUEUE READY
+    if (who === "person") pacingSaySoon(was, wasLimit); else queueSoon(); // a higher count may free a slot: QUEUE READY
     return json(res, 200, pacingView());
   }
   if (url.pathname === "/v1/tokens/pace") { // Settings > Tokens > Plan pace (story #191): {on} or a reading {used, reset}; nothing else is taken

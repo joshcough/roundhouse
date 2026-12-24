@@ -17,7 +17,7 @@ module Component.PlanPopover
 
 import Prelude
 
-import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, resetText, usedPct, windowLenMs, windowReset)
+import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, resetText, restartWords, usedPct, windowLenMs, windowReset)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -117,11 +117,12 @@ pacingNow tz now p = case p.rule of
   workers n = show n <> (if n == 1 then " worker" else " workers")
   upTo n = if n <= 0 then "no new workers" else "up to " <> workers n
   week = case p.usedNow, p.evenNow of
-    Just u, Just e -> band u e <> " (" <> show (round u) <> "% used, " <> show (round e) <> "% of the week gone)"
+    Just u, Just e -> band u e <> " (" <> show (round u) <> "% used, " <> show (round e) <> gone
     _, _ -> "no weekly reading yet, so the most"
   weekTail = case p.usedNow, p.evenNow of
-    Just u, Just e -> " (" <> show (round u) <> "% used, " <> show (round e) <> "% of the week gone)"
+    Just u, Just e -> " (" <> show (round u) <> "% used, " <> show (round e) <> gone
     _, _ -> ""
+  gone = if isJust p.restarted then "% of the time since the reset gone)" else "% of the week gone)"
   band u e = if u - e > 5.0 then "over pace" else if u - e < -5.0 then "under pace" else "on pace"
 
 popover :: forall w. Number -> Number -> Boolean -> PacingIn -> Maybe PlanUsage -> HH.HTML w Action
@@ -148,13 +149,25 @@ popover tz now open pin = case _ of
       [ HH.div [ cls [ "plan-pace" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-labelledby") "plan-pace-title", testId "board.planPopover.pacing" ]
           ( [ HH.div [ cls [ "plan-pace-title" ], HP.id "plan-pace-title" ] [ HH.text "Pacing" ]
             , HH.div [ cls [ "plan-pace-now" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.pacingNow" ] [ HH.text (pacingNow tz now pc) ]
-            , modes pc
             ]
+              <> restart pc
+              <> [ modes pc ]
               <> body pc
               <> (if pin.editable then [] else [ HH.div [ cls [ "plan-pop-sub" ], testId "board.planPopover.pacingReadOnly" ] [ HH.text "To change these, open this board on the Mac." ] ])
               <> maybe [] (\e -> [ HH.div [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.planPopover.pacingError" ] [ HH.text e ] ]) pin.error
           )
       ]
+  -- the week's use was reset partway: one line, with Undo while only a tap here says so. Else, from half the week used,
+  -- the button that says it (the new figure can come up to 10 minutes late)
+  restart pc = case pc.restarted of
+    Just r ->
+      [ HH.div [ cls [ "plan-pop-sub", "plan-pace-reset" ], testId "board.planPopover.pacing.restarted" ]
+          ([ HH.span_ [ HH.text (restartWords tz now (fromMaybe 0.0 pc.usedNow) r) ] ] <> (if r.byHand then [ resetBtn "Undo" "undoReset" false ] else []))
+      ]
+    Nothing | fromMaybe 0.0 pc.usedNow >= 50.0 -> [ HH.div [ cls [ "plan-pace-reset" ] ] [ resetBtn "I reset it now" "reset" true ] ]
+    Nothing -> []
+  resetBtn word key on =
+    HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (not pin.editable), HE.onClick \_ -> PacingReset on, testId ("board.planPopover.pacing." <> key) ] [ HH.text word ]
   modes pc =
     HH.div [ cls [ "settings-seg", "plan-pace-modes" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Pacing mode", testId "board.planPopover.pacing.modes" ]
       [ modeBtn "auto" "Auto" (pc.mode == "auto") (PacingMode "auto")

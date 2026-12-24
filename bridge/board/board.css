@@ -2631,6 +2631,9 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
 .plan-pace-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .plan-pace-val { min-width: 48px; text-align: center; font-size: calc(15px * var(--ts, 1)); color: var(--text); font-variant-numeric: tabular-nums; }
 .plan-pace-now { font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: var(--text); }
+/* a usage reset partway through the week: its one line with Undo, or the button that says it */
+.plan-pace-reset { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.plan-pace-reset .chip { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); color: var(--text); flex: none; }
 .plan-pace .settings-error { margin: 0; font-size: calc(12px * var(--ts, 1)); }
 .plan-pace-label .plan-pop-sub { text-wrap: pretty; } /* no word left alone on a hint's last line ("9.") */
 /* Story #505: the Pacing mode switch (Auto, Manual, Pin), one connected control; the pin draft's Cancel and Pin */

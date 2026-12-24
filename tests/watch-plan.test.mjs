@@ -121,6 +121,10 @@ test("skipped while every figure is under 5 minutes old; asked when one is older
   writeUsage(f.state, {windows: {...w(now), ...w(now - 6 * 60000, "five_hour")}}, now);
   await planPass({dir: f.state, env: env(f)});
   assert.ok(f.ran());
+  const g = fakeClaude(t, "ok", month()); // half the week used by the status line's word alone: a reset would not show there
+  writeUsage(g.state, {windows: {seven_day: {...w(now).seven_day, used: 90}}}, now);
+  await planPass({dir: g.state, env: env(g)});
+  assert.ok(g.ran());
 });
 
 test("no figures is a quiet pass that says why, in our own words; the last reading stays", async t => {

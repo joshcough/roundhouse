@@ -70,7 +70,7 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
     elem "testid=board.planPopover.pacing.max" f `shouldEqual` false
     elem "testid=board.planPopover.pacingReadOnly" f `shouldEqual` false
   it "the one line of why (story #505): auto with the week, manual, pinned, paused, off" do
-    let p = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: 95, saved: true, limit: 2, rule: "auto", usedNow: Just 38.2, evenNow: Just 51.6, pin: Nothing }
+    let p = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: 95, saved: true, limit: 2, rule: "auto", usedNow: Just 38.2, evenNow: Just 51.6, pin: Nothing, restarted: Nothing }
     pacingNow 0.0 now p `shouldEqual` "Auto: under pace (38% used, 52% of the week gone) → up to 2 of 3 workers at once"
     pacingNow 0.0 now (p { usedNow = Just 52.0 }) `shouldEqual` "Auto: on pace (52% used, 52% of the week gone) → up to 2 of 3 workers at once"
     pacingNow 0.0 now (p { usedNow = Just 70.0, limit = 1 }) `shouldEqual` "Auto: over pace (70% used, 52% of the week gone) → up to 1 of 3 workers at once"
@@ -114,6 +114,17 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
         elem "testid=board.planPopover.pacing.pauseAt" f `shouldEqual` false
         elem "aria-pressed=true" f `shouldEqual` false
       Nothing -> true `shouldEqual` false
+  it "a reset partway through the week: its one line, Undo while only marked by hand; from half used, the button that says it" do
+    let
+      shown extra = map (\p -> htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))) (parse (pacedJson ("{\"mode\":\"auto\",\"max\":4,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":2,\"rule\":\"auto\"," <> extra <> "}")) >>= decodePlanUsage)
+      reset = "\"usedNow\":10,\"evenNow\":12,\"restartedAt\":" <> show now <> ",\"endsAt\":" <> show (now + 86400000.0)
+      has t = map (elem t)
+    has "testid=board.planPopover.pacing.restarted" (shown reset) `shouldEqual` Just true
+    has "text=Auto: on pace (10% used, 12% of the time since the reset gone) → up to 2 of 4 workers at once" (shown reset) `shouldEqual` Just true
+    has "testid=board.planPopover.pacing.undoReset" (shown reset) `shouldEqual` Just false
+    has "testid=board.planPopover.pacing.undoReset" (shown (reset <> ",\"byHand\":true")) `shouldEqual` Just true
+    has "text=I reset it now" (shown "\"usedNow\":97,\"evenNow\":70") `shouldEqual` Just true
+    has "text=I reset it now" (shown "\"usedNow\":40,\"evenNow\":70") `shouldEqual` Just false
   it "read-only on the app's board, and the bridge's refusal shown as an alert" do
     case parse (pacedJson "{\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":1,\"rule\":\"on pace\"}") >>= decodePlanUsage of
       Just p -> do

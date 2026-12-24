@@ -30,6 +30,19 @@ const tokenWords = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.
 const AUTO_FACT = "From Claude Code's own figures: see Plan usage above.";
 const HEADS = {spent: "Plan used up", ahead: "Using it faster than an even pace", behind: "Using it slower than an even pace", "on track": "On an even pace"};
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/**
+ * After a reset partway through the week: "Reset Friday. 100% to use by Sunday 2 PM." (the bridge and the board).
+ * tz: minutes west of UTC (JS getTimezoneOffset); left out: this device's own.
+ */
+export function restartWords({restartedAt, endsAt, usedNow, now, tz}) {
+  const local = ms => new Date(ms - (tz == null ? new Date(ms).getTimezoneOffset() : tz) * 60000); // read with the UTC getters
+  const day = ms => Math.floor(local(ms).getTime() / 86400000), at = local(Math.round(endsAt / 60000) * 60000), h = at.getUTCHours(), m = at.getUTCMinutes();
+  const clock = `${h % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`;
+  const by = day(endsAt) === day(now) ? `${clock} today` : `${WEEKDAYS[at.getUTCDay()]} ${clock}`;
+  return `Reset ${day(restartedAt) === day(now) ? "today" : WEEKDAYS[local(restartedAt).getUTCDay()]}. ${Math.max(0, 100 - pct1(usedNow))}% to use by ${by}.`;
+}
+
 /** {line, facts[]} for a pace (bridge/pace.mjs pacePlan's numbers, as served). */
 export function paceWords(p) {
   const base = p.base, now = p.at, w = p.window, facts = [];
@@ -44,7 +57,8 @@ export function paceWords(p) {
   }
   const setBy = p.by && w ? `, set by the ${windowLabel(p.by).toLowerCase()} limit: ${pct1(w.left)}% left, resets in ${spanText(w.resetsAt - now)}` : "";
   const line = `${HEADS[p.status]}: about ${pct1(p.usedNow)}% used, an even pace is ${pct1(p.evenNow)}% by now. Limit now: ${p.limit === 0 ? "no new workers" + (p.by ? "" : " until the reset") : workers(p.limit) + " at once"}${normally}${setBy}.`;
-  if (p.source === "auto") return {line, facts: [AUTO_FACT]}; // Claude Code's figure already holds this Mac's use
+  if (p.restartedAt && p.endsAt) facts.push(restartWords({restartedAt: p.restartedAt, endsAt: p.endsAt, usedNow: p.usedNow, now}));
+  if (p.source === "auto") return {line, facts: [...facts, AUTO_FACT]}; // Claude Code's figure already holds this Mac's use
   const r = p.reading, since = p.since;
   facts.push(`Your reading: ${pct1(r.used)}% used, entered ${now - r.at < HOUR ? "just now" : daysText(now - r.at) + " ago"}. Resets in ${daysText(r.resetAt - now)}.`);
   if (since && since.tokens <= 0) facts.push("No use on this Mac since the reading.");

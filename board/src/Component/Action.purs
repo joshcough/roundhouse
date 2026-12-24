@@ -115,6 +115,7 @@ data Action
   | PacingStep String Int -- to-do #1952: a Pacing stepper in that popover: the key (max, onPace, ahead, pauseAt) and its new value
   | PacingMode String -- story #505: Auto or Manual in that popover's mode switch
   | PacingPinDraft (Maybe { count :: Int, hours :: Int }) -- story #505: the pin being set (Nothing: closed)
+  | PacingReset Boolean -- "I reset it now" in that popover: the week's use counts from now to its end (false: take it back)
   | PacingPinSave -- story #505: pin the draft's count for its hours
   | ConnPopover Boolean -- #2010: the connection chip's popover (what Direct or Relay means) opens or closes
   | ConnPopSettings -- its "Connection settings" link: close it, open Settings > Connection

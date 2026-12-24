@@ -180,7 +180,7 @@ Two kinds, both "watchers" in the docs:
 - **The session's watcher**, `tools/term-watch.sh`: one background command in the main session. It parks on
   `GET /v1/terminal` and exits only with something to do, which wakes Claude. Each line names its kind:
   `TERMINAL MSG` (your message), `GRANT` (an Allow on a blocked command), `REACTION`, `REPORT` (a worker's report that
-  needs the session), `TODO READY` / `QUEUE READY`, `TODO IDLE`, `STALLED`, `WORK CHECK`, `MERGE QUEUE`, `PEER MSG`
+  needs the session), `TODO READY` / `QUEUE READY`, `Workers changed on the board` (you moved the worker numbers), `TODO IDLE`, `STALLED`, `WORK CHECK`, `MERGE QUEUE`, `PEER MSG`
   and `WATCH RENEW` (its wait ran out; start it again). Idle, it costs no tokens.
 - **Built-in watchers**, scheduled inside the bridge (`bridge/watchers.mjs`), plain scripts with no AI. Each turns
   something outside into To do rows, which exist only while their reason is true: CI failures, pull or merge requests

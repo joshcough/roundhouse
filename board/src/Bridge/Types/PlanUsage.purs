@@ -19,6 +19,7 @@ module Bridge.Types.PlanUsage
   , resetText
   , windowReset
   , windowLenMs
+  , restartWords
   ) where
 
 import Prelude
@@ -42,6 +43,7 @@ type PlanWindow =
   , usedUsd :: Maybe Number
   , limitUsd :: Maybe Number
   , period :: Maybe String
+  , restartedAt :: Maybe Number -- the use was reset partway through the window, then
   }
 
 type PlanUsage = { windows :: Array PlanWindow, at :: Maybe Number, old :: Boolean, limit :: Maybe Int, base :: Maybe Int, pacing :: Maybe Pacing }
@@ -49,8 +51,10 @@ type PlanUsage = { windows :: Array PlanWindow, at :: Maybe Number, old :: Boole
 -- | To-do #1952: the pacing rules (bridge/pacing.mjs, plan.pacing and POST /v1/pacing's answer): workers when on pace and
 -- | when ahead of pace, the weekly use that pauses new work (100 = never), whether they were saved, and what they allow
 -- | now (limit, rule "on pace" | "ahead" | "paused", the week's use when there is a reading). Nothing from an older bridge.
+-- | restarted: the week's use was reset partway (when, the week's end, marked by hand and not yet confirmed): usedNow and
+-- | evenNow then count from that reset to the end.
 -- | Story #505: the mode in force (off | auto | manual | pin), Auto's most workers, the week's time gone, and the pin.
-type Pacing = { mode :: String, max :: Int, onPace :: Int, ahead :: Int, pauseAt :: Int, saved :: Boolean, limit :: Int, rule :: String, usedNow :: Maybe Number, evenNow :: Maybe Number, pin :: Maybe { count :: Int, until :: Number } }
+type Pacing = { mode :: String, max :: Int, onPace :: Int, ahead :: Int, pauseAt :: Int, saved :: Boolean, limit :: Int, rule :: String, usedNow :: Maybe Number, evenNow :: Maybe Number, pin :: Maybe { count :: Int, until :: Number }, restarted :: Maybe { at :: Number, endsAt :: Number, byHand :: Boolean } }
 
 decodePacing :: Json -> Maybe Pacing
 decodePacing j = do
@@ -64,7 +68,11 @@ decodePacing j = do
       count <- round <$> num p "count"
       until <- num p "until"
       pure { count, until }
-  pure { mode: fromMaybe "manual" (str o "mode"), max: maybe onPace round (num o "max"), onPace, ahead, pauseAt, saved: boolOr false o "saved", limit: maybe onPace round (num o "limit"), rule: fromMaybe "on pace" (str o "rule"), usedNow: num o "usedNow", evenNow: num o "evenNow", pin }
+    restarted = do
+      at <- num o "restartedAt"
+      endsAt <- num o "endsAt"
+      pure { at, endsAt, byHand: boolOr false o "byHand" }
+  pure { mode: fromMaybe "manual" (str o "mode"), max: maybe onPace round (num o "max"), onPace, ahead, pauseAt, saved: boolOr false o "saved", limit: maybe onPace round (num o "limit"), rule: fromMaybe "on pace" (str o "rule"), usedNow: num o "usedNow", evenNow: num o "evenNow", pin, restarted }
 
 decodePlanUsage :: Json -> Maybe PlanUsage
 decodePlanUsage j = do
@@ -78,13 +86,16 @@ decodePlanUsage j = do
     key <- str w "key"
     used <- num w "used"
     resetsAt <- num w "resetsAt"
-    pure { key, label: windowLabel key (fromMaybe "" (str w "period")), used, left: fromMaybe (max 0.0 (100.0 - used)) (num w "left"), resetsAt, at: fromMaybe 0.0 (num w "at"), usedUsd: num w "usedUsd", limitUsd: num w "limitUsd", period: str w "period" }
+    pure { key, label: windowLabel key (fromMaybe "" (str w "period")), used, left: fromMaybe (max 0.0 (100.0 - used)) (num w "left"), resetsAt, at: fromMaybe 0.0 (num w "at"), usedUsd: num w "usedUsd", limitUsd: num w "limitUsd", period: str w "period", restartedAt: num w "restartedAt" }
 
 
 -- | The window's words (its key, then its period or "") and its place in the list, from the shared views/plan-usage.mjs (PlanUsage.js).
 foreign import windowLabel :: String -> String -> String
 
 foreign import windowRank :: String -> Int
+
+-- | "Reset Friday. 100% to use by Sunday 2 PM.": the zone, now, the percent used, the reset (views/plan-usage.mjs).
+foreign import restartWords :: Number -> Number -> Number -> { at :: Number, endsAt :: Number, byHand :: Boolean } -> String
 
 -- | "today 9:20 PM", "tomorrow 2:00 PM", "Sun Dec 27, 9:20 AM" style: when a window resets, in the Mac's time zone.
 resetText :: Number -> Number -> Number -> String
@@ -104,9 +115,14 @@ windowReset tz now w =
   where
   atUtcMidnight = toNumber (floor (w.resetsAt / 86400000.0)) * 86400000.0 == w.resetsAt
 
--- | How long a window runs; Nothing: unknown (a spend limit with no period), so no pace.
+-- | How long a window runs (after a reset partway: from that reset to its end); Nothing: unknown (a spend limit with no period), so no pace.
 windowLenMs :: PlanWindow -> Maybe Number
-windowLenMs w = case w.key of
+windowLenMs w = case w.restartedAt of
+  Just at -> Just (max 60000.0 (w.resetsAt - at))
+  Nothing -> fullLenMs w
+
+fullLenMs :: PlanWindow -> Maybe Number
+fullLenMs w = case w.key of
   "five_hour" -> Just (5.0 * 3600000.0)
   "spend_limit" -> case w.period of
     Just "daily" -> Just 86400000.0

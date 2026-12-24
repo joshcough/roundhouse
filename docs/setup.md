@@ -519,7 +519,7 @@ the file there is one lane, as before.
 
 `claude/tools/light.sh --status` (with the profile's `NR_HOOK_STATE`, or `LIGHT_DIR=<that light folder>`) lists each slot:
 the job, the minutes held, the CPU it used just now and how long ago its output last grew, when that can be known; then
-the line, in order. A job with no output for 10 minutes and almost no CPU is marked "looks frozen"; nothing is stopped.
+the line, in order, with why each job waits. A job with no output for 10 minutes and almost no CPU is marked "looks frozen"; nothing is stopped.
 For simulator tests set `LIGHT_SILENT_SECS=600`: a job that prints nothing for 10 minutes is ended (exit 124, only its own
 process group) and its slot is free again. It is off by default. A script that sends its output to a log of its own
 looks silent, so let it print as well.
@@ -529,11 +529,14 @@ To make one profile give way to the other (its work comes second), add `"LIGHT_Y
 
 - more than 85% of the CPU cores are in use over three seconds (`LIGHT_LOAD_MAX`, or `cpu=85` in the `limits` file; not on
   a Mac: while the load average is above the number of cores);
-- it is a big job on a Mac and memory is short: less than 1.5 GB of swap free with over 8 GB in use
-  (`swap_free_mb=1536`), or more than 30% of the memory in the compressor (`compressor_mb=20000`). 0 turns one off.
+- it is a big job on a Mac, another job of its lane runs, and memory is short: macOS says memory pressure is critical
+  (`sysctl kern.memorystatus_vm_pressure_level` is 4), or more than 30% of the memory is in the compressor
+  (`compressor_mb=20000` sets another limit, 0 turns it off). Free swap is no longer looked at, because macOS adds swap as
+  it goes. An old `swap_free_mb` line does no harm: 0 turns the pressure check off, any other number is ignored.
 
-A job that has waited 5 minutes (`LIGHT_YIELD_SECS`) runs anyway when no other job of its lane runs, so on a Mac that stays
-busy or short of memory the big jobs go one at a time.
+A job that has waited 5 minutes runs anyway when no other job of its lane runs, so on a Mac that stays busy or short of
+memory the big jobs go one at a time. `LIGHT_YIELD_SECS` makes those 5 minutes shorter, never longer: the first job in line
+holds up everyone behind it.
 
 Never run a server or anything that runs until stopped (`make run`, `npm start`, `docker compose up`) through
 `light.sh`: it would hold a slot all day. A command that looks like one gets a warning and runs without a slot. The

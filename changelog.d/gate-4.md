@@ -1,0 +1,3 @@
+- `light.sh` (heavy jobs) no longer reads little free swap as low memory: a second big job waits only when macOS says memory pressure is critical or the compressor is too big, and never when no big job runs.
+- `light.sh`: one job with a long `LIGHT_YIELD_SECS` at the head of the line no longer holds everyone up: after 5 minutes it runs alone, whatever it set.
+- `light.sh --status` says why each waiting job waits.

@@ -48,18 +48,21 @@
 #            85% of the cores; "cpu=<percent>" in the limits file). Not the load average: it stays high for minutes after
 #            the work ended, and counts waits that use no CPU. Elsewhere: the 1-minute load average above LIGHT_LOAD_MAX
 #            (default: the number of cores).
-#   memory   big jobs on a Mac only: swap has less than swap_free_mb free (default 1536; counted once more than 8 GB of it
-#            is used, because macOS adds swap as it goes) or the compressor holds more than compressor_mb (default 30% of
-#            the memory). 0 turns one off. The kernel's own pressure level still says "normal" on a Mac that thrashes.
+#   memory   big jobs on a Mac only, and only while another job of the lane runs: macOS says memory pressure is critical
+#            (sysctl kern.memorystatus_vm_pressure_level is 4), or the compressor holds more than compressor_mb (default
+#            30% of the memory; 0 turns it off). The compressor is looked at too because the level can still say "normal"
+#            on a Mac that thrashes. Free swap is not looked at: macOS adds swap as it goes, so little free swap says
+#            nothing. swap_free_mb, the setting of that old check: 0 turns the pressure check off, any other number is ignored.
 # It says which of the two it waits for. It never waits for ever: once a job has waited LIGHT_YIELD_SECS (default 300, the
-# time in line counts) it runs anyway if no other job of its lane runs, so there is always one going.
+# time in line counts) it runs anyway if no other job of its lane runs, so there is always one going. A number above 300
+# counts as 300: the first in line holds up everyone behind it, so it cannot choose to be more patient than that.
 #   LIGHT_LOAD_CMD      optional: a shell command printing the number to compare, run three times (tests use it)
-#   LIGHT_MEM_CMD       optional: a shell command printing "<swap used> <swap free> <compressor>" in MB (tests use it)
+#   LIGHT_MEM_CMD       optional: a shell command printing "<pressure level> <compressor in MB>" (tests use it)
 #
 # --status: each slot with its job, the minutes held, the CPU seconds it used in a short sample (LIGHT_SAMPLE_SECS, default
 # 3) and how long ago its output last grew, when that can be known (its output, or a child's, goes to a file, or it runs
-# with LIGHT_SILENT_SECS); then the line, in order. "looks frozen" = no output for 10 minutes (LIGHT_FROZEN_SECS) and almost
-# no CPU. It changes nothing and stops nothing. A simulator's own processes are not the job's, so their CPU is not counted.
+# with LIGHT_SILENT_SECS); then the line, in order, with why each job waits. "looks frozen" = no output for
+# 10 minutes (LIGHT_FROZEN_SECS) and almost no CPU. It changes nothing and stops nothing. A simulator's own processes are not the job's, so their CPU is not counted.
 #
 # How a slot is held: this script takes slot.i (mkdir is atomic), writes its own pid, then EXECs the command, so the
 # slot's pid is the command's own pid for as long as it runs. When it ends, however it ends (done, killed, kill -9), the
@@ -131,13 +134,15 @@ if [ "$1" = --status ]; then
   for my $t (sort glob("\Q$dir\E/queue/*-*-*")) {
     my ($us, $lane, $pid) = $t =~ m{/(\d+)-(big|small)-(\d+)$} or next; next unless kill(0, $pid) || $!{EPERM};
     print "waiting, first come first served:\n" unless $n++;
-    printf "  %d. %s  pid %d  %d min  %s\n", $n, $lane, $pid, ($now - $us / 1e6) / 60, substr(text($t), 0, 200);
+    my ($job, $why) = ("", ""); if (open(my $f, "<", $t)) { ($job, $why) = map { defined $_ ? $_ : "" } (<$f>)[0, 1]; chomp($job, $why) }
+    printf "  %d. %s  pid %d  %d min  %s\n", $n, $lane, $pid, ($now - $us / 1e6) / 60, substr($job, 0, 200);
+    print "     why: $why\n" if $why ne "";
   }
 STATUS
 fi
 
 WAIT="${LIGHT_WAIT_SECS:-}"; [ "${WAIT:-x}" -ge 0 ] 2>/dev/null || WAIT=""
-POLL="${LIGHT_POLL_SECS:-2}"; TO="${LIGHT_TIMEOUT_SECS:-}"; SILENT="${LIGHT_SILENT_SECS:-}"
+POLL="${LIGHT_POLL_SECS:-2}"; [ "$POLL" -ge 1 ] 2>/dev/null || POLL=2; TO="${LIGHT_TIMEOUT_SECS:-}"; SILENT="${LIGHT_SILENT_SECS:-}"
 REPORT="${LIGHT_REPORT_SECS:-120}"; [ "$REPORT" -ge 1 ] 2>/dev/null || REPORT=120
 Q="$DIR/queue"
 mkdir -p "$Q" 2>/dev/null || { echo "light.sh: cannot make $DIR" >&2; exit 2; }
@@ -211,26 +216,24 @@ busiest() {
   ps -A -o pcpu= -o pid= -o comm= 2>/dev/null | sort -rn | head -3 |
     awk '{c=$1; p=$2; $1=""; $2=""; sub(/^ +/, ""); n=$0; sub(/.*\//, "", n); printf "  %s%% cpu  pid %s  %s\n", c, p, n}' >&2
 }
-memory() {   # "<swap used> <swap free> <compressor>" in MB; nothing where it cannot be read
+memory() {   # "<pressure level> <compressor in MB>"; 0 for what cannot be read, which holds nothing back
   if [ -n "${LIGHT_MEM_CMD:-}" ]; then sh -c "$LIGHT_MEM_CMD" 2>/dev/null
   elif [ "$(uname)" = Darwin ]; then
-    { sysctl -n vm.swapusage; vm_stat; } 2>/dev/null | awk '
-      /^total/ { for (i = 1; i < NF; i++) { if ($i == "used") u = $(i + 2) + 0; if ($i == "free") f = $(i + 2) + 0 } got = 1 }
+    { echo "level $(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)"; vm_stat 2>/dev/null; } | awk '
+      /^level/ { l = $2 }
       /page size of/ { for (i = 1; i < NF; i++) if ($i == "of") page = $(i + 1) }
       /occupied by compressor/ { c = $NF * page / 1048576 }
-      END { if (got) printf "%d %d %d\n", u, f, c }'
+      END { printf "%d %d\n", l, c }'
   fi
 }
 brake() {   # 0 = busy, with BUSY (cpu or memory) and WHY
-  local l max pct m used free comp smin cmax
-  if [ "$SIZE" = big ]; then
-    m=$(memory); read -r used free comp <<< "$m"
-    if [ -n "${comp:-}" ]; then
-      smin=$(limit_of swap_free_mb); smin="${smin:-1536}"
-      cmax=$(limit_of compressor_mb); [ -n "$cmax" ] || cmax=$(sysctl -n hw.memsize 2>/dev/null | awk '{ printf "%d", $1 * 0.3 / 1048576 }')
-      if [ "$smin" -gt 0 ] && [ "$used" -gt 8192 ] && [ "$free" -lt "$smin" ]; then BUSY=memory; WHY="swap has $free MB free, limit $smin"; return 0; fi
-      if [ "${cmax:-0}" -gt 0 ] && [ "$comp" -gt "$cmax" ]; then BUSY=memory; WHY="the compressor holds $comp MB, limit $cmax"; return 0; fi
-    fi
+  local l max pct m level comp cmax
+  running   # counted again: the job before me in line may have started since
+  if [ "$SIZE" = big ] && [ "$RUNNING" -gt 0 ]; then   # with no other job running, memory never holds one back
+    m=$(memory); read -r level comp <<< "$m"
+    if [ "${level:-0}" -ge 4 ] 2>/dev/null && ! [ "$(limit_of swap_free_mb)" -eq 0 ] 2>/dev/null; then BUSY=memory; WHY="macOS says memory pressure is critical, level $level"; return 0; fi
+    cmax=$(limit_of compressor_mb); [ -n "$cmax" ] || cmax=$(sysctl -n hw.memsize 2>/dev/null | awk '{ printf "%d", $1 * 0.3 / 1048576 }')
+    if [ "${cmax:-0}" -gt 0 ] && [ "${comp:-0}" -gt "$cmax" ] 2>/dev/null; then BUSY=memory; WHY="the compressor holds $comp MB, limit $cmax"; return 0; fi
   fi
   pct=$(limit_of cpu)
   if [ -n "${LIGHT_LOAD_MAX:-}" ]; then max=$LIGHT_LOAD_MAX
@@ -264,8 +267,12 @@ running() {   # RUNNING = how many jobs of my lane run (a slot above a limit tha
   for s in "$DIR/$NAME".*; do
     case "${s#"$DIR/$NAME."}" in *[!0-9]*) continue ;; esac
     [ -d "$s" ] || continue
-    # a stale slot is moved aside first (rename is atomic: of two waiters that both saw it stale, one wins)
-    if stale "$s"; then mv "$s" "$s.gone.$$" 2>/dev/null && rm -rf "$s.gone.$$"; else RUNNING=$((RUNNING + 1)); fi
+    # a stale slot is moved aside first (rename is atomic: of two waiters that both saw it stale, one wins); if a new job
+    # took it over since I looked, it is moved back
+    if ! stale "$s"; then RUNNING=$((RUNNING + 1))
+    elif mv "$s" "$s.gone.$$" 2>/dev/null; then
+      if stale "$s.gone.$$"; then rm -rf "$s.gone.$$"; else mv "$s.gone.$$" "$s"; RUNNING=$((RUNNING + 1)); fi
+    fi
   done
 }
 holders() {
@@ -288,7 +295,9 @@ if [ -n "$(find "$KEPT" -mmin -10 2>/dev/null)" ] && mv "$KEPT" "$KEPT.$$" 2>/de
 case "$CAME" in ""|*[!0-9]*) CAME=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1e6') ;; esac
 find "$Q" -name 'kept.*' -mmin +10 -delete 2>/dev/null
 TICKET="$Q/$CAME-$SIZE-$$"
-printf '%s' "$JOB" > "$TICKET"
+NOTE=""
+ticket() { printf '%s\n%s\n' "$JOB" "$NOTE" > "$Q/.new.$$" && mv -f "$Q/.new.$$" "$TICKET"; }   # the job, then why it waits, for --status
+ticket
 leave() { rm -f "$TICKET"; echo "$CAME" > "$KEPT"; }   # not run: the same command called again soon keeps its place
 trap 'leave; exit 143' TERM; trap 'leave; exit 130' INT; trap 'leave; exit 129' HUP
 ahead() {   # how many wait before me in my line; a waiter that is gone loses its place. $1 = stop counting there
@@ -307,10 +316,10 @@ ahead() {   # how many wait before me in my line; a waiter that is gone loses it
 
 SECONDS=0; said="" next=0 braked=0 BUSY="" WHY=""
 came_s=$((CAME / 1000000)); now_s=$(date +%s); before=$((now_s - came_s)); [ "$before" -ge 0 ] || before=0   # waited in an earlier call
-YWAIT="${LIGHT_YIELD_SECS:-300}"
+YWAIT="${LIGHT_YIELD_SECS:-300}"; { [ "$YWAIT" -ge 0 ] && [ "$YWAIT" -le 300 ]; } 2>/dev/null || YWAIT=300   # see the header: never above 300
 while :; do
   lane; running; state=""
-  [ -e "$TICKET" ] || printf '%s' "$JOB" > "$TICKET"
+  [ -e "$TICKET" ] || ticket
   if [ "$RUNNING" -ge "$MAX" ]; then state=slot
   elif [ "$(ahead 1)" != 0 ]; then state=line
   elif [ "${LIGHT_YIELD:-}" = 1 ] && brake; then
@@ -324,6 +333,13 @@ while :; do
     fi
     state=slot   # someone was faster
   fi
+  case "$state" in
+    slot) if [ "$RUNNING" -ge "$MAX" ]; then note="all $MAX places are taken"; else note="another job was quicker; it looks again in a moment"; fi ;;
+    line) note="it is not first in line; the jobs above it go first" ;;
+    cpu)  note="the CPU is busy ($WHY) and this bridge gives way; after $YWAIT s in line it runs anyway, if no other job of its lane does" ;;
+    *)    note="$WHY, and another job of its lane runs; it starts when that job ends or memory is free again" ;;
+  esac
+  [ "$note" = "$NOTE" ] || { NOTE="$note"; ticket; }
   # say what it waits for: at once, when the reason changes, and every REPORT seconds
   if [ "$state" != "$said" ] || [ "$SECONDS" -ge "$next" ]; then
     still=""; [ "$said" = "$state" ] && still="still waiting after ${SECONDS}s. "

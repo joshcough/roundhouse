@@ -313,49 +313,90 @@ test("light.sh: a slot whose pid belongs to another process now is stale", {skip
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
-test("light.sh brake: short of memory a big job waits and says so, a small one goes on; the limits file sets the numbers", () => {
+// to-do #2776: free swap says nothing on a Mac (macOS adds swap as it goes); the kernel's memory pressure level does.
+const calm = {LIGHT_YIELD: "1", LIGHT_LOAD_CMD: "echo 1", LIGHT_LOAD_MAX: "4", LIGHT_LANE: "big", LIGHT_WAIT_SECS: "0"};   // CPU idle, a big job, one look
+
+test("light.sh brake: at critical memory pressure (4) a second big job waits and says so; alone, small, or at a lower level it goes on", () => {
   const dir = lockDir(), limits = t => fs.writeFileSync(path.join(dir, "limits"), "max=2\nsmall=2\n" + t);
-  const run = (mem, lane = "big", more = {}) => { const r = light(dir, ["true"], {LIGHT_YIELD: "1", LIGHT_LOAD_CMD: "echo 1", LIGHT_LOAD_MAX: "4", LIGHT_MEM_CMD: `echo ${mem}`, LIGHT_LANE: lane, LIGHT_WAIT_SECS: "0", ...more}); free(dir, "slot.1"); free(dir, "small.1"); return r; };
+  const run = (mem, more = {}) => { const r = light(dir, ["true"], {...calm, LIGHT_MEM_CMD: `echo ${mem}`, ...more}); free(dir, "slot.2"); free(dir, "small.1"); return r; };
   try {
-    limits("compressor_mb=20000\n");
-    const swap = run("12900 1400 5000"); assert.equal(swap.status, 75); assert.match(swap.stderr, /short of memory \(swap has 1400 MB free, limit 1536\); a big job waits for memory/);
-    const comp = run("0 0 25000"); assert.equal(comp.status, 75); assert.match(comp.stderr, /the compressor holds 25000 MB, limit 20000/);
-    assert.equal(run("12900 1400 25000", "small").status, 0, "a small job does not wait for memory");
-    assert.equal(run("12900 1400 25000", "big", {LIGHT_YIELD: ""}).status, 0, "a bridge that does not give way has no brake");
-    assert.equal(run("700 1300 5000").status, 0, "little swap in use: macOS adds more as it goes");
-    assert.equal(run("12900 4000 5000").status, 0);
-    limits("compressor_mb=0\nswap_free_mb=1000\n"); assert.equal(run("12900 1400 25000").status, 0, "0 turns one off, a lower number lets it in");
-    limits("compressor_mb=0\nswap_free_mb=0\n"); assert.equal(run("12900 0 25000").status, 0);
+    limits("compressor_mb=20000\n"); hold(dir, 1, process.pid);   // one big job runs
+    const crit = run("4 5000"); assert.equal(crit.status, 75); assert.match(crit.stderr, /short of memory \(macOS says memory pressure is critical, level 4\); a big job waits for memory/);
+    const comp = run("1 25000"); assert.equal(comp.status, 75); assert.match(comp.stderr, /the compressor holds 25000 MB, limit 20000/);
+    for (const level of [1, 2]) assert.equal(run(level + " 5000").status, 0, "level " + level + " is not critical");
+    assert.equal(run("4 25000", {LIGHT_LANE: "small"}).status, 0, "a small job does not wait for memory");
+    assert.equal(run("4 25000", {LIGHT_YIELD: ""}).status, 0, "a bridge that does not give way has no brake");
+    assert.equal(run("").status, 0, "a machine that cannot say: no brake");
+    limits("compressor_mb=0\nswap_free_mb=0\n"); assert.equal(run("4 25000").status, 0, "0 still turns each check off");
+    limits("compressor_mb=0\nswap_free_mb=99999999\n"); assert.equal(run("1 5000").status, 0, "an old swap_free_mb does no harm");
+    assert.equal(run("4 5000").status, 75, "and does not turn the pressure check off");
+    free(dir, "slot.1"); limits("compressor_mb=20000\n");
+    const alone = light(dir, ["echo", "ran"], {...calm, LIGHT_MEM_CMD: "echo 4 25000"});
+    assert.equal(alone.status, 0, "no big job runs: it starts at once"); assert.equal(alone.stdout, "ran\n"); assert.equal(alone.stderr, "");
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
-test("light.sh brake: reads swap and the compressor from the Mac's own tools", {skip: process.platform !== "darwin"}, () => {
-  const dir = lockDir(), bin = path.join(dir, "bin"); fs.mkdirSync(bin);
-  const fake = (swapFree, pages) => {
-    fs.writeFileSync(path.join(bin, "sysctl"), `#!/bin/sh\ncase "$2" in vm.swapusage) echo "total = 14336.00M  used = 12932.00M  free = ${swapFree}M  (encrypted)" ;; hw.memsize) echo 68719476736 ;; *) echo 16 ;; esac\n`, {mode: 0o755});
+test("light.sh brake: reads the pressure level and the compressor from the Mac's own tools, and never free swap", {skip: process.platform !== "darwin"}, () => {
+  const dir = lockDir(), bin = path.join(dir, "bin"); fs.mkdirSync(bin); hold(dir, 1, process.pid);
+  const fake = (level, pages) => {
+    fs.writeFileSync(path.join(bin, "sysctl"), `#!/bin/sh\ncase "$2" in vm.swapusage) echo "total = 14336.00M  used = 14335.00M  free = 1.00M  (encrypted)" ;; kern.memorystatus_vm_pressure_level) echo ${level} ;; hw.memsize) echo 68719476736 ;; *) echo 16 ;; esac\n`, {mode: 0o755});
     fs.writeFileSync(path.join(bin, "vm_stat"), `#!/bin/sh\necho "Mach Virtual Memory Statistics: (page size of 16384 bytes)"\necho "Pages stored in compressor:   9999999."\necho "Pages occupied by compressor:   ${pages}."\n`, {mode: 0o755});
-    const r = light(dir, ["true"], {LIGHT_YIELD: "1", LIGHT_LOAD_CMD: "echo 1", LIGHT_LANE: "big", LIGHT_WAIT_SECS: "0", PATH: bin + ":" + process.env.PATH}); free(dir, "slot.1"); return r;
+    const r = light(dir, ["true"], {...calm, LIGHT_LOAD_MAX: "", PATH: bin + ":" + process.env.PATH}); free(dir, "slot.2"); return r;
   };
   try {
-    assert.match(fake("1404.00", 1000).stderr, /swap has 1404 MB free/);
-    assert.match(fake("5000.00", 1582254).stderr, /the compressor holds 24722 MB, limit 19660/, "30% of 64 GB");
-    assert.equal(fake("5000.00", 1000).status, 0);
+    assert.equal(fake(1, 1000).status, 0, "1 MB of swap free: goes on"); assert.equal(fake("", 1000).status, 0, "no level to read: goes on");
+    assert.match(fake(4, 1000).stderr, /memory pressure is critical/);
+    assert.match(fake(1, 1582254).stderr, /the compressor holds 24722 MB, limit 19660/, "30% of 64 GB");
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
 test("light.sh brake: after LIGHT_YIELD_SECS one job of a lane runs alone, never a second beside it; CPU is the average of three looks", () => {
-  const dir = lockDir(), busy = {LIGHT_YIELD: "1", LIGHT_LANE: "big", LIGHT_LOAD_CMD: "echo 1", LIGHT_LOAD_MAX: "4", LIGHT_MEM_CMD: "echo 12900 100 100", LIGHT_WAIT_SECS: "0"};
+  const dir = lockDir(), busy = {...calm, LIGHT_LOAD_CMD: "echo 9", LIGHT_MEM_CMD: "true"};
   try {
     const alone = light(dir, ["echo", "ran"], {...busy, LIGHT_YIELD_SECS: "0"});
-    assert.equal(alone.status, 0, alone.stderr); assert.match(alone.stderr, /still short of memory after \d+s .*no other heavy job runs; going on alone/);
+    assert.equal(alone.status, 0, alone.stderr); assert.match(alone.stderr, /still short of cpu after \d+s .*no other heavy job runs; going on alone/);
     hold(dir, 1, process.pid);
     const second = light(dir, ["echo", "ran"], {...busy, LIGHT_YIELD_SECS: "0"});
-    assert.equal(second.status, 75, "one big job runs: this one waits for the memory"); assert.match(second.stderr, /waits for memory/);
+    assert.equal(second.status, 75, "one big job runs: this one waits for the CPU"); assert.match(second.stderr, /waiting for CPU/);
     free(dir, "slot.1");
     const n = path.join(dir, "n"), seq = `echo x >> ${n}; case $(wc -l < ${n}) in *1) echo 9 ;; *) echo 1 ;; esac`;
-    assert.equal(light(dir, ["true"], {...busy, LIGHT_MEM_CMD: "true", LIGHT_LOAD_CMD: seq}).status, 0, "9, 1, 1: not busy");
+    assert.equal(light(dir, ["true"], {...busy, LIGHT_LOAD_CMD: seq}).status, 0, "9, 1, 1: not busy");
     assert.equal(fs.readFileSync(n, "utf8"), "x\nx\nx\n");
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+// Dec 24: the first in line had LIGHT_YIELD_SECS=3600, so the whole line stood still behind it with every slot free.
+test("light.sh brake: LIGHT_YIELD_SECS can shorten the 5 minutes, never stretch them: the first in line holds up everyone behind it", () => {
+  const dir = lockDir(), job = ["echo", "ran"], busy = {...calm, LIGHT_LOAD_CMD: "echo 9", LIGHT_MEM_CMD: "true"};
+  const waited = secs => { for (const f of fs.readdirSync(path.join(dir, "queue"))) if (f.startsWith("kept.")) fs.writeFileSync(path.join(dir, "queue", f), (Date.now() - secs * 1000) * 1000 + "\n"); };   // as if it came then
+  try {
+    for (const more of [{LIGHT_YIELD_SECS: "3600"}, {LIGHT_YIELD_SECS: "5m"}, {}]) {
+      assert.equal(light(dir, job, {...busy, ...more}).status, 75, "just came: it waits");
+      waited(200); assert.equal(light(dir, job, {...busy, ...more}).status, 75, "200 s: it still waits");
+      waited(310); const r = light(dir, job, {...busy, ...more});
+      assert.equal(r.status, 0, JSON.stringify(more) + r.stderr); assert.match(r.stderr, /going on alone/); free(dir, "slot.1");
+    }
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh --status says in plain words why each job waits", async () => {
+  const dir = lockDir(), jobs = [], cpu = path.join(dir, "cpu"), mem = path.join(dir, "mem");
+  const status = () => light(dir, ["--status"], {LIGHT_SAMPLE_SECS: "0.1"}).stdout;
+  const says = re => until("--status says " + re, () => re.test(status()));
+  try {
+    hold(dir, 1, process.pid); hold(dir, 2, process.pid); fs.writeFileSync(cpu, "1\n"); fs.writeFileSync(mem, "4 100\n");
+    const env = {...calm, LIGHT_WAIT_SECS: "", LIGHT_LOAD_CMD: "cat " + cpu, LIGHT_MEM_CMD: "cat " + mem};
+    jobs.push(start(dir, ["echo", "one"], env)); await until("one waits", () => tickets(dir).length === 1);
+    jobs.push(start(dir, ["echo", "two"], env));
+    await says(/  1\. big  pid \d+  0 min  echo one\n     why: all 2 places are taken\n  2\. big  pid \d+  0 min  echo two\n     why: all 2 places are taken\n/);
+    free(dir, "slot.2");
+    await says(/echo one\n     why: macOS says memory pressure is critical, level 4, and another job of its lane runs; it starts when that job ends or memory is free again\n[^\n]*echo two\n     why: it is not first in line/);
+    fs.writeFileSync(cpu, "9\n"); fs.writeFileSync(mem, "1 100\n");
+    await says(/echo one\n     why: the CPU is busy \(load 9, limit 4\) and this bridge gives way; after 300 s in line it runs anyway, if no other job of its lane does\n/);
+    fs.writeFileSync(cpu, "1\n");
+    for (const j of jobs) { assert.equal(await j.ended, 0, j.err); }
+    assert.deepEqual(tickets(dir), []);
+  } finally { for (const j of jobs) stop(j); fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
 test("light.sh lane guess: a wrapper around a simulator script is big, two levels down; comments and light.sh itself do not count", () => {

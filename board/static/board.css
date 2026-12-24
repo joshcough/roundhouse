@@ -2143,7 +2143,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 /* story #414: Ask Claude on a story's row, its page sections and the graph; Secondary chips, a Primary send, 44 px on a touch screen */
 .plan-row-ask { display: flex; justify-content: flex-end; padding: 0 12px 8px; }
 .plan-page-ask { margin-top: 10px; }
-.chip.plan-ask-btn { font-size: 13px; min-height: 32px; padding: 0 12px; border-radius: 10px; cursor: pointer; color: var(--text); }
+.chip.plan-ask-btn { font-size: 13px; min-height: 36px; padding: 0 12px; border-radius: 10px; cursor: pointer; color: var(--text); }
 .plan-part-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .plan-part-head .plan-part { margin: 0; }
 .plan-askbox { margin: 8px 12px 12px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }

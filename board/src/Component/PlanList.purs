@@ -68,7 +68,7 @@ replyButton :: forall w. String -> ReplyView -> HH.HTML w Action
 replyButton tid r =
   HH.button
     [ cls [ "chip", "plan-ask-btn", "plan-reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r.reply, testId tid
-    , HP.title ("Ask Claude about this in Chat: your message is tagged with " <> r.name)
+    , HP.title ("Reply in Chat: your message says it is about " <> r.name)
     , HP.attr (HH.AttrName "aria-label") ("Reply to Claude about " <> r.name <> ": " <> (if S.length r.title > 80 then S.take 79 r.title <> "…" else r.title))
     ]
     [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩ " ], HH.text "Reply" ]

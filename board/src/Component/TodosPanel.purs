@@ -39,7 +39,7 @@ import Component.Action (Action(..))
 import Component.JobPartsView (jobPartsList)
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
+import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, withoutTitle, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (all, any, range, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null, sortWith)
 import Data.Map (Map)
@@ -49,6 +49,7 @@ import Data.String (joinWith, trim)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Utils.Details (foldTodo)
 import Utils.Time (ago, stamp)
 
 type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int, changeOne :: String, held :: Array { id :: Int, text :: String, touch :: String } } -- held (to-do #2475): rows his tick moved, kept where they were, each with its line
@@ -231,6 +232,7 @@ renderWithFilters filtersOpen p =
       busy = any (\x -> elem x p.ticking) movable
       m = length movable
       what = if n == 1 then "1 to-do" else show n <> " to-dos"
+      moveWords = if back then (if m == 1 then "Bring it back" else "Bring " <> (if m == n then "all " else "") <> show m <> " back") else if m == 1 then "Move it to Later" else "Move " <> (if m == n then "all " else "") <> show m <> " to Later"
     in
       HH.div [ cls [ "todo-group", clsIf folded "folded" ], testId tid ]
         ( [ HH.div [ cls [ "todo-group-head" ] ]
@@ -253,10 +255,12 @@ renderWithFilters filtersOpen p =
                   , HP.type_ HP.ButtonButton
                   , HP.disabled busy
                   , HE.onClick \_ -> LaterGroup movable (not back)
+                  , HP.attr (HH.AttrName "aria-label") moveWords
                   , HP.title (if back then "Every to-do of this group in Later goes back to its own column: Needs you or Claude's work" else if m == 1 then "Out of this list until you bring it back; it stays whose it is. The group waits on the Later tab" else "Out of this list until you bring them back; each stays whose it is. The group waits on the Later tab")
                   , testId (tid <> ".move")
                   ]
-                  [ HH.text (if back then (if m == 1 then "Bring it back" else "Bring " <> (if m == n then "all " else "") <> show m <> " back") else if m == 1 then "Move it to Later" else "Move " <> (if m == n then "all " else "") <> show m <> " to Later") ]
+                  -- to-do #2663: on a narrow heading fewer words, so the button never takes a line of its own
+                  [ HH.span [ cls [ "move-long" ] ] [ HH.text moveWords ], HH.span [ cls [ "move-short" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if back then "Bring back" else "Later") ] ]
               ]
           ]
             <> (if folded then [] else map (\t -> row (isBlockedRow t) t) g.rows)
@@ -547,8 +551,9 @@ renderWithFilters filtersOpen p =
   recBadge t o = if isRecommended t o then [ HH.span [ cls [ "q-rec-badge" ], testId ("ai.todos.recbadge." <> show t.id) ] [ HH.text "Recommended" ] ] else []
   detail t =
     HH.div [ cls [ "todo-detail" ], testId ("ai.todos.info." <> show t.id) ]
-      ( [ if isJust t.why || not (null t.steps) || isJust t.doneWhen then parts t else case t.detail of
-            Just d -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines d))
+      ( [ if hasParts then parts t else case t.detail of
+            Just _ | told.shown == "" -> HH.text ""
+            Just _ -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines told.shown))
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
         , jobPartsList ("ai.todos.info." <> show t.id) t -- story #460: every part, its worker and its PR
@@ -569,20 +574,27 @@ renderWithFilters filtersOpen p =
                   )
                 else Nothing
             , (\c -> fact "Change" "change" [ if c.gone then HH.span [ cls [ "dim" ], testId ("ai.todos.info.change." <> show t.id) ] [ HH.text (c.label <> " · gone") ] else HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("change:" <> c.id), testId ("ai.todos.info.change." <> show t.id) ] [ HH.text c.label ] ]) <$> changeLink p.changesLoaded p.changes t
-            , t.from >>= \f -> if isJust f.repo || isJust f.branch then Just (fact "Branch" "branch" [ HH.code_ [ HH.text (joinWith " · " (catMaybes [ f.repo, f.branch ])) ] ]) else Nothing
-            , t.from >>= _.worktree <#> \w -> fact "Worktree" "worktree" [ HH.code_ [ HH.text w ] ]
             , t.from >>= _.url <#> \u -> fact "Link" "link" [ HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ] ]
-            , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
-            , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
             , if null t.moves then Nothing else Just (fact "Moves" "moves" (map (\m -> HH.div_ [ HH.text (moveText m <> ", " <> stamp p.tz p.now m.at) ]) t.moves))
             , (\n -> fact "Note" "note" [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("note:" <> show n), HP.title "Show this note in Chat", testId ("ai.todos.info.notelink." <> show t.id) ] [ HH.text ("note #" <> show n) ] ]) <$> t.note
             ]
+          <> (if null proof then [] else [ Markdown.detailsFold ("ai.todos.proof." <> show t.id) proof ])
       )
     where
+    -- to-do #2666: how the work was checked, its commits and paths: noise until he asks, so folded under Details
+    hasParts = isJust t.why || not (null t.steps) || isJust t.doneWhen
+    told = foldTodo (if hasParts then fromMaybe "" t.why else withoutTitle t.title (fromMaybe "" t.detail))
+    proof = (if told.details == "" then [] else [ HH.div [ cls [ "detail-text" ] ] (map line (detailLines told.details)) ])
+      <> catMaybes
+            [ t.from >>= \f -> if isJust f.repo || isJust f.branch then Just (fact "Branch" "branch" [ HH.code_ [ HH.text (joinWith " · " (catMaybes [ f.repo, f.branch ])) ] ]) else Nothing
+            , t.from >>= _.worktree <#> \w -> fact "Worktree" "worktree" [ HH.code_ [ HH.text w ] ]
+            , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
+            , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
+            ]
     fact label key value = HH.div [ cls [ "fact" ], testId ("ai.todos.info." <> key <> "." <> show t.id) ] [ HH.span [ cls [ "fact-k", "dim" ] ] [ HH.text label ], HH.span [ cls [ "fact-v" ] ] value ]
     -- to-do #283: a short Why line, the steps as a numbered list, a Done-when line; each part's `code` and links as in chat
     parts r = HH.div [ cls [ "detail-text", "detail-parts" ], testId ("ai.todos.detail." <> show r.id) ] $ catMaybes
-      [ r.why <#> \w -> HH.div [ cls [ "part", "part-why" ], testId ("ai.todos.why." <> show r.id) ] [ HH.span [ cls [ "part-k" ] ] [ HH.text "Why" ], Markdown.renderRefs p.refs w ]
+      [ (if told.shown == "" then Nothing else Just told.shown) <#> \w -> HH.div [ cls [ "part", "part-why" ], testId ("ai.todos.why." <> show r.id) ] [ HH.span [ cls [ "part-k" ] ] [ HH.text "Why" ], Markdown.renderRefs p.refs w ]
       , if null r.steps then Nothing
         else if r.stepTicks then Just (HH.ol [ cls [ "part-steps", "step-checks" ], testId ("ai.todos.steps." <> show r.id) ] (mapWithIndex (stepRow r) r.steps))
         else Just (HH.ol [ cls [ "part-steps" ], testId ("ai.todos.steps." <> show r.id) ] (map (\x -> HH.li_ [ Markdown.renderRefs p.refs x ]) r.steps))

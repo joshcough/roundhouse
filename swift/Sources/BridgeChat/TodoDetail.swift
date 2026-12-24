@@ -12,6 +12,8 @@ public enum TodoDetailID {
     public static func agent(_ id: Int) -> String { "ai.todos.info.agent.\(id)" }
     public static func change(_ id: Int) -> String { "ai.todos.info.change.\(id)" }
     public static func branch(_ id: Int) -> String { "ai.todos.info.branch.\(id)" }
+    /// "Details", closed: how it was checked, its commits, branch and paths (to-do #2666).
+    public static func proof(_ id: Int) -> String { "ai.todos.proof.\(id)" }
     public static func worktree(_ id: Int) -> String { "ai.todos.info.worktree.\(id)" }
     public static func commit(_ id: Int, _ i: Int) -> String { "ai.todos.info.commit.\(id).\(i)" }
     public static func note(_ id: Int) -> String { "ai.todos.info.note.\(id)" }
@@ -81,12 +83,23 @@ struct TodoDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if t.hasParts { parts } else if let d = t.detail, t.hasDetail { lines(d) } else { none }
+            if t.hasParts { parts } else if t.hasDetail { if !told.shown.isEmpty { lines(told.shown) } } else { none }
             replyButton
             facts
+            if hasProof { DetailsFoldView(id: TodoDetailID.proof(t.id)) { proof } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(TodoDetailID.view(t.id))
+    }
+
+    // MARK: the proof, folded (to-do #2666)
+
+    /// The words he reads and the ones that wait under Details: how the work was checked, commits, paths, the worker.
+    private var told: DetailsFold.Fold { DetailsFold.todo((t.hasParts ? t.why : t.detail) ?? "") }
+
+    private var hasProof: Bool {
+        !told.details.isEmpty || t.from?.repo != nil || t.from?.branch != nil || t.from?.worktree != nil
+            || !(t.from?.commits ?? []).isEmpty || !(t.from?.files ?? []).isEmpty
     }
 
     // MARK: the detail, or nothing saved
@@ -117,7 +130,7 @@ struct TodoDetailView: View {
     /// To-do #283: a short Why line, the steps as a numbered list, a Done-when line.
     private var parts: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let w = t.why { part("Why", w).accessibilityIdentifier(TodoDetailID.why(t.id)) }
+            if t.why != nil, !told.shown.isEmpty { part("Why", told.shown).accessibilityIdentifier(TodoDetailID.why(t.id)) }
             if !t.steps.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(t.steps.enumerated()), id: \.offset) { i, s in
@@ -233,6 +246,59 @@ struct TodoDetailView: View {
         }
     }
 
+    private var proof: some View {
+        let f = t.from
+        return VStack(alignment: .leading, spacing: 6) {
+            if !told.details.isEmpty {
+                Text(TodoText.inline(told.details)).font(.footnote).foregroundStyle(dim).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let f, f.repo != nil || f.branch != nil {
+                fact("Branch") {
+                    Text([f.repo, f.branch].compactMap { $0 }.joined(separator: " \u{b7} ")).font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityIdentifier(TodoDetailID.branch(t.id))
+            }
+            if let w = f?.worktree {
+                fact("Worktree") {
+                    HStack(alignment: .top, spacing: 4) {
+                        Text(w).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                        copyButton(w, label: "Copy worktree path")
+                    }
+                }
+                .accessibilityIdentifier(TodoDetailID.worktree(t.id))
+            }
+            if let cs = f?.commits, !cs.isEmpty {
+                fact(cs.count == 1 ? "Commit" : "Commits") {
+                    FlowRow(spacing: 6) {
+                        ForEach(Array(cs.enumerated()), id: \.offset) { i, sha in
+                            Button { CopyText.put(sha) } label: {
+                                Text(TodoFrom.short(sha)).font(.system(.footnote, design: .monospaced))
+                                    .padding(.horizontal, 8).frame(minHeight: 30)
+                                    .overlay(Capsule().stroke(line, lineWidth: 1)).contentShape(Capsule())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Copy commit \(TodoFrom.short(sha))")
+                            .accessibilityIdentifier(TodoDetailID.commit(t.id, i))
+                        }
+                    }
+                }
+            }
+            if let fs = f?.files, !fs.isEmpty {
+                fact("Files") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(fs.enumerated()), id: \.offset) { _, p in
+                            Text(p).font(.system(.caption, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // MARK: the facts
 
     @ViewBuilder private var facts: some View {
@@ -268,50 +334,8 @@ struct TodoDetailView: View {
                     }
                 }
             }
-            if let f, f.repo != nil || f.branch != nil {
-                fact("Branch") {
-                    Text([f.repo, f.branch].compactMap { $0 }.joined(separator: " \u{b7} ")).font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityIdentifier(TodoDetailID.branch(t.id))
-            }
-            if let w = f?.worktree {
-                fact("Worktree") {
-                    HStack(alignment: .top, spacing: 4) {
-                        Text(w).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                        copyButton(w, label: "Copy worktree path")
-                    }
-                }
-                .accessibilityIdentifier(TodoDetailID.worktree(t.id))
-            }
             if let u = f?.url, let url = URL(string: u) {
                 fact("Link") { Link(u, destination: url).font(.footnote).lineLimit(2).truncationMode(.middle) }
-            }
-            if let cs = f?.commits, !cs.isEmpty {
-                fact(cs.count == 1 ? "Commit" : "Commits") {
-                    FlowRow(spacing: 6) {
-                        ForEach(Array(cs.enumerated()), id: \.offset) { i, sha in
-                            Button { CopyText.put(sha) } label: {
-                                Text(TodoFrom.short(sha)).font(.system(.footnote, design: .monospaced))
-                                    .padding(.horizontal, 8).frame(minHeight: 30)
-                                    .overlay(Capsule().stroke(line, lineWidth: 1)).contentShape(Capsule())
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Copy commit \(TodoFrom.short(sha))")
-                            .accessibilityIdentifier(TodoDetailID.commit(t.id, i))
-                        }
-                    }
-                }
-            }
-            if let fs = f?.files, !fs.isEmpty {
-                fact("Files") {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(fs.enumerated()), id: \.offset) { _, p in
-                            Text(p).font(.system(.caption, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
             }
             let waitChips = t.chips.filter { !$0.unblocks }, unblockChips = t.chips.filter(\.unblocks)
             if inSheet && !waitChips.isEmpty {

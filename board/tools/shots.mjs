@@ -922,7 +922,7 @@ async function rowsRun(port, out) {
 export const TICKET_CHECK = `JSON.stringify((() => {
   const long = "Left from Changelog fragments for piano-app: Defaults I picked: a fragment counts only when it is added or modified, so the release fold's deletions do not count, and the guard names the file it saw first and then the next one after that";
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const out = {cards: 0, multi: [], notCut: [], noHover: [], openOff: [], wide: []};
+  const out = {cards: 0, multi: [], notCut: [], noHover: [], openOff: [], wide: [], alone: []};
   for (const head of [...document.querySelectorAll(".ticket-head")].filter(vis)) {
     const id = (head.closest(".ticket") || {getAttribute: () => "?"}).getAttribute("data-testid");
     const t = head.querySelector(".ticket-title"), name = head.querySelector(".ticket-name"), open = head.querySelector(".ticket-link"); // to-do #2307: "#41" is the link; no Open button
@@ -940,7 +940,14 @@ export const TICKET_CHECK = `JSON.stringify((() => {
     if (head.querySelector(".ticket-open")) out.openOff.push(id + " still has an Open button");
     const rp = head.querySelector(".ticket-reply"); if (rp && matchMedia("(pointer: coarse)").matches && rp.getBoundingClientRect().height < 43.5) out.openOff.push(id + " Reply " + Math.round(rp.getBoundingClientRect().height) + " px tall");
     if (head.scrollWidth > head.clientWidth + 1) out.wide.push(id);
+    // to-do #2663: Reply shares its line with the title or a fact of the card, never a line of its own
+    if (rp && vis(rp)) { const r = (rp.querySelector(".act-face") && vis(rp.querySelector(".act-face")) ? rp.querySelector(".act-face") : rp).getBoundingClientRect(), mid = r.top + r.height / 2;
+      if (![t, ...head.querySelectorAll(".ticket-facts > *")].some(e => { const q = e.getBoundingClientRect(); return vis(e) && q.top <= mid && q.bottom >= mid; })) out.alone.push(id); }
   }
+  // an opened to-do: Reply on the title's line, its words small on every tab
+  for (const r of [...document.querySelectorAll(".row.todo > .row-head")].filter(vis)) { const b = r.querySelector(".row-reply"), l = r.querySelector(".lead"); if (b && l && !r.querySelector(".row-extra") && (r.parentElement.classList.contains("open") || r.querySelector(".row-back"))) { const q = b.getBoundingClientRect(), n = l.getBoundingClientRect(), m = q.top + q.height / 2; if (m < n.top || m > n.bottom) out.alone.push("to-do " + r.textContent.slice(0, 30)); } }
+  // the Later button of a to-do group shares its name's line
+  for (const g of [...document.querySelectorAll(".todo-group-head")].filter(vis)) { const mv = g.querySelector(".todo-group-move"), nm = g.querySelector(".todo-group-name"); if (mv && nm) { const a = mv.getBoundingClientRect(), n = nm.getBoundingClientRect(); if (a.top >= n.bottom || a.right > g.getBoundingClientRect().right + 1) out.alone.push("group " + nm.textContent); } }
   return out;
 })())`;
 async function ticketsRun(port, out) {
@@ -951,15 +958,15 @@ async function ticketsRun(port, out) {
   const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
   const workOnly = {...STATES.default, hidden: ["chat", "todos", "mrs"]};
   try {
-    for (const ts of ["default", "huge"]) for (const [w, touch] of [[390, true], [1280, false]]) {
+    for (const ts of ["default", "huge"]) for (const [w, touch] of [[390, true], [1100, false], [1280, false]]) { // 1100: four lanes, each narrow
       await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: 2400, deviceScaleFactor: 2, mobile: w < 500});
       await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
       await b.send("Page.navigate", {url}); await sleep(600);
-      await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); ${w >= 500 ? `localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(workOnly))});` : ""} })()`);
+      await b.evalJs(`(() => { localStorage.clear(); localStorage.setItem("board.textSize", ${JSON.stringify(ts)}); ${w >= 500 ? `localStorage.setItem("board.chat", "1"); localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(w === 1100 ? STATES.default : workOnly))});` : ""} })()`);
       await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
       if (w < 500) { await b.evalJs(`(() => { const t = [...document.querySelectorAll(".tabs .tab")].find(x => x.textContent.trim().startsWith("Work")); if (t) t.click(); })()`); await sleep(800); }
       const m = JSON.parse(await b.evalJs(TICKET_CHECK)); await sleep(200);
-      say(m.cards >= 2 && !m.multi.length && !m.notCut.length && !m.noHover.length && !m.openOff.length && !m.wide.length, `${w}px ${ts}: ${m.cards} ticket cards, a long title on one line with an ellipsis, hover and aria-label, the #n link on the title row, 44 px on touch`, m);
+      say(m.cards >= 2 && !m.multi.length && !m.notCut.length && !m.noHover.length && !m.openOff.length && !m.wide.length && !m.alone.length, `${w}px ${ts}: ${m.cards} ticket cards, Reply never on a line of its own, a long title on one line with an ellipsis, hover and aria-label, the #n link on the title row, 44 px on touch`, m);
       const f = path.join(out, `tickets-${w}-${ts}.png`);
       fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", clip: {x: 0, y: 0, width: w, height: 900, scale: 1}})).data, "base64"));
       console.log(`       picture ${f}`);

@@ -6,6 +6,7 @@ module Component.Markdown
   ( render
   , renderRefs
   , dataBlock
+  , detailsFold
   ) where
 
 import Prelude
@@ -15,6 +16,7 @@ import Component.Action (Action(..))
 import Component.Refs (RefCtx, refsHtml)
 import Data.Array (null)
 import Data.Maybe (Maybe(..), fromMaybe)
+import Data.String (trim) as S
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -27,6 +29,14 @@ render s = HH.div [ cls [ "md" ] ] (segments s >>= \sg -> case sg of
   Words w -> map block (parse w)
   Data d -> [ dataBlock d ])
 
+-- | The proof under a note or a to-do (Utils.Details): a small "Details", closed until he opens it.
+detailsFold :: forall w i. String -> Array (HH.HTML w i) -> HH.HTML w i
+detailsFold tid body =
+  HH.details [ cls [ "proof-fold" ], testAttr tid ]
+    [ HH.summary [ cls [ "proof-fold-sum" ], testAttr (tid <> ".summary") ] [ HH.span [ cls [ "proof-fold-word" ] ] [ HH.text "Details" ] ]
+    , HH.div [ cls [ "proof-fold-body" ], testAttr (tid <> ".body") ] body
+    ]
+
 -- | A JSON object or array in a message: folded, labelled "data" with its first keys; opened, the pretty-printed JSON.
 dataBlock :: forall w i. { summary :: String, pretty :: String } -> HH.HTML w i
 dataBlock d =
@@ -37,6 +47,8 @@ dataBlock d =
 
 block :: forall w. Block -> HH.HTML w Action
 block b = case b of
+  -- a copy block only when there is a message to pass on
+  Draft _ body | S.trim body == "" -> HH.text ""
   Draft who body ->
     let
       title = maybe' "Draft to send" ("To " <> _) who

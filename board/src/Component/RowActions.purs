@@ -163,7 +163,7 @@ render panel key b =
               , testId ("ai." <> panel <> ".reply." <> key)
               ]
               [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩" ]
-              , HH.span [ cls [ "reply-word" ] ] [ HH.text (fromMaybe b.reply.label (stripPrefix (Pattern "↩ ") b.reply.label)) ]
+              , HH.span [ cls [ "reply-word", "act-face" ] ] [ HH.text (fromMaybe b.reply.label (stripPrefix (Pattern "↩ ") b.reply.label)) ]
               ]
           ]
     )

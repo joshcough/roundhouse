@@ -1,0 +1,2 @@
+- Chat and To do: how the work was checked (test counts, commits, paths) waits under a small "Details", closed until you open it.
+- Work: a card's Reply is on the card's own line.

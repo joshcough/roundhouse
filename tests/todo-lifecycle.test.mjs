@@ -338,7 +338,7 @@ test("bridge: To-do line → started; done report → links, result row, handoff
 
   // its done report: Agents links, a result row, one handoff row, and row a ticked
   const report = "Done.\n" + "proof line\n".repeat(900) + block({handoff: [{who: "Ann", what: "re-review PR 33", link: "https://github.com/o/r/pull/33", draft: "Could you look again?"},
-    {who: "coordinator", what: "run the update script", draft: "run it"}, {who: "Claude", what: "restart the helper"}, {who: "the user", what: "try it on the tablet"}]});
+    {who: "coordinator", what: "run the update script", draft: "run it"}, {who: "Claude", what: "restart the helper"}, {who: "the user", what: "try it on the tablet"}, {who: "the user", what: "Ask the user to pick a colour"}]});
   await post("/v1/agents/auto", {event: "handback", agentId: "ag-e2e-1", phase: "post", text: report.slice(0, 8000), result: reportResult(report)});
   const ag = (await agents()).find(x => x.id === "ag-e2e-1");
   assert.deepEqual(ag.commits, ["abc1234"]); assert.equal(ag.branch, "todo-lifecycle");
@@ -349,15 +349,16 @@ test("bridge: To-do line → started; done report → links, result row, handoff
   const res = rows.find(x => x.kind === "result" && x.from && x.from.agent === "ag-e2e-1");
   assert.ok(res, "a result row"); assert.match(res.detail, /Proved by: tests\/x\.test\.mjs 12\/12 pass/); assert.deepEqual(res.from.commits, ["abc1234"]);
   const hand = rows.find(x => x.title === "Tell Ann: re-review PR 33");
-  assert.equal(hand.kind, "for-you"); assert.match(hand.detail, /```draft to=Ann\nCould you look again\?\n```/); assert.match(hand.detail, /^https:\/\/github\.com\/o\/r\/pull\/33/);
-  // #414: a handoff to the coordinator / Claude is never a for-you "Tell" row; one for the user is his own row
+  assert.match(hand.detail, /```draft to=Ann\nCould you look again\?\n```/); assert.match(hand.detail, /^https:\/\/github\.com\/o\/r\/pull\/33$/m); assert.match(hand.detail, /^The worker left this for Ann\./);
+  // to-do #2625: whoever a handoff is for, its row is the coordinator's: none lands on the user's own list by itself
   assert.equal(rows.some(x => /^Tell (coordinator|Claude|the user)/.test(x.title)), false, rows.map(x => x.title).join(" | "));
   const forAi = rows.filter(x => x.from && x.from.agent === "ag-e2e-1" && x.kind === "for-claude");
-  assert.deepEqual(forAi.map(x => x.title).sort(), ["restart the helper", "run the update script"]);
+  assert.deepEqual(forAi.map(x => x.title).sort(), ["A handoff from Build lifecycle", "Tell Ann: re-review PR 33", "restart the helper", "run the update script", "try it on the tablet"].sort());
   assert.match(forAi.find(x => x.title === "run the update script").detail, /```draft\nrun it\n```/);
   const mine = rows.find(x => x.title === "try it on the tablet");
-  assert.equal(mine.kind, "for-you");
-  assert.equal(rows.filter(x => x.from && x.from.agent === "ag-e2e-1" && x.kind === "for-you").length, 2, "Ann's row and the user's own row only");
+  assert.match(mine.detail, /^The worker left this for the user\. Do it yourself if you can\./); assert.doesNotMatch(mine.detail, /```|no draft/, "no message to pass on, no copy block");
+  assert.match(rows.find(x => x.title === "A handoff from Build lifecycle").detail, /^Ask the user to pick a colour$/m, "words the door refuses still arrive");
+  assert.equal(rows.filter(x => x.from && x.from.agent === "ag-e2e-1" && x.kind === "for-you").length, 0, "nothing on the user's list");
 
   // a second worker on row b asks a question: b stays open (started, "decision"); a failure sends it back to open
   await spawnEv("tu-2", b);

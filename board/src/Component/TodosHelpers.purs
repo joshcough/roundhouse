@@ -22,6 +22,7 @@ module Component.TodosHelpers
   , kindName
   , changeLink
   , detailLines
+  , withoutTitle
   , Line
   , Src(..)
   , srcs
@@ -78,7 +79,7 @@ import Data.Number as Number
 import Data.Array (filter, findIndex, index, last, length, mapMaybe, nub, sort)
 import Data.Array as Array
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
-import Data.String (Pattern(..), contains, joinWith, split, toLower)
+import Data.String (Pattern(..), contains, joinWith, split, stripSuffix, toLower, trim)
 import Data.String.CodeUnits (drop, take)
 import Data.String.CodeUnits as SCU
 import Utils.Markdown (draftInfo)
@@ -233,6 +234,13 @@ changeLink loaded cs t = do
 -- | A ```draft fence (a message for him to pass on) stays whole, fences and all, as words: Markdown draws it as the
 -- | draft card with its Copy button.
 type Line = { words :: String, command :: Boolean }
+
+-- | A detail that starts by saying the title again ("kim on lib-core#9: Is it so?", then "Is it so?"): the title is right
+-- | above it, so an opened row starts with what is new.
+withoutTitle :: String -> String -> String
+withoutTitle title d = case Array.uncons (split (Pattern "\n") d) of
+  Just { head, tail } | trim head /= "" && (trim head == trim title || isJust (stripSuffix (Pattern (": " <> trim head)) (trim title))) -> joinWith "\n" (Array.dropWhile (\l -> trim l == "") tail)
+  _ -> d
 
 detailLines :: String -> Array Line
 detailLines d = go (split (Pattern "\n") d) false [] []

@@ -294,7 +294,8 @@ stateDiagram-v2
   merge loops do that).
 - **Reports**: for a clean report the bridge does the coordinator's old work itself (`bridge/reports.mjs`): it checks
   the PR holds the report's commits and has merged (or is queued), writes the note from the proof, files `not_done` as
-  a to-do, ticks the brief's rows and adds a "Tell <who>" row per handoff. Only a report that needs a decision wakes
+  a to-do, ticks the brief's rows and adds a for-claude row per handoff (what a worker leaves for a person
+  never lands on the user's list by itself). Only a report that needs a decision wakes
   the coordinator (`REPORT` line).
 - **The keeper** (optional, `tools/keeper.mjs` every 120 s) starts a fresh main session when none has listened for a
   while, and notices a dead Claude login.

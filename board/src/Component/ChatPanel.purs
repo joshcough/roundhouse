@@ -42,6 +42,7 @@ import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
 import Web.Event.Event (EventType(..))
 import Utils.DataFold (quoteText, segments, Seg(..))
+import Utils.Details (foldNote)
 import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
@@ -553,6 +554,8 @@ itemView c = case c.it of
       let
         open = c.open
         nid = "ai.chat.note." <> show x.id
+        -- the proof folds under Details (to-do #2666)
+        words = foldNote (if null c.qs then x.text else withoutQuestionLines x.text)
       in
         HH.div
           [ cls [ "bubble", "theirs", clsIf open "reacting", clsIf (x.reaction /= Nothing) "has-reaction", clsIf x.starred "starred" ]
@@ -562,10 +565,10 @@ itemView c = case c.it of
           ]
           [ quote nid x.replyTo
           -- to-do #2015: in the bridge's away note ("#12 is saved…") a `#n` is his message: it links there, not to a to-do
-          , if null c.qs then Markdown.renderRefs (if isAwayNote x.text then msgRefs c.refs else c.refs) x.text
-            else let rest = withoutQuestionLines x.text in if trim rest == "" then HH.text "" else Markdown.renderRefs c.refs rest
+          , if not (null c.qs) && trim words.shown == "" then HH.text "" else Markdown.renderRefs (if null c.qs && isAwayNote x.text then msgRefs c.refs else c.refs) words.shown
           , if null c.qs then HH.text "" else HH.div [ cls [ "note-qs" ] ] (map (noteQ nid) c.qs)
           , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture c.images "Picture from Claude") x.images)
+          , if words.details == "" then HH.text "" else Markdown.detailsFold (nid <> ".details") [ Markdown.renderRefs c.refs words.details ]
           , HH.div [ cls [ "meta" ] ]
               [ case x.reaction of
                   Just r -> HH.button [ cls [ "reaction", "reaction-badge" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReactMenu x.id, HP.title "Your reaction: change it or take it off", testId (nid <> ".reaction") ] [ HH.text r ]

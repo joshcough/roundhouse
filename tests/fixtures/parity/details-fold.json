@@ -1,0 +1,96 @@
+{
+ "notes": [
+  {
+   "text": "Finished: Search. It finds old notes now.\nProved by: tests 12/12, commit 1a2b3c4 on the remote\nFor you: nothing\nLeft: the docs (to-do #12)",
+   "shown": "Finished: Search. It finds old notes now.\nFor you: nothing\nLeft: the docs (to-do #12)",
+   "details": "Proved by: tests 12/12, commit 1a2b3c4 on the remote"
+  },
+  {
+   "text": "The list keeps its place now, and it is merged. Proved by: board tests 40/40 and a run at 390 px. The reviewer signed off. It reaches your iPad with the next install.",
+   "shown": "The list keeps its place now, and it is merged. It reaches your iPad with the next install.",
+   "details": "Proved by: board tests 40/40 and a run at 390 px. The reviewer signed off."
+  },
+  {
+   "text": "Fixed: the menu closes on a tap outside. Proved by: menu.test 5/5. Not proved: on your iPad, until the next install. Want the same for the Filter menu?",
+   "shown": "Fixed: the menu closes on a tap outside. Not checked yet: on your iPad, until the next install. Want the same for the Filter menu?",
+   "details": "Proved by: menu.test 5/5."
+  },
+  {
+   "text": "The copy button is done. **Proved by:** 3 tests. **Not proved:** the whole suite, which GitHub runs.",
+   "shown": "The copy button is done.",
+   "details": "Proved by: 3 tests.\nNot proved: the whole suite, which GitHub runs."
+  },
+  {
+   "text": "Both are merged.\n\nProved by:\n- tests/search.test.mjs 14/14\n- a run at 1400 px\n\nTell me if the order looks wrong.",
+   "shown": "Both are merged.\n\nTell me if the order looks wrong.",
+   "details": "Proved by:\n- tests/search.test.mjs 14/14\n- a run at 1400 px"
+  },
+  {
+   "text": "Proved by: tests 3/3",
+   "shown": "Proved by: tests 3/3",
+   "details": ""
+  },
+  {
+   "text": "The rule is proved by: a list of examples.",
+   "shown": "The rule is proved by: a list of examples.",
+   "details": ""
+  },
+  {
+   "text": "Run this:\n```\nProved by: x\n```\nand look.",
+   "shown": "Run this:\n```\nProved by: x\n```\nand look.",
+   "details": ""
+  },
+  {
+   "text": "{\"proof\":\"Proved by: x\"}",
+   "shown": "{\"proof\":\"Proved by: x\"}",
+   "details": ""
+  },
+  {
+   "text": "The export works on every page (Proved by: 4 tests, all green). Send me the next one.",
+   "shown": "The export works on every page. Send me the next one.",
+   "details": "Proved by: 4 tests, all green."
+  },
+  {
+   "text": "Fixed the wrong total. Not proved: it still fails with an empty list.",
+   "shown": "Fixed the wrong total. Not checked yet: it still fails with an empty list.",
+   "details": ""
+  },
+  {
+   "text": "Nothing to report today.",
+   "shown": "Nothing to report today.",
+   "details": ""
+  }
+ ],
+ "todos": [
+  {
+   "text": "https://example.com/pr/4\nProof: tests 5/5\nscreenshots in /tmp/shots/a.png\n```draft to=Sam\nHi Sam, the export is ready.\n```\n(from worker Export fix's report)",
+   "shown": "https://example.com/pr/4\n```draft to=Sam\nHi Sam, the export is ready.\n```",
+   "details": "Proof: tests 5/5\nscreenshots in /tmp/shots/a.png\n(from worker Export fix's report)"
+  },
+  {
+   "text": "Proof: none given\nno draft\n(from worker Export fix's report)",
+   "shown": "",
+   "details": "Proof: none given\nNo message to pass on\n(from worker Export fix's report)"
+  },
+  {
+   "text": "Proved by: tests 9/9, commit 1a2b3c4\nNot done: the Windows build\nSummary: Search finds old notes\nChange: gh:o/r#4",
+   "shown": "Not done: the Windows build\nSummary: Search finds old notes",
+   "details": "Proved by: tests 9/9, commit 1a2b3c4\nChange: gh:o/r#4"
+  },
+  {
+   "text": "Open Settings and turn it on.\nCommit: 1a2b3c4\nPath: /Users/x/dev/app\n/Users/x/dev/app/shots/one.png\n1a2b3c4d\nThen tell Claude.",
+   "shown": "Open Settings and turn it on.\nThen tell Claude.",
+   "details": "Commit: 1a2b3c4\nPath: /Users/x/dev/app\n/Users/x/dev/app/shots/one.png\n1a2b3c4d"
+  },
+  {
+   "text": "Turn it on in Settings. Not proved: on your iPhone.",
+   "shown": "Turn it on in Settings. Not checked yet: on your iPhone.",
+   "details": ""
+  },
+  {
+   "text": "Just words, nothing else.",
+   "shown": "Just words, nothing else.",
+   "details": ""
+  }
+ ]
+}

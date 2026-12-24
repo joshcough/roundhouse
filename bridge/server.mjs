@@ -396,7 +396,7 @@ import {proofRefusal} from "./proof-note.mjs";
 import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS} from "./note-repeat.mjs";
 import {parseEvery} from "./recur.mjs";
 import {jobPartReadyText} from "./todo-job-parts.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, replyAsks, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, forYouRefusal, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, replyAsks, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -3390,10 +3390,14 @@ function todosStartFor(a, now = Date.now()) {
   } catch (err) { console.error("to-do start: " + err.message); return []; }
 }
 // A worker's delivered report (instructions-to-code plan, item 2), applied once (resultNew): the row's links from its
-// result block (commits, branch, change), a result row when it says done, one row per handoff (any status: for-you "Tell <who>" for a person, for-claude for the coordinator). The
+// result block (commits, branch, change), a result row when it says done, one for-claude row per handoff (any status), whoever it is for: the coordinator does it, or puts it on the user's list in
+// plain words (to-do #2625: a worker's handoff never lands there by itself). The
 // to-do ticks and reopenings follow from the settle (todos.mjs workCheck). The coordinator still reads the report, checks
 // it and sends the note. Answers whether the agents box changed (always: resultNew goes).
 const REPORT_HANDOFF_ROWS_MAX = 5;
+// A for-you row must stand on its own (todos.mjs forYouRefusal). BRIDGE_OLD_FOR_YOU=1: tests and the seeds only, which
+// need rows as they were stored before the rule.
+const forYouRule = () => process.env.BRIDGE_OLD_FOR_YOU !== "1";
 const FENCE = "`".repeat(3);
 function reportApply(box, a, now = Date.now()) {
   delete a.resultNew;
@@ -3414,12 +3418,15 @@ function reportApply(box, a, now = Date.now()) {
     }
     for (const h of (res.handoff || []).slice(0, REPORT_HANDOFF_ROWS_MAX)) {
       const who = handoffWho(h.who);
-      const draft = h.draft ? FENCE + "draft" + (who === "person" ? " to=" + h.who.replace(/[`\s]+/g, "_") : "") + "\n" + h.draft.split(FENCE).join("` ` `") + "\n" + FENCE : "no draft";
-      const detail = [h.link || "", "Proof: " + (res.proof || "none given"), draft, "(from worker " + label + "'s report)"].filter(Boolean).join("\n");
-      // Only a real person gets a for-you "Tell <who>" row; work handed to the coordinator / Claude is a for-claude row,
-      // and one the user himself must do is his own row, not "Tell you".
-      const row = who === "ai" ? {title: h.what, kind: "for-claude"} : who === "user" ? {title: h.what, kind: "for-you"} : {title: "Tell " + h.who + ": " + h.what, kind: "for-you"};
-      try { add({...row, detail, from: {agent: a.id}}); } catch (err) { console.error(`agent ${a.id}: handoff row: ${err.message}`); }
+      // a message to pass on is a block to copy that says who to send it to; none, no block
+      const draft = String(h.draft || "").trim() ? FENCE + "draft" + (who === "person" ? " to=" + h.who.replace(/[`\s]+/g, "_") : "") + "\n" + h.draft.split(FENCE).join("` ` `") + "\n" + FENCE : "";
+      const todo = who === "ai" ? "" : (who === "user" ? "The worker left this for the user." : "The worker left this for " + h.who + ".") + " Do it yourself if you can. If only the user can, put it on his list in plain words (--kind for-you with a why, the steps and a done-when), then tick this.";
+      const title = who === "person" ? "Tell " + h.who + ": " + h.what : h.what;
+      const detail = [todo, h.link || "", draft, "Proof: " + (res.proof || "none given"), "(from worker " + label + "'s report)"].filter(Boolean);
+      const row = {title, kind: "for-claude", detail: detail.join("\n"), from: {agent: a.id}};
+      try { add(row); } catch (err) { // words the door refuses ("Ask <the user> to ..."): the handoff still arrives, under a plain title
+        try { add({...row, title: "A handoff from " + label, detail: [title, ...detail].join("\n")}); } catch (err2) { console.error(`agent ${a.id}: handoff row: ${err2.message}`); }
+      }
     }
     if (made.length) {
       todosSave(TODOS_FILE, tbox);
@@ -5576,6 +5583,8 @@ const server = http.createServer(async (req, res) => {
       }
       const box = todosLoad(TODOS_FILE);
       todoAgentBox = null;
+      const vague = forYouRule() ? forYouRefusal(b) : ""; // to-do #2625
+      if (vague) { console.log("to-do refused (400): " + vague.slice(0, 160)); return json(res, 400, {error: {message: vague}}); }
       const o = {posted: true, changes: (changesCached() || {changes: []}).changes}; // issue #52: the changes its words name get linked
       let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent, todoFindChange, o); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       if (o.dup) { console.log(`to-do #${t.id}: added again (a repeat; the first one answers)`); return json(res, 200, {last: box.last, todo: todosRow(box, t.id), dup: t.id}); } // item 4: no twin

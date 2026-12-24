@@ -113,7 +113,7 @@ export function reportTriage(a, {reviewer = "UI review:", entry = null} = {}) {
   // the worker's own words (its question, a handoff's who and what) never go into the row: the coordinator reads them in the report
   if (one(res.question, 10)) why.push("it asks a question");
   const hands = (res.handoff || []).filter(h => handoffWho(h.who) !== "ai");
-  if (hands.length) why.push(hands.some(h => handoffWho(h.who) === "user") ? "a handoff for the user" : `a handoff for a person (${hands.length}): a "Tell" row for the user`);
+  if (hands.length) why.push(hands.some(h => handoffWho(h.who) === "user") ? "a handoff for the user" : `a handoff for a person (${hands.length}): a "Tell" row for you`);
   if (!one(res.proof, 10)) why.push("it gives no proof");
   if (/^\s*Story:/m.test(String(a.brief || ""))) why.push("a Story job: its STORIES check is the coordinator's");
   if (briefHasUiReview(a.brief, reviewer) && !(entry && entry.signoff && entry.signoff.ok)) why.push("a UI job whose reviewer has not signed off (--merge-signoff)");

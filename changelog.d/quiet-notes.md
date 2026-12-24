@@ -1,0 +1,3 @@
+- Notes and to-dos: how the work was checked (Proved by, test counts, commits, paths) is folded under a small "Details", closed until you open it; old ones too. A "Not proved" that changes what to expect stays in sight as "Not checked yet: ...".
+- A worker's handoff is now a row for the coordinator, never one on your own list. A for-you row needs a why, a step and a done-when, in plain words; the refusal says what to add.
+- Work tab: a card's Reply shares a line with its title or its facts, and an opened to-do's ends its title's line; on a phone every tab has the same small Reply. To do groups: the Later button is shorter on a narrow list, so it never wraps.

@@ -163,7 +163,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -1988,7 +1988,7 @@ handleAction = case _ of
     unless (s.native || s.planOrderBusy) do
       for_ (moveBy (planList s list) ref step) \place -> do
         planMove list ref place
-        liftEffect (focusById (PlanGroups.moveBtnId (if step < 0 then "up" else "down") list ref)) -- focus follows the story moved
+        liftEffect (focusMoved (PlanGroups.moveBtnId (if step < 0 then "up" else "down") list ref) (PlanGroups.moveBtnId (if step < 0 then "down" else "up") list ref)) -- focus follows the story moved
   ShowEnded b -> do
     H.modify_ _ { showEnded = b }
     liftEffect (if b then Prefs.set "changesShowEnded" "1" else Prefs.remove "changesShowEnded")
@@ -4838,7 +4838,7 @@ planMove list ref place = do
       for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
       s <- H.get
       let watcherOn = maybe false _.on (find (\w -> w.id == "stories") s.watchers)
-      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, bad: false, text: "Moved. Claude follows this order from now on" <> (if watcherOn then "; GitHub's order issue is updated at the Stories watcher's next check." else "; GitHub's order issue is updated once the Stories watcher is on.") } }
+      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, bad: false, text: "Moved. Claude works in this order from now on." <> (if watcherOn then " GitHub gets the new order at the Stories watcher's next check." else " GitHub gets the new order when the Stories watcher is on.") } }
     Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, text: "Not moved: " <> errorText e, bad: true } }
 
 -- | Story #414: when an Ask box closes, focus goes back to the chip that opened it (the graph's chooser has none).

@@ -56,6 +56,20 @@ export const boxToEnd = id => () => {
   requestAnimationFrame(() => { const el = document.getElementById(id); if (el) { el.scrollTop = el.scrollHeight; try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} } });
 };
 export const matchesAny = sel => () => { try { return document.querySelector(sel) !== null; } catch (_) { return false; } };
+// to-do #2480: after a touch arrow moved a story, once the list has redrawn: focus that story's arrow (the other one when
+// it is now disabled, at an end), bring its row into view and flash it, so a second tap moves the same story again
+export const focusMoved = id => alt => () => {
+  requestAnimationFrame(() => {
+    let el = document.getElementById(id);
+    if (!el || el.disabled) el = document.getElementById(alt);
+    if (!el) return;
+    const row = el.closest(".plan-drag-row");
+    if (row && row.scrollIntoView) row.scrollIntoView({block: "nearest"});
+    if (el.focus) el.focus({preventScroll: true});
+    const card = row && row.querySelector(".row");
+    if (card) { card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1800); }
+  });
+};
 export const focusById = id => () => {
   const el = document.getElementById(id);
   if (el && el.focus) el.focus();

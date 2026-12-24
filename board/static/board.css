@@ -2107,8 +2107,8 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-drag-body { flex: 1; min-width: 0; }
 .plan-drag-body > .plan-order-note { margin: 4px 0 2px 12px; }
 .plan-now { margin: 4px 0; font-size: 13px; color: var(--text); }
-.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: none; border: 1px solid transparent; border-radius: 10px; color: var(--dim); cursor: grab; touch-action: none; }
-.plan-grip:hover { background: var(--panel2); color: var(--text); border-color: var(--grid); }
+.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); cursor: grab; touch-action: none; }
+.plan-grip:hover { border-color: var(--accent); }
 .plan-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--text); }
 .plan-grip[aria-disabled="true"] { cursor: progress; }
 .grip-dots { width: 8px; height: 14px; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); background-size: 4px 5px; background-position: 0 0; }
@@ -2123,7 +2123,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
    and arrows). A touch screen gets an up and a down arrow (Secondary, 44 px) in place of the grip */
 .plan-drag-fixed { display: flex; align-items: stretch; gap: 4px; }
 .plan-grip-space { flex: none; width: 28px; }
-.plan-move, .plan-move-space { display: none; }
+.plan-move, .plan-move-space, .move-how-touch { display: none; }
 .plan-move { flex: none; flex-direction: column; gap: 4px; }
 .plan-move-btn { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; cursor: pointer; }
 .plan-move-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -2134,7 +2134,8 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .move-arrow.move-down { transform: translateY(-2px) rotate(225deg); }
 @media (max-width: 500px) { .plan-grip-space { width: 44px; } }
 @media (pointer: coarse) {
-  .plan-grip, .plan-grip-space { display: none; }
+  .plan-grip, .plan-grip-space, .move-how-mouse { display: none; }
+  .move-how-touch { display: inline; }
   .plan-move { display: flex; }
   .plan-move-space { display: block; flex: none; width: 44px; }
 }

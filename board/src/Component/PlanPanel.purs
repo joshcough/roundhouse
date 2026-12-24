@@ -165,7 +165,7 @@ render p =
               )
               rows
           )
-      hint tid t can = HH.p ([ cls [ "dim", "plan-work-hint" ] ] <> (if tid == "" then [] else [ testId tid ])) [ HH.text (t <> (if can then " " <> moveHow else "")) ]
+      hint tid t can = HH.p ([ cls [ "dim", "plan-work-hint" ] ] <> (if tid == "" then [] else [ testId tid ])) ([ HH.text t ] <> (if can then moveHowHtml else []))
     in
       [ HH.section [ cls [ "plan-group", "plan-workorder" ], testId "ai.plan.work" ]
           ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ("Up next " <> show (length up)) ]
@@ -250,13 +250,14 @@ render p =
     in
       HH.section [ cls [ "plan-group", "plan-upnext", "plan-drag-stories", clsIf (isJust dr.dragged) "dragging-on" ], testId "ai.plan.group.upNext" ]
         ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ((if wo.has then "Story order " else "Up next ") <> show (length up)) ] ]
-            <> (if null up then [] else [ HH.p [ cls [ "dim", "plan-drag-hint" ], testId "ai.plan.dragHint" ] [ HH.text ((if wo.has then "Ready stories join Up next in this order." else "Claude starts these from the top.") <> (if dr.can then " " <> moveHow else "")) ] ])
+            <> (if null up then [] else [ HH.p [ cls [ "dim", "plan-drag-hint" ], testId "ai.plan.dragHint" ] ([ HH.text (if wo.has then "Ready stories join Up next in this order." else "Claude starts these from the top.") ] <> (if dr.can then moveHowHtml else [])) ])
             <> maybe [] (\n -> [ empty "ai.plan.group.upNext.empty" n ]) note
             <> after
             <> [ HH.div [ cls [ "rows" ] ] (mapWithIndex (\i s -> dragWrap "stories" dr (length up) i s (PL.row "ai.plan" (item s))) up) ]
         )
   -- to-do #2480: how to move a story, said once above each list that can move
-  moveHow = "To move a story, drag its grip, or tap its arrows on a touch screen."
+  -- (UI review: only the words for the controls on this screen: CSS shows one of the two by the pointer)
+  moveHowHtml = [ HH.span [ cls [ "move-how-mouse" ] ] [ HH.text " To move a story, drag its grip, or focus the grip and press the up or down arrow key." ], HH.span [ cls [ "move-how-touch" ] ] [ HH.text " To move a story, tap its arrows." ] ]
   -- to-do #2480: one list a drag or an arrow moves in ("work": Up next's stories, "later": Later's, "stories": All
   -- stories' Story order): the row being dragged there, and whether it can move (the Mac's own board, two or more)
   dragOf :: String -> Array Story -> { list :: String, dragged :: Maybe { i :: Int, over :: Maybe Int }, can :: Boolean }

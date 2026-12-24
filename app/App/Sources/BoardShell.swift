@@ -463,6 +463,12 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript(js, in: nil, in: .page, completionHandler: nil)
     }
 
+    /// Story #512: the app's own picture of the screen he just took a screenshot of, to the page (Chat's tray).
+    func screenshot(_ d: Data) {
+        guard loaded, let js = PageScreenshot.script(d) else { return }
+        webView.evaluateJavaScript(js, in: nil, in: .page, completionHandler: nil)
+    }
+
     /// Story #152: Save transcript's file in the app's share sheet (Save to Files, Mail, AirDrop…); the page hears
     /// whether he finished it (BoardNative.shareScript), and keeps its mark only then. The file is written to a temp folder
     /// of its own and removed when the sheet closes.
@@ -775,6 +781,8 @@ struct BoardShellView: View {
         }
         // to-do #329: a notification's tap made another profile live: the page loads that bridge
         .onReceive(NotificationCenter.default.publisher(for: AppProfiles.switchedByPush)) { _ in reloadIfChanged() }
+        // story #512: he pressed the device's screenshot buttons (the system's own picture goes to Photos as always)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in takeScreenshot() }
         .onAppear {
             guard page == nil else { return }
             let p = BoardShellPage(dictation: BoardDictation.offered, handsFree: BoardHandsFree.offered)
@@ -881,6 +889,15 @@ struct BoardShellView: View {
         guard UIApplication.shared.applicationState == .active, !cards, !relay, !attachMenu else { return }
         attachShot = ScreenCapture.capture()
         attachMenu = true
+    }
+
+    /// Story #512: the screen as it is now goes to the page at once, before anything opens. Not while a native sheet is
+    /// up (PageScreenshot.takes); a pairing code or a token on the board itself is the page's to refuse.
+    private func takeScreenshot() {
+        let covered = page?.webView.window?.rootViewController?.presentedViewController != nil || cards || relay || attachMenu
+        guard PageScreenshot.takes(inFront: UIApplication.shared.applicationState == .active, covered: covered),
+              let d = ScreenCapture.capture() else { return }
+        page?.screenshot(d)
     }
 
     private var chip: some View {

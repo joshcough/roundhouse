@@ -11,6 +11,9 @@ module Component.ShotHelpers
   , Shot
   , FileRef
   , picture
+  , screenshot
+  , release
+  , going
   , shotLine
   , outgoing
   , outgoingAll
@@ -90,11 +93,27 @@ type Shot =
   , again :: Boolean
   -- | to-do #2291: the prepared picture's own object URL once it is up (the sent bubble draws it at once, never fetched back)
   , full :: String
+  -- | story #512: a screenshot the app took by itself says where it is from, and stays on this device until Send
+  , from :: Maybe { short :: String, whole :: String }
+  , held :: Boolean
   }
 
 -- | A picture in the tray (as before story #277).
 picture :: Int -> String -> Shot
-picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing, sent: -1.0, tries: 0, retryAt: 0.0, why: "", again: true, full: "" }
+picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing, sent: -1.0, tries: 0, retryAt: 0.0, why: "", again: true, full: "", from: Nothing, held: false }
+
+-- | Story #512: a screenshot the app took when he pressed the device's screenshot buttons. He may have wanted it only in
+-- | Photos, so nothing of it leaves the device before he presses Send (release).
+screenshot :: Int -> String -> { short :: String, whole :: String } -> Shot
+screenshot n url from = (picture n url) { from = Just from, held = true }
+
+-- | Send pressed: the held ones go with this message. One taken after that press waits for the next.
+release :: Array Shot -> Array Shot
+release = map _ { held = false }
+
+-- | What the message being sent carries.
+going :: Array Shot -> Array Shot
+going = filter (not <<< _.held)
 
 -- | A file in a message: where the bridge keeps it, his name for it and its size as the line says it.
 type FileRef = { path :: String, name :: String, size :: String }
@@ -206,7 +225,7 @@ room shots = max 0 (maxShots - length shots)
 myTurn :: Int -> Array Shot -> Boolean
 myTurn n shots = length (filter moving (A.takeWhile (\s -> s.n /= n) shots)) < 2
   where
-  moving s = isNothing s.path && isNothing s.line && isNothing s.error && s.retryAt <= 0.0
+  moving s = not s.held && isNothing s.path && isNothing s.line && isNothing s.error && s.retryAt <= 0.0
 
 -- | To-do #2270: how long before the next try of an upload the road dropped: 2, 4, 8, 16 s, then every 30 s (tries: the
 -- | failed tries so far, from 1). It goes on while the picture is in the tray: he can take it off, or press Try now.
@@ -218,7 +237,7 @@ retryWait tries = if tries >= 5 then 30000.0 else 1000.0 * toNumber (pow 2 (max 
 shotBadge :: Shot -> String
 shotBadge s
   | isJust s.error = "Failed"
-  | isJust s.path || isJust s.line = ""
+  | isJust s.path || isJust s.line || s.held = ""
   | s.retryAt > 0.0 = "Waiting"
   | s.sent < 0.0 = "Starting"
   | otherwise = show (min 99 (I.floor (s.sent * 100.0))) <> "%"

@@ -20,15 +20,17 @@ import Control.Alt ((<|>))
 
 import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (HandsFreeEvent(..), RoadEvent, attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
+import Bridge.NativeHelpers (HandsFreeEvent(..), RoadEvent, attachMessage, cardsMessage, decodeAttachEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
 import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
-import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, myTurn, outgoingAll, picture, ready, retryWait, room, shotName, tooMany)
+import Component.CaptureHelpers as Capture
+import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, going, myTurn, outgoingAll, picture, ready, release, screenshot, retryWait, room, shotName, tooMany)
 import Utils.Pictures as Pictures
 import Utils.PicCache as PicCache
+import Utils.Quiet (placeQuiet)
 import Utils.PicViewer as PicViewer
 import Component.PicViewer as PicViewerView
 import Web.File.File (File)
@@ -269,6 +271,7 @@ type State =
   , shots :: Array Shot -- his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md)
   , shotN :: Int
   , shotNote :: Maybe { text :: String, at :: Number } -- "only 4 fit", "only pictures": a line over the box for 8 s
+  , shotSaid :: Maybe { text :: String, go :: Boolean, at :: Number } -- story #512: "Screenshot is in Chat", for a few seconds
   , dropping :: Boolean -- files dragged over the chat pane
   , sending :: Boolean -- #1999: the outbox's head is on its way (Send stays live: the queue takes more)
   , sendError :: Maybe String
@@ -554,6 +557,7 @@ initialState i =
   , shots: []
   , shotN: 0
   , shotNote: Nothing
+  , shotSaid: Nothing
   , dropping: false
   , sending: false
   , sendError: Nothing
@@ -757,7 +761,45 @@ render s =
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
         <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet { id: c.id, label: maybe c.id _.label (find (\w -> w.id == c.id) s.watchers), card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos, loadedAt: c.loadedAt } ]) s.watcherCard else [])
         <> (if s.problem == Nothing then maybeOr [] (\d -> [ DiffPanel.sheet { sheet: d, comments: diffComments s d.target } ]) s.diff else [])
+        <> maybeOr [] (\l -> [ shotSaidLine l ]) s.shotSaid -- story #512
     )
+
+-- | Story #512: one short line about the screenshot he just took; the whole of it is the button to Chat. It floats (the
+-- | page never moves) where no button lies (Utils.Quiet).
+shotSaidLine :: forall w r. { text :: String, go :: Boolean | r } -> HH.HTML w Action
+shotSaidLine l =
+  HH.div [ cls [ "shot-said" ], HP.id "shot-said", testId "board.shotSaid", HP.attr (HH.AttrName "role") "status" ]
+    [ if l.go then HH.button [ HP.type_ HP.ButtonButton, HE.onClick \_ -> ShotLineGo, HP.title "Go to Chat", testId "board.shotSaid.go" ] [ HH.span_ [ HH.text l.text ], HH.span [ cls [ "shot-said-go" ] ] [ HH.text "Open" ] ]
+      else HH.span_ [ HH.text l.text ]
+    ]
+
+-- | Story #512: what is on screen, for the place a screenshot is from (the topmost sheet, else the lanes).
+lookOf :: State -> Capture.Look
+lookOf s = { sheet, lanes: map (paneTitle s) (viewOf s).panes }
+  where
+  ok = s.problem == Nothing
+  sheet
+    | isJust s.picViewer = Just "Picture"
+    | ok && isJust s.diff = Just "Changes"
+    | ok && isJust s.watcherCard = Just "Watcher run"
+    | ok && isJust s.graphWide = Just "Graph"
+    | s.updateOpen = Just "Update"
+    | s.keysOpen = Just "Keys"
+    | s.search.open = Just "Search"
+    | s.settingsOpen = Just "Settings"
+    | not ok = Just "Bridge problem"
+    | otherwise = Nothing
+
+-- | Story #512: a pairing code or a typed token on screen now (never taken into the tray).
+secretOf :: State -> Maybe String
+secretOf s = Capture.secretShown
+  { settings: s.settingsOpen
+  , qr: isJust s.phoneQr
+  , code: s.shell.pairing && s.shell.code /= ""
+  , pairing: maybe "" _.pairing s.profileForm
+  , token: fromMaybe "" (s.profileForm >>= _.token)
+  , askToken: if s.problem == Nothing then "" else s.tokenDraft
+  }
 
 -- | Story #322: the comments typed on a row's Changes and not sent yet.
 diffKey :: DiffTarget -> String
@@ -1687,7 +1729,7 @@ handleAction = case _ of
     -- on the state as it is now, never on `ad`: a tick answered meanwhile has added its hold (review: a row left under a resting pointer)
     if listHeld then H.modify_ \st -> st { holds = (TH.holdsTick true st.now st.holds).stay }
     else releaseHolds (\h -> not (null (TH.holdsTick false ad.now [ h ]).go))
-    H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
+    H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, shotSaid = if maybe0 (_.at) st.shotSaid + Capture.lineMs < st.now then Nothing else st.shotSaid, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
@@ -2247,6 +2289,7 @@ handleAction = case _ of
         handleAction Send
       _ -> when (KE.key e == "Escape") blur
   Send -> do
+    H.modify_ \st -> st { shots = release st.shots } -- story #512: his press; a screenshot in the tray goes up now, with this message
     s0 <- H.get
     -- #1999: a second Send while the app waits for dictated words sends the box now (Send is never a dead button)
     if not s0.native then handleAction SendNow
@@ -2282,16 +2325,17 @@ handleAction = case _ of
         now <- liftEffect nowMs
         H.modify_ _ { sendHintAt = 0.0 }
         let
-          text = outgoingAll (trim s.draft) (ready s.shots) (fileLines s.shots) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
+          mine = going s.shots -- story #512: a screenshot taken since he pressed Send stays in the tray
+          text = outgoingAll (trim s.draft) (ready mine) (fileLines mine) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
           reply = case s.replying of
             Just q | isJust (replyingChip s) -> Just (replyBody q)
             _ -> Nothing
-          o = { key: s.outboxKey + 1, text, words: trim s.draft, pics: length (ready s.shots) + length (fileLines s.shots), reply, answers: if isJust reply then _.on <$> replyAnswers s else Nothing, chip: if isJust reply then replyingChip s else Nothing, qid: Nothing, at: now, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
-        for_ s.shots \sh -> when (sh.url /= "") (dropImageUrl sh.url)
+          o = { key: s.outboxKey + 1, text, words: trim s.draft, pics: length (ready mine) + length (fileLines mine), reply, answers: if isJust reply then _.on <$> replyAnswers s else Nothing, chip: if isJust reply then replyingChip s else Nothing, qid: Nothing, at: now, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+        for_ mine \sh -> when (sh.url /= "") (dropImageUrl sh.url)
         -- to-do #2291: his pictures' own bytes become the pictures of the message: the Sending bubble draws them in
         -- the box the sent one has (nothing grows when it lands), and the sent one draws them without a fetch
-        let sent = A1007.mapMaybe (\sh -> if isJust sh.file || sh.full == "" then Nothing else (\name -> Tuple name sh.full) <$> (sh.path >>= shotName)) s.shots
-        st' <- H.modify \st -> st { outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", sendError = Nothing, sendWhenUp = false, atBottom = true, replying = Nothing, replyComment = false, shots = [], shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
+        let sent = A1007.mapMaybe (\sh -> if isJust sh.file || sh.full == "" then Nothing else (\name -> Tuple name sh.full) <$> (sh.path >>= shotName)) mine
+        st' <- H.modify \st -> st { outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", sendError = Nothing, sendWhenUp = false, atBottom = true, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
         liftEffect (Prefs.set "draft" "")
         liftEffect (Prefs.set "outbox" (encodeOutbox st'.outbox))
         jumpEnd
@@ -2332,6 +2376,14 @@ handleAction = case _ of
     fs <- liftEffect (Pictures.inputFiles e)
     addShots fs
   CopyText t e -> liftEffect (copyText t e) -- a draft's or code block's Copy: on the clipboard now, in the click's turn
+  ShotLineGo -> do -- story #512: Chat, with nothing over it
+    s <- H.get
+    when s.settingsOpen settingsClosed
+    when (isJust s.picViewer) (handleAction PicViewerClose)
+    when (isJust s.diff) (handleAction DiffClose)
+    H.modify_ \st -> (closePopovers st) { shotSaid = Nothing, settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, watcherCard = Nothing, graphWide = Nothing, updateOpen = false, keysOpen = false, search = st.search { open = false } }
+    when s.starredOpen (handleAction (ChatStarred false))
+    selectPane Chat
   RemoveShot n -> do
     s <- H.get
     do -- #1999: a message leaves the tray when it is queued, so the tray is always his to change
@@ -2680,6 +2732,19 @@ handleAction = case _ of
     docs <- liftEffect (Pictures.nativeDocs (map (\d -> { name: d.name, base64: d.base64 }) (filter (not <<< _.tooBig) a.files)))
     addShots (fs <> docs)
     for_ (filter _.tooBig a.files) \d -> addTooBig { name: d.name, size: d.size }
+  NativeEvent e | Just p <- decodeScreenshotEvent (Native.eventDetail e) -> do -- story #512: his screenshot buttons, on any screen
+    s <- H.get
+    unless (unpaired s.shell) do -- no Mac yet: no Chat to put it in
+      now <- liftEffect nowMs
+      let
+        seen = chatOn s && not s.starredOpen && isNothing (lookOf s).sheet
+        v = Capture.verdict { secret: secretOf s, room: room s.shots, chatSeen: seen }
+      fs <- if v.take then liftEffect (Pictures.nativeFiles [ p ]) else pure []
+      for_ fs (addPictureFrom (Just (Capture.placeOf (lookOf s))))
+      when v.full (H.modify_ _ { shotNote = Just { text: tooMany 0, at: now } })
+      unless (v.take && null fs) do
+        H.modify_ _ { shotSaid = v.line <#> \l -> { text: l.text, go: l.go, at: now } }
+        liftEffect (placeQuiet "shot-said")
   NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
   NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do -- to-do #352: the app's profiles and switches
     liftEffect (Kept.prune (Native.eventDetail e)) -- to-do #766: nothing stays kept of a profile that is gone
@@ -4005,11 +4070,15 @@ tooBigText :: String
 tooBigText = "too big: a file is at most 10 MB"
 
 addPicture :: forall o m. MonadAff m => MonadBridge m => File -> H.HalogenM State Action () o m Unit
-addPicture f = do
+addPicture = addPictureFrom Nothing
+
+-- | from: a screenshot the app took by itself (story #512) and where; made ready at once, but uploaded only after Send.
+addPictureFrom :: forall o m. MonadAff m => MonadBridge m => Maybe Capture.Place -> File -> H.HalogenM State Action () o m Unit
+addPictureFrom from f = do
     url <- liftEffect (Pictures.objectUrl f)
     st <- H.modify \st -> st { shotN = st.shotN + 1 }
     let n = st.shotN
-    H.modify_ \x -> x { shots = x.shots <> [ picture n url ] }
+    H.modify_ \x -> x { shots = x.shots <> [ maybe (picture n url) (screenshot n url) from ] }
     void $ H.fork $ whenM (awaitTurn n) do
       -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
       prep <- liftAff (attempt (Pictures.prepImage st.native f))
@@ -4024,7 +4093,7 @@ addPicture f = do
               setShot n _ { url = small }
               dropImageUrl url
               sz <- liftAff (Pictures.bytesSize p.bytes p.mime) -- to-do #2271: its box in the sent message
-              upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path })
+              whenM (awaitSend n) (upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path }))
               up <- inTray n
               for_ (up >>= _.path >>= shotName) \name -> do
                 keepShotSize name sz
@@ -4059,6 +4128,17 @@ awaitTurn n = do
   if not (any (\x -> x.n == n) shots) then pure false
   else if myTurn n shots then pure true
   else liftAff (delay (Milliseconds 60.0)) *> awaitTurn n
+
+-- | Story #512: a held screenshot waits for Send, then for its turn; anything else goes on at once. False once taken off.
+awaitSend :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Boolean
+awaitSend n = go false
+  where
+  go waited = inTray n >>= case _ of
+    Nothing -> pure false
+    Just sh
+      | sh.held -> liftAff (delay (Milliseconds 300.0)) *> go true
+      | waited -> awaitTurn n
+      | otherwise -> pure true
 
 -- | To-do #2270: one picture's or file's upload until it is up or he takes it off. How much is sent goes on its tile as
 -- | it goes (ShotSent). One the road dropped (no answer, a busy or broken answer: Outbox.retryable) is tried again by

@@ -363,16 +363,19 @@ render p =
       trouble = isJust (shotTrouble p.now sh)
       what = if isJust sh.file then "file" else "picture"
     in
-      HH.div [ cls [ "shot", clsIf (isJust sh.file) "file", clsIf (isJust sh.error) "failed", clsIf (sh.retryAt > 0.0) "waiting" ], testId ("ai.chat.shot." <> show sh.n) ]
+      HH.div [ cls [ "shot", clsIf (isJust sh.file) "file", clsIf (isJust sh.error) "failed", clsIf (sh.retryAt > 0.0) "waiting", clsIf (isJust sh.from) "from" ], testId ("ai.chat.shot." <> show sh.n) ]
         [ case sh.file of
             Just f -> fileChip f.name (sizeText f.size)
-            Nothing -> HH.img [ HP.src sh.url, HP.alt "Picture to send" ]
+            Nothing -> HH.img [ HP.src sh.url, HP.alt (maybe "Picture to send" (\f -> "Screenshot of " <> f.whole <> ", to send") sh.from) ]
         , HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title ("Take this " <> what <> " off"), HP.attr (HH.AttrName "aria-label") ("Take this " <> what <> " off"), testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.span [ cls [ "shot-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ] ]
         , if badge == "" then HH.text ""
           else HH.span [ cls [ "shot-state" ], testId ("ai.chat.shot." <> show sh.n <> ".state"), HP.attr (HH.AttrName "role") "status" ]
             [ HH.span [ cls [ "shot-words" ] ] [ HH.text (if isJust sh.file && badge /= "Failed" && badge /= "Waiting" then (if sh.sent < 0.0 then "Uploading" else "Uploading " <> badge) else badge) ]
             , if sh.sent >= 0.0 && not trouble && isNothing sh.error then HH.element (HH.ElemName "progress") [ cls [ "shot-bar" ], HP.attr (HH.AttrName "max") "100", HP.attr (HH.AttrName "value") (show (min 100 (I.floor (sh.sent * 100.0)))), HP.attr (HH.AttrName "aria-label") ("Uploading this " <> what) ] [] else HH.text ""
             ]
+        , case sh.from of -- story #512: where a screenshot is from, under its picture
+            Just f -> HH.span [ cls [ "shot-from" ], HP.title f.whole, HP.attr (HH.AttrName "aria-hidden") "true", testId ("ai.chat.shot." <> show sh.n <> ".from") ] [ HH.text f.short ]
+            Nothing -> HH.text ""
         ]
   -- to-do #2270: a picture or file in trouble, a line of its own under the tray: its thumbnail or name, why in words
   -- he can read, and 44 px buttons: Try now (a try again that waits), Try again (one that failed), Take it off

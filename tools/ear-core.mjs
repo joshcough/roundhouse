@@ -104,6 +104,11 @@ export function formatRows(msgs, {again = false} = {}) {
       if (!an || !(+an.todo > 0)) continue;
       out.push(`  answered: question to-do #${flat(Math.floor(+an.todo))} closed with "${q(an.answer)}"` + (an.card ? " (a card: the answer already went to the session that asked it; do not act on it twice)" : ""));
     }
+    // to-do #2487: his reply asked something back, so its question stays open (no follow-up row): answer him first
+    for (const so of Array.isArray(r.stillOpen) ? r.stillOpen.slice(0, 5) : []) {
+      if (!so || !(+so.todo > 0)) continue;
+      out.push(`  still open: question to-do #${flat(Math.floor(+so.todo))} is not answered: his reply asks something back. Answer him; the question closes on his pick${so.card ? "" : " or your --question-close"}`);
+    }
     // to-do #1052: his pick answered a question, and the bridge made (or linked) its follow-up row: name it and how it closes
     for (const fu of Array.isArray(r.followUps) ? r.followUps.slice(0, 5) : []) {
       if (!fu || !(+fu.todo > 0)) continue;

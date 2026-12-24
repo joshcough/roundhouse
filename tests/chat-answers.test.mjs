@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import path from "node:path";
-import {todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosLoneQuestion, todosQuestionCards, QUESTION_FREE_ANSWER_MAX} from "../bridge/todos.mjs";
+import {todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosLoneQuestion, todosQuestionCards, QUESTION_FREE_ANSWER_MAX, replyAsks, questionReopenable, todosAct} from "../bridge/todos.mjs";
 import {boardMessage} from "../bridge/board.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 import {testPort} from "./helpers/port.mjs";
@@ -225,4 +225,66 @@ test("bridge → watcher: the stored message keeps `answered`, and the watcher's
   const row = (polled.msgs || polled.rows || []).find(x => x.id === sent.id);
   assert.ok(row, JSON.stringify(polled).slice(0, 300));
   assert.ok(formatRows([row]).includes(`  answered: question to-do #${a.todo.id} closed with "yes"`), formatRows([row]).join("\n"));
+});
+
+// ---------------------------------------------------------------- to-do #2487: a reply that asks back answers nothing
+test("replyAsks: a question mark at the end or a question word first; a plain yes or a plain answer is not one", () => {
+  for (const x of ["What does the second one mean", "why not both", "  how long would it take  ", "Which is safer?", "is that safe", "Does it keep the old links", "keep the redirect?", "do we need it?\n(screenshot: /tmp/a.png)"]) assert.equal(replyAsks(x), true, x);
+  for (const x of ["", "yes", "Do it", "ok", "keep a redirect", "whatever you think is best", "doing it now is fine", "isolate it first", "red (recommended)"]) assert.equal(replyAsks(x), false, x);
+});
+
+test("todosQuestionsAnswered: a reply that asks back keeps the question open with no follow-up row; an option tap or a plain answer still closes", () => {
+  const b = box();
+  todosNoteQuestions(b, {id: 7, app: "chat", text: ONE}, 1);
+  const q = b.todos[0], rows = b.todos.length;
+  assert.deepEqual(todosQuestionsAnswered(b, {note: 7}, 2, "What does wait mean", {answers: true}), []);
+  assert.deepEqual(todosQuestionsAnswered(b, {todo: q.id}, 2, "would it break the links?", {answers: true}), []);
+  assert.deepEqual([q.done, q.followUp, b.todos.length], [false, undefined, rows], "still open, no follow-up row");
+  assert.deepEqual(todosQuestionsAnswered(b, {todo: q.id}, 3, "Yes Ship", {answers: true}), [q.id], "the option tap closes it");
+  assert.deepEqual([q.done, q.picked, q.pickedFree], [true, "yes ship", undefined]);
+  assert.equal(questionReopenable(q), false, "his option tap: the coordinator may not reopen it");
+  const c = box();
+  todosNoteQuestions(c, {id: 8, app: "chat", text: ONE}, 1);
+  const p = c.todos[0];
+  assert.deepEqual(todosQuestionsAnswered(c, {note: 8}, 2, "ship it after lunch", {answers: true}), [p.id], "a plain answer still closes it");
+  assert.deepEqual([p.done, p.picked, p.pickedFree], [true, "ship it after lunch", true]);
+  assert.ok(c.todos.find(t => t.id === p.followUp), "and makes its follow-up row");
+  assert.equal(questionReopenable(p), true, "his free words: the coordinator may reopen it");
+  todosAct(c, p.id, "undo", 4);
+  assert.deepEqual([p.done, p.picked, p.pickedFree, p.followUp, c.todos.length], [false, undefined, undefined, undefined, 1], "reopened; the untouched follow-up goes with it");
+});
+
+test("ear: a reply that asks back says its question is still open", () => {
+  const lines = formatRows([{id: 4, app: "chat", text: "what does wait mean", replyTo: {kind: "note", id: 3, snippet: "ship it?", stillOpen: [{todo: 9}]}},
+    {id: 5, app: "chat", text: "which is safer?", replyTo: {kind: "todo", id: 6, snippet: "Which branch?", stillOpen: [{todo: 6, card: true}]}}]);
+  assert.ok(lines.includes("  still open: question to-do #9 is not answered: his reply asks something back. Answer him; the question closes on his pick or your --question-close"), lines.join("\n"));
+  assert.ok(lines.includes("  still open: question to-do #6 is not answered: his reply asks something back. Answer him; the question closes on his pick"), lines.join("\n"));
+  assert.ok(!lines.some(l => l.startsWith("  answered:")), lines.join("\n"));
+});
+
+test("bridge: a reply that asks back leaves the question open and says so; --todo-undo reopens a free-text close, never an option tap", async t => {
+  const B = await startBridge(t), APP = pairedApp(path.join(B.jobs, "state"));
+  const send = body => call(B, "POST", "/v1/terminal", {app: "chat", ...body}, APP);
+  const a = await ask(B, "Rename the repo?");
+  const before = (await call(B, "GET", "/v1/todos")).body.todos.length;
+  const m = (await send({text: "What does rename change", replyTo: {kind: "note", id: a.note.id}, answers: true})).body;
+  assert.equal((await qrows(B)).find(r => r.id === a.todo.id).done, false, "his question back leaves it open");
+  assert.equal((await call(B, "GET", "/v1/todos")).body.todos.length, before, "no follow-up row");
+  assert.deepEqual([m.replyTo.stillOpen, m.replyTo.answered, m.replyTo.followUps], [[{todo: a.todo.id}], undefined, undefined]);
+  const polled = (await call(B, "GET", "/v1/terminal?app=chat&since=0")).body, row = (polled.msgs || polled.rows || []).find(x => x.id === m.id);
+  assert.ok(formatRows([row]).some(l => l.startsWith(`  still open: question to-do #${a.todo.id} is not answered`)), formatRows([row]).join("\n"));
+  await send({text: "yes, keep a redirect", replyTo: {kind: "note", id: a.note.id}, answers: true});
+  assert.equal((await qrows(B)).find(r => r.id === a.todo.id).done, true, "a plain answer closes it");
+  const undo = await call(B, "POST", "/v1/todos/" + a.todo.id + "/action", {action: "undo"}); // the coordinator's --todo-undo
+  assert.equal(undo.status, 200, "closed by his free words: the coordinator may reopen it");
+  assert.equal((await qrows(B)).find(r => r.id === a.todo.id).done, false);
+  await send({text: "no", replyTo: {kind: "note", id: a.note.id}, answers: true}); // his option tap
+  assert.equal((await qrows(B)).find(r => r.id === a.todo.id).done, true);
+  assert.equal((await call(B, "POST", "/v1/todos/" + a.todo.id + "/action", {action: "undo"})).status, 403, "his option tap: refused");
+  const c = {id: "qask-" + Date.now(), kind: "question", session: "s1", app: "chat", questions: [{question: "Which branch?", options: [{label: "main"}, {label: "release"}]}]};
+  await call(B, "POST", "/v1/asks", c);
+  const cr = (await qrows(B)).find(r => r.ask === c.id);
+  const cm = (await send({text: "which one is safer?", replyTo: {kind: "todo", id: cr.id}, answers: true})).body;
+  assert.equal((await call(B, "GET", "/v1/asks/" + c.id)).body.status, "open", "a card waits too");
+  assert.deepEqual(cm.replyTo.stillOpen, [{todo: cr.id, card: true}]);
 });

@@ -1,0 +1,2 @@
+- A chat reply to a question that is itself a question (it ends with "?" or starts with what, why, how, which, who, when, where, can, could, does, do, is or are) no longer closes the question or makes a follow-up row: the question stays open and the watcher line says it is still open. An option tap or a plain answer closes it as before.
+- The coordinator's `--todo-undo` can now reopen a question that a free-text reply closed; one closed by an option tap is still refused.

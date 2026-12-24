@@ -16,6 +16,7 @@ import {makeGh} from "../tools/stories.mjs";
 import {FAKE, issue} from "./helpers/fake-gh-stories.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
+import {pairedApp} from "./helpers/app-key.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
 
 const st = (ref, o = {}) => ({ref, title: "Story " + ref, url: "https://github.com/" + ref.replace("#", "/issues/"), open: true, trusted: true, rank: null, createdAt: "2026-12-01T00:00:00Z", why: "Because.", criteria: [{id: "AC1", text: "It works", done: false}], blockedBy: [], blocks: [], prs: [], ...o});
@@ -73,11 +74,11 @@ test("until the watcher says it wrote them, each sync gets his moves again; then
   assert.deepEqual(storiesMoves(talk, NOW + STORY_MOVE_KEEP_MS + 1), []);
 });
 
-test("the route is the Mac's keyed board's only, his tap only (the app's relay does not pass it yet)", () => {
+test("the route is on the Mac's keyed board and the app's board (to-do #2494), his tap only", () => {
   assert.ok(BOARD_ROUTES.has("POST /v1/stories/order") && boardRouteOk("POST", "/v1/stories/order"));
-  assert.ok(!APP_BOARD_ROUTES.has("POST /v1/stories/order") && !appBoardRouteOk("POST", "/v1/stories/order"));
-  assert.match(APP_BOARD_MAC_ONLY["/v1/stories/order"], /story #399/);
-  for (const [m, p] of [["GET", "/v1/stories/order"], ["POST", "/v1/stories/order/"], ["POST", "/v1/stories/orders"]]) assert.ok(!boardRouteOk(m, p), m + " " + p);
+  assert.ok(APP_BOARD_ROUTES.has("POST /v1/stories/order") && appBoardRouteOk("POST", "/v1/stories/order"));
+  assert.ok(!APP_BOARD_MAC_ONLY["/v1/stories/order"]);
+  for (const [m, p] of [["GET", "/v1/stories/order"], ["POST", "/v1/stories/order/"], ["POST", "/v1/stories/orders"]]) assert.ok(!boardRouteOk(m, p) && !appBoardRouteOk(m, p), m + " " + p);
   assert.deepEqual(["person", "claude", "unknown"].map(a => allows("story-order", a)), [true, false, false]);
 });
 
@@ -128,6 +129,16 @@ test("bridge: his drag reorders the plan and the Stop hook's ready stories at on
   // Claude's side (a local program with no key) may not drag: it ranks with stories.mjs rank
   const cli = await raw(B.port, "POST", "/v1/stories/order", {}, {ref: "o/a#4", top: true});
   assert.deepEqual([cli.status, cli.json.error.code], [403, "person-proof"]);
+  // to-do #2494: the app's board: unpaired or with a forged key refused, nothing moved; a paired phone's move goes through
+  const app = {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-device": "iphone-1"}, paired = {...app, ...pairedApp(B.state, {device: "iphone-1"})};
+  for (const h of [app, {...paired, "x-nr-app-key": "x".repeat(43)}, {...paired, "x-nr-device": "ipad-2"}]) {
+    const no = await raw(B.port, "POST", "/v1/stories/order", h, {ref: "o/a#4", top: true});
+    assert.deepEqual([no.status, no.json.error.code], [403, "person-proof"]);
+  }
+  assert.deepEqual((await picks()).stories.map(s => s.ref), ["o/a#2", "o/a#3", "o/a#4"], "a refusal moves nothing");
+  const phone = await raw(B.port, "POST", "/v1/stories/order", paired, {ref: "o/a#4", before: "o/a#3"});
+  assert.equal(phone.status, 200, phone.text);
+  assert.deepEqual((await picks()).stories.map(s => s.ref), ["o/a#2", "o/a#4", "o/a#3"], "the paired phone's move is the new order");
   const key = (/name="board-key" content="([^"]*)"/.exec((await raw(B.port, "GET", "/board/")).text) || [])[1];
   const keyed = {"x-board-key": key, "sec-fetch-site": "same-origin"};
   assert.equal((await raw(B.port, "POST", "/v1/stories/order", keyed, {ref: "o/a#4", before: "o/a#99"})).status, 409, "an anchor not in the order");

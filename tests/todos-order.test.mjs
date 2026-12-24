@@ -12,6 +12,7 @@ import {todosAdd, todosView, todosText, todosOrderBody, todosReorder, todoWorkCm
 import {workQueue, workOrderServed} from "../bridge/queue.mjs";
 import {BOARD_ROUTES, APP_BOARD_ROUTES, APP_BOARD_MAC_ONLY} from "../bridge/board.mjs";
 import {allows} from "../bridge/actor.mjs";
+import {pairedApp} from "./helpers/app-key.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
@@ -57,10 +58,10 @@ test("a move past another priority: the row takes the board's priority, as his o
   assert.deepEqual(readyIds(b), [n.id, h.id]);
 });
 
-test("the route: his board's only (the Mac's; not the app's relay yet), never Claude's", () => {
+test("the route: his board's only (the Mac's, or a paired device's: to-do #2494), never Claude's", () => {
   assert.ok(BOARD_ROUTES.has("POST /v1/todos/order"));
-  assert.ok(!APP_BOARD_ROUTES.has("POST /v1/todos/order"));
-  assert.match(APP_BOARD_MAC_ONLY["/v1/todos/order"], /#2496/);
+  assert.ok(APP_BOARD_ROUTES.has("POST /v1/todos/order"));
+  assert.ok(!APP_BOARD_MAC_ONLY["/v1/todos/order"]);
   assert.equal(allows("todo-order", "person"), true);
   assert.equal(allows("todo-order", "claude"), false);
 });
@@ -91,6 +92,16 @@ test("bridge: his drag of a to-do persists, the Plan's Up next, the Stop hook's 
   // Claude (a local program with no key) may not drag: it sets a step with --todo-order
   const cli = await raw(port, "POST", "/v1/todos/order", {}, {ids: [1, 4, 2, 3]});
   assert.deepEqual([cli.status, cli.json.error.code], [403, "person-proof"]);
+  // to-do #2494: the app's board: unpaired or with a forged key refused, nothing moved; a paired phone's move goes through
+  const app = {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-device": "iphone-1"}, paired = {...app, ...pairedApp(st, {device: "iphone-1"})};
+  for (const h of [app, {...paired, "x-nr-app-key": "x".repeat(43)}, {...paired, "x-nr-device": "ipad-2"}]) {
+    const no = await raw(port, "POST", "/v1/todos/order", h, {ids: [1, 3, 2, 4], id: 3});
+    assert.deepEqual([no.status, no.json.error.code], [403, "person-proof"]);
+  }
+  assert.deepEqual(await work(), [1, 2, 3, 4], "a refusal moves nothing");
+  const phone = await raw(port, "POST", "/v1/todos/order", paired, {ids: [1, 3, 2, 4], id: 3});
+  assert.equal(phone.status, 200, phone.text);
+  assert.deepEqual(await work(), [1, 3, 2, 4], "the paired phone's move is the new order");
   const key = (/name="board-key" content="([^"]*)"/.exec((await raw(port, "GET", "/board/")).text) || [])[1];
   const keyed = {"x-board-key": key, "sec-fetch-site": "same-origin"};
   assert.equal((await raw(port, "POST", "/v1/todos/order", keyed, {ids: [1, 1]})).status, 400);

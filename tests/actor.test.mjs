@@ -22,10 +22,11 @@ const LOGIN = "user@example.test", IPAD = "100.64.0.20", MAC = "100.64.0.10";
 
 // What each rule allows, written out once more by hand: a change to RULES must change this too.
 const WANT = {
+  "todo-order": ["person"], // to-do #2496: his drag of a to-do on the Plan tab
   "question-tick": ["person"], "row-seen": ["person"], "rows-seen": ["person"], "question-decide": ["claude"],
   "tap-no-turn": ["person"], "tick-by-him": ["person"], "reply-answers": ["person"], "notices": ["person"],
   "agent-stop": ["person"], "agent-resume": ["person"], "tabs": ["person"], "dismiss-finished": ["person"], "chat-seen": ["person"], "star": ["person"], "transcript": ["person"],
-  "compact": ["person"], "session-reset": ["person"], "story-order": ["person"], "todo-order": ["person"],
+  "compact": ["person"], "session-reset": ["person"], "story-order": ["person"],
   "own-watcher-switch": ["person", "claude"],
 };
 
@@ -146,6 +147,7 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
   const ok = s => s === 200;
   const endpoints = {
     "question-tick": async c => { const q = await b.question(); const r = await c.send("POST", `/v1/todos/${q.id}/action`, {action: "done"}); return ok(r.status) && (await b.row(q.id)).done; },
+    "todo-order": async c => { const x = await b.todo("order me " + (++b.n)), y = await b.todo("and me " + b.n); const r = await c.send("POST", "/v1/todos/order", {ids: [y.id, x.id], id: y.id, priority: "high"}); const [ry, rx] = [await b.row(y.id), await b.row(x.id)]; return ok(r.status) && ry.order === 1 && rx.order === 2 && ry.priority === "high"; }, // to-do #2496: his drag of a to-do on the Plan's Up next
     "row-seen": async c => { const x = await b.done("seen me"); const r = await c.send("POST", `/v1/todos/${x.id}/action`, {action: "seen"}); return ok(r.status) && !(await b.row(x.id)).unseen; },
     "rows-seen": async c => { const x = await b.done("seen us"); const r = await c.send("POST", "/v1/todos/seen", {ids: [x.id]}); return ok(r.status) && !(await b.row(x.id)).unseen; },
     "question-decide": async c => { const q = await b.question(); const r = await c.send("POST", `/v1/todos/${q.id}/action`, {action: "decide", decided: "blue"}); return ok(r.status) && (await b.row(q.id)).outcome === "decided by Claude"; },
@@ -159,7 +161,6 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
     "compact": async c => (await c.send("POST", "/v1/session/compact", {})).status === 409, // to-do #516/#1492: his tap passes the gate (409: no tmux in the test, so nothing is typed); anyone else is refused
     "session-reset": async c => (await c.send("POST", "/v1/session/clear", {})).status === 409 && (await c.send("POST", "/v1/session/restart", {})).status === 409, // story #357: his tap passes the gate (409: no tmux in the test, so nothing is typed or restarted); anyone else is refused
     "story-order": async c => { const n = 10 * ++b.n, mk = (x, rank) => ({ref: "o/a#" + x, title: "S" + x, url: "https://github.com/o/a/issues/" + x, open: true, trusted: true, rank, createdAt: "2026-12-01T00:00:00Z"}); await b.req("POST", "/v1/stories", b.local(), {repos: [{repo: "o/a"}], order: {ref: "o/a#1", url: "https://github.com/o/a/issues/1"}, stories: [mk(n, 1), mk(n + 1, 2)], errors: []}); const r = await c.send("POST", "/v1/stories/order", {ref: "o/a#" + (n + 1), top: true}); const top = (await b.req("GET", "/v1/stories", b.local())).json.stories[0].ref; return ok(r.status) && top === "o/a#" + (n + 1); }, // story #399: his drag on the Plan's Up next
-    "todo-order": async c => { const x = await b.todo("order me " + (++b.n)), y = await b.todo("and me " + b.n); const r = await c.send("POST", "/v1/todos/order", {ids: [y.id, x.id], id: y.id, priority: "high"}); const [ry, rx] = [await b.row(y.id), await b.row(x.id)]; return ok(r.status) && ry.order === 1 && rx.order === 2 && ry.priority === "high"; }, // to-do #2496: his drag of a to-do on the Plan's Up next
     "dismiss-finished": async c => { const id = "jf" + (++b.n); const r = await c.send("POST", "/v1/board/dismissed", {id}); const got = (await b.req("GET", "/v1/watchers", b.local())).json.host.dismissedFinished; return ok(r.status) && got.includes(id); }, // to-do #1039: Dismiss on a Just finished row, his tap only
     "chat-seen": async c => { const t = Date.now(); const r = await c.send("POST", "/v1/board/seen", {t}); return ok(r.status) && r.json.seen >= t; }, // to-do #2424: the chat seen (the icon's unread badge), his board or paired app only
   };

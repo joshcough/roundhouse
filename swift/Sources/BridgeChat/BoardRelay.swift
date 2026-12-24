@@ -87,7 +87,7 @@ public final class BoardRelay: Sendable {
     public static let jsonTimeout: TimeInterval = 15
     public static let pictureTimeout: TimeInterval = 60
 
-    /// bridge/board.mjs APP_BOARD_ROUTES, written out (BOARD_ROUTES without GET /v1/board/notices and POST /v1/stories/order). Exact strings: a
+    /// bridge/board.mjs APP_BOARD_ROUTES, written out (BOARD_ROUTES without GET /v1/board/notices, plus POST /v1/pacing). Exact strings: a
     /// trailing slash, another case or a line break matches nothing.
     static let routes: Set<String> = [
         "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
@@ -100,6 +100,7 @@ public final class BoardRelay: Sendable {
         "POST /v1/session/compact", // to-do #516, #1492: Compact
         "POST /v1/session/clear", "POST /v1/session/restart", // to-do #1834: Clear and Restart; the bridge takes them from a paired device only, as Compact
         "POST /v1/pacing", // to-do #2489: the usage popover's Pacing; the bridge takes it from a paired device only
+        "POST /v1/stories/order", "POST /v1/todos/order", // to-do #2494: moving a story or a to-do on the Plan; the bridge takes them from a paired device only
     ]
     /// bridge/board.mjs BOARD_ID_ROUTES, all nine, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and

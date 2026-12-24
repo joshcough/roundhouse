@@ -631,6 +631,15 @@ test("rpc ON: the paired phone reads and writes the app's board through the rela
     const a = await until(() => rpcReply(relay, phone, r));
     assert.equal(a.status, 409, p + " " + JSON.stringify(a.json)); assert.match(a.json.error.message, /not running inside tmux/);
   }
+  // to-dos #2489, #2494: pacing and the Plan's two order calls reach their routes as his own tap too. The orders name a
+  // story and a to-do that are not there, so each route's own answer (not a 403) shows it passed the gate
+  const say = async (p, body) => { const r = await rpcCall(relay, phone, {method: "POST", path: p, body: JSON.stringify(body)}); return until(() => rpcReply(relay, phone, r)); };
+  const pace = await say("/v1/pacing", {mode: "manual"});
+  assert.deepEqual([pace.status, pace.json.mode], [200, "manual"], JSON.stringify(pace.json));
+  const story = await say("/v1/stories/order", {ref: "o/a#4", top: true});
+  assert.equal(story.status, 404, JSON.stringify(story.json));
+  const order = await say("/v1/todos/order", {ids: [999]});
+  assert.deepEqual([order.status, order.json.changed], [200, []], JSON.stringify(order.json));
   const r6 = await rpcCall(relay, phone, {method: "POST", path: "/v1/todos/later", body: JSON.stringify({ids: [999], later: true})});
   assert.equal((await until(() => rpcReply(relay, phone, r6))).status, 200);
   // refused before anything runs: a decision, the phone routes, notices; each answered 403 with why

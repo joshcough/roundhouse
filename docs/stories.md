@@ -179,7 +179,7 @@ snapshot. The bridge stores and serves it; it makes no call to GitHub and holds 
 - `POST /v1/stories` is taken only from a process on this Mac (the watcher's `--stories-sync-file`), never from a web
   page, the board or the app. At most 20 repos and 300 stories; a bad field refuses the whole post.
 - **`POST /v1/stories/order`** `{"ref": "owner/app#12", "before": "owner/app#9"}` (or `"after"`, or `"top": true`) is
-  the owner dragging a story in the Plan's Up next (story #399): the Mac's keyed board only, his tap only (actor rule
+  the owner dragging a story in the Plan's Up next (story #399): on the Mac's keyed board or a paired device, his tap only (actor rule
   `story-order`; Claude ranks with `rank`). The bridge puts the move into its snapshot at once, so the Plan and the
   coordinator's next pick (`GET /v1/queue-ready`, the Stop hook's "ready stories") follow it, and keeps it in
   `stories-talk.json` until the watcher's next pass has written it to the order issue (the same write as `rank`) and

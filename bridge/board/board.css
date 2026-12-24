@@ -936,7 +936,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 /* Reply everywhere (2026-12-12), in the row (to-dos #2139, #2063: it floated on the card's top edge, over Details, a "+N",
    the row above's buttons and a group's Move). The bar is the head line's last item, in its flow, so it covers nothing.
    With a mouse: a 28 px "↩", quiet until the row is hovered, the cursor's or focused. Under a finger: a 44 px button with
-   its word. An opened to-do has its Reply in its detail, so its head draws none. */
+   its word. An opened to-do keeps it in its head too (to-do #2474: in its detail it went below the screen's end). */
 .row { position: relative; }
 .row-act { flex: none; align-self: center; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .row-reply, .row-extra, .row-back { position: relative; } /* drawn over the title's invisible 44 px area, so a tap on their edge is theirs (UI review) */
@@ -947,13 +947,12 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row-extra { border-radius: 10px; padding: 0 12px; min-height: 28px; }
 .row > .row-head .row-reply:hover, .row > .row-head .row-reply:focus-visible, .row-extra:hover, .row-extra:focus-visible { color: var(--text); border-color: var(--accent); }
 .row-extra:disabled { color: var(--dim); cursor: default; }
-.row.todo.open .row-reply { display: none; }
 @media (pointer: coarse) {
   .row-reply, .row:hover > .row-head .row-reply { width: auto; min-width: 44px; height: auto; min-height: 44px; margin: 0; padding: 0 12px; font-size: calc(13px * var(--ts, 1)); color: var(--text); background: var(--panel2); border-color: var(--grid); }
   .row-reply .reply-mark { display: none; } .row-reply .reply-word { display: inline; }
   .row-extra { min-height: 44px; }
   .row.todo:not(.open) .row-head:has(> .row-back, .row-extra) > .lead { min-height: 44px; } /* the title's own 44 px, clear of the buttons under it */
-  .row.todo .detail-none .ask { min-height: 44px; border-radius: 10px; margin-top: 0; margin-bottom: 0; padding: 0 12px; } /* an opened row's Reply looks like the closed one's (UI review) */
+  .row.todo .detail-none .ask { min-height: 44px; border-radius: 10px; margin-top: 0; margin-bottom: 0; padding: 0 12px; } /* an opened row's Move to Later and Repeat buttons, 44 px under a finger (UI review) */
   /* a PR's card: Reply in room kept for it at the head's right, so its number and tags never push it to a line of its own */
   .row.change > .row-head { position: relative; min-height: 44px; align-content: center; padding-right: calc(72px * var(--ts, 1)); }
   .row.change > .row-head > .row-act { position: absolute; top: 0; right: 0; }

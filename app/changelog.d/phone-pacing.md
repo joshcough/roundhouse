@@ -1,0 +1,1 @@
+- The usage popover's Pacing (Auto, Manual, Pin) works in the app: its board's relay now passes the change to the bridge, which takes it from a paired device.

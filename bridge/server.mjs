@@ -6233,12 +6233,16 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/pacing") { // to-do #1952: the usage popover's Pacing (bridge/pacing.mjs): GET the rules, POST any of {mode, max, onPace, ahead, pauseAt, pin} (story #505)
     if (req.method === "GET") return json(res, 200, pacingView());
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET /v1/pacing, or POST any of {mode, max, onPace, ahead, pauseAt, pin}"}});
-    if (!req.board && localCallerError(req)) return json(res, 403, {error: {message: "pacing is changed from the board", code: "settings-board"}});
+    // to-do #2489: the Mac's board, a paired device (his phone or iPad, through the app or a paired browser), or a program
+    // on this Mac; the app's board unpaired, a guest, a proxied call or a web page never
+    const who = actor(req);
+    if (!allows("pacing", who) || (req.appBoard && who !== "person")) { console.log(`pacing refused (403): not his tap (${who}${req.appBoard ? ", app board" : ""})`); return personRefused(res, "Pacing is changed on the Mac's board or a paired device"); }
+    if (who === "claude" && localCallerError(req)) return json(res, 403, {error: {message: "pacing is changed from the board", code: "settings-board"}});
     let b; try { b = JSON.parse(await readBodyCapped(req, PACING_BODY_MAX)); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
     const r = pacingChange(queueRules(), b, Date.now());
     if (r.error) return json(res, r.status, {error: {message: r.error, code: "pacing"}});
     writePacing(STATE_DIR, r.pacing); paceMemo = {at: 0, v: null};
-    console.log(`pacing: ${r.pacing.mode}${r.pacing.mode === "pin" ? ` ${r.pacing.pin.count} until ${new Date(r.pacing.pin.until).toISOString()}` : ""}, max ${r.pacing.max}, ${r.pacing.onPace} on pace, ${r.pacing.ahead} ahead, pause at ${r.pacing.pauseAt}% (from the ${req.board ? "board" : "Mac"})`);
+    console.log(`pacing: ${r.pacing.mode}${r.pacing.mode === "pin" ? ` ${r.pacing.pin.count} until ${new Date(r.pacing.pin.until).toISOString()}` : ""}, max ${r.pacing.max}, ${r.pacing.onPace} on pace, ${r.pacing.ahead} ahead, pause at ${r.pacing.pauseAt}% (from the ${req.board ? "board" : req.appBoard ? "app board" : who === "person" ? "paired app" : "Mac"})`);
     queueSoon(); // a higher count may free a slot: QUEUE READY
     return json(res, 200, pacingView());
   }

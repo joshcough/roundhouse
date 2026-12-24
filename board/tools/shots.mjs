@@ -28,6 +28,7 @@
 //   node board/tools/shots.mjs <port> --keyboard <out dir>  (to-do #2244: typing on a phone with the keyboard up at 320, 390 and 440 touch: the header, lane bar, All / Starred and Hands-free step aside, Send keeps the box, a long message scrolls inside, the keyboard down lets the box go, one tap types again; an iPad and a desktop unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tidy <out dir> [--baseline <tidy-wide.json>]  (to-do #2251: Chat on a phone with the keyboard down at 320, 390 and 440 touch, each text size, the longest top bar, the app's Speak and Hands-free: the top bar one row, Project and All / Starred one row, Hands-free in the composer's row, the messages most of the screen; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --worktab <out dir> [--baseline <worktab-wide.json>]  (to-do #2277: Work at 320 and 390 touch, default and huge text, 1 and 3 workers running: the first worker card in the top third at 320, every header, lane bar and Work bar control 44 px; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --topbar <out dir>  (to-dos #2488/#2477: at 390 and 320 touch, the top bar's controls at the same x and y on every tab, on one row, the percent with the right-hand group; the Work card's chevron to "#n" at most 16 px at 390 touch, 1194 touch and 1280 mouse, "#n" a 44 px target under a finger; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --workbar <out dir>  (to-do #2463: the Work bar at a 450 px and a 760 px lane with a mouse and at 320 and 390 touch: Now | Finished and Filter on ONE line, nothing past the lane's edge; the Filter menu's four kinds, a kind turned off shows a count of 1 on the button and stays off after a reload, a tap outside and Escape close the menu; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --uploads <out dir> [--relay <mac port>]  (to-do #2270: two photos at 390 and 320 touch on slow 3G: each tile's percent goes up, square tiles, 44 px take-off, a message sent meanwhile goes once both are up; a dropped upload waits, says why and when (44 px Try now) and goes up by itself; a refused one says why with 44 px Try again and Take it off; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
@@ -2142,6 +2143,79 @@ async function workbarRun(port, out) {
   return failed;
 }
 
+// To-dos #2488 / #2331 ("Some screens don't have the % in the right place"): one top bar on every tab. At 390 and 320
+// touch with the longest top bar (the plan's percent, Direct, the Claude menu, the gear, Search): each control at the
+// same x and y on every tab, all on one row. To-do #2477: the Work tab's card head draws its chevron and "#n" as with
+// a mouse (the gap between them at most 16 px; 15 with a mouse), at 390 touch, an iPad (1194 touch) and a desktop (1280 mouse).
+// Pictures: topbar-<w>-<tab>.png and workrow-<w>-<touch|mouse>.png.
+export const TOPBAR_MEASURE = `JSON.stringify((() => {
+  const vis = e => !!e && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0;
+  const top = document.querySelector(".board > .top");
+  const ctl = [...top.children].filter(e => e.matches("button, .chip") && vis(e) && !["absolute", "fixed"].includes(getComputedStyle(e).position))
+    .map(e => { const x = e.getBoundingClientRect(); return {id: e.dataset.testid || e.id || e.className, x: Math.round(x.left), y: Math.round(x.top), w: Math.round(x.width)}; });
+  return {tab: (document.querySelector(".tabs .tab.on") || {}).className || "", h: Math.round(top.getBoundingClientRect().height), ctl}; })())`;
+export const WORKROW_MEASURE = `JSON.stringify((() => {
+  const head = [...document.querySelectorAll(".pane.p-agents .ticket .ticket-line")].find(l => l.querySelector(".ticket-chev") && l.querySelector("button.ticket-link"));
+  if (!head) return null;
+  const glyph = head.querySelector(".ticket-chev .chev").getBoundingClientRect(), link = head.querySelector("button.ticket-link");
+  const rg = document.createRange(); rg.selectNodeContents(link); const text = rg.getBoundingClientRect();
+  const after = getComputedStyle(link, "::after"), chevAfter = getComputedStyle(head.querySelector(".ticket-chev"), "::after");
+  return {gap: Math.round(text.left - glyph.right), link: link.textContent, linkW: Math.round(link.getBoundingClientRect().width), linkH: Math.round(link.getBoundingClientRect().height),
+    linkArea: after.content === "none" ? Math.round(link.getBoundingClientRect().width) : Math.max(parseFloat(after.width) || 0, Math.round(link.getBoundingClientRect().width)),
+    chevArea: Math.round(head.querySelector(".ticket-chev").getBoundingClientRect().width - (parseFloat(chevAfter.left) || 0) - (parseFloat(chevAfter.right) || 0))}; })())`;
+async function topbarRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, name), Buffer.from(r.data, "base64")); };
+  const js = async e => JSON.parse(await b.evalJs(e));
+  let stageId = null;
+  const open = async (w, h, touch) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: touch});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+    await b.send("Emulation.setEmulatedMedia", {features: touch ? [{name: "pointer", value: "coarse"}, {name: "hover", value: "none"}] : [{name: "pointer", value: "fine"}, {name: "hover", value: "hover"}]});
+    if (stageId) await b.send("Page.removeScriptToEvaluateOnNewDocument", {identifier: stageId});
+    stageId = (await b.send("Page.addScriptToEvaluateOnNewDocument", {source: tidyStage("default", true)})).identifier;
+    await b.send("Page.navigate", {url}); await sleep(3000);
+  };
+  const tab = async slug => { await b.evalJs(`(() => { const t = document.querySelector(".tabs .tab-${slug}"); if (t && !t.classList.contains("on")) t.click(); })()`); await sleep(900); };
+  try {
+    for (const [w, h] of [[390, 844], [320, 568]]) {
+      await open(w, h, true);
+      const slugs = await js(`JSON.stringify([...document.querySelectorAll(".tabs .tab")].map(t => ((t.className.match(/\\btab-([a-z]+)\\b/) || [])[1])).filter(Boolean))`);
+      const seen = {};
+      for (const slug of slugs) {
+        await tab(slug);
+        seen[slug] = await js(TOPBAR_MEASURE);
+        await shot(`topbar-${w}-${slug}.png`);
+        console.log(`       ${w} ${slug}: ${seen[slug].ctl.map(c => `${c.id}@${c.x}`).join(" ")}`);
+      }
+      const first = slugs[0], base = seen[first];
+      say(slugs.length >= 4 && base.ctl.some(c => c.id === "board.planChip"), `${w}: ${slugs.length} tabs, the plan's percent on the bar`, {slugs, base});
+      say(new Set(base.ctl.map(c => c.y)).size === 1, `${w} ${first}: the top bar's controls on one row`, base.ctl);
+      for (const slug of slugs.slice(1)) {
+        const a = JSON.stringify(base.ctl.map(c => [c.id, c.x, c.y])), z = JSON.stringify(seen[slug].ctl.map(c => [c.id, c.x, c.y]));
+        say(a === z, `${w}: ${slug}'s top bar controls at the same x and y as ${first}'s`, a === z ? null : {[first]: base.ctl, [slug]: seen[slug].ctl});
+      }
+      for (const slug of slugs) {
+        const c = seen[slug].ctl, pct = c.find(x => x.id === "board.planChip"), conn = c.find(x => x.id === "board.conn");
+        if (pct && conn) say(conn.x - (pct.x + pct.w) <= 8, `${w} ${slug}: the percent sits with the right-hand group (${conn.x - (pct.x + pct.w)} px before Direct)`, {pct, conn});
+      }
+    }
+    for (const [w, h, touch] of [[390, 844, true], [1194, 834, true], [1280, 900, false]]) {
+      await open(w, h, touch); await tab("agents");
+      const m = await js(WORKROW_MEASURE);
+      await b.evalJs(`(() => { const t = document.querySelector(".pane.p-agents .ticket"); if (t) t.scrollIntoView({block: "start"}); })()`); await sleep(300);
+      await shot(`workrow-${w}-${touch ? "touch" : "mouse"}.png`);
+      const tag = `${w} ${touch ? "touch" : "mouse"}`;
+      say(!!m && m.gap <= 16, `${tag}: the Work card's chevron to "${m && m.link}" ${m && m.gap} px (at most 16, as with a mouse)`, m);
+      if (touch && m) say(m.linkH >= 44 && m.linkArea >= 44, `${tag}: "${m.link}" keeps a 44 px target (${m.linkArea} x ${m.linkH})`, m);
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
 // To-do #2251 (#2244's keyboard-down steps): Chat on a phone with the keyboard down, as the app draws it: the longest
 // top bar (the plan's percent, the connection chip, the Claude menu, the gear, Search), the app's Speak and Hands-free.
 // At 320, 390 and 440 touch and each text size: the top bar is one row, Project and All / Starred share one row, the
@@ -2440,6 +2514,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--dictation") process.exit(await dictationRun(port, process.argv[4] || "shots", process.argv.slice(5)) ? 1 : 0);
   else if (process.argv[3] === "--tidy") process.exit(await tidyRun(port, process.argv[4] || "shots", process.argv[5] === "--baseline" ? process.argv[6] : null) ? 1 : 0);
   else if (process.argv[3] === "--worktab") process.exit(await worktabRun(port, process.argv[4] || "shots", process.argv[5] === "--baseline" ? process.argv[6] : null) ? 1 : 0);
+  else if (process.argv[3] === "--topbar") process.exit(await topbarRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--workbar") process.exit(await workbarRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--uploads") process.exit(await uploadsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--keyboard") process.exit(await keyboardRun(port, process.argv[4] || "shots") ? 1 : 0);

@@ -199,6 +199,8 @@ test("to-dos #2139 and #2063: a row's Reply is in the row, never floating over t
   assert.ok(has(top, ".row-reply .reply-word", /display:\s*none/), "the small mark with a mouse");
   assert.ok(has(coarse, ".row-extra", /min-height:\s*44px/));
   assert.match(read("board/src/Utils/RowFit.js"), /:scope > \.row-act/, "the row's tags leave Reply its room");
+  // to-do #2474: an opened to-do keeps its Reply in its head (in its detail it went below the screen's end)
+  assert.deepEqual(all.filter(r => r.sels.some(x => /\.open\b[^,]*\.row-(act|reply)\b/.test(x)) && /display:\s*none|visibility:\s*hidden/.test(r.body)).flatMap(r => r.sels), [], "no rule hides an opened row's Reply");
 });
 
 test("#2057: the top bar on a phone: the chip has no long and short words, Search is the icon at every width, and at 500 px or less the wordmark is the icon (the name kept for a screen reader), the connection chip says its short word and the relay gauge steps aside; at the larger sizes the icon steps aside too (node board/tools/header-check.mjs measures it)", () => {

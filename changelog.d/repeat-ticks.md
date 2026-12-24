@@ -1,0 +1,1 @@
+- The watcher's REPEAT line no longer fires on board taps (a step tick, an option pick or input value, "sent back to Claude"): the same tap twice is not a repeated ask, and a tap never counts as the earlier ask (to-do #2476).

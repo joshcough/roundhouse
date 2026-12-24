@@ -1,0 +1,2 @@
+- Phone top bar: one top bar on every tab. The plan's percent, Direct, Claude, the gear and Search now sit in the same place on Chat, Work, To do, PRs and Plan (on Work the percent hugged the icon, and a waiting question pushed Search onto a second row). The question and a notice share one line under the bar. Checked by `board/tools/shots.mjs --topbar`.
+- Work tab: the gap between a card's ▾ and its "#31" is the normal spacing on a phone or iPad, not a wide blank. Both keep their 44 px tap targets.

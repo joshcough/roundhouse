@@ -448,6 +448,13 @@ button.group { cursor: pointer; }
 .row.todo .why-link { color: var(--text); font: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
 @media (pointer: coarse) { .row.todo .why-link { min-height: 44px; } }
 .row.done .title { text-decoration: line-through; color: var(--dim); }
+/* to-do #2475: a row his tick moved to another tab stays where it was until he has moved on; this line says where it goes, with its Undo */
+.held-line { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 6px 8px 6px 12px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+.held-line .held-text { flex: 1 1 auto; min-width: 0; }
+.held-line .held-undo { flex: none; min-height: 36px; }
+.held-line .held-touch { display: none; }
+@media (hover: none) { .held-line .held-hover { display: none; } .held-line .held-touch { display: inline; } }
+@media (pointer: coarse) { .held-line .held-undo { min-height: 44px; min-width: 44px; } }
 .ready-since { font-size: calc(12px * var(--ts, 1)); color: var(--ok); margin-top: 2px; }
 /* Lanes (docs/plans/2026-12-15-lanes-and-counts.md): the caption under the tabs, a row's owner mark, and his step on a
    row in his lane (the step as the headline, its answers, what Claude does next, "Not yours?"). */
@@ -1316,6 +1323,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-seg-btn { height: 56px; padding: 0; background: none; border: 0; border-left: 1px solid var(--grid); color: var(--text); font-weight: 600; cursor: pointer; line-height: 1; }
 .settings-seg-btn:first-child { border-left: 0; }
 .settings-seg-btn.on { background: var(--accent); color: #fff; }
+.settings-seg-btn:disabled:not(.on) { color: var(--dim); cursor: default; } /* to-do #2489: a switch that cannot be pressed never looks pressable */
 .settings-seg-btn:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
 .settings-seg-btn.ts-small { font-size: calc(13px * var(--ts, 1)); } .settings-seg-btn.ts-default { font-size: calc(16px * var(--ts, 1)); } .settings-seg-btn.ts-large { font-size: calc(20px * var(--ts, 1)); } .settings-seg-btn.ts-extraLarge { font-size: calc(24px * var(--ts, 1)); } .settings-seg-btn.ts-huge { font-size: calc(29px * var(--ts, 1)); }
 .settings-textsize-now { margin: 8px 0 0; font-weight: 600; }
@@ -2143,7 +2151,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 /* story #414: Ask Claude on a story's row, its page sections and the graph; Secondary chips, a Primary send, 44 px on a touch screen */
 .plan-row-ask { display: flex; justify-content: flex-end; padding: 0 12px 8px; }
 .plan-page-ask { margin-top: 10px; }
-.chip.plan-ask-btn { font-size: calc(13px * var(--ts, 1)); min-height: 32px; padding: 0 12px; border-radius: 10px; cursor: pointer; color: var(--text); }
+.chip.plan-ask-btn { font-size: calc(13px * var(--ts, 1)); min-height: 36px; padding: 0 12px; border-radius: 10px; cursor: pointer; color: var(--text); }
 .plan-part-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .plan-part-head .plan-part { margin: 0; }
 .plan-askbox { margin: 8px 12px 12px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
@@ -2160,6 +2168,8 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-graph-ask-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: calc(13px * var(--ts, 1)); }
 .plan-ask-pick { min-height: 36px; max-width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 0 10px; font: inherit; font-size: calc(14px * var(--ts, 1)); }
 @media (pointer: coarse), (max-width: 500px) { .chip.plan-ask-btn, .plan-ask-btns .send, .plan-ask-btns .chip, .plan-ask-pick { min-height: 44px; } .plan-ask-input { font-size: calc(16px * var(--ts, 1)); } }
+/* to-do #2469: the one button on a row's last line needs no finger room around it, so a phone's rows stay short */
+.plan-row-ask .chip.plan-ask-btn { margin: 0; }
 .plan-ask-hint { margin: 6px 0 0; font-size: calc(12px * var(--ts, 1)); }
 .plan-ask-btns .send:disabled { border: 1px solid var(--grid); }
 /* #1999: a question Claude asked in a note (--ask): its options as buttons while open, how it ended once it has. The

@@ -99,6 +99,7 @@ public final class BoardRelay: Sendable {
         "GET /v1/diff", // story #322: Changes on a Work or MRs row
         "POST /v1/session/compact", // to-do #516, #1492: Compact
         "POST /v1/session/clear", "POST /v1/session/restart", // to-do #1834: Clear and Restart; the bridge takes them from a paired device only, as Compact
+        "POST /v1/pacing", // to-do #2489: the usage popover's Pacing; the bridge takes it from a paired device only
     ]
     /// bridge/board.mjs BOARD_ID_ROUTES, all nine, matched against the whole string (`\A…\z`: NSRegularExpression's `$`
     /// also matches before a last line break), ASCII classes only (ICU's `\w` and `\d` take every script's letters and

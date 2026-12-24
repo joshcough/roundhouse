@@ -4,7 +4,7 @@
 // node board/tools/message-box.mjs <port> <out dir>
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {nextLetter, seen, parse, join, pieces, looks, applyEdit, diff, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, takesReturn, mapSet, view, createHistory, normal} from "../board/src/Utils/MessageText.js";
+import {lastLetter, sparing, move, nextLetter, seen, parse, join, pieces, looks, applyEdit, diff, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, takesReturn, mapSet, view, createHistory, normal} from "../board/src/Utils/MessageText.js";
 
 // "|" is the caret (or both ends of a selection); the edit's caret is drawn back the same way
 const at = s => { const a = s.indexOf("|"), rest = s.replace("|", ""), z = rest.indexOf("|"); return z < 0 ? {t: rest, a, b: a} : {t: rest.replace("|", ""), a, b: z}; };
@@ -80,6 +80,7 @@ test("#527: Return in a list goes on with it, and an empty item leaves it", () =
   assert.equal(run(newline, "  * one|"), "  * one\n  * |");
   assert.equal(run(newline, "9. nine|"), "9. nine\n10. |");
   assert.equal(run(newline, "1. a|\n2. b\n3. c\nwords\n4. d"), "1. a\n2. |\n3. b\n4. c\nwords\n4. d", "the items after it count on");
+  assert.equal(run(newline, "1. a|\n   1. x\n   2. y\n2. b"), "1. a\n2. |\n   1. x\n   2. y\n3. b", "past an item's own items");
   assert.equal(run(newline, "1. a|b\n1. c"), "1. a\n2. |b\n1. c", "a list numbered his own way is left alone");
   assert.equal(run(newline, "- one\n- |"), "- one\n|");
   assert.equal(run(newline, "- one\n  - |"), "- one\n- |");
@@ -98,6 +99,7 @@ test("#527: Backspace and Delete never land in a mark he cannot see", () => {
   assert.equal(run(deleteForward, "|\n```\na\n```"), "```\n|a\n```");
   assert.equal(run(deleteForward, "x|\n- y"), "x|y");
   assert.deepEqual([nextLetter("ab", 0), nextLetter("a👩‍👩‍👧b", 1), nextLetter("a", 1)], [1, "👩‍👩‍👧".length, 0]);
+  assert.deepEqual([lastLetter("ab", 2), lastLetter("a👩‍👩‍👧", 1 + "👩‍👩‍👧".length), lastLetter("a", 0)], [1, "👩‍👩‍👧".length, 0]);
   assert.deepEqual([seen(parse("- one"), 0), seen(parse("- one"), 3), seen(parse("1. one"), 0)], [2, 3, 0]);
 });
 
@@ -111,6 +113,19 @@ test("#527: a cut takes the marks with the words, and never leaves half a code b
   assert.equal(cut("```\na|a\nb\n```\ny|y"), "```\na|\n```\ny");
   assert.equal(cut("```\na|a\n```\nx\n```\nb|b\n```"), "```\na|b\n```");
   assert.equal(cut("```\na|a\nb|b\n```"), "```\na|b\n```");
+});
+
+test("#527: a delete spares the marks of words that stay; moved words keep theirs, in one step", () => {
+  assert.deepEqual(sparing(parse("a *i*."), 4, 6), [5, 6]);
+  assert.deepEqual(sparing(parse("a **b**c"), 5, 8), [7, 8]);
+  assert.deepEqual(sparing(parse("a **b** c"), 1, 4), [1, 2]);
+  assert.deepEqual(sparing(parse("**a `b`** c"), 6, 10), [9, 10], "one inside the other");
+  assert.deepEqual(sparing(parse("a **b** c"), 0, 9), [0, 9]);
+  const go = s => { const {t, a, b} = at(s.replace("^", "")), to = s.replaceAll("|", "").indexOf("^"), e = move(parse(t), a, b, to); return e && draw(t, e); };
+  assert.equal(go("one |two |three^"), "one threetwo |");
+  assert.equal(go("^one |two |three"), "two |one three");
+  assert.equal(go("a **|b|** c^"), "a  c**b**|");
+  assert.equal(go("a |b^c| d"), null);
 });
 
 test("#527: a paste becomes a code block with every line and space kept", () => {

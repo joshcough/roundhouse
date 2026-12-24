@@ -181,10 +181,13 @@ async function main() {
       await clear(); await type(FENCE); await key("Enter"); await type("x"); await key("ArrowUp"); same(await val(), `\n${FENCE}\nx\n${FENCE}\n`, `${at}: up out of a block at the top`);
       await key("ArrowDown"); await sleep(60); same(await val(), `${FENCE}\nx\n${FENCE}\n`, `${at}: that line goes again when he leaves it empty`);
       await key("Home"); await key("Tab"); await type("y"); same(await val(), `${FENCE}\n  yx\n${FENCE}\n`, `${at}: Tab in code is an indent`);
+      // review round 2
+      await clear(); await type(FENCE); await key("Enter"); await type("x"); await key("ArrowUp"); await type("hi"); await key("Backspace"); await key("Backspace"); await key("ArrowDown"); await sleep(60); same(await val(), `\n${FENCE}\nx\n${FENCE}\n`, `${at}: words he deleted on that line never come back`);
+      for (const [t, w] of [["a *i*.", "a *i*"], ["a **b**c", "a **b**"], ["a `c`d", "a `c`"]]) { await clear(); await type(t); await key("Backspace"); same(await val(), w, `${at}: Backspace after ${t} takes one letter`); }
       // dragged words
       await clear(); await type("one two three"); await ev(`${BOX}.setSelectionRange(0, 4)`);
       await ev(`(() => { const x = ${BOX}, d = new DataTransfer(), t = x.querySelector(".ln").firstChild, r = document.createRange(); r.setStart(t, 8); r.collapse(true); const c = r.getClientRects()[0]; x.dispatchEvent(new DragEvent("dragstart", {dataTransfer: d, bubbles: true})); x.dispatchEvent(new DragEvent("drop", {dataTransfer: d, bubbles: true, cancelable: true, clientX: c.left, clientY: c.top + c.height / 2})); x.dispatchEvent(new DragEvent("dragend", {bubbles: true})); })()`); await sleep(60);
-      same(await val(), "two one three", `${at}: words dragged to another place`);
+      same(await val(), "two one three", `${at}: words dragged to another place`); await undo(); same(await val(), "one two three", `${at}: and one undo puts them back`);
       // read-only while the app dictates: its writes show, keys do nothing
       await clear(); await ev(`(() => { const x = ${BOX}; x.readOnly = true; x.value = "words the app hears"; })()`); await type("x"); same(await val(), "words the app hears", `${at}: while the app dictates the box is its own`);
       await ev(`(() => { ${BOX}.readOnly = false; })()`); await press("#composer", touch); await clear();

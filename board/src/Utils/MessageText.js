@@ -149,6 +149,7 @@ export function newline(p, caret, keep = false) {
       const mark = l.kind === "number" ? up(l.mark) : l.mark, ins = "\n" + l.indent + mark;
       let end = caret, more = "", want = mark;
       if (l.kind === "number") for (const x of p.lines.slice(i + 1)) { // the items after it count on from the new one
+        if (x.indent && x.indent.length > l.indent.length) continue; // an item's own items stay as they are
         if (x.kind !== "number" || x.indent !== l.indent || x.mark !== want) break;
         more += p.text.slice(end, x.at) + x.indent + up(x.mark); end = x.body; want = up(want);
       }
@@ -182,6 +183,33 @@ export function nextLetter(text, at) {
   const rest = text.slice(at, at + 64);
   if (typeof Intl !== "undefined" && Intl.Segmenter) for (const g of new Intl.Segmenter().segment(rest)) return g.segment.length;
   return rest ? String.fromCodePoint(rest.codePointAt(0)).length : 0;
+}
+
+// One press of Backspace, the same way.
+export function lastLetter(text, at) {
+  const before = text.slice(Math.max(0, at - 64), at);
+  if (typeof Intl !== "undefined" && Intl.Segmenter) { let n = 0; for (const g of new Intl.Segmenter().segment(before)) n = g.segment.length; return n; }
+  const c = [...before].pop();
+  return c ? c.length : 0;
+}
+
+// What a delete the browser measured takes, less the hidden marks at its edge whose words stay (one Backspace after
+// "**bold**." takes the full stop, not the stars).
+export function sparing(p, x, y) {
+  for (let was = null; was !== x + "," + y;) {
+    was = x + "," + y;
+    const walk = ns => { for (const n of ns) if (n.k !== "text") { if (x >= n.b - n.m && x < n.b && y > n.b) x = n.b; if (y > n.a && y <= n.a + n.m && x < n.a) y = n.a; walk(n.kids); } };
+    for (let i = lineAt(p, x); i <= lineAt(p, y); i++) if (p.lines[i].kind !== "code") walk(p.lines[i].nodes);
+  }
+  return [x, y];
+}
+
+// Words moved from [a, b) to `to`: one edit, so one undo.
+export function move(p, a0, b0, to) {
+  const [a, b] = widen(p, a0, b0), words = p.text.slice(a, b);
+  if (to >= a && to <= b) return null;
+  const cut = replace(p, a, b), left = applyEdit(p.text, cut), at = mapAt(to, cut), put = at == null ? cut.at : at;
+  return diff(p.text, left.slice(0, put) + words + left.slice(put), put + words.length);
 }
 
 // A caret in a bullet's hidden mark is at its first word.
@@ -296,7 +324,7 @@ export function createHistory(max = 300) {
   };
 }
 
-export const rules = {nextLetter, seen, normal, parse, lineAt, looks, mapAt, mapSet, applyEdit, diff, takesReturn, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, view, shape, shapeKids, createHistory};
+export const rules = {lastLetter, sparing, move, nextLetter, seen, normal, parse, lineAt, looks, mapAt, mapSet, applyEdit, diff, takesReturn, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, view, shape, shapeKids, createHistory};
 
 export const pieces = text => {
   const p = parse(normal(text)), out = [];

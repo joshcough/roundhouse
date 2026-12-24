@@ -28,7 +28,7 @@ export const installImpl = R => () => {
       on("compositionstart", () => { this.composing = {text: this.m.text, plain: this.m.plain, p: this.p}; this.hist.caret(this.m.a, this.m.b); });
       on("compositionend", () => this.composed());
       on("paste", e => this.paste(e)); on("copy", e => this.copy(e, false)); on("cut", e => this.copy(e, true));
-      on("dragstart", e => { this.dragged = [this.m.a, this.m.b]; e.dataTransfer.setData("text/plain", this.m.text.slice(this.m.a, this.m.b)); });
+      on("dragstart", e => { this.dragged = R.widen(this.p, this.m.a, this.m.b); e.dataTransfer.setData("text/plain", this.m.text.slice(...this.dragged)); });
       on("dragend", () => { this.dragged = null; }); on("drop", e => this.dropped(e));
       on("pointerdown", () => { this.pressing = true; });
       on("focus", () => { if (!this.pressing) this.select_(this.m.a, this.m.b); });
@@ -255,6 +255,7 @@ export const installImpl = R => () => {
     change(e, a, b, kind, from = this) {
       const was = R.looks(from.p), mapped = R.mapSet(from.m ? from.m.plain : from.plain, e);
       const text = R.applyEdit(from.p.text, e);
+      this.spare = null; // an arrow's own line (key) that he has written on since is his
       if (this.pasted) this.offer(kind === "paste" ? null : this.mapPasted(e));
       this.m = {text, a, b, plain: mapped};
       const drawn = this.draw();
@@ -317,9 +318,14 @@ export const installImpl = R => () => {
           return;
         }
         if (a === b && type === "deleteContentForward") { e.preventDefault(); this.edit({at: a, del: R.nextLetter(p.text, a), ins: "", caret: a}, "delete"); return; }
+        if (a === b && type === "deleteContentBackward" && !(range && within(range))) { // beside a hidden mark, or no word from the browser: it would take the mark too
+          const n = R.lastLetter(p.text, a);
+          e.preventDefault(); this.edit({at: a - n, del: n, ins: "", caret: a - n}, "delete");
+          return;
+        }
         if (a === b && (!range || within(range))) return;
         const texts = p.lines.map(l => l.src);
-        const x = a !== b ? a : this.offset(range.startContainer, range.startOffset, texts), y = a !== b ? b : this.offset(range.endContainer, range.endOffset, texts);
+        const [x, y] = a !== b ? [a, b] : R.sparing(p, this.offset(range.startContainer, range.startOffset, texts), this.offset(range.endContainer, range.endOffset, texts));
         e.preventDefault();
         if (y > x) this.edit(R.replace(p, x, y), a !== b ? "cut" : "delete");
         return;
@@ -433,13 +439,14 @@ export const installImpl = R => () => {
       const at = document.caretPositionFromPoint ? (p => p && [p.offsetNode, p.offset])(document.caretPositionFromPoint(e.clientX, e.clientY)) : (r => r && [r.startContainer, r.startOffset])(document.caretRangeFromPoint(e.clientX, e.clientY));
       e.preventDefault();
       if (t === "" || !at || !this.contains(at[0])) return;
-      let to = this.offset(at[0], at[1], this.p.lines.map(l => l.src));
+      const to = this.offset(at[0], at[1], this.p.lines.map(l => l.src));
       const from = this.dragged;
       this.dragged = null; this.pressing = false;
       if (from && !e.altKey) {
-        if (to >= from[0] && to <= from[1]) return;
-        this.edit(R.replace(this.p, from[0], from[1]), "cut");
-        to = Math.min(to > from[0] ? to - (from[1] - from[0]) : to, this.m.text.length);
+        const go = R.move(this.p, from[0], from[1], to);
+        this.focus();
+        if (go) this.edit(go, "move");
+        return;
       }
       this.focus();
       this.put(t, to, to);

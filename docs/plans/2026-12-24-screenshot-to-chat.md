@@ -26,8 +26,8 @@
   and 20 pictures a minute from the board.
 - The other apps' shared chat (BridgeChat `AIWindow`) has "Screenshot of <app>" in its attach menu too, again only
   inside the chat window.
-- `docs/plans/2026-12-11-board-send-pictures.md` is cited by the code but is not in this repository; the code and
-  its comments are what this plan was read from.
+- The plan the code cites for sending pictures (`2026-12-11-board-send-pictures.md`) is not in this repository; the
+  code and its comments are what this plan was read from.
 
 ## How a picture of the screen can be taken (tested 2026-12-24)
 
@@ -271,7 +271,7 @@ reviewer who walks it as a new user before merge.
 - Built and reviewed in headless Chromium against a stand-in for the app's half (as hands-free's
   `nrNativeStandIn`): the page asks `{v: 1, op: "capture"}` and the stand-in answers the `nr-native` event
   `{kind: "capture", picture}`. Nothing changes for him until phase 3.
-- Files: `board/src/Component/Capture.purs` and `CaptureHelpers.purs` (new), `Board.purs`, `Action.purs`,
+- Files: `Capture.purs` and `CaptureHelpers.purs` (new, in `board/src/Component/`), `Board.purs`, `Action.purs`,
   `Outbox.purs`, `ShotHelpers.purs`, `ChatPanel.purs` (the caption), `board/src/Bridge/Native.js` and its PureScript
   side, `board/src/Utils/PicCache.js`, `board/static/board.css`, `board/tools/shots.mjs` (`--capture`),
   `swift/Sources/BridgeChat/Texts.swift`, `bridge/server.mjs`, `bridge/todos.mjs`, `bridge/repeat.mjs`,
@@ -289,7 +289,7 @@ reviewer who walks it as a new user before merge.
 - `getDisplayMedia` behind the same button; the size asked for; the first frame, then stop. "Choose a picture" where
   it does not exist. The refusals in words: he said no to the prompt, the browser has none.
 - The real-Chrome check of the "sharing this tab" bar, and Safari's picker, written into the PR with pictures.
-- Files: `board/src/Utils/Capture.js` (new) and its PureScript side, `Capture.purs`, `Board.purs`, `board.css`,
+- Files: `Capture.js` (new, in `board/src/Utils/`) and its PureScript side, `Capture.purs`, `Board.purs`, `board.css`,
   `board/tools/shots.mjs` (the launch takes extra flags), `docs/setup.md` or `docs/app.md` (one paragraph).
 
 ### Phase 5: sheets, the problem page and rows (1 day)
@@ -314,8 +314,8 @@ reviewer who walks it as a new user before merge.
 
 - `CaptureButton`, `.captureSheet`, `ChatHost.captureFrom`, the send. Roundhouse's own app does not use them (its
   screens are the board).
-- Files: `swift/Sources/BridgeChat/CaptureToChat.swift` (new), `AIWindowModel.swift`, `Models.swift`, `Texts.swift`,
-  `BridgeChatID.swift`, `StubBridge.swift`, `swift/Tests/BridgeChatTests/CaptureTests.swift` (new).
+- Files: in `swift/Sources/BridgeChat/`, `CaptureToChat.swift` (new), `AIWindowModel.swift`, `Models.swift`,
+  `Texts.swift`, `BridgeChatID.swift`, `StubBridge.swift`; in `swift/Tests/BridgeChatTests/`, `CaptureTests.swift` (new).
 
 ### Phase 8: each app (about half a day an app). AC6, the rest
 
@@ -326,7 +326,7 @@ reviewer who walks it as a new user before merge.
 
 - Starts only when the App ID (and the group) exist. A `RoundhouseShare` target in `app/App/project.yml`, left out
   of the build until Apple allows it, the way `build-ipad.sh` leaves the widget out (`app/tools/widget-signing.mjs`).
-- Files: `app/App/project.yml`, `app/App/Share/` (new), `app/tools/build-ipad.sh`, `widget-signing.mjs`,
+- Files: `app/App/project.yml`, a new `Share` folder in `app/App/`, `app/tools/build-ipad.sh`, `widget-signing.mjs`,
   `docs/app.md`.
 
 Days: phases 1 to 7 are 9 days in this repository (0.5, 2.5, 0.5, 1, 1, 1.5, 1.5 and half a day of review fixes

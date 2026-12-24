@@ -42,11 +42,11 @@ public final class Attachments {
     /// Prepares and uploads each picture (original bytes: PNG, JPEG, HEIC...). Extra pictures past the room are dropped.
     public func add(_ items: [Data]) async {
         guard room > 0 else {
-            notice = "\u{1F4F7} already \(Self.max) attached (max) \u{2014} remove one first"
+            notice = ShotText.tooMany(0)
             return
         }
         let take = Array(items.prefix(room))
-        if take.count < items.count { notice = "\u{1F4F7} only \(take.count) more fit \u{2014} the rest were left out" } else { notice = nil }
+        if take.count < items.count { notice = ShotText.tooMany(take.count) } else { notice = nil }
         uploading += take.count
         let client = makeClient()
         for raw in take {

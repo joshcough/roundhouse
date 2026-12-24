@@ -20,6 +20,7 @@ module Bridge.NativeHelpers
   , attachMessage
   , NativePicture
   , decodeAttachEvent
+  , decodeScreenshotEvent
   , decodeRoadEvent
   , RoadEvent
   , maxDraft
@@ -183,6 +184,16 @@ decodeAttachEvent j = do
     mime <- str po "mime"
     b64 <- str po "base64"
     if (mime == "image/png" || mime == "image/jpeg") && b64 /= "" then Just { mime, base64: b64 } else Nothing
+
+-- | Story #512: {kind: "screenshot", mime, base64}: he pressed the device's screenshot buttons in the app, and this is
+-- | the app's own picture of that screen (BridgeChat PageScreenshot). Nothing for any other event.
+decodeScreenshotEvent :: Json -> Maybe NativePicture
+decodeScreenshotEvent j = do
+  o <- toObject j
+  k <- str o "kind"
+  mime <- str o "mime"
+  b64 <- str o "base64"
+  if k == "screenshot" && (mime == "image/png" || mime == "image/jpeg") && b64 /= "" then Just { mime, base64: b64 } else Nothing
 
 -- | Story #323: what the app says about hands-free, `{kind: "handsfree", event, text?, id?, why?}`. `Heard`: an
 -- | utterance ended at a pause (its cleaned words); `Silence`: the engine ended with nothing heard; `Spoke`: a reading

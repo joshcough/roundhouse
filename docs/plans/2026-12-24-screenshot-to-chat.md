@@ -255,7 +255,11 @@ reviewer who walks it as a new user before merge.
   its take-off button removes it.
 - A screenshot of Settings with a pairing code showing lands in the tray like any other: nothing is sent without
   Send. The refusal comes in phase 5, and from then covers this path too.
-- No "where it came from" yet, and no new button: those are phase 2.
+- No "where it came from" in the message yet, and no new button: those are phase 2.
+- As built (2026-12-24), where it differs from the lines above: Chat is not shown by itself. A line says "Screenshot is in
+  Chat" for 6 seconds, over no button, and a tap on it goes there. The tile in the tray names the place ("Plan"). A pairing
+  code or a typed token on the board is refused already now. A screenshot is uploaded only after Send, not when it lands in
+  the tray (he may have wanted it only in Photos).
 - Files: `app/App/Sources/BoardShell.swift` (the observer, the guard), `app/App/Tests`, `app/changelog.d/`.
 - One app build and install on his iPhone and iPad.
 

@@ -377,6 +377,7 @@ data Action
   | ChatDragLeave Event
   | ChatDrop Event
   | PickShots Event
+  | ShotLineGo -- story #512: the line "Screenshot is in Chat", tapped
   | RemoveShot Int
   -- | To-do #2270: how much of a picture's or file's upload is sent (0 to 1); Try now / Try again on one.
   | ShotSent Int Number

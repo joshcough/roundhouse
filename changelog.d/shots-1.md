@@ -1,0 +1,1 @@
+- In the iPhone and iPad app: press the device's screenshot buttons on any screen and the picture waits in Chat, with the name of the screen it shows. Nothing leaves the device until you press Send. A screen that shows a pairing code or a typed token is left out.

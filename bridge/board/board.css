@@ -1632,7 +1632,45 @@ button.group.plan-fold { min-height: 32px; color: var(--dim); }
 button.group.plan-fold:hover { color: var(--text); }
 /* story #177: a row is a card holding the open button, then (with an agent on it) the live work strip */
 .row.plan-row { padding: 0; color: var(--text); }
-.plan-open { display: block; width: 100%; box-sizing: border-box; text-align: left; padding: 8px 12px; background: none; border: 0; border-radius: 10px; color: var(--text); font: inherit; cursor: pointer; }
+/* to-do #2494: the open button lies under the words, so Reply shares a line with them */
+.plan-card { position: relative; container-type: inline-size; font-size: calc(15px * var(--ts, 1)); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.plan-words { position: relative; padding: 8px 12px; pointer-events: none; }
+.plan-state { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: start; margin-top: 4px; }
+.plan-state > .plan-facts { margin-top: 0; }
+.plan-act-btn { pointer-events: auto; position: relative; }
+.plan-row .row-reply { margin: -2px -6px -2px 0; }
+.plan-row:hover .row-reply, .plan-row:focus-within .row-reply { color: var(--text); background: var(--panel2); border-color: var(--grid); }
+/* a card with room says the word, as Ask Claude does: far from the title a mark alone is lost (UI review) */
+@media (hover: hover) { @container (min-width: 24em) {
+  .plan-row .row-reply { width: auto; height: auto; min-height: 22px; padding: 0 10px; font-size: calc(13px * var(--ts, 1)); line-height: calc(20px * var(--ts, 1)); color: var(--text); background: var(--panel2); border-color: var(--grid); }
+  .plan-row .row-reply .reply-mark { display: none; } .plan-row .row-reply .reply-word { display: inline; }
+} }
+.plan-row .row-reply:hover, .plan-row .row-reply:focus-visible { border-color: var(--accent); }
+.plan-row-askbtn { margin: -2px -6px -2px 0; padding: 0; background: none; border: 0; border-radius: 10px; font: inherit; font-size: calc(13px * var(--ts, 1)); color: var(--text); cursor: pointer; }
+.act-face { white-space: nowrap; }
+.plan-row-askbtn .act-face { display: block; box-sizing: border-box; min-height: 22px; padding: 0 10px; line-height: calc(20px * var(--ts, 1)); background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+.plan-row-askbtn:hover .act-face { border-color: var(--accent); }
+/* a finger: 44 px to tap, drawn 22 px tall as the state is, so the card grows no line for it */
+@media (pointer: coarse) {
+  .plan-row .row-reply, .plan-row:hover .row-reply, .plan .plan-row-askbtn { display: flex; align-items: center; justify-content: flex-end; min-width: 44px; min-height: 44px; margin: -12px -6px -12px 0; padding: 0; background: none; border: 0; }
+  .plan-row .row-reply .act-face { display: block; box-sizing: border-box; min-height: 22px; padding: 0 10px; line-height: calc(20px * var(--ts, 1)); background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+}
+/* a narrow card (in em, so Text size counts): the button shrinks and the bar beside "2 of 5" goes, before a line is added */
+@container (max-width: 24em) { .ask-who, .plan-bar { display: none; } }
+@container (max-width: 18em) {
+  .plan-state { gap: 0 4px; }
+  .plan-state > .plan-facts { column-gap: 6px; }
+  .plan-row .plan-act-btn .act-face { padding: 0 6px; }
+}
+@container (max-width: 15em) {
+  .plan-words { padding-left: 8px; padding-right: 8px; }
+  .plan-state > .plan-facts { column-gap: 4px; }
+  .plan-repo { padding: 0 3px; }
+  .plan-row .row-reply .reply-word, .plan-facts .state-dot { display: none; } /* the state keeps its word and colour */
+  .plan-row .row-reply .reply-mark { display: inline; color: var(--text); }
+}
+@media (pointer: coarse) { @container (max-width: 15em) { .plan-row .row-reply, .plan-row:hover .row-reply { margin-left: -26px; } } } /* its 44 px reach over the state's words, which take no tap */
+.plan-open { position: absolute; inset: 0; display: block; width: 100%; box-sizing: border-box; text-align: left; padding: 0; background: none; border: 0; border-radius: 10px; color: var(--text); font: inherit; cursor: pointer; }
 .row.plan-row:hover { border-color: var(--grid); }
 .plan-open:hover { background: var(--panel2); }
 .plan-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -2101,7 +2139,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .graph text.s.s-next { fill: var(--ok); }
 .graph text.s.s-warn { fill: var(--warn); }
 /* the list: the same numbers, and in Up next a grip to drag a story (or the arrow keys on it) */
-.plan-upnext .plan-rank, .plan-workorder .plan-rank { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; margin-right: 8px; border-radius: 10px; background: var(--gold); color: var(--bg); font: 500 calc(11px * var(--ts, 1)) var(--mono); text-align: center; align-self: flex-start; margin-top: 1px; }
+.plan-upnext .plan-rank, .plan-workorder .plan-rank { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 20px; min-height: 20px; padding: 0 6px; margin-right: 8px; border-radius: 10px; background: var(--gold); color: var(--bg); font: 500 calc(11px * var(--ts, 1)) var(--mono); text-align: center; align-self: flex-start; margin-top: 1px; }
 .plan-upnext .plan-rank.warn { background: var(--warn); }
 .plan-rank .rank-mark { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid var(--bg); }
 .plan-drag-hint, .plan-order-note { margin: 2px 0 8px; font-size: calc(13px * var(--ts, 1)); }
@@ -2114,13 +2152,21 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-order-note { color: var(--ok); }
 .plan-order-note.plan-warn { color: var(--warn); }
 .plan-drag-row { position: relative; display: flex; align-items: stretch; gap: 4px; }
-.plan-drag-body { flex: 1; min-width: 0; }
+.plan-drag-row, .plan-stay-row { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.plan-drag-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.plan-drag-body > .plan-row { flex: 1 0 auto; } /* as tall as the grip and the arrows beside it */
 .plan-drag-body > .plan-order-note { margin: 4px 0 2px 12px; }
 .plan-now { margin: 4px 0; font-size: calc(13px * var(--ts, 1)); color: var(--text); }
-.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); cursor: grab; touch-action: none; }
 @media (hover: hover) { .plan-grip:hover { border-color: var(--accent); } } /* never under a finger: it would stay after a tap */
 .plan-drag-row.dragging > .plan-grip { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); } /* pressed, from the touch on, before the card lifts */
 .plan-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--text); }
+/* to-do #2494: the whole card is the handle. One that cannot move keeps the plain pointer and, pulled, says why */
+[data-drag-list] .plan-open { cursor: grab; }
+.dragging-on [data-drag-list] .plan-open { cursor: grabbing; }
+.plan-drag-row[data-card-press] > .plan-grip { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); }
+.plan-stay-row { position: relative; }
+.plan-stay { position: absolute; z-index: 4; left: 12px; right: 12px; bottom: 6px; margin: 0; padding: 8px 12px; font-size: calc(13px * var(--ts, 1)); color: var(--text); background: var(--panel2); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); pointer-events: none; overflow-wrap: anywhere; }
 .plan-grip[aria-disabled="true"] { cursor: progress; }
 .grip-dots { width: 8px; height: 14px; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); background-size: 4px 5px; background-position: 0 0; }
 .dragging-on, .dragging-on .plan-grip { cursor: grabbing; user-select: none; -webkit-user-select: none; }
@@ -2155,8 +2201,6 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
   .plan-move { display: flex; }
 }
 /* story #414: Ask Claude on a story's row, its page sections and the graph; Secondary chips, a Primary send, 44 px on a touch screen */
-.plan-row-ask { display: flex; justify-content: flex-end; padding: 0 12px 8px; }
-.plan-page-ask { margin-top: 10px; }
 .chip.plan-ask-btn { font-size: calc(13px * var(--ts, 1)); min-height: 36px; padding: 0 12px; border-radius: 10px; cursor: pointer; color: var(--text); }
 .plan-part-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .plan-part-head .plan-part { margin: 0; }
@@ -2174,8 +2218,6 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-graph-ask-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: calc(13px * var(--ts, 1)); }
 .plan-ask-pick { min-height: 36px; max-width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 0 10px; font: inherit; font-size: calc(14px * var(--ts, 1)); }
 @media (pointer: coarse), (max-width: 500px) { .chip.plan-ask-btn, .plan-ask-btns .send, .plan-ask-btns .chip, .plan-ask-pick { min-height: 44px; } .plan-ask-input { font-size: calc(16px * var(--ts, 1)); } }
-/* to-do #2469: the one button on a row's last line needs no finger room around it, so a phone's rows stay short */
-.plan-row-ask .chip.plan-ask-btn { margin: 0; }
 .plan-ask-hint { margin: 6px 0 0; font-size: calc(12px * var(--ts, 1)); }
 .plan-ask-btns .send:disabled { border: 1px solid var(--grid); }
 /* #1999: a question Claude asked in a note (--ask): its options as buttons while open, how it ended once it has. The

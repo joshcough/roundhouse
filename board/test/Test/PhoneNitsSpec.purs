@@ -48,8 +48,9 @@ spec = describe "phone nits (#1957, #2015)" do
         `shouldEqual` [ true, true, true, true ]
     it "keeps the hover circle for a mouse (CSS draws one or the other by the pointer)" do
       elem "testid=ai.agents.reply.w1" f `shouldEqual` true
-    it "a Show chip that is on carries a mark; one that is off has none" do
-      map (\x -> elem x f) [ "testid=ai.agents.kind.agent.mark", "testid=ai.agents.kind.job.mark" ] `shouldEqual` [ true, false ]
+    it "a kind in the Filter menu that is on carries a mark; one that is off has none" do
+      let m = htmlFacts (AgentsPanel.renderWithFilters true [] [] (props rows))
+      map (\x -> elem x m) [ "testid=ai.agents.kind.agent.mark", "testid=ai.agents.kind.job.mark" ] `shouldEqual` [ true, false ]
   describe "a #n in the bridge's away note" do
     it "is his message there, a to-do anywhere else" do
       isAwayNote away `shouldEqual` true

@@ -28,6 +28,7 @@
 //   node board/tools/shots.mjs <port> --keyboard <out dir>  (to-do #2244: typing on a phone with the keyboard up at 320, 390 and 440 touch: the header, lane bar, All / Starred and Hands-free step aside, Send keeps the box, a long message scrolls inside, the keyboard down lets the box go, one tap types again; an iPad and a desktop unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tidy <out dir> [--baseline <tidy-wide.json>]  (to-do #2251: Chat on a phone with the keyboard down at 320, 390 and 440 touch, each text size, the longest top bar, the app's Speak and Hands-free: the top bar one row, Project and All / Starred one row, Hands-free in the composer's row, the messages most of the screen; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --worktab <out dir> [--baseline <worktab-wide.json>]  (to-do #2277: Work at 320 and 390 touch, default and huge text, 1 and 3 workers running: the first worker card in the top third at 320, every header, lane bar and Work bar control 44 px; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --workbar <out dir>  (to-do #2463: the Work bar at a 450 px and a 760 px lane with a mouse and at 320 and 390 touch: Now | Finished and Filter on ONE line, nothing past the lane's edge; the Filter menu's four kinds, a kind turned off shows a count of 1 on the button and stays off after a reload, a tap outside and Escape close the menu; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --uploads <out dir> [--relay <mac port>]  (to-do #2270: two photos at 390 and 320 touch on slow 3G: each tile's percent goes up, square tiles, 44 px take-off, a message sent meanwhile goes once both are up; a dropped upload waits, says why and when (44 px Try now) and goes up by itself; a refused one says why with 44 px Try again and Take it off; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
@@ -1702,18 +1703,18 @@ async function phoneNitsRun(port, out, mac = 0) {
     await shot("1b-reply.png");
     await b.evalJs(`(() => { const x = document.querySelector("#composer"); if (x) x.blur(); })()`); await sleep(300); // the reply chip stays; the box lets go (as a tap elsewhere on a phone does)
     await tap(".tabs .tab-agents"); await sleep(800);
-    // 2. the Filters row: on and off told apart by a mark and a fill, not only the border colour
+    // 2. the Filter menu (to-do #2463): on and off told apart by a tick in a filled box, not only a colour
     if (!await js(`document.querySelector('[data-testid="ai.agents.filters.toggle"]').getAttribute("aria-expanded") === "true"`)) { await tap('[data-testid="ai.agents.filters.toggle"]'); await sleep(500); }
     await tap('[data-testid="ai.agents.kind.job"]'); await sleep(800);
-    const kinds = await js(`[...document.querySelectorAll(".chip.kind")].map(c => ({k: c.getAttribute("data-testid").split(".").pop(), on: c.getAttribute("aria-pressed") === "true", mark: !!c.querySelector(".kind-mark"), bg: getComputedStyle(c).backgroundColor}))`);
+    const kinds = await js(`[...document.querySelectorAll(".kind-row")].map(c => ({k: c.getAttribute("data-testid").split(".").pop(), on: c.getAttribute("aria-checked") === "true", mark: !!c.querySelector(".kind-mark"), bg: getComputedStyle(c.querySelector(".kind-box")).backgroundColor}))`);
     const onK = kinds.filter(k => k.on), offK = kinds.filter(k => !k.on);
-    say(onK.length > 0 && offK.length > 0 && onK.every(k => k.mark) && offK.every(k => !k.mark) && onK.every(k => offK.every(o => o.bg !== k.bg)), `Show chips: on ones carry ✓ and a fill, off ones neither (${kinds.map(k => k.k + (k.on ? " on" : " off")).join(", ")})`, kinds);
+    say(onK.length > 0 && offK.length > 0 && onK.every(k => k.mark) && offK.every(k => !k.mark) && onK.every(k => offK.every(o => o.bg !== k.bg)), `Filter menu: on kinds carry ✓ in a filled box, off ones neither (${kinds.map(k => k.k + (k.on ? " on" : " off")).join(", ")})`, kinds);
     // a tapped chip is not left drawn hovered (sticky :hover on touch): its border is a chip's at rest
-    const border = await js(`(() => { const c = document.querySelector('[data-testid="ai.agents.kind.job"]'); const rest = document.querySelector('.filters-body .subtab:not(.on)'); return {hover: matchMedia("(hover: hover)").matches, tapped: getComputedStyle(c).borderColor, accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()}; })()`);
-    say(!border.hover && border.tapped !== "rgb(91, 120, 232)", `the chip just tapped (now off) is not left lit as hovered (border ${border.tapped})`, border);
+    const border = await js(`(() => { const c = document.querySelector('[data-testid="ai.agents.kind.job"]'); return {hover: matchMedia("(hover: hover)").matches, bg: getComputedStyle(c).backgroundColor, accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()}; })()`);
+    say(!border.hover && !/rgb\((28, 35, 64)\)/.test(border.bg || ""), `the row just tapped (now off) is not left lit as hovered (${border.bg})`, border);
     await shot("2-filters.png");
     await tap('[data-testid="ai.agents.kind.job"]'); await sleep(500);
-    await tap('[data-testid="ai.agents.filters.toggle"]'); await sleep(300);
+    await tap('[data-testid="ai.agents.filters.backdrop"]'); await sleep(300);
     // 3. the header's notices: open, then a tap outside closes them
     const opened = await tap('[data-testid="board.notices.open"]'); await sleep(500);
     const list = await js(`!!document.querySelector('[data-testid="board.noticesList"]')`);
@@ -2029,10 +2030,10 @@ export const WORKTAB_MEASURE = `JSON.stringify((() => {
   const pane = document.querySelector(".pane.p-agents");
   // a worker's card: a ticket card (a to-do or story with its workers) or a worker's own row, in the page's order
   const cards = [...document.querySelectorAll(".pane.p-agents .rows .ticket, .pane.p-agents .rows .row.agent:not(.watcher-row):not(.just-finished)")].filter(vis);
-  const small = [...document.querySelectorAll(".board > .top button, .board > .tabs button, .board > .tabs select, .pane.p-agents .filters-toggle")]
+  const small = [...document.querySelectorAll(".board > .top button, .board > .tabs button, .board > .tabs select, .pane.p-agents .work-bar button")]
     .filter(vis).map(r).filter(c => c.h < 44 || c.w < 44 || (!/^board\.tab\./.test(c.id) && (c.x < 0 || c.r > innerWidth + 1))); // a tab may be off the edge: the lane bar scrolls sideways
   return {vw: innerWidth, inner: innerHeight, top: q(".board > .top"), tabs: q(".board > .tabs"), laneHead: pane && r(pane.querySelector(".lane-head")),
-    bar: pane && r(pane.querySelector(".work-bar")), filters: pane && r(pane.querySelector(".filters-toggle")), card: r(cards[0]), cards: cards.length, small, big: document.documentElement.classList.contains("ts-big"), sideways: document.scrollingElement.scrollWidth - innerWidth}; })())`;
+    bar: pane && r(pane.querySelector(".work-bar")), filters: pane && r(pane.querySelector(".work-filter")), card: r(cards[0]), cards: cards.length, small, big: document.documentElement.classList.contains("ts-big"), sideways: document.scrollingElement.scrollWidth - innerWidth}; })())`;
 async function worktabRun(port, out, baseline) {
   fs.mkdirSync(out, {recursive: true});
   const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
@@ -2079,6 +2080,63 @@ async function worktabRun(port, out, baseline) {
         const a = JSON.stringify(before[name]), z = JSON.stringify(wide[name]);
         say(a === z, `${name}: the same layout as the baseline (${baseline})`, a === z ? null : {before: before[name], now: wide[name]});
       }
+    }
+  } finally { await b.close(); }
+  return failed;
+}
+
+// To-do #2463: the Work bar (Now | Finished, then one Filter button with a menu of the four kinds) is one line at every
+// width, and the menu's kinds still filter and are still saved on the device.
+export const WORKBAR_MEASURE = `JSON.stringify((() => {
+  const bar = document.querySelector(".pane.p-agents .work-bar"), pane = document.querySelector(".pane.p-agents");
+  if (!bar) return null;
+  const kids = [...bar.children].filter(e => !e.classList.contains("work-filter-backdrop") && !e.classList.contains("work-filter-menu")).map(e => e.getBoundingClientRect());
+  const b = bar.getBoundingClientRect(), p = pane.getBoundingClientRect();
+  return {h: Math.round(b.height), tops: kids.map(r => Math.round(r.top)), right: Math.round(Math.max(...kids.map(r => r.right))), paneRight: Math.round(p.right), over: bar.scrollWidth - bar.clientWidth, small: [...bar.querySelectorAll("button")].map(x => Math.round(x.getBoundingClientRect().height)).filter(h => h < (matchMedia("(pointer: coarse)").matches ? 44 : 36)).length};
+})())`;
+async function workbarRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const js = async e => JSON.parse(await b.evalJs(e));
+  const click = async sel => { await b.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (e) e.click(); return !!e; })()`); await sleep(400); };
+  const cases = [["lane 450 mouse", 1100, false, 450], ["lane 760 mouse", 1500, false, 760], ["390 touch", 390, true, 0], ["320 touch", 320, true, 0]];
+  try {
+    for (const [tag, w, touch, lane] of cases) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: 800, deviceScaleFactor: 2, mobile: touch});
+      await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+      await b.send("Emulation.setEmulatedMedia", {features: touch ? [{name: "pointer", value: "coarse"}, {name: "hover", value: "none"}] : [{name: "pointer", value: "fine"}, {name: "hover", value: "hover"}]});
+      await b.send("Page.navigate", {url}); await sleep(800);
+      await b.evalJs(`(() => { localStorage.removeItem("board.workKindsOff"); ${lane ? `localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify({v: 1, order: ["agents", "chat", "todos", "mrs"], hidden: ["todos", "mrs"], widths: {agents: lane}, last: null}))});` : `localStorage.removeItem("board.lanes");`} })()`);
+      await b.send("Page.reload", {ignoreCache: true}); await sleep(3000);
+      await b.evalJs(`(() => { const t = document.querySelector(".tabs .tab-agents"); if (t && !t.classList.contains("on")) t.click(); })()`); await sleep(800);
+      const m = await js(WORKBAR_MEASURE);
+      const slug = tag.replace(/ /g, "-");
+      say(!!m && m.tops.every(t => Math.abs(t - m.tops[0]) <= 2) && m.h <= (touch ? 50 : 40), `${tag}: Now | Finished and Filter on one line (bar ${m && m.h} px)`, m);
+      say(!!m && m.over <= 0 && m.right <= m.paneRight, `${tag}: nothing past the lane's edge`, m);
+      say(!!m && m.small === 0, `${tag}: every bar button ${touch ? 44 : 36} px tall or more`, m);
+      await click('[data-testid="ai.agents.filters.toggle"]');
+      const menu = await js(`JSON.stringify([...document.querySelectorAll('.pane.p-agents [data-testid="ai.agents.filters.body"] .kind-row')].map(r => ({k: r.dataset.testid.split(".").pop(), on: r.getAttribute("aria-checked")})))`);
+      say(menu.map(x => x.k).join() === "agent,job,service,watcher" && menu.every(x => x.on === "true"), `${tag}: the menu lists Agents, Jobs, Services, Watchers, all on`, menu);
+      const mr = await js(`JSON.stringify((() => { const r = document.querySelector('[data-testid="ai.agents.filters.body"]').getBoundingClientRect(); return {l: Math.round(r.left), r: Math.round(r.right), vw: innerWidth}; })())`);
+      say(mr.l >= 0 && mr.r <= mr.vw, `${tag}: the menu inside the window`, mr);
+      const shot = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, `workbar-${slug}-menu.png`), Buffer.from(shot.data, "base64"));
+      await click('[data-testid="ai.agents.kind.job"]');
+      const off = await js(`JSON.stringify({hidden: (document.querySelector('[data-testid="ai.agents.filters.hidden"]') || {}).textContent || "", job: document.querySelector('[data-testid="ai.agents.kind.job"]').getAttribute("aria-checked"), open: !!document.querySelector('[data-testid="ai.agents.filters.body"]')})`);
+      say(off.hidden === "1" && off.job === "false" && off.open, `${tag}: Jobs off: the button's count says 1, the menu stays open`, off);
+      await click('[data-testid="ai.agents.filters.backdrop"]');
+      say(!await js(`!!document.querySelector('[data-testid="ai.agents.filters.body"]')`), `${tag}: a tap outside closes the menu`, null);
+      await b.send("Page.reload", {ignoreCache: true}); await sleep(3000);
+      await b.evalJs(`(() => { const t = document.querySelector(".tabs .tab-agents"); if (t && !t.classList.contains("on")) t.click(); })()`); await sleep(800);
+      const kept = await js(`JSON.stringify({hidden: (document.querySelector('[data-testid="ai.agents.filters.hidden"]') || {}).textContent || "", open: !!document.querySelector('[data-testid="ai.agents.filters.body"]')})`);
+      say(kept.hidden === "1" && !kept.open, `${tag}: after a reload Jobs is still off and the menu shut`, kept);
+      const s2 = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, `workbar-${slug}-jobs-off.png`), Buffer.from(s2.data, "base64"));
+      await click('[data-testid="ai.agents.filters.toggle"]');
+      await click('[data-testid="ai.agents.kind.job"]');
+      await b.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}))`); await sleep(400);
+      const back = await js(`JSON.stringify({hidden: !!document.querySelector('[data-testid="ai.agents.filters.hidden"]'), open: !!document.querySelector('[data-testid="ai.agents.filters.body"]')})`);
+      say(!back.hidden && !back.open, `${tag}: Jobs back on (nothing hidden), Escape closes the menu`, back);
     }
   } finally { await b.close(); }
   return failed;
@@ -2382,6 +2440,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--dictation") process.exit(await dictationRun(port, process.argv[4] || "shots", process.argv.slice(5)) ? 1 : 0);
   else if (process.argv[3] === "--tidy") process.exit(await tidyRun(port, process.argv[4] || "shots", process.argv[5] === "--baseline" ? process.argv[6] : null) ? 1 : 0);
   else if (process.argv[3] === "--worktab") process.exit(await worktabRun(port, process.argv[4] || "shots", process.argv[5] === "--baseline" ? process.argv[6] : null) ? 1 : 0);
+  else if (process.argv[3] === "--workbar") process.exit(await workbarRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--uploads") process.exit(await uploadsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--keyboard") process.exit(await keyboardRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--dock")process.exit(await dockRun(port, process.argv[4] || "shots") ? 1 : 0);

@@ -219,7 +219,7 @@ type State =
   , agentsTab :: String
   , showSystem :: Boolean -- the Work lane's ⋯ "Show system jobs" (board.systemJobs, per device); off: hidden
   , todoFiltersOpen :: Boolean -- to-do #2138: a narrow or touch To do lane's From chips open (board.todoFiltersOpen, per device)
-  , workFiltersOpen :: Boolean -- msg #1893: the phone's Work Filters row open (board.workFiltersOpen, per device)
+  , workFiltersOpen :: Boolean -- to-do #2463: the Work bar's Filter menu open (for now only: a menu, never saved)
   , workBgOpen :: Boolean -- to-do #2269: the phone's Background jobs line open (board.workBgOpen, per device)
   , workMenu :: Maybe String -- to-do #2269: the phone's open ⋯ on a Work card or row (not kept)
   , watcherGroupFolds :: Array String -- story #298: the Work tab's folded watcher groups (board.watcherGroupFolds, per device)
@@ -1500,7 +1500,6 @@ handleAction = case _ of
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
     jobFolds <- liftEffect (Prefs.get "workJobFolds")
     ticketFolds <- liftEffect (Prefs.get "workTicketFolds") -- story #282: the ticket cards he folded ("-key") or opened ("+key")
-    filtersOpen <- liftEffect (Prefs.get "workFiltersOpen")
     bgOpen <- liftEffect (Prefs.get "workBgOpen")
     todoFilters <- liftEffect (Prefs.get "todoFiltersOpen")
     groupFolds <- liftEffect (Prefs.get "watcherGroupFolds") -- story #298: the watcher groups folded on this device
@@ -1545,7 +1544,6 @@ handleAction = case _ of
       , todoGroupFolds = filter (_ /= "") (split (Pattern "\n") (fromMaybe "" tgf))
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
-      , workFiltersOpen = filtersOpen == Just "1"
       , workBgOpen = bgOpen == Just "1"
       , todoFiltersOpen = todoFilters == Just "1"
       , watcherGroupFolds = parseGroupFolds (fromMaybe "" groupFolds)
@@ -1722,9 +1720,7 @@ handleAction = case _ of
   TodoFilters -> do
     s <- H.modify \st -> st { todoFiltersOpen = not st.todoFiltersOpen }
     liftEffect (Prefs.set "todoFiltersOpen" (if s.todoFiltersOpen then "1" else "0"))
-  WorkFilters -> do
-    s <- H.modify \st -> st { workFiltersOpen = not st.workFiltersOpen }
-    liftEffect (Prefs.set "workFiltersOpen" (if s.workFiltersOpen then "1" else "0"))
+  WorkFilters -> H.modify_ \st -> st { workFiltersOpen = not st.workFiltersOpen }
   WorkBgJobs -> do
     s <- H.modify \st -> st { workBgOpen = not st.workBgOpen }
     liftEffect (Prefs.set "workBgOpen" (if s.workBgOpen then "1" else "0"))
@@ -3231,10 +3227,14 @@ escape s = do
   else if isJust s.diff then H.modify_ _ { diff = Nothing }
   else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
   else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
+  else if s.workFiltersOpen then H.modify_ _ { workFiltersOpen = false } -- to-do #2463: the Work bar's Filter menu
   else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing } *> barClosed
   else if s.filterOpen || s.filter /= "" then H.modify_ _ { filterOpen = false, filter = "" }
   else H.modify_ _ { cursor = Nothing }
   blur
+  -- to-do #2463 (UI review): Escape on the Work bar's Filter menu hands the focus back to its button
+  after <- H.get
+  when (s.workFiltersOpen && not after.workFiltersOpen) (liftEffect (focusById "work-filter-btn"))
 
 -- ---------------------------------------------------------------- the writes
 

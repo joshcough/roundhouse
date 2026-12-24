@@ -238,37 +238,46 @@ a { color: var(--accent); }
 .subtab.on { color: var(--text); border-color: var(--accent); }
 .subtab.kind-you { border-color: color-mix(in srgb, var(--kind-you) 45%, var(--grid)); } .subtab.kind-claude { border-color: color-mix(in srgb, var(--kind-claude) 45%, var(--grid)); } .subtab.kind-open { border-color: color-mix(in srgb, var(--kind-open) 40%, var(--grid)); }
 .subtab.on.kind-you { border-color: var(--kind-you); } .subtab.on.kind-claude { border-color: var(--kind-claude); } .subtab.on.kind-open { border-color: var(--kind-open); }
-/* The Work lane's kind chips (Agents / Jobs / Services, each with its count): toggles, so accent when on (a control),
-   dim when off; and "N hidden · Show" with the hidden rows dimmed while shown */
-.work-bar { align-items: center; }
-.work-bar .kinds { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
-.chip.kind { color: var(--dim); }
-.chip.kind.on { color: var(--text); border-color: var(--accent); }
-.chip.kind .n { color: var(--dim); font-variant-numeric: tabular-nums; }
-/* the Work bar's counts (docs/plans/2026-12-15-lanes-and-counts.md): "Now · 4 agents · 1 needs you", then "Show:" and the
-   filter pills. A pill carries a number only when it says something; "1 down" / "1 failing" take their dot's colour. */
-.subtab.now-tab { white-space: normal; max-width: 100%; text-align: left; } /* review: "Now · 2 agents · 1 needs you · 1 queued" wraps between its parts in a narrow lane, never past its edge */
+/* To-do #2463 ("i just dont like it"): the Work bar is ONE line at every width: Now | Finished as one segmented
+   control (the chosen half filled, bold and marked), then one Filter button at the right whose menu holds the four
+   kinds (Agents / Jobs / Services / Watchers), each a checkbox with its number and health dot. The button says how many
+   kinds are hidden, and the words and dot of a down service or a failing watcher. Nothing wraps: the Now half gives way
+   (its words cut with an ellipsis, the whole sentence in its title) before the bar takes a second line. */
+.work-bar { position: relative; display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; flex-wrap: nowrap; min-width: 0; }
+.work-seg { display: inline-flex; min-width: 0; flex: 0 1 auto; border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; background: var(--panel); }
+.work-seg .subtab { border: 0; border-radius: 0; background: none; margin: -1px 0; min-height: 36px; padding: 0 12px; white-space: nowrap; color: var(--dim); }
+.work-seg .subtab + .subtab { border-left: 1px solid var(--grid); }
+.work-seg .subtab.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--gold); } /* which half is shown: the fill, bold words and the gold underline of a chosen tab (style guide), never a colour alone */
+.work-seg .now-tab { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.work-seg .seg-finished { flex: none; }
 .subtab.now-tab .now-part { white-space: nowrap; }
 .subtab .now-part.tone-orange { color: var(--warn); font-weight: 600; }
-.work-bar .kinds { align-items: center; }
-.kinds-label { font-size: 12px; margin-right: 2px; }
-.chip.kind .n.n-error { color: var(--bad); } .chip.kind .n.n-late { color: var(--warn); }
-.chip.kind .n + .watcher-dot, .chip.kind .watcher-dot:last-child { margin-right: 0; margin-left: 5px; }
+.chip.work-filter { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap; }
+.chip.work-filter .filters-icon { color: var(--dim); flex: none; }
+.chip.work-filter.narrowed { border-color: var(--accent); }
+.chip.work-filter.narrowed .filters-icon { color: var(--accent); }
+.chip.work-filter.open { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); }
+.chip.work-filter .filters-hidden { min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; } /* how many kinds are hidden: a filled count, hard to miss */
+@media (max-width: 600px) { .chip.work-filter { padding: 0 12px; min-width: 44px; justify-content: center; } .chip.work-filter .filters-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } } /* a phone: the funnel alone (its word kept for a screen reader), so Now's words keep their room */
+.chip.work-filter .n-error { color: var(--bad); } .chip.work-filter .n-late { color: var(--warn); }
+.work-filter-backdrop { position: fixed; inset: 0; z-index: 7; background: transparent; } /* a press outside the menu closes it and goes no further */
+@media (max-width: 600px) { .panel-body > .work-bar { margin-top: 0; } .panel-body:has(> .work-bar) > .rows > .group:first-child { margin-top: 2px; } } /* a phone: the list right under the bar */
+.work-filter-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; min-width: 240px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; padding: 4px; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.work-filter-head { font-size: 12px; padding: 6px 10px 4px; }
+.work-filter-foot { font-size: 12px; padding: 4px 10px 6px; }
+.kind-row.last { cursor: default; }
+.kind-row.last .kind-box { opacity: .6; }
+.kind-ok { color: var(--dim); font-size: 12px; }
+.kind-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; background: none; border: 0; border-radius: 6px; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+@media (hover: hover) { .kind-row:hover { background: var(--panel2); } }
+.kind-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.kind-row:not(.on) .kind-name { color: var(--dim); }
+.kind-box { flex: none; width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid var(--dim); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+.kind-row.on .kind-box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.kind-fact { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.kind-fact .n-error { color: var(--bad); } .kind-fact .n-late { color: var(--warn); }
+@media (pointer: coarse) { .work-seg .subtab, .chip.work-filter, .kind-row { min-height: 44px; } .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .finished-line { font-size: 12px; margin: 0 0 8px; }
-/* story #364: the plan's share left under the Work tabs; a 3px left rule in the state colour, the words say it too */
-@media (max-width: 600px) { .work-bar .kinds { margin-left: 0; flex-basis: 100%; } } /* a phone: the pills take the second line */
-/* msg #1893: a phone folds the Now / Finished pills and the Show chips into one "Filters" row, shut until opened, so the
-   working list sits right under the tabs; a wide screen never sees the row */
-.filters-toggle { display: none; }
-@media (max-width: 600px) {
-  .filters-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin: 10px 0; padding: 0 12px; min-height: 48px; text-align: left; }
-  .filters-toggle .filters-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .filters-toggle .n { white-space: nowrap; } .filters-toggle .n-error { color: var(--bad); } .filters-toggle .n-late { color: var(--warn); }
-  .filters-toggle .filters-chev { color: var(--text); font-size: 18px; line-height: 1; }
-  .filters-body:not(.open) { display: none; }
-}
-@media (pointer: coarse) { .work-bar .subtab { min-height: 44px; } } /* to-do #942: Now and Finished under a finger */
-@media (pointer: coarse) { .chip.kind, .hidden-line .linkish { min-height: 44px; padding: 0 12px; } }
 .hidden-line { font-size: 12px; padding: 8px 0; }
 .ended-toggle { white-space: nowrap; } /* story #246 review: the dot and Show merged wrap together */
 @media (pointer: coarse) { .ended-toggle .linkish { padding-left: 0; } } /* review: even gaps either side of the dot */
@@ -284,8 +293,7 @@ a { color: var(--accent); }
 .watcher-row .row-btn { cursor: pointer; }
 .watcher-row.watcher-error .jobstatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .row .src-tag.worker-watcher .src-kind { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--grid)); }
-/* the Watchers pill's dot: red when one is failing, amber when one is late, none when fine */
-.chip.kind .watcher-dot { margin-right: 5px; vertical-align: 1px; }
+/* the watchers' dot: red when one is failing, amber when one is late, green when fine */
 .watchers-fold-error { background: var(--bad); } .watchers-fold-late { background: var(--warn); } .watchers-fold-ok { background: var(--ok); }
 /* Settings > Add-ons (docs/add-ons.md): one block per add-on, in the Watchers blocks' style. Each downloaded part is a
    two-column line; a running job is a bar and its words. */
@@ -2248,9 +2256,6 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
   .row.agent > .row-head > .row-btn { min-height: 44px; align-content: center; align-items: center; }
   .row.agent .status-line { margin-top: 0; }
 }
-/* to-do #1957: a Show chip and Now / Finished say on or off by a mark and a fill, not by the border colour alone */
-.chip.kind.on, .work-bar .subtab.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); }
-.chip.kind .kind-mark { margin-right: 5px; color: var(--text); }
 /* to-do #2015: a tap on a phone left a chip, an option or a reaction drawn "hovered" (its border lit) until the next tap
    elsewhere; those hover looks are now for a mouse only (@media (hover: hover) on each rule) */
 .notify-slot { flex-wrap: wrap; }
@@ -2266,8 +2271,6 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
   .row.agent .diff-chip, .row.agent .row-refs > button, .row.agent .row-refs > a, .row.agent .details .openmr, .row.agent .details .fact a, .row.agent .details .fact button { min-height: 44px; display: inline-flex; align-items: center; }
   .row.agent .details .openmr { margin-left: 8px; padding: 0 8px; }
 }
-/* review round 1: Now / Finished say which is shown by a ✓ too, as the Show chips do */
-.work-bar .subtab.on::before { content: "✓ "; }
 /* To-do #2017 (the review of PR #424): Chat's lane head on a phone has no ⋯ (cap1 hides it), so All / Starred is not
    pulled into the edge as the ⋯ is (its 44 px area): it keeps the lane head's own 16 px */
 .cap1 .lane-head.has-mode .lane-ctrls { margin-right: 0; }
@@ -2460,20 +2463,12 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
 .bg-jobs-name { font-weight: 600; }
 .bg-jobs-n { color: var(--dim); font-variant-numeric: tabular-nums; }
 .bg-jobs-alert { display: inline-flex; align-items: center; gap: 6px; color: var(--bad); font-weight: 600; }
-@media (max-width: 600px) {
-  .filters-toggle { margin: 0 0 2px; min-height: 44px; padding: 0 4px; background: none; border: 0; border-radius: 8px; font-size: 13px; }
-  .filters-toggle .filters-name { color: var(--text); }
-  .filters-toggle .filters-chev { font-size: 14px; color: var(--dim); }
-  .filters-toggle.open { background: var(--panel2); }
-  .panel-body:has(> .filters-toggle) > .rows > .group:first-child { margin-top: 2px; }
-}
 .row.agent.phone-row:not(.open) > .row-head .title { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* the UI review: on a phone an agent under its card is a list line, not a card in a card; its ⋯ on the card's ⋯'s edge */
 .ticket > .row.agent.phone-row, .ticket > .ticket-helper > .row.agent.phone-row { background: none; border: 0; border-top: 1px solid var(--grid); border-radius: 0; padding: 4px 0 2px; }
 .ticket > .ticket-head:has(> .more-btn) { margin-bottom: 0; }
 .row.agent.phone-row > .progress { margin-top: 6px; }
 .row.agent.phone-row > .row-head > .row-btn { min-height: 44px; }
-.filters-toggle .filters-chev { display: inline-flex; align-items: center; }
 /* To-do #2277 ("I have to scroll down to see any wip"; "layout of the imessage app is what im hoping for"): a phone under
    a finger, every lane but Chat (Chat keeps #2251's own arrangement). The header took three rows (the buttons, the
    notice in two lines, the question line) and the lane bar two (the tabs, then Project), so the first worker card sat
@@ -2520,11 +2515,11 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select { position: absolute; inset: 0; width: 100%; opacity: 0; max-width: none; }
   /* narrowed to one project the accent box is drawn inside the 44 px tap area, 6 px off both of the bar's lines */
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick.on::after { content: ""; position: absolute; inset: 6px 4px 6px 0; border: 1px solid var(--accent); border-radius: 10px; pointer-events: none; }
-  /* the Filters line says "Now · ..." just above, so the state groups' own headings (Working, Paused, Queued) step
+  /* the Work bar says "Now · ..." just above, so the state groups' own headings (Working, Paused, Queued) step
      aside together (Just finished and Watchers keep theirs); to-do #2306 */
-  .pane.p-agents .panel-body > .filters-toggle { margin-bottom: 0; }
+  .pane.p-agents .panel-body > .work-bar { margin-bottom: 2px; }
   .pane.p-agents .rows > [data-testid="ai.agents.group.working"], .pane.p-agents .rows > [data-testid="ai.agents.group.paused"], .pane.p-agents .rows > [data-testid="ai.agents.group.idle"] { display: none; }
-  .pane.p-agents .panel-body:has(> .filters-toggle) > .rows > [data-testid="ai.agents.group.working"] + *, .pane.p-agents .panel-body:has(> .filters-toggle) > .rows > [data-testid="ai.agents.group.paused"] + *, .pane.p-agents .panel-body:has(> .filters-toggle) > .rows > [data-testid="ai.agents.group.idle"] + * { margin-top: 4px; }
+  .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.working"] + *, .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.paused"] + *, .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.idle"] + * { margin-top: 4px; }
   /* to-do #2306: the question pill says "1 question" (the rest of its sentence does not fit at 320 px); a tap still goes to Chat */
   .board:not(:has(> .tabs .tab-chat.on)) > .top .linkish.cards .q-rest { display: none; }
   /* to-do #2306: the open notice panel does not repeat what the pill says: the pill shows its whole sentence while the

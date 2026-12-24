@@ -1,5 +1,5 @@
 -- | The Work tab's counts (docs/plans/2026-12-15-lanes-and-counts.md, part 2): the headline counts agents only
--- | ("Now · 4 agents · 1 needs you"), the pills are filters after "Show:" with a number only when it says something, and
+-- | ("Now · 4 agents · 1 needs you"), the kinds are filters in the Filter menu with a number only when it says something, and
 -- | Finished carries no number. Every number is the bridge's (GET /v1/agents `counts.now`); an older bridge keeps the
 -- | old text.
 module Test.WorkCountsSpec where
@@ -65,20 +65,34 @@ spec = describe "the Work tab's counts" do
     finishedLine (Just { finished: 1, finishedAll: 1, finishedToday: Just 1, now: Nothing }) (Just 1) `shouldEqual` Just "Today: 1 agent finished · All time: 1 agent or job"
     finishedLine Nothing Nothing `shouldEqual` Nothing
     map thousands [ 0, 999, 1000, 1005, 1234567 ] `shouldEqual` [ "0", "999", "1,000", "1,005", "1,234,567" ]
-  it "the panel: \"Now · 4 agents · 1 needs you\", \"Finished\" with no number, \"Show:\" before the pills" do
-    let f = htmlFacts (AgentsPanel.render (watchers "ok") (props "now" (counts c0 { needsYou = 1 })))
-    for' [ "text=Now", "testid=ai.agents.now.agents", "text=4 agents", "testid=ai.agents.now.needsYou", "text=1 needs you", "text=Finished", "text=Show:", "text=Jobs", "text=2", "testid=ai.agents.services.dot.ok", "testid=ai.agents.watchers.dot.ok" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
-    for' [ "text=Finished 1627", "text=Now 0", "testid=ai.agents.kind.agent.n", "testid=ai.agents.finished.line" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
+  it "the panel: \"Now · 4 agents · 1 needs you\", \"Finished\" with no number, the kinds in the Filter menu" do
+    let f = htmlFacts (AgentsPanel.renderWithFilters true [] (watchers "ok") (props "now" (counts c0 { needsYou = 1 })))
+    for' [ "text=Now", "testid=ai.agents.now.agents", "text=4 agents", "testid=ai.agents.now.needsYou", "text=1 needs you", "text=Finished", "text=Filter", "text=Jobs", "text=2", "testid=ai.agents.services.dot.ok", "testid=ai.agents.watchers.dot.ok" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
+    for' [ "text=Finished 1627", "text=Now 0", "text=Show:", "testid=ai.agents.kind.agent.n", "testid=ai.agents.finished.line" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
     let g = htmlFacts (AgentsPanel.render [] (props "finished" (counts c0)))
     elem "text=Today: 12 agents finished · All time: 1,627 agents and jobs" g `shouldEqual` true
-  it "msg #1893, a phone: the pills fold into one Filters row: its summary, and a red dot with \"1 failing\" while a watcher fails" do
+  it "to-do #2463: one Filter button at every width: the menu shut until pressed, a red dot with words while a watcher fails" do
     filtersSummary false [] `shouldEqual` "Now · everything shown"
     filtersSummary true [] `shouldEqual` "Finished · everything shown"
     filtersSummary false [ "job", "service" ] `shouldEqual` "Now · only agents, watchers"
     let shut = htmlFacts (AgentsPanel.renderWithFilters false [] (watchers "error") (props "now" (counts c0)))
-    for' [ "testid=ai.agents.filters.toggle", "testid=ai.agents.filters.summary", "text=Filters", "text=Now · everything shown", "testid=ai.agents.filters.alarm", "text=1 watcher failing", "testid=ai.agents.filters.dot.error", "testid=ai.agents.filters.body", "testid=ai.agents.kind.watcher" ] \x -> { x, has: elem x shut } `shouldEqual` { x, has: true }
+    for' [ "testid=ai.agents.bar", "testid=ai.agents.tab.running", "testid=ai.agents.tab.finished", "testid=ai.agents.filters.toggle", "text=Filter", "testid=ai.agents.filters.alarm", "text=1 watcher failing", "testid=ai.agents.filters.dot.error" ] \x -> { x, has: elem x shut } `shouldEqual` { x, has: true }
+    for' [ "testid=ai.agents.filters.body", "testid=ai.agents.filters.backdrop", "testid=ai.agents.kind.watcher", "testid=ai.agents.filters.hidden", "text=Show:" ] \x -> { x, has: elem x shut } `shouldEqual` { x, has: false }
     let fine = htmlFacts (AgentsPanel.renderWithFilters false [] (watchers "ok") (props "now" (counts c0)))
     for' [ "testid=ai.agents.filters.alarm", "testid=ai.agents.filters.dot.error", "testid=ai.agents.filters.dot.ok" ] \x -> { x, has: elem x fine } `shouldEqual` { x, has: false }
+    let down = htmlFacts (AgentsPanel.renderWithFilters false [] (watchers "ok") (props "now" (counts c0 { servicesDown = 1 })))
+    for' [ "text=1 service down", "testid=ai.agents.filters.dot.error" ] \x -> { x, has: elem x down } `shouldEqual` { x, has: true }
+  it "to-do #2463: the Filter menu open: the four kinds as checkboxes, on ones ticked; the button counts the hidden kinds" do
+    let p = props "now" (counts c0)
+    let open = htmlFacts (AgentsPanel.renderWithFilters true [] (watchers "ok") (p { work = work { kindsOff = [ "job", "service" ] } }))
+    for' [ "testid=ai.agents.filters.body", "testid=ai.agents.filters.backdrop", "testid=ai.agents.kind.agent", "testid=ai.agents.kind.job", "testid=ai.agents.kind.service", "testid=ai.agents.kind.watcher", "testid=ai.agents.kind.agent.mark", "testid=ai.agents.kind.watcher.mark", "testid=ai.agents.filters.hidden", "text=2" ] \x -> { x, has: elem x open } `shouldEqual` { x, has: true }
+    for' [ "testid=ai.agents.kind.job.mark", "testid=ai.agents.kind.service.mark" ] \x -> { x, has: elem x open } `shouldEqual` { x, has: false }
+    let last = htmlFacts (AgentsPanel.renderWithFilters true [] (watchers "ok") (p { work = work { kindsOff = [ "job", "service", "watcher" ] } }))
+    for' [ "testid=ai.agents.filters.last", "text=One kind always stays shown." ] \x -> { x, has: elem x last } `shouldEqual` { x, has: true }
+    let empty = htmlFacts (AgentsPanel.renderWithFilters false [] [] (p { work = work { kindsOff = [ "agent" ] } }))
+    elem "text=Nothing working. Filter hides agents." empty `shouldEqual` true
+    let none = htmlFacts (AgentsPanel.renderWithFilters false [] (watchers "ok") p)
+    elem "testid=ai.agents.filters.hidden" none `shouldEqual` false
   it "an older bridge: the old headline and numbers" do
     let f = htmlFacts (AgentsPanel.render [] (props "now" Nothing))
     for' [ "text=Now 0", "text=Finished 1627" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }

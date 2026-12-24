@@ -42,9 +42,16 @@ test("#2463: the menu floats (a press outside closes it) and every control is 44
   for (const sel of [".work-seg .subtab", ".chip.work-filter", ".kind-row"]) assert.ok(coarse.includes(sel), `${sel} 44 px under a finger`);
 });
 
-test("#2463: a kind in the menu is a checkbox (role and aria-checked) and the button says it opens a menu", () => {
-  assert.match(panel, /"menuitemcheckbox"/);
+test("#2463 UI review: the chosen half has the gold underline of a chosen tab; a phone's Filter is the funnel alone", () => {
+  assert.match(body(".work-seg .subtab.on"), /box-shadow:\s*inset 0 -2px 0 var\(--gold\)/);
+  assert.match(css, /@media \(max-width: 600px\) \{[^@]*?\.chip\.work-filter \.filters-name \{[^}]*clip-path/);
+  assert.match(body(".work-seg .subtab"), /min-height:\s*36px/);
+  assert.match(body(".chip.work-filter"), /min-height:\s*36px/);
+});
+
+test("#2463: a kind in the menu is a checkbox (role and aria-checked) and the button says it opens a popup", () => {
+  assert.match(panel, /"role"\) "checkbox"/);
   assert.match(panel, /"aria-checked"/);
-  assert.match(panel, /"aria-haspopup"\) "menu"/);
+  assert.match(panel, /"aria-haspopup"\) "true"/);
   assert.match(panel, /WorkKind k/); // the same action as before: toggleKind, saved as board.workKindsOff
 });

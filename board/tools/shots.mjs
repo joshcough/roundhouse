@@ -28,7 +28,7 @@
 //   node board/tools/shots.mjs <port> --keyboard <out dir>  (to-do #2244: typing on a phone with the keyboard up at 320, 390 and 440 touch: the header, lane bar, All / Starred and Hands-free step aside, Send keeps the box, a long message scrolls inside, the keyboard down lets the box go, one tap types again; an iPad and a desktop unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tidy <out dir> [--baseline <tidy-wide.json>]  (to-do #2251: Chat on a phone with the keyboard down at 320, 390 and 440 touch, each text size, the longest top bar, the app's Speak and Hands-free: the top bar one row, Project and All / Starred one row, Hands-free in the composer's row, the messages most of the screen; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --worktab <out dir> [--baseline <worktab-wide.json>]  (to-do #2277: Work at 320 and 390 touch, default and huge text, 1 and 3 workers running: the first worker card in the top third at 320, every header, lane bar and Work bar control 44 px; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
-//   node board/tools/shots.mjs <port> --workbar <out dir>  (to-do #2463: the Work bar at a 450 px and a 760 px lane with a mouse and at 320 and 390 touch: Now | Finished and Filter on ONE line, nothing past the lane's edge; the Filter menu's four kinds, a kind turned off says "1 hidden" on the button and stays off after a reload, a tap outside and Escape close the menu; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --workbar <out dir>  (to-do #2463: the Work bar at a 450 px and a 760 px lane with a mouse and at 320 and 390 touch: Now | Finished and Filter on ONE line, nothing past the lane's edge; the Filter menu's four kinds, a kind turned off shows a count of 1 on the button and stays off after a reload, a tap outside and Escape close the menu; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --uploads <out dir> [--relay <mac port>]  (to-do #2270: two photos at 390 and 320 touch on slow 3G: each tile's percent goes up, square tiles, 44 px take-off, a message sent meanwhile goes once both are up; a dropped upload waits, says why and when (44 px Try now) and goes up by itself; a refused one says why with 44 px Try again and Take it off; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
@@ -2092,7 +2092,7 @@ export const WORKBAR_MEASURE = `JSON.stringify((() => {
   if (!bar) return null;
   const kids = [...bar.children].filter(e => !e.classList.contains("work-filter-backdrop") && !e.classList.contains("work-filter-menu")).map(e => e.getBoundingClientRect());
   const b = bar.getBoundingClientRect(), p = pane.getBoundingClientRect();
-  return {h: Math.round(b.height), tops: kids.map(r => Math.round(r.top)), right: Math.round(Math.max(...kids.map(r => r.right))), paneRight: Math.round(p.right), over: bar.scrollWidth - bar.clientWidth, small: [...bar.querySelectorAll("button")].map(x => Math.round(x.getBoundingClientRect().height)).filter(h => h < (matchMedia("(pointer: coarse)").matches ? 44 : 32)).length};
+  return {h: Math.round(b.height), tops: kids.map(r => Math.round(r.top)), right: Math.round(Math.max(...kids.map(r => r.right))), paneRight: Math.round(p.right), over: bar.scrollWidth - bar.clientWidth, small: [...bar.querySelectorAll("button")].map(x => Math.round(x.getBoundingClientRect().height)).filter(h => h < (matchMedia("(pointer: coarse)").matches ? 44 : 36)).length};
 })())`;
 async function workbarRun(port, out) {
   fs.mkdirSync(out, {recursive: true});
@@ -2115,7 +2115,7 @@ async function workbarRun(port, out) {
       const slug = tag.replace(/ /g, "-");
       say(!!m && m.tops.every(t => Math.abs(t - m.tops[0]) <= 2) && m.h <= (touch ? 50 : 40), `${tag}: Now | Finished and Filter on one line (bar ${m && m.h} px)`, m);
       say(!!m && m.over <= 0 && m.right <= m.paneRight, `${tag}: nothing past the lane's edge`, m);
-      say(!!m && m.small === 0, `${tag}: every bar button ${touch ? 44 : 32} px tall or more`, m);
+      say(!!m && m.small === 0, `${tag}: every bar button ${touch ? 44 : 36} px tall or more`, m);
       await click('[data-testid="ai.agents.filters.toggle"]');
       const menu = await js(`JSON.stringify([...document.querySelectorAll('.pane.p-agents [data-testid="ai.agents.filters.body"] .kind-row')].map(r => ({k: r.dataset.testid.split(".").pop(), on: r.getAttribute("aria-checked")})))`);
       say(menu.map(x => x.k).join() === "agent,job,service,watcher" && menu.every(x => x.on === "true"), `${tag}: the menu lists Agents, Jobs, Services, Watchers, all on`, menu);
@@ -2124,13 +2124,13 @@ async function workbarRun(port, out) {
       const shot = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, `workbar-${slug}-menu.png`), Buffer.from(shot.data, "base64"));
       await click('[data-testid="ai.agents.kind.job"]');
       const off = await js(`JSON.stringify({hidden: (document.querySelector('[data-testid="ai.agents.filters.hidden"]') || {}).textContent || "", job: document.querySelector('[data-testid="ai.agents.kind.job"]').getAttribute("aria-checked"), open: !!document.querySelector('[data-testid="ai.agents.filters.body"]')})`);
-      say(off.hidden === "1 hidden" && off.job === "false" && off.open, `${tag}: Jobs off: the button says "1 hidden", the menu stays open`, off);
+      say(off.hidden === "1" && off.job === "false" && off.open, `${tag}: Jobs off: the button's count says 1, the menu stays open`, off);
       await click('[data-testid="ai.agents.filters.backdrop"]');
       say(!await js(`!!document.querySelector('[data-testid="ai.agents.filters.body"]')`), `${tag}: a tap outside closes the menu`, null);
       await b.send("Page.reload", {ignoreCache: true}); await sleep(3000);
       await b.evalJs(`(() => { const t = document.querySelector(".tabs .tab-agents"); if (t && !t.classList.contains("on")) t.click(); })()`); await sleep(800);
       const kept = await js(`JSON.stringify({hidden: (document.querySelector('[data-testid="ai.agents.filters.hidden"]') || {}).textContent || "", open: !!document.querySelector('[data-testid="ai.agents.filters.body"]')})`);
-      say(kept.hidden === "1 hidden" && !kept.open, `${tag}: after a reload Jobs is still off and the menu shut`, kept);
+      say(kept.hidden === "1" && !kept.open, `${tag}: after a reload Jobs is still off and the menu shut`, kept);
       const s2 = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, `workbar-${slug}-jobs-off.png`), Buffer.from(s2.data, "base64"));
       await click('[data-testid="ai.agents.filters.toggle"]');
       await click('[data-testid="ai.agents.kind.job"]');

@@ -85,8 +85,12 @@ spec = describe "the Work tab's counts" do
   it "to-do #2463: the Filter menu open: the four kinds as checkboxes, on ones ticked; the button counts the hidden kinds" do
     let p = props "now" (counts c0)
     let open = htmlFacts (AgentsPanel.renderWithFilters true [] (watchers "ok") (p { work = work { kindsOff = [ "job", "service" ] } }))
-    for' [ "testid=ai.agents.filters.body", "testid=ai.agents.filters.backdrop", "testid=ai.agents.kind.agent", "testid=ai.agents.kind.job", "testid=ai.agents.kind.service", "testid=ai.agents.kind.watcher", "testid=ai.agents.kind.agent.mark", "testid=ai.agents.kind.watcher.mark", "testid=ai.agents.filters.hidden", "text=2 hidden" ] \x -> { x, has: elem x open } `shouldEqual` { x, has: true }
+    for' [ "testid=ai.agents.filters.body", "testid=ai.agents.filters.backdrop", "testid=ai.agents.kind.agent", "testid=ai.agents.kind.job", "testid=ai.agents.kind.service", "testid=ai.agents.kind.watcher", "testid=ai.agents.kind.agent.mark", "testid=ai.agents.kind.watcher.mark", "testid=ai.agents.filters.hidden", "text=2" ] \x -> { x, has: elem x open } `shouldEqual` { x, has: true }
     for' [ "testid=ai.agents.kind.job.mark", "testid=ai.agents.kind.service.mark" ] \x -> { x, has: elem x open } `shouldEqual` { x, has: false }
+    let last = htmlFacts (AgentsPanel.renderWithFilters true [] (watchers "ok") (p { work = work { kindsOff = [ "job", "service", "watcher" ] } }))
+    for' [ "testid=ai.agents.filters.last", "text=One kind always stays shown." ] \x -> { x, has: elem x last } `shouldEqual` { x, has: true }
+    let empty = htmlFacts (AgentsPanel.renderWithFilters false [] [] (p { work = work { kindsOff = [ "agent" ] } }))
+    elem "text=Nothing working. Filter hides agents." empty `shouldEqual` true
     let none = htmlFacts (AgentsPanel.renderWithFilters false [] (watchers "ok") p)
     elem "testid=ai.agents.filters.hidden" none `shouldEqual` false
   it "an older bridge: the old headline and numbers" do

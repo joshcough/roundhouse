@@ -3232,6 +3232,9 @@ escape s = do
   else if s.filterOpen || s.filter /= "" then H.modify_ _ { filterOpen = false, filter = "" }
   else H.modify_ _ { cursor = Nothing }
   blur
+  -- to-do #2463 (UI review): Escape on the Work bar's Filter menu hands the focus back to its button
+  after <- H.get
+  when (s.workFiltersOpen && not after.workFiltersOpen) (liftEffect (focusById "work-filter-btn"))
 
 -- ---------------------------------------------------------------- the writes
 

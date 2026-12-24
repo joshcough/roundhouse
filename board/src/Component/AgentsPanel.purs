@@ -187,23 +187,28 @@ kindChip :: forall w. Maybe NowCounts -> Array Watcher -> WorkView -> Array Agen
 kindChip counts ws work tabRows k =
   let
     on = not (elem k work.kindsOff)
+    -- UI review: the last kind shown cannot be turned off (it used to tick all four back on with no word why)
+    last = on && length (filter (\x -> not (elem x work.kindsOff)) pillKinds) == 1
     pill = kindPill counts ws work tabRows k
+    -- UI review: the green dot says its fact in words too (a colour never carries meaning alone)
+    okWords = if pill.n == Nothing && pill.dot == Just "ok" then [ HH.span [ cls [ "kind-ok" ] ] [ HH.text (if k == "service" then "all up" else "on time") ] ] else []
     dotId = if k == "watcher" then "watchers" else k <> "s"
     dot = maybe [] (\t -> [ HH.span [ cls [ "watcher-dot", "watchers-fold-" <> t ], testId ("ai.agents." <> dotId <> ".dot." <> t), HP.title pill.fact ] [] ]) pill.dot
   in
     HH.button
-      [ cls [ "kind-row", clsIf on "on" ]
-      , HP.type_ HP.ButtonButton
-      , HE.onClick \_ -> WorkKind k
-      , testId ("ai.agents.kind." <> k)
-      , HP.attr (HH.AttrName "role") "menuitemcheckbox"
-      , HP.attr (HH.AttrName "aria-checked") (if on then "true" else "false")
-      , HP.title ((if on then "Hide " else "Show ") <> toLower (kindName k) <> " in this list" <> (if pill.fact == "" then "" else " · " <> pill.fact))
-      ]
+      ( [ cls [ "kind-row", clsIf on "on", clsIf last "last" ]
+        , HP.type_ HP.ButtonButton
+        , testId ("ai.agents.kind." <> k)
+        , HP.attr (HH.AttrName "role") "checkbox"
+        , HP.attr (HH.AttrName "aria-checked") (if on then "true" else "false")
+        , HP.title (if last then "One kind always stays shown" else (if on then "Hide " else "Show ") <> toLower (kindName k) <> (if pill.fact == "" then "" else " · " <> pill.fact))
+        ]
+          <> (if last then [ HP.attr (HH.AttrName "aria-disabled") "true" ] else [ HE.onClick \_ -> WorkKind k ])
+      )
       -- on or off is said by a tick in a box, not by a colour alone (style guide: a state colour never carries meaning alone)
       ( [ HH.span [ cls [ "kind-box" ], HP.attr (HH.AttrName "aria-hidden") "true" ] (if on then [ HH.span [ cls [ "kind-mark" ], testId ("ai.agents.kind." <> k <> ".mark") ] [ HH.text "✓" ] ] else [])
         , HH.span [ cls [ "kind-name" ] ] [ HH.text pill.name ]
-        , HH.span [ cls [ "kind-fact" ] ] (maybe [] (\n -> [ HH.span [ cls [ "n", maybe "" (\t -> "n-" <> t) pill.dot ], testId ("ai.agents.kind." <> k <> ".n") ] [ HH.text n ] ]) pill.n <> dot)
+        , HH.span [ cls [ "kind-fact" ] ] (maybe [] (\n -> [ HH.span [ cls [ "n", maybe "" (\t -> "n-" <> t) pill.dot ], testId ("ai.agents.kind." <> k <> ".n") ] [ HH.text n ] ]) pill.n <> okWords <> dot)
         ]
       )
 
@@ -287,12 +292,17 @@ renderOpen ph folds ws p =
           <>
             if filtersOpen then
               [ HH.div [ cls [ "work-filter-backdrop" ], HE.onClick \_ -> WorkFilters, testId "ai.agents.filters.backdrop" ] []
-              , HH.div [ cls [ "work-filter-menu" ], HP.attr (HH.AttrName "role") "menu", HP.attr (HH.AttrName "aria-label") "Kinds to show", testId "ai.agents.filters.body" ]
-                  ([ HH.div [ cls [ "work-filter-head", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Show in this list" ] ] <> map (kindChip nowCounts ws p.work tabRows) pillKinds)
+              , HH.div [ cls [ "work-filter-menu" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Kinds to show in Now and Finished", testId "ai.agents.filters.body" ]
+                  ( [ HH.div [ cls [ "work-filter-head", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Show in Now and Finished" ] ]
+                      <> map (kindChip nowCounts ws p.work tabRows) pillKinds
+                      <> (if hiddenKinds == 3 then [ HH.div [ cls [ "work-filter-foot", "dim" ], testId "ai.agents.filters.last" ] [ HH.text "One kind always stays shown." ] ] else [])
+                  )
               ]
             else []
       )
   hiddenKinds = length p.work.kindsOff
+  -- UI review: an empty list with kinds hidden says the filter may be why
+  filterWhy = if hiddenKinds == 0 then "" else " Filter hides " <> joinWith ", " (map (toLower <<< kindName) p.work.kindsOff) <> "."
   filterButton =
     let
       alarm = case filter (\x -> maybe false (_ /= "ok") x.dot) (map (\k -> (kindPill nowCounts ws p.work tabRows k) { name = k }) [ "service", "watcher" ]) of
@@ -304,14 +314,16 @@ renderOpen ph folds ws p =
         , HP.type_ HP.ButtonButton
         , HE.onClick \_ -> WorkFilters
         , testId "ai.agents.filters.toggle"
-        , HP.attr (HH.AttrName "aria-haspopup") "menu"
+        , HP.id "work-filter-btn"
+        , HP.attr (HH.AttrName "aria-haspopup") "true"
+        , HP.attr (HH.AttrName "aria-label") ("Filter" <> (if hiddenKinds > 0 then ", " <> show hiddenKinds <> " hidden" else ""))
         , HP.attr (HH.AttrName "aria-expanded") (if filtersOpen then "true" else "false")
         , HP.title ("Filter: " <> filtersSummary (p.tab == "finished") p.work.kindsOff)
         ]
         ( [ funnel
           , HH.span [ cls [ "filters-name" ] ] [ HH.text "Filter" ]
           ]
-            <> (if hiddenKinds > 0 then [ HH.span [ cls [ "filters-hidden" ], testId "ai.agents.filters.hidden" ] [ HH.text (show hiddenKinds <> " hidden") ] ] else [])
+            <> (if hiddenKinds > 0 then [ HH.span [ cls [ "filters-hidden" ], testId "ai.agents.filters.hidden", HP.title (show hiddenKinds <> (if hiddenKinds == 1 then " kind hidden" else " kinds hidden")) ] [ HH.text (show hiddenKinds) ] ] else [])
             <> maybe []
               ( \a -> [ HH.span [ cls [ "n", "n-" <> a.tone, "filters-alarm" ], testId "ai.agents.filters.alarm" ] [ HH.text a.text ]
                        , HH.span [ cls [ "watcher-dot", "watchers-fold-" <> a.tone ], testId ("ai.agents.filters.dot." <> a.tone) ] [] ] )
@@ -355,7 +367,7 @@ renderOpen ph folds ws p =
     let
       rows = shown p (nowRows (vis p))
     in
-      if null rows && null wRows && null ended && null partsCards then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." else "Loading…")
+      if null rows && null wRows && null ended && null partsCards then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." <> filterWhy else "Loading…")
       -- story #248: a project with no work says so above the watchers (they are every project's)
       else HH.div [ cls [ "rows" ] ] ((if null rows && null ended && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> concatMap group groups <> endedGroup <> wRows)
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
@@ -638,7 +650,7 @@ renderOpen ph folds ws p =
               , testId "ai.agents.search"
               ]
           ]
-            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else maybe "Nothing finished yet." (\w -> "Nothing finished " <> w <> ".") p.scope) ] else let cs = finishedCards tk (tree rows "finished") in concatMap (card "finished" cs) cs) -- msg #1824: grouped as Now is
+            <> (if null rows then [ empty "ai.agents.empty" (if searching then "Nothing loaded matches \"" <> trim p.search <> "\"." else if filterWhy /= "" then trim filterWhy else maybe "Nothing finished yet." (\w -> "Nothing finished " <> w <> ".") p.scope) ] else let cs = finishedCards tk (tree rows "finished") in concatMap (card "finished" cs) cs) -- msg #1824: grouped as Now is
             <> (if olderShown p.olderMore p.finished (length (finishedRows p.agents)) then [ button [ "more" ] "ai.agents.older" OlderAgents "Show older" ] else [])
         )
   rowF = rowFJ Nothing

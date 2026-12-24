@@ -48,9 +48,9 @@ import Utils.Time (ago)
 type Props = { ask :: Ask, order :: Order, plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props, scope :: Maybe String }
 
 -- | Story #399: changing the order. canDrag: the Mac's own board (the app's relay does not pass the move yet); drag: the
--- | story being dragged, the list it is in ("work", "later" or "stories", to-do #2480) and the spot it would land at (an
--- | index among the others); busy: a move is being saved; note: what the last move did, in words, and in which list.
-type Order = { canDrag :: Boolean, drag :: Maybe { list :: String, ref :: String, over :: Maybe Int }, busy :: Boolean, note :: Maybe { list :: String, ref :: String, text :: String, bad :: Boolean } }
+-- | story being pressed or dragged and the list it is in ("work", "later" or "stories", to-do #2480; the page moves the cards,
+-- | Utils.CardDrag); busy: a move is being saved; note: what the last move did, in words, and in which list.
+type Order = { canDrag :: Boolean, drag :: Maybe { list :: String, ref :: String }, busy :: Boolean, note :: Maybe { list :: String, ref :: String, text :: String, bad :: Boolean } }
 
 -- | To-do #2496: a row in a drag list, a story or a to-do (its ref: the story's, or the row's key "todo:12").
 type MoveItem = { ref :: String, title :: String }
@@ -269,7 +269,7 @@ render p =
         )
   -- to-do #2480: how to move a story, said once above each list that can move
   -- (UI review: only the words for the controls on this screen: CSS shows one of the two by the pointer)
-  moveHowHtml what = [ HH.span [ cls [ "move-how-mouse" ] ] [ HH.text (" To move a " <> what <> ", drag its grip, or focus the grip and press the up or down arrow key.") ], HH.span [ cls [ "move-how-touch" ] ] [ HH.text (" To move a " <> what <> ", tap its arrows.") ] ]
+  moveHowHtml what = [ HH.span [ cls [ "move-how-mouse" ] ] [ HH.text (" To move a " <> what <> ", drag its grip, or focus the grip and press the up or down arrow key.") ], HH.span [ cls [ "move-how-touch" ] ] [ HH.text (" To move a " <> what <> ", drag its grip or tap its arrows.") ] ]
   -- to-do #2496: a to-do row as a drag list's item (its key, "todo:12", is its ref there)
   todoItem :: WorkRow -> MoveItem
   todoItem r = { ref: r.key, title: r.title }
@@ -277,25 +277,18 @@ render p =
   moveItem s = { ref: s.ref, title: s.title }
   -- to-do #2480: one list a drag or an arrow moves in ("work": Up next's stories, "later": Later's, "stories": All
   -- stories' Story order): the row being dragged there, and whether it can move (the Mac's own board, two or more)
-  dragOf :: forall r. String -> Array { ref :: String | r } -> { list :: String, dragged :: Maybe { i :: Int, over :: Maybe Int }, can :: Boolean }
+  dragOf :: forall r. String -> Array { ref :: String | r } -> { list :: String, dragged :: Maybe Int, can :: Boolean }
   dragOf list ss =
     { list
-    , dragged: p.order.drag >>= \d -> if d.list == list then findIndex (\s -> s.ref == d.ref) ss <#> \i -> { i, over: d.over } else Nothing
+    , dragged: p.order.drag >>= \d -> if d.list == list then findIndex (\s -> s.ref == d.ref) ss else Nothing
     , can: p.order.canDrag && length ss > 1
     }
   -- the test ids of a list's grips and arrows (All stories keeps the ones it had)
   dragPre list = if list == "stories" then "ai.plan" else "ai.plan." <> list
   -- a row that can move: the grip (a mouse or the arrow keys), the row, the note of the last move, the touch arrows
   dragWrap list dr n i s body =
-    let
-      isDragged = maybe false (\d -> d.i == i) dr.dragged
-      -- this row's place among the others (the dragged one left out), and whether the drop lands before or after it
-      at = maybe i (\d -> if i > d.i then i - 1 else i) dr.dragged
-      over = dr.dragged >>= _.over
-      lastOther = maybe (i == n - 1) (\d -> if d.i == n - 1 then i == n - 2 else i == n - 1) dr.dragged
-    in
-      HH.div [ cls [ "plan-drag-row", clsIf isDragged "dragging", clsIf (not isDragged && over == Just at) "drop-before", clsIf (not isDragged && lastOther && over == Just (at + 1)) "drop-after" ], testId (dragPre list <> ".drag." <> s.ref) ]
-        ((if dr.can then [ grip list n i s ] else []) <> [ HH.div [ cls [ "plan-drag-body" ] ] ([ body ] <> noteFor list s) ] <> (if dr.can then [ arrows list n i s ] else []))
+    HH.div [ cls [ "plan-drag-row", clsIf (dr.dragged == Just i) "dragging" ], testId (dragPre list <> ".drag." <> s.ref) ]
+      ((if dr.can then [ grip list n i s ] else []) <> [ HH.div [ cls [ "plan-drag-body" ] ] ([ body ] <> noteFor list s) ] <> (if dr.can then [ arrows list n i s ] else []))
   -- what the last move did, under the story moved (where the eye is after a drop), in the list it was moved in
   noteFor list s = case p.order.note of
     Just n | n.ref == s.ref && n.list == list -> [ HH.p [ cls [ "plan-order-note", clsIf n.bad "plan-warn" ], testId (dragPre list <> ".orderNote"), HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
@@ -306,7 +299,7 @@ render p =
       , HP.type_ HP.ButtonButton
       , HP.id (gripId list s.ref)
       , testId (dragPre list <> ".grip." <> s.ref)
-      , HP.title "Drag to change the order (or the up and down arrow keys)"
+      , HP.title "Drag to change the order (or the up and down arrow keys). Escape cancels a drag."
       , HP.attr (HH.AttrName "aria-label") ("Move " <> s.title <> ", " <> show (i + 1) <> " of " <> show n <> ". Up and down arrow keys move it one place.")
       , HP.attr (HH.AttrName "aria-disabled") (if p.order.busy then "true" else "false")
       , HE.handler (EventType "pointerdown") (PlanDragStart list s.ref)
@@ -317,7 +310,7 @@ render p =
       , HE.onKeyDown (PlanMoveKey list s.ref)
       ]
       [ HH.span [ cls [ "grip-dots" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [] ]
-  -- to-do #2480: on a touch screen (CSS shows them for a coarse pointer, in place of the grip) an up and a down arrow
+  -- to-do #2480: on a touch screen (CSS shows them for a coarse pointer, beside the grip since to-do #2523) an up and a down arrow
   arrows list n i s =
     let
       btn dir step off =

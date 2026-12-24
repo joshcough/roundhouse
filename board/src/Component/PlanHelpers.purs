@@ -46,6 +46,9 @@ module Component.PlanHelpers
   , isTodoList
   , TodoMove
   , todoMove
+  , Slot
+  , dropAt
+  , dropLayout
   , gripId
   , moveBtnId
   , askMessage
@@ -415,6 +418,43 @@ todoMove rows key to = do
       _, Just b | b < mine -> b
       _, _ -> mine
   pure { ids: map _.todo moved, id: me.todo, priority: if now == mine then Nothing else Just (word now) }
+
+-- | To-do #2523: a card's place in its drag list, in px from the list's top, as measured when the drag began.
+type Slot = { top :: Number, height :: Number }
+
+-- | To-do #2523: where card `me`, held with its top edge at `top`, would land: an index among the others (as movePlace
+-- | and todoMove take it). A card above gives way once the held card's top passes its middle, one below once the held
+-- | card's bottom does, so a short card and a tall one trade places alike. Always from the places the drag began with:
+-- | a card that slid away does not change the answer, so the gap never flickers.
+dropAt :: Array Slot -> Int -> Number -> Int
+dropAt slots me top = case index slots me of
+  Nothing -> me
+  Just mine ->
+    let
+      before i s = let mid = s.top + s.height / 2.0 in if i < me then mid <= top else i > me && mid < top + mine.height
+    in
+      length (filter identity (mapWithIndex before slots))
+
+-- | To-do #2523: the gap opened at `over`: how far each card slides (the held one's own entry is 0), and how far from its
+-- | old place the held card lands.
+dropLayout :: Array Slot -> Int -> Int -> { shifts :: Array Number, land :: Number }
+dropLayout slots me over = case index slots me of
+  Nothing -> { shifts: map (const 0.0) slots, land: 0.0 }
+  Just mine ->
+    let
+      foot s = s.top + s.height
+      space = case index slots (me + 1), index slots (me - 1) of
+        Just n, _ -> n.top - foot mine
+        _, Just p -> mine.top - foot p
+        _, _ -> 0.0
+      step = mine.height + space
+      shift i _ = if i < me && i >= over then step else if i > me && i <= over then -step else 0.0
+      land = case index slots over of
+        Just s | over < me -> s.top - mine.top
+        Just s | over > me -> foot s - mine.height - mine.top
+        _ -> 0.0
+    in
+      { shifts: mapWithIndex shift slots, land }
 
 -- | To-do #2480: the DOM id of a story's grip in one list (focus stays on it after an arrow key moves it).
 gripId :: String -> String -> String

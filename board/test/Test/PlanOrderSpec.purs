@@ -8,16 +8,16 @@ import Prelude
 import Bridge.Types.Story (Story, decodeStory)
 import Component.PlanGraph (nextUp, storyGraph)
 import Bridge.Types.WorkOrder (workOrderOf)
-import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, isTodoList, moveBy, movePlace, noPlan, noPlanFilter, orderOf, todoMove, workOrder, workStories, workTodos)
+import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, dropAt, dropLayout, isTodoList, moveBy, movePlace, noPlan, noPlanFilter, orderOf, todoMove, workOrder, workStories, workTodos)
 import Data.Argonaut.Core (jsonNull)
 import Component.PlanPanel as PlanPanel
 import Data.Argonaut.Parser (jsonParser)
-import Data.Array (filter, sortWith)
+import Data.Array (deleteAt, filter, foldl, index, insertAt, length, sortWith, zip, (..))
 import Data.Either (hush)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (joinWith)
-import Data.Tuple (Tuple(..), fst)
+import Data.Tuple (Tuple(..), fst, snd)
 import Graph.Layout as L
 import Test.PlanSpec (has, now)
 import Test.Spec (Spec, describe, it)
@@ -190,3 +190,38 @@ spec = describe "Plan work order (story #399)" do
     -- the note under the to-do moved
     let noted = draw PlanPanel.noOrder { canDrag = true, note = Just { list: "todo", ref: "todo:14", text: "Moved.", bad: false } }
     has "testid=ai.plan.todo.orderNote" noted `shouldEqual` true
+  it "to-do #2523: a held card's spot: a card above gives way once the held one's top passes its middle, one below once its bottom does" do
+    -- three short cards and a tall one, 6 px apart
+    let slots = [ { top: 0.0, height: 60.0 }, { top: 66.0, height: 60.0 }, { top: 132.0, height: 140.0 }, { top: 278.0, height: 60.0 } ]
+    dropAt slots 1 66.0 `shouldEqual` 1
+    dropAt slots 1 31.0 `shouldEqual` 1
+    dropAt slots 1 29.0 `shouldEqual` 0
+    -- down past the tall one: its middle is at 202, the held card's bottom gets there at a top of 142
+    dropAt slots 1 141.0 `shouldEqual` 1
+    dropAt slots 1 143.0 `shouldEqual` 2
+    dropAt slots 1 288.0 `shouldEqual` 3
+    dropAt slots 0 9999.0 `shouldEqual` 3
+    dropAt slots 3 (-10.0) `shouldEqual` 0
+    -- a list drawn again shorter than the drag began: no spot but its own
+    dropAt [] 2 10.0 `shouldEqual` 2
+  it "to-do #2523: the gap: the cards passed slide by the held one's height and the space, and it lands exactly where the new order draws it" do
+    let
+      heights = [ 60.0, 90.0, 140.0, 50.0 ]
+      -- where a list of these heights is drawn, 6 px apart
+      tops hs = (foldl (\a h -> { at: a.at + h + 6.0, out: a.out <> [ { top: a.at, height: h } ] }) { at: 0.0, out: [] } hs).out
+      slots = tops heights
+      ends = do
+        me <- 0 .. 3
+        over <- 0 .. 3
+        let
+          l = dropLayout slots me over
+          mine = fromMaybe 0.0 (index heights me)
+          rest = fromMaybe [] (deleteAt me (zip (0 .. 3) heights))
+          order = fromMaybe [] (insertAt over (Tuple me mine) rest)
+          -- each card: its old top and its slide, against the top the new order gives it
+          drawn = map (\(Tuple (Tuple i _) s) -> Tuple i s.top) (zip order (tops (map snd order)))
+          slid = map (\(Tuple i _) -> Tuple i (maybe 0.0 _.top (index slots i) + (if i == me then l.land else fromMaybe 0.0 (index l.shifts i)))) order
+        pure (drawn == slid)
+    length ends `shouldEqual` 16
+    filter not ends `shouldEqual` []
+    (dropLayout slots 1 1) `shouldEqual` { shifts: [ 0.0, 0.0, 0.0, 0.0 ], land: 0.0 }

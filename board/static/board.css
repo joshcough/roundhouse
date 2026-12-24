@@ -2117,20 +2117,26 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-drag-body { flex: 1; min-width: 0; }
 .plan-drag-body > .plan-order-note { margin: 4px 0 2px 12px; }
 .plan-now { margin: 4px 0; font-size: 13px; color: var(--text); }
-.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); cursor: grab; touch-action: none; }
-.plan-grip:hover { border-color: var(--accent); }
+.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+@media (hover: hover) { .plan-grip:hover { border-color: var(--accent); } } /* never under a finger: it would stay after a tap */
+.plan-drag-row.dragging > .plan-grip { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); } /* pressed, from the touch on, before the card lifts */
 .plan-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--text); }
 .plan-grip[aria-disabled="true"] { cursor: progress; }
 .grip-dots { width: 8px; height: 14px; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); background-size: 4px 5px; background-position: 0 0; }
 .dragging-on, .dragging-on .plan-grip { cursor: grabbing; user-select: none; -webkit-user-select: none; }
-.plan-drag-row.dragging { opacity: .5; }
-.plan-drag-row.dragging .row { border-style: dashed; }
-.plan-drag-row.drop-before::before, .plan-drag-row.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--accent); }
-.plan-drag-row.drop-before::before { top: -4px; }
-.plan-drag-row.drop-after::after { bottom: -4px; }
+/* to-do #2523: the whole card lifts and follows the pointer, the others slide apart, and a dashed slot marks where it will
+   land (Utils/CardDrag.js sets the marks and the distances). It floats, so it has the guide's popover shadow */
+[data-card-drag] { position: relative; }
+[data-card-drag] > .plan-drag-row { translate: 0 var(--card-y, 0px); transition: translate .18s ease-out; }
+[data-card-drag]::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--slot-h, 0px); translate: 0 var(--slot-top, 0px); box-sizing: border-box; border: 2px dashed var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+[data-card-drag] > .plan-drag-row[data-card] { z-index: 3; border-radius: 10px; background: var(--panel2); transition: scale .12s ease-out, box-shadow .12s ease-out; }
+[data-card-drag] > .plan-drag-row[data-card] .row { background: var(--panel2); border-color: var(--accent); }
+[data-card-drag] > .plan-drag-row[data-card="held"] { scale: 1.02; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); }
+[data-card-drag] > .plan-drag-row[data-card="landing"] { transition: translate .18s ease-out, scale .18s ease-out, box-shadow .18s ease-out; }
+@media (prefers-reduced-motion: reduce) { [data-card-drag] > .plan-drag-row, [data-card-drag] > .plan-drag-row[data-card] { transition: none; scale: none; } }
 @media (pointer: coarse), (max-width: 500px) { .plan-grip { width: 44px; min-height: 44px; } }
 /* to-do #2480, #2496: Up next's and Later's stories and to-dos move too, each among its kind (what runs now has no grip and
-   no blank room). A touch screen gets an up and a down arrow (Secondary, 44 px) in place of the grip */
+   no blank room). A touch screen gets an up and a down arrow (Secondary, 44 px) too, on the card's other side */
 .plan-move, .move-how-touch { display: none; }
 .plan-move { flex: none; flex-direction: column; gap: 4px; }
 .plan-move-btn { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; cursor: pointer; }
@@ -2144,7 +2150,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 @keyframes move-flash { 0% { background: var(--panel2); border-color: var(--accent); } 100% { background: var(--panel); } }
 @media (prefers-reduced-motion: reduce) { .row.move-flash { animation: none; border-color: var(--accent); } }
 @media (pointer: coarse) {
-  .plan-grip, .move-how-mouse { display: none; }
+  .move-how-mouse { display: none; }
   .move-how-touch { display: inline; }
   .plan-move { display: flex; }
 }

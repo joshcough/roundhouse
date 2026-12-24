@@ -448,6 +448,13 @@ button.group { cursor: pointer; }
 .row.todo .why-link { color: var(--text); font: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
 @media (pointer: coarse) { .row.todo .why-link { min-height: 44px; } }
 .row.done .title { text-decoration: line-through; color: var(--dim); }
+/* to-do #2475: a row his tick moved to another tab stays where it was until he has moved on; this line says where it goes, with its Undo */
+.held-line { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 6px 8px 6px 12px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+.held-line .held-text { flex: 1 1 auto; min-width: 0; }
+.held-line .held-undo { flex: none; min-height: 36px; }
+.held-line .held-touch { display: none; }
+@media (hover: none) { .held-line .held-hover { display: none; } .held-line .held-touch { display: inline; } }
+@media (pointer: coarse) { .held-line .held-undo { min-height: 44px; min-width: 44px; } }
 .ready-since { font-size: calc(12px * var(--ts, 1)); color: var(--ok); margin-top: 2px; }
 /* Lanes (docs/plans/2026-12-15-lanes-and-counts.md): the caption under the tabs, a row's owner mark, and his step on a
    row in his lane (the step as the headline, its answers, what Claude does next, "Not yours?"). */

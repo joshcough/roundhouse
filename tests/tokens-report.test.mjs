@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {buildReport, projectsDirOf, transcriptFiles, newAccount, wakeOfLine, wakeOfNotification, callKind, toolKind, PARTS, ITEMS} from "../bridge/tokens.mjs";
+import {buildReport, projectsDirOf, transcriptFiles, newAccount, wakeOfLine, wakeOfNotification, callKind, toolKind, PARTS, ITEMS, priceOf} from "../bridge/tokens.mjs";
 import {helperKind} from "../tools/helper-kind.mjs";
 import {itemLabel, itemIds, partLabel, partHelp, wordedReport} from "../views/tokens.mjs";
 import {writeTokenFixture, CHAT_HELPER} from "./helpers/token-fixture.mjs";
@@ -317,4 +317,11 @@ test("--cache: an account cut short for an earlier --now is read again for a lat
   assert.equal(again.report.calls, 2); assert.equal(again.cache[f].r, late.cache[f].r, "reused, not read again");
   const before = await run(day + 11 * H, late.cache);
   assert.equal(before.report.calls, 1, "an earlier --now than the file's last change reads it again");
+});
+
+test("prices: Opus and Sonnet 5.6 have their own rows, and the 5.5 rows stay for older records (#2499)", () => {
+  assert.deepEqual(priceOf("claude-opus-5-6"), {input: 4, output: 20, cache_read: 0.2});
+  assert.deepEqual(priceOf("claude-sonnet-5-6"), {input: 2, output: 10, cache_read: 0.1});
+  assert.deepEqual(priceOf("claude-opus-5-5"), {input: 4, output: 20, cache_read: 0.2});
+  assert.deepEqual(priceOf("claude-sonnet-5-5"), {input: 2, output: 10, cache_read: 0.1});
 });

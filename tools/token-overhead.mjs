@@ -128,7 +128,7 @@ export async function eventItems() {
 async function apiCount(text, key) {
   const call = async content => {
     const r = await fetch("https://api.anthropic.com/v1/messages/count_tokens", {method: "POST", headers: {"content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01"},
-      body: JSON.stringify({model: process.env.TOKEN_MODEL || "claude-opus-5-5", messages: [{role: "user", content}]})});
+      body: JSON.stringify({model: process.env.TOKEN_MODEL || "claude-opus-5-6", messages: [{role: "user", content}]})});
     if (!r.ok) throw new Error("count_tokens HTTP " + r.status);
     return (await r.json()).input_tokens;
   };

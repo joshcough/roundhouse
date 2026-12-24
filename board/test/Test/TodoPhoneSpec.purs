@@ -47,5 +47,15 @@ spec = describe "the To do lane, narrow or on touch (to-dos #2138, #2139, #2143)
     map (\w -> length (filter (_ == "text=" <> w) f)) [ "↩", "Reply", "Answer", "Ask Claude" ] `shouldEqual` [ 3, 3, 0, 0 ]
   it "an opened review comment's own button is Reply as well" do
     let f = htmlFacts (TodosPanel.render ((props ForYou rows [] []) { open = [ 3 ] }))
-    elem "text=↩ Reply" f `shouldEqual` true
+    elem "testid=ai.todos.reply.3" f `shouldEqual` true
     elem "text=↩ Ask Claude" f `shouldEqual` false
+  it "to-do #2474: an opened row keeps the closed row's Reply, once (its detail no longer has one below)" do
+    let
+      shut = htmlFacts (TodosPanel.render (props ForYou rows [] []))
+      opened = htmlFacts (TodosPanel.render ((props ForYou rows [] []) { open = [ 1, 2, 3 ] }))
+      replies f = map (\i -> length (filter (_ == "testid=ai.todos.reply." <> show i) f)) [ 1, 2, 3 ]
+    replies shut `shouldEqual` [ 1, 1, 1 ]
+    replies opened `shouldEqual` [ 1, 1, 1 ]
+    elem "testid=ai.todos.info.1" opened `shouldEqual` true
+    elem "testid=ai.todos.info.ask.1" opened `shouldEqual` false
+    length (filter (_ == "text=Reply") opened) `shouldEqual` 3

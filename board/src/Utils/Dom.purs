@@ -13,6 +13,9 @@ module Utils.Dom
   , focusById
   , focusMoved
   , matchesAny
+  , pointerOrFocusIn
+  , focusedTestId
+  , refocusTestId
   , boxToEnd
   , sheetOpened
   , trapTab
@@ -75,6 +78,11 @@ foreign import focusById :: String -> Effect Unit
 foreign import focusMoved :: String -> String -> Effect Unit
 -- | Whether anything on the page matches this selector now (to-do #2133: is the toast under the mouse or the keyboard).
 foreign import matchesAny :: String -> Effect Boolean
+-- | To-do #2475: the pointer is over the element (a device that hovers; a finger's last tap never counts) or the keyboard's focus is in it.
+foreign import pointerOrFocusIn :: String -> Effect Boolean
+-- | The control the keyboard's focus is on, by its test id ("" for none); and the focus put back on one when a redraw dropped it.
+foreign import focusedTestId :: Effect String
+foreign import refocusTestId :: String -> Effect Unit
 foreign import boxToEnd :: String -> Effect Unit
 -- | The profile sheet opened: remember what had the focus, give it back when the sheet is gone.
 foreign import sheetOpened :: Effect Unit

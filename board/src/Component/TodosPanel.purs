@@ -41,7 +41,7 @@ import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
 import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
 import Component.View (button, domId, empty, picture, testId)
-import Data.Array (any, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null, sortWith)
+import Data.Array (all, any, range, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null, sortWith)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
@@ -51,7 +51,7 @@ import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Time (ago, stamp)
 
-type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int, changeOne :: String }
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int, changeOne :: String, held :: Array { id :: Int, text :: String, touch :: String } } -- held (to-do #2475): rows his tick moved, kept where they were, each with its line
 
 -- | The rows the From chips let through (the project picker already narrowed `todos`, story #248) (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
 -- | list and the cursor all use these.
@@ -123,7 +123,7 @@ stripWith more p = HH.div [ cls [ "subtabs" ] ] (map tabButton tabs <> more)
 -- | A tab's number: the rows it lists (to-do #2149), narrowed as they are by a From chip, a project or typed words. Never
 -- | the bridge's `counts`: those are the app icon's badge and leave out questions, issues, plans, CI and blocked rows.
 tabCount :: Props -> Tab -> Int
-tabCount p t = rowCount t p.filter (shown p)
+tabCount p t = rowCount t p.filter (filter (\x -> not (any (\h -> h.id == x.id) p.held)) (shown p)) -- to-do #2475: a held row has left this tab; only its card is still here
 
 -- | A button that is on or off, saying so to a screen reader too.
 toggle :: forall w. Array String -> Boolean -> String -> Action -> String -> HH.HTML w Action
@@ -261,6 +261,16 @@ renderWithFilters filtersOpen p =
           ]
             <> (if folded then [] else map (\t -> row (isBlockedRow t) t) g.rows)
         )
+  -- a held row keeps its steps chip and its priority, so its head stays as tall as it was (the boxes under it do not move)
+  isHeld t = any (\h -> h.id == t.id) p.held
+  stepsAllDone t = not (null t.steps) && all (\i -> (stepAt t i).done) (range 0 (length t.steps - 1))
+  heldUnderSteps t = t.stepTicks && not (null t.steps)
+  heldLine t = find (\h -> h.id == t.id) p.held <#> \h ->
+    HH.div [ cls [ "held-line" ], HP.attr (HH.AttrName "role") "status", testId ("ai.todos.finished." <> show t.id) ]
+      [ HH.span [ cls [ "held-text", "held-hover" ] ] [ HH.text h.text ]
+      , HH.span [ cls [ "held-text", "held-touch" ] ] [ HH.text h.touch ]
+      , HH.button [ cls [ "chip", "held-undo" ], HP.type_ HP.ButtonButton, HP.disabled (elem t.id p.ticking), HE.onClick \_ -> UndoHeld t.id, HP.title "Put it back as it was before your tick", HP.attr (HH.AttrName "aria-label") ("Undo: put #" <> show t.id <> " back as it was"), testId ("ai.todos.finished.undo." <> show t.id) ] [ HH.text "Undo" ]
+      ]
   isBlockedRow t = elem t.id (map _.id r0.blocked)
   -- the story's title, from the Plan's stories (the tag on any of its rows); Nothing before they load
   storyTitle ref = map _.title (findMap (\t -> if t.story == Just ref then M.lookup ("todo:" <> show t.id) p.stories else Nothing) p.todos)
@@ -269,7 +279,7 @@ renderWithFilters filtersOpen p =
       id = "todo:" <> show t.id
       opened = elem t.id p.open
     in
-      HH.div [ cls [ "row", "todo", clsIf opened "open", clsIf blocked "blocked", clsIf t.done "done", clsIf catchUp "catchup", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.todos.row." <> show t.id) ]
+      HH.div [ cls [ "row", "todo", clsIf (isHeld t) "held", clsIf opened "open", clsIf blocked "blocked", clsIf t.done "done", clsIf catchUp "catchup", clsIf (p.cursor == Just id) "cur", clsIf (p.flash == Just id) "flash" ], HP.id (domId id), testId ("ai.todos.row." <> show t.id) ]
         [ HH.div [ cls [ "row-head" ] ]
             [ HH.span [ cls [ "lead" ] ]
                 [ if catchUp then seenBox t
@@ -325,7 +335,7 @@ renderWithFilters filtersOpen p =
                         Just w | catchUp -> HH.span [ cls [ "q-status", "q-claude" ], HP.title "Why this is in Catch up", testId ("ai.todos.why." <> show t.id) ] [ HH.text w ]
                         _ -> HH.text ""
                     -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
-                    , if t.done || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
+                    , if (t.done && not (isHeld t)) || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
                     ]
                     <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (metaChips t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
                     <>
@@ -338,6 +348,11 @@ renderWithFilters filtersOpen p =
             , if opened then HH.text "" else backButton t
             , RowActions.render "todos" (show t.id) (rowBar t)
             ]
+        -- to-do #2475: his tick moved this row to another tab; it stays here, saying so, until he has moved on. Under the
+        -- head when the tick was the row's own box; an opened row with step boxes draws it under them (heldLine in
+        -- `parts`), so the box he has just pressed stays under the pointer
+        -- a closed row keeps its height (nothing under it moves): it is struck through, and its Undo is the toast's
+        , if not opened || heldUnderSteps t then HH.text "" else fromMaybe (HH.text "") (heldLine t)
         , if opened then HH.text "" else partsLine t -- story #460 (UI review): how far the job is, its own line, never folded into +N
         , if opened then HH.text "" else repeatLine t -- story #324 (UI review): its own line, the title keeps its width
         , if opened then HH.text "" else whyLine false t -- to-do #2195: why it waits, in full colour on a greyed row
@@ -571,6 +586,7 @@ renderWithFilters filtersOpen p =
       , if null r.steps then Nothing
         else if r.stepTicks then Just (HH.ol [ cls [ "part-steps", "step-checks" ], testId ("ai.todos.steps." <> show r.id) ] (mapWithIndex (stepRow r) r.steps))
         else Just (HH.ol [ cls [ "part-steps" ], testId ("ai.todos.steps." <> show r.id) ] (map (\x -> HH.li_ [ Markdown.renderRefs p.refs x ]) r.steps))
+      , if heldUnderSteps r then heldLine r else Nothing
       , r.doneWhen <#> \d -> HH.div [ cls [ "part", "part-done" ], testId ("ai.todos.donewhen." <> show r.id) ] [ HH.span [ cls [ "part-k" ] ] [ HH.text "Done when" ], Markdown.renderRefs p.refs d ]
       ]
     -- to-do #295: a step's checkbox, its text, a "tells Claude" mark, and an input step's field (ticked by entering a value)
@@ -726,8 +742,9 @@ renderWithFilters filtersOpen p =
   -- story #460: how far its parts are, a line under a closed row's head; a tap opens its detail, where every part is listed
   partsLine t = if t.jobParts.summary == "" || t.done then HH.text "" else HH.div [ cls [ "row-sub", "parts-line" ], HE.onClick \_ -> ToggleTodo t.id, HP.title "Parts of this job: open it to see each part, its worker and its PR", testId ("ai.todos.parts." <> show t.id) ] [ HH.text ("Parts: " <> t.jobParts.summary) ]
   -- to-do #295: how many of its steps are ticked; a tap opens its detail, where the checkboxes are
+  -- a closed held row keeps the chip whatever it says: its height must not change under the pointer
   stepsChip t = case stepsProgress t of
-    Just n | not t.done -> [ HH.button [ cls [ "chip", "steps-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Steps done: open it to check off the next", testId ("ai.todos.stepsdone." <> show t.id) ] [ HH.text (n <> " steps") ] ]
+    Just n | not t.done || (isHeld t && (stepsAllDone t || not (elem t.id p.open))) -> [ HH.button [ cls [ "chip", "steps-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Steps done: open it to check off the next", testId ("ai.todos.stepsdone." <> show t.id) ] [ HH.text (n <> " steps") ] ]
     _ -> []
   -- to-do #212: the row has pictures; a tap opens its detail, where they are
   picsChip t =

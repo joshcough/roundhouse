@@ -100,6 +100,7 @@ render p =
       , progress: Nothing
       , noProgress: Nothing
       , ask: Nothing
+      , reply: Nothing
       , lines: [ { cls: [ "dim" ], tid: "ai.jira.who." <> r.key, text: joinWith " · " ((maybe [] pure r.kind) <> [ fromMaybe "Unassigned" r.assignee ]) } ]
       , work: []
       , open: JiraOpen (Just r.key)

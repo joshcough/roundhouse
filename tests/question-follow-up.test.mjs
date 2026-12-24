@@ -141,11 +141,11 @@ test("the watcher line for his pick names the follow-up row and how it closes", 
 
 // ---------------------------------------------------------------- roundhouse#485: the follow-up's title names the job
 test("followUpName: a plain yes is the question's subject alone; a chosen option follows it; never 'Doing:'", () => {
-  const q = {title: "Should I change the release format to the new one, or keep the old?"};
+  const q = {title: "Should I change the release format to the new one, or keep the old?", options: ["Yes", "Both changes"]};
   assert.equal(questionSubject(q), "Change the release format to the new one", "first clause, no leading 'Should I', capitalised");
   for (const yes of ["Yes", "yes.", "OK", "okay", "go ahead", "Sure!"]) assert.equal(followUpName(q, yes), "Change the release format to the new one", yes);
   assert.equal(followUpName(q, "Both changes"), "Change the release format to the new one: Both changes");
-  assert.equal(followUpName({title: "Release format: both, or only the new one?"}, "Both changes"), "Release format: Both changes");
+  assert.equal(followUpName({title: "Release format: both, or only the new one?", options: ["Both changes", "Only the new one"]}, "Both changes"), "Release format: Both changes");
   assert.equal(followUpName({title: "Do you want me to narrow the deny rule? Options: Yes | No"}, "yes"), "Narrow the deny rule");
   const long = followUpName({title: "Should I rewrite the whole notification pipeline so that every message carries its own retry budget"}, "yes");
   assert.ok(long.length <= 61 && long.endsWith("…") && !/ …$/.test(long), long);
@@ -167,6 +167,17 @@ test("--ask --title: the question carries its job title; the follow-up takes it"
   todosNoteQuestions(c, {id: 4, text: questionNote({text: "Ship the fix?", options: ["yes", "no"], recommended: "yes", title: "Ship the login fix"})}, 1);
   todosQuestionsAnswered(c, {note: 4}, 2, "yes");
   assert.equal(row(c, row(c, 1).followUp).title, "Ship the login fix", "a plain yes: the title alone");
+});
+
+test("to-do #2469: his own words (no option) never go in the follow-up's title; the asker's --title stands alone", () => {
+  const ask = {title: "Which picture should the to-do keep? Options: First | Second", options: ["First", "Second"], jobTitle: "Picture for the to-do"};
+  assert.equal(followUpName(ask, "honestly neither, crop the second one and use that"), "Picture for the to-do", "a free answer: the job title only");
+  assert.equal(followUpName(ask, "second"), "Picture for the to-do: second", "a picked option (any case) still follows it");
+  assert.equal(followUpName({title: "Should I keep the old layout? Options: Yes | No", options: ["Yes", "No"]}, "why would we keep it, its ugly"), "Keep the old layout", "no --title (an older question): the subject alone, never his words");
+  const b = box();
+  todosNoteQuestions(b, {id: 5, text: questionNote({text: "Which picture should the to-do keep?", options: ["First", "Second"], recommended: "First", title: "Picture for the to-do"})}, 1);
+  todosQuestionsAnswered(b, {note: 5}, 2, "neither, crop the second one", {answers: true});
+  assert.equal(row(b, row(b, 1).followUp).title, "Picture for the to-do", "the chat #2299 case: not the question plus his raw answer");
 });
 
 test("--todo-title renames a row: the CLI's request, the bridge's rule", () => {

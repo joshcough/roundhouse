@@ -29,7 +29,7 @@ test("todosQuestionsAnswered: answers true closes with his own words; false is a
   assert.deepEqual(todosQuestionsAnswered(b, {note: 7}, 3, "ship it  after\nlunch", {answers: true}), [q.id]);
   assert.deepEqual([q.done, q.outcome, q.doneNote, q.picked], [true, "answered", "Answered: ship it after lunch", "ship it after lunch"]);
   const f = b.todos.find(t => t.id === q.followUp);
-  assert.equal(f.title, "Ship it: ship it after lunch", "the question names the job; his answer follows (roundhouse#485)");
+  assert.equal(f.title, "Ship it", "the question names the job (roundhouse#485); his own words stay on the question, never in the title (to-do #2469)");
 });
 
 test("todosQuestionsAnswered: an option's words with answers true are that option; a long answer is clipped", () => {

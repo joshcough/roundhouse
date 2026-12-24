@@ -254,11 +254,11 @@ test("bridge: the door answers 400 with the fix; --ask --todo makes the asked ro
   const ok = await cli(B, ["--todo-add", "Pick the fix", "--kind", "for-claude", "--why", "Two ways to do it", "--step", "Build the one he picks"]);
   assert.equal(ok.code, 0, ok.err);
   const id = +/to-do #(\d+) added/.exec(ok.out)[1];
-  const none = await cli(B, ["--ask", "Which fix?", "--option", "small", "--option", "whole", "--recommend", "small", "--todo", "99"]);
+  const none = await cli(B, ["--ask", "Which fix?", "--option", "small", "--option", "whole", "--recommend", "small", "--title", "Login fix", "--todo", "99"]);
   assert.notEqual(none.code, 0);
   assert.match(none.err, /no to-do #99/);
   assert.equal(((await call(B, "GET", "/v1/inbox?since=0")).body.notes || []).length, 0, "nothing was sent");
-  const asked = await cli(B, ["--ask", "Which fix?", "--option", "small", "--option", "whole", "--recommend", "small", "--todo", String(id)]);
+  const asked = await cli(B, ["--ask", "Which fix?", "--option", "small", "--option", "whole", "--recommend", "small", "--title", "Login fix", "--todo", String(id)]);
   assert.equal(asked.code, 0, asked.err);
   assert.match(asked.out, new RegExp("to-do #" + id + " now waits on the answer"));
   const page = (await call(B, "GET", "/v1/todos")).body;

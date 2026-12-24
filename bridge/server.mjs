@@ -634,7 +634,7 @@ export function watcherArgs(argv, cmd) {
 //                                                 it by itself); none clears it. This Mac only.
 //   A second --todo-add of the same row (kind, title, --from-msg / --from-agent) within 10 minutes prints "already #<id>"
 //   and makes no twin. Every CLI request but --deploy-in/--deploy-wait (asked once) is retried for up to 10 s while the bridge is down (BRIDGE_CLI_RETRY_MS).
-//   --ask "<question>" --option a --option b --recommend a [--no-recommendation "<why>"] [--default a] [--expires 2h]
+//   --ask "<question>" --option a --option b --recommend a --title "<short job title>" [--no-recommendation "<why>"] [--default a] [--expires 2h]
 //         [--context "<text>"] [--image <path>]... [--app <id>] [--todo <row>]   a question to him as fields (POST
 //         /v1/questions, to-do #242): the bridge checks each field, writes the note and makes its To do row; --todo: the
 //         row it is about waits on the answer (so it is not counted idle meanwhile)
@@ -1346,6 +1346,7 @@ export function main(argv, profile) {
     const askRow = has("--todo") ? String(flag("--todo", "")).replace(/^#/, "") : "";
     if (has("--todo") && !(/^\d+$/.test(askRow) && +askRow > 0)) { console.error("--ask --todo takes a to-do number: --todo 450; nothing was sent"); process.exit(2); }
     try { questionNote(q); } catch (err) { console.error("--ask refused: " + err.message.replace(/^(yourStep|noWork|recommended|noRecommendation|options|default|expires|context|text|title)\b/, m => ({title: "--title", yourStep: "--your-step", noWork: "--no-work", recommended: "--recommend", noRecommendation: "--no-recommendation", options: "--option", default: "--default", expires: "--expires", context: "--context", text: "the question"})[m] || m) + "; nothing was sent"); process.exit(2); }
+    if (!q.title || !String(q.title).trim()) { console.error("--ask refused: add --title \"<short job title>\": it names the follow-up row his answer makes (a title from his words reads as his answer echoed back, to-do #2469); nothing was sent"); process.exit(2); }
     uploadImages().then(images => fetch(base() + "/v1/questions", {method: "POST", headers: authHeaders(), body: JSON.stringify({...q, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(askRow ? {todo: +askRow} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + (j.note && j.note.id) + " delivered" + (j.todo ? "; to-do #" + j.todo.id + " [question] " + j.todo.title : "") + (j.waits ? "; to-do #" + j.waits + " now waits on the answer" : "")); process.exit(0); })
       .catch(err => { console.error("--ask not sent: " + err.message); process.exit(1); });

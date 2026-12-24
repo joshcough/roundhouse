@@ -1,0 +1,1 @@
+- A question's follow-up row no longer reads as his answer echoed back: `--ask` now needs `--title "<short job title>"` (the CLI refuses without it), and his own free words never go in the follow-up's title; only a picked option follows the job title (to-do #2469).

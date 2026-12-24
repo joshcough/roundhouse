@@ -70,7 +70,7 @@ test("contract: each command in the table sends exactly its request, text before
     ["--read", ["--read", "12"], [["POST", "/v1/terminal/read", {id: 12}]]],
     ["--read", ["--read", "12", "--no-reply"], [["POST", "/v1/terminal/read", {id: 12, noReply: true}]]], // #1554
     ["--forward", ["--forward", "hi there", "--app", "tuner", "--from-app", "chat"], [["POST", "/v1/terminal", {text: "hi there", app: "tuner", fwd: "chat"}]]],
-    ["--ask", ["--ask", "--option", "a", "Which?", "--option", "b", "--recommend", "b", "--expires", "2h", "--context", "why", "--image", png, "--app", "chat"], [["POST", "/v1/images", "8 bytes"], ["POST", "/v1/questions", {text: "Which?", options: ["a", "b"], recommended: "b", expires: "2h", context: "why", from: "terminal", app: "chat", images: ["img_abc123"]}]]],
+    ["--ask", ["--ask", "--option", "a", "Which?", "--option", "b", "--recommend", "b", "--expires", "2h", "--context", "why", "--title", "Pick a or b", "--image", png, "--app", "chat"], [["POST", "/v1/images", "8 bytes"], ["POST", "/v1/questions", {text: "Which?", options: ["a", "b"], recommended: "b", expires: "2h", context: "why", title: "Pick a or b", from: "terminal", app: "chat", images: ["img_abc123"]}]]],
     ["--peer-send", ["--peer-send", "--to", "work", "hello peer", "--re", "3"], [["POST", "/v1/peer/send", {text: "hello peer", to: "work", re: 3}]]],
     ["--status", ["--status", "--app", "chat", "building"], [["POST", "/v1/status", {text: "building", app: "chat"}]]],
     ["--status", ["--status"], [["GET", "/health", null]]], // no text: reads the watcher's liveness (to-do #277), never clears
@@ -159,9 +159,11 @@ test("contract: a mistyped command, an unknown flag, a flag with no value and a 
     [["--say", "hello", "--close", "41"], /unknown flag --close for --say \(did you mean --closes\?\); nothing was sent\nusage: --say <text>/],
     [["--say", "--app", "chat"], /--say needs the text of the note[^\n]*\nusage: --say/],
     [["--peer-send", "--to", "work"], /--peer-send needs the text/],
-    [["--ask", "--option", "a"], /--ask needs the question/],
-    [["--ask", "Which?", "--option", "a", "--option", "b"], /--ask refused: --recommend: required[^\n]*; nothing was sent/],
-    [["--ask", "Which?", "--option", "a", "--option", "b", "--recommend", "c"], /--ask refused: --recommend: must be one of the options/],
+    [["--ask", "--option", "a", "--title", "T"], /--ask needs the question/],
+    [["--ask", "Which?", "--option", "a", "--option", "b", "--title", "T"], /--ask refused: --recommend: required[^\n]*; nothing was sent/],
+    [["--ask", "Which?", "--option", "a", "--option", "b", "--recommend", "c", "--title", "T"], /--ask refused: --recommend: must be one of the options/],
+    [["--ask", "Which?", "--option", "a", "--option", "b", "--recommend", "a"], /--ask refused: add --title "<short job title>"[^\n]*; nothing was sent/], // to-do #2469: no title, no question
+    [["--ask", "Which?", "--option", "a", "--option", "b", "--recommend", "a", "--title", " "], /--ask refused: add --title/],
     [["--done", "12", "--closes", "41"], /--done needs the text of the answer/],
     [["--todo-add", "T", "--detail", "--kind", "for-claude"], /--detail needs a value, not --kind \(a value that starts with -- goes as --detail=<value>\)/],
     [["--say", "one", "two"], /--say takes only <text>; unexpected "two"/],

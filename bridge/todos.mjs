@@ -2309,9 +2309,12 @@ export function questionSubject(q) {
   if (s.length > max) { const sp = s.lastIndexOf(" ", max - 1); s = (sp >= max / 2 ? s.slice(0, sp) : s.slice(0, max - 1)).replace(/[\s,;:.-]+$/, "") + "…"; }
   return s ? s[0].toUpperCase() + s.slice(1) : "";
 }
+// To-do #2469 (chat #2299): his own words (a free answer, not one of the options) are never put in the title: the row
+// read as his message echoed back. The subject (the asker's --title) stands alone then; only a picked option is added.
 export function followUpName(q, answer) {
   const subject = questionSubject(q), a = String(answer || "").replace(/\s+/g, " ").trim();
-  return !subject ? a : PLAIN_YES_RX.test(a) ? subject : subject + ": " + a;
+  const option = (q && q.options || []).some(o => optionKey(o) === optionKey(a));
+  return !subject ? a : PLAIN_YES_RX.test(a) || !option ? subject : subject + ": " + a;
 }
 // A follow-up's title as served: a finished one made here reads "Done: <answer>", never "Doing:" (stored as made, so an
 // un-tick reads as before).

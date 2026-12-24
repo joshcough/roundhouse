@@ -1,0 +1,2 @@
+- `tools/sim-silent.sh`: a simulator it creates or boots is at volume 0 before its boot begins: the 0 is locked in the simulator's own data, so the 60 every boot publishes changes nothing (to-dos #2823, #2846). New: `sim-silent.sh boot <udid>`. Inside `run`, `simctl boot` returns only at volume 0 and `simctl launch` waits for it.
+- `tools/sim-silent.sh run`: a simulator shut down and booted again during one run counts as a new boot, not as a volume that came back; a 0 left in the settings file by an earlier boot no longer counts as silent.

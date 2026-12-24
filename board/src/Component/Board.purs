@@ -89,7 +89,7 @@ import Component.ChangesAutofix as ChangesAutofix -- story #327
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
-import Bridge.Types.Thread (Star, ThreadRow, decodeStars, decodeThread, rowKey, rowT, starKey, starParts)
+import Bridge.Types.Thread (Star, Thread, ThreadRow, decodeStars, decodeThread, rowKey, rowT, starKey, starParts)
 import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -111,7 +111,7 @@ import Component.Outbox (Outgoing, SendCheck(..), answerOf, decodeOutbox, encode
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, newAtEnd, newSince, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
+import Component.ChatHelpers (Reply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -127,6 +127,7 @@ import Component.TodosPanel as TodosPanel
 import Component.View (brand, domId, testId)
 import Component.ConnectionSettings as ConnectionSettings
 import Component.Settings as Settings
+import Component.Unread as Unread
 import Component.SettingsTab as SettingsTab
 import Component.Notices as Notices
 import Bridge.Types.Notice (Notice)
@@ -164,9 +165,10 @@ import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
 import Utils.CardDrag as CardDrag
-import Utils.Dom (keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
+import Utils.Unread as Unread
 import Utils.History as History
 import Utils.Transcript as Transcript
 import Utils.Prefs as Prefs
@@ -279,7 +281,6 @@ type State =
   , seenNoteT :: Number
   , seenSent :: Number -- to-do #2424: the seen time last sent to the bridge (the app icon's unread badge); 0 = none this load
   , atBottom :: Boolean
-  , newPill :: Boolean
   , searchBack :: Boolean -- story #326 (UI review): after a search opened an old note, a pill back to the newest
   , filter :: String
   , filterOpen :: Boolean
@@ -410,7 +411,13 @@ type State =
   , appBarHidden :: String -- the served build whose "board differs" bar he closed (board.appBarHidden)
   , noticesOpen :: Boolean -- to-do #309: the header's notice list is open
   , restoreFromBottom :: Maybe Number -- #132: the chat's place before his Reload, put back on the first thread load
-  , newAfter :: Maybe ThreadRow -- to-do #2291: the newest row when the "new" pill came on (its count is what came after)
+  , unreadLines :: Array Unread.Line -- to-do #2726: the "New" line over the first unread message
+  , unreadSeen :: Array String -- unread messages (page ids) that were on screen while one before them was not
+  , markKnown :: Boolean -- the bridge has said what he has read on his other devices, since the page opened or came back
+  , markAskedAt :: Number
+  , away :: Boolean -- until the first answer after the page opened or came back: what it brings came while he was away
+  , backAt :: Number -- when the page came back on the screen: only an answer asked for after it ends `away`
+  , coldOpen :: Boolean -- until the first answer after the page opened
   , chatPlace :: Maybe String -- to-do #2291: where he was reading when the page last left the screen (Kept.place), put back on the first draw
   , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
   , jiraPick :: Maybe String -- the Jira lane's list chip (Nothing: All), saved as board.jiraList
@@ -551,7 +558,6 @@ initialState i =
   , seenNoteT: 0.0
   , seenSent: 0.0
   , atBottom: true
-  , newPill: false
   , searchBack: false
   , filter: ""
   , filterOpen: false
@@ -662,7 +668,13 @@ initialState i =
   , newBuild: false
   , appBehind: false
   , restoreFromBottom: Nothing
-  , newAfter: Nothing
+  , unreadLines: []
+  , unreadSeen: []
+  , markKnown: false
+  , markAskedAt: 0.0
+  , away: true
+  , backAt: 0.0
+  , coldOpen: true
   , chatPlace: Nothing
   , appBarHidden: ""
   , noticesOpen: false
@@ -1162,7 +1174,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, newCount: newSince s.newAfter s.rows, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1597,6 +1609,9 @@ handleAction = case _ of
     liftEffect watchUserScroll -- to-do #1013: no follow-the-end while his finger or its fling moves a list
     presses <- liftEffect HS.create -- to-do #1257: a note's long press, from passive listeners on the document
     void $ H.subscribe presses.emitter
+    unreadSeen <- liftEffect HS.create -- to-do #2726: the unread messages that were on screen
+    void $ H.subscribe unreadSeen.emitter
+    liftEffect (Unread.watchUnread userScrolling (HS.notify unreadSeen.listener <<< UnreadSeen))
     liftEffect (watchLongPress (HS.notify presses.listener <<< LongPress))
     cards <- liftEffect HS.create -- to-do #2494: the Plan's cards, pressed and pulled anywhere
     void $ H.subscribe cards.emitter
@@ -1630,6 +1645,10 @@ handleAction = case _ of
     barClosed
     followCatchUp
     liftEffect watchChatEnd
+    sendSeen
+    un <- H.get
+    when un.away bindUnread
+    when (not (null (unreadNow un)) && un.now >= un.markAskedAt + 30000.0) askMark -- read meanwhile on another device
     sw <- H.gets _.sendWaiting
     for_ sw \until -> do
       now <- H.gets _.now
@@ -1666,6 +1685,16 @@ handleAction = case _ of
     vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
     H.modify_ _ { visible = vis == Visible }
     when (vis == Visible) (H.modify_ _ { lastRound = 0.0 }) -- back: one round at once
+    -- to-do #2726 (not `vis`: web-html's visibilityState always says Visible)
+    hid <- liftEffect pageHidden
+    if hid then do
+      leaveChat
+      sendSeen
+      H.modify_ _ { away = true }
+    else do
+      t <- liftEffect nowMs
+      H.modify_ _ { markKnown = false, backAt = t }
+      askMark
     when (vis /= Visible) (handsFree (HF.Hidden "the app left the screen")) -- story #323: never in the background
   -- #132: his tap only. What is his goes into sessionStorage first and comes back in Init (BuildHelpers.Kept).
   ReloadNow -> do
@@ -2250,7 +2279,7 @@ handleAction = case _ of
         st' <- H.modify \st -> st { outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", sendError = Nothing, sendWhenUp = false, atBottom = true, replying = Nothing, replyComment = false, shots = [], shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
         liftEffect (Prefs.set "draft" "")
         liftEffect (Prefs.set "outbox" (encodeOutbox st'.outbox))
-        toBottom
+        jumpEnd
         flushOutbox
   ComposerPaste e -> do -- the files are read now, before anything async: the clipboard is empty after
     -- #1493, #1509: a paste with any words on the clipboard is never taken; the browser puts the words in the box
@@ -2305,8 +2334,8 @@ handleAction = case _ of
       when (up && st0.barFromEnd) (H.modify_ _ { barFromEnd = false }) -- to-do #1338: he scrolled up with the bar open
       -- to-do #1013: a scroll event comes every frame of a drag or fling; the board is drawn again only when something
       -- changed (a redraw per frame kept the page busy under his finger).
-      when (bottom /= st0.atBottom || (st0.newPill && bottom)) do
-        H.modify_ \st -> st { atBottom = bottom, newPill = st.newPill && not bottom, searchBack = st.searchBack && not bottom }
+      when (bottom /= st0.atBottom) do
+        H.modify_ \st -> st { atBottom = bottom, searchBack = st.searchBack && not bottom }
   OlderThread -> do
     -- story #213: the bridge's older page first (it reads on into its archive, so a device that never saw a row gets
     -- it, and it is kept here too); when the bridge has nothing older or cannot be reached, this device's own. The time
@@ -2332,7 +2361,10 @@ handleAction = case _ of
             _ -> case r of
               Left e -> failed e
               Right _ -> H.modify_ _ { threadMore = false }
-  ToBottom -> toBottom
+  ToBottom -> jumpEnd
+  UnreadSeen ids -> do
+    s <- H.modify \st -> st { unreadSeen = nub (st.unreadSeen <> ids) }
+    markTo (Unread.advance s.seenNoteT s.unreadSeen s.rows)
   ToggleKeys -> do -- to-do #2198: open, the focus on its Close; closed, back on "?"
     s <- H.modify \st -> (if st.keysOpen then st else closePopovers st) { keysOpen = not st.keysOpen, settingsOpen = false }
     liftEffect (if s.keysOpen then focusNoScroll "keys-close" else focusById "keys-btn") -- UI review: the sheet opens at its top, not scrolled to Close
@@ -3641,7 +3673,7 @@ loadStars = do
 starJump :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
 starJump key = do
   -- not pinned to the bottom: a poll after the jump must not take the chat back down (review round 2)
-  H.modify_ _ { starredOpen = false, atBottom = false, newPill = false }
+  H.modify_ _ { starredOpen = false, atBottom = false }
   let
     loadTo n = do
       s <- H.get
@@ -3723,7 +3755,7 @@ barClosed :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 barClosed = do
   s <- H.get
   when (isNothing s.reactOpen && s.barFromEnd) do
-    H.modify_ _ { barFromEnd = false, atBottom = true, newPill = false }
+    H.modify_ _ { barFromEnd = false, atBottom = true }
     followEnd -- under his finger (a tap on a reaction) the tick's followCatchUp takes it there
 
 withCard :: forall o m. MonadAff m => String -> (QuestionCard -> H.HalogenM State Action () o m Unit) -> H.HalogenM State Action () o m Unit
@@ -4255,8 +4287,8 @@ laidOut s0 = do
   s <- H.get
   applyWidths
   s1 <- H.get
+  when (chatOn s0 && not (chatOn s1)) leaveChat
   when (chatOn s1 && not (chatOn s0)) do
-    markSeen
     backToPlace -- to-do #2291: Chat again (another tab and back, or the first open) is where he was
     drawCards true
   when (chatOn s1 /= chatOn s0) loadImages
@@ -4304,21 +4336,136 @@ abs' n = if n < 0.0 then -n else n
 domIdLaneMenu :: Lane -> String
 domIdLaneMenu l = "lane-menu-" <> laneSlug l
 
-markSeen :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
-markSeen = do
+-- | To-do #2726: Claude's messages he has not read (Component.Unread).
+unreadNow :: State -> Array Unread.Fresh
+unreadNow s = Unread.unread s.seenNoteT s.rows
+
+-- | The read mark forward to `t` (never back; another tab of this browser may have read further).
+markTo :: forall o m. MonadAff m => Number -> H.HalogenM State Action () o m Unit
+markTo t = do
+  kept <- liftEffect (Prefs.get "seenNoteT")
+  s <- H.modify \st -> st { seenNoteT = max t (max st.seenNoteT (fromMaybe 0.0 (kept >>= Number.fromString))) }
+  liftEffect (Prefs.set "seenNoteT" (show s.seenNoteT))
+  when (null (unreadNow s)) do
+    H.modify_ \st -> st { unreadSeen = [], unreadLines = Unread.finished st.unreadLines }
+    liftEffect Unread.floorRead
+  bindUnread
+
+-- | What Utils.Unread watches. Just back, nothing counts as read until the bridge's first answer is in (at most 5 s): what
+-- | is drawn may be only the start of the pile, and the view goes to where the whole of it begins.
+bindUnread :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+bindUnread = do
   s <- H.get
-  let t = max s.seenNoteT (newestNoteT s.rows)
-  H.modify_ _ { seenNoteT = t }
-  liftEffect (Prefs.set "seenNoteT" (show t))
-  -- to-do #2424: the bridge counts the app icon's badge from this time (every device's newest wins); a failed send is
-  -- tried again on the next mark
-  for_ (seenToSend s.seenSent t) \st -> do
-    H.modify_ _ { seenSent = st }
-    void $ H.fork do
-      r <- chatSeenPost st
+  liftEffect (Unread.bindUnread (if s.away && s.now < s.markAskedAt + 5000.0 then [] else map _.page (unreadNow s)))
+
+-- | To-do #2424: the bridge counts the app icon's badge from the read mark (every device's newest wins). Sent when it
+-- | moved, at most once a second; a failed send is tried again.
+sendSeen :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+sendSeen = do
+  s <- H.get
+  when (isJust (seenToSend s.seenSent s.seenNoteT)) askMark
+
+-- | The same call answers with the newest mark of all his devices: what he read elsewhere is read here too.
+askMark :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+askMark = do
+  now <- liftEffect nowMs
+  s <- H.modify \st -> st { seenSent = st.seenNoteT, markAskedAt = now }
+  void $ H.fork do
+    r <- chatSeenPost s.seenNoteT
+    s1 <- H.get
+    case r of
+      Left _ -> H.modify_ \x -> x { seenSent = if x.seenSent == s.seenNoteT then 0.0 else x.seenSent }
+      Right j -> for_ (obj j >>= \o -> J.num o "seen") \t -> when (t > s1.seenNoteT) do
+        markTo t
+        H.modify_ \x -> x { seenSent = max x.seenSent t }
+        s2 <- H.get
+        there <- liftEffect Unread.stillThere
+        when ((s1.away || s1.coldOpen) && there && chatOn s2 && not (null (unreadNow s1)) && null (unreadNow s2)) do -- opened at messages he had read on another device
+          liftEffect Unread.clearFloor
+          H.modify_ _ { unreadLines = [] }
+          toBottom
+    s3 <- H.modify _ { markKnown = true }
+    when (s3.seenNoteT <= 0.0 && s3.threadLoaded && isRight r) (markTo (newestNoteT s3.rows)) -- never opened anywhere: nothing here is new
+
+-- | An answer that brings what came while he was away waits (at most 1.5 s) for what he has read on his other devices.
+waitMark :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+waitMark = go 30
+  where
+  go n = do
+    s <- H.get
+    when (n > 0 && not s.markKnown) do
+      liftAff (delay (Milliseconds 50.0))
+      go (n - 1)
+
+-- | He left the chat (another tab, the app off the screen): a "New" line he is done with goes, and nothing moves.
+leaveChat :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+leaveChat = do
+  s <- H.get
+  when (Unread.leave s.unreadLines /= s.unreadLines) do
+    back <- liftEffect Unread.steady
+    H.modify_ _ { unreadLines = Unread.leave s.unreadLines }
+    liftEffect back
+
+-- | New rows are in (`st`: the state before them). At the end they are followed, never past the first unread one
+-- | (toBottom); what came while he was away gets the "New" line. Scrolled up, nothing moves: the line and the pill say so.
+arrived :: forall o m. MonadAff m => State -> Boolean -> H.HalogenM State Action () o m Unit
+arrived st away = do
+  s <- H.get
+  let
+    un = unreadNow s
+    had = map rowKey st.rows
+    new = filter (\x -> not (elem x.key had)) un
+    prior = filter (\x -> elem x.key had) un
+  when (chatOn s && not s.starredOpen) do
+    if null new then when (st.atBottom && isNothing s.reactOpen) followEnd
+    else do
+      there <- liftEffect Unread.stillThere
+      touched <- liftEffect Unread.touched
+      H.modify_ \x -> x { unreadLines = Unread.arrive (length new) x.unreadLines }
+      let follow = isNothing s.reactOpen && (st.atBottom || (there && null prior))
+      if s.coldOpen && not touched then openPlace
+      else if follow then do
+        H.modify_ \x -> x { atBottom = true, unreadLines = if away then Unread.startLine un x.unreadLines else x.unreadLines }
+        followEnd
+      else do
+        back <- liftEffect Unread.steady
+        H.modify_ \x -> x { unreadLines = Unread.startLine un x.unreadLines }
+        liftEffect back
+
+-- | The chat drawn (the app opened, a reload, another tab and back): at the first unread message, the "New" line over it;
+-- | with nothing unread, where he was (toPlace). A place he had scrolled up to holds when he is only back from another tab,
+-- | and always in the middle of a message taller than the screen whose next one is the first unread.
+openPlace :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+openPlace = do
+  s <- H.get
+  let un = unreadNow s
+  case head un of
+    Just f | chatOn s && not s.starredOpen -> do
+      ok <- maybe (pure false) (liftEffect <<< Kept.restorePlace) s.chatPlace
+      H.modify_ \st -> st { chatPlace = Nothing, unreadLines = Unread.startLine un st.unreadLines }
+      mid <- liftEffect (Unread.inMiddleOf f.page)
+      if mid || (ok && not s.coldOpen) then do
+        fb <- chatFromBottom
+        H.modify_ _ { atBottom = maybe true (_ <= 2.0) fb, searchBack = false }
+      else do
+        liftEffect Kept.releasePlace
+        toBottom
+    _ -> toPlace
+
+-- | The pages between what the thread's newest window holds and the first unread message (more than a window came).
+fillBack :: forall o m. MonadAff m => MonadBridge m => Int -> Thread -> H.HalogenM State Action () o m (Array ThreadRow)
+fillBack n th = do
+  mark <- H.gets _.seenNoteT
+  case oldestT th.rows.items of
+    Just t | n > 0 && th.more && mark > 0.0 && t > mark -> do
+      r <- getJson ("../v1/board/thread?before=" <> show (t + 1.0))
       case r of
-        Left _ -> H.modify_ \x -> x { seenSent = if x.seenSent == st then 0.0 else x.seenSent }
-        Right _ -> pure unit
+        Right j | Just p <- decodeThread j, not (null p.rows.items) -> do
+          liftEffect (History.add j)
+          more <- fillBack (n - 1) p
+          pure (more <> p.rows.items)
+        _ -> pure []
+    _ -> pure []
 
 -- | To-do #1013: the chat follows its end (new notes, a status line, the lane resized) only at the bottom and only while
 -- | nobody is scrolling: a scroll to the end under his finger or during its fling made the list jump back, skip, or
@@ -4393,15 +4540,34 @@ flushOutbox = do
         liftEffect (Prefs.set "outbox" (encodeOutbox st'.outbox))
         liftEffect (Prefs.set "draft" st'.draft)
 
+-- | The end, but never past an unread message (to-do #2726): when they do not all fit, the first one is near the top with
+-- | the "New" line over it, and the pill says how many are below.
 toBottom :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 toBottom = do
-  el <- H.getHTMLElementRef (H.RefLabel "chatlog")
-  for_ el \h -> do
-    liftEffect watchChatEnd -- to-do #2271: a log drawn since the last tick keeps its place from now, not from the next tick
-    let e = HTMLElement.toElement h
-    height <- liftEffect (Element.scrollHeight e)
-    liftEffect (Element.setScrollTop height e)
-  H.modify_ \st -> st { atBottom = true, newPill = false, searchBack = false, newAfter = last st.rows }
+  liftEffect watchChatEnd -- to-do #2271: a log drawn since the last tick keeps its place from now, not from the next tick
+  s <- H.get
+  let un = unreadNow s
+  d <- go
+  d' <- if d > 2.0 && not (null un) && Unread.startLine un s.unreadLines /= s.unreadLines then do
+      H.modify_ \st -> st { unreadLines = Unread.startLine un st.unreadLines }
+      go
+    else pure d
+  H.modify_ \st -> st { atBottom = d' <= 2.0, searchBack = false }
+  where
+  go = do
+    s <- H.get
+    liftEffect (Unread.setFloor (Unread.floorIds (unreadNow s) s.unreadLines))
+    el <- H.getHTMLElementRef (H.RefLabel "chatlog")
+    for_ el (liftEffect <<< toEnd <<< HTMLElement.toElement)
+    fromMaybe 0.0 <$> chatFromBottom
+
+-- | His own choice to go to the newest (the pill, a message he sends): what is there counts as read.
+jumpEnd :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+jumpEnd = do
+  s <- H.get
+  markTo (newestNoteT s.rows)
+  liftEffect Unread.clearFloor
+  toBottom
 
 -- | To-do #2291: the chat's first draw. Where he was reading when the page last left the screen (the app reopened, a
 -- | reload), that note where it was on screen; else, or when that note is not drawn, the end. Once: later draws follow
@@ -4416,8 +4582,7 @@ toPlace = do
       if ok then do
         fb <- chatFromBottom
         let at = maybe true (_ < 40.0) fb
-        -- to-do #2291 UI review: notes that came while he was on another tab bring the pill back with him
-        H.modify_ \st -> st { atBottom = at, newPill = not at && isJust st.newAfter && newSince st.newAfter st.rows > 0, searchBack = false }
+        H.modify_ \st -> st { atBottom = at, searchBack = false }
       else toBottom
     _ -> toBottom
 
@@ -4427,7 +4592,7 @@ backToPlace :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 backToPlace = do
   pl <- liftEffect Kept.place
   when (pl /= "") (H.modify_ _ { chatPlace = Just pl })
-  toPlace
+  openPlace
 
 blur :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 blur = liftEffect do
@@ -4532,7 +4697,7 @@ jumpRow t = do
   -- to-do #2271: only his scroll takes the chat off its end, so a jump to a note or a message says so itself (else the
   -- end would be followed away from it); landed at the very end, it still follows
   let inChat = isJust (stripPrefix (Pattern "note:") t) || isJust (stripPrefix (Pattern "msg:") t)
-  when inChat (H.modify_ _ { atBottom = false, newPill = false })
+  when inChat (H.modify_ _ { atBottom = false })
   liftEffect (scrollIntoViewById (domId t))
   when inChat do
     fb <- chatFromBottom
@@ -4698,7 +4863,8 @@ roundOnce s0 polls = do
       H.modify_ _ { status = decodeStatus j }
       drawCards false
     PollThread -> do
-      ok <- kept' "thread" ("../v1/board/thread" <> (if s0.rev == "" then "" else "?since=" <> s0.rev)) applyThread \j -> applyThread j $> true
+      asked <- liftEffect nowMs
+      ok <- kept' "thread" ("../v1/board/thread" <> (if s0.rev == "" then "" else "?since=" <> s0.rev)) (applyThread (Just asked)) \j -> applyThread (Just asked) j $> true
       when ok (H.modify_ _ { threadLive = true }) -- story #323: the bridge answered in this page load
       pure ok
     PollChanges -> kept' "changes" "../v1/changes" (\_ -> H.modify_ \st -> st { changesSeen = st.changesHint, changesAt = st.now }) \j -> applyChanges j $> true
@@ -4803,27 +4969,36 @@ applyTodos j = case decodeTodosPage j of
 applyChanges :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Unit
 applyChanges j = for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, autofix = st.autofix { top = page.autofix }, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
 
-applyThread :: forall o m. MonadAff m => MonadBridge m => Json -> H.HalogenM State Action () o m Unit
-applyThread j = for_ (decodeThread j) \th -> do
+-- | `asked`: when the bridge was asked for it (Nothing: what this device kept).
+applyThread :: forall o m. MonadAff m => MonadBridge m => Maybe Number -> Json -> H.HalogenM State Action () o m Unit
+applyThread asked j = for_ (decodeThread j) \th -> do
+  let live = isJust asked
+  away0 <- H.gets _.away
+  when (live && away0) waitMark
+  hid <- liftEffect pageHidden
   H.modify_ _ { served = th.build }
   checkBuild
   unless th.unchanged do
     liftEffect (History.add j) -- story #213: every row this device is served stays on it
+    older <- if live && away0 then fillBack 8 th else pure []
     st <- H.get
-    let rows = mergeRows st.rows (keepStars st.starring st.rows (keepReactions st.reacting st.rows th.rows.items))
-    let grew = newAtEnd st.rows rows -- to-do #2271: only a row after the newest (not history merged in above) is "new"
-    H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true, newPill = st.newPill || (grew && st.threadLoaded && not st.atBottom), newAfter = if st.newPill || not (chatOn st) then st.newAfter else last st.rows } -- UI review: held while Chat is off screen, so notes that came meanwhile still count
-    when (chatOn st) markSeen
+    let rows = mergeRows st.rows (keepStars st.starring st.rows (keepReactions st.reacting st.rows (older <> th.rows.items)))
+    H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true }
+    when (live && st.markKnown && st.seenNoteT <= 0.0) (markTo (newestNoteT rows)) -- never opened anywhere: nothing here is new
     when st.starredOpen loadStars -- story #212: a star from another device shows in the open list at the next change
     case st.restoreFromBottom of
-      Just fb | not st.threadLoaded -> restoreChat fb -- #132: back where he was before his Reload
+      Just fb | not st.threadLoaded -> restoreChat fb *> H.modify_ _ { coldOpen = false } -- #132: back where he was before his Reload
       -- to-do #1290: an open reactions bar holds the log still (following the end took it out of view); the pill says more came
-      _ -> if not st.threadLoaded then toPlace else when (st.atBottom && isNothing st.reactOpen) followEnd
+      _ -> if not st.threadLoaded then openPlace else arrived st (away0 || hid)
+  backAt <- H.gets _.backAt
+  when (not hid && maybe false (_ >= backAt) asked) (H.modify_ _ { away = false, coldOpen = false })
+  bindUnread
 
 -- | to-do #766: what this device kept of this bridge is drawn before the first round (the header says "Updating…"
 -- | until that round is back); the round then asks only for what changed since.
 hydrate :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 hydrate = do
+  askMark -- to-do #2726: what he has read on his other devices
   o <- liftAff Kept.open
   liftEffect Kept.watchPlace -- to-do #2291: his place is kept when the page leaves the screen, and put back below
   pl <- liftEffect Kept.place
@@ -4836,13 +5011,14 @@ hydrate = do
   for_ (O.lookup "graph" o) \j -> H.modify_ _ { graph = decodeGraph j }
   for_ (O.lookup "stories" o >>= decodeStoriesPage) \page -> H.modify_ \st -> st { plan = (applyStories 0.0 page st.plan) { at = 0.0 } }
   for_ (O.lookup "jira" o >>= decodeJiraPage) \page -> H.modify_ \st -> st { jira = (applyPage 0.0 page st.jira) { at = 0.0 } }
-  for_ (O.lookup "thread" o) applyThread
+  for_ (O.lookup "thread" o) (applyThread Nothing)
   -- story #213: the newest rows this device kept, past the window last served (and with no bridge at all)
   local <- liftAff History.newest
   for_ (decodeThread local) \lt -> unless (null lt.rows.items) do
     st <- H.get
     H.modify_ _ { rows = mergeRows st.rows lt.rows.items, threadMore = true, threadLoaded = true }
-    unless st.threadLoaded toPlace
+    unless st.threadLoaded openPlace
+    bindUnread
   H.modify_ _ { fromKept = not (O.isEmpty o), agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing }
   loadImages
 

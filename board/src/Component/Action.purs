@@ -71,6 +71,7 @@ data Action
   | ChatScrolled
   | OlderThread
   | ToBottom
+  | UnreadSeen (Array String) -- to-do #2726: the page ids of unread messages that were on screen (Utils.Unread)
   | ToggleKeys
   | TokenInput String
   | TokenKey KeyboardEvent

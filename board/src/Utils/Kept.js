@@ -217,6 +217,8 @@ export const placeImpl = () => { try { return (one.bridge && globalThis.localSto
 // the kept place put back: the note's top that far under the log's top again (false: no such note on screen). For the
 // first few seconds the page settles (the header's notice, the pictures' boxes, the first round's rows) and the place is
 // held there, until his own finger, wheel or key moves the log.
+let letGo = null;
+export const releasePlace = () => { if (letGo) letGo(); };
 export const restorePlaceImpl = raw => () => {
   try {
     const p = JSON.parse(raw), log = globalThis.document.querySelector(".chatlog:not(.starred-log)");
@@ -228,9 +230,10 @@ export const restorePlaceImpl = raw => () => {
       const by = el.getBoundingClientRect().top - log.getBoundingClientRect().top - p.off;
       if (Math.abs(by) >= 0.5) log.scrollTop += by;
     };
+    if (letGo) letGo();
     put();
     const ro = new ResizeObserver(put), stops = ["pointerdown", "touchstart", "wheel", "keydown"];
-    const stop = () => { ro.disconnect(); for (const k of stops) globalThis.removeEventListener(k, stop, true); };
+    const stop = letGo = () => { if (letGo === stop) letGo = null; ro.disconnect(); for (const k of stops) globalThis.removeEventListener(k, stop, true); };
     ro.observe(log);
     if (log.firstElementChild) ro.observe(log.firstElementChild);
     for (const k of stops) globalThis.addEventListener(k, stop, {capture: true, passive: true});

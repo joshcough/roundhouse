@@ -37,6 +37,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Bridge.NativeHelpers (maxDraft)
 import Component.Outbox (pictureFailed)
+import Component.Unread as Unread
 import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayTroubles)
 import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
@@ -86,7 +87,8 @@ type Props =
   -- | #1999 (Component.NoteQuestions): each note's questions (--ask), drawn as a card in the note
   , noteQs :: Map Int (Array NoteQ)
   , newPill :: Boolean
-  , newCount :: Int -- to-do #2291: how many came while he was back (the pill says "New message" for one)
+  , newCount :: Int -- to-do #2726: how many are unread, below what he sees (the pill says "New message" for one)
+  , unreadLines :: Array Unread.Line -- to-do #2726: the "New" line over the first unread message
   , backPill :: Boolean -- story #326: an old note a search opened is on screen: a pill back to the newest
   , loaded :: Boolean
   , cards :: Array QuestionCard
@@ -209,7 +211,7 @@ render p =
         -- to-do #1338: keyed, each note drawn lazily (`cells`): the 1 s tick draws again only a note that changed
         [ HK.div [ cls [ "chatlog-notes" ] ]
             ( (if p.more then [ Tuple "more" (button [ "more" ] "ai.chat.older" OlderThread "Show older") ] else [])
-                <> (if null p.rows then [ Tuple "empty" (HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ]) ] else cells p)
+                <> (if null p.rows then [ Tuple "empty" (HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ]) ] else Unread.withLines Unread.lineView p.unreadLines (cells p))
                 <> map (\o -> Tuple ("pending:" <> show o.key) (pendingBubble o)) p.pending
                 <> (if typing p.now p.rows then [ Tuple "typing" typingBubble ] else [])
             )

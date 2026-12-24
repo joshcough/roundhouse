@@ -2133,6 +2133,9 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .move-arrow.move-up { transform: translateY(2px) rotate(45deg); }
 .move-arrow.move-down { transform: translateY(-2px) rotate(225deg); }
 @media (max-width: 500px) { .plan-grip-space { width: 44px; } }
+.row.move-flash { animation: move-flash 1.6s ease-out; }
+@keyframes move-flash { 0% { background: var(--panel2); border-color: var(--accent); } 100% { background: var(--panel); } }
+@media (prefers-reduced-motion: reduce) { .row.move-flash { animation: none; border-color: var(--accent); } }
 @media (pointer: coarse) {
   .plan-grip, .plan-grip-space, .move-how-mouse { display: none; }
   .move-how-touch { display: inline; }

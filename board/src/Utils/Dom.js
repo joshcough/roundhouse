@@ -64,10 +64,10 @@ export const focusMoved = id => alt => () => {
     if (!el || el.disabled) el = document.getElementById(alt);
     if (!el) return;
     const row = el.closest(".plan-drag-row");
-    if (row && row.scrollIntoView) row.scrollIntoView({block: "nearest"});
+    if (row && row.scrollIntoView) row.scrollIntoView({block: "center"}); // the middle: never under the lane's sticky bar
     if (el.focus) el.focus({preventScroll: true});
     const card = row && row.querySelector(".row");
-    if (card) { card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1800); }
+    if (card) { card.classList.remove("move-flash"); void card.offsetWidth; card.classList.add("move-flash"); setTimeout(() => card.classList.remove("move-flash"), 1800); }
   });
 };
 export const focusById = id => () => {

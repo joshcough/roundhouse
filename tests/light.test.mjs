@@ -175,3 +175,47 @@ test("light.sh runs a server-like command without a slot, with a warning; ordina
     assert.equal(f.stdout.trim(), "slot.2", "LIGHT_NOT_SERVER=1 takes a slot anyway");
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
+
+test("light.sh small lane (to-do #2729): off by default; on, a small job runs beside full big slots, a simulator job still waits", () => {
+  const dir = lockDir(), slot = "basename $LIGHT_HELD", now = {LIGHT_WAIT_SECS: "0"};
+  try {
+    hold(dir, 1, process.pid); hold(dir, 2, process.pid);
+    assert.equal(light(dir, ["sh", "-c", slot], now).status, 75, "no small lane set: it waits as before");
+    assert.equal(light(dir, ["sh", "-c", slot], {...now, LIGHT_SMALL_MAX: "2"}).stdout.trim(), "small.1");
+    fs.writeFileSync(path.join(dir, "limits"), "max=2\nsmall=1\n");
+    assert.equal(light(dir, ["sh", "-c", slot], now).stdout.trim(), "small.1", "the limits file sets it too");
+    const script = path.join(dir, "test.sh"); fs.writeFileSync(script, "# runs xcodebuild test\necho ran\n");
+    for (const big of [["sh", "-c", slot + " # xcodebuild test"], ["bash", script], ["sh", "-c", "bash " + script]]) {
+      const r = light(dir, big, now);
+      assert.equal(r.status, 75, big.join(" ")); assert.match(r.stderr, /2 heavy jobs already running/);
+    }
+    assert.equal(light(dir, ["bash", script], {...now, LIGHT_LANE: "small"}).status, 0, "LIGHT_LANE wins over the guess");
+    fs.writeFileSync(path.join(dir, "limits"), "max=3\nsmall=1\n");
+    assert.equal(light(dir, ["bash", script], now).stdout.trim(), "ran", "max=3 opens a third big slot");
+    fs.writeFileSync(path.join(dir, "limits"), "max=lots\n");
+    assert.equal(light(dir, ["bash", script], now).status, 75, "a limit that is no number: the default of 2");
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh: a limit raised while a job waits lets it in", async () => {
+  const dir = lockDir();
+  hold(dir, 1, process.pid); hold(dir, 2, process.pid);
+  const c = spawn("bash", [LIGHT, "echo", "ran"], {env: envFor(dir, {LIGHT_LANE: "big", LIGHT_WAIT_SECS: "30"})});
+  try {
+    let out = "", err = "";
+    c.stdout.on("data", d => { out += d; });
+    c.stderr.on("data", d => { err += d; if (/waiting for a slot/.test(err)) fs.writeFileSync(path.join(dir, "limits"), "max=3\n"); });
+    assert.equal(await new Promise(r => c.on("close", r)), 0, err);
+    assert.equal(out.trim(), "ran"); assert.match(err, /got slot\.3 after/);
+  } finally { if (c.exitCode == null) c.kill(); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh with LIGHT_YIELD=1 on a Mac looks at the CPU in use now, not at the load average", {skip: process.platform !== "darwin"}, () => {
+  const dir = lockDir(), bin = path.join(dir, "bin"); fs.mkdirSync(bin);
+  const top = idle => fs.writeFileSync(path.join(bin, "top"), "#!/bin/sh\necho 'CPU usage: 1.0% user, 1.0% sys, 98.0% idle'\necho 'CPU usage: 50.0% user, 10.0% sys, " + idle + "% idle'\n", {mode: 0o755});
+  const run = () => light(dir, ["echo", "ran"], {LIGHT_YIELD: "1", LIGHT_YIELD_SECS: "0", PATH: bin + ":" + process.env.PATH});
+  try {
+    top("40.0"); assert.equal(run().status, 0, "60% in use: goes on, whatever the load average says");
+    top("5.0"); const r = run(); assert.equal(r.status, 75); assert.match(r.stderr, /the machine is busy/);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});

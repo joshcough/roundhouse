@@ -4856,7 +4856,7 @@ todoPlanMove list ref mv = do
   case r of
     Right j -> do
       for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
-      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, bad: false, text: "Moved. Claude starts to-dos in this order from now on." <> maybe "" (\p -> " It is " <> p <> " priority now, like the to-dos around it.") mv.priority } }
+      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, bad: false, text: "Moved. Claude starts to-dos in this order from now on." <> maybe "" (\p -> " It is " <> p <> " priority now.") mv.priority } }
     Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, text: "Not moved: " <> errorText e, bad: true } }
 
 -- | Story #399: one move to the bridge (POST /v1/stories/order); its answer is the list in the new order.

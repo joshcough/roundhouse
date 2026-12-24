@@ -68,6 +68,9 @@ async function main() {
   if (process.argv.includes("--serve")) { console.log(`board: ${url}`); await new Promise(() => {}); }
   fs.mkdirSync(out, {recursive: true});
   const b = await launch();
+  // the real window must be taller than any phone drawn in it: below its own foot Chrome gives a touch to the scroll before
+  // the page can answer, so a held card was let go (to-do #2494: a bare page did the same)
+  await b.send("Browser.setWindowBounds", {windowId: (await b.send("Browser.getWindowForTarget")).windowId, bounds: {width: 1500, height: 1100}});
   const ev = s => b.evalJs(s);
   const shot = async name => { const s = await b.send("Page.captureScreenshot", {format: "png"}); const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from(s.data, "base64")); console.log("     " + f); };
   const waitFor = async (expr, ms = 15000) => { for (let i = 0; i < ms / 100; i++) { if (await ev(expr).catch(() => false)) return true; await sleep(100); } return false; };

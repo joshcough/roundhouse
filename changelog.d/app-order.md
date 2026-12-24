@@ -1,0 +1,1 @@
+- The bridge takes a new order for the Plan's stories and to-dos from a paired iPhone or iPad (the app or a paired browser), not only from the Mac's board. An unpaired device, and Claude, are still refused.

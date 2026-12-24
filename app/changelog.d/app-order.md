@@ -1,0 +1,1 @@
+- The app's relay passes the Plan's order changes (stories and to-dos) to the bridge, which takes them from a paired device only. The app's Plan does not show the grips and arrows yet.

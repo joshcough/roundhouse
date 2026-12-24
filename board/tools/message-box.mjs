@@ -53,7 +53,7 @@ async function main() {
   const shot = async name => { const s = await b.send("Page.captureScreenshot", {format: "png"}); const f = path.join(out, name + ".png"); fs.writeFileSync(f, Buffer.from(s.data, "base64")); console.log("     " + f); };
   const BOX = `document.getElementById("composer")`;
   const val = () => ev(`${BOX}.value`), sel = () => ev(`[${BOX}.selectionStart, ${BOX}.selectionEnd].join()`);
-  const KEYS = {Enter: [13, "\r"], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Escape: [27], Home: [36], End: [35]};
+  const KEYS = {Enter: [13, "\r"], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Escape: [27], Home: [36], End: [35], Tab: [9]};
   // a real key: mods 1 Alt, 2 Control, 4 Command, 8 Shift
   const key = async (k, mods = 0, commands) => {
     const [code, text] = KEYS[k] || [k.toUpperCase().charCodeAt(0), k];
@@ -171,6 +171,20 @@ async function main() {
       await undo(); same(await val(), "a **b** c", `${at}: undo brings it back`);
       await clear(); await type("one"); await key("Enter", RET); await type("two"); await key("Home"); await key("Backspace"); same(await val() + " " + await sel(), "onetwo 3,3", `${at}: Backspace joins two lines`);
       await key("Backspace", 1, ["deleteWordBackward"]); same(await val(), "two", `${at}: a whole word back`);
+      // review round 1
+      const size = () => ev(`(() => { const r = ${BOX}.getBoundingClientRect(), s = document.querySelector(".compose-row .send").getBoundingClientRect(); return [r.width, s.width].map(Math.round).join(); })()`), tall = () => ev(`Math.round(${BOX}.getBoundingClientRect().height)`);
+      await clear(); const h0 = await tall(), w0 = await size(); await type("a"); same(await tall(), h0, `${at}: an empty box is as tall as one line`);
+      await type(" word".repeat(40)); same(await size(), w0, `${at}: a long message leaves the box and Send as wide as they were`);
+      await clear(); await type("Sizes 2*3*4 and a*b*c"); same(await look(), "", `${at}: stars inside words stay stars`);
+      await clear(); await type("a **b** c"); await ev(`${BOX}.setSelectionRange(0, 0)`); await key("Delete"); await key("Delete"); same(await val(), "**b** c", `${at}: Delete takes one letter a press`);
+      await clear(); await type("- one"); await key("Home"); await key("Delete"); same(await val(), "- ne", `${at}: and never a bullet's hidden mark`);
+      await clear(); await type(FENCE); await key("Enter"); await type("x"); await key("ArrowUp"); same(await val(), `\n${FENCE}\nx\n${FENCE}\n`, `${at}: up out of a block at the top`);
+      await key("ArrowDown"); await sleep(60); same(await val(), `${FENCE}\nx\n${FENCE}\n`, `${at}: that line goes again when he leaves it empty`);
+      await key("Home"); await key("Tab"); await type("y"); same(await val(), `${FENCE}\n  yx\n${FENCE}\n`, `${at}: Tab in code is an indent`);
+      // dragged words
+      await clear(); await type("one two three"); await ev(`${BOX}.setSelectionRange(0, 4)`);
+      await ev(`(() => { const x = ${BOX}, d = new DataTransfer(), t = x.querySelector(".ln").firstChild, r = document.createRange(); r.setStart(t, 8); r.collapse(true); const c = r.getClientRects()[0]; x.dispatchEvent(new DragEvent("dragstart", {dataTransfer: d, bubbles: true})); x.dispatchEvent(new DragEvent("drop", {dataTransfer: d, bubbles: true, cancelable: true, clientX: c.left, clientY: c.top + c.height / 2})); x.dispatchEvent(new DragEvent("dragend", {bubbles: true})); })()`); await sleep(60);
+      same(await val(), "two one three", `${at}: words dragged to another place`);
       // read-only while the app dictates: its writes show, keys do nothing
       await clear(); await ev(`(() => { const x = ${BOX}; x.readOnly = true; x.value = "words the app hears"; })()`); await type("x"); same(await val(), "words the app hears", `${at}: while the app dictates the box is its own`);
       await ev(`(() => { ${BOX}.readOnly = false; })()`); await press("#composer", touch); await clear();

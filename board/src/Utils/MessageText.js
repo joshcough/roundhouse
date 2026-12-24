@@ -1,7 +1,7 @@
 // #527 (docs/plans/2026-12-24-message-box.md): the message box's rules, with no DOM. The box holds plain Markdown and
 // nothing else; these say how it looks (parse: lines and pieces that joined are the text again) and what a key that is
 // more than one character does (each answers with one edit of the text). A piece has a look only where the board's
-// Markdown (Utils.Markdown, the notes' own) would give it one. Offsets are UTF-16 units, as the DOM counts.
+// Markdown (Utils.Markdown, the notes' own) would give it one; a star inside a word or a sum (2*3*4) has none here. Offsets are UTF-16 units, as the DOM counts.
 //
 // An edit is {at, del, ins, caret}: `del` characters at `at` replaced by `ins`, the caret then at `caret`.
 // `plain` (a Set of offsets) holds the looks an undo took back: a mark that starts there stays plain characters.
@@ -12,6 +12,8 @@ const isRule = l => { const t = l.replaceAll(" ", ""); return t.length >= 3 && /
 const BULLET = /^(\s*)[-*+] /, NUMBER = /^(\s*)(\d{1,9})([.)]) /;
 const tight = t => t !== "" && !t.startsWith(" ") && !t.endsWith(" ");
 const NONE = new Set();
+// a letter or digit right before a star: the star is his own (2*3*4), not a mark; scripts written with no spaces excepted
+const inWord = (s, i) => { const c = s.slice(0, i).match(/.$/su); return !!c && /[\p{L}\p{N}]/u.test(c[0]) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c[0]); };
 
 export const normal = s => String(s == null ? "" : s).replace(/\r\n?/g, "\n");
 
@@ -34,10 +36,10 @@ export function inline(s, base = 0, plain = NONE) {
       if (!off && j > i + 1) piece("code", 1, j + 1); else i++;
     } else if (c === "*" && s[i + 1] === "*") {
       const j = s.indexOf("**", i + 2);
-      if (!off && j > i + 2 && tight(s.slice(i + 2, j))) piece("strong", 2, j + 2); else i += 2;
+      if (!off && j > i + 2 && !inWord(s, i) && tight(s.slice(i + 2, j))) piece("strong", 2, j + 2); else i += 2;
     } else if (c === "*") {
       const j = s.indexOf("*", i + 1);
-      if (!off && j > i + 1 && tight(s.slice(i + 1, j))) piece("em", 1, j + 1); else i++;
+      if (!off && j > i + 1 && !inWord(s, i) && tight(s.slice(i + 1, j))) piece("em", 1, j + 1); else i++;
     } else if (c === "[" && /^\[[^\]]+\]\(https?:\/\/[^\s"<>)]+\)/i.test(s.slice(i))) {
       i += s.slice(i).match(/^\[[^\]]+\]\([^)]*\)/)[0].length; // a link stays as written; a * in it is no mark
     } else if ((c === "h" || c === "H") && /^https?:\/\/\S/i.test(s.slice(i, i + 9))) {
@@ -143,9 +145,14 @@ export function newline(p, caret, keep = false) {
   }
   if ((l.kind === "bullet" || l.kind === "number") && caret >= l.body) {
     if (p.text.slice(l.body, l.end).trim() !== "") {
-      const mark = l.kind === "number" ? l.mark.replace(/^\d+/, d => String(+d + 1)) : l.mark;
-      const ins = "\n" + l.indent + mark;
-      return {at: caret, del: 0, ins, caret: caret + ins.length};
+      const up = m => m.replace(/^\d+/, d => String(+d + 1));
+      const mark = l.kind === "number" ? up(l.mark) : l.mark, ins = "\n" + l.indent + mark;
+      let end = caret, more = "", want = mark;
+      if (l.kind === "number") for (const x of p.lines.slice(i + 1)) { // the items after it count on from the new one
+        if (x.kind !== "number" || x.indent !== l.indent || x.mark !== want) break;
+        more += p.text.slice(end, x.at) + x.indent + up(x.mark); end = x.body; want = up(want);
+      }
+      return {at: caret, del: end - caret, ins: ins + more, caret: caret + ins.length};
     }
     const ins = l.indent === "" ? "" : l.indent.replace(/^(\t| {1,2})/, "") + l.mark; // an empty item: one step out, or out of the list
     return {at: l.at, del: l.end - l.at, ins, caret: l.at + ins.length};
@@ -170,7 +177,17 @@ export function backspace(p, caret) {
   return null;
 }
 
-// Delete forward, the same way.
+// One press of Delete takes one letter, as he sees it (an emoji whole): the browser would take a hidden mark along.
+export function nextLetter(text, at) {
+  const rest = text.slice(at, at + 64);
+  if (typeof Intl !== "undefined" && Intl.Segmenter) for (const g of new Intl.Segmenter().segment(rest)) return g.segment.length;
+  return rest ? String.fromCodePoint(rest.codePointAt(0)).length : 0;
+}
+
+// A caret in a bullet's hidden mark is at its first word.
+export const seen = (p, at) => { const l = p.lines[lineAt(p, at)]; return l.kind === "bullet" && at < l.body ? l.body : at; };
+
+// Delete forward, where it means more than the letter after.
 export function deleteForward(p, caret) {
   const i = lineAt(p, caret), l = p.lines[i], next = p.lines[i + 1];
   if (caret !== l.end || !next) return null;
@@ -279,7 +296,7 @@ export function createHistory(max = 300) {
   };
 }
 
-export const rules = {normal, parse, lineAt, looks, mapAt, mapSet, applyEdit, diff, takesReturn, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, view, shape, shapeKids, createHistory};
+export const rules = {nextLetter, seen, normal, parse, lineAt, looks, mapAt, mapSet, applyEdit, diff, takesReturn, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, view, shape, shapeKids, createHistory};
 
 export const pieces = text => {
   const p = parse(normal(text)), out = [];

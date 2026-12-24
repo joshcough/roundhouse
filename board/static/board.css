@@ -701,10 +701,10 @@ svg.graph { overflow: visible; }
 /* #527: the message box that shows formatting as you type (Utils/MessageBox.js): a text box's look, one div (.ln) a line.
    It grows with its text to 40% of what the keyboard leaves (20% with pictures or files in the tray), then scrolls.
    .mk: a mark (**, `, a bullet's "- "), hidden unless the caret is beside it (.on on its piece). */
-message-box { display: block; position: relative; flex: 1; min-width: 0; max-height: calc(var(--vvh, 100dvh) * .4); overflow-x: hidden; overflow-y: auto; background: var(--bg); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; --mark: #929CC2; }
+message-box { display: block; position: relative; flex: 1; width: 0; min-width: 0; max-height: calc(var(--vvh, 100dvh) * .4); overflow-x: hidden; overflow-y: auto; background: var(--bg); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; --mark: #929CC2; }
 .composer:has(.shot-tray) message-box { max-height: calc(var(--vvh, 100dvh) * .2); }
 message-box:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-message-box.empty::before { content: attr(data-placeholder); position: absolute; inset: 8px 10px auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #929CC2; pointer-events: none; }
+message-box.blank::before { content: attr(data-placeholder); position: absolute; inset: 8px 10px auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #929CC2; pointer-events: none; }
 @media (pointer: coarse) { message-box { font-size: max(16px, 1em) !important; } }
 message-box .strong { font-weight: 700; }
 message-box .em { font-style: italic; }
@@ -724,7 +724,8 @@ message-box .ln.code.last { border-bottom-width: 1px; border-radius: 0 0 8px 8px
 message-box .ln.code.first.last { border-radius: 8px; }
 message-box .ln.code[data-info]::before { content: attr(data-info); display: block; color: var(--mark); font-family: var(--sans); font-size: 12px; }
 .box-offer { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-@media (pointer: coarse) { .box-offer .chip { min-height: 44px; } }
+.box-offer .chip, .box-offer .about-clear { min-height: 36px; min-width: 36px; }
+@media (pointer: coarse) { .box-offer .chip, .box-offer .about-clear { min-height: 44px; min-width: 44px; } }
 .send, .retry { background: var(--accent); border: 0; border-radius: 10px; padding: 8px 14px; color: #fff; cursor: pointer; }
 .send:disabled { background: var(--panel2); color: var(--dim); cursor: default; }
 .send-error { color: var(--warn); font-size: 13px; margin-bottom: 6px; }

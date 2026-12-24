@@ -22,7 +22,7 @@ export const installImpl = R => () => {
       this.rows = []; // {el, shape, view} for each line
       this.hist = R.createHistory(); this.hist.reset(this.m);
       this.locked = false; this.shift = false; this.pressing = false; this.composing = null; this.mine = false; this.dragged = null;
-      this.pasted = null; this.offering = false; this.kind = "type"; this.failed = false;
+      this.pasted = null; this.offering = false; this.spare = null; this.kind = "type"; this.failed = false;
       const on = (type, f) => this.addEventListener(type, this.guard(f));
       on("beforeinput", e => this.before(e)); on("input", e => this.typed(e)); on("keydown", e => this.key(e));
       on("compositionstart", () => { this.composing = {text: this.m.text, plain: this.m.plain, p: this.p}; this.hist.caret(this.m.a, this.m.b); });
@@ -132,7 +132,7 @@ export const installImpl = R => () => {
         drawn = true;
       }
       this.rows = rows;
-      this.classList.toggle("empty", this.m.text === "");
+      this.classList.toggle("blank", this.m.text === "");
       return drawn;
     }
 
@@ -204,7 +204,14 @@ export const installImpl = R => () => {
     selected() {
       if (this.composing || !this.focused() || this.locked) return;
       const at = this.selection(this.p.lines.map(l => l.src));
-      if (!at || (at.a === this.m.a && at.b === this.m.b)) return;
+      if (!at) return;
+      if (at.a === at.b) at.a = at.b = R.seen(this.p, at.a);
+      if (at.a === this.m.a && at.b === this.m.b) return;
+      if (this.spare === this.m.text && at.a > 0 && !this.pressing) { // the line an arrow made over a block, left empty: gone again
+        this.spare = null;
+        this.back({...this.hist.undo(), a: at.a - 1, b: at.b - 1});
+        return;
+      }
       this.m = {...this.m, ...at};
       this.hist.stop();
       this.reveal();
@@ -309,6 +316,7 @@ export const installImpl = R => () => {
           if (forward ? a < p.text.length : a > 0) this.edit(R.replace(p, forward ? a : a - 1, forward ? a + 1 : a), "delete");
           return;
         }
+        if (a === b && type === "deleteContentForward") { e.preventDefault(); this.edit({at: a, del: R.nextLetter(p.text, a), ins: "", caret: a}, "delete"); return; }
         if (a === b && (!range || within(range))) return;
         const texts = p.lines.map(l => l.src);
         const x = a !== b ? a : this.offset(range.startContainer, range.startOffset, texts), y = a !== b ? b : this.offset(range.endContainer, range.endOffset, texts);
@@ -333,7 +341,7 @@ export const installImpl = R => () => {
       const texts = this.read(), text = R.normal(texts.join("\n"));
       if (text === this.m.text && !e.isTrusted) return;
       const at = this.selection(texts) || {a: Math.min(this.m.a, text.length), b: Math.min(this.m.b, text.length)};
-      if (this.composing) { this.m = {...this.m, text, ...at}; this.classList.toggle("empty", text === ""); return; } // read, never redrawn
+      if (this.composing) { this.m = {...this.m, text, ...at}; this.classList.toggle("blank", text === ""); return; } // read, never redrawn
       this.settle(text, at, this);
     }
 
@@ -369,12 +377,17 @@ export const installImpl = R => () => {
       if (mod || e.altKey) return;
       this.selected();
       const {a, b} = this.m;
+      if (e.key === "Tab" && !e.shiftKey && a === b && this.p.lines[R.lineAt(this.p, a)].kind === "code") { // in code Tab is an indent, not a step to Send; Shift-Tab and Escape still leave
+        e.preventDefault(); e.stopPropagation();
+        this.edit({at: a, del: 0, ins: "  ", caret: a + 2}, "type");
+        return;
+      }
       if (e.key === "Enter" && !e.shiftKey && R.takesReturn(this.p, a)) { e.stopImmediatePropagation(); return; } // a line, not a send (Board ComposerKey never hears it)
       if (a !== b || e.shiftKey || !/^Arrow/.test(e.key)) return;
       const down = e.key === "ArrowDown" || e.key === "ArrowRight", l = this.p.lines[R.lineAt(this.p, a)];
       const edge = e.key === "ArrowRight" ? a === l.end : e.key === "ArrowLeft" ? a === l.at : this.outerLine(l, down);
       const go = edge ? R.leaveCode(this.p, a, down) : null;
-      if (go) { e.preventDefault(); this.edit(go, "leave"); }
+      if (go) { e.preventDefault(); this.edit(go, "leave"); this.spare = down ? null : this.m.text; }
     }
 
     outerLine(l, down) { // is the caret on the last (first) line of a wrapped line of code?

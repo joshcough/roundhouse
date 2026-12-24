@@ -1,4 +1,4 @@
--- | #527: the message box draws a look only where the chat will draw one: Utils.MessageText's pieces against
+-- | #527: the message box draws the looks the board's Markdown draws (but for a star inside a word): Utils.MessageText's pieces against
 -- | Utils.Markdown's tree, text by text. (The rules themselves: tests/board-message-text.test.mjs.)
 module Test.MessageTextSpec (spec) where
 
@@ -41,7 +41,7 @@ spec = describe "the message box's looks (#527)" do
     [ "**bold** and *italic* and `code`"
     , "**bold with *italic* inside** and `**not bold**`"
     , "***both***"
-    , "2 * 3 * 4, a*b*c, **half, `half"
+    , "2 * 3 * 4, **half, `half"
     , "words\n- one\n- two **b**\n  - three\n    - four\nwords"
     , "1. one\n2) two *it*\n10. ten"
     , "* star\n+ plus"

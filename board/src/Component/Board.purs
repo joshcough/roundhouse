@@ -835,7 +835,7 @@ header s =
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
     , SessionMenu.menu (sessionIn s)
     , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
-    , PlanPopover.popover s.tz s.now s.planPop { editable: not s.native, error: s.pacingError, draft: s.pacingDraft } (s.status >>= _.plan)
+    , PlanPopover.popover s.tz s.now s.planPop { editable: true, error: s.pacingError, draft: s.pacingDraft } (s.status >>= _.plan)
     , if s.connPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ConnPopover false, testId "board.connBackdrop" ] [] else HH.text ""
     , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell, why: relayWhy, tried: relayTriedWords }
     ]

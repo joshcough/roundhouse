@@ -1317,6 +1317,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .settings-seg-btn { height: 56px; padding: 0; background: none; border: 0; border-left: 1px solid var(--grid); color: var(--text); font-weight: 600; cursor: pointer; line-height: 1; }
 .settings-seg-btn:first-child { border-left: 0; }
 .settings-seg-btn.on { background: var(--accent); color: #fff; }
+.settings-seg-btn:disabled:not(.on) { color: var(--dim); cursor: default; } /* to-do #2489: a switch that cannot be pressed never looks pressable */
 .settings-seg-btn:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
 .settings-seg-btn.ts-small { font-size: 13px; } .settings-seg-btn.ts-default { font-size: 16px; } .settings-seg-btn.ts-large { font-size: 20px; } .settings-seg-btn.ts-extraLarge { font-size: 24px; } .settings-seg-btn.ts-huge { font-size: 29px; }
 .settings-textsize-now { margin: 8px 0 0; font-weight: 600; }

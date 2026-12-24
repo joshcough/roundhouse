@@ -75,6 +75,8 @@
   ["GET", "/v1/session/compact", false],
   ["POST", "/v1/session/compact/x", false],
   ["POST", "/v1/session/clear", true],
+  ["POST", "/v1/pacing", true],
+  ["GET", "/v1/pacing", false],
   ["GET", "/v1/session/clear", false],
   ["POST", "/v1/session/clear/x", false],
   ["POST", "/v1/session/restart", true],

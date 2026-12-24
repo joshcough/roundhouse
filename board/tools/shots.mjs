@@ -25,6 +25,7 @@
 //   node board/tools/shots.mjs <page port> --phone-cards <out dir> --relay <mac port>  (to-do #2010: the same over the relay, with relay-dev.mjs: the browser pairs first; plus the wordmark whole, 44 px stars, no Notify chip under the box, a tap on the connection chip says what it means, typing hides the Project row and All / Starred, three messages while Claude is off leave one note, the Answered line after a reload, "Replying to Claude:", the Notify switch in Settings)
 //   node board/tools/shots.mjs <page port> --phone-nits <out dir> [--relay <mac port>]  (to-dos #1957, #2015: Work at 390 touch: Stop, Resume and Reply 44 px and inside the card, the opener 44 px, Show chips on with a mark and a fill; the header notices close on a tap outside; the away note's #n goes to his message; tapbacks named in words; no sticky hover; a long paste shows the caret; blocked notifications say why; exit 1 on a failure)
 //   node board/tools/shots.mjs <page port> --phone-left <out dir> [--relay <mac port>]  (to-do #2017: Chat and Work at 390 touch: no "question for you" line while Chat is on screen, All / Starred off the edge, agent rows' buttons ending at the right alike, Details naming the change with the tab's word, Ask Claude reaching the bridge through the relay; exit 1 on a failure)
+//   node board/tools/shots.mjs <page port> --pacing <out dir> --relay <mac port> [--before]  (to-do #2489: the usage popover's Pacing on a phone paired through the relay: Auto, Manual, a stepper and Pin each reach the Mac, 44 px controls inside 390 px; --before: the picture only; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --keyboard <out dir>  (to-do #2244: typing on a phone with the keyboard up at 320, 390 and 440 touch: the header, lane bar, All / Starred and Hands-free step aside, Send keeps the box, a long message scrolls inside, the keyboard down lets the box go, one tap types again; an iPad and a desktop unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --tidy <out dir> [--baseline <tidy-wide.json>]  (to-do #2251: Chat on a phone with the keyboard down at 320, 390 and 440 touch, each text size, the longest top bar, the app's Speak and Hands-free: the top bar one row, Project and All / Starred one row, Hands-free in the composer's row, the messages most of the screen; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --worktab <out dir> [--baseline <worktab-wide.json>]  (to-do #2277: Work at 320 and 390 touch, default and huge text, 1 and 3 workers running: the first worker card in the top third at 320, every header, lane bar and Work bar control 44 px; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
@@ -1773,6 +1774,59 @@ async function phoneNitsRun(port, out, mac = 0) {
 // Starred keeps the lane's 16 px from the edge. Work: an agent row's buttons end at the row's right, each row alike, the
 // first beside the times (ROW_CHECK: no line of buttons alone); Details names the change with the tab's word; Ask Claude
 // goes to the bridge (the row then says it was asked), never "does not work through the relay". Exit 1 on a failure.
+// To-do #2489: the usage popover's Pacing on a phone (390 touch) paired through the relay (relay-dev.mjs): Auto, Manual
+// and Pin are live, each tap reaches the Mac bridge (its GET /v1/pacing says so), the controls are 44 px and inside the
+// screen. --before: only pictures, no checks (the read-only popover of an older build).
+async function pacingRun(port, out, mac, before = false) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch();
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const shot = async name => { const f = path.join(out, name); fs.writeFileSync(f, Buffer.from((await b.send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false})).data, "base64")); console.log(`       picture ${f}`); };
+  const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
+  const tap = async sel => { const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({block: "center"}); const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`); if (!at) return false; await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(200); return true; };
+  const macMode = () => new Promise(resolve => http.get({host: "127.0.0.1", port: mac, path: "/v1/pacing", headers: {host: "127.0.0.1:" + mac}}, res => { let t = ""; res.on("data", d => { t += d; }); res.on("end", () => { try { resolve(JSON.parse(t)); } catch { resolve(null); } }); }).on("error", () => resolve(null)));
+  const until = async (what, f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) return null; await sleep(300); } };
+  const top = () => b.evalJs(`(() => { const p = document.querySelector('[data-testid="board.planPopover"]'); if (p) p.scrollTop = 0; })()`);
+  const sizes = () => js(`[...document.querySelectorAll('[data-testid="board.planPopover.pacing"] button')].filter(e => e.offsetParent).map(e => { const r = e.getBoundingClientRect(); return {t: e.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height), out: r.left < 0 || r.right > innerWidth + 0.5, disabled: e.disabled}; })`);
+  try {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
+    const at = await pairRelay(b, port, mac); say(/\?link=/.test(at), `paired with the Mac bridge (${mac}) through the relay (${at})`, at);
+    await until("the usage chip", () => js(`!!document.querySelector("#plan-chip-btn")`), 20000);
+    await tap("#plan-chip-btn"); await sleep(800);
+    await shot("1-popover.png");
+    if (before) return failed;
+    const modes = await js(`[...document.querySelectorAll('[data-testid^="board.planPopover.pacing.mode."]')].map(e => ({t: e.textContent, disabled: e.disabled}))`);
+    say(modes.length === 3 && modes.every(m => !m.disabled), `Auto, Manual and Pin are live on the paired phone`, modes);
+    say(!(await js(`!!document.querySelector('[data-testid="board.planPopover.pacingReadOnly"]')`)), `no "open this board on the Mac" line`, null);
+    await tap('[data-testid="board.planPopover.pacing.mode.manual"]');
+    let m = await until("manual", async () => { const v = await macMode(); return v && v.mode === "manual" && v; });
+    say(!!m, `Manual reached the Mac bridge through the relay (mode ${m && m.mode})`, m);
+    await sleep(1200); await top(); await shot("2-manual.png");
+    const before2 = m ? m.onPace : 0;
+    await tap('[data-testid="board.planPopover.pacing.onPace.more"]');
+    m = await until("onPace+1", async () => { const v = await macMode(); return v && v.onPace === before2 + 1 && v; });
+    say(!!m, `More on "Most workers when not over pace" saved ${before2 + 1} on the Mac`, m);
+    const sz = await sizes();
+    say(sz.every(x => x.w >= 44 && x.h >= 44 && !x.out), `every Pacing control at least 44 px and inside the 390 px screen`, sz.filter(x => x.w < 44 || x.h < 44 || x.out));
+    await tap('[data-testid="board.planPopover.pacing.mode.pin"]'); await sleep(600);
+    say(await js(`!!document.querySelector('[data-testid="board.planPopover.pacing.pinSave"]')`), `Pin opens the pin's count and how long`, null);
+    await shot("3-pin-draft.png");
+    await tap('[data-testid="board.planPopover.pacing.pinSave"]');
+    m = await until("pin", async () => { const v = await macMode(); return v && v.mode === "pin" && v; });
+    say(!!m, `Pin saved on the Mac (${m && m.limit} until ${m && m.pin && new Date(m.pin.until).toISOString()})`, m);
+    await sleep(1200); await top(); await shot("4-pinned.png");
+    await tap('[data-testid="board.planPopover.pacing.mode.auto"]');
+    m = await until("auto", async () => { const v = await macMode(); return v && v.mode === "auto" && v; });
+    say(!!m, `Auto back on the Mac (limit ${m && m.limit})`, m);
+    await sleep(1200); await top(); await shot("5-auto.png");
+    say(!(await js(`!!document.querySelector('[data-testid="board.planPopover.pacingError"]')`)), `no refusal shown`, await js(`(document.querySelector('[data-testid="board.planPopover.pacingError"]') || {}).textContent || ""`));
+  } catch (err) { failed++; console.log("FAILED " + err.message); }
+  finally { await b.close(); }
+  return failed;
+}
+
 async function phoneLeftRun(port, out, mac = 0) {
   fs.mkdirSync(out, {recursive: true});
   const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
@@ -2429,6 +2483,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--phone-cards") process.exit(await phoneCardsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--phone-nits") process.exit(await phoneNitsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--phone-left") process.exit(await phoneLeftRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
+  else if (process.argv[3] === "--pacing") process.exit(await pacingRun(port, process.argv[4] || "shots", +process.argv[6], process.argv[7] === "--before") ? 1 : 0);
   else if (process.argv[3] === "--pair-relay") { // #2010: pair a browser on this page bridge with relay-dev.mjs's Mac, print where it landed
     const b = await launch(); try { console.log(await pairRelay(b, port, +process.argv[4])); } finally { await b.close(); }
   }

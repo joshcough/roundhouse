@@ -45,6 +45,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   mkdirSync(path.join(macJobs, "state"), {recursive: true});
   mkdirSync(path.join(pageJobs, "state"), {recursive: true});
   writeFileSync(path.join(macJobs, "state", "watchers.json"), JSON.stringify({worktrees: {repos: [diffRepo.repo]}}));
+  // to-do #2489: a plan reading, so the top bar's usage chip and its popover (Pacing) are there to tap
+  const now = Date.now();
+  writeFileSync(path.join(macJobs, "state", "plan-usage.json"), JSON.stringify({windows: {five_hour: {used: 22, resetsAt: now + 2 * 3600e3, at: now, from: "statusline"}, seven_day: {used: 38, resetsAt: now + 3.5 * 86400e3, at: now, from: "statusline"}}}));
   const base = {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: ""};
   const mac = spawn(process.execPath, [RUN, "--no-claude", "--web", "none", "--port", String(port), "--jobs-dir", macJobs], {env: {...base, BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_BOARD: "on", BRIDGE_MAC_CONFIRM_RUNNER: CODE_ENTRY, FAKE_CODE_FILE: codeFile(port), FAKE_CONFIRM_LOG: path.join(dir, "dialogs.jsonl")}, stdio: ["ignore", "pipe", "inherit"]});
   const page = spawn(process.execPath, [RUN, "--no-claude", "--web", "none", "--port", String(pagePort), "--jobs-dir", pageJobs], {env: base, stdio: ["ignore", "ignore", "inherit"]});

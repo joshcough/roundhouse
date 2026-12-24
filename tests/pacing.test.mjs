@@ -10,6 +10,7 @@ import {readPacing, writePacing, pacingChange, pacingLimit, autoCount, PACING_FI
 import {queuePauseOf} from "../bridge/queue.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {addonsBridge} from "./helpers/addons-bridge.mjs";
+import {pairedApp} from "./helpers/app-key.mjs";
 
 test("storage: unsaved with a coordinator pause line = Auto (max = its workers line); unsaved without = off (the work bridge, #2162); a PR #498 file reads as Auto", t => {
   const dir = tempDir(t, "rh-pacing-");
@@ -150,7 +151,11 @@ test("bridge: per bridge in its state folder; GET /v1/pacing; changed from the b
   assert.equal(v.saved, false); assert.equal(v.pauseAt, PAUSE_NEVER, "no config: never paused"); assert.equal(v.rule, "off"); assert.equal(v.mode, "off");
   const page = await b.req("POST", "/v1/pacing", {"content-type": "application/json", origin: "http://example.com", "sec-fetch-site": "cross-site"}, {onPace: 2});
   assert.equal(page.status, 403, "a web page may not");
-  assert.equal((await b.app("POST", "/v1/pacing", {onPace: 2})).status >= 400, true, "the app's board shows them read-only");
+  const unpaired = await b.app("POST", "/v1/pacing", {mode: "manual"});
+  assert.deepEqual([unpaired.status, unpaired.json.error.code], [403, "person-proof"], "the app's board, never paired: refused");
+  const appBoard = {"x-nr-board": "app", "content-type": "application/json"};
+  assert.equal((await b.req("POST", "/v1/pacing", {...appBoard, ...pairedApp(b.state), "x-nr-app-key": "x".repeat(43)}, {mode: "manual"})).status, 403, "a forged key: refused");
+  assert.equal((await b.local("GET", "/v1/pacing")).json.mode, "off", "nothing saved by a refusal");
   assert.equal((await b.keyed("POST", "/v1/pacing", {onPace: 2, cookie: "x"})).status, 400);
   assert.equal((await b.keyed("POST", "/v1/pacing", {onPace: 2})).status, 400, "off: a mode first");
   let r = await b.keyed("POST", "/v1/pacing", {mode: "manual"});
@@ -171,4 +176,22 @@ test("bridge: per bridge in its state folder; GET /v1/pacing; changed from the b
   assert.equal(q.limit, 1, "the Stop hook's count follows the pin");
   r = await b.keyed("POST", "/v1/pacing", {mode: "auto"});
   assert.equal(r.json.pin, undefined, "back to Auto: no pin");
+});
+
+test("to-do #2489: a paired device's board (his phone or iPad, away from the Mac) changes the pacing; the change holds", async t => {
+  const b = await addonsBridge(t, {env: {CLAUDE_CONFIG_DIR: "", BRIDGE_COORDINATOR_FILE: ""}});
+  const paired = {"x-nr-board": "app", "content-type": "application/json", ...pairedApp(b.state, {device: "iphone-1"})};
+  let r = await b.req("POST", "/v1/pacing", paired, {mode: "manual"});
+  assert.equal(r.status, 200, r.text);
+  r = await b.req("POST", "/v1/pacing", paired, {onPace: 2});
+  assert.deepEqual({mode: r.json.mode, onPace: r.json.onPace, limit: r.json.limit}, {mode: "manual", onPace: 2, limit: 2});
+  assert.equal((await b.local("GET", "/v1/queue-ready")).json.limit, 2, "the coordinator's count follows the phone's change");
+  const until = Date.now() + 4 * 3600e3;
+  r = await b.req("POST", "/v1/pacing", paired, {pin: {count: 2, until}});
+  assert.deepEqual({mode: r.json.mode, limit: r.json.limit}, {mode: "pin", limit: 2}, "Pin from the phone");
+  r = await b.req("POST", "/v1/pacing", paired, {mode: "auto"});
+  assert.equal(r.json.mode, "auto", "Auto from the phone");
+  assert.match(b.out(), /pacing: auto.*\(from the app board\)/);
+  const other = await b.req("POST", "/v1/pacing", {...paired, "x-nr-device": "ipad-2"}, {mode: "manual"});
+  assert.equal(other.status, 403, "another device with that key: refused");
 });

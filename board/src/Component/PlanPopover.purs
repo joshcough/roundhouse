@@ -81,7 +81,8 @@ updatedText now p =
       Just a -> "Updated " <> ago (max 0.0 (now - a))
       Nothing -> ""
 
--- | To-do #1952: what the Pacing section needs besides the rules: whether this board may change them (the Mac's own) and
+-- | To-do #1952: what the Pacing section needs besides the rules: whether this board may change them (every board since
+-- | to-do #2489: the bridge refuses an unpaired one, and its refusal shows as the error) and
 -- | the bridge's refusal of the last step.
 -- | Story #505: draft: the pin being set (its count and hours), Nothing while closed.
 type PacingIn = { editable :: Boolean, error :: Maybe String, draft :: Maybe { count :: Int, hours :: Int } }
@@ -140,7 +141,7 @@ popover tz now open pin = case _ of
   _ -> HH.text ""
   where
   -- to-do #1952, story #505: the mode switch (Auto, Manual, Pin), the one line of why, then the mode's own steppers and
-  -- the pause; read-only on the app's board
+  -- the pause; live on the app's board too (to-do #2489: the bridge takes it from a paired device)
   pacingView = case _ of
     Nothing -> []
     Just pc ->

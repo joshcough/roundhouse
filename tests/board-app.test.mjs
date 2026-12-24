@@ -78,7 +78,8 @@ const row = (id, over = {}) => { const old = Date.now() - 5 * 60 * 1000; return 
 // ---------------------------------------------------------------- pure
 test("board.mjs: APP_BOARD_ROUTES is BOARD_ROUTES minus GET /v1/board/notices and the Plan's drag (POST /v1/todos/seen, POST /v1/todos/later, Clear and Restart in both); the id routes are the board's nine; the header rule; the app rule", () => {
   const MAC_BOARD_ONLY = ["GET /v1/board/notices", "POST /v1/stories/order"]; // story #399: not through the app's relay yet (APP_BOARD_MAC_ONLY)
-  assert.deepEqual([...APP_BOARD_ROUTES].sort(), [...BOARD_ROUTES].filter(r => !MAC_BOARD_ONLY.includes(r)).sort(), "pinned: a route added to the board is a choice made in APP_BOARD_ROUTES");
+  const PAIRED_ADMIN = ["POST /v1/pacing"]; // to-do #2489: the keyed board's admin route the app's board passes too; the bridge takes it from a paired device only (actor rule "pacing")
+  assert.deepEqual([...APP_BOARD_ROUTES].sort(), [...BOARD_ROUTES].filter(r => !MAC_BOARD_ONLY.includes(r)).concat(PAIRED_ADMIN).sort(), "pinned: a route added to the board is a choice made in APP_BOARD_ROUTES");
   assert.ok(APP_BOARD_ROUTES.has("POST /v1/todos/seen") && BOARD_ROUTES.has("POST /v1/todos/seen"));
   assert.ok(!APP_BOARD_ROUTES.has("GET /v1/board/notices") && !appBoardRouteOk("GET", "/v1/board/notices"));
   assert.equal(BOARD_ID_ROUTES.length, 9);

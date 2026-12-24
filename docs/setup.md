@@ -186,6 +186,11 @@ at its foot puts them back. The chip at the foot of the page ("Turn on notificat
 
 The board only comes in a dark theme.
 
+The message box shows formatting as you type: `**bold**`, `*italic*`, `` `code` ``, bullets and numbers. Three backticks
+and Return open a code block; Return on an empty last line, or an arrow key, leaves it, and Command-Return sends from
+inside one. Paste code or terminal output and "Make it a code block" is one tap. Undo gives the plain characters back,
+and what is sent is always the plain Markdown. **Settings, General, Message box** turns it off.
+
 ### Code host
 
 Each bridge has one code host, GitHub or GitLab: **Settings, General, Code host**. Its watchers, their settings and its

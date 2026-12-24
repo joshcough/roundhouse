@@ -167,6 +167,7 @@ import Utils.CardDrag as CardDrag
 import Utils.Dom (keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
+import Utils.MessageBox as MessageBox
 import Utils.History as History
 import Utils.Transcript as Transcript
 import Utils.Prefs as Prefs
@@ -257,6 +258,10 @@ type State =
   , transcript :: { busy :: Boolean, line :: String, saved :: Boolean, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript's state, this device's last save, and what the last press did
   , threadLoaded :: Boolean
   , draft :: String
+  -- | #527: the box that shows formatting as he types: his setting, whether this page can run it, and its paste offer
+  , richBox :: Boolean
+  , richWorks :: Boolean
+  , boxOffer :: Boolean
   , shotSizes :: M.Map String { w :: Int, h :: Int } -- to-do #2271: his pictures' sizes (Pictures.keptSizes)
   , sentPics :: M.Map Int (Array String) -- to-do #2291: a queued message's picture ids (drawn from his own bytes until it lands)
   , shots :: Array Shot -- his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md)
@@ -533,6 +538,9 @@ initialState i =
   , transcript: { busy: false, line: "", saved: false, note: Nothing }
   , threadLoaded: false
   , draft: ""
+  , richBox: true
+  , richWorks: false
+  , boxOffer: false
   , shotSizes: M.empty
   , sentPics: M.empty
   , shots: []
@@ -905,7 +913,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, ownUi: { form: s.ownForm, deleting: s.ownDeleting }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, ownUi: { form: s.ownForm, deleting: s.ownDeleting }, addons: s.addonsPage, addonsError: s.addonsError, tokens: s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript, messageBox: { on: s.richBox, works: s.richWorks } }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1162,7 +1170,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, newCount: newSince s.newAfter s.rows, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, newCount: newSince s.newAfter s.rows, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1523,6 +1531,8 @@ handleAction = case _ of
       liftEffect (Prefs.remove "watchersFolded")
     ot <- liftEffect (Prefs.get "openTodos")
     draft <- liftEffect (Prefs.get "draft")
+    richBox <- liftEffect (Prefs.get "richBox")
+    richWorks <- liftEffect MessageBox.available
     sizes0 <- liftEffect Pictures.keptSizes
     H.modify_ _ { shotSizes = M.fromFoldable (map (\x -> Tuple x.id { w: x.w, h: x.h }) sizes0) }
     kept <- liftEffect (Prefs.get "outbox") -- #1999: what was queued and had not landed when the page closed
@@ -1563,6 +1573,8 @@ handleAction = case _ of
       , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: parseJobFolds (fromMaybe "" ticketFolds), finishedOpen: [] }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
+      , richBox = richBox /= Just "off"
+      , richWorks = richWorks
       , appBarHidden = fromMaybe "" appBarHidden
       , seenNoteT = fromMaybe 0.0 (seen >>= Number.fromString)
       }
@@ -2260,6 +2272,14 @@ handleAction = case _ of
       unless (null fs) do
         liftEffect (preventDefault e)
         addShots fs
+  BoxOffer -> do
+    on <- liftEffect MessageBox.offering
+    H.modify_ _ { boxOffer = on }
+  BoxMakeCode -> liftEffect MessageBox.makeCode
+  BoxOfferClose -> liftEffect MessageBox.closeOffer
+  BoxBroken -> do -- until the page is opened again; his setting stays as it was
+    H.modify_ _ { richWorks = false, boxOffer = false }
+    liftEffect MessageBox.refocus
   ChatDragOver e -> do
     has <- liftEffect (Pictures.dragHasFiles e)
     when has do
@@ -3154,6 +3174,9 @@ handleAction = case _ of
   TextSizePick t -> do -- to-do #760: at once on this page, kept on this device, and the app's own Text size follows
     liftEffect (TextSize.apply t *> TextSize.save t *> Native.post (textSizeMessage t))
     H.modify_ \st -> st { shell = st.shell { textSize = Just t } }
+  RichBoxSet on -> do -- #527: at once; the words in the box stay
+    H.modify_ _ { richBox = on, boxOffer = false }
+    liftEffect (Prefs.set "richBox" (if on then "on" else "off"))
   ProfilePush id on -> liftEffect (Native.post (profilePushMessage id on))
   HoldDecide id allow -> do
     s <- H.get
@@ -3186,7 +3209,7 @@ handleAction = case _ of
     when heldPress (liftEffect (preventDefault (KE.toEvent e)))
     unless (trapped || heldPress) do
       let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
-      let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT" ]
+      let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT", Just "MESSAGE-BOX" ] -- #527: the box that shows formatting is a text box too
       -- Enter on a focused button or link presses it (the ⋯ menu's Move to by keyboard), not the row cursor's Open
       -- story #1798: also on any button or link the keyboard focused (the gear, Details); one a click left focused is not that
       -- (only in a lane's ⋯ menu or on the ⋯: a button elsewhere keeps the focus a click left, and Enter stays Open)

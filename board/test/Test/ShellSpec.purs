@@ -38,7 +38,7 @@ bridgeSample :: Maybe BridgeSettings
 bridgeSample = parse """{"settings": [{"key": "phoneRelay", "label": "Approve", "help": "", "type": "bool", "value": true, "source": "file", "pinned": false, "live": true, "running": true, "pending": false}], "readOnly": [], "restartNeeded": false, "restart": {"supervised": true}}""" >>= decodeBridgeSettings
 
 view :: Shell -> Boolean -> SettingsView
-view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, ownUi: { form: Nothing, deleting: Nothing }, tokens: Nothing, tokensError: Nothing, paceDraft: { used: Nothing, reset: Nothing, error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing } }
+view shell native = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge: bridgeSample, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native, now: 0.0, shell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, ownUi: { form: Nothing, deleting: Nothing }, tokens: Nothing, tokensError: Nothing, paceDraft: { used: Nothing, reset: Nothing, error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Connection, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing }, messageBox: { on: true, works: true } }
 
 has :: String -> Array String -> Boolean
 has = elem
@@ -97,9 +97,9 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "text=When you tap Speak, this iPhone writes the words, and nothing leaves it." f `shouldEqual` true
     has "class=settings-fact" f `shouldEqual` true
   it "to-do #544: Connection first, Advanced (the bridge) last; Notifications and Dictation only in the app" do
-    map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "browser-notify", "tabs", "history", "transcript", "connection", "phone", "watchers", "tokens", "addons", "bridge" ]
-    map _.id (sections (view appShell true)) `shouldEqual` [ "display", "tabs", "history", "transcript", "connection", "notifications", "phone", "dictation", "watchers", "tokens", "addons", "bridge" ]
-    map _.title (sections (view appShell true)) `shouldEqual` [ "", "", "", "", "Profiles", "", "Devices paired with Work", "", "", "", "", "" ]
+    map _.id (sections (view browserShell false)) `shouldEqual` [ "display", "browser-notify", "messagebox", "tabs", "history", "transcript", "connection", "phone", "watchers", "tokens", "addons", "bridge" ]
+    map _.id (sections (view appShell true)) `shouldEqual` [ "display", "messagebox", "tabs", "history", "transcript", "connection", "notifications", "phone", "dictation", "watchers", "tokens", "addons", "bridge" ]
+    map _.title (sections (view appShell true)) `shouldEqual` [ "", "", "", "", "", "Profiles", "", "Devices paired with Work", "", "", "", "", "" ]
   it "story #250: the Android app paired with no Mac shows only Connection, cannot close Settings, and can delete the profile in use" do
     let
       alone ps active = fromMaybe browserShell (parse ("{\"kind\":\"shell\",\"paste\":true,\"admin\":false,\"prefs\":[],\"note\":\"\",\"alone\":true,\"scan\":true,\"active\":\"" <> active <> "\",\"profiles\":" <> ps <> "}") >>= decodeShellEvent)

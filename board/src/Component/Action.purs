@@ -195,6 +195,7 @@ data Action
   | ProfilePush String Boolean -- a profile's notifications on this device (to-do #329): the app tells that bridge
   | PrefToggle String Boolean -- one of this device's switches
   | TextSizePick TextSize -- Settings' Text size (to-do #760)
+  | RichBoxSet Boolean -- #527: Settings' Message box: formatting as he types, or the plain text box
   -- | Settings' tabs (to-do #761): pick one (kept on this device); open Settings on one (the header's connection chip)
   | SettingsTabPick SettingsTab.Tab
   | SettingsShow SettingsTab.Tab
@@ -367,6 +368,10 @@ data Action
   -- | docs/plans/2026-12-11-board-send-pictures.md: his pictures for the next message: a paste in the box, a drag over
   -- | and a drop on the chat pane, the 📎 picker, ✕ on one in the tray
   | ComposerPaste Event
+  | BoxOffer -- #527: the box holds a paste that could be a code block, or no longer does
+  | BoxMakeCode
+  | BoxOfferClose
+  | BoxBroken -- #527: the formatting box failed: the plain text box, with the same words
   | ChatDragOver Event
   | ChatDragLeave Event
   | ChatDrop Event

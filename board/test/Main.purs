@@ -89,6 +89,7 @@ import Test.RowActionsSpec as RowActions
 import Test.ShotsSpec as Shots
 import Test.ChatSteadySpec as ChatSteady
 import Test.UploadSpec as Upload
+import Test.MessageTextSpec as MessageText
 import Test.PasteSpec as Paste
 import Test.CatchUpSpec as CatchUp
 import Test.TodoPrioritySpec as TodoPriority
@@ -121,6 +122,7 @@ import Test.Spec.Runner.Node (runSpecAndExitProcess)
 main :: Effect Unit
 main = runSpecAndExitProcess [ consoleReporter ] do
   GraphLayout.spec
+  MessageText.spec
   Paste.spec
   CompactTodos.spec
   CompactHeader.spec

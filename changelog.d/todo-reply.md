@@ -1,0 +1,1 @@
+- An opened to-do keeps its Reply at the top of its card, where a closed one has it. It used to sit at the end of the opened card's details, often below the screen's edge, so Reply seemed to work only on a closed card (to-do #2474).

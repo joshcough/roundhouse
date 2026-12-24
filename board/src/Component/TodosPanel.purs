@@ -5,8 +5,9 @@
 -- | #1999: a click on the title (or Enter on the cursor's row) opens the row to its detail: the text with links, its kind
 -- | and when it was made, where it came from (message, agent, app), the repo, branch, worktree, change, link, commits and
 -- | files it names, and its note; a bare row says "No details were saved for this one."
--- | #2013: Reply on the row (shown on hover or under the cursor; `q` on the cursor's row) and in its detail: the chat's
--- | box with "Re: to-do #n title" over it, the send carrying replyTo {kind: "todo", id}.
+-- | #2013: Reply on the row (shown on hover or under the cursor; `q` on the cursor's row): the chat's box with
+-- | "Re: to-do #n title" over it, the send carrying replyTo {kind: "todo", id}. To-do #2474: an opened row keeps it in
+-- | its head, where a closed one has it (its detail can run past the screen's end, and its Reply went with it).
 -- | To-do #212: a row's pictures (a question's note's, or --todo-image) in its detail, as chat draws them (a click
 -- | enlarges one), with a "N pictures" chip on the row that opens it; its note is a link to that note in Chat.
 -- | Catch up (docs/plans/2026-12-11-todo-catch-up.md): done rows he did not finish himself, newest first, each with how it
@@ -536,10 +537,7 @@ renderWithFilters filtersOpen p =
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
         , jobPartsList ("ai.todos.info." <> show t.id) t -- story #460: every part, its worker and its PR
-        , HH.div [ cls [ "detail-none" ] ] $
-            [ HH.button [ cls [ "ask" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Ask about it or say what to do (q)", testId ("ai.todos.info.ask." <> show t.id) ] [ HH.text "↩ Reply" ]
-            , laterButton t
-            ] <> repeatButtons t
+        , HH.div [ cls [ "detail-none" ] ] $ [ laterButton t ] <> repeatButtons t -- to-do #2474: its Reply is in the head
         , groupField t
         ]
           <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images ("Picture for to-do #" <> show t.id)) t.images) ])

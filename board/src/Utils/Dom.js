@@ -97,6 +97,20 @@ export const refocusTestId = id => () => {
     if (el && el.focus) el.focus({preventScroll: true, focusVisible: true});
   } catch (_) {}
 };
+// to-do #2480: after a touch arrow moved a story, once the list has redrawn: focus that story's arrow (the other one when
+// it is now disabled, at an end), bring its row into view and flash it, so a second tap moves the same story again
+export const focusMoved = id => alt => () => {
+  requestAnimationFrame(() => {
+    let el = document.getElementById(id);
+    if (!el || el.disabled) el = document.getElementById(alt);
+    if (!el) return;
+    const row = el.closest(".plan-drag-row");
+    if (row && row.scrollIntoView) row.scrollIntoView({block: "center"}); // the middle: never under the lane's sticky bar
+    if (el.focus) el.focus({preventScroll: true});
+    const card = row && row.querySelector(".row");
+    if (card) { card.classList.remove("move-flash"); void card.offsetWidth; card.classList.add("move-flash"); setTimeout(() => card.classList.remove("move-flash"), 1800); }
+  });
+};
 export const focusById = id => () => {
   const el = document.getElementById(id);
   if (el && el.focus) el.focus();

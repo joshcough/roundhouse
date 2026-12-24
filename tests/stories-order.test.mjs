@@ -135,6 +135,10 @@ test("bridge: his drag reorders the plan and the Stop hook's ready stories at on
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(r.json.stories.map(s => [s.ref, s.rank]), [["o/a#4", 1], ["o/a#2", 2], ["o/a#3", 3]], "the answer is the list in the new order");
   assert.equal(r.json.next, "o/a#4");
+  // to-do #2480: the Plan tab draws Up next from `work` (the work order): it follows the move in the answer, and on a reload
+  const workNext = j => (j.work?.next || []).filter(x => x.kind === "story").map(x => x.ref);
+  assert.deepEqual(workNext(r.json), ["o/a#4", "o/a#2", "o/a#3"], "the answer's Up next is in the new order");
+  assert.deepEqual(workNext((await raw(B.port, "GET", "/v1/stories")).json), ["o/a#4", "o/a#2", "o/a#3"], "a reload reads the new order");
   // the coordinator's next pick follows the saved order (GET /v1/queue-ready: the Stop hook's "ready stories")
   const q = await picks();
   assert.deepEqual(q.stories.map(s => s.ref), ["o/a#4", "o/a#2", "o/a#3"]);
@@ -147,4 +151,5 @@ test("bridge: his drag reorders the plan and the Stop hook's ready stories at on
   await B.runPass();
   assert.deepEqual((await raw(B.port, "GET", "/v1/stories")).json.stories.map(s => s.ref), ["o/a#4", "o/a#2", "o/a#3"]);
   assert.deepEqual((await picks()).stories.map(s => s.ref), ["o/a#4", "o/a#2", "o/a#3"]);
+  assert.deepEqual(workNext((await raw(B.port, "GET", "/v1/stories")).json), ["o/a#4", "o/a#2", "o/a#3"], "Up next after the watcher wrote it");
 });

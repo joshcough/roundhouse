@@ -22,7 +22,7 @@ import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken)
 import Bridge.Native as Native
 import Bridge.NativeHelpers (HandsFreeEvent(..), RoadEvent, attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
 import Component.HandsFree as HF
-import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, toObject)
+import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
@@ -66,8 +66,9 @@ import Component.JiraHelpers (JiraState, applyPage, availableLanes, filterRows, 
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Story (Story, decodeStoriesPage)
 import Component.PlanHelpers (PlanFilter, PlanState, Place(..), applyStories, askMessage, askBtnId, moveBy, movePlace, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
-import Component.PlanHelpers (groups) as PlanGroups
-import Bridge.MonadBridge (storyOrderPost) -- story #399
+import Component.PlanHelpers (TodoMove, gripId, groups, isTodoList, moveBtnId, todoMove, workStories, workTodos) as PlanGroups
+import Bridge.Types.WorkOrder (WorkRow, workOrderOf)
+import Bridge.MonadBridge (storyOrderPost, todoOrderPost) -- story #399, to-do #2496
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.PlanUsage (decodePacing, planChip)
 import Component.PlanPopover as PlanPopover
@@ -162,7 +163,7 @@ import Halogen.Query.Event as HQE
 import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
-import Utils.Dom (placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, midsOf, edgeScroll, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -423,9 +424,9 @@ type State =
   , planTrail :: Array String -- the stories a jump came from (Back returns to the last one)
   , planFilter :: PlanFilter -- its repo chip (board.planRepo) and Ready only (board.planReady); the text is the lane bar's filter
   , planDoneOpen :: Boolean -- Done lately unfolded
-  , planDrag :: Maybe { ref :: String, from :: Number, over :: Maybe Int, moved :: Boolean } -- story #399: a story dragged in Up next
+  , planDrag :: Maybe { list :: String, ref :: String, from :: Number, over :: Maybe Int, moved :: Boolean } -- story #399: a story dragged (list: to-do #2480, PlanDragStart)
   , planOrderBusy :: Boolean -- story #399: a move being saved
-  , planOrderNote :: Maybe { ref :: String, text :: String, bad :: Boolean } -- story #399: what the last move did, shown under that story
+  , planOrderNote :: Maybe { list :: String, ref :: String, text :: String, bad :: Boolean } -- story #399: what the last move did, shown under that story
   , planAsk :: Maybe { ref :: String, section :: Maybe String } -- story #414: the Ask box open on a story (and the page section it was asked from)
   , planAskText :: String -- the question being typed
   , planAskBusy :: Boolean
@@ -1157,7 +1158,7 @@ panesView s =
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
-    Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
+    Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: not s.native, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref, over: if d.moved then d.over else Nothing }, busy: s.planOrderBusy, note: s.planOrderNote }, scope: Proj.scopeWords s.project, plan: projPlan s, open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: s.now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
     Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: s.newPill, newCount: newSince s.newAfter s.rows, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
@@ -1959,36 +1960,43 @@ handleAction = case _ of
           when (e == StaleKey) staleKey
   -- story #399: a drag in Up next (past 3 px it is a drag; the drop spot is how many of the other rows' middles are above
   -- the pointer), or the arrow keys on a grip; either sends one move to the bridge
-  PlanDragStart ref e -> do
+  PlanDragStart list ref e -> do
     s <- H.get
     unless (s.native || s.planOrderBusy || pointerButton e /= 0) do
       liftEffect (capturePointer e)
       liftEffect (preventDefault e)
-      H.modify_ _ { planDrag = Just { ref, from: pointerY e, over: Nothing, moved: false } }
+      H.modify_ _ { planDrag = Just { list, ref, from: pointerY e, over: Nothing, moved: false } }
   PlanDragMove e -> do
     s <- H.get
     for_ s.planDrag \d -> when (d.moved || pastSlop d.from (pointerY e)) do
-      liftEffect (edgeScroll ".plan-upnext" (pointerY e)) -- near the lane's top or bottom edge, the list scrolls
-      mids <- liftEffect (midsOf ".plan-upnext .plan-drag-row")
+      liftEffect (edgeScroll (".plan-drag-" <> d.list) (pointerY e)) -- near the lane's top or bottom edge, the list scrolls
+      mids <- liftEffect (midsOf (".plan-drag-" <> d.list <> " .plan-drag-row"))
       let
-        me = fromMaybe (-1) (findIndex (\x -> x.ref == d.ref) (planUpNext s))
+        me = fromMaybe (-1) (findIndex (_ == d.ref) (planRefs s d.list))
         others = map snd (filter (\(Tuple i _) -> i /= me) (mapWithIndex Tuple mids))
       H.modify_ _ { planDrag = Just d { moved = true, over = Just (length (filter (_ < pointerY e) others)) } }
   PlanDragEnd -> do
     s <- H.get
     H.modify_ _ { planDrag = Nothing }
     for_ s.planDrag \d -> when d.moved do
-      for_ (d.over >>= movePlace (planUpNext s) d.ref) (planMove d.ref)
+      for_ (d.over >>= planGo s d.list d.ref) identity
   PlanDragCancel -> H.modify_ _ { planDrag = Nothing }
-  PlanMoveKey ref e -> do
+  PlanMoveKey list ref e -> do
     let d = if KE.key e == "ArrowUp" then Just (-1) else if KE.key e == "ArrowDown" then Just 1 else Nothing
     for_ d \step -> do
       liftEffect (preventDefault (KE.toEvent e))
       s <- H.get
       unless s.planOrderBusy do
-        for_ (moveBy (planUpNext s) ref step) \place -> do
-          planMove ref place
-          liftEffect (focusById ("plan-grip-" <> ref))
+        for_ (planStep s list ref step) \go -> do
+          go
+          liftEffect (focusById (PlanGroups.gripId list ref))
+  -- to-do #2480: a touch screen's up or down arrow on a row moves it one place
+  PlanMoveStep list ref step -> do
+    s <- H.get
+    unless (s.native || s.planOrderBusy) do
+      for_ (planStep s list ref step) \go -> do
+        go
+        liftEffect (focusMoved (PlanGroups.moveBtnId (if step < 0 then "up" else "down") list ref) (PlanGroups.moveBtnId (if step < 0 then "down" else "up") list ref)) -- focus follows the story moved
   ShowEnded b -> do
     H.modify_ _ { showEnded = b }
     liftEffect (if b then Prefs.set "changesShowEnded" "1" else Prefs.remove "changesShowEnded")
@@ -4856,9 +4864,57 @@ applyHost h = for_ h \x -> do
 planUpNext :: State -> Array Story
 planUpNext s = (PlanGroups.groups (projPlanFilter s) (maybe [] _.stories (projPlan s).page)).upNext
 
+-- | To-do #2480: the stories of one list a drag or an arrow moves in, in its order: "work" (the work order's Up next),
+-- | "later" (its Later), else All stories' Story order (Up next before story #399's work order).
+planList :: State -> String -> Array Story
+planList s list =
+  let
+    page = (projPlan s).page
+    ss = maybe [] _.stories page
+    wo = workOrderOf (fromMaybe jsonNull (page >>= _.work)) s.now
+  in
+    case list of
+      "work" -> PlanGroups.workStories wo.next ss
+      "later" -> PlanGroups.workStories wo.later ss
+      _ -> planUpNext s
+
+-- | To-do #2480, #2496: the refs of one drag list, in its order (a story's ref; a to-do row's key, "todo:12").
+planRefs :: State -> String -> Array String
+planRefs s list = if PlanGroups.isTodoList list then map _.key (planTodos s list) else map _.ref (planList s list)
+
+-- | To-do #2496: the to-do rows of Up next ("todo") or Later ("latertodo"), in the work order's order.
+planTodos :: State -> String -> Array WorkRow
+planTodos s list =
+  let
+    wo = workOrderOf (fromMaybe jsonNull ((projPlan s).page >>= _.work)) s.now
+  in
+    PlanGroups.workTodos (if list == "latertodo" then wo.later else wo.next)
+
+-- | To-do #2496: the move that drops row `ref` of a drag list at index `to` (counted without it): a to-do's goes to
+-- | POST /v1/todos/order, a story's to POST /v1/stories/order. Nothing when it would not move.
+planGo :: forall o m. MonadAff m => MonadBridge m => State -> String -> String -> Int -> Maybe (H.HalogenM State Action () o m Unit)
+planGo s list ref to
+  | PlanGroups.isTodoList list = PlanGroups.todoMove (planTodos s list) ref to <#> todoPlanMove list ref
+  | otherwise = movePlace (planList s list) ref to <#> planMove list ref
+
+-- | One place up (-1) or down (+1): the arrow keys or a touch screen's arrows. Nothing at an end.
+planStep :: forall o m. MonadAff m => MonadBridge m => State -> String -> String -> Int -> Maybe (H.HalogenM State Action () o m Unit)
+planStep s list ref step = findIndex (\x -> toLower x == toLower ref) (planRefs s list) >>= \from -> planGo s list ref (from + step)
+
+-- | To-do #2496: one to-do move to the bridge; its answer is GET /v1/stories' (the work order in the new order).
+todoPlanMove :: forall o m. MonadAff m => MonadBridge m => String -> String -> PlanGroups.TodoMove -> H.HalogenM State Action () o m Unit
+todoPlanMove list ref mv = do
+  H.modify_ _ { planOrderBusy = true, planOrderNote = Nothing }
+  r <- todoOrderPost mv.ids mv.id mv.priority
+  case r of
+    Right j -> do
+      for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
+      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, bad: false, text: "Moved. Claude starts to-dos in this order from now on." <> maybe "" (\p -> " It is " <> p <> " priority now.") mv.priority } }
+    Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, text: "Not moved: " <> errorText e, bad: true } }
+
 -- | Story #399: one move to the bridge (POST /v1/stories/order); its answer is the list in the new order.
-planMove :: forall o m. MonadAff m => MonadBridge m => String -> Place -> H.HalogenM State Action () o m Unit
-planMove ref place = do
+planMove :: forall o m. MonadAff m => MonadBridge m => String -> String -> Place -> H.HalogenM State Action () o m Unit
+planMove list ref place = do
   H.modify_ _ { planOrderBusy = true, planOrderNote = Nothing }
   r <- case place of
     Top -> storyOrderPost ref "top" Nothing
@@ -4869,8 +4925,8 @@ planMove ref place = do
       for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
       s <- H.get
       let watcherOn = maybe false _.on (find (\w -> w.id == "stories") s.watchers)
-      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { ref, bad: false, text: "Moved. Claude follows this order from now on" <> (if watcherOn then "; GitHub's order issue is updated at the Stories watcher's next check." else "; GitHub's order issue is updated once the Stories watcher is on.") } }
-    Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { ref, text: "Not moved: " <> errorText e, bad: true } }
+      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, bad: false, text: "Moved. Claude works in this order from now on." <> (if watcherOn then " GitHub gets the new order at the Stories watcher's next check." else " GitHub gets the new order when the Stories watcher is on.") } }
+    Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, text: "Not moved: " <> errorText e, bad: true } }
 
 -- | Story #414: when an Ask box closes, focus goes back to the chip that opened it (the graph's chooser has none).
 backToChip :: forall o m. MonadAff m => MonadBridge m => { ref :: String, section :: Maybe String } -> H.HalogenM State Action () o m Unit

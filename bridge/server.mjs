@@ -395,7 +395,7 @@ import {proofRefusal} from "./proof-note.mjs";
 import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS} from "./note-repeat.mjs";
 import {parseEvery} from "./recur.mjs";
 import {jobPartReadyText} from "./todo-job-parts.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, parseGroup, todoRepeatText} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, replyAsks, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -3809,6 +3809,8 @@ function noteQuestionRows(note) {
 // row). A plain message (no reply) answers only the one open question of its app (rows with no app count too), and only
 // with one of its options; the message then quotes that row. Answers {re, followUps, answered: [{todo,
 // answer}]}: `re` is the reply the message carries (the row it answered, for a plain message).
+// To-do #2487: a reply that asks back (replyAsks) answers nothing, even marked as an answer: no close, no follow-up row;
+// `stillOpen: [{todo, card?}]` names the question rows it left open, so the watcher says so.
 function questionReplied(replyTo, text = "", answers, app = "") {
   const none = {re: replyTo, followUps: [], answered: []};
   if (replyTo && (!(replyTo.id > 0) || (replyTo.kind !== "note" && replyTo.kind !== "todo"))) return none;
@@ -3826,14 +3828,17 @@ function questionReplied(replyTo, text = "", answers, app = "") {
     if (row && todoIsCardQuestion(row)) { // a card's row: the card is answered (its row closes with it)
       const a = asks.get(row.ask);
       if (row.done || !a || a.kind !== "question" || a.status !== "open" || Date.now() >= a.expiresAt || a.questions.length !== 1) return none;
-      const q = a.questions[0], label = pick || questionPick(row, text) || (answers === true ? String(text).replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim().slice(0, 1000) : "");
-      if (!label) return none;
+      const asksBack = replyAsks(text), q = a.questions[0], label = pick || questionPick(row, text) || (answers === true && !asksBack ? String(text).replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim().slice(0, 1000) : "");
+      if (!label) return asksBack ? {...none, stillOpen: [{todo: row.id, card: true}]} : none; // to-do #2487: he asked back; the card waits
       cardAnswered(a, {[q.question]: label}, a.app, {note: false});
       console.log(`to-do #${row.id} [question] card ${a.id} answered in the chat`);
       return {re: ref, followUps: [], answered: [{todo: row.id, answer: label.slice(0, 200), card: true}]};
     }
     const ids = todosQuestionsAnswered(box, ref.kind === "note" ? {note: ref.id} : {todo: ref.id}, now, text, {answers});
-    if (!ids.length) return none;
+    if (!ids.length) { // to-do #2487: a reply that asks back leaves its question open; the watcher says so
+      const open = replyAsks(text) ? box.todos.filter(t => !t.done && t.source === "question" && !t.ask && (ref.kind === "note" ? t.note === ref.id : t.id === ref.id)) : [];
+      return open.length ? {...none, stillOpen: open.slice(0, 5).map(t => ({todo: t.id}))} : none;
+    }
     todosSave(TODOS_FILE, box);
     const qs = ids.map(id => box.todos.find(t => t.id === id)).filter(Boolean);
     const fus = qs.map(q => q.followUp && box.todos.find(t => t.id === q.followUp)).filter(Boolean)
@@ -5342,7 +5347,7 @@ const server = http.createServer(async (req, res) => {
     let m; try { m = storiesMoveAdd(box, talk, storiesMoveParse(b), now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     try { storiesSave(STORIES_FILE, box); storiesTalkSave(STORIES_TALK_FILE, talk); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
     console.log(`stories: ${m.ref} moved ${m.place.top ? "to the top" : (m.place.before ? "before " + m.place.before : "after " + m.place.after)} (waits for the Stories watcher to write it)`);
-    return json(res, 200, {...storiesView(box, null, {todos: todosLoad(TODOS_FILE).todos, agents: agentsLoad(AGENTS_FILE).agents}), moved: m.ref});
+    return json(res, 200, {...storiesWithWork(null), moved: m.ref}); // to-do #2480: GET /v1/stories' whole answer, `work` too, so the Plan's Up next redraws in the new order at once
   }
   if (url.pathname === "/v1/jira") { // the Jira lane (docs/plans/2026-12-10-jira.md): GET ?since=last from the board; POST only from this Mac (the poll)
     if (req.method === "GET") return json(res, 200, jiraView(jiraLoad(JIRA_FILE), url.searchParams.get("since")));
@@ -5423,6 +5428,15 @@ const server = http.createServer(async (req, res) => {
     }
     if (moved.length) badgeChanged();
     return json(res, 200, {last: box.last, moved});
+  }
+  if (url.pathname === "/v1/todos/order" && req.method === "POST") { // to-do #2496: his drag of a to-do on the Plan's Up next or Later {ids, id?, priority?}: his own tap only
+    if (!allows("todo-order", actor(req))) { console.log(`to-do order refused (403): not his tap (${actor(req)})`); return personRefused(res, "reordering to-dos is the user's own drag on the board; Claude sets a step with --todo-order"); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 8 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let o; try { o = todosOrderBody(b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const box = todosLoad(TODOS_FILE), changed = todosReorder(box, o);
+    if (changed.length) { todosSave(TODOS_FILE, box); console.log(`to-dos reordered: ${o.ids.map(n => "#" + n).join(" ")}${o.priority ? ` (#${o.id} now ${o.priority} priority, his)` : ""}`); }
+    return json(res, 200, {...storiesWithWork(null), moved: o.id, changed}); // GET /v1/stories' whole answer: the Plan's Up next redraws in the new order at once
   }
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
@@ -6148,7 +6162,7 @@ const server = http.createServer(async (req, res) => {
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
       const qa = fromApp && allows("reply-answers", actor(req)) ? questionReplied(replyRef(b.replyTo), String(b.text || ""), typeof b.answers === "boolean" ? b.answers : undefined, to) : {re: replyRef(b.replyTo), followUps: [], answered: []}; // his own reply to a note's question (or to its To do row) answers that row when it picks an option (to-do #683) or the board says it answers (story #361); a plain message answers the lone open question with an option's words; its follow-up rows (to-do #1052) and the rows it answered ride on the message
-      const re = qa.re, followUps = qa.followUps, extra = {...(followUps.length ? {followUps} : {}), ...(qa.answered.length ? {answered: qa.answered} : {})};
+      const re = qa.re, followUps = qa.followUps, extra = {...(followUps.length ? {followUps} : {}), ...(qa.answered.length ? {answered: qa.answered} : {}), ...(qa.stillOpen && qa.stillOpen.length ? {stillOpen: qa.stillOpen} : {})};
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, story: askedStory(b.text), replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;

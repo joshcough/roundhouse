@@ -47,6 +47,7 @@ export const RULES = Object.freeze({
   "session-reset": ["person"],     // POST /v1/session/clear and /v1/session/restart (story #357): Clear and Restart beside Compact, his tap only
   "agent-resume": ["person"],
   "own-watcher-switch": ["person", "claude"], // POST /v1/watchers/<own-id> {on} (story #432): switching your own watcher on or off; the board, a paired app or a program on this Mac (adding one or changing its command is the Mac's board's or a program's there only)
+  "todo-order": ["person"],        // POST /v1/todos/order (to-do #2496): his drag of a to-do on the Plan's Up next or Later; Claude sets a step with --todo-order instead
   "story-order": ["person"],       // POST /v1/stories/order (story #399): his drag on the Plan's Up next; Claude ranks with stories.mjs rank instead      // POST /v1/agents/:id/wrong {resume: true} on a paused agent row (to-do #925): only his tap asks the main session to resume one
 });
 export function allows(rule, actor) {

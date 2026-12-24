@@ -986,7 +986,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   t.done = false;
   if (t.closedByStep) { const x = (t.stepState || [])[t.closedByStep - 1]; if (x) { delete x.done; delete x.by; delete x.at; delete x.value; } delete t.closedByStep; } // to-do #295: the row's Undo after its last step closed it
   delete t.work; // his un-tick overrules a worker's: the row is open again, linked to nobody
-  delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.outcome; delete t.unseen; delete t.catchUp; delete t.picked;
+  delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.outcome; delete t.unseen; delete t.catchUp; delete t.picked; delete t.pickedFree;
   if (t.source === "question") questionFollowUpUndo(box, t); // to-do #1052: his un-tick takes back an untouched follow-up
   undismiss(t);
   delete t.ended; // issue #52: he un-ticked it, so it is still needed
@@ -1254,7 +1254,7 @@ function todoRun(box, t, now, by) {
   t.notBefore = nextDue(t.every, now);
   t.blk = true;
   t.runs = n; t.lastRun = now;
-  for (const k of ["readyAt", "pushedAt", "work", "ended", "closedByStep", "picked", "attention", "turnAt", "doneAt", "doneBy", "doneNote", "outcome", "unseen", "catchUp"]) delete t[k];
+  for (const k of ["readyAt", "pushedAt", "work", "ended", "closedByStep", "picked", "pickedFree", "attention", "turnAt", "doneAt", "doneBy", "doneNote", "outcome", "unseen", "catchUp"]) delete t[k];
   if (t.stepState) t.stepState = t.stepState.map(x => { const {done, by: _by, at, value, back, ...keep} = x || {}; return keep; });
   t.rev = ++box.last;
   return rec;
@@ -1263,7 +1263,7 @@ function todoTickPlain(box, t, now, by = null) {
   t.done = true;
   t.doneAt = now;
   delete t.closedByStep; // to-do #295: set again by the step tick that called this
-  delete t.picked; // to-do #683: set again by the option pick that called this
+  delete t.picked; delete t.pickedFree; // to-do #683: set again by the option pick that called this
   if (by) { t.doneBy = by.doneBy; if (by.doneNote) t.doneNote = by.doneNote; else delete t.doneNote; } else { delete t.doneBy; delete t.doneNote; }
   if (by && by.outcome) t.outcome = by.outcome; else delete t.outcome;
   catchUpMark(t);
@@ -1448,6 +1448,37 @@ export function todosLaterBody(b) {
   if (!Array.isArray(ids) || !ids.length || ids.length > TODO_LATER_MAX || !ids.every(n => Number.isInteger(n) && n > 0)) throw fail(400, "ids is a list of 1 to " + TODO_LATER_MAX + " to-do numbers");
   if (typeof b.later !== "boolean") throw fail(400, "later is true (move them to Later) or false (bring them back)");
   return {ids: [...new Set(ids)], park: b.later};
+}
+// The work order's to-do order (to-do #2496): priority (high, normal, low), then the soft order (rows with one first,
+// ascending), then oldest. The queue (queue.mjs queueReadyRows, the Plan tab's Up next and Later) and --todo-list --ready
+// both sort by it, so the coordinator's ready list is the order he dragged. Over stored or served rows.
+export const todoWorkCmp = (a, b) => todoPriorityRank(a) - todoPriorityRank(b) || (a.order || Infinity) - (b.order || Infinity) || (a.created || 0) - (b.created || 0) || a.id - b.id;
+// POST /v1/todos/order (to-do #2496, his drag on the Plan's Up next or Later): {ids: [n, ...], id?: n, priority?:
+// "high" | "normal" | "low"}: ids are a section's to-dos in his new order; id is the row he moved and priority the one it
+// takes (the board sends it when the move crossed a priority: his choice, as his priority chip). → {ids, id, priority};
+// throws {code: 400}.
+export function todosOrderBody(b) {
+  const ids = b && b.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > TODO_LATER_MAX || !ids.every(n => Number.isInteger(n) && n > 0)) throw fail(400, "ids is a list of 1 to " + TODO_LATER_MAX + " to-do numbers, in the new order");
+  if (new Set(ids).size !== ids.length) throw fail(400, "ids names a to-do twice");
+  if (b.priority != null && b.id == null) throw fail(400, "priority goes with id: the row moved");
+  if (b.id != null && !ids.includes(b.id)) throw fail(400, "id is one of ids: the row moved");
+  return {ids, id: b.id == null ? null : b.id, priority: b.priority == null ? null : parsePriority(b.priority)};
+}
+// His new order: each open row of `ids` gets the soft order 1, 2, 3 … in that order (a done, question or missing row is
+// skipped, the rest close up), and the moved row his priority when one is given. Answers the ids it changed.
+export function todosReorder(box, {ids, id = null, priority = null}) {
+  const byId = new Map(box.todos.map(t => [t.id, t])), out = new Set();
+  let n = 0;
+  for (const x of ids) {
+    const t = byId.get(x);
+    if (!t || t.done || t.source === "question") continue;
+    n = Math.min(n + 1, TODO_ORDER_MAX);
+    if (t.order !== n) { t.order = n; t.rev = ++box.last; out.add(t.id); }
+  }
+  const t = id != null ? byId.get(id) : null;
+  if (t && priority && !t.done && t.source !== "question" && prioritySet(box, t, {priority}, true).changed) out.add(t.id);
+  return [...out];
 }
 export function todosSeen(box, ids) {
   if (!Array.isArray(ids) || ids.length > TODO_SEEN_MAX || !ids.every(n => Number.isInteger(n) && n > 0)) throw fail(400, "ids is a list of at most " + TODO_SEEN_MAX + " to-do numbers");
@@ -2212,11 +2243,16 @@ export function todosNoteImages(box, findNote) {
 // Story #361: `answers` is the board's explicit choice on a reply. true: his words answer it even when they name no option
 // (the row he replied on, or the one open question of the note he replied to; a note with more open questions than one
 // takes only an option pick, as before; a row already closed, timed out or decided by Claude, takes only an option pick
-// too). The answered row keeps his words as `picked`, so --todo-undo refuses it like an option pick. false: a comment, nothing closes (not even an option's word). Absent (an older
+// too). The answered row keeps his words as `picked` with `pickedFree` (to-do #2487: the coordinator's --todo-undo may reopen it; a reply that asks back never closes it, replyAsks). false: a comment, nothing closes (not even an option's word). Absent (an older
 // client): the option rule above. A free answer is his words on one line, at most QUESTION_FREE_ANSWER_MAX characters.
 export const QUESTION_FREE_ANSWER_MAX = 200;
 const optionKey = s => String(s || "").replace(/\s+/g, " ").trim().replace(/\s*\(recommended\)$/i, "").toLowerCase();
 export const questionPick = (t, text) => { const k = optionKey(text); return k ? (t.options || []).find(o => optionKey(o) === k) || "" : ""; };
+// To-do #2487: his reply that is itself a question ("What does after saves mean") never answers one: it ends with "?" or
+// starts with a question word (after trimming; the lines that carry his pictures and files aside). A plain yes ("do it")
+// is an answer, not a question. Such a reply stays a message on the question, which stays open.
+const ASKS_RX = /^(?:what|why|how|which|who|when|where|can|could|does|do|is|are)\b/i;
+export const replyAsks = text => { const s = String(text || "").replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); return !!s && !PLAIN_YES_RX.test(s) && (/\?$/.test(s) || ASKS_RX.test(s)); };
 const freeAnswer = text => { const s = String(text || "").replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); /* his words only: the lines that carry his pictures and files are not the answer */ return s.length > QUESTION_FREE_ANSWER_MAX ? s.slice(0, QUESTION_FREE_ANSWER_MAX - 1).trimEnd() + "…" : s; };
 export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Date.now(), text = "", {answers} = {}) {
   const out = [];
@@ -2224,15 +2260,16 @@ export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Dat
   const isLate = t => t.done && QUESTION_LATE_OUTCOMES.includes(t.outcome); // his pick after it timed out or Claude closed it: it is his answer now
   const named = box.todos.filter(t => (!t.done || isLate(t)) && t.source === "question" && !t.ask && ((note > 0 && t.note === note) || (todo > 0 && t.id === todo)));
   const open = named.filter(t => !t.done);
-  const free = answers === true && open.length === 1 ? freeAnswer(text) : ""; // one open question he plainly answered
+  const free = answers === true && open.length === 1 && !replyAsks(text) ? freeAnswer(text) : ""; // one open question he plainly answered (to-do #2487: a reply that asks back answers nothing)
   for (const t of named) {
     const late = isLate(t);
     if (!box.todos.includes(t)) continue;
     if (late && free) continue; // his marked answer is for the one open question, never a closed one beside it
-    const pick = questionPick(t, text) || (late ? "" : free); // a closed (late) row takes only an option pick
+    const option = questionPick(t, text), pick = option || (late ? "" : free); // a closed (late) row takes only an option pick
     if (!pick) continue; // a reply, not a pick: linked only
     todoTick(box, t, now, {doneBy: "source", outcome: "answered", doneNote: clip("Answered: " + pick + (late ? " (after: " + (t.doneNote || t.outcome) + ")" : ""), TODO_NOTE_MAX)});
     t.picked = pick;
+    if (!option) t.pickedFree = true; // to-do #2487: his free words, not an option: the coordinator may reopen it (questionReopenable)
     questionFollowUp(box, t, pick, now);
     out.push(t.id);
   }
@@ -2308,7 +2345,8 @@ function questionFollowUpUndo(box, q) {
 // The coordinator's --todo-undo on a question row (to-do #683): a done note row closed by anything but his own option pick
 // or his own tick (a reply taken for an answer before #683, a timeout, Claude's --question-close, superseded) may be
 // opened again from this Mac. Card rows: never (the card closed it; the row mirrors the card).
-export const questionReopenable = t => !!t && t.source === "question" && !t.ask && !!t.done && !t.dismissedAt && !!t.doneBy && !t.picked;
+// To-do #2487: a row his free-text reply closed (pickedFree) may be reopened too; his option pick still may not.
+export const questionReopenable = t => !!t && t.source === "question" && !t.ask && !!t.done && !t.dismissedAt && !!t.doneBy && (!t.picked || !!t.pickedFree);
 // The startup sweep: result rows are records (born done now), so one an older bridge left open is ticked. Pure. Answers the ticked ids.
 export function todosSweepResults(box, now = Date.now()) {
   const out = [];
@@ -2350,14 +2388,15 @@ function questionDecide(box, t, now, body) {
 }
 
 // The CLI's --todo-list lines: "#3 [for you] Sign in to Xcode (chat) · waits on #2, agent "Scroll fix", change shop-api!41" with the detail
-// indented under it. Rows come in the view's order (ready ones first). ready: blocked and started rows left out (a worker
+// indented under it. Rows come in the view's order (ready ones first; with ready, the work order's: todoWorkCmp). ready: blocked and started rows left out (a worker
 // is on a started one: to-do #89, the coordinator read #66 as free); kind: one kind only.
 // A done row prints no detail (its title and outcome are enough; --all printed 268 KB at home, to-do #1043), and short
 // prints one line a row.
 export function todosText(rows, {all = false, ready = false, kind = "", idle = false, short = false} = {}) {
   if (idle) { rows = rows.filter(t => !t.done && t.idle); if (!rows.length) return "no idle to-dos"; }
   const k = kind ? KIND_ALIASES[kind] || kind : "";
-  const shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started" || t.later)) && (!k || t.kind === k));
+  let shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started" || t.later)) && (!k || t.kind === k));
+  if (ready) shown = shown.slice().sort(todoWorkCmp); // to-do #2496: the work order's to-do order (his drag), as the queue and the Plan tab's Up next
   if (!shown.length) return ready ? "no ready to-dos" : all ? "no to-dos" : "no open to-dos";
   return shown.map(t => `#${t.id} ${t.dismissedAt ? "[dismissed] " : t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${!t.done && t.later ? "[later] " : ""}${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
     (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` + (t.work.stuck ? ` · STUCK: ${t.work.stuck.what}, since ${new Date(+t.work.stuck.since || 0).toTimeString().slice(0, 5)}` : "") : "") +

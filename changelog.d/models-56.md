@@ -1,0 +1,1 @@
+- Claude Opus 5.6 and Sonnet 5.6 (#2499): the token report prices `claude-opus-5-6` and `claude-sonnet-5-6` (same list prices as 5.5; the 5.5 rows stay so older records still read), and `tools/token-overhead.mjs --api` counts against `claude-opus-5-6` by default. Jobs that pass `opus` or `sonnet` get 5.6 from Claude Code 2.1.354 or later with no bridge change.

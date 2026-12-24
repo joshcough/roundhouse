@@ -1,3 +1,4 @@
+// To-do #2488 (#2331): the header half below is now every tab's (Chat too, `.board > .top`); the lane bar half stays off Chat.
 // To-do #2277 ("I have to scroll down to see any wip"): the Work tab on a phone under a finger. The header is one slim
 // row (the notice one line, cut with an ellipsis; with the question line up the notice takes a second row), the lane
 // bar one row (the tabs scroll sideways, the Project menu stays at its right end without its word), and the first
@@ -26,25 +27,30 @@ function rulesIn(query) {
   }
   return out;
 }
-const WORK = ".board:not(:has(> .tabs .tab-chat.on))"; // every lane but Chat (#2251's own arrangement)
+const WORK = ".board:not(:has(> .tabs .tab-chat.on))"; // the lane bar on every lane but Chat (#2251's own arrangement)
+const TOP = ".board > .top"; // to-do #2488: the header half is one top bar on EVERY tab, Chat too
 const PHONE = /^\(max-width: (500|360)px\) and \(hover: none\) and \(pointer: coarse\)\s*$/;
 const has = (rules, sel, decl) => rules.some(r => r.sels.includes(sel) && decl.test(r.body));
-const work = () => rulesIn(PHONE).filter(r => r.sels.some(s => s.startsWith(WORK) || s.startsWith(".pane.p-agents")));
+const scoped = s => s.startsWith(WORK) || s.startsWith(TOP) || s.startsWith(".pane.p-agents");
+const work = () => rulesIn(PHONE).filter(r => r.sels.some(scoped));
 
-test("#2277: every compact rule sits in the phone-under-a-finger query and leaves Chat out (Chat, iPad, desktop untouched)", () => {
+test("#2277 / #2488: every compact rule sits in the phone-under-a-finger query; the lane bar's leave Chat out, the header's are every tab's", () => {
   const all = [...css.matchAll(/([^{}@]+)\{[^{}]*\}/g)].map(m => m[1]).filter(s => s.includes(WORK));
   assert.ok(all.length >= 10, "the rules exist");
   const inside = new Set(work().flatMap(r => r.sels));
   for (const s of all.flatMap(x => x.split(",").map(y => y.trim()))) assert.ok(inside.has(s), `only on a phone under a finger: ${s}`);
-  for (const r of work()) for (const s of r.sels) assert.ok(s.startsWith(WORK) || s.startsWith(".pane.p-agents"), `scoped away from Chat: ${s}`);
+  for (const r of work()) for (const s of r.sels) assert.ok(scoped(s), `scoped: ${s}`);
+  assert.ok(!all.some(s => s.split(",").some(x => x.trim().startsWith(`${WORK} > .top`))), "no header rule is left off Chat (to-do #2488: one top bar on every tab)");
+  assert.ok(!work().some(r => r.sels.some(s => s.startsWith(`${WORK} > .top`))), "no header rule is left off Chat");
 });
 
-test("#2277: the header is one slim row; the notice one line with an ellipsis, on a row of its own only beside the question line", () => {
+test("#2277 / #2488: the header is one slim row on every tab; the question and the notice share one status row under it", () => {
   const w = work();
-  assert.ok(has(w, `${WORK} > .top .status`, /display:\s*contents/), "the notice and question line sit in the header's own row");
-  assert.ok(has(w, `${WORK} > .top .notice-text`, /white-space:\s*nowrap/) && has(w, `${WORK} > .top .notice-text`, /text-overflow:\s*ellipsis/), "the notice one line");
-  assert.ok(has(w, `${WORK} > .top:has(.linkish.cards) .notice-line`, /flex-basis:\s*100%/), "with the question line up the notice takes the second row");
-  assert.ok(has(w, `${WORK} > .top .linkish.cards`, /text-overflow:\s*ellipsis/), "the question line one line");
+  assert.ok(!has(w, `${TOP} .status`, /display:\s*contents/), "the status line is never in the bar's row (it pushed Search to a second row off Chat and moved the chips)");
+  assert.ok(has(w, `${TOP} .status`, /flex-wrap:\s*nowrap/), "the question and the notice one row");
+  assert.ok(has(w, `${TOP} > .plan-chip`, /margin-left:\s*auto/) && has(w, `${TOP} > .plan-chip ~ .chip.conn`, /margin-left:\s*0/), "the right-hand group starts at the percent, not against the icon");
+  assert.ok(has(w, `${TOP} .notice-text`, /white-space:\s*nowrap/) && has(w, `${TOP} .notice-text`, /text-overflow:\s*ellipsis/), "the notice one line");
+  assert.ok(has(w, `${TOP} .linkish.cards`, /text-overflow:\s*ellipsis/), "the question line one line");
   assert.ok(!w.some(r => r.sels.some(s => /\.(chip\.conn|help-btn|search-btn|notice-open|linkish\.cards|tab|proj-select)$/.test(s)) && /(?:^|[;\s])(?:min-)?height:\s*(?:[0-3]?\d|4[0-3])px/.test(r.body)), "no control under 44 px");
 });
 
@@ -73,7 +79,14 @@ test("#2306: the real select keeps the 16 px floor (iOS zooms the page on focus 
 
 test("#2306: the question pill drops the rest of its sentence, the Project menu is the tabs' size, the open notice panel does not repeat the pill", () => {
   const w = work();
-  assert.ok(has(w, `${WORK} > .top .linkish.cards .q-rest`, /display:\s*none/), "the pill says \"1 question\" only");
+  assert.ok(has(w, `${TOP} .linkish.cards .q-rest`, /display:\s*none/), "the pill says \"1 question\" only");
   assert.ok(has(w, `${WORK} > .tabs .proj-face`, /font-size:\s*14px/) && has(w, `${WORK} > .tabs .proj-select`, /opacity:\s*0/), "the Project menu looks the tabs' 14 px: a 14 px face under an invisible select");
-  assert.ok(has(w, `${WORK} > .top .notices-list .notice-item:first-child .notice-body > span:first-child`, /display:\s*none/), "the panel's first notice does not repeat the pill's words");
+  assert.ok(has(w, `${TOP} .notices-list .notice-item:first-child .notice-body > span:first-child`, /display:\s*none/), "the panel's first notice does not repeat the pill's words");
+});
+
+test("#2477: under a finger the Work card's chevron and \"#n\" sit as with a mouse; their 44 px targets are ::after areas", () => {
+  const coarse = rulesIn(/^\(pointer: coarse\)\s*$/);
+  assert.ok(!coarse.some(r => r.sels.includes(".ticket-chev") && /(?:^|[;\s])width:/.test(r.body)), "the chevron keeps its drawn 1.1em (no 30 px box)");
+  assert.ok(!coarse.some(r => r.sels.includes("button.ticket-link") && /justify-content:\s*center|min-width:\s*44px/.test(r.body)), "\"#n\" not centred in a 44 px box");
+  assert.ok(has(coarse, "button.ticket-link::after", /min-width:\s*44px/) && has(coarse, ".ticket-chev::after", /inset:\s*0 -3px 0 -25px/), "both keep a 44 px wide target");
 });

@@ -1583,12 +1583,15 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-src { flex: none; font-size: calc(12px * var(--ts, 1)); color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 6px; line-height: calc(18px * var(--ts, 1)); } /* "Jira": what the key is */
 .ticket-link { margin-right: 4px; }
 button.ticket-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; } /* to-do #2307: a to-do's or story's "#41" is the link that opens it (a button: it does something on the board) */
-@media (pointer: coarse) { button.ticket-link { min-width: 44px; justify-content: center; } }
+/* to-do #2477 ("all the space before the todo number in the work row"): under a finger the chevron and "#31" are drawn
+   as with a mouse (chevron, 6 px, the number); their 44 px wide targets are invisible ::after areas, so no blank box
+   pushes the number right. The chevron's area ends 3 px into the gap, the number's starts there */
+@media (pointer: coarse) { button.ticket-link { position: relative; } button.ticket-link::after { content: ""; position: absolute; inset: 0 -16px 0 -3px; min-width: 44px; } }
 .ticket-title-tap:hover { color: var(--accent); }
 .ticket-todo { background: none; border: 0; padding: 0; font: inherit; color: var(--dim); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; } /* a Jira card's to-do: opens it in the To do list */
 .ticket-todo:hover { color: var(--text); }
 .ticket-todo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-@media (pointer: coarse) { .ticket-chev { width: 30px; } .ticket-chev::after { inset: 0 -2px 0 -14px; } .ticket-chev, .ticket-link, .ticket-todo { min-height: 44px; } } /* the UI review: a 44 px wide target for the chevron, clear of the link */
+@media (pointer: coarse) { .ticket-chev::after { inset: 0 -3px 0 -25px; } .ticket-chev, .ticket-link, .ticket-todo { min-height: 44px; } } /* the UI review: a 44 px wide target for the chevron, clear of the link (to-do #2477: drawn 1.1em wide, the rest of the 44 px is its ::after) */
 /* story #298: a watcher group's heading under Watchers: chevron, name, count and soonest next due; folded with a
    failing or late watcher inside, a dot and its words */
 .watcher-group { margin-top: 4px; }
@@ -2107,18 +2110,37 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-drag-body { flex: 1; min-width: 0; }
 .plan-drag-body > .plan-order-note { margin: 4px 0 2px 12px; }
 .plan-now { margin: 4px 0; font-size: calc(13px * var(--ts, 1)); color: var(--text); }
-.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: none; border: 1px solid transparent; border-radius: 10px; color: var(--dim); cursor: grab; touch-action: none; }
-.plan-grip:hover { background: var(--panel2); color: var(--text); border-color: var(--grid); }
+.plan-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); cursor: grab; touch-action: none; }
+.plan-grip:hover { border-color: var(--accent); }
 .plan-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--text); }
 .plan-grip[aria-disabled="true"] { cursor: progress; }
 .grip-dots { width: 8px; height: 14px; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); background-size: 4px 5px; background-position: 0 0; }
-.plan-upnext.dragging-on, .plan-upnext.dragging-on .plan-grip { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.dragging-on, .dragging-on .plan-grip { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .plan-drag-row.dragging { opacity: .5; }
 .plan-drag-row.dragging .row { border-style: dashed; }
 .plan-drag-row.drop-before::before, .plan-drag-row.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--accent); }
 .plan-drag-row.drop-before::before { top: -4px; }
 .plan-drag-row.drop-after::after { bottom: -4px; }
 @media (pointer: coarse), (max-width: 500px) { .plan-grip { width: 44px; min-height: 44px; } }
+/* to-do #2480, #2496: Up next's and Later's stories and to-dos move too, each among its kind (what runs now has no grip and
+   no blank room). A touch screen gets an up and a down arrow (Secondary, 44 px) in place of the grip */
+.plan-move, .move-how-touch { display: none; }
+.plan-move { flex: none; flex-direction: column; gap: 4px; }
+.plan-move-btn { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; cursor: pointer; }
+.plan-move-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.plan-move-btn:disabled { color: var(--dim); cursor: default; }
+.plan-move-btn:disabled .move-arrow { opacity: .45; }
+.move-arrow { width: 9px; height: 9px; border-left: 2px solid currentColor; border-top: 2px solid currentColor; }
+.move-arrow.move-up { transform: translateY(2px) rotate(45deg); }
+.move-arrow.move-down { transform: translateY(-2px) rotate(225deg); }
+.row.move-flash { animation: move-flash 1.6s ease-out; }
+@keyframes move-flash { 0% { background: var(--panel2); border-color: var(--accent); } 100% { background: var(--panel); } }
+@media (prefers-reduced-motion: reduce) { .row.move-flash { animation: none; border-color: var(--accent); } }
+@media (pointer: coarse) {
+  .plan-grip, .move-how-mouse { display: none; }
+  .move-how-touch { display: inline; }
+  .plan-move { display: flex; }
+}
 /* story #414: Ask Claude on a story's row, its page sections and the graph; Secondary chips, a Primary send, 44 px on a touch screen */
 .plan-row-ask { display: flex; justify-content: flex-end; padding: 0 12px 8px; }
 .plan-page-ask { margin-top: 10px; }
@@ -2477,21 +2499,29 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
    takes the header row and the notice a second row. The lane bar is one row: the tabs scroll sideways in their own
    strip (#960's soft edge says so) and the Project menu sits beside it, its word dropped (its "All projects" says it).
    The same on every lane but Chat, so the tabs never move under a finger. Every control keeps its 44 px. An iPad, a
-   desktop and a narrow window with a mouse are unchanged. Measured by board/tools/shots.mjs --worktab. */
+   desktop and a narrow window with a mouse are unchanged. Measured by board/tools/shots.mjs --worktab.
+   To-dos #2488 / #2331 ("Some screens don't have the % in the right place"; "That should all be common code"): the
+   header half is now one top bar on EVERY tab, Chat too (the `.board > .top` rules); only the lane bar half stays
+   off Chat (Chat's Project row is #2251's). The right-hand group (the plan's percent, Direct, Claude, the gear,
+   Search) starts at the first of them, so the percent no longer hugs the icon on Work while it sat right on Chat. The
+   status line (the question, shown off Chat only, and a notice) is a row of its own under the bar, as Chat had it,
+   never in the bar's row: it pushed Search to a second row on Work and moved every chip.
+   Measured by board/tools/shots.mjs --topbar (the chips at the same x on every tab). */
 .tab-strip { display: contents; }
 @media (max-width: 500px) and (hover: none) and (pointer: coarse) {
-  .board:not(:has(> .tabs .tab-chat.on)) > .top { flex-wrap: wrap; gap: 4px; row-gap: 0; padding-top: 0; padding-bottom: 0; min-height: 0; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .brand { flex: none; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .brand .gold { display: none; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .status { display: contents; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .notice-line { flex: 1 1 0; min-width: 0; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top:has(.linkish.cards) .notice-line { order: 5; flex-basis: 100%; margin-bottom: 2px; } /* with the question line up: the notice, the longer, takes the second row */
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .notice-open { min-width: 0; max-width: 100%; border-radius: 10px; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .notice-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .linkish.cards { display: block; flex: 1 1 0; max-width: max-content; margin: 2px 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: calc(42px * var(--ts, 1)); padding: 0 10px; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .linkish.cards::before { display: inline-block; vertical-align: middle; margin: -2px 6px 0 0; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top > .brand, .board:not(:has(> .tabs .tab-chat.on)) > .top > .chip.conn, .board:not(:has(> .tabs .tab-chat.on)) > .top > .help-btn, .board:not(:has(> .tabs .tab-chat.on)) > .top > .search-btn { margin-top: 2px; margin-bottom: 2px; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top > .chip.conn { margin-left: auto; } /* the buttons at the right when the status has a row of its own */
+  .board > .top { flex-wrap: wrap; gap: 4px; row-gap: 0; padding-top: 0; padding-bottom: 0; min-height: 0; }
+  .board > .top .brand { flex: none; }
+  .board > .top .brand .gold { display: none; }
+  .board > .top .notice-line { flex: 1 1 0; min-width: 0; }
+  .board > .top .status { flex-wrap: nowrap; } /* to-do #2488: the question and the notice share the status row, the notice cut with an ellipsis */
+  .board > .top .status > .linkish.cards { order: -1; flex: none; max-width: 60%; margin: 0; } /* the row is its 44 px controls, no more: the first worker card stays in the top third at 320 */
+  .board > .top .notice-open { min-width: 0; max-width: 100%; border-radius: 10px; }
+  .board > .top .notice-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+  .board > .top .linkish.cards { display: block; flex: 1 1 0; max-width: max-content; margin: 2px 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: calc(42px * var(--ts, 1)); padding: 0 10px; }
+  .board > .top .linkish.cards::before { display: inline-block; vertical-align: middle; margin: -2px 6px 0 0; }
+  .board > .top > .brand, .board > .top > .chip.conn, .board > .top > .help-btn, .board > .top > .search-btn { margin-top: 2px; margin-bottom: 2px; }
+  .board > .top > .plan-chip, .board > .top > .chip.conn { margin-left: auto; } /* the buttons at the right when the status has a row of its own, from the first of them (to-do #2488) */
+  .board > .top > .plan-chip ~ .chip.conn { margin-left: 0; }
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs { flex-wrap: nowrap; gap: 0; padding: 0; overflow: hidden; background: var(--bg); }
   /* the strip scrolls by itself and carries #960's soft edges (the .tabs rule above), so the edge shows beside Project */
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .tab-strip { display: flex; flex: 1 1 auto; min-width: 0; overflow-x: auto; padding-left: 4px;
@@ -2521,17 +2551,17 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
   .pane.p-agents .rows > [data-testid="ai.agents.group.working"], .pane.p-agents .rows > [data-testid="ai.agents.group.paused"], .pane.p-agents .rows > [data-testid="ai.agents.group.idle"] { display: none; }
   .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.working"] + *, .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.paused"] + *, .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.idle"] + * { margin-top: 4px; }
   /* to-do #2306: the question pill says "1 question" (the rest of its sentence does not fit at 320 px); a tap still goes to Chat */
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .linkish.cards .q-rest { display: none; }
+  .board > .top .linkish.cards .q-rest { display: none; }
   /* to-do #2306: the open notice panel does not repeat what the pill says: the pill shows its whole sentence while the
      panel is open, and the panel holds only the notices after it (a first notice with a button keeps its button) */
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .notice-open[aria-expanded="true"] .notice-text { white-space: normal; text-align: left; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .notice-open[aria-expanded="true"] { max-width: 100%; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .notices-list .notice-item:first-child .notice-body > span:first-child { display: none; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .notices-list .notice-item:first-child:not(:has(.notice-act)) { display: none; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .notices-list:not(:has(.notice-item:not(:first-child))):not(:has(.notice-act)) { display: none; }
+  .board > .top .notice-open[aria-expanded="true"] .notice-text { white-space: normal; text-align: left; }
+  .board > .top .notice-open[aria-expanded="true"] { max-width: 100%; }
+  .board > .top .notices-list .notice-item:first-child .notice-body > span:first-child { display: none; }
+  .board > .top .notices-list .notice-item:first-child:not(:has(.notice-act)) { display: none; }
+  .board > .top .notices-list:not(:has(.notice-item:not(:first-child))):not(:has(.notice-act)) { display: none; }
 }
 @media (max-width: 360px) and (hover: none) and (pointer: coarse) {
-  .board:not(:has(> .tabs .tab-chat.on)) > .top .brand { display: none; } /* its icon is already gone here: no empty gap before the first pill */
+  .board > .top .brand { display: none; } /* its icon is already gone here: no empty gap before the first pill */
 }
 /* To-do #1952: the usage popover's Pacing: one row per rule, a label (and its hint) left, a stepper right; 44 px buttons */
 .plan-pace { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--grid); padding-top: 8px; }

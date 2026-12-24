@@ -26,6 +26,7 @@ module Utils.Dom
   , pointerX
   , capturePointer
   , pageHidden
+  , toEnd
   , pointerY
   , boundingRect
   , Box
@@ -97,6 +98,9 @@ foreign import setVar :: Element -> String -> String -> Effect Unit
 foreign import pointerX :: Event -> Number
 foreign import capturePointer :: Event -> Effect Unit
 foreign import pageHidden :: Effect Boolean
+
+-- | To-do #2726: the chat log to its end, but never past an unread message (Utils.Unread).
+foreign import toEnd :: Element -> Effect Unit
 -- | To-do #1013: his finger on the page, or the fling after it (or a wheel) still moving a list. Installed once (Init).
 foreign import watchUserScroll :: Effect Unit
 -- | True while he touches the page or a scroll he started is still moving: no programmatic scroll may fight it.

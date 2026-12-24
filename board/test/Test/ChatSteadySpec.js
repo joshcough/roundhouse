@@ -72,6 +72,12 @@ export const steadyCases = () => {
     const gap = 500 - f.notes.children[29].getBoundingClientRect().bottom;
     out.push("follow: gap " + Math.round(gap));
   }
+  { // to-do #2726: at the end with an unread note a screen up (Utils/Unread.js put its limit on the log): never past it
+    const f = fakeLog(Array(30).fill(80), true); f.log.scrollTop = 1e9; markPlace(f.log);
+    f.log.__endTop = () => f.top(20) - 100 + f.log.scrollTop - 36;
+    f.notes.children.push(f.node(300, "new")); keepPlace(f.log);
+    out.push("follow with unread above: first unread at " + Math.round(f.top(20) - 100));
+  }
   { // the log off screen (another tab): nothing is done, nothing is kept
     const f = back(); f.log.clientHeight = 0; const st = f.log.scrollTop;
     f.notes.children[5].h += 150; keepPlace(f.log);

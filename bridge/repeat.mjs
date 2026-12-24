@@ -25,13 +25,18 @@ export function sameAsk(a, b) {
   return both / (sa.size + sb.size - both) >= REPEAT_OVERLAP;
 }
 
-// The ids of his earlier rows (no kind: his own words) within REPEAT_WINDOW_MS of now that say the same as text, oldest
-// first, at most REPEAT_MAX_IDS (the newest kept).
+// A row the bridge wrote for a tap on the board, not words he typed (to-do #2476): a step tick, an option pick or an
+// input value ("ticked", "ticked: "Done"") and "sent back to Claude" all carry replyTo.step. The same tap twice is no
+// repeated ask, so such a row never gets a REPEAT line and never counts as the earlier ask.
+export const tapRow = r => !!(r && r.replyTo && typeof r.replyTo === "object" && r.replyTo.step);
+
+// The ids of his earlier rows (no kind: his own words; taps skipped) within REPEAT_WINDOW_MS of now that say the same as
+// text, oldest first, at most REPEAT_MAX_IDS (the newest kept).
 export function repeatsOf(text, rows, now = Date.now()) {
   if (words(text).length < REPEAT_MIN_WORDS) return [];
   const ids = [];
   for (const r of Array.isArray(rows) ? rows : []) {
-    if (!r || r.kind || !(+r.id > 0)) continue;
+    if (!r || r.kind || tapRow(r) || !(+r.id > 0)) continue;
     const t = +r.t || +r.receivedAt || 0;
     if (!t || now - t > REPEAT_WINDOW_MS || t > now) continue;
     if (sameAsk(text, r.text)) ids.push(+r.id);

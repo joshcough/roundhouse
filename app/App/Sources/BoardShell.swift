@@ -733,22 +733,24 @@ struct BoardShellView: View {
                 Button("Cancel", role: .cancel) { attachShot = nil }
             }
         }
-        .photosPicker(isPresented: $showPhotos, selection: $photoPicks, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $showPhotos, selection: $photoPicks, maxSelectionCount: ShotText.max, matching: .images)
         .onChange(of: photoPicks) {
             let picks = photoPicks
             photoPicks = []
             guard !picks.isEmpty else { return }
             Task { @MainActor in
-                var datas: [Data] = []
-                for p in picks { if let d = try? await p.loadTransferable(type: Data.self) { datas.append(d) } }
-                page?.attach(datas)
+                // one at a time: twenty photos in one script is more than the page's process can hold
+                for p in picks { if let d = try? await p.loadTransferable(type: Data.self) { page?.attach([d]) } }
             }
         }
         // story #277: any file, not only pictures; a picture still goes as a picture, the rest as files the bridge keeps
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
             guard case .success(let urls) = r else { return }
-            let picks = urls.prefix(4).map(BoardNative.pick)
-            page?.attach(picks.compactMap(\.picture), files: picks.compactMap(\.file))
+            // one over the limit still goes to the page, which says that no more fit
+            for u in urls.prefix(ShotText.max + 1) {
+                let p = BoardNative.pick(u)
+                page?.attach([p.picture].compactMap { $0 }, files: [p.file].compactMap { $0 })
+            }
         }
         .cameraCover(isPresented: $showCamera) { d in if let d { page?.attach([d]) } }
         .sheet(isPresented: $relay, onDismiss: {

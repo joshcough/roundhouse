@@ -26,7 +26,7 @@ import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString,
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
 import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
-import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, outgoingAll, picture, ready, retryWait, room, shotName, tooMany)
+import Component.ShotHelpers (Shot, dropNote, dropSplit, fileLines, fileMax, folderUnread, myTurn, outgoingAll, picture, ready, retryWait, room, shotName, tooMany)
 import Utils.Pictures as Pictures
 import Utils.PicCache as PicCache
 import Utils.PicViewer as PicViewer
@@ -2690,7 +2690,9 @@ handleAction = case _ of
     when s.native (liftEffect (Native.post cardsMessage))
   AppAttach -> do
     s <- H.get
-    when (s.native && s.attachMenu && room s.shots > 0) (liftEffect (Native.post attachMessage))
+    when (s.native && s.attachMenu) $
+      if room s.shots > 0 then liftEffect (Native.post attachMessage)
+      else H.modify_ _ { shotNote = Just { text: tooMany 0, at: s.now } }
   CardPick id qi label -> withCard id \c -> do
     s <- H.get
     now <- liftEffect nowMs
@@ -3923,7 +3925,7 @@ addFile f = unless (Pictures.fileIsFolder f) do -- a folder is never uploaded (a
   let n = st.shotN
   let big = info.size > fileMax
   H.modify_ \x -> x { shots = x.shots <> [ (picture n "") { file = Just { name: info.name, size: info.size }, error = if big then Just tooBigText else Nothing, again = not big } ] }
-  unless big $ void $ H.fork do
+  unless big $ void $ H.fork $ whenM (awaitTurn n) do
     bytes <- liftAff (attempt (Pictures.fileBytes f))
     case bytes of
       Left err -> setShot n _ { error = Just (if Pictures.fileUntyped f then folderUnread else message err), again = false } -- a folder the browser did not mark (a paste) cannot be read: say what to do
@@ -3946,7 +3948,7 @@ addPicture f = do
     st <- H.modify \st -> st { shotN = st.shotN + 1 }
     let n = st.shotN
     H.modify_ \x -> x { shots = x.shots <> [ picture n url ] }
-    void $ H.fork do
+    void $ H.fork $ whenM (awaitTurn n) do
       -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
       prep <- liftAff (attempt (Pictures.prepImage st.native f))
       case prep of
@@ -3987,6 +3989,14 @@ keepShotSize name sz = when (sz.w > 0 && sz.h > 0) do
 -- | Is it still in the tray?
 inTray :: forall o m. Int -> H.HalogenM State Action () o m (Maybe Shot)
 inTray n = H.gets \s -> find (\x -> x.n == n) s.shots
+
+-- | Waits until it may start (ShotHelpers.myTurn): true then; false once it is taken off.
+awaitTurn :: forall o m. MonadAff m => Int -> H.HalogenM State Action () o m Boolean
+awaitTurn n = do
+  shots <- H.gets _.shots
+  if not (any (\x -> x.n == n) shots) then pure false
+  else if myTurn n shots then pure true
+  else liftAff (delay (Milliseconds 60.0)) *> awaitTurn n
 
 -- | To-do #2270: one picture's or file's upload until it is up or he takes it off. How much is sent goes on its tile as
 -- | it goes (ShotSent). One the road dropped (no answer, a busy or broken answer: Outbox.retryable) is tried again by

@@ -7,14 +7,27 @@ import http from "node:http";
 import * as httpx from "./helpers/http-request.mjs";
 import {readFileSync, writeFileSync, mkdirSync, utimesSync, readdirSync, statSync} from "node:fs";
 import path from "node:path";
-import {keptExt, shownName, sizeText, fileLine, FILE_LINE_RE, keepFile, pathsAsk, fromSelection, fromSpotlight, dropPaths, FILE_MAX} from "../bridge/files.mjs";
-import {boardRouteOk, appBoardRouteOk, boardLocalRouteOk, APP_BOARD_MAC_ONLY} from "../bridge/board.mjs";
+import {keptExt, shownName, sizeText, fileLine, FILE_LINE_RE, keepFile, pathsAsk, fromSelection, fromSpotlight, dropPaths, FILE_MAX, FILES_PER_MIN} from "../bridge/files.mjs";
+import {boardRouteOk, appBoardRouteOk, boardLocalRouteOk, APP_BOARD_MAC_ONLY, MESSAGE_SHOTS_MAX, BOARD_SHOTS_PER_MIN, BOARD_TEXT_MAX} from "../bridge/board.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
 const FINDER = new URL("./helpers/fake-finder.mjs", import.meta.url).pathname, MDFIND = new URL("./helpers/fake-mdfind.mjs", import.meta.url).pathname;
+
+test("one message takes 20 pictures or files: the board, the app and the bridge hold one number, and the caps a minute and the text take them", () => {
+  const src = p => readFileSync(new URL("../" + p, import.meta.url), "utf8");
+  const num = (p, re) => { const m = src(p).match(re); assert.ok(m, p + " has " + re); return +m[1]; };
+  assert.equal(MESSAGE_SHOTS_MAX, 20);
+  assert.equal(num("board/src/Component/ShotHelpers.purs", /^maxShots = (\d+)$/m), MESSAGE_SHOTS_MAX, "the board's maxShots");
+  assert.equal(num("swift/Sources/BridgeChat/Texts.swift", /enum ShotText \{[^}]*?static let max = (\d+)/), MESSAGE_SHOTS_MAX, "the app's ShotText.max");
+  const shell = src("app/App/Sources/BoardShell.swift");
+  assert.match(shell, /maxSelectionCount: ShotText\.max,/, "the app's photo picker"); assert.match(shell, /urls\.prefix\(ShotText\.max \+ 1\)/, "the app's file picker");
+  for (const [cap, name] of [[BOARD_SHOTS_PER_MIN, "pictures"], [FILES_PER_MIN, "files"]]) assert.ok(cap >= 2 * MESSAGE_SHOTS_MAX, "two full messages of " + name + " a minute");
+  const line = "\n(screenshot: /Users/" + "n".repeat(64) + "/.roundhouse-bridge/jobs/state/shots/2026-01-01T00-00-00-000Z-19.jpg)";
+  assert.ok(MESSAGE_SHOTS_MAX * line.length < BOARD_TEXT_MAX / 2, "twenty lines leave room for the words");
+});
 
 function raw(port, method, p, headers, body) {
   return new Promise((resolve, reject) => {

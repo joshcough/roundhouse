@@ -1,0 +1,1 @@
+- Chat: attach up to 20 photos or files to one message (it was 4).

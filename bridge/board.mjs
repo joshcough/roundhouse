@@ -367,7 +367,10 @@ export function boardReact(contentType, raw) {
 // His pictures from the board (docs/plans/2026-12-11-board-send-pictures.md): POST /v1/shot, the apps' upload, with the
 // board's own caps. The body is the raw bytes, declared image/png or image/jpeg (anything else 415, before a byte is
 // read); the bridge still sniffs them. The page shrinks a big one first (Utils/Pictures.js), so 10 MB is plenty.
-export const BOARD_SHOT_MAX = 10 * 1024 * 1024, BOARD_SHOTS_PER_MIN = 20;
+// One message takes MESSAGE_SHOTS_MAX pictures or files (the board's maxShots, the app's ShotText.max: tests/files.test.mjs
+// holds the three to one number); the cap a minute leaves room for three full messages.
+export const MESSAGE_SHOTS_MAX = 20;
+export const BOARD_SHOT_MAX = 10 * 1024 * 1024, BOARD_SHOTS_PER_MIN = 3 * MESSAGE_SHOTS_MAX;
 export function boardShotType(contentType) {
   const t = String(contentType || "").trim().toLowerCase();
   return t === "image/png" || t === "image/jpeg" ? null : [415, "the board sends a picture as image/png or image/jpeg"];

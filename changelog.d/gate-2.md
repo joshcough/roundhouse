@@ -1,0 +1,4 @@
+- `light.sh` (heavy jobs): jobs are served in the order they came and no longer give up after 10 minutes. `LIGHT_WAIT_SECS` sets a limit for a caller that has one, and calling again keeps the place.
+- `light.sh`: a bridge that gives way also looks at memory (swap nearly full, compressor too big) before a big job, and takes the CPU over three seconds. After 5 minutes one job runs alone instead of not at all.
+- `light.sh`: a script that calls a simulator test script now counts as a big job, two levels down.
+- `light.sh --status` lists the slots and the line and marks a job that looks frozen; `LIGHT_SILENT_SECS=600` ends a job that prints nothing that long.

@@ -7,13 +7,15 @@ import Prelude
 
 import Bridge.Types.Story (Story, decodeStory)
 import Component.PlanGraph (nextUp, storyGraph)
-import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, moveBy, movePlace, noPlan, noPlanFilter, orderOf, workOrder)
+import Bridge.Types.WorkOrder (workOrderOf)
+import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, moveBy, movePlace, noPlan, noPlanFilter, orderOf, workOrder, workStories)
+import Data.Argonaut.Core (jsonNull)
 import Component.PlanPanel as PlanPanel
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (filter, sortWith)
 import Data.Either (hush)
 import Data.Map as M
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (joinWith)
 import Data.Tuple (Tuple(..), fst)
 import Graph.Layout as L
@@ -117,3 +119,35 @@ spec = describe "Plan work order (story #399)" do
     has "text=After story a#36 is closed: T a/a#36" f `shouldEqual` true
     has "text=Blocked" f `shouldEqual` true
     has "testid=ai.plan.next" f `shouldEqual` false
+  it "to-do #2480: Up next's and Later's stories move again (grip, arrows), each among its own; to-dos keep their place; the note shows in the list moved in" do
+    let
+      work = hush (jsonParser """{"running": [], "next": [{"kind": "todo", "id": 12, "title": "Fix CI", "priority": "high"}, {"kind": "story", "ref": "a/a#30", "title": "T a/a#30", "rank": 2}, {"kind": "story", "ref": "a/a#35", "title": "T a/a#35", "rank": 5}], "later": [{"kind": "story", "ref": "a/a#34", "title": "T a/a#34", "rank": 3, "waits": [{"story": "a/a#36", "title": "T a/a#36"}]}, {"kind": "story", "ref": "a/a#33", "title": "T a/a#33", "rank": 4, "waits": [{"story": "a/a#30", "title": "T a/a#30"}]}]}""")
+      page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing, work }
+      draw o = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: o, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
+      mac = draw PlanPanel.noOrder { canDrag = true }
+      wo = workOrderOf (fromMaybe jsonNull work) now
+    -- the lists a move works on: the stories of each section, in its order
+    map _.ref (workStories wo.next stories) `shouldEqual` [ "a/a#30", "a/a#35" ]
+    map _.ref (workStories wo.later stories) `shouldEqual` [ "a/a#34", "a/a#33" ]
+    -- Up next: a grip and two arrows on each story, none on the to-do
+    has "testid=ai.plan.work.grip.a/a#30" mac `shouldEqual` true
+    has "testid=ai.plan.work.grip.a/a#35" mac `shouldEqual` true
+    has "testid=ai.plan.work.moveUp.a/a#35" mac `shouldEqual` true
+    has "testid=ai.plan.work.moveDown.a/a#30" mac `shouldEqual` true
+    has "testid=ai.plan.work.grip.todo:12" mac `shouldEqual` false
+    has "testid=ai.plan.work.row.todo:12" mac `shouldEqual` true
+    -- Later: its stories move among themselves
+    has "testid=ai.plan.later.grip.a/a#34" mac `shouldEqual` true
+    has "testid=ai.plan.later.moveUp.a/a#33" mac `shouldEqual` true
+    -- All stories' Story order still moves too
+    has "testid=ai.plan.grip.a/a#30" mac `shouldEqual` true
+    -- where a move puts it: Up next's #35 one up lands before #30; Later's #34 one down after #33; the ends do nothing
+    moveBy (workStories wo.next stories) "a/a#35" (-1) `shouldEqual` Just (Before "a/a#30")
+    moveBy (workStories wo.later stories) "a/a#34" 1 `shouldEqual` Just (After "a/a#33")
+    moveBy (workStories wo.next stories) "a/a#30" (-1) `shouldEqual` Nothing
+    -- the app's board (no move through its relay yet) and a section with one story: no grips
+    has "testid=ai.plan.work.grip.a/a#30" (draw PlanPanel.noOrder) `shouldEqual` false
+    -- the note under the story moved, in the list it was moved in only
+    let noted = draw PlanPanel.noOrder { canDrag = true, note = Just { list: "work", ref: "a/a#35", text: "Moved.", bad: false } }
+    has "testid=ai.plan.work.orderNote" noted `shouldEqual` true
+    has "testid=ai.plan.orderNote" noted `shouldEqual` false

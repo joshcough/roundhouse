@@ -5347,7 +5347,7 @@ const server = http.createServer(async (req, res) => {
     let m; try { m = storiesMoveAdd(box, talk, storiesMoveParse(b), now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     try { storiesSave(STORIES_FILE, box); storiesTalkSave(STORIES_TALK_FILE, talk); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
     console.log(`stories: ${m.ref} moved ${m.place.top ? "to the top" : (m.place.before ? "before " + m.place.before : "after " + m.place.after)} (waits for the Stories watcher to write it)`);
-    return json(res, 200, {...storiesView(box, null, {todos: todosLoad(TODOS_FILE).todos, agents: agentsLoad(AGENTS_FILE).agents}), moved: m.ref});
+    return json(res, 200, {...storiesWithWork(null), moved: m.ref}); // to-do #2480: GET /v1/stories' whole answer, `work` too, so the Plan's Up next redraws in the new order at once
   }
   if (url.pathname === "/v1/jira") { // the Jira lane (docs/plans/2026-12-10-jira.md): GET ?since=last from the board; POST only from this Mac (the poll)
     if (req.method === "GET") return json(res, 200, jiraView(jiraLoad(JIRA_FILE), url.searchParams.get("since")));

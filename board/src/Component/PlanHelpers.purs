@@ -41,6 +41,9 @@ module Component.PlanHelpers
   , Place(..)
   , movePlace
   , moveBy
+  , workStories
+  , gripId
+  , moveBtnId
   , askMessage
   , askBtnId
   ) where
@@ -48,8 +51,9 @@ module Component.PlanHelpers
 import Prelude
 
 import Bridge.Types.Story (Criterion, OnIt, StoriesPage, Story)
+import Bridge.Types.WorkOrder (WorkRow)
 import Control.Alt ((<|>))
-import Data.Array (any, deleteAt, filter, find, findIndex, foldl, head, index, insertAt, length, mapWithIndex, nub, null, reverse, take, drop)
+import Data.Array (any, mapMaybe, deleteAt, filter, find, findIndex, foldl, head, index, insertAt, length, mapWithIndex, nub, null, reverse, take, drop)
 import Data.Tuple (Tuple(..))
 import Data.Map (Map)
 import Data.Map as M
@@ -358,6 +362,20 @@ moveBy :: Array Story -> String -> Int -> Maybe Place
 moveBy up ref d = do
   from <- findIndex (\x -> toLower x.ref == toLower ref) up
   movePlace up ref (from + d)
+
+-- | To-do #2480: the stories of a work order section (Up next's or Later's rows), in its order, as the list a drag or an
+-- | arrow moves in: its to-do and worker rows are left out (to-dos go by priority), and a row whose story the page does
+-- | not hold is dropped.
+workStories :: Array WorkRow -> Array Story -> Array Story
+workStories rows ss = mapMaybe (\r -> if r.kind == "story" then findStory r.ref ss else Nothing) rows
+
+-- | To-do #2480: the DOM id of a story's grip in one list (focus stays on it after an arrow key moves it).
+gripId :: String -> String -> String
+gripId list ref = "plan-grip-" <> list <> "-" <> ref
+
+-- | To-do #2480: the DOM id of a story's touch arrow ("up" or "down") in one list: focus follows the story it moved.
+moveBtnId :: String -> String -> String -> String
+moveBtnId dir list ref = "plan-move-" <> dir <> "-" <> list <> "-" <> ref
 
 -- | Story #414: the chat message an Ask on a story sends: the tag the bridge and Claude know from a comment on a story
 -- | ("[re story owner/repo#12] "), the page section it was asked from when there is one, then his words.

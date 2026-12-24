@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {execFile} from "node:child_process";
 
-export const FILE_MAX = 10 * 1024 * 1024, FILES_PER_MIN = 20, FILE_TYPE = "application/octet-stream";
+export const FILE_MAX = 10 * 1024 * 1024, FILES_PER_MIN = 60, /* three full messages, as BOARD_SHOTS_PER_MIN */ FILE_TYPE = "application/octet-stream";
 export const FILE_NAME_MAX = 120;
 
 // The extensions a kept file may have, lower case. Anything else is kept as .bin: Claude's Read still opens it.

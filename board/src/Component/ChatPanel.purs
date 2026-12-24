@@ -254,7 +254,6 @@ render p =
                   [ cls [ "attach" ]
                   , HP.type_ HP.ButtonButton
                   , HE.onClick \_ -> AppAttach
-                  , HP.disabled (room p.shots == 0)
                   , HP.title "Attach a screenshot of this screen, a photo or a file"
                   , HP.attr (HH.AttrName "aria-label") "Attach"
                   , testId "ai.chat.attach"
@@ -265,7 +264,6 @@ render p =
                 , HH.input
                     [ HP.type_ HP.InputFile
                     , HP.multiple true
-                    , HP.disabled (room p.shots == 0)
                     , HE.handler (EventType "change") PickShots
                     , HP.attr (HH.AttrName "aria-label") "Attach pictures or files"
                     , testId "ai.chat.attach.input"

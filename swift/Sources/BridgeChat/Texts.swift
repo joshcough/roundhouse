@@ -3,7 +3,14 @@ import Foundation
 /// Pure wording, ported 1:1 from web/attach.js and web/window.js; the parity fixtures prove it.
 
 public enum ShotText {
-    public static let max = 4
+    /// Pictures in one message: the board's maxShots and the bridge's MESSAGE_SHOTS_MAX too (tests/files.test.mjs).
+    public static let max = 20
+
+    /// Picking more than fit, in a plain sentence: the board's ShotHelpers.tooMany (kept: how many went in).
+    public static func tooMany(_ kept: Int) -> String {
+        kept <= 0 ? "This message is full: it takes at most \(max) pictures. Send the rest in another message."
+            : "Added only the first \(kept == 1 ? "one" : String(kept)): a message takes at most \(max) pictures. Send the rest in another message."
+    }
 
     /// "(screenshot: <path>)"
     public static func line(_ path: String) -> String { "(screenshot: \(path))" }

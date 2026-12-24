@@ -1,0 +1,1 @@
+- Chat: a message takes 20 pictures or files (it was 4). They go up two at a time, and picking more than fit says so in a plain sentence.

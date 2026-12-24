@@ -6440,7 +6440,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {paths: r.paths, folders: r.folders, source: r.source, ...(r.finderError ? {finder: "refused"} : {})});
   }
   if (req.method === "POST" && url.pathname === "/v1/shot") { // raw PNG/JPEG bytes → a file Claude can Read; answers its path
-    const max = boardish(req) ? BOARD_SHOT_MAX : SHOT_MAX; // the web board (docs/plans/2026-12-11-board-send-pictures.md): image/png or image/jpeg only, 10 MB, 20 a minute
+    const max = boardish(req) ? BOARD_SHOT_MAX : SHOT_MAX; // the web board (docs/plans/2026-12-11-board-send-pictures.md): image/png or image/jpeg only, 10 MB, BOARD_SHOTS_PER_MIN a minute
     const tooMany = () => { refusedLog(`board picture refused (429): more than ${BOARD_SHOTS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_SHOTS_PER_MIN} pictures a minute from the board`}}); };
     if (boardish(req)) { const why = boardShotType(req.headers["content-type"]); if (why) return json(res, why[0], {error: {message: why[1]}}); if (boardShotOk.full()) return tooMany(); } // 429 before a byte is read
     const chunks = []; let n = 0;

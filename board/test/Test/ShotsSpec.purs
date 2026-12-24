@@ -10,7 +10,7 @@ import Bridge.MonadBridge (uploadShot)
 import Bridge.Types.Image (imagePath, shotImage)
 import Bridge.Types.Thread (ThreadRow(..))
 import Component.ChatHelpers (Item(..), items, msgShots, noteImages, replyOf)
-import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileType, maxShots, msgFiles, outgoing, outgoingAll, picture, ready, room, shotName, shotPaths, shotWords, sizeText, uploading)
+import Component.ShotHelpers (Shot, canSendWith, dropNote, dropSplit, fileLines, fileType, maxShots, msgFiles, myTurn, outgoing, outgoingAll, picture, ready, room, shotName, shotPaths, shotWords, sizeText, tooMany, uploading)
 import Bridge.MonadBridge (fileQuery, uploadFile)
 import Data.Argonaut.Core (fromObject, fromString)
 import Data.Array (mapMaybe, replicate)
@@ -98,7 +98,22 @@ spec = describe "board pictures" do
     uploading [ picture 2 "blob:y" ] `shouldEqual` true
     ready [ up 1, up 2 ] `shouldEqual` [ p1, p2 ]
     room [ up 1, up 2, up 1 ] `shouldEqual` (maxShots - 3)
-    room (replicate 5 (up 1)) `shouldEqual` 0
+    room (replicate (maxShots + 1) (up 1)) `shouldEqual` 0
+  it "a message takes 20 pictures; going over says so in a plain sentence" do
+    maxShots `shouldEqual` 20
+    tooMany 0 `shouldEqual` "This message is full: it takes at most 20 pictures or files. Send the rest in another message."
+    tooMany 1 `shouldEqual` "Added only the first one: a message takes at most 20 pictures or files. Send the rest in another message."
+    tooMany 20 `shouldEqual` "Added only the first 20: a message takes at most 20 pictures or files. Send the rest in another message."
+  it "twenty at once go up two at a time, in the tray's order; one that is up, failed or waits to be tried again holds nobody back" do
+    let
+      tray = map (\n -> picture n "blob:x") (A.range 1 20)
+      turns shots = mapMaybe (\s -> if myTurn s.n shots then Just s.n else Nothing) shots
+      with n f = map (\s -> if s.n == n then f s else s)
+    turns tray `shouldEqual` [ 1, 2 ]
+    myTurn 3 (with 1 (_ { path = Just p1 }) tray) `shouldEqual` true
+    myTurn 3 (with 2 (_ { error = Just "too big" }) tray) `shouldEqual` true
+    myTurn 3 (with 2 (_ { retryAt = 9.0 }) tray) `shouldEqual` true
+    myTurn 4 (with 1 (_ { path = Just p1 }) tray) `shouldEqual` false
   it "the upload posts the bytes with their type to /v1/shot and answers the path; an answer with no path is BadAnswer" do
     let bytes = (unsafeCoerce unit :: ArrayBuffer)
     let ok = runMock (world [ Tuple "/v1/shot" (Right (fromObject (O.fromFoldable [ Tuple "path" (fromString p1) ]))) ]) (uploadShot noProgress "image/png" bytes)

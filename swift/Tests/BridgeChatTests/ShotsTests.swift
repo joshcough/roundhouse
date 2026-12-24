@@ -221,19 +221,20 @@ final class ShotsTests: XCTestCase {
 
     // MARK: pending list
 
-    @MainActor func testAttachmentsUploadAndCapAtFour() async {
+    @MainActor func testAttachmentsUploadAndCapAtTwenty() async {
         let t = FakeTransport { _, n in (200, ["{\"path\":\"/m/\(n).png\"}"]) }
         let a = Attachments(makeClient: { BridgeClient(config: cfg, transport: t) }, keep: nil)
         await a.add([png(10, 10), png(10, 10), png(10, 10)])
         XCTAssertEqual(a.paths, ["/m/0.png", "/m/1.png", "/m/2.png"])
         XCTAssertNotNil(a.shots[0].thumbnail)
-        await a.add([png(10, 10), png(10, 10)])
-        XCTAssertEqual(a.shots.count, 4)
-        XCTAssertEqual(t.requests.count, 4)
-        XCTAssertEqual(a.notice, "\u{1F4F7} only 1 more fit \u{2014} the rest were left out")
+        XCTAssertEqual(a.outgoing("hi"), "hi\n(screenshot: /m/0.png)\n(screenshot: /m/1.png)\n(screenshot: /m/2.png)")
+        await a.add((0..<18).map { _ in png(10, 10) })
+        XCTAssertEqual(a.shots.count, 20)
+        XCTAssertEqual(t.requests.count, 20)
+        XCTAssertEqual(a.notice, "Added only the first 17: a message takes at most 20 pictures. Send the rest in another message.")
         await a.add([png(10, 10)])
-        XCTAssertEqual(a.notice, "\u{1F4F7} already 4 attached (max) \u{2014} remove one first")
-        XCTAssertEqual(a.outgoing("hi"), "hi\n(screenshot: /m/0.png)\n(screenshot: /m/1.png)\n(screenshot: /m/2.png)\n(screenshot: /m/3.png)")
+        XCTAssertEqual(a.notice, "This message is full: it takes at most 20 pictures. Send the rest in another message.")
+        XCTAssertEqual(ShotText.tooMany(1), "Added only the first one: a message takes at most 20 pictures. Send the rest in another message.")
         a.clear()
         XCTAssertTrue(a.shots.isEmpty)
     }

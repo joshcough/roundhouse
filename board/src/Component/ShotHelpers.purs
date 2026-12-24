@@ -23,6 +23,7 @@ module Component.ShotHelpers
   , shotName
 
   , room
+  , myTurn
   , uploading
   , retryWait
   , shotBadge
@@ -42,7 +43,7 @@ module Component.ShotHelpers
 import Prelude
 
 import Data.Array (catMaybes, filter, head, length, mapMaybe, null)
-import Data.Array (index, mapWithIndex, take) as A
+import Data.Array (index, mapWithIndex, take, takeWhile) as A
 import Data.Int (ceil, floor, round) as I
 import Data.Int (pow, toNumber)
 import Data.Number.Format (fixed, toStringWith) as NF
@@ -59,9 +60,10 @@ import Data.String.Regex.Flags (global)
 import Data.String.Regex.Unsafe (unsafeRegex)
 import Bridge.Types.Image (validShotName)
 
--- | At most this many in one message (ShotText.max, AI_SHOT_MAX).
+-- | At most this many in one message: the same number as the app's ShotText.max and the bridge's MESSAGE_SHOTS_MAX
+-- | (tests/files.test.mjs fails when they differ).
 maxShots :: Int
-maxShots = 4
+maxShots = 20
 
 -- | The most a file is (bridge/files.mjs FILE_MAX): a bigger one is refused in the tray, before a byte is read.
 fileMax :: Number
@@ -198,6 +200,14 @@ shotName p =
 room :: Array Shot -> Int
 room shots = max 0 (maxShots - length shots)
 
+-- | May this one start? With 20 pictures picked at once only two are read and sent at a time, in the tray's order: the
+-- | relay takes two long requests at once, and a phone cannot hold twenty open photos. One that is up, failed or waits
+-- | to be tried again holds nobody back.
+myTurn :: Int -> Array Shot -> Boolean
+myTurn n shots = length (filter moving (A.takeWhile (\s -> s.n /= n) shots)) < 2
+  where
+  moving s = isNothing s.path && isNothing s.line && isNothing s.error && s.retryAt <= 0.0
+
 -- | To-do #2270: how long before the next try of an upload the road dropped: 2, 4, 8, 16 s, then every 30 s (tries: the
 -- | failed tries so far, from 1). It goes on while the picture is in the tray: he can take it off, or press Try now.
 retryWait :: Int -> Number
@@ -283,9 +293,11 @@ canSendWith c =
     && (S.trim c.draft /= "" || not (null (ready c.shots)) || not (null (fileLines c.shots)))
     && CU.length (outgoingAll (S.trim c.draft) (ready c.shots) (fileLines c.shots)) <= c.maxChars -- UTF-16 units, as the bridge counts (to-do #195)
 
--- | The note when he gave more than fit: "only 4 pictures in one message".
+-- | The note when he gave more than fit (kept: how many did).
 tooMany :: Int -> String
-tooMany kept = if kept <= 0 then "A message takes at most " <> show maxShots <> " pictures or files." else "Only " <> show kept <> " more fit: a message takes at most " <> show maxShots <> " pictures or files."
+tooMany kept
+  | kept <= 0 = "This message is full: it takes at most " <> show maxShots <> " pictures or files. Send the rest in another message."
+  | otherwise = "Added only the first " <> (if kept == 1 then "one" else show kept) <> ": a message takes at most " <> show maxShots <> " pictures or files. Send the rest in another message."
 
 -- | Story #277: what came of a drop or paste of files and folders that are not pictures, on one line over the box.
 -- | found: the paths typed into the box, each with whether it is a folder. missed: files not found, each with whether

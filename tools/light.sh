@@ -142,7 +142,7 @@ STATUS
 fi
 
 WAIT="${LIGHT_WAIT_SECS:-}"; [ "${WAIT:-x}" -ge 0 ] 2>/dev/null || WAIT=""
-POLL="${LIGHT_POLL_SECS:-2}"; TO="${LIGHT_TIMEOUT_SECS:-}"; SILENT="${LIGHT_SILENT_SECS:-}"
+POLL="${LIGHT_POLL_SECS:-2}"; [ "$POLL" -ge 1 ] 2>/dev/null || POLL=2; TO="${LIGHT_TIMEOUT_SECS:-}"; SILENT="${LIGHT_SILENT_SECS:-}"
 REPORT="${LIGHT_REPORT_SECS:-120}"; [ "$REPORT" -ge 1 ] 2>/dev/null || REPORT=120
 Q="$DIR/queue"
 mkdir -p "$Q" 2>/dev/null || { echo "light.sh: cannot make $DIR" >&2; exit 2; }
@@ -216,7 +216,7 @@ busiest() {
   ps -A -o pcpu= -o pid= -o comm= 2>/dev/null | sort -rn | head -3 |
     awk '{c=$1; p=$2; $1=""; $2=""; sub(/^ +/, ""); n=$0; sub(/.*\//, "", n); printf "  %s%% cpu  pid %s  %s\n", c, p, n}' >&2
 }
-memory() {   # "<pressure level> <compressor in MB>"; nothing where it cannot be read
+memory() {   # "<pressure level> <compressor in MB>"; 0 for what cannot be read, which holds nothing back
   if [ -n "${LIGHT_MEM_CMD:-}" ]; then sh -c "$LIGHT_MEM_CMD" 2>/dev/null
   elif [ "$(uname)" = Darwin ]; then
     { echo "level $(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)"; vm_stat 2>/dev/null; } | awk '
@@ -231,7 +231,7 @@ brake() {   # 0 = busy, with BUSY (cpu or memory) and WHY
   running   # counted again: the job before me in line may have started since
   if [ "$SIZE" = big ] && [ "$RUNNING" -gt 0 ]; then   # with no other job running, memory never holds one back
     m=$(memory); read -r level comp <<< "$m"
-    if [ "${level:-0}" -ge 4 ] 2>/dev/null && [ "$(limit_of swap_free_mb)" != 0 ]; then BUSY=memory; WHY="macOS says memory pressure is critical, level $level"; return 0; fi
+    if [ "${level:-0}" -ge 4 ] 2>/dev/null && ! [ "$(limit_of swap_free_mb)" -eq 0 ] 2>/dev/null; then BUSY=memory; WHY="macOS says memory pressure is critical, level $level"; return 0; fi
     cmax=$(limit_of compressor_mb); [ -n "$cmax" ] || cmax=$(sysctl -n hw.memsize 2>/dev/null | awk '{ printf "%d", $1 * 0.3 / 1048576 }')
     if [ "${cmax:-0}" -gt 0 ] && [ "${comp:-0}" -gt "$cmax" ] 2>/dev/null; then BUSY=memory; WHY="the compressor holds $comp MB, limit $cmax"; return 0; fi
   fi
@@ -267,8 +267,12 @@ running() {   # RUNNING = how many jobs of my lane run (a slot above a limit tha
   for s in "$DIR/$NAME".*; do
     case "${s#"$DIR/$NAME."}" in *[!0-9]*) continue ;; esac
     [ -d "$s" ] || continue
-    # a stale slot is moved aside first (rename is atomic: of two waiters that both saw it stale, one wins)
-    if stale "$s"; then mv "$s" "$s.gone.$$" 2>/dev/null && rm -rf "$s.gone.$$"; else RUNNING=$((RUNNING + 1)); fi
+    # a stale slot is moved aside first (rename is atomic: of two waiters that both saw it stale, one wins); if a new job
+    # took it over since I looked, it is moved back
+    if ! stale "$s"; then RUNNING=$((RUNNING + 1))
+    elif mv "$s" "$s.gone.$$" 2>/dev/null; then
+      if stale "$s.gone.$$"; then rm -rf "$s.gone.$$"; else mv "$s.gone.$$" "$s"; RUNNING=$((RUNNING + 1)); fi
+    fi
   done
 }
 holders() {
@@ -292,7 +296,7 @@ case "$CAME" in ""|*[!0-9]*) CAME=$(perl -MTime::HiRes=time -e 'printf "%d", tim
 find "$Q" -name 'kept.*' -mmin +10 -delete 2>/dev/null
 TICKET="$Q/$CAME-$SIZE-$$"
 NOTE=""
-ticket() { printf '%s\n%s\n' "$JOB" "$NOTE" > "$TICKET"; }   # the job, then why it waits (--status shows both)
+ticket() { printf '%s\n%s\n' "$JOB" "$NOTE" > "$Q/.new.$$" && mv -f "$Q/.new.$$" "$TICKET"; }   # the job, then why it waits, for --status
 ticket
 leave() { rm -f "$TICKET"; echo "$CAME" > "$KEPT"; }   # not run: the same command called again soon keeps its place
 trap 'leave; exit 143' TERM; trap 'leave; exit 130' INT; trap 'leave; exit 129' HUP
@@ -330,9 +334,9 @@ while :; do
     state=slot   # someone was faster
   fi
   case "$state" in
-    slot) note="all $MAX places are taken" ;;
+    slot) if [ "$RUNNING" -ge "$MAX" ]; then note="all $MAX places are taken"; else note="another job was quicker; it looks again in a moment"; fi ;;
     line) note="it is not first in line; the jobs above it go first" ;;
-    cpu)  note="the CPU is busy ($WHY) and this bridge gives way; after 5 minutes in line at the latest it runs, if no other job of its lane does" ;;
+    cpu)  note="the CPU is busy ($WHY) and this bridge gives way; after $YWAIT s in line it runs anyway, if no other job of its lane does" ;;
     *)    note="$WHY, and another job of its lane runs; it starts when that job ends or memory is free again" ;;
   esac
   [ "$note" = "$NOTE" ] || { NOTE="$note"; ticket; }

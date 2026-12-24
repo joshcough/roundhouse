@@ -344,7 +344,7 @@ test("light.sh brake: reads the pressure level and the compressor from the Mac's
     const r = light(dir, ["true"], {...calm, LIGHT_LOAD_MAX: "", PATH: bin + ":" + process.env.PATH}); free(dir, "slot.2"); return r;
   };
   try {
-    assert.equal(fake(1, 1000).status, 0, "1 MB of swap free: goes on");
+    assert.equal(fake(1, 1000).status, 0, "1 MB of swap free: goes on"); assert.equal(fake("", 1000).status, 0, "no level to read: goes on");
     assert.match(fake(4, 1000).stderr, /memory pressure is critical/);
     assert.match(fake(1, 1582254).stderr, /the compressor holds 24722 MB, limit 19660/, "30% of 64 GB");
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
@@ -392,7 +392,7 @@ test("light.sh --status says in plain words why each job waits", async () => {
     free(dir, "slot.2");
     await says(/echo one\n     why: macOS says memory pressure is critical, level 4, and another job of its lane runs; it starts when that job ends or memory is free again\n[^\n]*echo two\n     why: it is not first in line/);
     fs.writeFileSync(cpu, "9\n"); fs.writeFileSync(mem, "1 100\n");
-    await says(/echo one\n     why: the CPU is busy \(load 9, limit 4\) and this bridge gives way; after 5 minutes in line at the latest it runs, if no other job of its lane does\n/);
+    await says(/echo one\n     why: the CPU is busy \(load 9, limit 4\) and this bridge gives way; after 300 s in line it runs anyway, if no other job of its lane does\n/);
     fs.writeFileSync(cpu, "1\n");
     for (const j of jobs) { assert.equal(await j.ended, 0, j.err); }
     assert.deepEqual(tickets(dir), []);

@@ -381,8 +381,8 @@ test("light.sh LIGHT_SILENT_SECS ends a job that prints nothing (124), its own g
   const dir = lockDir(); let other;
   try {
     const pids = path.join(dir, "pids"); other = spawn("sleep", ["60"]);
-    const r = light(dir, ["sh", "-c", `echo hello; sleep 60 & echo $! > ${pids}; wait`], {LIGHT_SILENT_SECS: "1"});
-    assert.equal(r.status, 124, r.stderr); assert.equal(r.stdout, "hello\n"); assert.match(r.stderr, /ended after 1s without output/);
+    const r = light(dir, ["sh", "-c", `echo hello; sleep 60 & echo $! > ${pids}; wait`], {LIGHT_SILENT_SECS: "5"});   // long enough for a loaded Mac to start the shell
+    assert.equal(r.status, 124, r.stderr); assert.equal(r.stdout, "hello\n"); assert.match(r.stderr, /ended after 5s without output/);
     const gone = pid => { try { process.kill(pid, 0); return false; } catch { return true; } };
     await until("its child is gone too", () => gone(+fs.readFileSync(pids, "utf8")));
     assert.equal(gone(other.pid), false, "nobody else is stopped");

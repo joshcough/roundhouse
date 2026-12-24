@@ -130,7 +130,7 @@ test("to-do #1290: the chat with a card up, the pill, a small pull, the reaction
   const js = read("board/src/Utils/Dom.js");
   assert.match(js, /export const chatAtEnd/, "a pull up leaves the end (no 40 px snap back)");
   assert.match(js, /addEventListener\("click", e => \{ if \(longPress\.eat\)/, "the lift after a long press is no tap");
-  assert.match(read("board/src/Component/Board.purs"), /isNothing st\.reactOpen\) followEnd/, "an open reactions bar holds the log still");
+  assert.match(read("board/src/Component/Board.purs"), /isNothing s\.reactOpen\) followEnd[\s\S]*follow = isNothing s\.reactOpen &&/, "an open reactions bar holds the log still");
 });
 
 test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newest note shows over a card; a size change keeps the end; a long press is not restarted by a busy page", async () => {
@@ -156,7 +156,7 @@ test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newe
   const js = read("board/src/Utils/Dom.js");
   assert.match(js, /export const watchChatEnd/, "a size change at the end keeps the log at its end");
   // to-do #2271: keepPlace follows the end only while it follows and nobody scrolls; else his place is kept
-  assert.match(js, /if \(el\.dataset\.follow === "1"\) \{\n\s+if \(!userScrolling\(\)\) \{ el\.scrollTop = el\.scrollHeight;/, "only while it follows the end and nobody scrolls");
+  assert.match(js, /if \(el\.dataset\.follow === "1"\) \{\n\s+if \(!userScrolling\(\)\) \{ toEnd\(el\)\(\);/, "only while it follows the end and nobody scrolls");
   assert.match(js, /if \(late <= 80\) count \+= 1;/, "a late tick does not start the press's count again");
   assert.doesNotMatch(js, /count = late > 80 \? 0/, "the old restart is gone");
   assert.match(read("board/src/Component/Board.purs"), /liftEffect watchChatEnd/, "new logs are watched on the tick");

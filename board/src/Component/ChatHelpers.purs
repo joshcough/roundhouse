@@ -22,8 +22,7 @@ module Component.ChatHelpers
   , composerRows
   , composerHeight
   , mergeRows
-  , newAtEnd
-  , newSince
+  , collapseAcks
   , pillWords
   , oldestT
   , newestNoteT
@@ -355,20 +354,6 @@ mergeRows shown fresh =
     m = M.fromFoldable (map (\r -> Tuple (rowKey r) r) shown <> map (\r -> Tuple (rowKey r) r) fresh)
   in
     sortBy rowOrder (fromFoldable (M.values m)) -- thin bridge M9: views/thread.mjs threadOrder, the bridge's own order
-
--- | To-do #2271: did a row come after the newest one shown (what the "New messages" pill is for)? Rows merged in above
--- | (an older page, the history this device kept, a window that reaches further back) are not new.
-newAtEnd :: Array ThreadRow -> Array ThreadRow -> Boolean
-newAtEnd shown rows = case last shown, last rows of
-  Just a, Just b -> rowKey a /= rowKey b && rowOrder a b == LT
-  Nothing, Just _ -> true
-  _, _ -> false
-
--- | To-do #2291: how many rows came after `from` (the newest row when the "new" pill came on): the pill's count.
-newSince :: Maybe ThreadRow -> Array ThreadRow -> Int
-newSince from rows = case from of
-  Nothing -> length rows
-  Just a -> length (filter (\r -> rowKey r /= rowKey a && rowOrder a r == LT) rows)
 
 -- | To-do #2291: the "new" pill's words, short as iMessage's: one says so, more say how many.
 pillWords :: Int -> String

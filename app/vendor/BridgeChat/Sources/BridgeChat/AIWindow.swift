@@ -948,18 +948,25 @@ struct AIWindowContent: View {
                 VStack(alignment: .leading, spacing: 6) {
                     VStack(alignment: .leading, spacing: 6) {
                         if let r = m.replyTo { quoteStrip(r, index: index) }
-                        if DataFold.hasData(m.text) {
-                            DataFoldedText(prefix: ClockText.hm(m.at.timeIntervalSince1970 * 1000) + NoteText.label(from: m.from), text: m.text, questions: true)
+                        let told = DetailsFold.note(m.text)   // to-do #2666: the proof folds under Details
+                        if DataFold.hasData(told.shown) {
+                            DataFoldedText(prefix: ClockText.hm(m.at.timeIntervalSince1970 * 1000) + NoteText.label(from: m.from), text: told.shown, questions: true)
                                 .accessibilityIdentifier(id).accessibilityValue(m.role.rawValue)
                         } else {
                         Text(BubbleText.attributed(prefix: ClockText.hm(m.at.timeIntervalSince1970 * 1000) + NoteText.label(from: m.from),
-                                                   body: m.text, questions: true))
+                                                   body: told.shown, questions: true))
                             .scaledFont(size: 17)
                             // A note that takes reactions has no inline selection (#1814): a double-tap selected a word and opened
                             // the edit menu over the heart. Copy stays in the long-press menu and on the copy button.
                             .when(!(row.replyable && (m.noteId ?? 0) > 0)) { $0.textSelection(.enabled) }
                             .fixedSize(horizontal: false, vertical: true)   // under a two-line quote it was cut to "…" (#1779)
                             .accessibilityIdentifier(id).accessibilityValue(m.role.rawValue)
+                        }
+                        if !told.details.isEmpty {
+                            DetailsFoldView(id: id + ".details") {
+                                Text(BubbleText.attributed(body: told.details, questions: false)).font(.footnote).foregroundStyle(.secondary)
+                                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                         .padding(10)

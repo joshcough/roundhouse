@@ -460,10 +460,14 @@ export const markPlace = el => {
   if (plain) node = plain;
   places.set(el, {node, id: node.id || "", y: node.getBoundingClientRect().top + pageY(), st: el.scrollTop});
 };
+// To-do #2726: the end the log follows. It never goes past an unread message: Utils/Unread.js puts __endTop on the log,
+// how far down it may go by itself (none, or Infinity: to its end).
+const limitOf = el => el.__endTop ? el.__endTop() : Infinity;
+export const toEnd = el => () => { el.scrollTop = Math.min(el.scrollHeight, limitOf(el)); };
 export const keepPlace = el => {
   if (el.clientHeight === 0) { places.delete(el); return; }
   if (el.dataset.follow === "1") {
-    if (!userScrolling()) { el.scrollTop = el.scrollHeight; markPlace(el); return; }
+    if (!userScrolling()) { toEnd(el)(); markPlace(el); return; }
     // his finger is on it: the place is kept now, and the end is taken once he lets go (the 1 s tick can wait behind a
     // slow round, seconds on a slow link)
     if (!el.__again) el.__again = setTimeout(() => { el.__again = 0; keepPlace(el); }, 350);
@@ -491,7 +495,7 @@ export const watchChatEnd = () => {
       // a scroll nobody made while it follows (the log clamped as a note was drawn again, shorter then taller, with no
       // size change left for the observers to see) goes back to the end at once
       el.addEventListener("scroll", () => {
-        if (el.dataset.follow === "1" && !userScrolling() && el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop = el.scrollHeight;
+        if (el.dataset.follow === "1" && !userScrolling() && el.scrollHeight - el.scrollTop - el.clientHeight > 1 && Math.abs(el.scrollTop - limitOf(el)) > 1) toEnd(el)();
         markPlace(el);
       }, {passive: true});
       if (typeof MutationObserver === "function") {

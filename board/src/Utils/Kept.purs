@@ -18,6 +18,7 @@ module Utils.Kept
   , watchPlace
   , place
   , restorePlace
+  , releasePlace
   ) where
 
 import Prelude
@@ -100,6 +101,9 @@ watchPlace = watchPlaceImpl
 -- | The place kept for this bridge ("": none, or he was at the end), known once `open` is back.
 place :: Effect String
 place = placeImpl
+
+-- | To-do #2726: the place put back is no longer held (the log goes to unread messages instead).
+foreign import releasePlace :: Effect Unit
 
 -- | The kept place put back in the drawn log; false when its note is not there.
 restorePlace :: String -> Effect Boolean

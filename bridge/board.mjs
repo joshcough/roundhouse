@@ -207,6 +207,7 @@ export const APP_BOARD_ROUTES = new Set([
   "GET /v1/diff", // story #322: Changes on a Work or MRs row (bridge/diff.mjs): read only, from git, only when he taps
   "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)
   "POST /v1/session/clear", "POST /v1/session/restart", // to-do #1834: Clear and Restart, a paired device's tap only, as Compact (actor rule "session-reset")
+  "POST /v1/pacing", // to-do #2489: the usage popover's Pacing (Auto, Manual, Pin), a paired device's tap only (actor rule "pacing"); on the Mac's keyed board it is BOARD_ADMIN_ROUTES'
 ]);
 // What the board's page fetches that the app's board never may, by path, each with why (to-do #321, the seed of #305's
 // parity test): tests/relay-parity.test.mjs reads every "../v1/..." the board's source fetches and holds each one to
@@ -222,7 +223,6 @@ export const APP_BOARD_MAC_ONLY = Object.freeze({
   "/v1/bridge/restart": "the app restarts the bridge with a Face ID-signed admin envelope (bridge/phonerelay.mjs adminCheck), never a board call",
   "/v1/tokens/switches": "the token switches (story #194) change what the bridge and its hook allow, so they are set from the Mac's own board (Settings > Tokens); the app's board reads GET /v1/tokens and shows them read-only",
   "/v1/tokens/pace": "plan pacing (story #191) changes how many workers the coordinator may start, so it is turned on and its reading entered from the Mac's own board (Settings > Tokens); the app's board reads it on GET /v1/tokens and shows it read-only",
-  "/v1/pacing": "the pacing rules (to-do #1952) set how many workers the coordinator may start, so they are changed from the Mac's own board (the usage chip's popover); the app's board reads them on GET /v1/status (plan.pacing) and shows them read-only",
   "/v1/code-host": "the code host (story #175) is changed from the Mac's own board; the app's board reads it on GET /v1/watchers?settings=1 and shows it read-only",
   "/v1/changes/autofix": "auto-fix (story #327) lets the bridge file fix rows Claude spends tokens on, so a repo's switch is set from the Mac's own board (MRs > Filters) or by Claude there; the app's board reads it on GET /v1/changes and shows it read-only",});
 export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||

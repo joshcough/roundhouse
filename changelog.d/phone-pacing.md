@@ -1,0 +1,1 @@
+- Pacing (Auto, Manual, Pin and its counts in the usage popover) can now be changed from your paired iPhone or iPad, in the app or a paired browser, not only on the Mac. An unpaired device is still refused. Needs the app's next build for the app itself; a paired browser works at once.

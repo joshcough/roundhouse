@@ -117,7 +117,7 @@ test("supervisor: launchd's job label, or BRIDGE_SUPERVISED; a Terminal window i
 });
 
 test("routes: saving and restarting are the keyed board's only; reading is on both lists; the rpc refuses both writes with why", () => {
-  for (const r of BOARD_ADMIN_ROUTES) { const [m, p] = r.split(" "); assert.ok(boardRouteOk(m, p), r); assert.ok(!appBoardRouteOk(m, p), r); assert.ok(!APP_BOARD_ROUTES.has(r)); }
+  for (const r of BOARD_ADMIN_ROUTES) { if (r === "POST /v1/pacing") continue; /* to-do #2489: also a paired device's (actor rule "pacing"; tests/pacing.test.mjs) */ const [m, p] = r.split(" "); assert.ok(boardRouteOk(m, p), r); assert.ok(!appBoardRouteOk(m, p), r); assert.ok(!APP_BOARD_ROUTES.has(r)); }
   assert.ok(BOARD_ROUTES.has("GET /v1/bridge/settings") && APP_BOARD_ROUTES.has("GET /v1/bridge/settings"));
   for (const p of ["/v1/bridge/settings", "/v1/bridge/restart"]) assert.match(R.rpcCheck({rid: rid(), method: "POST", path: p, app: "chat", body: "{}"}).error, /need Face ID/, p);
   assert.ok(R.rpcCheck({rid: rid(), method: "GET", path: "/v1/bridge/restart", app: "chat"}).error);

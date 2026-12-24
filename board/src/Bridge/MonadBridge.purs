@@ -320,7 +320,7 @@ pacePost :: forall m. MonadBridge m => Json -> m (Either ApiError Json)
 pacePost = postJson "../v1/tokens/pace"
 
 -- | POST /v1/pacing {key: n} (to-do #1952): one pacing rule (onPace, ahead, pauseAt), from the usage popover on the Mac's
--- | keyed board; answers the rules and what they allow now (Bridge.Types.PlanUsage decodePacing)
+-- | keyed board or a paired device's (to-do #2489); answers the rules and what they allow now (Bridge.Types.PlanUsage decodePacing)
 pacingPost :: forall m. MonadBridge m => String -> Int -> m (Either ApiError Json)
 pacingPost key n = postJson "../v1/pacing" (fromObject (O.singleton key (fromNumber (toNumber n))))
 

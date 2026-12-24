@@ -46,6 +46,7 @@ export const RULES = Object.freeze({
   "compact": ["person"],           // POST /v1/session/compact (to-do #516, #1492): Compact on the Mac's board or the app's, his tap only
   "session-reset": ["person"],     // POST /v1/session/clear and /v1/session/restart (story #357): Clear and Restart beside Compact, his tap only
   "agent-resume": ["person"],
+  "pacing": ["person", "claude"],  // POST /v1/pacing (to-do #1952, #2489): the usage popover's Pacing on the Mac's board or a paired device (the app's board answers to "person" only); a program on this Mac keeps its local road (never a web page)
   "own-watcher-switch": ["person", "claude"], // POST /v1/watchers/<own-id> {on} (story #432): switching your own watcher on or off; the board, a paired app or a program on this Mac (adding one or changing its command is the Mac's board's or a program's there only)
   "todo-order": ["person"],        // POST /v1/todos/order (to-do #2496): his drag of a to-do on the Plan's Up next or Later; Claude sets a step with --todo-order instead
   "story-order": ["person"],       // POST /v1/stories/order (story #399): his drag on the Plan's Up next; Claude ranks with stories.mjs rank instead      // POST /v1/agents/:id/wrong {resume: true} on a paused agent row (to-do #925): only his tap asks the main session to resume one

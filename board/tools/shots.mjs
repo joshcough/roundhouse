@@ -1803,15 +1803,17 @@ async function pacingRun(port, out, mac, before = false) {
     await tap('[data-testid="board.planPopover.pacing.mode.manual"]');
     let m = await until("manual", async () => { const v = await macMode(); return v && v.mode === "manual" && v; });
     say(!!m, `Manual reached the Mac bridge through the relay (mode ${m && m.mode})`, m);
-    await sleep(1200); await top(); await shot("2-manual.png");
+    await sleep(1200);
     const before2 = m ? m.onPace : 0;
     await tap('[data-testid="board.planPopover.pacing.onPace.more"]');
     m = await until("onPace+1", async () => { const v = await macMode(); return v && v.onPace === before2 + 1 && v; });
     say(!!m, `More on "Most workers when not over pace" saved ${before2 + 1} on the Mac`, m);
+    await sleep(1200); await top(); await shot("2-manual.png");
     const sz = await sizes();
     say(sz.every(x => x.w >= 44 && x.h >= 44 && !x.out), `every Pacing control at least 44 px and inside the 390 px screen`, sz.filter(x => x.w < 44 || x.h < 44 || x.out));
     await tap('[data-testid="board.planPopover.pacing.mode.pin"]'); await sleep(600);
     say(await js(`!!document.querySelector('[data-testid="board.planPopover.pacing.pinSave"]')`), `Pin opens the pin's count and how long`, null);
+    say(await js(`document.querySelector('[data-testid="board.planPopover.pacing.mode.pin"]').classList.contains("asked")`), `while the pin is being set, Pin is outlined (Manual keeps the fill: still in force)`, null);
     await shot("3-pin-draft.png");
     await tap('[data-testid="board.planPopover.pacing.pinSave"]');
     m = await until("pin", async () => { const v = await macMode(); return v && v.mode === "pin" && v; });

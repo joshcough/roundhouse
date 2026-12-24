@@ -24,7 +24,7 @@ import Component.View (testId)
 import Data.Array (any, elemIndex, filter, find, index, sortWith)
 import Data.Foldable (maximum)
 import Data.Int (round, toNumber)
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -161,9 +161,10 @@ popover tz now open pin = case _ of
       , modeBtn "manual" "Manual" (pc.mode == "manual") (PacingMode "manual")
       , modeBtn "pin" "Pin" (pc.mode == "pin") (PacingPinDraft (Just { count: if pc.mode == "pin" then pc.limit else max 1 pc.limit, hours: pinLeft pc }))
       ]
+  -- to-do #2489 (review): while the pin is being set, Pin is outlined (the fill stays on the mode in force)
   modeBtn key word on act =
     HH.button
-      [ cls ([ "settings-seg-btn", "settings-seg-word" ] <> (if on then [ "on" ] else []))
+      [ cls ([ "settings-seg-btn", "settings-seg-word" ] <> (if on then [ "on" ] else []) <> (if key == "pin" && not on && pin.editable && isJust pin.draft then [ "asked" ] else []))
       , HP.type_ HP.ButtonButton
       , HP.disabled (not pin.editable)
       , HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false")
@@ -174,13 +175,13 @@ popover tz now open pin = case _ of
   body pc = case pin.draft of
     Just d | pin.editable -> pinDraft pc d
     _ -> case pc.mode of
-      "off" -> [ hint "board.planPopover.pacing.offHint" "Pick Auto to follow the week's use, or Manual for fixed counts." ]
+      "off" -> [ hint "board.planPopover.pacing.offHint" "Pick Auto to follow the week's use, Manual for fixed counts, or Pin to hold one count for a few hours." ]
       "auto" ->
         [ stepper "max" "Most workers" "All when well under pace, about half on pace, 1 when over pace." (show pc.max) pc.max 1 9 1
         , pause pc
         ]
       "pin" ->
-        [ hint "board.planPopover.pacing.pinHint" "The pause below still applies. Auto or Manual ends the pin now; Pin changes it."
+        [ hint "board.planPopover.pacing.pinHint" "Tap Auto or Manual to end the pin now, or Pin to change it. The pause below still applies."
         , pause pc
         ]
       _ ->

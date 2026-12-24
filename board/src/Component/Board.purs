@@ -417,6 +417,7 @@ type State =
   , markAskedAt :: Number
   , away :: Boolean -- until the first answer after the page opened or came back: what it brings came while he was away
   , backAt :: Number -- when the page came back on the screen: only an answer asked for after it ends `away`
+  , jumpAt :: Number -- when he last chose the newest (the pill, a send): his tap then is no scroll off the end
   , coldOpen :: Boolean -- until the first answer after the page opened
   , chatPlace :: Maybe String -- to-do #2291: where he was reading when the page last left the screen (Kept.place), put back on the first draw
   , jira :: JiraState -- docs/plans/2026-12-10-jira.md: GET /v1/jira (the lane is offered only when configured)
@@ -674,6 +675,7 @@ initialState i =
   , markAskedAt: 0.0
   , away: true
   , backAt: 0.0
+  , jumpAt: 0.0
   , coldOpen: true
   , chatPlace: Nothing
   , appBarHidden: ""
@@ -2326,7 +2328,10 @@ handleAction = case _ of
     for_ el \h -> do
       st0 <- H.get
       atEnd <- liftEffect (chatAtEnd st0.atBottom (HTMLElement.toElement h)) -- to-do #1290: a small pull up stays put
-      his <- liftEffect userActed
+      -- to-do #2726: just after the pill or Send the tap itself is not him leaving the end (the box and a line over it
+      -- change the log's height then, and his own message was left below the fold); a real scroll still is
+      now <- liftEffect nowMs
+      his <- liftEffect (if now < st0.jumpAt + 1500.0 then userScrolling else userActed)
       -- to-do #2271: only his own scroll (a finger, a wheel, a held mouse, a key) takes the chat off its end. The log
       -- clamped while a picture swapped in (shorter, then taller before this event came) is not him, and is followed.
       let bottom = atEnd || (st0.atBottom && not his)
@@ -4564,7 +4569,8 @@ toBottom = do
 -- | His own choice to go to the newest (the pill, a message he sends): what is there counts as read.
 jumpEnd :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 jumpEnd = do
-  s <- H.get
+  now <- liftEffect nowMs
+  s <- H.modify _ { jumpAt = now }
   markTo (newestNoteT s.rows)
   liftEffect Unread.clearFloor
   toBottom

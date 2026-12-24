@@ -12,6 +12,7 @@
 // Where it came from (#1999, #2000): every new row stores `from` {app, at, msg?, agent?, label?, repo?, branch?, worktree?,
 // change?, url?, commits?, files?} so a person who forgot the context can still act on it (the apps' detail view shows it,
 // each link tappable). Every value is checked by charset and length (todoFrom) and is only ever shown or matched, never run.
+// (A posted for-you row needs a why, a step and a done-when: forYouRefusal below.)
 // A for-you or for-claude row needs a detail (why it exists and the exact steps); `noDetail: true` (the CLI's --no-detail)
 // is the explicit way past that and is stored, so the apps can say so. A row with a branch and no change gets the change
 // whose source is that branch, by settle, once such a change is upserted.
@@ -393,7 +394,34 @@ export function todosLanesPass(box, now = Date.now(), opts = {}) {
 //   2. a wait written in prose (once / after / when / until + a row or change reference + lands, merges, is done ...)
 //      while the row has no wait and no not-before time. Narrow on purpose: "after #96 merged, the list is wrong" is
 //      history, not a wait.
-// A for-you row is never refused: its steps are his already ("<name>: tap Allow" is fine there).
+// A for-you row's steps are his already ("<name>: tap Allow" is fine there); it has a rule of its own, forYouRefusal.
+// To-do #2625: a row on the user's own list is one he can act on without the chat: why it matters to him, what to do, how
+// he knows it is done. How the work was checked, a file path and an acceptance criterion's number are Claude's words,
+// never in its title or its why (a path a step needs stays in the step). "" when it may go in.
+const NOISE = [
+  [/\b(?:proved by|not proved|proof)\s*:/i, "how the work was checked", "leave it out"],
+  [/\b\d+\s*\/\s*\d+\s+(?:\w+\s+)?(?:tests?|pass(?:ed)?)\b|\b(?:tests?|suite)\s+(?:pass(?:ed|es)?\s+)?\d+\s*\/\s*\d+|\b\d+\s+(?:\w+\s+)?tests?\s+(?:pass(?:ed)?|green)\b/i, "a test count", "leave it out"],
+  [/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/, "a commit", "leave it out"],
+  [/(?:^|[\s("'`])(?:~|\.{1,2})?\/[\w.@+-]+\/[\w.@+/-]*|\b[\w@+-][\w.@+-]*(?:\/[\w.@+-]+)*\/[\w@+-][\w.@+-]*\.[a-z][a-z0-9]{0,5}\b/i, "a file path", "say it in plain words; a path he needs belongs in a step"],
+  [/\bAC\s?#?\d+\b|\bacceptance criteri(?:on|a)\b/, "an acceptance criterion", "say what it is about in plain words"],
+];
+const WEB_ADDRESS = /\bhttps?:\/\/\S+|\b(?:[\w-]+\.)+(?:com|org|net|dev|io|app|sh)\/\S*/gi;
+export function forYouNoise(what, text) {
+  const s = String(text == null ? "" : text).replace(WEB_ADDRESS, " ");
+  for (const [rx, name, fix] of NOISE) { const m = rx.exec(s); if (m) return `the ${what} has ${name} in it ("${m[0].trim().slice(0, 60)}"): ${fix}`; }
+  return "";
+}
+// b: a body of POST /v1/todos (the one door a to-do of Claude's comes through; the bridge's own rows are not held to it).
+export function forYouRefusal(b) {
+  const {kind, title, why, doneWhen} = b || {}, k = kind == null || kind === "" ? "for-you" : KIND_ALIASES[String(kind)] || String(kind);
+  if (k !== "for-you") return "";
+  const steps = (Array.isArray(b.steps) ? b.steps : [b.steps]).map(s => s && typeof s === "object" ? s.text : s);
+  const has = v => !!String(v == null ? "" : v).trim();
+  const missing = [has(why) ? "" : "a why (--why \"<one line: why it matters to him>\")", steps.some(has) ? "" : "a step (--step \"<the first thing to do>\")", has(doneWhen) ? "" : "a done-when (--done-when \"<how he knows it is done>\")"].filter(Boolean);
+  if (missing.length) return "a for-you to-do must make sense to someone who has not read the chat. Add " + missing.join(" and ") + ". Work for Claude is --kind for-claude";
+  const no = forYouNoise("title", title) || forYouNoise("why", why);
+  return no ? "a for-you to-do is in plain words: " + no : "";
+}
 const WAIT_PROSE = /\b(once|after|when|until)\s+(?:the\s+)?(?:(?:to-?do|row|pr|mr|change|issue|pull request)\s+)?((?:[\w.-]+)?[#!]\d+)\s+(?:lands?|merges?|is\s+merged|has\s+merged|is\s+done|is\s+closed|is\s+ticked|closes|finishes|ships|is\s+in|goes\s+in|is\s+live)\b/i;
 export const todoProseWait = text => { const m = WAIT_PROSE.exec(String(text == null ? "" : text)); return m ? m[0].replace(/\s+/g, " ") : ""; };
 export function todoDoorRefusal({kind, title, why, steps, stepState, waits, notBefore}) {
@@ -890,6 +918,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
     if (!v) throw fail(400, "title: the new title, one line");
     if (v.length > TODO_TITLE_MAX) throw fail(400, "title: at most " + TODO_TITLE_MAX + " characters");
     if (t.title === v) return {todo: t, changed: false};
+    const no = t.kind === "for-you" ? forYouNoise("title", v) : ""; if (no) throw fail(400, no);
     t.title = v; t.rev = ++box.last;
     return {todo: t, changed: true};
   }

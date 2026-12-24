@@ -749,6 +749,15 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .md blockquote { border-left: 3px solid var(--grid); padding-left: 8px; color: var(--dim); }
 .md hr { border: 0; border-top: 1px solid var(--grid); margin: 8px 0; }
 .md .md-h { font-weight: 700; margin: 4px 0; } .md .md-h1 { font-size: 16px; } .md .md-h2 { font-size: 15px; }
+/* to-do #2666: the proof under a note or a to-do, a quiet word that opens it */
+.proof-fold { --dim: color-mix(in srgb, var(--text) 78%, var(--panel)); margin-top: 4px; font-size: 13px; color: var(--dim); } /* its own dim: 4.5:1 on a note */
+.proof-fold-sum { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; cursor: pointer; list-style: none; color: var(--dim); border-radius: 6px; }
+.proof-fold-sum::-webkit-details-marker { display: none; }
+.proof-fold-sum::before { content: "▸"; font-size: 12px; } .proof-fold[open] > .proof-fold-sum::before { content: "▾"; }
+.proof-fold-sum:hover { color: var(--text); } .proof-fold-sum:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.proof-fold-body { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; padding-left: 10px; border-left: 2px solid var(--grid); overflow-wrap: anywhere; }
+.proof-fold-body .md > :last-child { margin-bottom: 0; }
+@media (pointer: coarse) { .proof-fold-sum { min-height: 44px; min-width: 44px; } }
 .md-data { margin: 4px 0; background: var(--bg); border: 1px solid var(--grid); border-radius: 8px; } .md-data-sum { cursor: pointer; padding: 4px 8px; font-family: var(--mono); font-size: 12px; color: var(--dim); overflow-wrap: anywhere; } .md-data pre { margin: 0; border: 0; border-top: 1px solid var(--grid); border-radius: 0 0 8px 8px; }
 .md .md-code { position: relative; margin: 0 0 6px; } .md .md-code pre { margin: 0; padding-right: 64px; }
 /* A draft (```draft to=<who>): a message for him to pass on, set off from the note as a card: a header ("To Sam" or
@@ -877,7 +886,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 /* #1999: a to-do opened to its detail (the title is the button), and the composer's "About to-do #n" line */
 .row-head button.title.opener { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
 .row-head button.title.opener:hover { color: #fff; }
-.todo-detail { margin: 8px 0 2px 28px; padding: 8px 10px; border-left: 2px solid var(--grid); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.todo-detail { overflow-wrap: anywhere; margin: 8px 0 2px 28px; padding: 8px 10px; border-left: 2px solid var(--grid); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .todo-detail .md p { margin: 0 0 4px; }
 .todo-detail pre.cmd { margin: 0; padding: 4px 8px; background: var(--panel2); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .todo-detail code { overflow-wrap: anywhere; }
@@ -955,7 +964,10 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .row > .row-head .row-reply:hover, .row > .row-head .row-reply:focus-visible, .row-extra:hover, .row-extra:focus-visible { color: var(--text); border-color: var(--accent); }
 .row-extra:disabled { color: var(--dim); cursor: default; }
 @media (pointer: coarse) {
-  .row-reply, .row:hover > .row-head .row-reply { width: auto; min-width: 44px; height: auto; min-height: 44px; margin: 0; padding: 0 12px; font-size: 13px; color: var(--text); background: var(--panel2); border-color: var(--grid); }
+  /* one Reply on every tab (to-do #2663): drawn as the Plan card's small button, 44 px under the finger */
+  .row-reply, .row:hover > .row-head .row-reply, .row.cur > .row-head .row-reply, .row:focus-within > .row-head .row-reply { display: inline-flex; align-items: center; justify-content: flex-end; width: auto; min-width: 44px; height: auto; min-height: 44px; margin: 0; padding: 0; font-size: 13px; color: var(--text); background: none; border: 0; }
+  .row-reply .act-face { box-sizing: border-box; min-height: 22px; padding: 0 10px; line-height: 20px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+  .row-reply:focus-visible .act-face { border-color: var(--accent); }
   .row-reply .reply-mark { display: none; } .row-reply .reply-word { display: inline; }
   .row-extra { min-height: 44px; }
   .row.todo:not(.open) .row-head:has(> .row-back, .row-extra) > .lead { min-height: 44px; } /* the title's own 44 px, clear of the buttons under it */
@@ -964,6 +976,11 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
   .row.change > .row-head { position: relative; min-height: 44px; align-content: center; padding-right: calc(72px * var(--ts, 1)); }
   .row.change > .row-head > .row-act { position: absolute; top: 0; right: 0; }
 }
+/* an opened to-do: Reply ends the title's line and the tags have the next one, so it is never on a line of its own (to-do #2663) */
+.row.todo.open .row-head:not(:has(.row-extra, .row-back)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: start; }
+.row.todo.open .row-head:not(:has(.row-extra, .row-back)) > .lead { grid-area: 1 / 1; align-self: center; }
+.row.todo.open .row-head:not(:has(.row-extra, .row-back)) > .row-act { grid-area: 1 / 2; align-self: start; }
+.row.todo.open .row-head:not(:has(.row-extra, .row-back)) > .row-meta { grid-area: 2 / 1 / auto / span 2; justify-content: flex-start; margin-left: 0; }
 /* a closed to-do whose bar has a word of its own (Answer in Chat, Dismiss): as one with Bring back, its title has a line
    of its own and the buttons sit with the tags under it */
 .row.todo:not(.open) .row-head:has(.row-extra) { flex-wrap: wrap; row-gap: 4px; }
@@ -1105,6 +1122,12 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 /* to-do #2133: a closed row in Later: the title on its own line, then its tags and Bring back, inside the row (drawn small with a mouse, as a row's other buttons: msg #1067; 44 px under a finger) */
 .row.todo:not(.open) .row-head:has(> .row-back) { flex-wrap: wrap; row-gap: 4px; }
 .row.todo:not(.open) .row-head:has(> .row-back) > .lead { flex: 1 1 100%; }
+/* to-do #2663: and Reply ends the title's line, Bring back the tags' one, so neither is ever alone on a line */
+.row.todo:not(.open) .row-head:has(> .row-back):not(:has(.row-extra)) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; align-items: center; }
+.row.todo:not(.open) .row-head:has(> .row-back):not(:has(.row-extra)) > .lead { grid-area: 1 / 1 / auto / span 2; }
+.row.todo:not(.open) .row-head:has(> .row-back):not(:has(.row-extra)) > .row-act { grid-area: 1 / 3; }
+.row.todo:not(.open) .row-head:has(> .row-back):not(:has(.row-extra)) > .row-meta { grid-area: 2 / 1; max-width: 100%; }
+.row.todo:not(.open) .row-head:has(> .row-back):not(:has(.row-extra)) > .row-back { grid-area: 2 / 2 / auto / span 2; }
 .row-back { flex: none; min-height: 28px; padding: 0 12px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .row-back:hover, .row-back:focus-visible { border-color: var(--accent); }
 .row-back:disabled { color: var(--dim); cursor: default; }
@@ -1558,19 +1581,35 @@ button.row.jobs-folded .title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhe
 .ticket-name { flex: none; font-weight: 600; white-space: nowrap; }
 .ticket-title { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } /* one line; the full title is the hover (title) */
 .ticket-finished .ticket-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; } /* Finished (msg #1840): cards start folded, so the title gets two lines */
-.ticket-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 13px; color: var(--dim); }
-.ticket-meta > * { white-space: nowrap; }
-.ticket-meta > * + *::before { content: "·"; margin-right: 8px; color: var(--dim); }
+/* to-do #2663: the card's facts, and Reply at the end of their line (as a Plan card's state line): never a line of its own */
+.ticket-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; min-width: 0; font-size: 13px; color: var(--dim); }
+.ticket-meta.has-cause { flex-basis: 100%; align-items: start; }
+.ticket-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.ticket-facts > * { white-space: nowrap; }
+.ticket-facts > * + *::before { content: "·"; margin-right: 8px; color: var(--dim); }
 .ticket-state { font-weight: 600; }
 .ticket-state.tone-orange { color: var(--warn); } .ticket-state.tone-red { color: var(--bad); } .ticket-state.tone-green { color: var(--ok); } .ticket-state.tone-grey { color: var(--text); }
 .ticket-open { flex: none; }
 /* issue #435: the header names its cause, a link to that row; the card's own Reply */
-.ticket-meta > .ticket-cause { white-space: normal; min-width: 0; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; } .ticket-meta > .ticket-cause::before { content: none; } /* its own line: a wrapped dot never leads it */
+.ticket-facts > .ticket-cause { white-space: normal; min-width: 0; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; } .ticket-facts > .ticket-cause::before { content: none; } /* its own line: a wrapped dot never leads it */
 .ticket-cause-link { font: inherit; font-size: 13px; color: var(--link, #7D95F0); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
-.ticket-reply { flex: none; } .ticket-meta > .ticket-reply::before { content: none; } .ticket-meta .ticket-reply { margin-left: auto; color: var(--text); }
+.ticket-reply { flex: none; }
+.ticket-head { container-type: inline-size; }
+.ticket-head .row-reply { margin: 0; }
+.ticket:hover > .ticket-head .row-reply, .ticket-head:focus-within .row-reply { color: var(--text); background: var(--panel2); border-color: var(--grid); }
+@media (hover: hover) { @container (min-width: 24em) {
+  .ticket-head .row-reply { width: auto; height: auto; min-height: 22px; padding: 0 10px; font-size: 13px; line-height: 20px; color: var(--text); background: var(--panel2); border-color: var(--grid); }
+  .ticket-head .row-reply .reply-mark { display: none; } .ticket-head .row-reply .reply-word { display: inline; }
+} }
+.ticket-head .row-reply:hover, .ticket-head .row-reply:focus-visible { border-color: var(--accent); }
+@media (pointer: coarse) { /* 44 px to tap, drawn 22 px tall, so the card grows no line for it */
+  .ticket-head .row-reply, .ticket:hover > .ticket-head .row-reply { display: flex; align-items: center; justify-content: flex-end; min-width: 44px; min-height: 44px; margin: -11px 0; padding: 0; background: none; border: 0; }
+  .ticket-line .row-reply, .ticket:hover > .ticket-head .ticket-line .row-reply { margin: 0; }
+  .ticket-head .row-reply .act-face { display: block; box-sizing: border-box; min-height: 22px; padding: 0 10px; line-height: 20px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+}
 .row .stuck-word { color: var(--bad); font-weight: 600; }
 .row .commit-line { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
-@media (pointer: coarse) { .ticket-reply { min-height: 44px; } .ticket-cause-link { min-height: 44px; padding: 0; } }
+@media (pointer: coarse) { .ticket-cause-link { min-height: 44px; padding: 0; } }
 .ticket-other { font-size: 13px; font-weight: 600; color: var(--dim); margin: 4px 0 0 2px; }
 .agent-group { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--grid); border-radius: 12px; padding: 8px; } /* Finished: an agent on no ticket with the helpers it started (msg #1824) */
 .ticket-helper { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--grid); } /* an agent another agent in the card started */
@@ -1652,7 +1691,7 @@ button.group.plan-fold:hover { color: var(--text); }
 .plan-row-askbtn:hover .act-face { border-color: var(--accent); }
 /* a finger: 44 px to tap, drawn 22 px tall as the state is, so the card grows no line for it */
 @media (pointer: coarse) {
-  .plan-row .row-reply, .plan-row:hover .row-reply, .plan .plan-row-askbtn { display: flex; align-items: center; justify-content: flex-end; min-width: 44px; min-height: 44px; margin: -12px -6px -12px 0; padding: 0; background: none; border: 0; }
+  .plan-row .row-reply, .plan-row:hover .row-reply, .plan .plan-row-askbtn { display: flex; align-items: center; justify-content: flex-end; min-width: 44px; min-height: 44px; margin: -12px 0; padding: 0; background: none; border: 0; }
   .plan-row .row-reply .act-face { display: block; box-sizing: border-box; min-height: 22px; padding: 0 10px; line-height: 20px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
 }
 /* a narrow card (in em, so Text size counts): the button shrinks and the bar beside "2 of 5" goes, before a line is added */
@@ -2028,14 +2067,16 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .todo-group { margin: 8px 0 12px; border-left: 2px solid var(--grid); padding-left: 8px; }
 .todo-group > .row + .row { margin-top: 6px; }
 .todo-group.folded { margin-bottom: 4px; }
-.todo-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.todo-group-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-bottom: 8px; }
 button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; min-width: 0; color: var(--text); font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 600; }
 .todo-group-fold .caret { color: var(--dim); }
 .todo-group-kind { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
 @container todo-rows (max-width: 340px) { .todo-group-kind { display: none; } } /* to-do #2143: room for its Move button on the name's line, so the first to-do is a line higher */
 .todo-group-name { min-width: 0; overflow-wrap: anywhere; }
 .todo-group-count { font-family: var(--mono); font-size: 11px; color: var(--gold); border: 1px solid var(--grid); border-radius: 10px; padding: 0 8px; }
-.todo-group-move { font-size: 12px; }
+.todo-group-move { font-size: 12px; white-space: nowrap; }
+.todo-group-move .move-short { display: none; }
+@container todo-rows (max-width: 32em) { .todo-group-move .move-long { display: none; } .todo-group-move .move-short { display: inline; } } /* to-do #2663: room for the group's name beside it */
 .group-field .group-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .todo-detail .group-field .group-input { flex: 0 1 13em; width: 13em; min-width: min(100%, 11em); max-width: 100%; } /* to-do #2204: in em, so its placeholder is whole at every Text size */
 .todo-detail .group-field .group-edit { flex: 1 1 13em; } /* to-do #2204: with no room for the box beside "Group" (a phone at 320 px, Huge), the box goes under it, whole */
@@ -2522,18 +2563,13 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
 .more-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -4px -6px -4px 0; padding: 0; background: none; border: 1px solid transparent; border-radius: 10px; color: var(--dim); cursor: pointer; }
 .more-btn.on { color: var(--text); background: var(--panel2); border-color: var(--grid); }
 .more-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.row-menu, .ticket-menu { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 4px; }
-.ticket-menu { flex-basis: 100%; order: 3; margin-top: 0; }
-.row-menu .chip, .ticket-menu .chip { min-height: 44px; padding: 0 14px; font-size: 14px; border-radius: 10px; color: var(--text); white-space: nowrap; }
+.row-menu { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 4px; }
+.row-menu .chip { min-height: 44px; padding: 0 14px; font-size: 14px; border-radius: 10px; color: var(--text); white-space: nowrap; }
 .row-menu .chip:disabled { color: var(--dim); border-color: transparent; }
 .row-menu > .row-refs { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 0 auto 0 0; align-items: center; } /* its to-do and story chips at the left, the buttons at the right */
 .row.agent.phone-row > .row-head { flex-wrap: nowrap; align-items: center; }
 .row.agent.phone-row > .row-head > .row-btn { min-width: 0; }
 .row.agent.phone-row:not(.open) .status-line > .status-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; } /* a closed row: its title, one line of status, its bar (the UI review: 3 agents and the jobs line on a short phone) */
-.ticket-head:has(> .more-btn) { flex-wrap: wrap; }
-.ticket-head > .more-btn { order: 1; margin-left: auto; }
-.ticket-head:has(> .more-btn) > .ticket-toggle, .ticket-head:has(> .more-btn) > .ticket-line { flex: 1 1 0; min-width: 0; }
-.ticket-head:has(> .more-btn) > .ticket-meta { order: 2; flex-basis: 100%; padding-left: calc(1.1em + 6px); }
 .bg-jobs { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
 .bg-jobs-toggle { width: 100%; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; background: none; border: 0; border-top: 1px solid var(--grid); padding: 0 2px; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .bg-jobs-toggle:disabled { cursor: default; }
@@ -2545,7 +2581,7 @@ html.phone-typing .compose-row textarea { max-height: 6.5em; }
 .row.agent.phone-row:not(.open) > .row-head .title { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* the UI review: on a phone an agent under its card is a list line, not a card in a card; its ⋯ on the card's ⋯'s edge */
 .ticket > .row.agent.phone-row, .ticket > .ticket-helper > .row.agent.phone-row { background: none; border: 0; border-top: 1px solid var(--grid); border-radius: 0; padding: 4px 0 2px; }
-.ticket > .ticket-head:has(> .more-btn) { margin-bottom: 0; }
+.ticket:has(> .phone-row, > .ticket-helper > .phone-row) > .ticket-head { margin-bottom: 0; }
 .row.agent.phone-row > .progress { margin-top: 6px; }
 .row.agent.phone-row > .row-head > .row-btn { min-height: 44px; }
 /* To-do #2277 ("I have to scroll down to see any wip"; "layout of the imessage app is what im hoping for"): a phone under

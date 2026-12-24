@@ -495,7 +495,6 @@ renderOpen ph folds ws p =
       meta = todoLinks <> catMaybes
         [ (\x -> HH.span [ cls [ "ticket-extra" ], testId (tid <> ".extra") ] [ HH.text x ]) <$> (if t.kind == "jira" then Nothing else cardExtra c)
         , (\x -> HH.span [ cls [ "ticket-count" ], testId (tid <> ".count") ] [ HH.text x ]) <$> cardCount c
-        , if g == "finished" || isJust cardCauseNow || ph.on then Nothing else Just replyBtn -- UI review: on the meta line, so the title keeps its room (with a cause: at the end of the cause's line)
         , case cardCause p.tz p.now c of
             -- issue #435: the cause, named, a link to its row ("Stuck: job Start isolated stack… · quiet 22m")
             Just x | g /= "finished" ->
@@ -512,7 +511,6 @@ renderOpen ph folds ws p =
                     ]
                     [ HH.text (causeText x) ]
                 ]
-                <> (if ph.on then [] else [ replyBtn ]) -- to-do #2269: a phone's is behind the card's ⋯
             st -> (\x -> HH.span [ cls [ "ticket-state", "tone-" <> x.tone ], testId (tid <> ".state") ] [ HH.text x.text ]) <$> (case cardState c of
               Nothing | shut -> Just { text: groupWord g, tone: if g == "working" then "green" else "grey" } -- folded: still says how it stands
               _ -> (\x -> { text: x.word, tone: x.tone }) <$> st)
@@ -524,25 +522,24 @@ renderOpen ph folds ws p =
       cardCauseNow = if g == "finished" then Nothing else cardCause p.tz p.now c
       replyBtn =
         HH.button
-          [ cls [ "chip", "ticket-reply" ]
+          [ cls [ "row-reply", "ticket-reply" ]
           , HP.type_ HP.ButtonButton
           , HE.onClick \_ -> ReplyTo (replyToCard t title cardCauseNow)
           , HP.title ("Reply to Claude about " <> name <> " as a whole" <> maybe "" (\x -> ": your message quotes it and says what is " <> toLower x.word) cardCauseNow)
           , HP.attr (HH.AttrName "aria-label") ("Reply to " <> (if t.kind == "jira" then name else toLower name))
           , testId (tid <> ".reply")
           ]
-          [ HH.text (if ph.on && t.kind == "jira" then "Reply about " <> name else if t.kind /= "jira" then "Reply" else "Reply to it") ] -- to-do #2269: alone in a menu it names what it is about -- never a bare second "Reply" beside its rows'; "Ask Claude" is the one-tap question (to-do #2143)
+          -- to-do #2663: the Plan card's compact Reply (its aria-label names the card), never on a line of its own
+          [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩" ], HH.span [ cls [ "reply-word", "act-face" ] ] [ HH.text "Reply" ] ]
       -- msg #1840: a Finished card opens for this session only (FoldTicket's folds are kept)
       foldAct = if g == "finished" then OpenFinished t.key else FoldTicket t.key
       foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"
-      metaHtml = if null meta then [] else [ HH.span [ cls [ "ticket-meta" ] ] meta ]
+      -- to-do #2663: Reply ends the line of the card's facts; with no facts it ends the title's line
+      cardReply = if g == "finished" then [] else [ replyBtn ]
+      titleReply = if null meta then cardReply else []
+      metaHtml = if null meta then [] else [ HH.div [ cls [ "ticket-meta", clsIf (isJust cardCauseNow) "has-cause" ] ] ([ HH.span [ cls [ "ticket-facts" ] ] meta ] <> cardReply) ]
       titleSpan = maybe [] (\x -> [ HH.span [ cls [ "ticket-title" ], HP.title x, HP.attr (HH.AttrName "aria-label") x, testId (tid <> ".title") ] [ HH.text x ] ]) title
       chev = HH.span [ cls [ "chev" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (if shut then "▸" else "▾") ]
-      -- to-do #2269: on a phone Open and Reply sit behind the card's ⋯, a line of their own under its head while open
-      mkey = "ticket:" <> t.key
-      acts opens = opens <> (if g == "finished" then [] else [ replyBtn ])
-      phoneMore opens = if ph.on && not (null (acts opens)) then [ moreBtn mkey name (tid <> ".more") ] else []
-      phoneMenu opens = if ph.on && menuShown mkey && not (null (acts opens)) then [ HH.div [ cls [ "ticket-menu" ], HP.id (domId ("menu:" <> mkey)), testId (tid <> ".menu") ] (acts opens) ] else if ph.on then [] else opens
     in
       case t.kind of
         -- story #359: a Jira card is headed by its key, a link to the ticket in Jira; a link inside the fold button
@@ -567,11 +564,10 @@ renderOpen ph folds ws p =
                         Nothing -> HH.span [ cls [ "ticket-name" ], testId (tid <> ".name") ] [ HH.text name ]
                     ]
                       <> map (\x -> HH.span [ cls [ "ticket-title", "ticket-title-tap" ], HE.onClick \_ -> foldAct, HP.title (maybe "" identity title <> "\n" <> foldWords), testId (tid <> ".title") ] [ HH.text x ]) (maybe [] pure title)
+                      <> titleReply
                   )
               ]
-                <> phoneMore []
                 <> metaHtml
-                <> phoneMenu []
             )
         -- to-do #2307: "#41" is the link that opens the to-do (or story); no Open button. A link inside the fold button
         -- would be invalid HTML, so (as on a Jira card) the chevron is its own button and a tap on the title folds too
@@ -599,11 +595,10 @@ renderOpen ph folds ws p =
                       , nameEl
                       ]
                         <> map (\x -> HH.span [ cls [ "ticket-title", "ticket-title-tap" ], HE.onClick \_ -> foldAct, HP.title (name <> ": " <> x <> "\n" <> foldWords), HP.attr (HH.AttrName "aria-label") x, testId (tid <> ".title") ] [ HH.text x ]) (maybe [] pure title)
+                        <> titleReply
                     )
                 ]
-                  <> phoneMore []
                   <> metaHtml
-                  <> phoneMenu []
               )
 
   -- msg #806: an agent's Job rows fold into one line under it (its chevron; from 2 jobs up unless he chose otherwise);

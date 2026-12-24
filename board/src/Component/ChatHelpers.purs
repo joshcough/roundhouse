@@ -97,6 +97,7 @@ import Data.Array as A
 import Data.Foldable (maximum)
 import Data.Map as M
 import Utils.DataFold (quoteText)
+import Utils.Details (foldNote)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), trim)
 import Data.String as S
@@ -453,7 +454,7 @@ type ReplyRows = { todos :: Array Todo, agents :: Array Agent, changes :: Array 
 replyOf :: Item -> Maybe Reply
 replyOf = case _ of
   Mine x -> Just { kind: "msg", id: x.id, ref: "", snippet: if x.text == "" && not (null x.shots) then "📷 picture" else if x.text == "" && not (null x.files) then "File: " <> S.joinWith ", " (map _.name x.files) else short x.text }
-  Theirs x -> Just { kind: "note", id: x.id, ref: "", snippet: short (questionQuote x.text) }
+  Theirs x -> Just { kind: "note", id: x.id, ref: "", snippet: short (questionQuote (foldNote x.text).shown) }
   Separator _ -> Nothing
   Trace _ -> Nothing
 

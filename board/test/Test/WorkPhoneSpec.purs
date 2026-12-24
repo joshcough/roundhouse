@@ -71,19 +71,16 @@ spec = describe "Work on a phone (to-do #2269)" do
     (at f "testid=ai.agents.row.b1" < at f "testid=ai.agents.row.w1") `shouldEqual` true
     length (filter (\x -> x == "testid=ai.agents.more.w1" || x == "testid=ai.agents.ticket.working.todo:41.more") f) `shouldEqual` 0
     map (\x -> elem x f) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.ticket.working.todo:41.reply", "testid=ai.agents.ticket.working.todo:41.open" ] `shouldEqual` [ true, true, true ]
-  it "on a phone a card's and a row's buttons sit behind its ⋯, one open at a time" do
+  it "on a phone a row's buttons sit behind its ⋯, one open at a time; a card's one button, Reply, is on its head (to-do #2663)" do
     let
       shut = htmlFacts (AgentsPanel.renderPhone phone [] [] (props rows))
       rowOpen = htmlFacts (AgentsPanel.renderPhone phone { menu = Just "agent:w1" } [] [] (props rows))
-      cardOpen = htmlFacts (AgentsPanel.renderPhone phone { menu = Just "ticket:todo:41" } [] [] (props rows))
       ids = [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.ticket.working.todo:41.reply", "testid=ai.agents.ticket.working.todo:41.open" ]
-    map (\x -> elem x shut) [ "testid=ai.agents.more.w1", "testid=ai.agents.ticket.working.todo:41.more" ] `shouldEqual` [ true, true ]
-    map (\x -> elem x shut) ids `shouldEqual` [ false, false, true ] -- to-do #2307: the card's #41 link is always in view
-    map (\x -> elem x rowOpen) ([ "testid=ai.agents.menu.w1" ] <> ids) `shouldEqual` [ true, true, false, true ]
-    map (\x -> elem x cardOpen) ([ "testid=ai.agents.ticket.working.todo:41.menu" ] <> ids) `shouldEqual` [ true, false, true, true ]
-  it "an opened row keeps its ⋯ on a phone; the card's menu names what its Reply is about" do
+    map (\x -> elem x shut) [ "testid=ai.agents.more.w1", "testid=ai.agents.ticket.working.todo:41.more" ] `shouldEqual` [ true, false ]
+    map (\x -> elem x shut) ids `shouldEqual` [ false, true, true ] -- to-do #2307: the card's #41 link is always in view
+    map (\x -> elem x rowOpen) ([ "testid=ai.agents.menu.w1" ] <> ids) `shouldEqual` [ true, true, true, true ]
+    elem "text=Reply" shut `shouldEqual` true
+  it "an opened row keeps its ⋯ on a phone" do
     let
       f = htmlFacts (AgentsPanel.renderPhone phone [] [] ((props rows) { open = [ "w1" ] }))
-      m = htmlFacts (AgentsPanel.renderPhone phone { menu = Just "ticket:story:acme/app#282" } [] [] (props rows))
     map (\x -> elem x f) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.more.w1" ] `shouldEqual` [ false, true ]
-    elem "text=Reply" m `shouldEqual` true

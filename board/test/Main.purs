@@ -84,6 +84,7 @@ import Test.TodoGraphSpec as TodoGraph
 import Test.TypingSpec as Typing
 import Test.ReplySpec as Reply
 import Test.DataFoldSpec as DataFold
+import Test.DetailsSpec as Details
 import Test.RowActionsSpec as RowActions
 import Test.ShotsSpec as Shots
 import Test.ChatSteadySpec as ChatSteady
@@ -124,6 +125,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   CompactTodos.spec
   CompactHeader.spec
   DataFold.spec
+  Details.spec
   Fixtures.spec
   ServedContract.spec
   ChangeTree.spec

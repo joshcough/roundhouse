@@ -51,7 +51,16 @@ Tailscale, push) is [docs/install.md](docs/install.md). Every CLI command and fl
 
 ## Screenshots
 
-All with made-up data. More, with what each panel does, in [docs/setup.md](docs/setup.md#5-the-web-board).
+A real afternoon, December 24, 2026: nine agents at once, run from a phone. This is the board's Work
+panel at web, iPad and phone size.
+
+![Nine agents at work, the web board](docs/images/nine-agents-web.png)
+
+| iPad size | Phone size |
+|---|---|
+| <img src="docs/images/nine-agents-ipad.png" width="480" alt="Nine agents at work, iPad size"> | <img src="docs/images/nine-agents-phone.png" width="240" alt="Nine agents at work, phone size"> |
+
+The rest have made-up data. More, with what each panel does, in [docs/setup.md](docs/setup.md#5-the-web-board).
 
 | Chat with an approval and a question card | Work: agents, their steps, watchers | Work: a finished worker's report |
 |---|---|---|

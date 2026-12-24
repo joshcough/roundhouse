@@ -626,8 +626,8 @@ async function composerRun(port, out) {
   let failed = 0;
   const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
   const dock = chat => ({v: 1, tree: {s: "row", kids: [{w: chat, t: "chat"}, {w: (1 - chat) / 3, t: "agents"}, {w: (1 - chat) / 3, t: "todos"}, {w: (1 - chat) / 3, t: "mrs"}]}, homes: {}});
-  const SPEAK = `(() => { document.documentElement.classList.add("nr-app"); const row = document.querySelector(".compose-row"); if (!row.querySelector(".speak")) { const s = document.createElement("button"); s.className = "speak"; s.type = "button"; s.title = "Dictate a message"; s.setAttribute("aria-label", "Speak"); s.setAttribute("aria-pressed", "false"); s.dataset.testid = "ai.chat.speak"; s.textContent = "Speak"; row.insertBefore(s, row.querySelector("textarea")); } })()`;
-  const MEASURE = `JSON.stringify((() => { const r = e => { const x = document.querySelector(e).getBoundingClientRect(); return {x: Math.round(x.left), y: Math.round(x.top), w: Math.round(x.width), h: Math.round(x.height)}; }; return {lane: r('[data-testid="board.lane.chat"]'), box: r(".compose-row textarea"), attach: r(".compose-row .attach"), speak: r(".compose-row .speak"), send: r(".compose-row .send")}; })())`;
+  const SPEAK = `(() => { document.documentElement.classList.add("nr-app"); const row = document.querySelector(".compose-row"); if (!row.querySelector(".speak")) { const s = document.createElement("button"); s.className = "speak"; s.type = "button"; s.title = "Dictate a message"; s.setAttribute("aria-label", "Speak"); s.setAttribute("aria-pressed", "false"); s.dataset.testid = "ai.chat.speak"; s.textContent = "Speak"; row.insertBefore(s, row.querySelector("#composer")); } })()`;
+  const MEASURE = `JSON.stringify((() => { const r = e => { const x = document.querySelector(e).getBoundingClientRect(); return {x: Math.round(x.left), y: Math.round(x.top), w: Math.round(x.width), h: Math.round(x.height)}; }; return {lane: r('[data-testid="board.lane.chat"]'), box: r("#composer"), attach: r(".compose-row .attach"), speak: r(".compose-row .speak"), send: r(".compose-row .send")}; })())`;
   const cases = [{w: 1366, chat: 0.25, name: "4 equal lanes"}, {w: 1366, chat: 320 / 1366, name: "Chat at its narrowest"}, {w: 1920, chat: 0.3, name: "a wide lane"}];
   try {
     for (const c of cases) {
@@ -665,12 +665,12 @@ async function focusRun(port, out) {
   const url = `http://127.0.0.1:${port}/board/`;
   let failed = 0;
   const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
-  const SPEAK = `(() => { document.documentElement.classList.add("nr-app"); const row = document.querySelector(".compose-row"); if (!row.querySelector(".speak")) { const s = document.createElement("button"); s.className = "speak"; s.type = "button"; s.textContent = "Speak"; row.insertBefore(s, row.querySelector("textarea")); } })()`;
+  const SPEAK = `(() => { document.documentElement.classList.add("nr-app"); const row = document.querySelector(".compose-row"); if (!row.querySelector(".speak")) { const s = document.createElement("button"); s.className = "speak"; s.type = "button"; s.textContent = "Speak"; row.insertBefore(s, row.querySelector("#composer")); } })()`;
   const MEASURE = `JSON.stringify((() => { const r = e => { const n = document.querySelector(e); if (!n) return null; const x = n.getBoundingClientRect(); return {x: Math.round(x.left), w: Math.round(x.width)}; };
     const small = [...document.querySelectorAll("textarea, select, input")].filter(n => !/^(checkbox|radio|file|range|button|submit|hidden)$/.test(n.type)).map(n => [n.className || n.tagName, parseFloat(getComputedStyle(n).fontSize)]).filter(([, s]) => s < 16);
     const se = document.scrollingElement;
     return {coarse: matchMedia("(pointer: coarse)").matches, focus: document.activeElement && document.activeElement.id, font: parseFloat(getComputedStyle(document.getElementById("composer")).fontSize), small,
-      sideways: Math.max(se.scrollWidth, document.body.scrollWidth) - innerWidth, vw: innerWidth, box: r(".compose-row textarea"), attach: r(".compose-row .attach"), speak: r(".compose-row .speak"), send: r(".compose-row .send")}; })())`;
+      sideways: Math.max(se.scrollWidth, document.body.scrollWidth) - innerWidth, vw: innerWidth, box: r("#composer"), attach: r(".compose-row .attach"), speak: r(".compose-row .speak"), send: r(".compose-row .send")}; })())`;
   try {
     for (const w of PHONE_WIDTHS) {
       const h = 900, kb = 380;   // a phone with the keyboard up: the page gets the top part
@@ -2310,7 +2310,7 @@ export const TIDY_MEASURE = `JSON.stringify((() => {
     projectSelect: q(".board > .tabs .proj-select"), laneHead: q(".pane.p-chat .lane-head"),
     starAll: [...document.querySelectorAll('[data-testid$="chat.all"]')].filter(vis).map(r)[0] || null,
     starStarred: [...document.querySelectorAll('[data-testid$="chat.starred"]')].filter(vis).map(r)[0] || null,
-    hfRow: r(hfRow), hfMini: q(".compose-row .hf-mini"), composer: q(".chat .composer"), box: q(".compose-row textarea"), attach: q(".compose-row .attach"),
+    hfRow: r(hfRow), hfMini: q(".compose-row .hf-mini"), composer: q(".chat .composer"), box: q("#composer"), attach: q(".compose-row .attach"),
     speak: q(".compose-row .speak"), send: q(".compose-row .send"), sideways: document.scrollingElement.scrollWidth - innerWidth}; })())`;
 async function tidyRun(port, out, baseline) {
   fs.mkdirSync(out, {recursive: true});

@@ -125,6 +125,7 @@ type SettingsView =
   , shownTabs :: Array { lane :: Lane, name :: String } -- the tabs on the lane bar now (Hide a tab, here too: a phone draws no ⋯)
   , history :: String -- story #213: how much chat history this device keeps, and the bound ("": not read yet)
   , transcript :: { busy :: Boolean, line :: String, saved :: Boolean, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript
+  , messageBox :: { on :: Boolean, works :: Boolean } -- #527: formatting as he types in the message box; whether this page can
   }
 
 -- | One section of the sheet: its id (data-testid "board.settings.<id>"), title and body.
@@ -176,7 +177,7 @@ sections v =
     -- alone (no shell), or its own Link shell (it pastes the pairing text and has a This Mac); never an app (its
     -- Notifications tab holds its own)
     <> (if not v.shell.app || (v.shell.paste && not v.shell.alone) then [ browserNotifySection ] else [])
-    <> [ tabsSection v, historySection v, transcriptSection v ]
+    <> [ messageBoxSection v, tabsSection v, historySection v, transcriptSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
@@ -316,6 +317,26 @@ sheet v =
 -- | Display (General's first section): Text size, in a card.
 displaySection :: forall w. SettingsView -> Section w
 displaySection v = { id: "display", title: "", body: [ textSizeRow (fromMaybe Default v.shell.textSize) ] }
+
+-- | #527: Message box (General, under Text size): formatting as he types, or the plain text box. Kept on this device.
+messageBoxSection :: forall w. SettingsView -> Section w
+messageBoxSection v =
+  { id: "messagebox"
+  , title: ""
+  , body:
+      [ HH.div [ cls [ "settings-card", "settings-messagebox" ], testId "board.messageBox" ]
+          [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Message box" ]
+          , HH.div [ cls [ "bridge-setting" ] ]
+              [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
+                  [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked v.messageBox.on, HE.onChecked RichBoxSet, testId "board.messageBox.rich" ]
+                  , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Show formatting as you type" ]
+                  , HH.span [ cls [ "dim", "bridge-note" ] ] [ HH.text "Code, bold, italic and lists take their look in the box. What is sent is the same either way. On from the start on a computer, off on a phone or tablet." ]
+                  ]
+              , if v.messageBox.on && not v.messageBox.works then HH.div [ cls [ "bridge-note", "pref-status" ], testId "board.messageBox.status" ] [ HH.text "Not working on this page, so the plain box is used. Opening the board again tries it again." ] else HH.text ""
+              ]
+          ]
+      ]
+  }
 
 -- | Story #213: Chat history (General, under Hidden tabs): how many messages and notes this device keeps and their
 -- | size, with the bound (Utils/History.js sizeLine). Read each time Settings opens.

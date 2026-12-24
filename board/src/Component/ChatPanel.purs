@@ -86,6 +86,9 @@ type Props =
   , waitingUp :: Boolean
   -- | #1999 (Component.NoteQuestions): each note's questions (--ask), drawn as a card in the note
   , noteQs :: Map Int (Array NoteQ)
+  -- | #527: draw the box that shows formatting as he types; offer to make the paste in it a code block
+  , rich :: Boolean
+  , boxOffer :: Boolean
   , newPill :: Boolean
   , newCount :: Int -- to-do #2726: how many are unread, below what he sees (the pill says "New message" for one)
   , unreadLines :: Array Unread.Line -- to-do #2726: the "New" line over the first unread message
@@ -251,6 +254,12 @@ render p =
             Nothing -> HH.text ""
         , if null p.shots then HH.text "" else HH.div [ cls [ "shot-tray" ], testId "ai.chat.shots" ] (map shot p.shots)
         , if null troubles then HH.text "" else HH.div [ cls [ "shot-troubles" ], testId "ai.chat.shots.troubles" ] (map troubleLine troubles)
+        , if p.rich && p.boxOffer then
+            HH.div [ cls [ "box-offer" ], testId "ai.chat.codeOffer" ]
+              [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HE.onClick \_ -> BoxMakeCode, testId "ai.chat.codeOffer.make" ] [ HH.text "Make it a code block" ]
+              , HH.button [ cls [ "about-clear" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HE.onClick \_ -> BoxOfferClose, HP.title "Leave the paste as it is", HP.attr (HH.AttrName "aria-label") "Leave the paste as it is", testId "ai.chat.codeOffer.close" ] [ HH.text "✕" ]
+              ]
+          else HH.text ""
         , HH.div [ cls [ "compose-row" ] ]
             [ if p.attachMenu then
                 HH.button
@@ -285,7 +294,26 @@ render p =
                   ]
                   [ HH.text (if p.listening then "Stop" else "Speak") ]
               else HH.text ""
-            , HH.textarea
+            -- #527: the box that shows formatting (Utils.MessageBox) answers to the same properties and events; off (or on
+            -- a page that cannot run it), the plain text box below, as it always was
+            , if p.rich then HH.element (HH.ElemName "message-box")
+                [ HP.id "composer"
+                , HP.ref (H.RefLabel "composer")
+                , HP.prop (HH.PropName "value") p.draft
+                , HP.prop (HH.PropName "readOnly") p.listening
+                , HP.attr (HH.AttrName "data-placeholder") "Message Claude"
+                , HP.attr (HH.AttrName "aria-placeholder") "Message Claude"
+                , HP.title "Return sends; Shift-Return makes a new line"
+                , HE.onValueInput DraftInput
+                , HE.onKeyDown ComposerKey
+                , HE.handler (EventType "paste") ComposerPaste
+                , HE.handler (EventType "box-offer") \_ -> BoxOffer
+                , HE.handler (EventType "box-broken") \_ -> BoxBroken
+                , testId "ai.chat.composer"
+                , HP.attr (HH.AttrName "aria-label") "Message"
+                ]
+                []
+              else HH.textarea
                 [ HP.id "composer"
                 , HP.ref (H.RefLabel "composer")
                 , HP.value p.draft

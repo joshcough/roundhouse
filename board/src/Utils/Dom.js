@@ -197,7 +197,7 @@ const caretIntoView = el => {
 
 export const growComposer = rule => () => {
   const fit = el => {
-    if (!el || el.id !== "composer") return;
+    if (!el || el.id !== "composer" || el.localName === "message-box") return; // #527: that box grows and scrolls by board.css
     if (!el.offsetParent) { el.style.height = ""; return; } // hidden pane: nothing to measure (it is fitted on focus)
     const top = el.scrollTop;
     // to-do #2291: the "auto" below shrinks the box for a moment, the log over it grows, and a log at its end has its

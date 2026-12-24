@@ -986,7 +986,7 @@ function todosActOne(box, id, action, now, body, findAgent, findChange, mine) {
   t.done = false;
   if (t.closedByStep) { const x = (t.stepState || [])[t.closedByStep - 1]; if (x) { delete x.done; delete x.by; delete x.at; delete x.value; } delete t.closedByStep; } // to-do #295: the row's Undo after its last step closed it
   delete t.work; // his un-tick overrules a worker's: the row is open again, linked to nobody
-  delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.outcome; delete t.unseen; delete t.catchUp; delete t.picked;
+  delete t.doneAt; delete t.doneBy; delete t.doneNote; delete t.outcome; delete t.unseen; delete t.catchUp; delete t.picked; delete t.pickedFree;
   if (t.source === "question") questionFollowUpUndo(box, t); // to-do #1052: his un-tick takes back an untouched follow-up
   undismiss(t);
   delete t.ended; // issue #52: he un-ticked it, so it is still needed
@@ -1254,7 +1254,7 @@ function todoRun(box, t, now, by) {
   t.notBefore = nextDue(t.every, now);
   t.blk = true;
   t.runs = n; t.lastRun = now;
-  for (const k of ["readyAt", "pushedAt", "work", "ended", "closedByStep", "picked", "attention", "turnAt", "doneAt", "doneBy", "doneNote", "outcome", "unseen", "catchUp"]) delete t[k];
+  for (const k of ["readyAt", "pushedAt", "work", "ended", "closedByStep", "picked", "pickedFree", "attention", "turnAt", "doneAt", "doneBy", "doneNote", "outcome", "unseen", "catchUp"]) delete t[k];
   if (t.stepState) t.stepState = t.stepState.map(x => { const {done, by: _by, at, value, back, ...keep} = x || {}; return keep; });
   t.rev = ++box.last;
   return rec;
@@ -1263,7 +1263,7 @@ function todoTickPlain(box, t, now, by = null) {
   t.done = true;
   t.doneAt = now;
   delete t.closedByStep; // to-do #295: set again by the step tick that called this
-  delete t.picked; // to-do #683: set again by the option pick that called this
+  delete t.picked; delete t.pickedFree; // to-do #683: set again by the option pick that called this
   if (by) { t.doneBy = by.doneBy; if (by.doneNote) t.doneNote = by.doneNote; else delete t.doneNote; } else { delete t.doneBy; delete t.doneNote; }
   if (by && by.outcome) t.outcome = by.outcome; else delete t.outcome;
   catchUpMark(t);
@@ -2243,11 +2243,16 @@ export function todosNoteImages(box, findNote) {
 // Story #361: `answers` is the board's explicit choice on a reply. true: his words answer it even when they name no option
 // (the row he replied on, or the one open question of the note he replied to; a note with more open questions than one
 // takes only an option pick, as before; a row already closed, timed out or decided by Claude, takes only an option pick
-// too). The answered row keeps his words as `picked`, so --todo-undo refuses it like an option pick. false: a comment, nothing closes (not even an option's word). Absent (an older
+// too). The answered row keeps his words as `picked` with `pickedFree` (to-do #2487: the coordinator's --todo-undo may reopen it; a reply that asks back never closes it, replyAsks). false: a comment, nothing closes (not even an option's word). Absent (an older
 // client): the option rule above. A free answer is his words on one line, at most QUESTION_FREE_ANSWER_MAX characters.
 export const QUESTION_FREE_ANSWER_MAX = 200;
 const optionKey = s => String(s || "").replace(/\s+/g, " ").trim().replace(/\s*\(recommended\)$/i, "").toLowerCase();
 export const questionPick = (t, text) => { const k = optionKey(text); return k ? (t.options || []).find(o => optionKey(o) === k) || "" : ""; };
+// To-do #2487: his reply that is itself a question ("What does after saves mean") never answers one: it ends with "?" or
+// starts with a question word (after trimming; the lines that carry his pictures and files aside). A plain yes ("do it")
+// is an answer, not a question. Such a reply stays a message on the question, which stays open.
+const ASKS_RX = /^(?:what|why|how|which|who|when|where|can|could|does|do|is|are)\b/i;
+export const replyAsks = text => { const s = String(text || "").replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); return !!s && !PLAIN_YES_RX.test(s) && (/\?$/.test(s) || ASKS_RX.test(s)); };
 const freeAnswer = text => { const s = String(text || "").replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); /* his words only: the lines that carry his pictures and files are not the answer */ return s.length > QUESTION_FREE_ANSWER_MAX ? s.slice(0, QUESTION_FREE_ANSWER_MAX - 1).trimEnd() + "…" : s; };
 export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Date.now(), text = "", {answers} = {}) {
   const out = [];
@@ -2255,15 +2260,16 @@ export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Dat
   const isLate = t => t.done && QUESTION_LATE_OUTCOMES.includes(t.outcome); // his pick after it timed out or Claude closed it: it is his answer now
   const named = box.todos.filter(t => (!t.done || isLate(t)) && t.source === "question" && !t.ask && ((note > 0 && t.note === note) || (todo > 0 && t.id === todo)));
   const open = named.filter(t => !t.done);
-  const free = answers === true && open.length === 1 ? freeAnswer(text) : ""; // one open question he plainly answered
+  const free = answers === true && open.length === 1 && !replyAsks(text) ? freeAnswer(text) : ""; // one open question he plainly answered (to-do #2487: a reply that asks back answers nothing)
   for (const t of named) {
     const late = isLate(t);
     if (!box.todos.includes(t)) continue;
     if (late && free) continue; // his marked answer is for the one open question, never a closed one beside it
-    const pick = questionPick(t, text) || (late ? "" : free); // a closed (late) row takes only an option pick
+    const option = questionPick(t, text), pick = option || (late ? "" : free); // a closed (late) row takes only an option pick
     if (!pick) continue; // a reply, not a pick: linked only
     todoTick(box, t, now, {doneBy: "source", outcome: "answered", doneNote: clip("Answered: " + pick + (late ? " (after: " + (t.doneNote || t.outcome) + ")" : ""), TODO_NOTE_MAX)});
     t.picked = pick;
+    if (!option) t.pickedFree = true; // to-do #2487: his free words, not an option: the coordinator may reopen it (questionReopenable)
     questionFollowUp(box, t, pick, now);
     out.push(t.id);
   }
@@ -2339,7 +2345,8 @@ function questionFollowUpUndo(box, q) {
 // The coordinator's --todo-undo on a question row (to-do #683): a done note row closed by anything but his own option pick
 // or his own tick (a reply taken for an answer before #683, a timeout, Claude's --question-close, superseded) may be
 // opened again from this Mac. Card rows: never (the card closed it; the row mirrors the card).
-export const questionReopenable = t => !!t && t.source === "question" && !t.ask && !!t.done && !t.dismissedAt && !!t.doneBy && !t.picked;
+// To-do #2487: a row his free-text reply closed (pickedFree) may be reopened too; his option pick still may not.
+export const questionReopenable = t => !!t && t.source === "question" && !t.ask && !!t.done && !t.dismissedAt && !!t.doneBy && (!t.picked || !!t.pickedFree);
 // The startup sweep: result rows are records (born done now), so one an older bridge left open is ticked. Pure. Answers the ticked ids.
 export function todosSweepResults(box, now = Date.now()) {
   const out = [];

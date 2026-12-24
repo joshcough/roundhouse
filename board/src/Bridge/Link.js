@@ -186,6 +186,7 @@ export const ROUTES = new Set([
   "GET /v1/diff", // story #322: Changes on a Work or MRs row
   "POST /v1/session/compact", // to-do #516, #1492: Compact
   "POST /v1/session/clear", "POST /v1/session/restart", // to-do #1834: Clear and Restart
+  "POST /v1/pacing", // to-do #2489: the usage popover's Pacing (a paired device's tap)
 ]);
 export const ID_ROUTES = [
   ["POST", /^\/v1\/todos\/[1-9][0-9]{0,8}\/action$/],

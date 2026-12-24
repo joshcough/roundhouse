@@ -1,0 +1,2 @@
+- A question's follow-up row no longer reads as his answer echoed back: `--ask` now needs `--title "<short job title>"` (the CLI refuses without it), and his own free words never go in the follow-up's title; only a picked option follows the job title (to-do #2469).
+- Plan: every row of Up next and Later has a Reply button (44 px on a phone): it opens the chat box tagged for that to-do, story or worker, as Reply on the To do tab does (to-do #2469).

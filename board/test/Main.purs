@@ -48,12 +48,14 @@ import Test.PlanSpec as Plan
 import Test.PlanLiveSpec as PlanLive
 import Test.PlanOrderSpec as PlanOrder
 import Test.PlanAskSpec as PlanAsk
+import Test.PlanReplySpec as PlanReply
 import Test.TodoDetailSpec as TodoDetail
 import Test.JobPartsSpec as JobParts
 import Test.TodoTimesSpec as TodoTimes
 import Test.TodoPicturesSpec as TodoPictures
 import Test.PicViewerSpec as PicViewer
 import Test.TodoStepsSpec as TodoSteps
+import Test.TodoFinishSpec as TodoFinish
 import Test.TodoTurnSpec as TodoTurn
 import Test.TodoIdleSpec as TodoIdle
 import Test.NeedsCountSpec as NeedsCount
@@ -135,6 +137,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoPictures.spec
   PicViewer.spec
   TodoSteps.spec
+  TodoFinish.spec
   TodoTurn.spec
   TodoIdle.spec
   NeedsCount.spec
@@ -207,6 +210,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   PlanLive.spec
   PlanOrder.spec
   PlanAsk.spec
+  PlanReply.spec
   Shots.spec
   ChatSteady.spec
   Upload.spec

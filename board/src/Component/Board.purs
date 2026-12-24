@@ -164,7 +164,7 @@ import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
 import Utils.CardDrag as CardDrag
-import Utils.Dom (placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.History as History
@@ -305,6 +305,7 @@ type State =
   , ticking :: Array Int
   , stepDrafts :: Map String String -- to-do #295: input steps' fields as typed, by "<row>:<step>"
   , undo :: Maybe { id :: Int, title :: String, done :: Boolean, dismissed :: Boolean, at :: Number }
+  , holds :: Array TH.Held -- to-do #2475: rows his own tick moved out of the tab on screen, drawn where they were until he has moved on
   , moveUndo :: Maybe TH.MoveUndo -- to-do #2133: the last move to Later or back, while its toast (with Undo) shows: 15 s, longer while the mouse or the keyboard is on it
   , moveShownAt :: Number -- when that toast appeared (moveUndo.at is pushed on while it is held): a press on Undo within 0.4 s of it is the second half of the one that moved them
   , rowMoveAt :: Number -- the last press on a row's Bring back or Move to Later: one within 0.4 s of it is the same double press, now over the next row
@@ -575,6 +576,7 @@ initialState i =
   , ticking: []
   , stepDrafts: M.empty
   , undo: Nothing
+  , holds: []
   , moveUndo: Nothing
   , moveShownAt: 0.0
   , rowMoveAt: 0.0
@@ -836,7 +838,7 @@ header s =
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
     , SessionMenu.menu (sessionIn s)
     , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
-    , PlanPopover.popover s.tz s.now s.planPop { editable: not s.native, error: s.pacingError, draft: s.pacingDraft } (s.status >>= _.plan)
+    , PlanPopover.popover s.tz s.now s.planPop { editable: true, error: s.pacingError, draft: s.pacingDraft } (s.status >>= _.plan)
     , if s.connPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ConnPopover false, testId "board.connBackdrop" ] [] else HH.text ""
     , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell, why: relayWhy, tried: relayTriedWords }
     ]
@@ -1365,7 +1367,7 @@ finishedOf s = case s.finishedCounts of
   Nothing -> s.finished
 
 todosProps :: State -> TodosPanel.Props
-todosProps s = { refs: refsOf s, todos: projTodos s, tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, scope: Proj.scopeWords s.project, images: s.images, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, dropAsk: s.dropAsk, changeOne: (changeWordsOf s).one }
+todosProps s = { held: TH.heldLines s.holds s.todos, refs: refsOf s, todos: TH.holdRows s.holds (projTodos s), tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, scope: Proj.scopeWords s.project, images: s.images, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, dropAsk: s.dropAsk, changeOne: (changeWordsOf s).one }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -1409,7 +1411,7 @@ toast s = case s.starError of
   Nothing -> toastRest s
 
 toastRest :: forall w. State -> HH.HTML w Action
-toastRest s = case s.reactError, s.tickError, (if maybe false (\m -> maybe true (\u -> u.at <= m.at) s.undo) s.moveUndo then Nothing else s.undo) of
+toastRest s = case s.reactError, s.tickError, (if maybe false (\m -> maybe true (\u -> u.at <= m.at) s.undo) s.moveUndo then Nothing else s.undo >>= \u -> if any (\h -> h.id == u.id) s.holds && elem u.id s.openTodos then Nothing else Just u) of -- to-do #2475: a held row carries its own Undo; the toast takes over when it leaves
   Just e, _, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.reactError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Reaction not sent: " <> e.text) ]
   _, Just e, _ -> HH.div [ cls [ "toast", "bad" ], testId "board.tickError", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not changed: " <> e.text) ]
   _, _, Just u -> HH.div [ cls [ "toast" ], testId "board.undo", HP.attr (HH.AttrName "role") "status" ]
@@ -1640,6 +1642,11 @@ handleAction = case _ of
     when (maybe false (\c -> maybe false (\k -> k.watcher.state == "running" || isJust k.live) c.card && ad.now - c.loadedAt >= 1500.0) ad.watcherCard) (handleAction WatcherCardLoad)
     when (ad.settingsOpen && maybe false _.scanning ad.tokensPage && maybe true (\t -> ad.now - t >= 3000.0) ad.tokensAt) (handleAction (TokensLoad false)) -- Settings > Tokens: every 3 s while the count runs
     held <- if isJust ad.moveUndo then liftEffect (matchesAny ".toast-move:hover, .toast-move :focus-visible") else pure false
+    -- to-do #2475: a held row stays while the pointer or the keyboard is on the list or a tick is on its way, and leaves holdMs after
+    listHeld <- if null ad.holds then pure false else if not (null ad.ticking) then pure true else liftEffect (pointerOrFocusIn "[data-testid=\"ai.todos.panel\"] .rows")
+    -- on the state as it is now, never on `ad`: a tick answered meanwhile has added its hold (review: a row left under a resting pointer)
+    if listHeld then H.modify_ \st -> st { holds = (TH.holdsTick true st.now st.holds).stay }
+    else releaseHolds (\h -> not (null (TH.holdsTick false ad.now [ h ]).go))
     H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
@@ -1896,6 +1903,7 @@ handleAction = case _ of
       Right j -> for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = (merge st.agents page { last = st.agents.last }), olderMore = page.more, skipped = st.skipped + page.agents.skipped }
       Left e -> failed e
   TodoTab t -> do
+    releaseHolds (const true) -- to-do #2475: another tab is moving on
     H.modify_ _ { todoTab = t, cursor = Nothing }
     liftEffect (Prefs.set "todoTab" (tabId t))
   TodoFrom x -> do
@@ -2579,6 +2587,14 @@ handleAction = case _ of
       H.modify_ _ { undo = Nothing }
       tick u.id (not u.done)
       H.modify_ _ { undo = Nothing }
+  UndoHeld id -> do -- to-do #2475: the hold stays until the bridge has put the row back, so the card never leaves his pointer
+    s <- H.get
+    for_ (find (\h -> h.id == id) s.holds) \h -> for_ (find (\t -> t.id == id) s.todos) \t -> do
+      focused <- liftEffect focusedTestId
+      if t.done /= h.wasDone then tick id h.wasDone else for_ h.step \n -> tickStep id n false Nothing
+      -- the keyboard pressed Undo, which is gone: the focus goes to the box that was un-ticked (never to whatever row the redraw put there)
+      when (focused == "ai.todos.finished.undo." <> show id) (liftEffect (refocusTestId (maybe ("ai.todos.done." <> show id) (\n -> "ai.todos.steptick." <> show id <> "." <> show n) h.step)))
+      H.modify_ \st -> st { undo = Nothing, holds = filter (\x -> x.id /= id || any (\r -> r.id == id && tabOf r /= x.from) st.todos) st.holds } -- refused: still held
   ToggleAgent id -> do
     H.modify_ \st -> st { openAgents = if elem id st.openAgents then delete id st.openAgents else cons id st.openAgents, cursor = Just ("agent:" <> id) }
     loadImages
@@ -3286,16 +3302,43 @@ tick id done = do
     for_ (find (\t -> t.id == id && canTick t) s0.todos) \row -> do -- only a tap the bridge takes (its served `actions`): never an issue, plan, ci or question card row
       -- story #324: a recurring row stays where it is (the bridge re-arms it and puts the run in Done), and has no Undo
       let repeats = isJust row.repeat
-      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id && not repeats then t { done = done } else t) st.todos, tickError = Nothing, undo = Nothing }
+      let hold = TH.holdOf s0.now Nothing row (TH.holdRows s0.holds s0.todos)
+      focused <- liftEffect focusedTestId -- the keyboard was on a control of the list: it is again after the tick (to-do #2475)
+      H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id && not repeats then t { done = done } else t) st.todos, tickError = Nothing, undo = Nothing, holds = map (_ { at = st.now }) st.holds }
       r <- tickTodo id done
       now <- H.gets _.now
       case r of
-        Right _ -> do
+        Right j -> do
+          let fresh = if repeats then Nothing else obj j >>= \o -> field o "todo" >>= decodeTodo
+          -- to-do #2475: the tick takes it out of the tab on screen: it stays where it is (the bridge's row, held) until he has moved on
+          when (not repeats && s0.todoTab == hold.from && maybe true (\f -> tabOf f /= hold.from) fresh) (H.modify_ \st -> st { holds = filter (\h -> h.id /= id) st.holds <> [ hold { at = now } ] })
+          H.modify_ \st -> st { todos = map (\t -> if t.id == id then fromMaybe t fresh else t) st.todos }
           H.modify_ \st -> st { ticking = delete id st.ticking, undo = if repeats then Nothing else Just { id, title: row.title, done, dismissed: false, at: now }, rowNote = if repeats then Just { text: "Done: " <> row.title <> ". This run is saved in Done; it comes back at its next time.", at: now } else st.rowNote }
+          liftEffect (refocusTestId focused)
           round [ PollTodos ]
+          liftEffect (refocusTestId focused) -- again once the list is the bridge's: the redraw may have moved the rows
         Left e -> do
           H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then t { done = row.done } else t) st.todos, tickError = Just { text: errorText e, at: now } }
+          liftEffect (refocusTestId focused)
           failed e
+
+-- | To-do #2475: the held rows that are due leave: each goes to the tab the bridge has it in; one finished or opened
+-- | again hands its Undo to the toast (8 s).
+releaseHolds :: forall o m. MonadAff m => (TH.Held -> Boolean) -> H.HalogenM State Action () o m Unit
+releaseHolds due = do
+  s <- H.get
+  let
+    out = filter due s.holds
+    moved h = find (\t -> t.id == h.id) s.todos >>= \t -> if tabOf t /= h.from then Just t else Nothing
+    undos = A1007.mapMaybe (\h -> moved h >>= \t -> if t.done /= h.wasDone then Just { id: h.id, title: h.title, done: t.done, dismissed: false, at: s.now } else Nothing) out
+    finished = length (filter _.done undos)
+  unless (null out) do
+    H.modify_ \st -> st
+      { holds = filter (not <<< due) st.holds
+      -- one row: its Undo; several at once: how many, and where to bring one back (an Undo for only the last would mislead)
+      , undo = if length undos == 1 then last undos else if null undos then st.undo else Nothing
+      , rowNote = if finished > 1 then Just { text: show finished <> " to-dos moved to Done. Un-tick one there to bring it back.", at: s.now } else st.rowNote
+      }
 
 -- | "Back to Claude" (lanes): the row's open step is not his to do. Sent with the optional reason he typed (the draft
 -- | kept under step 0); the poll then moves the row to Claude's tab. A refusal shows its reason like a tick's.
@@ -3343,23 +3386,33 @@ tickStep id n done value = do
         st0 = stepAt row (n - 1)
         mark t = t { stepState = mapWithIndex (\i x -> if i == n - 1 then x { done = done, value = if done then value else Nothing } else x) (map (stepAt t) (0 .. (length t.steps - 1))) }
       unless (done && isJust st0.input && isNothing value) do
-        H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then mark t else t) st.todos, tickError = Nothing, undo = Nothing }
+        let hold = TH.holdOf s0.now (Just n) row (TH.holdRows s0.holds s0.todos)
+        focused <- liftEffect focusedTestId
+        H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then mark t else t) st.todos, tickError = Nothing, undo = Nothing, holds = map (_ { at = st.now }) st.holds }
         r <- stepTodo id n done value
         now <- H.gets _.now
         case r of
           Right j -> do
             let fresh = obj j >>= \o -> field o "todo" >>= decodeTodo
+            -- to-do #2475: the tick took it out of the tab on screen (the last step closed it, or the next step is Claude's):
+            -- it stays where it is, as the bridge has it now, until he has moved on
+            let moved = maybe false (\f -> tabOf f /= hold.from) fresh
+            let held = moved && s0.todoTab == hold.from
             H.modify_ \st -> st
               { ticking = delete id st.ticking
-              , todos = map (\t -> if t.id == id then t { done = maybe t.done _.done fresh } else t) st.todos -- the poll brings the rest
+              , holds = if held then filter (\h -> h.id /= id) st.holds <> [ hold { at = now } ] else st.holds
+              , todos = map (\t -> if t.id == id then (if moved then fromMaybe t fresh else t { done = maybe t.done _.done fresh }) else t) st.todos -- the poll brings the rest
               , stepDrafts = M.delete (show id <> ":" <> show n) st.stepDrafts
               , undo = case fresh of
                   Just f | f.done && not row.done -> Just { id, title: row.title, done: true, dismissed: false, at: now }
                   _ -> st.undo
               }
+            liftEffect (refocusTestId focused)
             round [ PollTodos ]
+            liftEffect (refocusTestId focused)
           Left e -> do
             H.modify_ \st -> st { ticking = delete id st.ticking, todos = map (\t -> if t.id == id then row else t) st.todos, tickError = Just { text: errorText e, at: now } }
+            liftEffect (refocusTestId focused)
             failed e
 
 -- | Dismiss a source's row (to-do #255): hidden at once (on Done, with an un-tick), sent, put back on a refusal. The toast's

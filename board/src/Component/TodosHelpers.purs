@@ -61,6 +61,13 @@ module Component.TodosHelpers
   , movedAgain
   , undoRows
   , undoneWords
+  , Held
+  , holdMs
+  , holdOf
+  , holdsTick
+  , holdRows
+  , heldLines
+  , heldLine
   ) where
 
 import Prelude
@@ -605,3 +612,67 @@ undoneWords u n = case u.total - n of
 -- | The hand-made groups' names in use (the Group field's suggestions), as first written, A to Z.
 groupNames :: Array Todo -> Array String
 groupNames ts = sort (map _.name (Array.nubByEq (\a b -> a.key == b.key) (mapMaybe (\t -> if isJust t.group then groupKeyOf t else Nothing) ts)))
+
+-- | To-do #2475: a row his own tick has just moved out of the tab he is looking at (finished, handed to Claude, opened
+-- | again from Done). It is drawn where it was, saying where it goes, with an Undo, until he has moved on: `at` is pushed
+-- | on while the pointer or the keyboard is on the list and by every further tick, and the row leaves `holdMs` after it.
+-- | `after` is the rows that followed it when he ticked (its place); `step` the step he ticked, `wasDone` the row before.
+type Held = { id :: Int, from :: Tab, after :: Array Int, at :: Number, step :: Maybe Int, wasDone :: Boolean, title :: String }
+
+-- | How long a held row stays once nothing holds it: time to see the tick land and to reach Undo, short enough that the
+-- | list is true again when he looks back.
+holdMs :: Number
+holdMs = 5000.0
+
+-- | The hold a tick on `row` starts, at the moment he ticks: where it is and what follows it in the list.
+holdOf :: Number -> Maybe Int -> Todo -> Array Todo -> Held
+holdOf now step row ts =
+  { id: row.id, from: tabOf row, after: map _.id (Array.drop 1 (Array.dropWhile (\t -> t.id /= row.id) ts)), at: now, step, wasDone: row.done, title: row.title }
+
+-- | Each second: while the list is held (the pointer or the keyboard on it, a tick on its way) every hold starts again;
+-- | otherwise the ones older than `holdMs` go.
+holdsTick :: Boolean -> Number -> Array Held -> { stay :: Array Held, go :: Array Held }
+holdsTick listHeld now hs =
+  if listHeld then { stay: map (_ { at = now }) hs, go: [] }
+  else { stay: filter (\h -> h.at + holdMs > now) hs, go: filter (\h -> h.at + holdMs <= now) hs }
+
+-- | The bridge's word for a tab (a served row's `tab`).
+tabKey :: Tab -> String
+tabKey = case _ of
+  ForYou -> "forYou"
+  ForClaude -> "forClaude"
+  Open -> "open"
+  CatchUp -> "catchUp"
+  Done -> "done"
+
+-- | The list as the panel draws it while rows are held: each held row that has left its tab is back in it, before the
+-- | first row that followed it and is still there (so nothing under the pointer moves). A row still in its tab, or gone
+-- | from the list, is left to the bridge.
+holdRows :: Array Held -> Array Todo -> Array Todo
+holdRows hs ts = Array.foldl place ts hs
+  where
+  place acc h = case Array.find (\t -> t.id == h.id) acc of
+    Just t | tabOf t /= h.from ->
+      let
+        rest = filter (\x -> x.id /= h.id) acc
+        kept = t { tab = Just (tabKey h.from) }
+      in
+        case findIndex (\x -> Array.elem x.id h.after) rest of
+          Just i -> fromMaybe (rest <> [ kept ]) (Array.insertAt i kept rest)
+          Nothing -> rest <> [ kept ]
+    _ -> acc
+
+-- | The line on each held row that has left its tab, by the row as the bridge has it now.
+heldLines :: Array Held -> Array Todo -> Array { id :: Int, text :: String, touch :: String }
+heldLines hs ts = mapMaybe (\h -> Array.find (\t -> t.id == h.id) ts >>= \t -> if tabOf t == h.from then Nothing else Just (heldLine t)) hs
+
+-- | What happened, and when the row goes where: with a pointer it stays while the pointer is on the list; a finger has
+-- | no hover, so there it is a few seconds after the last touch (`touch`). The panel draws the one the device needs.
+heldLine :: Todo -> { id :: Int, text :: String, touch :: String }
+heldLine t =
+  { id: t.id
+  , text: what <> " It stays here until you leave this list, then moves to " <> tabName (tabOf t) <> "."
+  , touch: what <> " It moves to " <> tabName (tabOf t) <> " a few seconds after your last touch on this list."
+  }
+  where
+  what = if t.done then "Done." else if tabOf t == ForClaude then "Claude's move now." else "Open again."

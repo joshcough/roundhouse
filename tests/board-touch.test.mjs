@@ -186,6 +186,12 @@ test("to-do #2143: an opened question's answers are drawn 44 px tall under a fin
   assert.ok(has(rulesIn(COARSE), ".row.todo .q-options > button", /min-height:\s*44px/));
 });
 
+test("to-do #2469: a Plan row's Reply is 44 px tall under a finger and on a phone, with no blank room around it", () => {
+  assert.match(css, /@media \(pointer: coarse\), \(max-width: 500px\) \{ \.chip\.plan-ask-btn,[^}]*min-height: 44px/);
+  assert.ok(has(topRules(), ".plan-row-ask .chip.plan-ask-btn", /margin:\s*0/));
+  assert.match(read("board/src/Component/PlanList.purs"), /"chip", "plan-ask-btn", "plan-reply-btn"/, "Reply is that chip");
+});
+
 test("to-dos #2139 and #2063: a row's Reply is in the row, never floating over the card's edge, and is a 44 px button with its word under a finger", () => {
   // The real-page proof (no Reply covers a control, touch and mouse): node board/tools/shots.mjs <port> --reply <out dir>.
   const top = topRules(), coarse = rulesIn(COARSE);

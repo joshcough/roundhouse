@@ -94,6 +94,7 @@ data Action
   | SeenTodo Int
   | SeenAll (Array Int)
   | UndoTick
+  | UndoHeld Int -- to-do #2475: Undo on a row held where it was after his tick moved it
   | UndoMove -- to-do #2133: the group toast's Undo: the rows that move moved go back
   | ToggleAgent String
   | DismissFinished String -- to-do #1039: Just finished row's Dismiss: off Now on every device (it stays under Finished)

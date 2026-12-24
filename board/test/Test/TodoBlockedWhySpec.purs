@@ -45,7 +45,7 @@ changes = [] -- the change's title comes from GET /v1/changes; without it, the r
 facts :: Array Int -> Array String -> Array String
 facts open folds = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos: rows, tab: ForYou, folded: false, filter: "", now, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes, changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, groupFolds: folds, changeOne: "PR" }
+  , changes, changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, held: [], groupFolds: folds, changeOne: "PR" }
 
 has :: String -> Array String -> Boolean
 has s f = elem s f
@@ -99,4 +99,4 @@ spec = describe "a waiting row says why (to-do #2195)" do
   where
   props folds =
     { refs: noRefs, todos: rows, tab: ForYou, folded: false, filter: "", now, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open: []
-    , changes, changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, groupFolds: folds, changeOne: "PR" }
+    , changes, changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, held: [], groupFolds: folds, changeOne: "PR" }

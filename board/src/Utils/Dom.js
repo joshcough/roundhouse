@@ -56,6 +56,47 @@ export const boxToEnd = id => () => {
   requestAnimationFrame(() => { const el = document.getElementById(id); if (el) { el.scrollTop = el.scrollHeight; try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} } });
 };
 export const matchesAny = sel => () => { try { return document.querySelector(sel) !== null; } catch (_) { return false; } };
+// To-do #2475: is he still on this list? The pointer over it (a device that hovers), the keyboard's focus in it, a press
+// or a scroll on it in the last 1.5 s (a finger has no hover: each touch counts), or a held row on screen whose line
+// (what happened, and Undo) he cannot see yet.
+let listTouchSel = null, listTouchAt = 0, mouseAt = null;
+const watchListTouch = sel => {
+  if (listTouchSel !== null) { listTouchSel = sel; return; }
+  listTouchSel = sel;
+  const on = e => { try { const t = e.target; if (t && ((t.closest && t.closest(listTouchSel)) || (t.querySelector && t.querySelector(listTouchSel)))) listTouchAt = Date.now(); } catch (_) {} };
+  for (const type of ["pointerdown", "touchstart", "touchmove", "scroll", "keydown"]) document.addEventListener(type, on, {capture: true, passive: true});
+  // where the mouse is, hit-tested afresh each time it is asked (:hover can be stale after a redraw under a still pointer,
+  // and a toast drawn over the list must not count as having left it)
+  document.addEventListener("pointermove", e => { if (e.pointerType !== "touch") mouseAt = {x: e.clientX, y: e.clientY}; }, {capture: true, passive: true});
+  document.documentElement.addEventListener("mouseleave", () => { mouseAt = null; });
+};
+const heldLineUnseen = sel => [...document.querySelectorAll(sel + " .row.held")].some(row => {
+  const line = row.querySelector(".held-line"); if (!line) return false;
+  const pane = (row.closest(".pane") || document.documentElement).getBoundingClientRect();
+  const top = Math.max(0, pane.top), bottom = Math.min(innerHeight, pane.bottom);
+  const r = row.getBoundingClientRect(), l = line.getBoundingClientRect();
+  return r.bottom > top && r.top < bottom && (l.top < top || l.bottom > bottom);
+});
+export const pointerOrFocusIn = sel => () => {
+  try {
+    watchListTouch(sel);
+    const hovers = typeof matchMedia === "function" && matchMedia("(hover: hover)").matches;
+    const over = hovers && mouseAt !== null && document.elementsFromPoint(mouseAt.x, mouseAt.y).some(e => e.matches(sel));
+    return over || (hovers && document.querySelector(sel + ":hover") !== null) || document.querySelector(sel + " :focus-visible") !== null || Date.now() - listTouchAt < 1500 || heldLineUnseen(sel);
+  } catch (_) { return false; }
+};
+// The control the keyboard is on (its test id, "" for none), and the focus put back on one after a redraw took it away
+// (a button disabled while its tick is on its way loses the focus to the page).
+export const focusedTestId = () => { try { const a = document.activeElement; return (a && a.matches(":focus-visible") && a.dataset && a.dataset.testid) || ""; } catch (_) { return ""; } };
+export const refocusTestId = id => () => {
+  try {
+    const a = document.activeElement;
+    // left alone when the focus is somewhere he put it since: only a lost focus, or one a redraw left on another control of a to-do row
+    if (id === "" || (a && a !== document.body && a.isConnected && !a.disabled && !(a.closest(".row.todo") && a.dataset.testid !== id))) return;
+    const el = document.querySelector('[data-testid="' + id + '"]');
+    if (el && el.focus) el.focus({preventScroll: true, focusVisible: true});
+  } catch (_) {}
+};
 export const focusById = id => () => {
   const el = document.getElementById(id);
   if (el && el.focus) el.focus();

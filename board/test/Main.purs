@@ -54,6 +54,7 @@ import Test.TodoTimesSpec as TodoTimes
 import Test.TodoPicturesSpec as TodoPictures
 import Test.PicViewerSpec as PicViewer
 import Test.TodoStepsSpec as TodoSteps
+import Test.TodoFinishSpec as TodoFinish
 import Test.TodoTurnSpec as TodoTurn
 import Test.TodoIdleSpec as TodoIdle
 import Test.NeedsCountSpec as NeedsCount
@@ -135,6 +136,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoPictures.spec
   PicViewer.spec
   TodoSteps.spec
+  TodoFinish.spec
   TodoTurn.spec
   TodoIdle.spec
   NeedsCount.spec

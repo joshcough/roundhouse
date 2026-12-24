@@ -75,6 +75,8 @@ test("contract: each command in the table sends exactly its request, text before
     ["--status", ["--status", "--app", "chat", "building"], [["POST", "/v1/status", {text: "building", app: "chat"}]]],
     ["--status", ["--status"], [["GET", "/health", null]]], // no text: reads the watcher's liveness (to-do #277), never clears
     ["--status-clear", ["--status-clear", "--msg", "5"], [["POST", "/v1/status", {text: "", msg: 5}]]],
+    ["--plan-reset", ["--plan-reset"], [["POST", "/v1/pacing", {reset: true}]]],
+    ["--plan-reset", ["--plan-reset", "--undo"], [["POST", "/v1/pacing", {reset: false}]]],
     ["--deploy-in", ["--deploy-in", "20", "--app", "chat"], [["POST", "/v1/deploy", {inSec: 20, app: "chat"}]]],
     ["--deploy-wait", ["--deploy-wait", "--app", "chat"], [["GET", "/v1/status?app=chat", null]]],
     ["--agent-start", ["--agent-start", "w1", "--label", "Fix it", "--model", "opus", "--brief", "the brief", "--branch", "b1"], [["POST", "/v1/agents", {id: "w1", event: "start", label: "Fix it", model: "opus", brief: "the brief", branch: "b1"}]]],

@@ -3047,6 +3047,7 @@ handleAction = case _ of
   PacingMode m -> do -- story #505: Auto or Manual; the line and the steppers follow what the bridge answers
     H.modify_ _ { pacingDraft = Nothing }
     void (pacingSend (fromObject (O.singleton "mode" (fromString m))))
+  PacingReset on -> void (pacingSend (fromObject (O.singleton "reset" (fromBoolean on))))
   PacingPinDraft d -> H.modify_ _ { pacingDraft = d, pacingError = Nothing }
   PacingPinSave -> do -- story #505: the draft's count until now + its hours
     d <- H.gets _.pacingDraft

@@ -1,0 +1,2 @@
+- After a usage reset partway through the week, the pace counts only from the reset to the week's end: the share of time gone, the status and the automatic number of workers. The usage popover says so ("Reset Friday. 100% to use by Sunday 2 PM."). The bridge notices the reset by itself within about 10 minutes; "I reset it now" in the popover, or `--plan-reset`, says it at once.
+- Changing the worker numbers on the board wakes the coordinator at once with one line: the old and new number, how many run and how many to start.

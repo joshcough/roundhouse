@@ -1,5 +1,6 @@
 // bridge/pace.mjs — pace workers by the plan's weekly usage (story #191). Off by default, turned on per bridge in
-// Settings > Tokens; stored by this bridge in <state>/pace.json as {on, used, resetAt, at} and nothing else.
+// Settings > Tokens; stored by this bridge in <state>/pace.json as {on, used, resetAt, at} (and, after a
+// reset partway through the week, restartedAt and restartedFrom) and nothing else.
 // The usage reading is two numbers the user types in from Claude's own usage page: the percent of the weekly plan used
 // so far and when it resets. No token, cookie or account secret is read or stored, and nothing is fetched: the only
 // other input is the token report (bridge/tokens.mjs), counts from this Mac's own transcripts.
@@ -9,6 +10,9 @@
 //              percent at the rate the week so far went (the reading's percent over the cost from the week's start to
 //              the reading). Without that rate (a reading under 1%, or nothing counted before it): the reading alone.
 //   even pace  the share of the week gone by: 100% spread evenly over 7 days.
+//   a reset    partway through the week (a free usage reset: the figure falls to about 0, the end stays; noticed by
+//              plan-usage.mjs, from a typed reading here, or marked by hand): until the week ends, "the week" in all of
+//              this is only the time from that reset to the end, and use from before the reset is never counted.
 //   status     ahead (used more than the even pace by over PACE_SLACK points), behind (less by over PACE_SLACK),
 //              on track (within it), spent (100% or more), stale (the reset has passed: a new reading is needed),
 //              none (pacing on, no reading yet).
@@ -24,14 +28,15 @@
 import {paceWords} from "../views/plan-usage.mjs"; // the pace's words (the board's too)
 import fs from "node:fs";
 import path from "node:path";
-import {liveWindows, usageLimit, STILL_MS} from "./plan-usage.mjs";
+import {liveWindows, usageLimit, fellToStart, STILL_MS} from "./plan-usage.mjs";
 
 export const PACE_FILE = "pace.json";
 export const PACE_BODY_MAX = 1024;
 export const WEEK_MS = 7 * 86400000;
 export const HOUR_MS = 3600000;
 export const PACE_SLACK = 5; // percentage points either side of the even pace that still count as on track
-const KEYS = ["on", "used", "resetAt", "at"]; // everything the file may hold
+const KEYS = ["on", "used", "resetAt", "at", "restartedAt", "restartedFrom"]; // everything the file may hold
+const SAME_END_MS = 10 * 60000; // two ends this close are the same week's
 
 const okUsed = v => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100;
 const okTime = v => typeof v === "number" && Number.isFinite(v) && v > 0;
@@ -40,12 +45,12 @@ const okTime = v => typeof v === "number" && Number.isFinite(v) && v > 0;
 export function readPace(stateDir) {
   let j; try { j = JSON.parse(fs.readFileSync(path.join(stateDir, PACE_FILE), "utf8")); } catch { return {on: false, reading: null}; }
   if (!j || typeof j !== "object" || Array.isArray(j)) return {on: false, reading: null};
-  const reading = okUsed(j.used) && okTime(j.resetAt) && okTime(j.at) ? {used: j.used, resetAt: j.resetAt, at: j.at} : null;
+  const reading = okUsed(j.used) && okTime(j.resetAt) && okTime(j.at) ? {used: j.used, resetAt: j.resetAt, at: j.at, ...(okTime(j.restartedAt) && j.restartedAt < j.resetAt ? {restartedAt: j.restartedAt, restartedFrom: okUsed(j.restartedFrom) ? j.restartedFrom : 100} : {})} : null;
   return {on: j.on === true, reading};
 }
 export function writePace(stateDir, p) {
   fs.mkdirSync(stateDir, {recursive: true});
-  const out = {on: !!p.on, ...(p.reading ? {used: p.reading.used, resetAt: p.reading.resetAt, at: p.reading.at} : {})};
+  const out = {on: !!p.on, ...(p.reading ? {used: p.reading.used, resetAt: p.reading.resetAt, at: p.reading.at, ...(p.reading.restartedAt ? {restartedAt: p.reading.restartedAt, restartedFrom: p.reading.restartedFrom} : {})} : {})};
   const file = path.join(stateDir, PACE_FILE), tmp = file + "." + process.pid + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(out) + "\n", {mode: 0o600});
   fs.renameSync(tmp, file);
@@ -81,9 +86,17 @@ export function paceChange(cur, body, now) {
     if (!Number.isFinite(resetAt)) return {error: "Resets must be a date and time.", status: 400};
     if (resetAt <= now) return {error: "That reset time has passed: enter the next one.", status: 400};
     if (resetAt > now + WEEK_MS + HOUR_MS) return {error: "That reset is more than a week away: a weekly plan resets within 7 days.", status: 400};
-    next.reading = {used: Math.round(used * 10) / 10, resetAt, at: now};
+    const was = cur.reading && cur.reading.resetAt > now && Math.abs(cur.reading.resetAt - resetAt) <= SAME_END_MS ? cur.reading : null; // the same week's last reading
+    const mark = !was ? {} : fellToStart(was.used, used) ? {restartedAt: now, restartedFrom: was.used} : was.restartedAt ? {restartedAt: was.restartedAt, restartedFrom: was.restartedFrom} : {};
+    next.reading = {used: Math.round(used * 10) / 10, resetAt, at: now, ...mark};
   }
   return {pace: next};
+}
+/** "I reset it now" on a typed reading (no figure from Claude Code), and its undo. null: nothing to mark or take back. */
+export function paceRestart(cur, on, now) {
+  const r = cur.reading;
+  if (!r || r.resetAt <= now || (!on && !r.restartedAt)) return null;
+  return {on: cur.on, reading: on ? {used: 0, resetAt: r.resetAt, at: now, restartedAt: now, restartedFrom: r.used} : {used: r.restartedFrom, resetAt: r.resetAt, at: now}};
 }
 
 // The report's cost per hour ({at, tokens, usd}, bridge/tokens.mjs summarize byHour): what was spent in [from, to).
@@ -99,7 +112,7 @@ function spent(byHour, from, to) {
  * auto: bridge/plan-usage.mjs's reading (or null); forced: the coordinator.md line (true/false), null when it has none.
  * Answers {on, set (board|coordinator), source (typed|auto), status, limit, by (the window that lowered it), window
  * ({period, left, resetsAt} of `by`), base, at (now), line, facts[], reading (the typed one), usedNow, evenNow, since,
- * resetField}: `limit` is what the queue uses (null: the base applies). `line` and `facts` are the words the board shows:
+ * resetField, restartedAt and endsAt (after a reset partway: when, and the week's end)}: `limit` is what the queue uses (null: the base applies). `line` and `facts` are the words the board shows:
  * views/plan-usage.mjs paceWords makes them from the rest (the board does the same from what is served).
  */
 export function pacePlan(args) {
@@ -112,7 +125,7 @@ function paceNumbers({pace, report = null, base = 3, now, auto = null, forced = 
   if (!out.on) return out;
   const live = liveWindows(auto, now), week = live.seven_day;
   const useAuto = week && (!typed || week.at >= typed.at || typed.resetAt <= now);
-  const r = useAuto ? {used: week.used, resetAt: week.resetsAt, at: week.at} : typed;
+  const r = useAuto ? {used: week.used, resetAt: week.resetsAt, at: week.at, restartedAt: week.restartedAt} : typed;
   if (useAuto) out.source = "auto";
   const other = usageLimit(auto, base, now, ["five_hour", "spend_limit"]); // the 5-hour window, a spend limit: only ever lower it
   const setBy = () => { out.by = other.by; out.window = {...(live[other.by].period ? {period: live[other.by].period} : {}), left: other.left, resetsAt: live[other.by].resetsAt}; };
@@ -128,16 +141,21 @@ function paceNumbers({pace, report = null, base = 3, now, auto = null, forced = 
   // Claude Code's figure already holds this Mac's use: no token-report projection on top. Read over 30 min ago, it is
   // paced as of its reading (time left from then), so the limit never rises while nothing new is read.
   const left = useAuto && now - r.at > STILL_MS ? r.resetAt - r.at : r.resetAt - now;
+  // after a reset partway, the week is only what runs from it to the end (whichever feed noticed it)
+  const twin = useAuto ? typed && {end: typed.resetAt, at: typed.restartedAt} : week && {end: week.resetsAt, at: week.restartedAt};
+  const restarted = r.restartedAt || (twin && twin.at && Math.abs(twin.end - r.resetAt) <= SAME_END_MS ? twin.at : 0);
+  const span = restarted ? Math.max(HOUR_MS, r.resetAt - restarted) : WEEK_MS, spanStart = restarted ? Math.ceil(restarted / HOUR_MS) * HOUR_MS : r.resetAt - WEEK_MS; // the reset's own hour holds use from before it: left out
+  if (restarted) { out.restartedAt = restarted; out.endsAt = r.resetAt; }
   const byHour = !useAuto && report && Array.isArray(report.byHour) ? report.byHour : null;
-  const since = byHour ? spent(byHour, r.at, now) : null;
-  const before = byHour ? spent(byHour, r.resetAt - WEEK_MS, r.at - HOUR_MS + 1) : null;
+  const since = byHour ? spent(byHour, restarted ? Math.max(r.at, spanStart) : r.at, now) : null;
+  const before = byHour ? spent(byHour, spanStart, r.at - HOUR_MS + 1) : null;
   const rate = before && r.used >= 1 && before.usd > 0 ? r.used / before.usd : null; // percent per dollar of list price, this week so far
   const add = since && rate ? since.usd * rate : 0;
   const usedNow = Math.min(100, r.used + add);
-  const evenNow = Math.min(100, Math.max(0, (1 - left / WEEK_MS) * 100));
+  const evenNow = Math.min(100, Math.max(0, (1 - left / span) * 100));
   out.usedNow = usedNow; out.evenNow = evenNow; // unrounded: the words round them once (views/plan-usage.mjs paceWords); a figure rounded here first could read a point higher
   out.since = since ? {tokens: Math.round(since.tokens), usd: Math.round(since.usd * 100) / 100, pct: rate ? Math.round(add * 10) / 10 : null} : null;
-  const remDays = left / 86400000, ratio = ((100 - usedNow) / remDays) / (100 / 7);
+  const remDays = left / 86400000, ratio = ((100 - usedNow) / remDays) / (100 / (span / 86400000));
   const d = usedNow - evenNow;
   out.status = usedNow >= 100 ? "spent" : d > PACE_SLACK ? "ahead" : d < -PACE_SLACK ? "behind" : "on track";
   out.limit = out.status === "spent" ? 0 : Math.max(1, Math.min(base, Math.round(base * ratio)));

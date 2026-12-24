@@ -3,7 +3,7 @@
 // One pass: start Claude Code in stream-json mode, send ONE get_usage control request (the figures behind /usage), keep
 // its windows in <state>/plan-usage.json (bridge/plan-usage.mjs recordUsage) and end the process. No message is sent, so
 // no model turn runs and no tokens are spent; a pass that sees a turn or a cost fails. Skipped while every figure is
-// under 5 minutes old. When Claude Code gives no figures the note says why, and the next pass asks again.
+// under 5 minutes old, unless half the week or more is used and only the status line says so: it cannot show a reset. When Claude Code gives no figures the note says why, and the next pass asks again.
 //   node tools/watch-plan.mjs [--once]      (the bridge runs it; CLAUDE_BIN, PLAN_CLAUDE=off: a bridge
 //   without Claude whose owner has not switched this watcher on: never start Claude)
 // Prints percents only: no account, session or dollar data, and nothing of what Claude Code wrote. Exit 0 with one
@@ -62,7 +62,8 @@ const cannot = why => ({rows: [], note: `Plan usage not available for now: ${why
 
 export async function planPass({dir, env = process.env}, {now = Date.now, ask = askUsage, home = os.homedir()} = {}) {
   const t = now(), had = {windows: liveWindows(readUsage(dir), t)}, ws = Object.values(had.windows);
-  if (ws.length && ws.every(w => t - w.at < FRESH_MS)) return {rows: [], note: `${words(had)} (read moments ago, not asked again)`};
+  const week = had.windows.seven_day, unsure = !!week && week.from === "statusline" && week.used >= 50; // a reset partway shows only in a live answer
+  if (ws.length && !unsure && ws.every(w => t - w.at < FRESH_MS)) return {rows: [], note: `${words(had)} (read moments ago, not asked again)`};
   if (env.PLAN_CLAUDE === "off") return cannot("this bridge runs without Claude, and Plan usage is not switched on in Settings > Watchers");
   // the bridge's own profile, never the Mac's default by guess (to-do #2228): a refusal throws, so the pass fails with its
   // words and the board shows them as this watcher's error (bridge/claude-profile.mjs)

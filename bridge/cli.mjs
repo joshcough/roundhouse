@@ -53,6 +53,7 @@ export const COMMANDS = {
   "--peer-send": {pos: [{name: "text", required: true, need: "--peer-send needs the text: --peer-send \"text\" [--to <peer>] [--re <n>]"}], flags: {"--to": V({arg: "peer"}), "--re": V({arg: "n", int: true})}},
   "--status": {pos: [{name: "text"}], flags: {"--app": V({arg: "id"}), "--msg": V({arg: "n", int: true})}},
   "--status-clear": {pos: [], flags: {"--app": V({arg: "id"}), "--msg": V({arg: "n", int: true})}},
+  "--plan-reset": {pos: [], flags: {"--undo": B}}, // the plan's usage was reset partway through the week: count from now to its end
   "--deploy-in": {pos: [{name: "seconds", type: "int"}], flags: {"--app": V({arg: "id"})}},
   "--deploy-wait": {pos: [], flags: {"--app": V({arg: "id"})}},
   // the Agents panel (agentArgs)

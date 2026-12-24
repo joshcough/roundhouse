@@ -89,6 +89,8 @@ export function pacingChange(cur, body, now = Date.now()) {
  * headroom = (share of the week left to spend / share of its time left) / 2, from 0 to 1: under pace it rises to 1
  * (max), on pace it is 1/2 (about half of max), over pace it falls toward 0. count = round(max × headroom), at least 1
  * and at most max: Auto alone never stops work (#1967, never idle); the pause % and a used-up week (0) do.
+ * After a reset partway through the week both figures count from that reset to the week's end (pace.mjs), so a fresh
+ * reset starts as a fresh week does: on pace, about half of max.
  * → {count, raw (max × headroom, unrounded; null without a reading), headroom}
  */
 export function autoCount({max, usedNow = null, evenNow = null, prev = null}) {
@@ -102,6 +104,18 @@ export function autoCount({max, usedNow = null, evenNow = null, prev = null}) {
   let count = Math.max(1, Math.min(m, Math.round(raw)));
   if (Number.isInteger(prev) && prev >= 1 && prev <= m && prev !== count && Math.abs(raw - prev) < 0.5 + AUTO_HYSTERESIS) count = prev;
   return {count, raw, headroom};
+}
+
+/** Do two rule sets differ in what sets the worker count (not the pause)? */
+export const countChanged = (a, b) => ["mode", "max", "onPace", "ahead"].some(k => a[k] !== b[k]) || (a.pin ? a.pin.count : null) !== (b.pin ? b.pin.count : null);
+/**
+ * The line that wakes the coordinator when the person changes the worker numbers on the board: the count in force before
+ * and after, how many run, how many to start. from === to: the setting moved but the pace holds the count where it was
+ * (most: Auto's most workers, said then).
+ */
+export function workersLine({from, to, running, most = null}) {
+  const act = running < to ? `start ${to - running} now` : running === to || to <= 0 ? "start none" : `start none until ${to} run`;
+  return `Workers changed on the board: ${from === to ? `still ${to} for now${most ? ` (at most ${most})` : ""}` : `${from} to ${to}`}. ${running} running: ${act}.`;
 }
 
 /**

@@ -29,7 +29,7 @@ function flat(s) {
 }
 // every kind the bridge writes into the terminal queue; none of them is the user's words (a row of his has no kind).
 // tests/ear.test.mjs walks bridge/server.mjs and fails on a terminalAdd kind missing here.
-export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, todoidle: {user: false}, stalled: {user: false}, workcheck: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}, merge: {user: false}, report: {user: false}};
+export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, workers: {user: false}, todoidle: {user: false}, stalled: {user: false}, workcheck: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}, merge: {user: false}, report: {user: false}};
 // The rows that END the classic watcher (term-watch.sh without --stream): every row, except the bridge's pure FYIs that
 // need nothing (ANSWERED by the helper, MERGE QUEUE). #1421: notices held for WATCH RENEW (QUEUE READY, WORK CHECK) were
 // read hours late or filtered out, and the coordinator sat idle beside ready work and dead rows. Since the Stop hook
@@ -56,6 +56,7 @@ export function formatRows(msgs, {again = false} = {}) {
     if (m.kind === "agent") { out.push(`AGENT ACTION #${m.id}${tag} ${flat(m.text)}`); continue; }
     if (m.kind === "todoready") { const td = m.todo || {}; out.push(`TODO READY #${flat(td.id == null ? "" : td.id)} [${flat(td.kind || "")}]${tag} ${flat(m.text)}`); continue; }
     if (m.kind === "queueready") { out.push(`QUEUE READY${tag}: ${flat(m.text)}`); continue; } // bridge/queue.mjs (to-do #75)
+    if (m.kind === "workers") { const t = flat(m.text).split("\n")[0]; out.push(/^Workers changed on the board: /.test(t) ? t + tag : `BRIDGE ROW #${m.id} [${app}]${tag} (kind workers, not from the user): ${flat(m.text)}`); continue; } // bridge/pacing.mjs workersLine: one line the bridge built
     if (m.kind === "todoidle") { out.push(`TODO IDLE${tag}: ${flat(m.text)}`); continue; } // bridge/todos.mjs todoIdleLine: Claude's rows with no worker, no wait
     if (m.kind === "stalled") { const t = flat(m.text).split("\n")[0]; out.push(/^STALLED agent /.test(t) ? t + tag : `BRIDGE ROW #${m.id} [${app}]${tag} (kind stalled, not from the user): ${flat(m.text)}`); continue; } // bridge/agents.mjs stallLine (to-do #176): one line the bridge built
     if (m.kind === "workcheck") { const t = flat(m.text).split("\n")[0]; out.push(/^WORK CHECK (?:agent|job) /.test(t) ? t + tag : `BRIDGE ROW #${m.id} [${app}]${tag} (kind workcheck, not from the user): ${flat(m.text)}`); continue; } // bridge/workcheck.mjs workCheckLine (story #170): one line the bridge built

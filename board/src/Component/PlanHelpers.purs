@@ -65,7 +65,7 @@ import Data.Tuple (Tuple(..))
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
-import Data.String (Pattern(..), contains, indexOf, joinWith, lastIndexOf, split, toLower, trim)
+import Data.String (Pattern(..), contains, indexOf, joinWith, lastIndexOf, split, stripPrefix, toLower, trim)
 import Data.String.CodeUnits as SCU
 
 -- | What the board keeps of GET /v1/stories. missing: the bridge has no such route (an older one); page: the last full
@@ -435,13 +435,14 @@ askBtnId ref section = "plan-askbtn-" <> ref <> maybe "" (\s -> "-" <> s) sectio
 
 -- | To-do #2469 (chat #2299): a row of the work order is asked about in one tap, as on the To do tab: Reply opens the
 -- | chat composer with a chip naming the row, and the message goes tagged [re to-do #n] (or [re story owner/repo#n]).
--- | name: the row in words ("to-do #2467", "story owner/repo#14"); title: its title.
+-- | name: the row in words ("to-do #2467", "story owner/repo#14", "this worker"); title: its title.
 type ReplyView = { reply :: Reply, name :: String, title :: String }
 
 -- | A work-order row's Reply: a to-do by its number (the To do tab's own reply), a story by its ref (a Work card's story
--- | reply). An agent row (running now) has its own Reply on Work; anything else has none.
+-- | reply), what runs now as that worker (a Work row's own reply), by the id in its key ("agent:w1").
 workReply :: WorkRow -> Maybe ReplyView
 workReply r
   | r.kind == "todo" && r.todo > 0 = Just { reply: { kind: "todo", id: r.todo, ref: "", snippet: "" }, name: "to-do #" <> show r.todo, title: r.title }
   | r.kind == "story" && r.ref /= "" = Just { reply: ticketReply "story" r.ref r.title "" "" "", name: "story " <> r.ref, title: r.title }
+  | r.kind == "agent" = stripPrefix (Pattern "agent:") r.key <#> \id -> { reply: { kind: "agent", id: 0, ref: id, snippet: r.title }, name: "this worker", title: r.title }
   | otherwise = Nothing

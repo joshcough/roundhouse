@@ -36,10 +36,11 @@ spec = describe "To-do #2469: Reply on a Plan work-order row" do
     map (\v -> stringify (replyBody v.reply)) s `shouldEqual` Just "{\"kind\":\"story\",\"ref\":\"a/a#30\",\"snippet\":\"T a/a#30\"}"
     (s >>= \v -> replyChip { todos: [], agents: [], changes: [], one: "MR" } v.reply) `shouldEqual` Just "Re: story a/a#30 T a/a#30"
 
-  it "a running agent row has none here (its Reply is on Work)" do
-    map _.name (workReply (wr { kind: "agent", todo: 0, ref: "", title: "Plan order" })) `shouldEqual` Nothing
+  it "a running row replies as that worker, as its Work row does" do
+    let a = workReply ((wr { kind: "agent", todo: 0, ref: "", title: "Plan order" }) { key = "agent:w1" })
+    map (\v -> stringify (replyBody v.reply)) a `shouldEqual` Just "{\"kind\":\"agent\",\"agent\":\"w1\",\"snippet\":\"Plan order\"}"
 
-  it "the list: every to-do and story row of Up next and Later has Reply; the agent row and the story list's own rows do not" do
+  it "the list: every row of Up next and Later has Reply; the story list's own rows keep Ask Claude" do
     let
       work = hush (jsonParser """{"running": [{"kind": "agent", "id": "w1", "title": "Plan order", "state": "running", "since": 0, "story": "a/a#31"}], "next": [{"kind": "todo", "id": 12, "title": "Fix CI", "priority": "high"}, {"kind": "story", "ref": "a/a#30", "title": "T a/a#30", "rank": 2}], "later": [{"kind": "todo", "id": 14, "title": "Ship it", "priority": "normal", "waits": [{"todo": 12, "title": "Fix CI"}]}]}""")
       page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing, work }
@@ -47,5 +48,6 @@ spec = describe "To-do #2469: Reply on a Plan work-order row" do
     has "testid=ai.plan.work.reply.todo:12" f `shouldEqual` true
     has "testid=ai.plan.work.reply.story:a/a#30" f `shouldEqual` true
     has "testid=ai.plan.work.reply.todo:14" f `shouldEqual` true
-    has "testid=ai.plan.work.reply.agent:w1" f `shouldEqual` false
+    has "testid=ai.plan.work.reply.agent:w1" f `shouldEqual` true
+    has "testid=ai.plan.reply.a/a#30" f `shouldEqual` false
     has "text=Reply" f `shouldEqual` true

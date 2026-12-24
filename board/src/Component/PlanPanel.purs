@@ -39,6 +39,7 @@ import Data.String (Pattern(..), contains, joinWith)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
+import Utils.CardDrag as CardDrag
 import Utils.Time (ago)
 
 -- | watcher: the Stories watcher as GET /v1/watchers serves it (Nothing: this bridge lists none).
@@ -47,10 +48,11 @@ import Utils.Time (ago)
 -- | (story #177 AC3): the groups give way to the story graph, the chips and notes stay.
 type Props = { ask :: Ask, order :: Order, plan :: PlanState, open :: Maybe String, back :: Maybe String, filter :: PlanFilter, doneOpen :: Boolean, watcher :: Maybe Watcher, now :: Number, changes :: Array { id :: String, ref :: String, title :: String, url :: Maybe String }, graph :: Maybe GraphPanel.Props, scope :: Maybe String }
 
--- | Story #399: changing the order. canDrag: the Mac's own board (the app's relay does not pass the move yet); drag: the
--- | story being pressed or dragged and the list it is in ("work", "later" or "stories", to-do #2480; the page moves the cards,
--- | Utils.CardDrag); busy: a move is being saved; note: what the last move did, in words, and in which list.
-type Order = { canDrag :: Boolean, drag :: Maybe { list :: String, ref :: String }, busy :: Boolean, note :: Maybe { list :: String, ref :: String, text :: String, bad :: Boolean } }
+-- | Story #399: changing the order. canDrag: this board may move cards (the Mac's, and since PR #524 the app's); drag: the
+-- | card held and the list it is in ("work", "later" or "stories", to-do #2480; the page moves the cards,
+-- | Utils.CardDrag); busy: a move is being saved; note: what the last move did, in words, and in which list; stay: the card just pulled that
+-- | cannot move (to-do #2494: it says why).
+type Order = { canDrag :: Boolean, drag :: Maybe { list :: String, ref :: String }, busy :: Boolean, note :: Maybe { list :: String, ref :: String, text :: String, bad :: Boolean }, stay :: Maybe String }
 
 -- | To-do #2496: a row in a drag list, a story or a to-do (its ref: the story's, or the row's key "todo:12").
 type MoveItem = { ref :: String, title :: String }
@@ -63,7 +65,7 @@ noAsk :: Ask
 noAsk = { at: Nothing, text: "", busy: false, note: Nothing }
 
 noOrder :: Order
-noOrder = { canDrag: false, drag: Nothing, busy: false, note: Nothing }
+noOrder = { canDrag: false, drag: Nothing, busy: false, note: Nothing, stay: Nothing }
 
 render :: forall w. Props -> HH.HTML w Action
 render p =
@@ -150,12 +152,13 @@ render p =
   -- among its own: a move writes the story order (POST /v1/stories/order, as All stories' Story order does).
   -- to-do #2496: so do the to-dos, among the section's to-dos (they always come before its stories): a move writes
   -- their order (POST /v1/todos/order), and a row dropped past another priority takes it. A story or to-do moves from
-  -- Later to Up next when what it waits on is done, not by a drag; what runs now has no grip.
+  -- Later to Up next when what it waits on is done, not by a drag; what runs now has no grip and says so when pulled.
   workGroups :: Array Story -> WorkOrder -> Array (HH.HTML w Action)
   workGroups ss wo =
     let
       up = wo.running <> wo.next
       sub tid t = HH.h4 [ cls [ "plan-work-sub" ], testId tid ] [ HH.text t ]
+      runningStays = "Running now, so it keeps its place." <> (if nextDr.can || nextTdDr.can then " You can move the cards under it." else "")
       nextSt = workStories wo.next ss
       laterSt = workStories wo.later ss
       nextTd = workTodos wo.next
@@ -183,7 +186,7 @@ render p =
             , hint "ai.plan.work.hint" "The order Claude works in: what is running now, then ready to-dos, then stories in story order." (nextDr.can || nextTdDr.can)
             ]
               <> (if null up then [ empty "ai.plan.work.empty" "Nothing is running and nothing is ready to start." ] else [])
-              <> (if null wo.running then [] else [ sub "ai.plan.work.now" ("Running now " <> show (length wo.running)), HH.div [ cls [ "rows" ] ] (map workRow wo.running) ])
+              <> (if null wo.running then [] else [ sub "ai.plan.work.now" ("Running now " <> show (length wo.running)), HH.div [ cls [ "rows" ] ] (map (\r -> stayRow r.key runningStays (workRow r)) wo.running) ])
               <> (if null wo.next then [] else [ sub "ai.plan.work.then" ((if null wo.running then "Ready to start " else "Then, in order ") <> show (length wo.next)), moveRows "todo" nextTdDr nextTd "work" nextDr nextSt wo.next ])
           )
       , HH.section [ cls [ "plan-group", "plan-workorder", "plan-later" ], testId "ai.plan.later" ]
@@ -196,7 +199,7 @@ render p =
   workRow :: WorkRow -> HH.HTML w Action
   workRow r =
     let
-      st = if r.kind == "agent" then { word: r.state, tone: "ok" } else if r.n == "" then { word: r.state, tone: "warn" } else { word: "Ready", tone: "ok" }
+      st = if r.kind == "agent" then { word: r.state, tone: if r.state == "Paused" then "warn" else "ok" } else if r.n == "" then { word: r.state, tone: "warn" } else { word: "Ready", tone: "ok" }
       waitLines = r.waits
       prio = if r.kind == "story" then maybe "Not in the story order yet" (\k -> "Number " <> show k <> " in the story order") (M.lookup (toLower r.ref) nums) else r.prio
     in
@@ -253,7 +256,7 @@ render p =
   -- story #399: the work order's numbers (the graph's badges), whatever the filters
   nums = maybe M.empty (orderOf <<< _.stories) p.plan.page
   numOf s = if s.open && not (inProgress s) then M.lookup (toLower s.ref) nums else Nothing
-  -- Up next: Claude starts them from the top; on the Mac's board each row has a grip to drag it (or arrow keys on it)
+  -- Up next: Claude starts them from the top; each card drags, and has a grip (arrow keys work on it)
   upNextGroup :: Array Story -> Maybe String -> Array (HH.HTML w Action) -> HH.HTML w Action
   upNextGroup up note after =
     let
@@ -269,7 +272,7 @@ render p =
         )
   -- to-do #2480: how to move a story, said once above each list that can move
   -- (UI review: only the words for the controls on this screen: CSS shows one of the two by the pointer)
-  moveHowHtml what = [ HH.span [ cls [ "move-how-mouse" ] ] [ HH.text (" To move a " <> what <> ", drag its grip, or focus the grip and press the up or down arrow key.") ], HH.span [ cls [ "move-how-touch" ] ] [ HH.text (" To move a " <> what <> ", drag its grip or tap its arrows.") ] ]
+  moveHowHtml what = [ HH.span [ cls [ "move-how-mouse" ] ] [ HH.text (" To move a " <> what <> ", drag its card, or focus the card's grip and press the up or down arrow key.") ], HH.span [ cls [ "move-how-touch" ] ] [ HH.text (" To move a " <> what <> ", hold its card and drag, or tap its arrows.") ] ]
   -- to-do #2496: a to-do row as a drag list's item (its key, "todo:12", is its ref there)
   todoItem :: WorkRow -> MoveItem
   todoItem r = { ref: r.key, title: r.title }
@@ -285,10 +288,18 @@ render p =
     }
   -- the test ids of a list's grips and arrows (All stories keeps the ones it had)
   dragPre list = if list == "stories" then "ai.plan" else "ai.plan." <> list
-  -- a row that can move: the grip (a mouse or the arrow keys), the row, the note of the last move, the touch arrows
+  -- a row that can move: the grip (dragged at once, or the arrow keys), the row, the note of the last move, the touch arrows
+  -- to-do #2494: the whole of it is the handle (data-drag-list, Utils.CardDrag); alone in its list, it says so when pulled
   dragWrap list dr n i s body =
-    HH.div [ cls [ "plan-drag-row", clsIf (dr.dragged == Just i) "dragging" ], testId (dragPre list <> ".drag." <> s.ref) ]
-      ((if dr.can then [ grip list n i s ] else []) <> [ HH.div [ cls [ "plan-drag-body" ] ] ([ body ] <> noteFor list s) ] <> (if dr.can then [ arrows list n i s ] else []))
+    HH.div
+      ( [ cls [ "plan-drag-row", clsIf (dr.dragged == Just i) "dragging" ], testId (dragPre list <> ".drag." <> s.ref) ]
+          <> (if dr.can then [ HP.attr (HH.AttrName "data-drag-list") list, HP.attr (HH.AttrName "data-drag-ref") s.ref, HE.handler' (EventType "touchmove") (CardDrag.keepPage Nothing) ] else if p.order.canDrag then [ stayAttr s.ref ] else [])
+      )
+      ((if dr.can then [ grip list n i s ] else []) <> [ HH.div [ cls [ "plan-drag-body" ] ] ([ body ] <> noteFor list s <> (if dr.can then [] else stayNote s.ref "The only one here, so there is nowhere to move it.")) ] <> (if dr.can then [ arrows list n i s ] else []))
+  -- to-do #2494: a card that cannot move: pulled, it says why, over its own foot (nothing on the page moves)
+  stayAttr key = HP.attr (HH.AttrName "data-stay") key
+  stayRow key words body = if p.order.canDrag then HH.div [ cls [ "plan-stay-row" ], stayAttr key ] ([ body ] <> stayNote key words) else body
+  stayNote key words = if p.order.stay == Just key then [ HH.p [ cls [ "plan-stay" ], testId ("ai.plan.stay." <> key), HP.attr (HH.AttrName "role") "status" ] [ HH.text words ] ] else []
   -- what the last move did, under the story moved (where the eye is after a drop), in the list it was moved in
   noteFor list s = case p.order.note of
     Just n | n.ref == s.ref && n.list == list -> [ HH.p [ cls [ "plan-order-note", clsIf n.bad "plan-warn" ], testId (dragPre list <> ".orderNote"), HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]
@@ -299,14 +310,9 @@ render p =
       , HP.type_ HP.ButtonButton
       , HP.id (gripId list s.ref)
       , testId (dragPre list <> ".grip." <> s.ref)
-      , HP.title "Drag to change the order (or the up and down arrow keys). Escape cancels a drag."
+      , HP.title "Drag the card to change the order (or press the up and down arrow keys here). Escape cancels a drag."
       , HP.attr (HH.AttrName "aria-label") ("Move " <> s.title <> ", " <> show (i + 1) <> " of " <> show n <> ". Up and down arrow keys move it one place.")
       , HP.attr (HH.AttrName "aria-disabled") (if p.order.busy then "true" else "false")
-      , HE.handler (EventType "pointerdown") (PlanDragStart list s.ref)
-      , HE.handler (EventType "pointermove") PlanDragMove
-      , HE.handler (EventType "pointerup") (const PlanDragEnd)
-      , HE.handler (EventType "pointercancel") (const PlanDragCancel)
-      , HE.handler (EventType "lostpointercapture") (const PlanDragCancel)
       , HE.onKeyDown (PlanMoveKey list s.ref)
       ]
       [ HH.span [ cls [ "grip-dots" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [] ]
@@ -389,14 +395,14 @@ render p =
       [ HH.div [ cls [ "plan-story" ], HP.id "plan-story", testId "ai.plan.story" ]
           ( [ HH.button [ cls [ "chip", "plan-back" ], HP.id "plan-back", HP.type_ HP.ButtonButton, HE.onClick \_ -> PlanBack, testId "ai.plan.back", HP.attr (HH.AttrName "aria-label") (if isJust p.back then "Back to the story before" else "Back to the plan") ] [ HH.text (if isJust p.back then "‹ Back" else "‹ Plan") ]
             , HH.h3 [ cls [ "plan-story-title" ], testId "ai.plan.story.title" ] [ HH.text s.title ]
-            , HH.div [ cls [ "facts", "plan-facts" ] ]
+            , HH.div [ cls [ "plan-state" ] ] [ HH.div [ cls [ "facts", "plan-facts" ] ]
                 ( [ HH.span [ cls [ "plan-rank-word" ] ] [ HH.text (if not s.open then (if s.reason == "completed" then "Closed" else "Closed, not planned") else if inProgress s then "Being worked on" else maybe "Not ranked yet" (\n -> "Number " <> show n <> " in the work order") (numOf s)) ]
                   , HH.span [ cls [ "src-tag", "plan-repo" ] ] [ HH.text s.ref ]
                   , stateChip st
                   ]
                     <> progressBits s
                 )
-            , HH.div [ cls [ "plan-page-ask" ] ] [ PL.askButton "ai.plan.page.ask" (askFor s.ref s.title Nothing) ]
+                , PL.rowAskButton "ai.plan.page.ask" (askFor s.ref s.title Nothing) ]
             ]
               <> PL.askBox "ai.plan.page.askbox" (askFor s.ref s.title Nothing)
               <> PL.askNote "ai.plan.page.asknote" (askFor s.ref s.title Nothing)

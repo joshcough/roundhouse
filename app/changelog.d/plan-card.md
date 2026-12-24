@@ -1,0 +1,1 @@
+- Plan tab: change the order in the app: hold a card and drag it, drag its grip, or tap its arrows. Reply shares the card's state line, so cards are shorter.

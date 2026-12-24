@@ -8,6 +8,7 @@ module Component.PlanList
   , Line
   , AskView
   , askButton
+  , rowAskButton
   , askBox
   , askNote
   , replyButton
@@ -63,15 +64,16 @@ type Item =
   , reply :: Maybe ReplyView -- to-do #2469: Reply on a work-order row (a to-do or a story): the chat composer, tagged for it
   }
 
--- | The Reply button: a Secondary chip (44 px on a touch screen), the same place and look as a story's Ask Claude.
+-- | The Reply button: the To do tab's own (RowActions, .row-reply), with its word where the card has room for it. It
+-- | shares the card's state line (to-do #2494: on a line of its own it made every card taller).
 replyButton :: forall w. String -> ReplyView -> HH.HTML w Action
 replyButton tid r =
   HH.button
-    [ cls [ "chip", "plan-ask-btn", "plan-reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r.reply, testId tid
+    [ cls [ "row-reply", "plan-act-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r.reply, testId tid
     , HP.title ("Reply in Chat: your message says it is about " <> r.name)
     , HP.attr (HH.AttrName "aria-label") ("Reply to Claude about " <> r.name <> ": " <> (if S.length r.title > 80 then S.take 79 r.title <> "…" else r.title))
     ]
-    [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩ " ], HH.text "Reply" ]
+    [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩" ], HH.span [ cls [ "reply-word", "act-face" ] ] [ HH.text "Reply" ] ]
 
 -- | Story #414: Ask Claude about a story. ref and title name it; section is the page section it was asked from (Nothing:
 -- | from the story as a whole); open: its box is showing here; text: the words typed; busy: Ask Claude is sending; note:
@@ -87,6 +89,16 @@ askButton tid a =
     , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> a.title <> maybe "" (\s -> ", " <> s) a.section)
     ]
     [ HH.text "Ask Claude" ]
+
+-- | The same on a story's row, small, where Reply is on the others ("Ask" alone on a narrow card).
+rowAskButton :: forall w. String -> AskView -> HH.HTML w Action
+rowAskButton tid a =
+  HH.button
+    [ cls [ "plan-act-btn", "plan-row-askbtn" ], HP.type_ HP.ButtonButton, HP.id (askBtnId a.ref a.section), HE.onClick \_ -> PlanAskOpen a.ref a.section, testId tid
+    , HP.attr (HH.AttrName "aria-expanded") (if a.open then "true" else "false")
+    , HP.attr (HH.AttrName "aria-label") ("Ask Claude about " <> a.title)
+    ]
+    [ HH.span [ cls [ "act-face" ] ] [ HH.text "Ask", HH.span [ cls [ "ask-who" ] ] [ HH.text " Claude" ] ] ]
 
 -- | The box under it: the tag it sends in words, the question, Ask Claude (Primary) and Cancel. The tag is shown, not
 -- | typed, so deleting it can never turn the question into a plain chat message.
@@ -120,28 +132,34 @@ askNote tid a = case a.note of
 row :: forall w. String -> Item -> HH.HTML w Action
 row ids it =
   HH.div [ cls [ "row", "plan-row", it.stateCls, clsIf (not (null it.work)) "has-work" ] ]
-    ( [ HH.button [ cls [ "plan-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> it.open, testId it.tid, HP.attr (HH.AttrName "aria-label") it.label ]
-          ( [ HH.span [ cls [ "row-head" ] ]
-                ( (case it.rank, it.rankWord of
-                    Just n, _ -> [ HH.span [ cls [ "plan-rank", "mono", clsIf it.rankWarn "warn" ], testId (ids <> ".rank." <> it.key) ] ((if it.rankWarn then [ HH.span [ cls [ "rank-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [] ] else []) <> [ HH.text (show n) ]) ]
-                    _, _ -> [])
-                    <> [ HH.span [ cls [ "title" ] ] [ HH.text it.title ] ]
-                )
-            , HH.span [ cls [ "facts", "plan-facts" ] ]
-                ( [ HH.span [ cls ([ "src-tag", "plan-repo" ] <> (if it.tagMono then [ "mono" ] else [])), HP.title it.tagTitle ] [ HH.text it.tag ]
-                  , stateChip it.state
-                  ]
-                    <> maybe [] (\w -> [ HH.span [ cls [ "plan-unranked", "dim" ] ] [ HH.text w ] ]) it.rankWord
-                    <> progressBits (ids <> ".progress." <> it.key) it.progress it.noProgress
-                )
-            ]
-              <> map (\l -> HH.span [ cls ([ "plan-line" ] <> l.cls), testId l.tid ] [ HH.text l.text ]) it.lines
-          )
+    -- the open button lies under the card's words, over its whole face (its label says them all), so Reply can share a
+    -- line with them and is still no button inside a button
+    ( [ HH.div [ cls [ "plan-card" ] ]
+          [ HH.button [ cls [ "plan-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> it.open, testId it.tid, HP.attr (HH.AttrName "aria-label") it.label ] []
+          , HH.div [ cls [ "plan-words" ] ]
+              ( [ HH.span [ cls [ "row-head" ], hidden ] (rank <> [ HH.span [ cls [ "title" ] ] [ HH.text it.title ] ])
+                , HH.div [ cls [ "plan-state" ] ] ([ HH.span [ cls [ "facts", "plan-facts" ], hidden ] facts ] <> act)
+                ]
+                  <> map (\l -> HH.span [ cls ([ "plan-line" ] <> l.cls), hidden, testId l.tid ] [ HH.text l.text ]) it.lines
+              )
+          ]
       ]
         <> (if null it.work then [] else [ workStrip (ids <> ".work." <> it.key) it.work ])
-        <> maybe [] (\a -> [ HH.div [ cls [ "plan-row-ask" ] ] [ askButton (ids <> ".ask." <> it.key) a ] ] <> askBox (ids <> ".askbox." <> it.key) a <> askNote (ids <> ".asknote." <> it.key) a) it.ask
-        <> maybe [] (\r -> [ HH.div [ cls [ "plan-row-ask" ] ] [ replyButton (ids <> ".reply." <> it.key) r ] ]) it.reply
+        <> maybe [] (\a -> askBox (ids <> ".askbox." <> it.key) a <> askNote (ids <> ".asknote." <> it.key) a) it.ask
     )
+  where
+  hidden = HP.attr (HH.AttrName "aria-hidden") "true"
+  rank = case it.rank of
+    Just n -> [ HH.span [ cls [ "plan-rank", "mono", clsIf it.rankWarn "warn" ], testId (ids <> ".rank." <> it.key) ] ((if it.rankWarn then [ HH.span [ cls [ "rank-mark" ], hidden ] [] ] else []) <> [ HH.text (show n) ]) ]
+    Nothing -> []
+  facts =
+    [ HH.span [ cls ([ "src-tag", "plan-repo" ] <> (if it.tagMono then [ "mono" ] else [])), HP.title it.tagTitle ] [ HH.text it.tag ]
+    , stateChip it.state
+    ]
+      <> maybe [] (\w -> [ HH.span [ cls [ "plan-unranked", "dim" ] ] [ HH.text w ] ]) it.rankWord
+      <> progressBits (ids <> ".progress." <> it.key) it.progress it.noProgress
+  -- the row's one button, at the end of its state line
+  act = maybe [] (\a -> [ rowAskButton (ids <> ".ask." <> it.key) a ]) it.ask <> maybe [] (\r -> [ replyButton (ids <> ".reply." <> it.key) r ]) it.reply
 
 -- | A group: its heading with the count, a note when it has one, the rows.
 group :: forall w. String -> { key :: String, title :: String, rows :: Array Item, note :: Maybe String } -> Array (HH.HTML w Action) -> HH.HTML w Action

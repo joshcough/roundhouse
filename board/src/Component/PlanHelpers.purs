@@ -49,6 +49,7 @@ module Component.PlanHelpers
   , Slot
   , dropAt
   , dropLayout
+  , stuckWords
   , gripId
   , moveBtnId
   , askMessage
@@ -418,6 +419,20 @@ todoMove rows key to = do
       _, Just b | b < mine -> b
       _, _ -> mine
   pure { ids: map _.todo moved, id: me.todo, priority: if now == mine then Nothing else Just (word now) }
+
+-- | To-do #2494: he let a card go where it started, having pulled it well above (-1) or below (1) its list: why it went
+-- | back. running: something runs above Up next; other: the section has cards of the other kind (to-dos, then stories).
+stuckWords :: String -> Int -> { running :: Boolean, other :: Boolean } -> Maybe String
+stuckWords list past at = case list, past of
+  "todo", 1 | at.other -> Just "Not moved: to-dos always come before stories."
+  "latertodo", 1 | at.other -> Just "Not moved: to-dos always come before stories."
+  "work", (-1) | at.other -> Just "Not moved: stories always come after to-dos."
+  "later", (-1) | at.other -> Just "Not moved: stories always come after to-dos."
+  "todo", (-1) | at.running -> Just "Not moved: what is running now stays first."
+  "work", (-1) | at.running -> Just "Not moved: what is running now stays first."
+  "latertodo", (-1) -> Just "Not moved: a card leaves Later by itself, when what it waits on is done."
+  "later", (-1) -> Just "Not moved: a card leaves Later by itself, when what it waits on is done."
+  _, _ -> Nothing
 
 -- | To-do #2523: a card's place in its drag list, in px from the list's top, as measured when the drag began.
 type Slot = { top :: Number, height :: Number }

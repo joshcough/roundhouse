@@ -7,6 +7,8 @@ module Utils.Dom
   , scrollStartById
   , revealTab
   , scrollTopOf
+  , keepLanePlace
+  , backToLanePlace
   , scrollTopSel
   , touchKeyboard
   , flashById
@@ -68,6 +70,9 @@ foreign import revealTab :: String -> Effect Unit
 
 -- | A lane scrolled back to its top (its slug: plan).
 foreign import scrollTopOf :: String -> Effect Unit
+-- | To-do #2494: where a lane's list is scrolled to, kept before a page opens over it, and put back when it closes.
+foreign import keepLanePlace :: String -> Effect Unit
+foreign import backToLanePlace :: String -> Effect Unit
 -- | Story #322: the first element a CSS selector names scrolled back to its top (the Changes sheet, on a new file).
 foreign import scrollTopSel :: String -> Effect Unit
 -- | #159: the element's .flash class for 1.8 s (the highlight of a linked card; rows flash through the board's state).

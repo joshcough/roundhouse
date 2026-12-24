@@ -258,6 +258,15 @@ export const scrollTopOf = slug => () => {
   if (el) el.scrollTop = 0;
 };
 
+// To-do #2494: a lane's place in its list, kept while a page is open over it and given back after (once).
+const lanePlace = {};
+export const keepLanePlace = slug => () => { const el = document.querySelector(".pane.p-" + slug); if (el) lanePlace[slug] = el.scrollTop; };
+export const backToLanePlace = slug => () => {
+  const el = document.querySelector(".pane.p-" + slug);
+  if (el && lanePlace[slug] !== undefined) el.scrollTop = lanePlace[slug];
+  delete lanePlace[slug];
+};
+
 // Story #177: the lane bar scrolls sideways on a narrow screen; the selected tab is brought into sight after the next
 // render (a route at start runs before the bar is drawn).
 export const revealTab = id => () => {

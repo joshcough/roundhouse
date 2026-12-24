@@ -88,8 +88,8 @@ Steps:
    (tools/live-merge.mjs, for every repo a pass was recorded in: merges the PR once GitHub's checks pass, or on the
    local tests when no check will ever run and none are required, ticks this step and removes your worktree.)
    (Steps 3 and 4 close every job that opens a PR; leave both out with "do not push".)
-Keep the Mac light: wrap every test or build in <bridge dir>/claude/tools/light.sh <cmd...>
-(low priority, at most 2 heavy jobs at once). Run only the tests your change touches, one file at a time.
+Keep the Mac light: every test or build through <bridge dir>/claude/tools/light.sh <cmd...>
+(simulator tests: LIGHT_SILENT_SECS=600 in front). Run only the tests your change touches, one file at a time.
 Never make load on purpose (no busy loops, no `yes >`, no `&` in a loop).
 Keep output small: send long output to a file in your worktree and Read only the lines you need;
 never Read a whole tool-results file.

@@ -500,17 +500,34 @@ restart needed; without `--set` it shows what the bridge uses).
 
 Workers run tests and builds through `claude/tools/light.sh <cmd...>`: at most `LIGHT_MAX` (2) at once, at nice 15.
 Each bridge has its own slots, in `<state folder>/light` (from the profile's `NR_HOOK_STATE`), so one profile's jobs
-never wait on the other's. A job waiting for a slot names the pid and command holding each one, again every 2 minutes,
-and gives up after 10 minutes (`LIGHT_WAIT_SECS`) with exit 75 and "not run".
+never wait on the other's. Jobs are served in the order they came. A waiting job says who holds each slot and how many
+stand before it, again every 2 minutes, and waits as long as it takes: run it in the background. A caller that is cut
+off after 10 minutes sets `LIGHT_WAIT_SECS=540`: the job then gives up with exit 75 and "not run", and the same command
+from the same folder within 10 minutes keeps its place.
 
 A second lane keeps small jobs (unit tests, browser walks) from waiting behind app builds and simulators: write a file
 `limits` in that `light` folder with `max=3` and `small=4` on two lines. Waiting jobs read it again, so it works at
-once. A job is big when its command, or the script it runs, names `xcodebuild`, `simctl`, `sim-silent` or `gradle`;
-`LIGHT_LANE=big` or `small` says otherwise. Without the file there is one lane, as before.
+once. A job is big when its command, the script it runs, or a shell script called from there (two levels down) names
+`xcodebuild`, `simctl`, `sim-silent` or `gradle` outside a comment; `LIGHT_LANE=big` or `small` says otherwise. Without
+the file there is one lane, as before.
+
+`claude/tools/light.sh --status` (with the profile's `NR_HOOK_STATE`, or `LIGHT_DIR=<that light folder>`) lists each slot:
+the job, the minutes held, the CPU it used just now and how long ago its output last grew, when that can be known; then
+the line, in order. A job with no output for 10 minutes and almost no CPU is marked "looks frozen"; nothing is stopped.
+For simulator tests set `LIGHT_SILENT_SECS=600`: a job that prints nothing for 10 minutes is ended (exit 124, only its own
+process group) and its slot is free again. It is off by default. A script that sends its output to a log of its own
+looks silent, so let it print as well.
 
 To make one profile give way to the other (its work comes second), add `"LIGHT_YIELD": "1"` to that profile's
-`settings.json` `env`. Its jobs then wait while more than 85% of the CPU cores are in use
-(`LIGHT_LOAD_MAX`; not on a Mac: while the load average is above the number of cores), naming the 3 busiest processes every 2 minutes, and give up after 10 minutes (`LIGHT_YIELD_SECS`).
+`settings.json` `env`. The first job in line then waits, and says for which of the two, while
+
+- more than 85% of the CPU cores are in use over three seconds (`LIGHT_LOAD_MAX`, or `cpu=85` in the `limits` file; not on
+  a Mac: while the load average is above the number of cores);
+- it is a big job on a Mac and memory is short: less than 1.5 GB of swap free with over 8 GB in use
+  (`swap_free_mb=1536`), or more than 30% of the memory in the compressor (`compressor_mb=20000`). 0 turns one off.
+
+A job that has waited 5 minutes (`LIGHT_YIELD_SECS`) runs anyway when no other job of its lane runs, so on a Mac that stays
+busy or short of memory the big jobs go one at a time.
 
 Never run a server or anything that runs until stopped (`make run`, `npm start`, `docker compose up`) through
 `light.sh`: it would hold a slot all day. A command that looks like one gets a warning and runs without a slot. The

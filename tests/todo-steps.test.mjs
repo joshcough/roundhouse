@@ -155,3 +155,19 @@ test("bridge: his tick of a tell step, an input step and the last step message C
   assert.equal((await call(B, "POST", "/v1/todos/" + id + "/action", {action: "step", step: 4, done: true})).status, 200, "Claude ticks it from this Mac");
   assert.equal((await msgs()).length, 3, "Claude's own tick sends nothing");
 });
+
+test("bridge: the same tick on two to-dos is a tap, never a REPEAT (to-do #2476)", async t => {
+  const B = await startBridge(t);
+  const APP = pairedApp(path.join(B.jobs, "state"));
+  const closeOne = async title => {
+    const id = (await call(B, "POST", "/v1/todos", {title, kind: "for-you", steps: ["Done"]})).body.todo.id;
+    assert.equal((await call(B, "POST", "/v1/todos/" + id + "/action", {action: "step", step: 1, done: true}, APP)).status, 200);
+  };
+  await closeOne("Check the kite");
+  await closeOne("Check the shelf");
+  const m = (await call(B, "GET", "/v1/terminal?since=0")).body.msgs || [];
+  assert.equal(m.length, 2);
+  assert.equal(m[0].text, m[1].text, "the same words both times");
+  assert.equal(m[1].repeatOf, undefined, "a tick is a tap, not a repeated ask");
+  assert.ok(!formatRows(m).some(l => l.startsWith("REPEAT")));
+});

@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {PEER_NO_AUTHORITY} from "../bridge/peer.mjs";
-import {repeatLine, deviceLine} from "../bridge/repeat.mjs";
+import {repeatLine, deviceLine, tapRow} from "../bridge/repeat.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "./apps.mjs";
 
 export const AI_APPS = process.env.BRIDGE_AI_APPS || DEFAULT_APPS; // the hook's own set of apps (BRIDGE_AI_APPS overrides): one cursor, term-seen-ai
@@ -83,7 +83,7 @@ export function formatRows(msgs, {again = false} = {}) {
     const from = m.origin && typeof m.origin === "object" && m.origin.label ? ` · ${String(m.origin.label).replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 40)}` : ""; // the sending device (to-do #1322), as the board's chat names it; none on an older row
     out.push(`TERMINAL MSG #${m.id} [${app}${from}]${tag}${fwd}${src}${quick}${rep}: ${reTodo}${flat(m.text)}${shot}`);
     // to-do #2448 (bridge/repeat.mjs): he sent this before and the answer missed; an install ask from a phone or iPad
-    const rp = Array.isArray(m.repeatOf) ? m.repeatOf.filter(i => +i > 0).map(i => Math.floor(+i)) : [];
+    const rp = Array.isArray(m.repeatOf) && !tapRow(m) ? m.repeatOf.filter(i => +i > 0).map(i => Math.floor(+i)) : [];
     if (rp.length) out.push(repeatLine(rp));
     const dl = deviceLine(m);
     if (dl) out.push(dl);

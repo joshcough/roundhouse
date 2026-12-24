@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
-import {normalizeText, sameAsk, repeatsOf, installAsk, deviceLine, REPEAT_WINDOW_MS} from "../bridge/repeat.mjs";
+import {normalizeText, sameAsk, repeatsOf, tapRow, installAsk, deviceLine, REPEAT_WINDOW_MS} from "../bridge/repeat.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
 
 const NOW = 1_800_000_000_000;
@@ -36,6 +36,20 @@ test("repeatsOf finds his earlier rows from the last 24 h, oldest first, and ski
   ];
   assert.deepEqual(repeatsOf("Paint the fence green", rows, NOW), [20, 40]);
   assert.deepEqual(repeatsOf("a brand new ask today", rows, NOW), []);
+});
+
+test("repeatsOf: a board tap (step tick, option pick, sent back) never repeats and never counts as the earlier ask (to-do #2476)", () => {
+  const step = n => ({replyTo: {kind: "todo", id: 9, snippet: "Check the kite", step: {n, of: n, text: "Done"}}});
+  const tick = "ticked (the last step: the to-do is done)";
+  const rows = [row(11, tick, 600_000, step(1)), row(12, 'ticked: "Done" (the last step: the to-do is done)', 300_000, step(2))];
+  assert.ok(tapRow(rows[0]) && !tapRow(row(1, "x")) && !tapRow({replyTo: {kind: "todo", id: 9}}), "a reply on a row with no step is his words");
+  assert.deepEqual(repeatsOf(tick, rows, NOW), [], "the earlier tick is skipped");
+  assert.deepEqual(repeatsOf('ticked: "Done" (the last step: the to-do is done)', rows, NOW), []);
+  const lines = formatRows([{id: 70, app: "chat", text: tick, repeatOf: [11], ...step(1)}]);
+  assert.ok(!lines.some(l => l.startsWith("REPEAT")), "a tap stored with repeatOf before the fix prints no REPEAT: " + lines.join("\n"));
+  // a real repeated ask still gets one, a typed reply on a to-do row included
+  const asks = [...rows, row(13, "Paint the fence green", 200_000), row(14, "paint the fence green", 100_000, {replyTo: {kind: "todo", id: 9, snippet: "Check the kite"}})];
+  assert.deepEqual(repeatsOf("Paint the fence green!", asks, NOW), [13, 14]);
 });
 
 test("repeatsOf: short texts never repeat", () => {

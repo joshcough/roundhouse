@@ -1,1 +1,2 @@
+- The app's relay passes the Plan's order changes (stories and to-dos) to the bridge, which takes them from a paired device only. The app's Plan shows them too: hold a card and drag it, drag its grip, or tap its arrows.
 - The app's relay passes the Plan's order changes (stories and to-dos) to the bridge, which takes them from a paired device only. The app's Plan does not show the grips and arrows yet.

@@ -104,8 +104,13 @@ test("to-do #1003 (msg #1098: \"It just takes up its own whole row now. Like tha
 test("to-do #1257: nothing in the board makes a scroll wait on the page (no Halogen touch listener; every touch listener in Dom.js passive)", () => {
   // A Halogen HE.onTouchStart/onTouchMove is a listener the phone must answer before it scrolls: a drag that began on one
   // while the page was busy did nothing. The real-page proof: node board/tools/shots.mjs <port> --scroll <out dir>.
+  // One exception (to-do #2494): a Plan card that can move. A finger that lifted it must hold the page still, and a phone
+  // takes that answer only from a listener there before the touch. It says no only while a card is held (keepPage).
+  const held = "HE.handler' (EventType \"touchmove\") (CardDrag.keepPage Nothing)", plan = "Component/PlanPanel.purs";
+  assert.equal(read("board/src/" + plan).split(held).length, 2, "the movable card's, once");
+  assert.match(read("board/src/Utils/CardDrag.js"), /keepPage = none => e => \{ if \(press && press\.touch && press\.state === "lifted" && e\.cancelable\) e\.preventDefault\(\); return none; \}/);
   for (const f of fs.readdirSync(path.join(ROOT, "board/src"), {recursive: true}).filter(f => f.endsWith(".purs")))
-    assert.doesNotMatch(read(path.join("board/src", f)), /HE\.onTouch(Start|Move)|EventType "touch(start|move)"/, `${f} adds a touch listener a scroll would wait on`);
+    assert.doesNotMatch(read(path.join("board/src", f)).replace(f === plan ? held : "\0", ""), /HE\.onTouch(Start|Move)|EventType "touch(start|move)"/, `${f} adds a touch listener a scroll would wait on`);
   const js = read("board/src/Utils/Dom.js");
   // each touchstart/touchmove listener's call ends with the passive options (the first "<handler>, <options>);" after it)
   const adds = [...js.matchAll(/addEventListener\("touch(?:start|move)"/g)].map(m => js.slice(m.index).match(/^[\s\S]*?(?:\}|\w), (opt|\{[^}]*\})\);/));
@@ -186,10 +191,12 @@ test("to-do #2143: an opened question's answers are drawn 44 px tall under a fin
   assert.ok(has(rulesIn(COARSE), ".row.todo .q-options > button", /min-height:\s*44px/));
 });
 
-test("to-do #2469: a Plan row's Reply is 44 px tall under a finger and on a phone, with no blank room around it", () => {
+test("to-dos #2469/#2494: a Plan row's Reply is the To do tab's own, 44 px to tap under a finger, on the card's state line", () => {
+  // The real-page proof: node board/tools/plan-drag.mjs (Reply adds no height).
   assert.match(css, /@media \(pointer: coarse\), \(max-width: 500px\) \{ \.chip\.plan-ask-btn,[^}]*min-height: 44px/);
-  assert.ok(has(topRules(), ".plan-row-ask .chip.plan-ask-btn", /margin:\s*0/));
-  assert.match(read("board/src/Component/PlanList.purs"), /"chip", "plan-ask-btn", "plan-reply-btn"/, "Reply is that chip");
+  assert.match(css, /\.plan-row \.row-reply, \.plan-row:hover \.row-reply, \.plan \.plan-row-askbtn \{[^}]*min-height: 44px; margin: -12px/);
+  assert.match(read("board/src/Component/PlanList.purs"), /"row-reply", "plan-act-btn"/, "Reply is that button");
+  assert.ok(!/plan-row-ask\b/.test(css), "no line of its own for it");
 });
 
 test("to-dos #2139 and #2063: a row's Reply is in the row, never floating over the card's edge, and is a 44 px button with its word under a finger", () => {

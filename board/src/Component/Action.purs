@@ -350,14 +350,14 @@ data Action
   | PlanAskSend
   | PlanAskCancel
   | PlanAskKey KeyboardEvent -- Escape closes the box; Cmd or Ctrl+Return sends
-  -- | Story #399: a story dragged in the Plan's Up next (its grip: a pointer down, moves, up or cancel) or moved one
+  -- | Story #399: a card dragged in the Plan (Utils.CardDrag: lifted at a client y, let go, or taken away) or moved one
   -- | place with the arrow keys on its grip; the new order goes to the bridge (POST /v1/stories/order)
   -- | (to-do #2480) the first String names the list dragged in: "work" (Up next's stories), "later" (Later's stories)
   -- | or "stories" (All stories' Story order); PlanMoveStep is a touch screen's up (-1) or down (+1) arrow on a row
-  | PlanDragStart String String Event
-  | PlanDragMove Event
+  | PlanDragStart String String Number
   | PlanDragEnd
   | PlanDragCancel
+  | PlanStay String -- to-do #2494: a card that cannot move was pulled (its row's key): it says why for a few seconds
   | PlanMoveKey String String KeyboardEvent
   | PlanMoveStep String String Int
   -- | Settings > Watchers > Stories: the repo being typed, and Add

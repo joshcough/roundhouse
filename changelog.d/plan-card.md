@@ -1,0 +1,3 @@
+- Plan tab: a card can be dragged from anywhere on it, not only its grip. With a mouse, press and pull; a plain click still opens it. On a touch screen, hold the card, then drag; a swipe still scrolls. A card that cannot move (running now, or the only one in its list) says why when you pull it, and so does one pulled out of its list.
+- Plan tab: Reply and Ask Claude sit at the end of the card's state line and no longer take a line of their own, so cards are shorter.
+- Plan tab: Back from a story returns to the place in the list it was opened from, not the top.

@@ -8,7 +8,7 @@ import Prelude
 import Bridge.Types.Story (Story, decodeStory)
 import Component.PlanGraph (nextUp, storyGraph)
 import Bridge.Types.WorkOrder (workOrderOf)
-import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, dropAt, dropLayout, isTodoList, moveBy, movePlace, noPlan, noPlanFilter, orderOf, todoMove, workOrder, workStories, workTodos)
+import Component.PlanHelpers (Place(..), aheadOfBlocker, applyStories, dropAt, dropLayout, isTodoList, moveBy, movePlace, noPlan, noPlanFilter, orderOf, stuckWords, todoMove, workOrder, workStories, workTodos)
 import Data.Argonaut.Core (jsonNull)
 import Component.PlanPanel as PlanPanel
 import Data.Argonaut.Parser (jsonParser)
@@ -92,7 +92,7 @@ spec = describe "Plan work order (story #399)" do
     moveBy up "a/a#38" 1 `shouldEqual` Nothing
     moveBy up "a/a#36" 1 `shouldEqual` Just (After "a/a#37")
     movePlace [ st "a/a#1" Nothing "ready" [] "", st "a/a#2" Nothing "ready" [] "" ] "a/a#2" 0 `shouldEqual` Just Top
-  it "the list: the numbers, the warning line, a grip per Up next row on the Mac's board only" do
+  it "the list: the numbers, the warning line, a grip per Up next row on a board that may move them" do
     let
       page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing, work: Nothing }
       draw o = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: o, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
@@ -145,7 +145,7 @@ spec = describe "Plan work order (story #399)" do
     moveBy (workStories wo.next stories) "a/a#35" (-1) `shouldEqual` Just (Before "a/a#30")
     moveBy (workStories wo.later stories) "a/a#34" 1 `shouldEqual` Just (After "a/a#33")
     moveBy (workStories wo.next stories) "a/a#30" (-1) `shouldEqual` Nothing
-    -- the app's board (no move through its relay yet) and a section with one story: no grips
+    -- a board that may not move cards, and a section with one story: no grips
     has "testid=ai.plan.work.grip.a/a#30" (draw PlanPanel.noOrder) `shouldEqual` false
     -- the note under the story moved, in the list it was moved in only
     let noted = draw PlanPanel.noOrder { canDrag = true, note = Just { list: "work", ref: "a/a#35", text: "Moved.", bad: false } }
@@ -171,7 +171,7 @@ spec = describe "Plan work order (story #399)" do
     has "testid=ai.plan.work.row.agent:w1" mac `shouldEqual` true
     has "testid=ai.plan.todo.drag.todo:14" mac `shouldEqual` true
     filter (\x -> x == "testid=ai.plan.todo.drag.agent:w1" || x == "testid=ai.plan.work.drag.agent:w1") mac `shouldEqual` []
-    -- the app's board: no grips
+    -- a board that may not move cards: no grips
     has "testid=ai.plan.todo.grip.todo:12" (draw PlanPanel.noOrder) `shouldEqual` false
     -- within one priority: the order only
     todoMove td "todo:15" 1 `shouldEqual` Just { ids: [ 12, 15, 14, 16 ], id: 15, priority: Nothing }
@@ -190,6 +190,25 @@ spec = describe "Plan work order (story #399)" do
     -- the note under the to-do moved
     let noted = draw PlanPanel.noOrder { canDrag = true, note = Just { list: "todo", ref: "todo:14", text: "Moved.", bad: false } }
     has "testid=ai.plan.todo.orderNote" noted `shouldEqual` true
+  it "to-do #2494: a card that cannot move says why when it is pulled: what runs now, and one alone in its list" do
+    let
+      work = hush (jsonParser """{"running": [{"kind": "agent", "id": "w1", "title": "Plan order", "state": "running", "since": 0}], "next": [{"kind": "todo", "id": 12, "title": "Fix CI", "priority": "high"}, {"kind": "story", "ref": "a/a#30", "title": "T a/a#30", "rank": 2}, {"kind": "story", "ref": "a/a#35", "title": "T a/a#35", "rank": 5}], "later": []}""")
+      page = { configured: true, unchanged: false, last: "1", checkedAt: Nothing, repos: [], order: Nothing, orderError: Nothing, stories, errors: [], next: Just "a/a#30", more: false, error: Nothing, work }
+      draw o = htmlFacts (PlanPanel.render { ask: PlanPanel.noAsk, order: o, plan: applyStories now page noPlan, open: Nothing, back: Nothing, filter: noPlanFilter, doneOpen: false, watcher: Nothing, now, changes: [], graph: Nothing, scope: Nothing })
+      pulled k = draw PlanPanel.noOrder { canDrag = true, stay = k }
+    has "testid=ai.plan.stay.agent:w1" (pulled Nothing) `shouldEqual` false
+    has "text=Running now, so it keeps its place. You can move the cards under it." (pulled (Just "agent:w1")) `shouldEqual` true
+    has "text=The only one here, so there is nowhere to move it." (pulled (Just "todo:12")) `shouldEqual` true
+  it "to-do #2494: a card pulled out of its list and let go says why it went back; an end with nothing past it says nothing" do
+    let both = { running: true, other: true }
+    stuckWords "todo" 1 both `shouldEqual` Just "Not moved: to-dos always come before stories."
+    stuckWords "work" (-1) both `shouldEqual` Just "Not moved: stories always come after to-dos."
+    stuckWords "todo" (-1) both `shouldEqual` Just "Not moved: what is running now stays first."
+    stuckWords "work" (-1) { running: true, other: false } `shouldEqual` Just "Not moved: what is running now stays first."
+    stuckWords "latertodo" (-1) both `shouldEqual` Just "Not moved: a card leaves Later by itself, when what it waits on is done."
+    stuckWords "todo" 0 both `shouldEqual` Nothing
+    stuckWords "work" 1 both `shouldEqual` Nothing
+    stuckWords "stories" (-1) both `shouldEqual` Nothing
   it "to-do #2523: a held card's spot: a card above gives way once the held one's top passes its middle, one below once its bottom does" do
     -- three short cards and a tall one, 6 px apart
     let slots = [ { top: 0.0, height: 60.0 }, { top: 66.0, height: 60.0 }, { top: 132.0, height: 140.0 }, { top: 278.0, height: 60.0 } ]

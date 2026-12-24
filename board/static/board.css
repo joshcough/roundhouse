@@ -2120,11 +2120,9 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-drag-row.drop-before::before { top: -4px; }
 .plan-drag-row.drop-after::after { bottom: -4px; }
 @media (pointer: coarse), (max-width: 500px) { .plan-grip { width: 44px; min-height: 44px; } }
-/* to-do #2480: Up next's and Later's stories move too; a to-do row beside them keeps the column (blank room for the grip
-   and arrows). A touch screen gets an up and a down arrow (Secondary, 44 px) in place of the grip */
-.plan-drag-fixed { display: flex; align-items: stretch; gap: 4px; }
-.plan-grip-space { flex: none; width: 28px; }
-.plan-move, .plan-move-space, .move-how-touch { display: none; }
+/* to-do #2480, #2496: Up next's and Later's stories and to-dos move too, each among its kind (what runs now has no grip and
+   no blank room). A touch screen gets an up and a down arrow (Secondary, 44 px) in place of the grip */
+.plan-move, .move-how-touch { display: none; }
 .plan-move { flex: none; flex-direction: column; gap: 4px; }
 .plan-move-btn { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; cursor: pointer; }
 .plan-move-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -2133,15 +2131,13 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .move-arrow { width: 9px; height: 9px; border-left: 2px solid currentColor; border-top: 2px solid currentColor; }
 .move-arrow.move-up { transform: translateY(2px) rotate(45deg); }
 .move-arrow.move-down { transform: translateY(-2px) rotate(225deg); }
-@media (max-width: 500px) { .plan-grip-space { width: 44px; } }
 .row.move-flash { animation: move-flash 1.6s ease-out; }
 @keyframes move-flash { 0% { background: var(--panel2); border-color: var(--accent); } 100% { background: var(--panel); } }
 @media (prefers-reduced-motion: reduce) { .row.move-flash { animation: none; border-color: var(--accent); } }
 @media (pointer: coarse) {
-  .plan-grip, .plan-grip-space, .move-how-mouse { display: none; }
+  .plan-grip, .move-how-mouse { display: none; }
   .move-how-touch { display: inline; }
   .plan-move { display: flex; }
-  .plan-move-space { display: block; flex: none; width: 44px; }
 }
 /* story #414: Ask Claude on a story's row, its page sections and the graph; Secondary chips, a Primary send, 44 px on a touch screen */
 .plan-row-ask { display: flex; justify-content: flex-end; padding: 0 12px 8px; }

@@ -33,18 +33,19 @@ export function waitWords(w, now = Date.now(), zone = undefined) {
 const kindRow = (x, now) => {
   if (x.kind === "agent") {
     const bits = [+x.since > 0 ? "started " + agoText(+x.since, now) : "", x.story ? "story " + shortRef(x.story) : "", Array.isArray(x.todos) && x.todos.length ? "to-do " + x.todos.map(n => "#" + n).join(", ") : ""];
-    return {key: "agent:" + str(x.id), kind: "agent", title: str(x.title || x.id), tag: "Worker", ref: "", todo: 0, prio: "",
+    return {key: "agent:" + str(x.id), kind: "agent", title: str(x.title || x.id), tag: "Worker", ref: "", todo: 0, prio: "", level: "",
       state: AGENT_STATE[x.state] || "Working now", about: bits.filter(Boolean).join(" · ")};
   }
   if (x.kind === "todo") return {key: "todo:" + str(x.id), kind: "todo", title: str(x.title), tag: "To-do #" + str(x.id), ref: str(x.story || ""), todo: Number.isInteger(x.id) ? x.id : +x.id || 0,
-    prio: PRIO[x.priority] || PRIO.normal, state: "", about: x.story ? "story " + shortRef(x.story) : ""};
+    prio: PRIO[x.priority] || PRIO.normal, level: PRIO[x.priority] ? x.priority : "normal", state: "", about: x.story ? "story " + shortRef(x.story) : ""};
   if (x.kind === "story") return {key: "story:" + str(x.ref), kind: "story", title: str(x.title), tag: "Story " + shortRef(x.ref), ref: str(x.ref), todo: 0,
-    prio: "", state: "", about: ""};
+    prio: "", level: "", state: "", about: ""};
   return null;
 };
 
 /** {has, running: [Row], next: [Row], later: [Row]}; Row: {key, kind ("agent"|"todo"|"story"), n ("1", "2", …; "" in
  *  Later), title, tag ("Worker" | "To-do #12" | "Story repo#3"), ref (a story to open, ""), todo (a to-do id, 0), prio,
+ *  level (a to-do's priority, "high" | "normal" | "low", for the board's drag, to-do #2496; "" on other rows),
  *  state (a Later row's word), about, waits: [line]}. A story's priority is its place in the story order: the board's. Running and next share one count: running are 1..k, the ready ones go on. */
 export function workOrderView(j, now = Date.now(), zone = undefined) {
   const out = {has: false, running: [], next: [], later: []};

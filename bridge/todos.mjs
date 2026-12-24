@@ -1449,6 +1449,37 @@ export function todosLaterBody(b) {
   if (typeof b.later !== "boolean") throw fail(400, "later is true (move them to Later) or false (bring them back)");
   return {ids: [...new Set(ids)], park: b.later};
 }
+// The work order's to-do order (to-do #2496): priority (high, normal, low), then the soft order (rows with one first,
+// ascending), then oldest. The queue (queue.mjs queueReadyRows, the Plan tab's Up next and Later) and --todo-list --ready
+// both sort by it, so the coordinator's ready list is the order he dragged. Over stored or served rows.
+export const todoWorkCmp = (a, b) => todoPriorityRank(a) - todoPriorityRank(b) || (a.order || Infinity) - (b.order || Infinity) || (a.created || 0) - (b.created || 0) || a.id - b.id;
+// POST /v1/todos/order (to-do #2496, his drag on the Plan's Up next or Later): {ids: [n, ...], id?: n, priority?:
+// "high" | "normal" | "low"}: ids are a section's to-dos in his new order; id is the row he moved and priority the one it
+// takes (the board sends it when the move crossed a priority: his choice, as his priority chip). → {ids, id, priority};
+// throws {code: 400}.
+export function todosOrderBody(b) {
+  const ids = b && b.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > TODO_LATER_MAX || !ids.every(n => Number.isInteger(n) && n > 0)) throw fail(400, "ids is a list of 1 to " + TODO_LATER_MAX + " to-do numbers, in the new order");
+  if (new Set(ids).size !== ids.length) throw fail(400, "ids names a to-do twice");
+  if (b.priority != null && b.id == null) throw fail(400, "priority goes with id: the row moved");
+  if (b.id != null && !ids.includes(b.id)) throw fail(400, "id is one of ids: the row moved");
+  return {ids, id: b.id == null ? null : b.id, priority: b.priority == null ? null : parsePriority(b.priority)};
+}
+// His new order: each open row of `ids` gets the soft order 1, 2, 3 … in that order (a done, question or missing row is
+// skipped, the rest close up), and the moved row his priority when one is given. Answers the ids it changed.
+export function todosReorder(box, {ids, id = null, priority = null}) {
+  const byId = new Map(box.todos.map(t => [t.id, t])), out = new Set();
+  let n = 0;
+  for (const x of ids) {
+    const t = byId.get(x);
+    if (!t || t.done || t.source === "question") continue;
+    n = Math.min(n + 1, TODO_ORDER_MAX);
+    if (t.order !== n) { t.order = n; t.rev = ++box.last; out.add(t.id); }
+  }
+  const t = id != null ? byId.get(id) : null;
+  if (t && priority && !t.done && t.source !== "question" && prioritySet(box, t, {priority}, true).changed) out.add(t.id);
+  return [...out];
+}
 export function todosSeen(box, ids) {
   if (!Array.isArray(ids) || ids.length > TODO_SEEN_MAX || !ids.every(n => Number.isInteger(n) && n > 0)) throw fail(400, "ids is a list of at most " + TODO_SEEN_MAX + " to-do numbers");
   const want = new Set(ids), out = [];
@@ -2357,14 +2388,15 @@ function questionDecide(box, t, now, body) {
 }
 
 // The CLI's --todo-list lines: "#3 [for you] Sign in to Xcode (chat) · waits on #2, agent "Scroll fix", change shop-api!41" with the detail
-// indented under it. Rows come in the view's order (ready ones first). ready: blocked and started rows left out (a worker
+// indented under it. Rows come in the view's order (ready ones first; with ready, the work order's: todoWorkCmp). ready: blocked and started rows left out (a worker
 // is on a started one: to-do #89, the coordinator read #66 as free); kind: one kind only.
 // A done row prints no detail (its title and outcome are enough; --all printed 268 KB at home, to-do #1043), and short
 // prints one line a row.
 export function todosText(rows, {all = false, ready = false, kind = "", idle = false, short = false} = {}) {
   if (idle) { rows = rows.filter(t => !t.done && t.idle); if (!rows.length) return "no idle to-dos"; }
   const k = kind ? KIND_ALIASES[kind] || kind : "";
-  const shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started" || t.later)) && (!k || t.kind === k));
+  let shown = rows.filter(t => (all || !t.done) && !(ready && ((t.waits && t.waits.length) || t.stage === "started" || t.later)) && (!k || t.kind === k));
+  if (ready) shown = shown.slice().sort(todoWorkCmp); // to-do #2496: the work order's to-do order (his drag), as the queue and the Plan tab's Up next
   if (!shown.length) return ready ? "no ready to-dos" : all ? "no to-dos" : "no open to-dos";
   return shown.map(t => `#${t.id} ${t.dismissedAt ? "[dismissed] " : t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${!t.done && t.later ? "[later] " : ""}${todoIsExternal(t) ? "[" + t.source + " " + t.repo + "] " : t.source === "question" ? "[question] " : ""}${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}${t.images && t.images.length ? " · " + t.images.length + " picture" + (t.images.length > 1 ? "s" : "") : ""}${t.order ? " · step " + t.order : ""}${!t.done && t.priority ? " · " + t.priority + " priority" + (isUserBy(t.prioBy) ? " (" + USER_REF + "'s)" : "") : !t.done && isUserBy(t.prioBy) ? " · normal priority (the user's)" : ""}` +
     (!t.done && t.stage === "started" && t.work ? ` · started (agent "${t.work.label || t.work.agent}")` + (t.work.stuck ? ` · STUCK: ${t.work.stuck.what}, since ${new Date(+t.work.stuck.since || 0).toTimeString().slice(0, 5)}` : "") : "") +

@@ -66,9 +66,9 @@ import Component.JiraHelpers (JiraState, applyPage, availableLanes, filterRows, 
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Story (Story, decodeStoriesPage)
 import Component.PlanHelpers (PlanFilter, PlanState, Place(..), applyStories, askMessage, askBtnId, moveBy, movePlace, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
-import Component.PlanHelpers (gripId, groups, moveBtnId, workStories) as PlanGroups
-import Bridge.Types.WorkOrder (workOrderOf)
-import Bridge.MonadBridge (storyOrderPost) -- story #399
+import Component.PlanHelpers (TodoMove, gripId, groups, isTodoList, moveBtnId, todoMove, workStories, workTodos) as PlanGroups
+import Bridge.Types.WorkOrder (WorkRow, workOrderOf)
+import Bridge.MonadBridge (storyOrderPost, todoOrderPost) -- story #399, to-do #2496
 import Component.PlanPanel as PlanPanel
 import Bridge.Types.PlanUsage (decodePacing, planChip)
 import Component.PlanPopover as PlanPopover
@@ -1964,14 +1964,14 @@ handleAction = case _ of
       liftEffect (edgeScroll (".plan-drag-" <> d.list) (pointerY e)) -- near the lane's top or bottom edge, the list scrolls
       mids <- liftEffect (midsOf (".plan-drag-" <> d.list <> " .plan-drag-row"))
       let
-        me = fromMaybe (-1) (findIndex (\x -> x.ref == d.ref) (planList s d.list))
+        me = fromMaybe (-1) (findIndex (_ == d.ref) (planRefs s d.list))
         others = map snd (filter (\(Tuple i _) -> i /= me) (mapWithIndex Tuple mids))
       H.modify_ _ { planDrag = Just d { moved = true, over = Just (length (filter (_ < pointerY e) others)) } }
   PlanDragEnd -> do
     s <- H.get
     H.modify_ _ { planDrag = Nothing }
     for_ s.planDrag \d -> when d.moved do
-      for_ (d.over >>= movePlace (planList s d.list) d.ref) (planMove d.list d.ref)
+      for_ (d.over >>= planGo s d.list d.ref) identity
   PlanDragCancel -> H.modify_ _ { planDrag = Nothing }
   PlanMoveKey list ref e -> do
     let d = if KE.key e == "ArrowUp" then Just (-1) else if KE.key e == "ArrowDown" then Just 1 else Nothing
@@ -1979,15 +1979,15 @@ handleAction = case _ of
       liftEffect (preventDefault (KE.toEvent e))
       s <- H.get
       unless s.planOrderBusy do
-        for_ (moveBy (planList s list) ref step) \place -> do
-          planMove list ref place
+        for_ (planStep s list ref step) \go -> do
+          go
           liftEffect (focusById (PlanGroups.gripId list ref))
   -- to-do #2480: a touch screen's up or down arrow on a row moves it one place
   PlanMoveStep list ref step -> do
     s <- H.get
     unless (s.native || s.planOrderBusy) do
-      for_ (moveBy (planList s list) ref step) \place -> do
-        planMove list ref place
+      for_ (planStep s list ref step) \go -> do
+        go
         liftEffect (focusMoved (PlanGroups.moveBtnId (if step < 0 then "up" else "down") list ref) (PlanGroups.moveBtnId (if step < 0 then "down" else "up") list ref)) -- focus follows the story moved
   ShowEnded b -> do
     H.modify_ _ { showEnded = b }
@@ -4824,6 +4824,40 @@ planList s list =
       "work" -> PlanGroups.workStories wo.next ss
       "later" -> PlanGroups.workStories wo.later ss
       _ -> planUpNext s
+
+-- | To-do #2480, #2496: the refs of one drag list, in its order (a story's ref; a to-do row's key, "todo:12").
+planRefs :: State -> String -> Array String
+planRefs s list = if PlanGroups.isTodoList list then map _.key (planTodos s list) else map _.ref (planList s list)
+
+-- | To-do #2496: the to-do rows of Up next ("todo") or Later ("latertodo"), in the work order's order.
+planTodos :: State -> String -> Array WorkRow
+planTodos s list =
+  let
+    wo = workOrderOf (fromMaybe jsonNull ((projPlan s).page >>= _.work)) s.now
+  in
+    PlanGroups.workTodos (if list == "latertodo" then wo.later else wo.next)
+
+-- | To-do #2496: the move that drops row `ref` of a drag list at index `to` (counted without it): a to-do's goes to
+-- | POST /v1/todos/order, a story's to POST /v1/stories/order. Nothing when it would not move.
+planGo :: forall o m. MonadAff m => MonadBridge m => State -> String -> String -> Int -> Maybe (H.HalogenM State Action () o m Unit)
+planGo s list ref to
+  | PlanGroups.isTodoList list = PlanGroups.todoMove (planTodos s list) ref to <#> todoPlanMove list ref
+  | otherwise = movePlace (planList s list) ref to <#> planMove list ref
+
+-- | One place up (-1) or down (+1): the arrow keys or a touch screen's arrows. Nothing at an end.
+planStep :: forall o m. MonadAff m => MonadBridge m => State -> String -> String -> Int -> Maybe (H.HalogenM State Action () o m Unit)
+planStep s list ref step = findIndex (\x -> toLower x == toLower ref) (planRefs s list) >>= \from -> planGo s list ref (from + step)
+
+-- | To-do #2496: one to-do move to the bridge; its answer is GET /v1/stories' (the work order in the new order).
+todoPlanMove :: forall o m. MonadAff m => MonadBridge m => String -> String -> PlanGroups.TodoMove -> H.HalogenM State Action () o m Unit
+todoPlanMove list ref mv = do
+  H.modify_ _ { planOrderBusy = true, planOrderNote = Nothing }
+  r <- todoOrderPost mv.ids mv.id mv.priority
+  case r of
+    Right j -> do
+      for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
+      H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, bad: false, text: "Moved. Claude starts to-dos in this order from now on." <> maybe "" (\p -> " It is " <> p <> " priority now.") mv.priority } }
+    Left e -> H.modify_ _ { planOrderBusy = false, planOrderNote = Just { list, ref, text: "Not moved: " <> errorText e, bad: true } }
 
 -- | Story #399: one move to the bridge (POST /v1/stories/order); its answer is the list in the new order.
 planMove :: forall o m. MonadAff m => MonadBridge m => String -> String -> Place -> H.HalogenM State Action () o m Unit

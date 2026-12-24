@@ -25,11 +25,12 @@ import Data.Int as Int
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.GraphPanel as GraphPanel
-import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, aheadLine, aheadOfBlocker, blockedLine, closedWithOpen, findStory, flagWords, gripId, groups, moveBtnId, inProgress, liveWork, numberOf, onLink, orderOf, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine, workStories)
+import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, aheadLine, aheadOfBlocker, blockedLine, closedWithOpen, findStory, flagWords, gripId, groups, moveBtnId, inProgress, liveWork, numberOf, onLink, orderOf, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine, workStories, workTodos)
 import Component.PlanList as PL
 import Component.View (button, empty, testId)
-import Data.Array (concatMap, filter, find, findIndex, length, mapWithIndex, null)
+import Data.Array (concatMap, filter, find, findIndex, length, mapMaybe, mapWithIndex, null, zip)
 import Data.Map as M
+import Data.Tuple (Tuple(..), fst, snd)
 import Data.String (toLower)
 import Web.Event.Event (EventType(..))
 import Data.Int (toNumber)
@@ -50,6 +51,9 @@ type Props = { ask :: Ask, order :: Order, plan :: PlanState, open :: Maybe Stri
 -- | story being dragged, the list it is in ("work", "later" or "stories", to-do #2480) and the spot it would land at (an
 -- | index among the others); busy: a move is being saved; note: what the last move did, in words, and in which list.
 type Order = { canDrag :: Boolean, drag :: Maybe { list :: String, ref :: String, over :: Maybe Int }, busy :: Boolean, note :: Maybe { list :: String, ref :: String, text :: String, bad :: Boolean } }
+
+-- | To-do #2496: a row in a drag list, a story or a to-do (its ref: the story's, or the row's key "todo:12").
+type MoveItem = { ref :: String, title :: String }
 
 -- | Story #414: Ask Claude. at: the story (and page section) whose box is open; text: the question typed; busy: it is
 -- | sending; note: what the last Ask did, under the story and section it was for.
@@ -143,8 +147,10 @@ render p =
   -- story #399: the work order (GET /v1/stories `work`, the one the queue and the Stop hook read): Up next, numbered
   -- from what runs now, then Later (what waits, on what and until when)
   -- to-do #2480: the stories in Up next and in Later move (a grip, the arrow keys, a touch screen's arrows), each
-  -- among its own: a move writes the story order (POST /v1/stories/order, as All stories' Story order does). To-dos go
-  -- by priority and stay put; a story moves from Later to Up next when what it waits on is done, not by a drag.
+  -- among its own: a move writes the story order (POST /v1/stories/order, as All stories' Story order does).
+  -- to-do #2496: so do the to-dos, among the section's to-dos (they always come before its stories): a move writes
+  -- their order (POST /v1/todos/order), and a row dropped past another priority takes it. A story or to-do moves from
+  -- Later to Up next when what it waits on is done, not by a drag; what runs now has no grip.
   workGroups :: Array Story -> WorkOrder -> Array (HH.HTML w Action)
   workGroups ss wo =
     let
@@ -152,34 +158,39 @@ render p =
       sub tid t = HH.h4 [ cls [ "plan-work-sub" ], testId tid ] [ HH.text t ]
       nextSt = workStories wo.next ss
       laterSt = workStories wo.later ss
+      nextTd = workTodos wo.next
+      laterTd = workTodos wo.later
       nextDr = dragOf "work" nextSt
       laterDr = dragOf "later" laterSt
-      -- a section's rows: its stories can move, its other rows keep their place in the same column
-      moveRows list dr st rows =
-        HH.div [ cls [ "rows", "plan-drag-" <> list, clsIf (isJust dr.dragged) "dragging-on" ] ]
-          ( map
-              ( \r -> case (if r.kind == "story" then findIndex (\s -> toLower s.ref == toLower r.ref) st else Nothing) of
-                  Just i | Just s <- findStory r.ref st -> dragWrap list dr (length st) i s (workRow r)
-                  _ | dr.can -> fixedWrap (workRow r)
-                  _ -> workRow r
-              )
-              rows
+      nextTdDr = dragOf "todo" (map todoItem nextTd)
+      laterTdDr = dragOf "latertodo" (map todoItem laterTd)
+      -- one drag list: its own box (a drag measures only its rows), each row with a grip when the list can move
+      dragList list dr items rows =
+        if null rows then []
+        else [ HH.div [ cls [ "rows", "plan-drag-" <> list, clsIf (isJust dr.dragged) "dragging-on" ] ] (mapWithIndex (\i (Tuple it r) -> dragWrap list dr (length items) i it (workRow r)) (zip items rows)) ]
+      storyRows list dr st rows = let both = mapMaybe (\r -> findStory r.ref st <#> \s -> Tuple s r) (filter (\r -> r.kind == "story") rows) in dragList list dr (map (moveItem <<< fst) both) (map snd both)
+      -- a section's rows: its to-dos, then its stories (the work order's own order), each moving among its kind
+      moveRows tdList tdDr td stList stDr st rows =
+        HH.div [ cls [ "rows" ] ]
+          ( dragList tdList tdDr (map todoItem td) td
+              <> storyRows stList stDr st rows
+              <> map workRow (filter (\r -> not (r.kind == "todo" && r.todo > 0) && not (r.kind == "story" && isJust (findStory r.ref st))) rows) -- none today: a row of another kind, or a story the page does not hold
           )
-      hint tid t can = HH.p ([ cls [ "dim", "plan-work-hint" ] ] <> (if tid == "" then [] else [ testId tid ])) ([ HH.text t ] <> (if can then moveHowHtml else []))
+      hint tid t can = HH.p ([ cls [ "dim", "plan-work-hint" ] ] <> (if tid == "" then [] else [ testId tid ])) ([ HH.text t ] <> (if can then moveHowHtml "to-do or story" else []))
     in
       [ HH.section [ cls [ "plan-group", "plan-workorder" ], testId "ai.plan.work" ]
           ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ("Up next " <> show (length up)) ]
-            , hint "ai.plan.work.hint" "The order Claude works in: what is running now, then ready to-dos by priority, then stories in story order." nextDr.can
+            , hint "ai.plan.work.hint" "The order Claude works in: what is running now, then ready to-dos, then stories in story order." (nextDr.can || nextTdDr.can)
             ]
               <> (if null up then [ empty "ai.plan.work.empty" "Nothing is running and nothing is ready to start." ] else [])
               <> (if null wo.running then [] else [ sub "ai.plan.work.now" ("Running now " <> show (length wo.running)), HH.div [ cls [ "rows" ] ] (map workRow wo.running) ])
-              <> (if null wo.next then [] else [ sub "ai.plan.work.then" ((if null wo.running then "Ready to start " else "Then, in order ") <> show (length wo.next)), moveRows "work" nextDr nextSt wo.next ])
+              <> (if null wo.next then [] else [ sub "ai.plan.work.then" ((if null wo.running then "Ready to start " else "Then, in order ") <> show (length wo.next)), moveRows "todo" nextTdDr nextTd "work" nextDr nextSt wo.next ])
           )
       , HH.section [ cls [ "plan-group", "plan-workorder", "plan-later" ], testId "ai.plan.later" ]
           ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ("Later " <> show (length wo.later)) ]
-            , hint "" "Claude's to-dos and stories that wait on something first, or have a start time." laterDr.can
+            , hint "" "Claude's to-dos and stories that wait on something first, or have a start time." (laterDr.can || laterTdDr.can)
             ]
-              <> (if null wo.later then [ empty "ai.plan.later.empty" "Nothing is waiting." ] else [ moveRows "later" laterDr laterSt wo.later ])
+              <> (if null wo.later then [ empty "ai.plan.later.empty" "Nothing is waiting." ] else [ moveRows "latertodo" laterTdDr laterTd "later" laterDr laterSt wo.later ])
           )
       ]
   workRow :: WorkRow -> HH.HTML w Action
@@ -250,17 +261,22 @@ render p =
     in
       HH.section [ cls [ "plan-group", "plan-upnext", "plan-drag-stories", clsIf (isJust dr.dragged) "dragging-on" ], testId "ai.plan.group.upNext" ]
         ( [ HH.h3 [ cls [ "group" ] ] [ HH.text ((if wo.has then "Story order " else "Up next ") <> show (length up)) ] ]
-            <> (if null up then [] else [ HH.p [ cls [ "dim", "plan-drag-hint" ], testId "ai.plan.dragHint" ] ([ HH.text (if wo.has then "Ready stories join Up next in this order." else "Claude starts these from the top.") ] <> (if dr.can then moveHowHtml else [])) ])
+            <> (if null up then [] else [ HH.p [ cls [ "dim", "plan-drag-hint" ], testId "ai.plan.dragHint" ] ([ HH.text (if wo.has then "Ready stories join Up next in this order." else "Claude starts these from the top.") ] <> (if dr.can then moveHowHtml "story" else [])) ])
             <> maybe [] (\n -> [ empty "ai.plan.group.upNext.empty" n ]) note
             <> after
-            <> [ HH.div [ cls [ "rows" ] ] (mapWithIndex (\i s -> dragWrap "stories" dr (length up) i s (PL.row "ai.plan" (item s))) up) ]
+            <> [ HH.div [ cls [ "rows" ] ] (mapWithIndex (\i s -> dragWrap "stories" dr (length up) i (moveItem s) (PL.row "ai.plan" (item s))) up) ]
         )
   -- to-do #2480: how to move a story, said once above each list that can move
   -- (UI review: only the words for the controls on this screen: CSS shows one of the two by the pointer)
-  moveHowHtml = [ HH.span [ cls [ "move-how-mouse" ] ] [ HH.text " To move a story, drag its grip, or focus the grip and press the up or down arrow key." ], HH.span [ cls [ "move-how-touch" ] ] [ HH.text " To move a story, tap its arrows." ] ]
+  moveHowHtml what = [ HH.span [ cls [ "move-how-mouse" ] ] [ HH.text (" To move a " <> what <> ", drag its grip, or focus the grip and press the up or down arrow key.") ], HH.span [ cls [ "move-how-touch" ] ] [ HH.text (" To move a " <> what <> ", tap its arrows.") ] ]
+  -- to-do #2496: a to-do row as a drag list's item (its key, "todo:12", is its ref there)
+  todoItem :: WorkRow -> MoveItem
+  todoItem r = { ref: r.key, title: r.title }
+  moveItem :: Story -> MoveItem
+  moveItem s = { ref: s.ref, title: s.title }
   -- to-do #2480: one list a drag or an arrow moves in ("work": Up next's stories, "later": Later's, "stories": All
   -- stories' Story order): the row being dragged there, and whether it can move (the Mac's own board, two or more)
-  dragOf :: String -> Array Story -> { list :: String, dragged :: Maybe { i :: Int, over :: Maybe Int }, can :: Boolean }
+  dragOf :: forall r. String -> Array { ref :: String | r } -> { list :: String, dragged :: Maybe { i :: Int, over :: Maybe Int }, can :: Boolean }
   dragOf list ss =
     { list
     , dragged: p.order.drag >>= \d -> if d.list == list then findIndex (\s -> s.ref == d.ref) ss <#> \i -> { i, over: d.over } else Nothing
@@ -279,9 +295,6 @@ render p =
     in
       HH.div [ cls [ "plan-drag-row", clsIf isDragged "dragging", clsIf (not isDragged && over == Just at) "drop-before", clsIf (not isDragged && lastOther && over == Just (at + 1)) "drop-after" ], testId (dragPre list <> ".drag." <> s.ref) ]
         ((if dr.can then [ grip list n i s ] else []) <> [ HH.div [ cls [ "plan-drag-body" ] ] ([ body ] <> noteFor list s) ] <> (if dr.can then [ arrows list n i s ] else []))
-  -- a row that cannot move in a list that can (a to-do in Up next): blank room where the grip and arrows go, so the
-  -- rows stay in one column
-  fixedWrap body = HH.div [ cls [ "plan-drag-fixed" ] ] [ HH.span [ cls [ "plan-grip-space" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [], HH.div [ cls [ "plan-drag-body" ] ] [ body ], HH.span [ cls [ "plan-move-space" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [] ]
   -- what the last move did, under the story moved (where the eye is after a drop), in the list it was moved in
   noteFor list s = case p.order.note of
     Just n | n.ref == s.ref && n.list == list -> [ HH.p [ cls [ "plan-order-note", clsIf n.bad "plan-warn" ], testId (dragPre list <> ".orderNote"), HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ]

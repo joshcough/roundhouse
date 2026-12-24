@@ -10,7 +10,7 @@
 - A paste of several lines offers one button: "Make it a code block".
 - **Today's text box stays.** Settings > General > Message box turns the new one off, and the board goes back to it by
   itself on a page where the new one fails or cannot run.
-- Not proved here: a real iPhone or iPad. The tests drive headless Chromium, with touch and with composed text.
+- Off at first on touch devices and in the app: no real iPhone or iPad has run it. The tests drive headless Chromium.
 
 ## The choice
 

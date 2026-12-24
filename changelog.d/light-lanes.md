@@ -1,0 +1,2 @@
+- Workers wait less for tests: `light.sh` can have a second lane for small jobs, so a unit test or browser walk never queues behind an iPad test. Set it with a `limits` file in the lock folder (`max=3`, `small=4`); it takes effect while jobs wait.
+- On a Mac the "machine is busy" check now looks at the CPU in use this second instead of the load average, which stayed high for minutes after the Mac was free.

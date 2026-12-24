@@ -509,6 +509,12 @@ export const installImpl = R => () => {
 
 // Can this page run it at all? (No: the plain text box, as if the setting were off.)
 export const available = () => typeof customElements !== "undefined" && !!customElements.get(TAG) && typeof InputEvent !== "undefined" && "getTargetRanges" in InputEvent.prototype;
+export const onByDefault = () => {
+  try {
+    const app = document.documentElement.classList.contains("nr-app") || !!(globalThis.webkit && globalThis.webkit.messageHandlers);
+    return !app && !(navigator.maxTouchPoints > 0) && !matchMedia("(pointer: coarse)").matches; // an iPad with a trackpad is still a touch device
+  } catch (_) { return false; }
+};
 export const offering = () => { const el = document.getElementById("composer"); return !!(el && el.offering); };
 export const closeOffer = () => { const el = document.getElementById("composer"); if (el && el.offer) el.offer(null); };
 export const makeCode = () => { const el = document.getElementById("composer"); if (el && el.makeCode) el.makeCode(); };

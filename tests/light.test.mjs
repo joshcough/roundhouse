@@ -56,7 +56,7 @@ test("light.sh takes over a slot whose job is gone (even kill -9: nothing to cle
     hold(dir, 1, deadPid());
     const r = light(dir, ["sh", "-c", "basename $LIGHT_HELD"], {LIGHT_MAX: "1", LIGHT_WAIT_SECS: "0"});
     assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout.trim(), "slot.1");
-    assert.deepEqual(fs.readdirSync(dir).sort(), ["slot.1"], "the stale folder was moved aside and removed");
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["queue", "slot.1"], "the stale folder was moved aside and removed");
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
@@ -129,18 +129,18 @@ test("light.sh waiting for a slot names each holder's pid and command, again eve
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
-test("light.sh with LIGHT_YIELD=1 waits while the load is above LIGHT_LOAD_MAX, naming the busiest processes, then gives up (75)", () => {
+test("light.sh with LIGHT_YIELD=1 waits while the load is above LIGHT_LOAD_MAX, naming the busiest processes, and gives up (75) at LIGHT_WAIT_SECS", () => {
   const dir = lockDir(), load = path.join(dir, "load"), marker = path.join(dir, "ran");
   try {
     fs.writeFileSync(load, "9.5\n");
     const fake = {LIGHT_LOAD_CMD: `cat ${load}`, LIGHT_LOAD_MAX: "4"};
-    const y = light(dir, ["touch", marker], {...fake, LIGHT_YIELD: "1", LIGHT_YIELD_SECS: "1"});
+    const y = light(dir, ["touch", marker], {...fake, LIGHT_YIELD: "1", LIGHT_WAIT_SECS: "1"});
     assert.equal(y.status, 75); assert.equal(fs.existsSync(marker), false, "never ran");
     assert.match(y.stderr, /busy \(load 9\.5, limit 4\).*gives way.*Busiest now:/); assert.match(y.stderr, /% cpu  pid \d+/);
-    assert.match(y.stderr, /still busy after \d+s \(load 9\.5\); not run: touch/);
+    assert.match(y.stderr, /still busy after \d+s \(load 9\.5, limit 4\); not run: touch/);
     assert.equal(light(dir, ["touch", marker], fake).status, 0, "a bridge not marked LIGHT_YIELD runs whatever the load");
     fs.writeFileSync(load, "3.9\n"); fs.rmSync(marker);
-    const ok = light(dir, ["touch", marker], {...fake, LIGHT_YIELD: "1", LIGHT_YIELD_SECS: "0"});
+    const ok = light(dir, ["touch", marker], {...fake, LIGHT_YIELD: "1", LIGHT_WAIT_SECS: "0"});
     assert.equal(ok.status, 0, ok.stderr); assert.equal(ok.stderr, "", "under the limit: no wait, no message"); assert.ok(fs.existsSync(marker));
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
@@ -148,13 +148,13 @@ test("light.sh with LIGHT_YIELD=1 waits while the load is above LIGHT_LOAD_MAX, 
 test("light.sh with LIGHT_YIELD=1 goes on once the load drops", async () => {
   const dir = lockDir(), load = path.join(dir, "load");
   fs.writeFileSync(load, "50\n");
-  const c = spawn("bash", [LIGHT, "echo", "ran"], {env: envFor(dir, {LIGHT_YIELD: "1", LIGHT_LOAD_CMD: `cat ${load}`, LIGHT_LOAD_MAX: "4", LIGHT_YIELD_SECS: "30"})});
+  const c = spawn("bash", [LIGHT, "echo", "ran"], {env: envFor(dir, {LIGHT_YIELD: "1", LIGHT_LOAD_CMD: `cat ${load}`, LIGHT_LOAD_MAX: "4"})});
   try {
     let out = "", err = "";
     c.stdout.on("data", d => { out += d; });
     c.stderr.on("data", d => { err += d; if (/gives way/.test(err)) fs.writeFileSync(load, "1\n"); });
     const code = await new Promise(r => c.on("close", r));
-    assert.equal(code, 0, err); assert.equal(out.trim(), "ran"); assert.match(err, /load down to 1 after \d+s; going on/);
+    assert.equal(code, 0, err); assert.equal(out.trim(), "ran"); assert.match(err, /free again after \d+s; going on/);
   } finally { if (c.exitCode == null) c.kill(); fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
@@ -174,4 +174,249 @@ test("light.sh runs a server-like command without a slot, with a warning; ordina
     const f = light(dir, ["sh", "-c", "basename $LIGHT_HELD", "up"], {LIGHT_NOT_SERVER: "1"});
     assert.equal(f.stdout.trim(), "slot.2", "LIGHT_NOT_SERVER=1 takes a slot anyway");
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh small lane (to-do #2729): off by default; on, a small job runs beside full big slots, a simulator job still waits", () => {
+  const dir = lockDir(), slot = "basename $LIGHT_HELD", now = {LIGHT_WAIT_SECS: "0"};
+  try {
+    hold(dir, 1, process.pid); hold(dir, 2, process.pid);
+    assert.equal(light(dir, ["sh", "-c", slot], now).status, 75, "no small lane set: it waits as before");
+    assert.equal(light(dir, ["sh", "-c", slot], {...now, LIGHT_SMALL_MAX: "2"}).stdout.trim(), "small.1");
+    fs.writeFileSync(path.join(dir, "limits"), "max=2\nsmall=1\n");
+    assert.equal(light(dir, ["sh", "-c", slot], now).stdout.trim(), "small.1", "the limits file sets it too");
+    const script = path.join(dir, "test.sh"); fs.writeFileSync(script, "if false; then xcodebuild test; fi\necho ran\n");
+    for (const big of [["sh", "-c", slot + " # xcodebuild test"], ["bash", script], ["sh", "-c", "bash " + script]]) {
+      const r = light(dir, big, now);
+      assert.equal(r.status, 75, big.join(" ")); assert.match(r.stderr, /2 heavy jobs already running/);
+    }
+    assert.equal(light(dir, ["bash", script], {...now, LIGHT_LANE: "small"}).status, 0, "LIGHT_LANE wins over the guess");
+    fs.writeFileSync(path.join(dir, "limits"), "max=3\nsmall=1\n");
+    assert.equal(light(dir, ["bash", script], now).stdout.trim(), "ran", "max=3 opens a third big slot");
+    fs.writeFileSync(path.join(dir, "limits"), "max=lots\n");
+    assert.equal(light(dir, ["bash", script], now).status, 75, "a limit that is no number: the default of 2");
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh: a limit raised while a job waits lets it in", async () => {
+  const dir = lockDir();
+  hold(dir, 1, process.pid); hold(dir, 2, process.pid);
+  const c = spawn("bash", [LIGHT, "echo", "ran"], {env: envFor(dir, {LIGHT_LANE: "big", LIGHT_WAIT_SECS: "30"})});
+  try {
+    let out = "", err = "";
+    c.stdout.on("data", d => { out += d; });
+    c.stderr.on("data", d => { err += d; if (/waiting for a slot/.test(err)) fs.writeFileSync(path.join(dir, "limits"), "max=3\n"); });
+    assert.equal(await new Promise(r => c.on("close", r)), 0, err);
+    assert.equal(out.trim(), "ran"); assert.match(err, /got slot\.3 after/);
+  } finally { if (c.exitCode == null) c.kill(); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh with LIGHT_YIELD=1 on a Mac looks at the CPU in use now, not at the load average", {skip: process.platform !== "darwin"}, () => {
+  const dir = lockDir(), bin = path.join(dir, "bin"); fs.mkdirSync(bin);
+  const top = idle => fs.writeFileSync(path.join(bin, "top"), "#!/bin/sh\n" + ["98.0", ...idle].map(i => `echo 'CPU usage: 1.0% user, 1.0% sys, ${i}% idle'\n`).join(""), {mode: 0o755});
+  const run = () => light(dir, ["echo", "ran"], {LIGHT_YIELD: "1", LIGHT_WAIT_SECS: "0", LIGHT_LANE: "small", PATH: bin + ":" + process.env.PATH});
+  try {
+    top(["40.0", "40.0", "40.0"]); assert.equal(run().status, 0, "60% in use: goes on, whatever the load average says");
+    top(["2.0", "60.0", "58.0"]); assert.equal(run().status, 0, "one busy second of three is not a busy machine");
+    top(["5.0", "9.0", "4.0"]); const r = run(); assert.equal(r.status, 75); assert.match(r.stderr, /the machine is busy/);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+// ---- to-do #2734: the line, the memory brake, wrapper scripts, frozen jobs ----
+const until = async (what, ok) => { const t0 = Date.now(); while (!ok()) { assert.ok(Date.now() - t0 < 30000, `never: ${what}`); await new Promise(r => setTimeout(r, 25)); } };
+const tickets = dir => { try { return fs.readdirSync(path.join(dir, "queue")).filter(f => /^\d+-/.test(f)).sort(); } catch { return []; } };
+const start = (dir, args, more = {}) => {
+  const c = spawn("bash", [LIGHT, ...args], {env: envFor(dir, more), stdio: ["ignore", "pipe", "pipe"], detached: true});
+  const j = {c, out: "", err: "", ended: new Promise(r => c.on("close", code => r(code)))};
+  c.stdout?.on("data", d => { j.out += d; }); c.stderr?.on("data", d => { j.err += d; });
+  return j;
+};
+const stop = j => { try { process.kill(-j.c.pid, "SIGKILL"); } catch { /* it ended */ } };   // its group: a waiting job sleeps in a child
+const free = (dir, name) => fs.rmSync(path.join(dir, name), {recursive: true, force: true});
+
+test("light.sh serves jobs in the order they came, each lane its own line; the one job limit holds while they pass", async () => {
+  const dir = lockDir(), log = path.join(dir, "order"), jobs = [];
+  try {
+    fs.writeFileSync(path.join(dir, "limits"), "max=1\nsmall=1\n");
+    hold(dir, 1, process.pid);
+    for (const n of ["a", "b", "c"]) {
+      jobs.push(start(dir, ["sh", "-c", `echo ${n} >> ${log}`], {LIGHT_LANE: "big"}));
+      await until(`${n} stands in line`, () => tickets(dir).length === jobs.length);
+    }
+    const small = light(dir, ["sh", "-c", "basename $LIGHT_HELD"], {LIGHT_WAIT_SECS: "0"});
+    assert.equal(small.stdout.trim(), "small.1", "the other lane's line does not hold it up: " + small.stderr);
+    const last = light(dir, ["true"], {LIGHT_LANE: "big", LIGHT_WAIT_SECS: "0"});
+    assert.equal(last.status, 75); assert.match(last.stderr, /1 heavy jobs already running; waiting for a slot.*3 before me in line/);
+    free(dir, "slot.1");
+    for (const j of jobs) assert.equal(await j.ended, 0, j.err);
+    assert.equal(fs.readFileSync(log, "utf8"), "a\nb\nc\n"); assert.deepEqual(tickets(dir), [], "no ticket is left");
+  } finally { for (const j of jobs) stop(j); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh: a waiter that died, or whose pid is another program now, loses its place; a live one keeps it", async () => {
+  const dir = lockDir(); let w;
+  try {
+    fs.mkdirSync(path.join(dir, "queue"));
+    for (const pid of [deadPid(), process.pid]) fs.writeFileSync(path.join(dir, "queue", `1000000000000000-big-${pid}`), "old job");
+    const r = light(dir, ["echo", "ran"], {LIGHT_WAIT_SECS: "0"});
+    assert.equal(r.status, 0, r.stderr); assert.deepEqual(tickets(dir), []);
+    hold(dir, 1, process.pid); w = start(dir, ["echo", "first"], {LIGHT_MAX: "1", LIGHT_POLL_SECS: "60"});
+    await until("the first says it waits", () => /waiting for a slot/.test(w.err));   // it sleeps a minute now, so it stays in line
+    free(dir, "slot.1");
+    const late = light(dir, ["true"], {LIGHT_MAX: "1", LIGHT_WAIT_SECS: "0"});
+    assert.equal(late.status, 75, "a slot is free, but someone came first"); assert.match(late.stderr, /waiting in line: 1 heavy jobs came first/);
+  } finally { if (w) stop(w); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh: a call that gave up keeps its place for the same command from the same folder, and holds nobody up meanwhile", () => {
+  const dir = lockDir(), kept = () => fs.readdirSync(path.join(dir, "queue")).filter(f => f.startsWith("kept.")).map(f => path.join(dir, "queue", f));
+  try {
+    hold(dir, 1, process.pid);
+    const env = {LIGHT_MAX: "1", LIGHT_WAIT_SECS: "0"};
+    assert.equal(light(dir, ["echo", "mine"], env).status, 75);
+    assert.equal(kept().length, 1); const came = fs.readFileSync(kept()[0], "utf8");
+    assert.equal(light(dir, ["echo", "mine"], env).status, 75);
+    assert.equal(fs.readFileSync(kept()[0], "utf8"), came, "called again: the time it first came");
+    assert.equal(light(dir, ["echo", "other"], env).status, 75); assert.equal(kept().length, 2, "another command has its own place");
+    free(dir, "slot.1");
+    assert.equal(light(dir, ["echo", "third"], env).status, 0, "nobody waits for a caller that is away");
+    free(dir, "slot.1");
+    assert.equal(light(dir, ["echo", "mine"], env).stdout.trim(), "mine"); assert.equal(kept().length, 1, "its place is used up");
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh: no limit on the wait by default; stopped while it waits it leaves the line and keeps its place", async () => {
+  const dir = lockDir(); let w;
+  try {
+    assert.match(fs.readFileSync(LIGHT, "utf8"), /^WAIT="\$\{LIGHT_WAIT_SECS:-\}"/m);
+    hold(dir, 1, process.pid);
+    w = start(dir, ["true"], {LIGHT_MAX: "1"});
+    await until("it waits", () => /waiting for a slot/.test(w.err));
+    w.c.kill("SIGTERM"); assert.equal(await w.ended, 143);
+    assert.deepEqual(tickets(dir), []); assert.equal(fs.readdirSync(path.join(dir, "queue")).length, 1);
+  } finally { if (w) stop(w); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh: a limit that was lowered counts the jobs above it too", () => {
+  const dir = lockDir();
+  try {
+    fs.mkdirSync(path.join(dir, "slot.3")); fs.writeFileSync(path.join(dir, "slot.3", "pid"), `${process.pid}\n`); hold(dir, 2, process.pid);
+    assert.equal(light(dir, ["true"], {LIGHT_MAX: "2", LIGHT_WAIT_SECS: "0"}).status, 75, "slot.1 is free, but two run");
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh: a slot whose pid belongs to another process now is stale", {skip: process.platform !== "darwin"}, () => {
+  const dir = lockDir();
+  try {
+    hold(dir, 1, process.pid); fs.writeFileSync(path.join(dir, "slot.1", "start"), "Mon Jan  1 00:00:00 2024\n");
+    const r = light(dir, ["sh", "-c", "cat $LIGHT_HELD/start"], {LIGHT_MAX: "1", LIGHT_WAIT_SECS: "0"});
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /\d\d:\d\d:\d\d \d{4}/);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh brake: short of memory a big job waits and says so, a small one goes on; the limits file sets the numbers", () => {
+  const dir = lockDir(), limits = t => fs.writeFileSync(path.join(dir, "limits"), "max=2\nsmall=2\n" + t);
+  const run = (mem, lane = "big", more = {}) => { const r = light(dir, ["true"], {LIGHT_YIELD: "1", LIGHT_LOAD_CMD: "echo 1", LIGHT_LOAD_MAX: "4", LIGHT_MEM_CMD: `echo ${mem}`, LIGHT_LANE: lane, LIGHT_WAIT_SECS: "0", ...more}); free(dir, "slot.1"); free(dir, "small.1"); return r; };
+  try {
+    limits("compressor_mb=20000\n");
+    const swap = run("12900 1400 5000"); assert.equal(swap.status, 75); assert.match(swap.stderr, /short of memory \(swap has 1400 MB free, limit 1536\); a big job waits for memory/);
+    const comp = run("0 0 25000"); assert.equal(comp.status, 75); assert.match(comp.stderr, /the compressor holds 25000 MB, limit 20000/);
+    assert.equal(run("12900 1400 25000", "small").status, 0, "a small job does not wait for memory");
+    assert.equal(run("12900 1400 25000", "big", {LIGHT_YIELD: ""}).status, 0, "a bridge that does not give way has no brake");
+    assert.equal(run("700 1300 5000").status, 0, "little swap in use: macOS adds more as it goes");
+    assert.equal(run("12900 4000 5000").status, 0);
+    limits("compressor_mb=0\nswap_free_mb=1000\n"); assert.equal(run("12900 1400 25000").status, 0, "0 turns one off, a lower number lets it in");
+    limits("compressor_mb=0\nswap_free_mb=0\n"); assert.equal(run("12900 0 25000").status, 0);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh brake: reads swap and the compressor from the Mac's own tools", {skip: process.platform !== "darwin"}, () => {
+  const dir = lockDir(), bin = path.join(dir, "bin"); fs.mkdirSync(bin);
+  const fake = (swapFree, pages) => {
+    fs.writeFileSync(path.join(bin, "sysctl"), `#!/bin/sh\ncase "$2" in vm.swapusage) echo "total = 14336.00M  used = 12932.00M  free = ${swapFree}M  (encrypted)" ;; hw.memsize) echo 68719476736 ;; *) echo 16 ;; esac\n`, {mode: 0o755});
+    fs.writeFileSync(path.join(bin, "vm_stat"), `#!/bin/sh\necho "Mach Virtual Memory Statistics: (page size of 16384 bytes)"\necho "Pages stored in compressor:   9999999."\necho "Pages occupied by compressor:   ${pages}."\n`, {mode: 0o755});
+    const r = light(dir, ["true"], {LIGHT_YIELD: "1", LIGHT_LOAD_CMD: "echo 1", LIGHT_LANE: "big", LIGHT_WAIT_SECS: "0", PATH: bin + ":" + process.env.PATH}); free(dir, "slot.1"); return r;
+  };
+  try {
+    assert.match(fake("1404.00", 1000).stderr, /swap has 1404 MB free/);
+    assert.match(fake("5000.00", 1582254).stderr, /the compressor holds 24722 MB, limit 19660/, "30% of 64 GB");
+    assert.equal(fake("5000.00", 1000).status, 0);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh brake: after LIGHT_YIELD_SECS one job of a lane runs alone, never a second beside it; CPU is the average of three looks", () => {
+  const dir = lockDir(), busy = {LIGHT_YIELD: "1", LIGHT_LANE: "big", LIGHT_LOAD_CMD: "echo 1", LIGHT_LOAD_MAX: "4", LIGHT_MEM_CMD: "echo 12900 100 100", LIGHT_WAIT_SECS: "0"};
+  try {
+    const alone = light(dir, ["echo", "ran"], {...busy, LIGHT_YIELD_SECS: "0"});
+    assert.equal(alone.status, 0, alone.stderr); assert.match(alone.stderr, /still short of memory after \d+s .*no other heavy job runs; going on alone/);
+    hold(dir, 1, process.pid);
+    const second = light(dir, ["echo", "ran"], {...busy, LIGHT_YIELD_SECS: "0"});
+    assert.equal(second.status, 75, "one big job runs: this one waits for the memory"); assert.match(second.stderr, /waits for memory/);
+    free(dir, "slot.1");
+    const n = path.join(dir, "n"), seq = `echo x >> ${n}; case $(wc -l < ${n}) in *1) echo 9 ;; *) echo 1 ;; esac`;
+    assert.equal(light(dir, ["true"], {...busy, LIGHT_MEM_CMD: "true", LIGHT_LOAD_CMD: seq}).status, 0, "9, 1, 1: not busy");
+    assert.equal(fs.readFileSync(n, "utf8"), "x\nx\nx\n");
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh lane guess: a wrapper around a simulator script is big, two levels down; comments and light.sh itself do not count", () => {
+  const dir = lockDir(), repo = path.join(dir, "repo"), far = path.join(dir, "scratch"); fs.mkdirSync(path.join(repo, "tools"), {recursive: true}); fs.mkdirSync(far);
+  const w = (f, t) => { fs.writeFileSync(f, t); return f; };
+  const lane = (script, more = {}) => { const r = light(dir, ["bash", script], {LIGHT_SMALL_MAX: "1", LIGHT_WAIT_SECS: "0", ...more}); const at = r.stdout.trim(); free(dir, "slot.1"); free(dir, "small.1"); return at; };
+  const say = 'basename "$LIGHT_HELD"; exit\n';
+  try {
+    w(path.join(repo, "tools/test.sh"), say + "xcodebuild test\n");
+    w(path.join(repo, "tools/ui.sh"), say + '"$ROOT/tools/test.sh" ui\n');
+    assert.equal(lane(w(path.join(far, "abs.sh"), say + `${repo}/tools/test.sh unit\n`)), "slot.1", "one level, a full path");
+    assert.equal(lane(w(path.join(far, "cd.sh"), say + `cd ${repo} && tools/test.sh unit | tail\n`)), "slot.1", "beside the folder it goes to");
+    assert.equal(lane(w(path.join(repo, "tools/beside.sh"), say + '"$(dirname "$0")/test.sh" unit\n')), "slot.1", "beside itself");
+    assert.equal(lane(w(path.join(repo, "tools/here.sh"), say + '"$HERE"/test.sh unit\n')), "slot.1");
+    const two = w(path.join(far, "two.sh"), say + `bash ${repo}/tools/ui.sh\n`);
+    assert.equal(lane(two), "slot.1", "two levels");
+    assert.equal(lane(two, {LIGHT_LANE: "small"}), "small.1", "LIGHT_LANE wins");
+    assert.equal(lane(w(path.join(far, "unit.sh"), say + `# not ${repo}/tools/test.sh, no xcodebuild\nbash ${LIGHT} node --test tests/x.test.mjs\nbash ${far}/unit.sh\n`)), "small.1");
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh LIGHT_SILENT_SECS ends a job that prints nothing (124), its own group only; one that prints goes on, output and status intact", async () => {
+  const dir = lockDir(); let other;
+  try {
+    const pids = path.join(dir, "pids"); other = spawn("sleep", ["60"]);
+    const r = light(dir, ["sh", "-c", `echo hello; sleep 60 & echo $! > ${pids}; wait`], {LIGHT_SILENT_SECS: "5"});   // long enough for a loaded Mac to start the shell
+    assert.equal(r.status, 124, r.stderr); assert.equal(r.stdout, "hello\n"); assert.match(r.stderr, /ended after 5s without output/);
+    const gone = pid => { try { process.kill(pid, 0); return false; } catch { return true; } };
+    await until("its child is gone too", () => gone(+fs.readFileSync(pids, "utf8")));
+    assert.equal(gone(other.pid), false, "nobody else is stopped");
+    const big = light(dir, ["sh", "-c", "echo err >&2; head -c 300000 /dev/zero | tr '\\0' x; test -f $LIGHT_HELD/out && exit 7"], {LIGHT_SILENT_SECS: "30"});
+    assert.equal(big.status, 7, big.stderr); assert.equal(big.stdout.length, 300000); assert.equal(big.stderr, "err\n");
+    const left = light(dir, ["sh", "-c", "sleep 60 & echo $! > " + pids + "; echo done"], {LIGHT_SILENT_SECS: "30"});
+    process.kill(+fs.readFileSync(pids, "utf8"));
+    assert.equal(left.status, 0); assert.equal(left.stdout, "done\n", "a child left behind does not keep the slot");
+    assert.equal(light(dir, ["sleep", "60"], {LIGHT_SILENT_SECS: "30", LIGHT_TIMEOUT_SECS: "1"}).status, 124, "both limits together");
+  } finally { other?.kill(); fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test("light.sh --status: job, minutes held, CPU and output of each slot, 'looks frozen' only when silent and idle; the line in order", async () => {
+  const dir = lockDir(), log = path.join(dir, "log"), ago = min => new Date(Date.now() - min * 60000); let job, w;
+  const slot = (name, pid, min, cmd) => { const d = path.join(dir, name); fs.mkdirSync(d); fs.writeFileSync(path.join(d, "cmd"), cmd); fs.writeFileSync(path.join(d, "pid"), `${pid}\n`); fs.utimesSync(path.join(d, "pid"), ago(min), ago(min)); };
+  const status = (more = {}) => { const r = light(dir, ["--status"], {LIGHT_SAMPLE_SECS: "0.2", LIGHT_HELD: "/inside/a/slot", ...more}); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  try {
+    assert.match(status(), /no job holds a slot/);
+    const fd = fs.openSync(log, "w"); job = spawn("sleep", ["60"], {stdio: ["ignore", fd, fd]}); fs.closeSync(fd);
+    slot("slot.1", job.pid, 25, "tools/test.sh ui"); slot("slot.2", deadPid(), 5, "gone"); slot("small.1", process.pid, 3, "node walk");
+    fs.utimesSync(log, ago(17), ago(17));
+    let out = status();
+    assert.match(out, /slot\.1  pid \d+  held 25 min  cpu 0\.0 s in 0\.2 s  output 10[12]\d s ago  looks frozen\n    tools\/test\.sh ui\n/);
+    assert.match(out, /slot\.2  pid \d+ has ended/); assert.match(out, /small\.1  pid \d+  held 3 min/); assert.equal(out.match(/looks frozen/g).length, 1);
+    fs.utimesSync(log, ago(1), ago(1)); assert.doesNotMatch(status(), /looks frozen/, "its log grew a minute ago");
+    fs.utimesSync(log, ago(17), ago(17));
+    // a fake ps: the job used half a second of CPU between the two looks
+    const bin = path.join(dir, "bin"), n = path.join(dir, "n"); fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\necho x >> ${n}\nif [ $(wc -l < ${n}) -eq 1 ]; then echo "${job.pid} 1 0:10.00"; else echo "${job.pid} 1 0:10.50"; fi\n`, {mode: 0o755});
+    out = status({PATH: bin + ":" + process.env.PATH});
+    assert.match(out, /cpu 0\.5 s/); assert.doesNotMatch(out, /looks frozen/, "silent but working");
+    fs.writeFileSync(path.join(dir, "slot.1", "out"), ""); assert.match(status(), /slot\.1 .*output \d s ago/, "LIGHT_SILENT_SECS notes the time itself");
+    w = start(dir, ["echo", "next one"], {LIGHT_MAX: "1", LIGHT_LANE: "big"});
+    await until("it waits", () => tickets(dir).length === 1);
+    assert.match(status(), /waiting, first come first served:\n  1\. big  pid \d+  0 min  echo next one/);
+  } finally { job?.kill(); if (w) stop(w); fs.rmSync(dir, {recursive: true, force: true}); }
 });

@@ -81,7 +81,7 @@ async function main() {
     await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
     await b.send("Emulation.setFocusEmulationEnabled", {enabled: true});
     await b.send("Page.navigate", {url}); await sleep(800);
-    await ev(`(() => { localStorage.clear(); localStorage.setItem("board.chat", "1"); ${rich ? "" : `localStorage.setItem("board.richBox", "off");`} })()`);
+    await ev(`(() => { localStorage.clear(); localStorage.setItem("board.chat", "1"); ${rich === null ? "" : `localStorage.setItem("board.richBox", "${rich ? "on" : "off"}");`} })()`);
     await b.send("Page.reload", {ignoreCache: true});
     for (let i = 0; i < 150 && !await ev(`!!${BOX}`).catch(() => false); i++) await sleep(100);
     await sleep(1200);
@@ -198,6 +198,22 @@ async function main() {
       const g = JSON.parse(await ev(`JSON.stringify((() => { const x = ${BOX}, r = x.getBoundingClientRect(), l = x.lastElementChild.getBoundingClientRect(); return {h: r.height, vh: innerHeight, in: l.bottom <= r.bottom + 1 && l.top >= r.top}; })())`));
       check(g.h <= g.vh * 0.41 && g.in, `${at}: a long message scrolls inside, its end in view`, g);
       await clear();
+    }
+
+    // where it starts, and that his own choice wins
+    const boxNow = () => ev(`${BOX}.localName`), set = async (on, touch) => { // the switch itself, in Settings
+      await ev(`document.activeElement.blur()`); await sleep(300); // on a phone the header is away while he types
+      await press(".gear-btn", touch); await sleep(400);
+      const t = '[data-testid="board.messageBox.rich"]';
+      same(await ev(`document.querySelector(${J(t)}).checked`), !on, `the switch says ${on ? "off" : "on"} before`);
+      await ev(`document.querySelector(${J(t)}).scrollIntoView({block: "center"})`); await shot(`setting-${touch ? "touch" : "wide"}`); await press(t, touch);
+      await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
+    };
+    for (const [w, h, touch] of [[1400, 900, false], [390, 700, true], [1024, 1366, true]]) {
+      const at = `${w}${touch ? " touch" : ""}`, first = touch ? "textarea" : "message-box", other = touch ? "message-box" : "textarea";
+      await open(w, h, touch, null); same(await boxNow(), first, `${at}: never set: ${touch ? "the plain text box" : "the box that shows formatting"}`);
+      if (w === 1024) continue;
+      await set(touch, touch); same(await boxNow(), other, `${at}: set by hand, his choice is kept after a reload`);
     }
 
     // AC6: the setting, on the page itself

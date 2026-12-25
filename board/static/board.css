@@ -2747,9 +2747,9 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
   .tabs:has(> .capture-btn) .tab { flex: none; }
 }
 @media (max-width: 500px) and (hover: none) and (pointer: coarse) {
-  /* the button's box is drawn 5 px inside its 44 px tap area, off both of the bar's lines, as the narrowed Project menu's is */
-  .tabs > .capture-btn { position: relative; margin: 0 4px 0 0; width: 44px; background: none; border-color: transparent; z-index: 0; }
-  .tabs > .capture-btn::before { content: ""; position: absolute; inset: 5px 3px; z-index: -1; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+  /* the button's box is drawn just inside its 44 px tap area, off both of the bar's lines, and ends under the top bar's last button */
+  .tabs > .capture-btn { position: relative; margin: 0 11px 0 0; width: 44px; background: none; border-color: transparent; z-index: 0; }
+  .tabs > .capture-btn::before { content: ""; position: absolute; inset: 2px 1px 3px; z-index: -1; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
   .board:has(> .tabs .tab-chat.on) > .tabs > .capture-btn { display: none; }
 }
 /* the sheet: over what the keyboard leaves (Utils/Keyboard.js), so Send stays on screen while he types the note */
@@ -2770,12 +2770,15 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .capture-sheet .sheet-actions .chip { color: var(--text); cursor: pointer; }
 .capture-sheet .sheet-actions .send { font-size: 14px; min-height: 36px; }
 @media (pointer: coarse) { .capture-sheet .sheet-actions .send { min-height: 44px; } }
-.capture-line { flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; padding: 0 4px 0 0; max-width: min(420px, calc(100vw - 32px)); }
-.capture-line > span { flex: 1 1 auto; max-width: 100%; box-sizing: border-box; font-variant-numeric: tabular-nums; }
-.capture-line > .chip { flex: none; min-height: 36px; margin: 4px 0; padding: 0 14px; border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
-@media (pointer: coarse) { .capture-line > .chip { min-height: 44px; } }
-.capture-line.bad { border-color: var(--warn); }
-.capture-line.bad > span { color: var(--warn); flex-basis: 100%; } /* its two buttons side by side under the words */
+/* one width in every state, so it keeps its place from "Sending" to "Sent"; what stops it: Discard and Try now at its two ends */
+.capture-line { flex-wrap: wrap; gap: 0 8px; padding: 6px 14px; width: min(420px, calc(100vw - 32px)); }
+.capture-line > span { flex: 1 1 0; min-width: 0; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.capture-line > button { flex: none; min-height: 36px; margin: 2px 0; padding: 0 14px; border-radius: 10px; font: inherit; display: inline-flex; justify-content: center; }
+.capture-line > .chip { background: var(--panel); border: 1px solid var(--grid); color: var(--text); }
+.capture-line > .send { background: var(--accent); color: #fff; font-weight: 600; }
+@media (pointer: coarse) { .capture-line > button { min-height: 44px; } }
+.capture-line.bad { border-color: var(--warn); justify-content: space-between; }
+.capture-line.bad > span { color: var(--warn); flex-basis: 100%; }
 /* a small phone with its keyboard up: the title steps back so the note and Send fit */
 .capture-sheet { container: capture-sheet / size; }
 @container capture-sheet (max-height: 340px) {

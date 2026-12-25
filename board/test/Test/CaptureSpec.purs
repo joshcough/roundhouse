@@ -180,10 +180,10 @@ spec = describe "a screenshot from any screen (story #512)" do
     up identity `shouldEqual` Just { text: "Sending the screenshot…", act: Nothing, discard: false, bad: false }
     up _ { sent = 0.42 } `shouldEqual` Just { text: "Sending the screenshot… 42%", act: Nothing, discard: false, bad: false }
     sendLine i { cap = Just cap { kept = Just false } } `shouldEqual` Just { text: "Sending the screenshot… Keep Roundhouse open until this is sent.", act: Nothing, discard: false, bad: false }
-    up _ { retryAt = 9000.0, why = "no connection" } `shouldEqual` Just { text: "Not sent yet: no connection. Trying again in 8 s", act: Just TryNow, discard: true, bad: true }
-    up _ { error = Just "too big" } `shouldEqual` Just { text: "Not sent: too big", act: Just TryAgain, discard: true, bad: true }
+    up _ { retryAt = 9000.0, why = "no connection" } `shouldEqual` Just { text: "Screenshot not sent yet, but kept: no connection. Trying again in 8 s", act: Just TryNow, discard: true, bad: true }
+    up _ { error = Just "too big" } `shouldEqual` Just { text: "Screenshot not sent, but kept: too big", act: Just TryAgain, discard: true, bad: true }
     sendLine i { queued = Just { wait: Nothing } } `shouldEqual` Just { text: "Sending the screenshot…", act: Nothing, discard: false, bad: false }
-    sendLine i { refused = Just (Refused "too long") } `shouldEqual` Just { text: "Not sent: too long", act: Just TryAgain, discard: true, bad: true }
+    sendLine i { refused = Just (Refused "too long") } `shouldEqual` Just { text: "Screenshot not sent, but kept: too long", act: Just TryAgain, discard: true, bad: true }
     sendLine i { said = Just { text: "Sent to Claude", sent: true } } `shouldEqual` Just { text: "Sent to Claude", act: Just OpenChat, discard: false, bad: false }
     sendLine i { said = Just { text: "Sent to Claude", sent: true }, chatSeen = true } `shouldEqual` Just { text: "Sent to Claude", act: Nothing, discard: false, bad: false }
 

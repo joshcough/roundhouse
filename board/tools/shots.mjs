@@ -2669,10 +2669,13 @@ async function captureRun(port, out) {
     await tab("agents"); mode = "drop";
     const W2 = "a dropped road " + Date.now();
     await take(); await note(W2); await click("board.capture.send");
-    say(await until(`/^Not sent yet: .*Trying again in/.test((${q("board.captureLine.text")} || {}).innerText || "")`), "the road fails: Not sent yet, with why", await line());
+    const foot = () => js(`(() => { const l = document.getElementById("capture-line"); return l && getComputedStyle(l).visibility === "visible" ? Math.round(l.getBoundingClientRect().bottom) : 0; })()`);
+    await sleep(150); const at0 = await foot();
+    say(await until(`/^Screenshot not sent yet, but kept: .*Trying again in/.test((${q("board.captureLine.text")} || {}).innerText || "")`), "the road fails: Not sent yet, with why", await line());
     say(await js(`${q("board.capture")}.disabled && /still being sent/.test(${q("board.capture")}.title)`), "the button is disabled and says why");
     await sleep(700); await png("capture-failed-390.png");
     const hit = await js(`(() => { const l = document.getElementById("capture-line"), r = l.getBoundingClientRect(); return {in: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, small: [...l.querySelectorAll("button")].filter(x => x.getBoundingClientRect().height < 44).length, vis: getComputedStyle(l).visibility}; })()`);
+    const at1 = await foot(); say(at1 > 0 && (at0 === 0 || at0 === at1), "it stays in its place when the words change", {at0, at1});
     say(hit.in && !hit.small && hit.vis === "visible", "the line is on screen, its buttons 44 px", hit);
     // a reload before it is up: it goes on by itself, once
     mode = "hold"; await click("board.captureLine.act"); await sleep(600);
@@ -2685,7 +2688,7 @@ async function captureRun(port, out) {
     await tab("agents"); mode = "refuse";
     const W3 = "a refusal " + Date.now();
     await take(); await note(W3); await click("board.capture.send");
-    say(await until(`/^Not sent: /.test((${q("board.captureLine.text")} || {}).innerText || "")`), "the bridge says no: the line keeps it", await line());
+    say(await until(`/^Screenshot not sent, but kept: /.test((${q("board.captureLine.text")} || {}).innerText || "")`), "the bridge says no: the line keeps it", await line());
     await png("capture-refused-390.png");
     say(await js(`localStorage.getItem("board.draft") === "half typed"`), "and its words never go into the message box");
     mode = "go"; await click("board.captureLine.act");

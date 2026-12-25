@@ -73,8 +73,8 @@ line :: forall w. SendLine -> HH.HTML w Action
 line l =
   HH.div [ cls [ "shot-said", "capture-line", clsIf l.bad "bad" ], HP.id "capture-line", testId "board.captureLine" ]
     [ HH.span [ HP.attr (HH.AttrName "role") "status", testId "board.captureLine.text" ] [ HH.text l.text ]
-    , case l.act of
-        Just a -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> if a == OpenChat then CaptureChat else CaptureRetry, testId "board.captureLine.act" ] [ HH.text (show a) ]
-        Nothing -> HH.text ""
     , if l.discard then HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CaptureDiscard, HP.title "Let this screenshot go: it is not sent", testId "board.captureLine.discard" ] [ HH.text "Discard" ] else HH.text ""
+    , case l.act of
+        Just a -> HH.button [ cls [ if l.bad then "send" else "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> if a == OpenChat then CaptureChat else CaptureRetry, testId "board.captureLine.act" ] [ HH.text (show a) ]
+        Nothing -> HH.text ""
     ]

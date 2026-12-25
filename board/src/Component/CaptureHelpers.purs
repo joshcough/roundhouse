@@ -176,16 +176,16 @@ sendLine :: { cap :: Maybe Cap, refused :: Maybe ApiError, queued :: Maybe { wai
 sendLine i
   | Just c <- i.cap, not c.going = Nothing
   | Just c <- i.cap = Just (uploadLine i.now c)
-  | Just e <- i.refused = Just { text: "Not sent: " <> errorText e, act: Just TryAgain, discard: true, bad: true }
+  | Just e <- i.refused = Just { text: "Screenshot not sent, but kept: " <> errorText e, act: Just TryAgain, discard: true, bad: true }
   | Just q <- i.queued = Just { text: fromMaybe "Sending the screenshot…" q.wait, act: Nothing, discard: false, bad: isJust q.wait }
   | Just d <- i.said = Just { text: d.text, act: if d.sent && not i.chatSeen then Just OpenChat else Nothing, discard: false, bad: not d.sent }
   | otherwise = Nothing
 
 uploadLine :: Number -> Cap -> SendLine
 uploadLine now c = case c.shot.error of
-  Just e -> { text: "Not sent: " <> e, act: if c.shot.again then Just TryAgain else Nothing, discard: true, bad: true }
+  Just e -> { text: "Screenshot not sent, but kept: " <> e, act: if c.shot.again then Just TryAgain else Nothing, discard: true, bad: true }
   Nothing
-    | c.shot.retryAt > 0.0 -> { text: "Not sent yet: " <> c.shot.why <> ". Trying again in " <> show (max 1 (ceil ((c.shot.retryAt - now) / 1000.0))) <> " s", act: Just TryNow, discard: true, bad: true }
+    | c.shot.retryAt > 0.0 -> { text: "Screenshot not sent yet, but kept: " <> c.shot.why <> ". Trying again in " <> show (max 1 (ceil ((c.shot.retryAt - now) / 1000.0))) <> " s", act: Just TryNow, discard: true, bad: true }
     | otherwise ->
         { text: joinWith " " (catMaybes [ Just "Sending the screenshot…", percent c.shot, if c.kept == Just false then Just "Keep Roundhouse open until this is sent." else Nothing ]), act: Nothing, discard: false, bad: false }
   where

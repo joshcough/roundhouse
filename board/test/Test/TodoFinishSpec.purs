@@ -55,7 +55,7 @@ ids tab ts = map _.id (filter (\t -> tabOf t == tab) ts)
 facts :: Array Todo -> Array { id :: Int, text :: String, touch :: String } -> Array Int -> Array String
 facts todos held open = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos, tab: ForYou, folded: false, filter: "", now: 0.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, held, groupFolds: [], changeOne: "PR" }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk: Nothing, held, groupFolds: [], grouping: { projects: [], groups: [], loose: [], byLinks: [] }, changeOne: "PR" }
 
 spec :: Spec Unit
 spec = describe "finishing a to-do: the card stays until he has moved on (to-do #2475)" do

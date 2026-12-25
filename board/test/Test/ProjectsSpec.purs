@@ -8,11 +8,12 @@ import Prelude
 import Bridge.Types.Agent (Agent, decodeAgent)
 import Bridge.Types.Change (Change, decodeChange)
 import Bridge.Types.Todo (Todo, decodeTodo)
-import Component.Projects (Ctx, Project(..), scopeWords, agentProject, changeProject, ctxOf, entries, inProject, parseProject, projectPref, storyProject, textProject, todoProject, todoShown)
+import Component.Projects (Ctx, Project(..), scopeWords, agentProject, changeProject, ctxOf, entries, nameOf, inProject, parseProject, projectPref, storyProject, textProject, todoProject, todoShown)
 import Data.Array (any, filter, mapMaybe)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
 import Data.Tuple (Tuple(..))
+import Component.TodosHelpers (groupChoices)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Utils.Json (parse)
@@ -51,7 +52,7 @@ stories = [ { ref: "acme/board#248" }, { ref: "Lark-Org/sky-lark#22" }, { ref: "
 ctx :: Ctx
 ctx =
   let
-    c = ctxOf todos agents changes Nothing (M.fromFoldable [ Tuple "todo:7" { ref: "Lark-Org/sky-lark-ipad#5", title: "iPad" }, Tuple "agent:a5" { ref: "acme/board#248", title: "Filter" } ])
+    c = ctxOf [] todos agents changes Nothing (M.fromFoldable [ Tuple "todo:7" { ref: "Lark-Org/sky-lark-ipad#5", title: "iPad" }, Tuple "agent:a5" { ref: "acme/board#248", title: "Filter" } ])
   in
     c { known = c.known <> [ "Lark-Org/tide-pool", "Lark-Org/sky-lark-ipad" ] }
 
@@ -80,25 +81,25 @@ spec = describe "the project picker (story #248)" do
     textProject ctx "see acme/board#9 then sky-lark#2" `shouldEqual` Just "acme/board"
   it "AC1, AC3: one project narrows every list; All keeps every row; No project keeps the rows with none" do
     let
-      ids p = map _.id (filter (inProject p <<< todoProject ctx) todos)
+      ids p = map _.id (filter (inProject ctx p <<< todoProject ctx) todos)
     ids AllProjects `shouldEqual` [ 1, 2, 3, 4, 5, 6, 7, 8 ]
     ids (OneProject "acme/board") `shouldEqual` [ 1, 5, 8 ]
     ids (OneProject "ACME/Board") `shouldEqual` [ 1, 5, 8 ]
     ids NoProject `shouldEqual` [ 6 ]
-    map _.id (filter (inProject (OneProject "Lark-Org/sky-lark") <<< agentProject ctx) agents) `shouldEqual` [ "a1" ]
-    map _.id (filter (inProject NoProject <<< agentProject ctx) agents) `shouldEqual` [ "a4" ]
-    map _.id (filter (inProject (OneProject "acme/board") <<< changeProject) changes) `shouldEqual` [ "acme/board#256" ]
-    filter (inProject (OneProject "acme/board") <<< storyProject) stories `shouldEqual` [ { ref: "acme/board#248" } ]
+    map _.id (filter (inProject ctx (OneProject "Lark-Org/sky-lark") <<< agentProject ctx) agents) `shouldEqual` [ "a1" ]
+    map _.id (filter (inProject ctx NoProject <<< agentProject ctx) agents) `shouldEqual` [ "a4" ]
+    map _.id (filter (inProject ctx (OneProject "acme/board") <<< changeProject) changes) `shouldEqual` [ "acme/board#256" ]
+    filter (inProject ctx (OneProject "acme/board") <<< storyProject) stories `shouldEqual` [ { ref: "acme/board#248" } ]
   it "issue #352: a to-do no repo is found for stays in every project's To do list, so no row is in no tab" do
     let
-      ids p = map _.id (filter (todoShown p <<< todoProject ctx) todos)
+      ids p = map _.id (filter (todoShown ctx p <<< todoProject ctx) todos)
     ids AllProjects `shouldEqual` [ 1, 2, 3, 4, 5, 6, 7, 8 ]
     ids (OneProject "acme/board") `shouldEqual` [ 1, 5, 6, 8 ]
     ids (OneProject "Lark-Org/sky-lark") `shouldEqual` [ 2, 4, 6 ]
     ids NoProject `shouldEqual` [ 6 ]
     -- and no row is left out of every narrowed view
     let projects = [ AllProjects, NoProject, OneProject "acme/board", OneProject "Lark-Org/sky-lark", OneProject "Lark-Org/tide-pool", OneProject "Lark-Org/sky-lark-ipad" ]
-    map _.id (filter (\t -> not (any (\p -> p /= AllProjects && todoShown p (todoProject ctx t)) projects)) todos) `shouldEqual` []
+    map _.id (filter (\t -> not (any (\p -> p /= AllProjects && todoShown ctx p (todoProject ctx t)) projects)) todos) `shouldEqual` []
   it "AC2: the menu lists every repo with work by name, then No project; the chosen repo stays listed" do
     let
       found = map (todoProject ctx) todos <> map (agentProject ctx) agents <> map changeProject changes <> map storyProject stories
@@ -110,4 +111,38 @@ spec = describe "the project picker (story #248)" do
     parseProject Nothing `shouldEqual` AllProjects
     parseProject (Just "") `shouldEqual` AllProjects
   it "an empty panel names the project in words" do
-    map scopeWords [ AllProjects, NoProject, OneProject "acme/board" ] `shouldEqual` [ Nothing, Just "without a project", Just "in board" ]
+    map (scopeWords ctx) [ AllProjects, NoProject, OneProject "acme/board" ] `shouldEqual` [ Nothing, Just "without a project", Just "in board" ]
+  describe "products (to-do #2622)" do
+    let
+      products = [ { name: "Tide Pool", repos: [ "Lark-Org/tide-pool", "acme/tide-pool-ipad" ] }, { name: "Sky Lark", repos: [ "Lark-Org/sky-lark" ] } ]
+      rows = mapMaybe (\t -> parse t >>= decodeTodo)
+        [ """{"id": 1, "title": "CI red", "source": "ci", "repo": "Lark-Org/tide-pool"}"""
+        , """{"id": 2, "title": "The iPad", "repo": "acme/tide-pool-ipad"}"""
+        , """{"id": 3, "title": "By hand", "repo": "Lark-Org/tide-pool", "group": "sky lark"}"""
+        , """{"id": 4, "title": "A heading, not a product", "repo": "Lark-Org/tide-pool", "group": "Housekeeping"}"""
+        , """{"id": 5, "title": "Left from Tide Pool: the last job", "group": "Housekeeping"}"""
+        , """{"id": 6, "title": "Buy milk"}"""
+        ]
+      moved = mapMaybe (\t -> parse t >>= decodeChange)
+        [ """{"id": "tide-pool#4", "title": "Bare name", "state": "open", "repo": "tide-pool"}"""
+        , """{"id": "board#5", "title": "No product", "state": "open", "repo": "board"}"""
+        , """{"id": "acme/board#6", "title": "No product, in full", "state": "open", "repo": "acme/board"}"""
+        ]
+      c = ctxOf products rows [] moved Nothing M.empty
+      found = map (todoProject c) rows <> map changeProject moved
+    it "the menu shows each product once, whatever the spelling of its repo; a repo of no product once too" do
+      map _.label (entries c AllProjects found) `shouldEqual` [ "All projects", "board", "Sky Lark", "Tide Pool", "No project" ]
+      map _.full (filter (\e -> e.label == "Tide Pool") (entries c AllProjects found)) `shouldEqual` [ "Tide Pool: Lark-Org/tide-pool, acme/tide-pool-ipad" ]
+      map (nameOf c) [ "tide-pool", "LARK-ORG/Tide-Pool", "acme/tide-pool-ipad", "Tide Pool", "board", "someone/tide-pool" ] `shouldEqual` [ "Tide Pool", "Tide Pool", "Tide Pool", "Tide Pool", "acme/board", "someone/tide-pool" ]
+    it "with no list, one repo under two spellings is one line" do
+      let c0 = ctxOf [] rows [] moved Nothing M.empty
+      map _.label (entries c0 AllProjects (map changeProject moved <> [ Just "Lark-Org/tide-pool" ])) `shouldEqual` [ "All projects", "board", "tide-pool", "No project" ]
+    it "one product's rows: by group first, then by repo; a heading that is no product leaves the repo to say; a choice saved as a repo still works" do
+      let ids p = map _.id (filter (inProject c (OneProject p) <<< todoProject c) rows)
+      ids "Tide Pool" `shouldEqual` [ 1, 2, 4, 5 ]
+      ids "Sky Lark" `shouldEqual` [ 3 ]
+      ids "Lark-Org/tide-pool" `shouldEqual` [ 1, 2, 4, 5 ]
+      map _.id (filter (inProject c (OneProject "Tide Pool") <<< changeProject) moved) `shouldEqual` [ "tide-pool#4" ]
+      scopeWords c (OneProject "tide-pool") `shouldEqual` Just "in Tide Pool"
+    it "the Project field offers every product, and the other groups in use" do
+      groupChoices (map _.name products) rows `shouldEqual` { projects: [ "Sky Lark", "Tide Pool" ], groups: [ "Housekeeping" ] }

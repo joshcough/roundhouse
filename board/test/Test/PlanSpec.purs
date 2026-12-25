@@ -146,7 +146,7 @@ spec = describe "the Plan lane (story #149)" do
     (groups noPlanFilter { ready = true } pg.stories).done `shouldEqual` []
     (groups noPlanFilter { ready = true } pg.stories).inProgress `shouldEqual` []
     -- one repo
-    map _.ref (groups noPlanFilter { repo = Just "acme/tools" } pg.stories).upNext `shouldEqual` [ "acme/tools#7", "acme/tools#9" ]
+    map _.ref (groups noPlanFilter { repos = Just [ "acme/tools" ] } pg.stories).upNext `shouldEqual` [ "acme/tools#7", "acme/tools#9" ]
 
   it "AC5: a to-do or agent row with a story gets a tag that opens it" do
     pg <- load

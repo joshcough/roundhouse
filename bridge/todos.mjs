@@ -726,6 +726,16 @@ export function parseGroup(v) {
   if (g.length > TODO_GROUP_MAX) throw fail(400, "a group's name is at most " + TODO_GROUP_MAX + " characters");
   return g;
 }
+// The product a new row belongs to (bridge/todo-product.mjs): the server gives the finder once, and every maker of rows
+// here asks it as the row is made, never after, so a group a person set or cleared stays. The finder: (box, t, {parent,
+// key, inherit}) → a group's name or "". None (the store's own tests), or one that fails: the row is made with no group.
+let todoPlacer = null;
+export function todosPlaceWith(fn) { todoPlacer = fn; }
+function placeTodo(box, t, opts = {}) {
+  if (t.group || !todoPlacer) return;
+  try { const g = parseGroup(todoPlacer(box, t, opts)); if (g) t.group = g; } catch (err) { console.error("to-do #" + t.id + ": no product found: " + err.message); }
+}
+// opts.parent / opts.key / opts.inherit: what the row is made from (todo-product.mjs); a body with a `group`, "none" too, is never placed.
 export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findChange = () => null, opts = {}) {
   if (!b || typeof b !== "object") throw fail(400, "a to-do needs a title");
   const title = String(b.title == null ? "" : b.title).replace(/\s+/g, " ").trim();
@@ -796,6 +806,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
     if (links.length) t.links = links;
   }
   if (noDetail) t.noDetail = true;
+  if (b.group == null) placeTodo(box, t, opts);
   box.todos.push(t);
   if (kind === "result") { delete t.blockedBy; delete t.blk; delete t.closesOn; todoTick(box, t, now, {doneBy: "claude", doneNote: RESULT_NOTE}); } // a result is a record, born done: only Catch up / Done show it
   return t;
@@ -1246,7 +1257,7 @@ export function watcherRowsApply(box, wid, label, rows, have, note, now = Date.n
       if (!old.done && todoRefresh(box, old.id, r.title, d)) changed = true; // a row he ticked stays ticked while it is still true
       continue;
     }
-    const t = todosAdd(box, {title: r.title, kind: r.kind === "for-claude" ? "for-claude" : "for-you", detail: d}, now); // for-claude: the merge queue's red PRs (to-do #1042)
+    const t = todosAdd(box, {title: r.title, kind: r.kind === "for-claude" ? "for-claude" : "for-you", detail: d}, now, undefined, undefined, {key: r.key, inherit: true}); // for-claude: the merge queue's red PRs (to-do #1042)
     t.watch = {id: wid, key: r.key, ...(p ? {period: p} : {})};
     out[r.key] = t.id; changed = true; filed.push([t.id, r.key]);
   }
@@ -1266,7 +1277,7 @@ function todoRun(box, t, now, by) {
   if (todoNotDue(t, now)) { if (t.work) { delete t.work; t.rev = ++box.last; } return null; } // a worker that finished while it was not due: its link goes, no run
   const n = (+t.runs || 0) + 1;
   const rec = {id: ++box.next, title: t.title, kind: t.kind, created: now, done: false, rev: ++box.last, runOf: t.id, run: n};
-  for (const k of ["app", "detail", "why", "steps", "doneWhen", "noDetail", "story", "attention"]) if (t[k] != null) rec[k] = t[k];
+  for (const k of ["app", "detail", "why", "steps", "doneWhen", "noDetail", "story", "group", "attention"]) if (t[k] != null) rec[k] = t[k];
   if (t.from) rec.from = {...t.from};
   if (t.images && t.images.length) rec.images = t.images.map(x => ({...x}));
   if (t.stepState) rec.stepState = t.stepState.map(x => ({...(x || {})}));
@@ -1965,6 +1976,7 @@ export function todosSync(box, b, now = Date.now()) {
       if (openCount(work) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; " + r.ext + " has no room");
       t = {id: ++work.next, title: r.title, kind: r.kind, created: now, done: false, source, ext: r.ext, repo: r.repo};
       for (const k of ["url", "path", "line", "detail", "event", "change"]) if (r[k] != null) t[k] = r[k];
+      placeTodo(work, t, {inherit: true});
       t.rev = ++work.last;
       work.todos.push(t);
       byExt.set(r.ext, t);
@@ -2134,6 +2146,7 @@ export function todosQuestionCards(box, cards, now = Date.now(), statusOf = () =
     if (recs.length === 1) { t.recommended = recs[0]; t.default = recs[0].replace(REC_RX, "") || recs[0]; } // the card's own label: answering on the row sends it as is
     const detail = c.questions.map(q => String(q && q.question || "").trim() + ((q && Array.isArray(q.options) ? q.options : []).map(o => "\n- " + String(o && o.label || "") + (o && o.description ? ": " + o.description : "")).join(""))).join("\n\n");
     if (detail) t.detail = clip(detail, TODO_SYNC_DETAIL_MAX);
+    placeTodo(box, t, {inherit: true});
     t.rev = ++box.last;
     box.todos.push(t);
     byExt.set(ext, t);
@@ -2171,6 +2184,7 @@ export function todosNoteQuestions(box, note, now = Date.now(), opts = {}) {
     const t = {id: ++box.next, title, kind: "for-you", created: now, done: false, source: "question", ext, note: id};
     if (app) t.app = app;
     fill(t, q);
+    placeTodo(box, t, {parent: opts.about || null, inherit: true}); // --ask --todo <row>: the row it is about
     t.rev = ++box.last;
     box.todos.push(t);
     res.added.push(t.id);
@@ -2358,7 +2372,7 @@ function questionFollowUp(box, q, answer, now) {
   if (openCount(box) >= TODOS_OPEN_MAX) return null;
   const mine = (q.optionsYours || []).includes(answer), ask = questionBare(q.title);
   const detail = (mine ? "Your step: it closes when you tick it." : "Claude's to do: it closes when that work lands (its worker reports done, or its change merges), or by hand.") + "\nAsked: " + ask + (q.detail ? "\n\n" + q.detail : "");
-  const t = todosAdd(box, {title: (mine ? FOLLOW_UP_YOURS : "") + followUpName(q, answer), kind: mine ? "for-you" : "for-claude", detail, app: q.app || "", note: q.note || 0, ...(q.images && q.images.length ? {images: q.images} : {})}, now);
+  const t = todosAdd(box, {title: (mine ? FOLLOW_UP_YOURS : "") + followUpName(q, answer), kind: mine ? "for-you" : "for-claude", detail, app: q.app || "", note: q.note || 0, ...(q.images && q.images.length ? {images: q.images} : {})}, now, undefined, undefined, {parent: q, inherit: true});
   t.followUpOf = q.id; t.followUpMade = true;
   q.followUp = t.id;
   return t;

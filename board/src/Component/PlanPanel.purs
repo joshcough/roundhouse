@@ -28,7 +28,7 @@ import Component.GraphPanel as GraphPanel
 import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, aheadLine, aheadOfBlocker, blockedLine, closedWithOpen, findStory, flagWords, gripId, groups, moveBtnId, inProgress, liveWork, numberOf, onLink, orderOf, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine, workReply, workStories, workTodos)
 import Component.PlanList as PL
 import Component.View (button, empty, testId)
-import Data.Array (concatMap, filter, find, findIndex, length, mapMaybe, mapWithIndex, null, zip)
+import Data.Array (elem, concatMap, filter, find, findIndex, length, mapMaybe, mapWithIndex, null, zip)
 import Data.Map as M
 import Data.Tuple (Tuple(..), fst, snd)
 import Data.String (toLower)
@@ -119,7 +119,7 @@ render p =
   list pg =
     let
       g = groups p.filter pg.stories
-      all = groups (p.filter { repo = Nothing, ready = false, text = "" }) pg.stories
+      all = groups (p.filter { repos = Nothing, ready = false, text = "" }) pg.stories
       nothing = null g.upNext && null g.inProgress && null g.done
       noRanks = null (filter (\s -> s.open && isJust s.rank) pg.stories)
       wo = workOrderOf (fromMaybe jsonNull pg.work) p.now
@@ -244,7 +244,7 @@ render p =
             <> PL.askBox "ai.plan.graph.askbox" v
             <> maybe [] (\n -> if n.section == Nothing && p.ask.at == Nothing then [ HH.p [ cls [ "plan-ask-note", clsIf n.bad "plan-warn" ], testId "ai.plan.graph.asknote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ] ] else []) p.ask.note
         )
-  failedRepo pg = p.filter.repo >>= \r -> find (\x -> x.repo == r && isJust x.error) pg.repos
+  failedRepo pg = p.filter.repos >>= \rs -> find (\x -> elem x.repo rs && isJust x.error) pg.repos
   emptyWords pg = case failedRepo pg of
     Just r -> r.repo <> " could not be read, so none of its stories are here."
     Nothing | p.filter.ready -> "No story is ready: each open one waits for another story, or someone is on it."

@@ -192,6 +192,40 @@ inside one. Paste code or terminal output and "Make it a code block" is one tap.
 and what is sent is always the plain Markdown. **Settings, General, Message box** turns it on or off for this device: it starts on in a
 browser on a computer, and off on a phone, a tablet and in the app.
 
+### To-dos by product
+
+A product is one thing you make; it can have more than one repo. Name yours in `<state>/todo-products.json` (it stays on
+this Mac: the names go only to your own board and command line). The bridge reads it again when it changes:
+
+```json
+{"products": [
+  {"name": "Tide Pool", "repos": ["acme/tide-pool", "acme/tide-pool-ipad"]},
+  {"name": "Sky Lark", "repos": ["acme/sky-lark"]}
+]}
+```
+
+A new to-do is then put under its product as it is made, by the first of these that answers. A repo counts in any
+spelling: `tide-pool` is `acme/tide-pool`, unless two products have a repo of that name.
+
+| How the row is made | What it knows | Its group |
+|---|---|---|
+| `--todo-add` | its story, change and worktree; with `--from-agent` that worker's too | `--group` always wins (`--group none`: no group). Else the story's repo, the change's, the worktree's, then the group of the worker's own to-do |
+| A worker's report (its result, a handoff, "Left from ...") | the worker | the group of the worker's to-do, else as above |
+| The follow-up of an answered question | the question | the question's group |
+| A question about a to-do (`--ask --todo`) | that to-do | that to-do's group |
+| A question in a note, or a question card | nothing | none |
+| A red check (CI, the merge queue, auto-fix), a review comment | the repo, the branch or change | the group of the to-do whose worker made the change, else the repo's product |
+| An issue or a plan line | the repo | the repo's product |
+| A run of a repeating to-do | that to-do | its group |
+| A watcher that fails, a Work row marked wrong | nothing | none |
+
+The group is set only when the row is made. One you put it in, or took it out of, is never changed. A row with no
+product is still made, and `--todo-add` prints one line that says to give `--group`. With no list, only the rows made
+from another row get a group (that row's).
+
+On the board, the **Project** menu shows each product once, whatever repo a row names, and an opened to-do's **Project**
+menu puts it under another one.
+
 ### Code host
 
 Each bridge has one code host, GitHub or GitLab: **Settings, General, Code host**. Its watchers, their settings and its

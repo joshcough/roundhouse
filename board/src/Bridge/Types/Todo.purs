@@ -246,7 +246,11 @@ type Recorded = { text :: String, state :: String, url :: Maybe String }
 
 type Work = { agent :: String, label :: String, st :: Maybe String, stuck :: Maybe { what :: String, since :: Number } }
 
-type TodosPage = { last :: Int, unchanged :: Boolean, todos :: Many Todo, changes :: Maybe Int, counts :: Maybe TodoCounts }
+type TodosPage = { last :: Int, unchanged :: Boolean, todos :: Many Todo, changes :: Maybe Int, counts :: Maybe TodoCounts, products :: Array Product }
+
+-- | To-do #2622: one product and its repos, from the bridge's private list (<state>/todo-products.json). None: an older
+-- | bridge, or no list.
+type Product = { name :: String, repos :: Array String }
 
 -- | One served chip: kind (todo, agent, change; another is drawn with no jump), the row's id, role (waits, unblocks),
 -- | its words and tone (plain, warn).
@@ -467,7 +471,7 @@ decodeClose j = do
 decodeTodosPage :: Json -> Maybe TodosPage
 decodeTodosPage j = do
   o <- obj j
-  pure { last: intOr 0 o "last", unchanged: boolOr false o "unchanged", todos: many decodeTodo (sortTodosJson (arr o "todos")), changes: int o "changes", counts: field o "counts" >>= obj >>= counts }
+  pure { last: intOr 0 o "last", unchanged: boolOr false o "unchanged", todos: many decodeTodo (sortTodosJson (arr o "todos")), changes: int o "changes", counts: field o "counts" >>= obj >>= counts, products: mapMaybe (\p -> obj p >>= \q -> str q "name" <#> \name -> { name, repos: strs q "repos" }) (arr o "products") }
   where
   counts c = do
     forYou <- int c "forYou"

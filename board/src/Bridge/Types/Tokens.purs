@@ -29,7 +29,7 @@ import Data.Int (round)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Number (abs)
 import Data.Number.Format (fixed, toStringWith)
-import Bridge.Types.PlanUsage (PlanUsage, decodePlanUsage)
+import Bridge.Types.PlanUsage (paceTone, PlanUsage, decodePlanUsage)
 import Utils.Json (Obj, arr, bool, boolOr, field, num, obj, str, strOr, strs)
 
 type Cost = { tokens :: Number, usd :: Number }
@@ -110,6 +110,7 @@ type TokenSwitch =
 type Pace =
   { on :: Boolean
   , status :: String -- off | none | stale | ahead | on track | behind | spent
+  , tone :: String -- to-do #3110: the colour of the week's use ("" | warn | bad), by the same rule as the bars
   , line :: String
   , facts :: Array String
   , limit :: Maybe Int
@@ -133,6 +134,7 @@ decodePace j = do
   pure
     { on: boolOr false o "on"
     , status: strOr "off" o "status"
+    , tone: fromMaybe "" (_.tone <$> (paceTone <$> num o "usedNow" <*> num o "evenNow"))
     , line: if words.ok then words.line else strOr "" o "line"
     , facts: if words.ok then words.facts else strs o "facts"
     , limit: round <$> num o "limit"

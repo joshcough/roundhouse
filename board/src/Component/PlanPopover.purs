@@ -17,7 +17,7 @@ module Component.PlanPopover
 
 import Prelude
 
-import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, resetText, restartWords, usedPct, windowLenMs, windowReset)
+import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, paceTone, resetText, restartWords, usedPct, windowLenMs, windowPace, windowReset)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -32,7 +32,7 @@ import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
 import Utils.Time (ago)
 
-type PlanRow = { key :: String, name :: String, used :: Number, pct :: String, elapsed :: Maybe Number, resets :: String, extra :: String, tone :: String }
+type PlanRow = { key :: String, name :: String, used :: Number, pct :: String, elapsed :: Maybe Number, resets :: String, extra :: String, tone :: String, word :: String, line :: String }
 
 -- | The rows, in a fixed order: the week, the 5-hour window, any per-model week, the spend limit.
 rows :: Number -> Number -> PlanUsage -> Array PlanRow
@@ -44,30 +44,35 @@ rows tz now p = map row (sortWith rank p.windows)
     "spend_limit" -> 3
     _ -> 2
   row w =
-    { key: w.key
-    , name: nbLabel w.label
-    , used: w.used
-    , pct: usedPct w
-    , elapsed: elapsed w
-    , resets: "resets " <> windowReset tz now w
-    , extra: dollarsOf w
-    , tone: if w.used >= 90.0 then "bad" else case elapsed w of
-        Just e | w.used > e * 100.0 -> "warn"
-        _ -> ""
-    }
+    let
+      says = windowPace now p.pacing w
+    in
+      { key: w.key
+      , name: nbLabel w.label
+      , used: w.used
+      , pct: usedPct w
+      , elapsed: elapsed w
+      , resets: "resets " <> windowReset tz now w
+      , extra: dollarsOf w
+      , tone: says.tone
+      , word: says.word
+      , line: says.line
+      }
   -- how much of the window's time has gone (0..1); a spend limit with no known period has no tick
   elapsed w = case windowLenMs w of
     Just len -> Just (max 0.0 (min 1.0 (1.0 - (w.resetsAt - now) / len)))
     Nothing -> Nothing
 
 -- | To-do #2198: the popover's key, only for what its bars show: the blue fill (used), the tick (some window has a time), amber (some window
--- | is used ahead of its time) and red (90% or more). Each colour with its words: the class and the text.
+-- | is over pace, or used up or paused) and red (far over pace). Each colour with its words: the class and the text.
 legend :: Array PlanRow -> Array { key :: String, text :: String }
 legend rs =
   (if any (\r -> r.tone == "") rs then [ { key: "used", text: "used" } ] else [])
     <> (if any (\r -> r.elapsed /= Nothing) rs then [ { key: "tick", text: "time gone" } ] else [])
-    <> (if any (\r -> r.tone == "warn") rs then [ { key: "warn", text: "used faster than time passes" } ] else [])
-    <> (if any (\r -> r.tone == "bad") rs then [ { key: "bad", text: "90% or more used" } ] else [])
+    <> (if any (\r -> r.tone == "warn") rs then [ { key: "warn", text: warnWord } ] else [])
+    <> (if any (\r -> r.tone == "bad") rs then [ { key: "bad", text: "far over pace" } ] else [])
+  where
+  warnWord = if any (\r -> r.tone == "warn" && r.word == "over pace") rs then "over pace" else maybe "over pace" _.word (find (\r -> r.tone == "warn") rs)
 
 -- | "Updated 3m ago" from the newest reading; "" when none says when.
 updatedText :: Number -> PlanUsage -> String
@@ -103,27 +108,37 @@ pauseText :: Int -> String
 pauseText n = if n >= 100 then "Never" else show n <> "%"
 
 -- | Story #505: which mode is in force and why, in one line, the same words for the week in every mode (under, on or
--- | over pace: within 5 points of the time gone is on pace, as bridge/pace.mjs PACE_SLACK):
+-- | over pace, by the rule that colours the bars: paceTone):
 -- | "Auto: under pace (38% used, 52% of the week gone) → up to 2 of 3 workers at once",
 -- | "Pinned: up to 2 workers until today 6:30 PM, then Auto", "Paused: 96% of the week used (pause at 95%) → no new workers".
 pacingNow :: Number -> Number -> Pacing -> String
-pacingNow tz now p = case p.rule of
-  "paused" -> "Paused: " <> maybe "" (\u -> show (round u) <> "% of the week used ") p.usedNow <> "(pause at " <> show p.pauseAt <> "%) → no new workers"
-  "off" -> "Not paced on this bridge → up to " <> workers p.limit <> " at once"
-  "pin" -> "Pinned: " <> upTo p.limit <> maybe "" (\x -> " until " <> resetText tz now x.until) p.pin <> ", then Auto"
-  "auto" -> "Auto: " <> week <> " → " <> (if p.limit <= 0 then "no new workers" else "up to " <> show p.limit <> " of " <> workers p.max <> " at once")
-  r -> "Manual: " <> (if r == "ahead" then "over pace" else "not over pace") <> weekTail <> " → " <> upTo p.limit <> (if p.limit > 0 then " at once" else "")
+pacingNow tz now p = let l = pacingLine tz now p in l.before <> l.word <> l.after
+
+-- | The same line in three pieces, so its pace word can take the bar's colour (tone "": no colour).
+pacingLine :: Number -> Number -> Pacing -> { before :: String, word :: String, tone :: String, after :: String }
+pacingLine tz now p = case p.rule of
+  "paused" -> plain $ "Paused: " <> maybe "" (\u -> show (round u) <> "% of the week used ") p.usedNow <> "(pause at " <> show p.pauseAt <> "%) → no new workers"
+  "off" -> plain $ "Not paced on this bridge → up to " <> workers p.limit <> " at once"
+  "pin" -> plain $ "Pinned: " <> upTo p.limit <> maybe "" (\x -> " until " <> resetText tz now x.until) p.pin <> ", then Auto"
+  "auto" -> { before: "Auto: ", word: maybe "no weekly reading yet, so the most" _.word pace, tone: maybe "" _.tone pace, after: weekTail <> " → " <> (if p.limit <= 0 then "no new workers" else "up to " <> show p.limit <> " of " <> workers p.max <> " at once") }
+  -- the bridge asked the same rule: "ahead" is over pace
+  r ->
+    let
+      word = if r == "ahead" then "over pace" else if map _.word pace == Just "used up" then "used up" else "not over pace"
+      tone = if word == "not over pace" then "" else maybe "warn" (\x -> if x.tone == "" then "warn" else x.tone) pace
+    in
+      { before: "Manual: ", word, tone, after: weekTail <> " → " <> upTo p.limit <> (if p.limit > 0 then " at once" else "") }
   where
+  plain t = { before: t, word: "", tone: "", after: "" }
   workers n = show n <> (if n == 1 then " worker" else " workers")
   upTo n = if n <= 0 then "no new workers" else "up to " <> workers n
-  week = case p.usedNow, p.evenNow of
-    Just u, Just e -> band u e <> " (" <> show (round u) <> "% used, " <> show (round e) <> gone
-    _, _ -> "no weekly reading yet, so the most"
+  pace = case p.usedNow, p.evenNow of
+    Just u, Just e -> let t = paceTone u e in Just (if t.tone /= "" && round u >= 100 then t { word = "used up" } else t)
+    _, _ -> Nothing
   weekTail = case p.usedNow, p.evenNow of
     Just u, Just e -> " (" <> show (round u) <> "% used, " <> show (round e) <> gone
     _, _ -> ""
   gone = if isJust p.restarted then "% of the time since the reset gone)" else "% of the week gone)"
-  band u e = if u - e > 5.0 then "over pace" else if u - e < -5.0 then "under pace" else "on pace"
 
 popover :: forall w. Number -> Number -> Boolean -> PacingIn -> Maybe PlanUsage -> HH.HTML w Action
 popover tz now open pin = case _ of
@@ -148,7 +163,7 @@ popover tz now open pin = case _ of
     Just pc ->
       [ HH.div [ cls [ "plan-pace" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-labelledby") "plan-pace-title", testId "board.planPopover.pacing" ]
           ( [ HH.div [ cls [ "plan-pace-title" ], HP.id "plan-pace-title" ] [ HH.text "Pacing" ]
-            , HH.div [ cls [ "plan-pace-now" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.pacingNow" ] [ HH.text (pacingNow tz now pc) ]
+            , HH.div [ cls [ "plan-pace-now" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.pacingNow" ] (nowLine pc)
             ]
               <> restart pc
               <> [ modes pc ]
@@ -157,6 +172,11 @@ popover tz now open pin = case _ of
               <> maybe [] (\e -> [ HH.div [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.planPopover.pacingError" ] [ HH.text e ] ]) pin.error
           )
       ]
+  nowLine pc =
+    let
+      l = pacingLine tz now pc
+    in
+      if l.tone == "" then [ HH.text (pacingNow tz now pc) ] else [ HH.text l.before, HH.span [ cls [ "plan-pop-" <> l.tone ] ] [ HH.text l.word ], HH.text l.after ]
   -- the week's use was reset partway: one line, with Undo while only a tap here says so. Else, from half the week used,
   -- the button that says it (the new figure can come up to 10 minutes late)
   restart pc = case pc.restarted of
@@ -198,8 +218,8 @@ popover tz now open pin = case _ of
         , pause pc
         ]
       _ ->
-        [ stepper "onPace" "Most workers when not over pace" "The week used no faster than time passes." (show pc.onPace) pc.onPace 1 9 1
-        , stepper "ahead" "Most workers when over pace" "The week used faster than time passes. 0 means none." (show pc.ahead) pc.ahead 0 9 1
+        [ stepper "onPace" "Most workers when not over pace" "While this week's bar is not orange or red." (show pc.onPace) pc.onPace 1 9 1
+        , stepper "ahead" "Most workers when over pace" "While this week's bar is orange or red. 0 means none." (show pc.ahead) pc.ahead 0 9 1
         , pause pc
         ]
   pause pc = stepper "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset." (pauseText pc.pauseAt) pc.pauseAt 50 100 5
@@ -271,7 +291,10 @@ popover tz now open pin = case _ of
           , HH.span [ cls [ "plan-pop-pct", if r.tone == "" then "" else "plan-pop-" <> r.tone ] ] [ HH.text (r.pct <> " used") ]
           ]
       , bar r
-      , HH.div [ cls [ "plan-pop-sub" ] ] [ HH.text ((if r.extra == "" then "" else r.extra <> " · ") <> r.resets) ]
+      , HH.div [ cls [ "plan-pop-sub" ] ]
+          ( [ HH.text ((if r.extra == "" then "" else r.extra <> " · ") <> r.resets) ]
+              <> (if r.line == "" then [] else [ HH.text " · ", if r.tone == "" then HH.text r.line else HH.span [ cls [ "plan-pop-" <> r.tone ] ] [ HH.text r.line ] ])
+          )
       ]
   -- an SVG, not a style attribute: the board's CSP allows no inline style
   bar r =

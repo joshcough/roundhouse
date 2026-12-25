@@ -15,6 +15,9 @@ module Bridge.Types.PlanUsage
   , dollarsText
   , nbLabel
   , PlanChip
+  , PaceSays
+  , paceTone
+  , windowPace
   , planChip
   , resetText
   , windowReset
@@ -26,7 +29,7 @@ import Prelude
 
 import Data.Argonaut.Core (Json)
 import Data.Array (concatMap, filter, find, mapMaybe, null, sortBy)
-import Data.Foldable (any, maximum, minimum)
+import Data.Foldable (any)
 import Data.Int (floor, round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, take, toLower)
@@ -88,11 +91,25 @@ decodePlanUsage j = do
     resetsAt <- num w "resetsAt"
     pure { key, label: windowLabel key (fromMaybe "" (str w "period")), used, left: fromMaybe (max 0.0 (100.0 - used)) (num w "left"), resetsAt, at: fromMaybe 0.0 (num w "at"), usedUsd: num w "usedUsd", limitUsd: num w "limitUsd", period: str w "period", restartedAt: num w "restartedAt" }
 
-
 -- | The window's words (its key, then its period or "") and its place in the list, from the shared views/plan-usage.mjs (PlanUsage.js).
 foreign import windowLabel :: String -> String -> String
 
 foreign import windowRank :: String -> Int
+
+-- | To-do #3110: the one rule for a usage colour ("" | "warn" | "bad") and its word (on, over or under pace, used up,
+-- | paused): the percent used, the percent of the time gone (views/plan-usage.mjs; the bridge's Manual pacing asks it too).
+foreign import paceTone :: Number -> Number -> { tone :: String, word :: String }
+
+foreign import paceSays :: { used :: Number, leftMs :: Number, lenMs :: Number, stopAt :: Int, spend :: Boolean } -> PaceSays
+
+-- | A window's colour, its word, and the line under its bar ("" when there is nothing to say).
+type PaceSays = { tone :: String, word :: String, line :: String }
+
+-- | The rule for one window as shown now. The week alone has a pause percent (Pacing). No known length: no colour.
+windowPace :: Number -> Maybe Pacing -> PlanWindow -> PaceSays
+windowPace now pacing w = case windowLenMs w of
+  Just lenMs -> paceSays { used: w.used, leftMs: w.resetsAt - now, lenMs, stopAt: if w.key == "seven_day" then maybe 100 _.pauseAt pacing else 100, spend: w.key == "spend_limit" }
+  Nothing -> { tone: "", word: "on pace", line: "" }
 
 -- | "Reset Friday. 100% to use by Sunday 2 PM.": the zone, now, the percent used, the reset (views/plan-usage.mjs).
 foreign import restartWords :: Number -> Number -> Number -> { at :: Number, endsAt :: Number, byHand :: Boolean } -> String
@@ -163,12 +180,9 @@ leftPct w = show (max 0 (100 - round w.used)) <> "%"
 nbLabel :: String -> String
 nbLabel = replaceAll (Pattern "-") (Replacement "\x2011")
 
-
-
 -- | The header's chip (always visible): the lead window's percent USED and nothing else ("19%"; #2057: no "Week" or
 -- | "Month", no reset date: the popover says those). The lead is the week, else the first window (a monthly allotment).
--- | `tone` is "bad" from 90% used, "warn" when the lead or the 5-hour window is used faster than its time has gone
--- | (pace), else "". `tip` spells it out for the title and aria-label, the 5-hour window too.
+-- | `tone` is the worse of the lead's and the 5-hour window's (windowPace). `tip` spells it out for the title and aria-label, the 5-hour window too.
 type PlanChip = { text :: String, tone :: String, tip :: String }
 
 planChip :: Number -> Number -> PlanUsage -> Maybe PlanChip
@@ -179,20 +193,15 @@ planChip tz now p = do
   let
     five = if lead.key == "five_hour" then Nothing else find (\w -> w.key == "five_hour") p.windows
     shown = [ lead ] <> maybe [] pure five
-    toneOf w = if w.used >= 90.0 then 2 else if paced w then 1 else 0
-    worst = fromMaybe 0 (maximum (map toneOf shown))
+    paces = map (windowPace now p.pacing) shown
+    says f = any f paces
     month = lead.key == "spend_limit" && lead.period == Just "monthly"
     what = if lead.key == "seven_day" then "this week's plan" else if month then "this month's plan" else "the " <> toLower lead.label <> (if lead.key == "five_hour" then " window" else "")
     tip = usedPct lead <> " of " <> what <> " used, resets " <> windowReset tz now lead
       <> maybe "" (\w -> ". 5-hour window: " <> usedPct w <> " used, resets in " <> span (w.resetsAt - now)) five
-      <> (if any (\w -> w.used >= 100.0) shown then ". Used up." else if worst == 2 then ". Almost used up." else if worst == 1 then ". Used faster than the time has gone." else "")
+      <> (if any (\w -> w.used >= 100.0) shown then ". Used up." else if says (\x -> x.word == "over pace") then ". Over pace." else if says (\x -> x.word == "paused") then ". New work paused." else "")
   pure
     { text: usedPct lead
-    , tone: if worst == 2 then "bad" else if worst == 1 then "warn" else ""
+    , tone: if says (\x -> x.tone == "bad") then "bad" else if says (\x -> x.tone == "warn") then "warn" else ""
     , tip
     }
-  where
-  -- used ahead of the time elapsed in the window
-  paced w = case windowLenMs w of
-    Just len -> let elapsed = max 0.0 (min 1.0 (1.0 - (w.resetsAt - now) / len)) in w.used > elapsed * 100.0
-    Nothing -> false

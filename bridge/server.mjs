@@ -90,6 +90,15 @@
 // JSON convention and come back as OpenAI tool_calls; upstream servers get
 // the `tools` as-is.
 //
+// A tool call while it is written: the reply's `tool_calls` chunk comes only once the call is whole, as always. Before it
+// the stream carries its arguments as they grow, one chunk a piece: choices[0].delta.tool_call_piece {index, id, name,
+// arguments: "<the next piece>"}. A preview only, in the model's own spacing: the call may still be cut off (the reply
+// then ends as an error and there is no `tool_calls`). While it is being written GET /v1/jobs/:id has the same as
+// `growing`: [{index, id, name, arguments: "<all so far>"}]. A client that knows neither sees what it always saw.
+//
+// `effort` ("low", "medium", "high") in the request: how hard Claude thinks (`claude --effort`). Left out: Claude Code's
+// own setting. Never passed on to an upstream server.
+//
 // Jobs: keyed by the request's `x-nr-job` header (or generated). A job runs
 // to the end whether or not anyone listens, keeps every chunk, replays them
 // to a second POST with the same id, answers GET /v1/jobs/:id (status
@@ -1776,6 +1785,7 @@ function safeJSON(s) { try { return JSON.parse(s || "{}"); } catch (err) { retur
 // The apps' package has the same words (swift BridgeEvent.cutOffWords, declinedWords; tests/tool-call-cut.test.mjs).
 const CUT_OFF_WORDS = "The reply was cut off before it was complete, so nothing was done with it. Ask again.";
 const DECLINED_WORDS = "The model declined to answer that.";
+const EFFORTS = ["low", "medium", "high"]; // what a request's `effort` may say
 const STOP_WHOLE = new Set(["end_turn", "stop_sequence", "tool_use"]); // the stop reasons of a message the model finished
 // `mend`: the model is known to have finished, so a missing or extra bracket is its own slip. Without that a missing bracket
 // may be a cut (between two items of a list, say), and closing it would pass the first half off as the whole.
@@ -1791,6 +1801,30 @@ function parseToolCall(text, mend) { // the whole reply is one JSON line → a t
 function looksLikeToolCall(text) {
   const t = (text || "").trim().replace(/^```(?:json)?\s*/, "").replace(/\s+/g, ""), head = '{"tool_call"';
   return !!t && (t.startsWith(head) || head.startsWith(t));
+}
+// Reads the text of a call that is still being written. Each look at the text so far (it only grows) answers
+// {name, piece}, the arguments written since the last look, or null. Only the usual shape is read, name before arguments;
+// a call written otherwise has no pieces and arrives whole at the end, as every call did before.
+const CALL_HEAD = /^\s*(?:```(?:json)?\s*)?\{\s*"tool_call"\s*:\s*\{\s*"name"\s*:\s*("(?:[^"\\]|\\.)+")\s*,\s*"arguments"\s*:\s*(?=\{)/;
+function callReader() {
+  let name = "", at = -1, depth = 0, inStr = false, esc = false, over = false;
+  return text => {
+    if (over) return null;
+    if (at < 0) {
+      const m = text.match(CALL_HEAD); if (!m) return null;
+      try { name = JSON.parse(m[1]); } catch (err) { over = true; return null; }
+      at = m[0].length;
+    }
+    const from = at;
+    for (; at < text.length && !over; at++) {
+      const ch = text[at];
+      if (inStr) { if (esc) esc = false; else if (ch === "\\") esc = true; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"') inStr = true;
+      else if (ch === "{" || ch === "[") depth++;
+      else if ((ch === "}" || ch === "]") && --depth === 0) over = true;
+    }
+    return at > from ? {name, piece: text.slice(from, at)} : null;
+  };
 }
 // a long tool call (a large write) can come back one "}" short and fall
 // through as prose — the client showed raw JSON and ran nothing. Close
@@ -1880,6 +1914,14 @@ function jobPush(job, delta, finish) { // one OpenAI delta; aggregate text and t
   if (typeof delta.reasoning_content === "string") job.notes.push(delta.reasoning_content.trim());
   for (const s of job.subs) { try { s({type: "chunk", chunk}); } catch (err) { /* gone */ } }
 }
+// The next piece of a call still being written: a chunk of its own beside the closing `tool_calls`, and in the job for the
+// clients that read it over the relay.
+function jobPiece(job, index, id, name, piece) {
+  const list = job.growing || (job.growing = []);
+  let g = list.find(x => x.index === index); if (!g) list.push(g = {index, id: "", name: "", arguments: ""});
+  if (id) g.id = id; if (name) g.name = name; g.arguments += piece;
+  if (piece) jobPush(job, {tool_call_piece: {index, id: g.id, name: g.name, arguments: piece}});
+}
 function jobEnd(job, err) {
   if (job.status !== "running") return;
   job.ended = Date.now();
@@ -1913,7 +1955,7 @@ function sweep() { // fetched + keep, or 7 days unfetched
   try { for (const f of fs.readdirSync(JOBS_DIR)) { const p = path.join(JOBS_DIR, f); try { const j = JSON.parse(fs.readFileSync(p, "utf8")); if (j.status === "running") continue; if ((j.fetched && now - j.fetched > KEEP_MS) || now - (j.ended || 0) > 7 * 86400e3) fs.unlinkSync(p); } catch (err) { /* skip */ } } } catch (err) { /* no dir */ }
 }
 setInterval(sweep, 10 * 60 * 1000).unref();
-const jobView = j => ({id: j.id, model: j.model, status: j.status, text: j.text, notes: (j.notes || []).slice(-3), error: j.error, result: j.result, started: j.started, ended: j.ended});
+const jobView = j => ({id: j.id, model: j.model, status: j.status, text: j.text, notes: (j.notes || []).slice(-3), error: j.error, result: j.result, started: j.started, ended: j.ended, ...(j.status === "running" && j.growing ? {growing: j.growing} : {})});
 
 // ---------------------------------------------------------------- sessions + inbox
 function readJSON(file, dflt) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (err) { return dflt; } }
@@ -4597,7 +4639,7 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
   let ctxParts = null;
   if (ctxPartsHeader) { try { ctxParts = JSON.parse(String(ctxPartsHeader)); } catch (err) { ctxParts = null; } }
   const sys = (job.route ? profile.sys.common : profile.sys.common + "\n" + (lean && lean.sys || profile.sys.read) + "\n" + profile.sys.link + "\n" + DICTATED_SYS) + (relayCanWork(job) ? "\n\n" + RELAY_SYS : "") + (system ? "\n\nTHE APP'S OWN INSTRUCTIONS:\n" + system : "") + toolInstructions(body.tools);
-  const args = ["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", resumed ? "--resume" : "--session-id", sess.id, "--model", model || CLAUDE_DEFAULT_MODEL, "--append-system-prompt", sys];
+  const args = ["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", resumed ? "--resume" : "--session-id", sess.id, "--model", model || CLAUDE_DEFAULT_MODEL, ...(body.effort ? ["--effort", body.effort] : []), "--append-system-prompt", sys];
   args.push("--tools", ...(job.route ? ["Read", "Glob", "Grep"] : READ_TOOLS)); // always read-only, whatever --claude says (#644): the terminal session is the one writer
   args.push("--add-dir", SHOTS_DIR, "--add-dir", FILES_DIR, ...(job.route && job.route.dir ? [job.route.dir] : [])); // an uploaded screenshot sits outside the repo; Read needs the directory allowed
   // a lean base: no MCP servers (browser/Gmail/Drive tool definitions) and
@@ -4612,17 +4654,19 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
   // stream, tried again), or ended by anything but the model's own finish, leaves what is held back broken for good.
   let stop = null, open = false, broken = "";
   const brokeOff = why => { if ((held + pend).includes("{")) broken = broken || why; };
+  const readCall = callReader(), grow = t => { const g = broken ? null : readCall(t); if (g) jobPiece(job, 0, "call_" + job.id, g.name, g.piece); };
   const text = t => { // hold the first characters back: a one-line tool call must not stream as prose
     if (!holding) { pend += t; return flushProse(); }
     held += t; const lead = held.trimStart();
     if (lead.length && !lead.startsWith("{") && !lead.startsWith("`")) { holding = false; pend = held; held = ""; flushProse(); }
+    else grow(held);
   };
   // a sentence before the JSON line (2026-10-05) streamed the call as
   // chat text and ran nothing — the current line stays back while it could
   // still be a trailing tool call
   const flushProse = () => {
     const call = pend.search(/(^|\n)[ \t]*\{\s*"tool_call"/); // a tool-call line already seen stays back to the end, junk after it included
-    if (call >= 0) { const at = pend[call] === "\n" ? call + 1 : call; if (at) jobPush(job, {content: pend.slice(0, at)}); pend = pend.slice(at); return; }
+    if (call >= 0) { const at = pend[call] === "\n" ? call + 1 : call; if (at) jobPush(job, {content: pend.slice(0, at)}); pend = pend.slice(at); return grow(pend); }
     const cur = pend.slice(pend.lastIndexOf("\n") + 1), lead = cur.trimStart();
     const keep = !lead.length || lead.startsWith("{") || lead.startsWith("`") || (relayOn && !fence && (lead.startsWith("RELAY:") || "RELAY:".startsWith(lead))) ? cur : ""; // a line that may become RELAY: stays back too
     const out = relayStrip(pend.slice(0, pend.length - keep.length), false);
@@ -4770,11 +4814,13 @@ async function runUpstream(job, body, target) { // forward to an OpenAI server, 
   const ctl = new AbortController();
   job.child = {kill() { ctl.abort(); }};
   const timer = setTimeout(() => { if (job.status === "running") { ctl.abort(); jobEnd(job, new Error("the model server took longer than " + TURN_MS / 60000 + " min")); } }, TURN_MS);
+  const {effort, ...ask} = body; // Claude's own field: a model server may refuse one it does not know
   try {
-    const r = await fetch(target.upstream.url + "/v1/chat/completions", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({...body, model: target.id, stream: true}), signal: ctl.signal});
+    const r = await fetch(target.upstream.url + "/v1/chat/completions", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({...ask, model: target.id, stream: true}), signal: ctl.signal});
     if (!r.ok) { let msg = "HTTP " + r.status; try { const j = await r.json(); if (j.error) msg += " — " + (j.error.message || j.error); } catch (err) { /* no body */ } throw new Error(msg); }
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
-    // a tool call is held back until the server says how the reply ended: a client runs what it has at the end, whole or not
+    // a tool call is held back until the server says how the reply ended: a client runs what it has at the end, whole or
+    // not. What is there so far goes out as pieces, which no client runs.
     let calls = [], over = false;
     for (;;) {
       const {done, value} = await reader.read(); if (done) break;
@@ -4785,7 +4831,7 @@ async function runUpstream(job, body, target) { // forward to an OpenAI server, 
         if (j.error) throw new Error(j.error.message || String(j.error));
         const c = j.choices && j.choices[0]; if (!c) continue;
         const {tool_calls: part, ...delta} = c.delta || {}, finish = c.finish_reason || null;
-        if (Array.isArray(part) && part.length) calls.push(part);
+        if (Array.isArray(part) && part.length) { calls.push(part); for (const p of part) { const f = p.function || {}; jobPiece(job, p.index || 0, p.id, f.name, typeof f.arguments === "string" ? f.arguments : ""); } }
         if (finish) over = true;
         if (calls.length && (finish === "length" || finish === "content_filter")) {
           ctl.abort(); clearTimeout(timer);
@@ -6603,6 +6649,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    if (body && body.effort != null && !EFFORTS.includes(body.effort)) return json(res, 400, {error: {message: "effort is low, medium or high"}});
     const id = String(req.headers["x-nr-job"] || "").replace(/[^\w.-]/g, "").slice(0, 64) || "job_" + crypto.randomUUID();
     const songKey = songKeyOf(req, body);
     let job = loadJob(id);

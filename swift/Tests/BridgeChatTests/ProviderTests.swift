@@ -125,10 +125,11 @@ final class ProviderTests: XCTestCase {
         XCTAssertEqual(out, [.toolCalls([ToolCall(id: "a", name: "f", arguments: #"{"x":1}"#)])])
     }
 
-    /// Numbered calls (the bridge's own stream) are unchanged.
+    /// Numbered calls (the stream of a bridge from before the pieces): the whole call is its one piece.
     func testNumberedToolCallsUnchanged() {
         let ev = parse([callChunk(args: #"{"a":1}"#), "data: [DONE]"])
-        XCTAssertEqual(ev, [.toolCalls([ToolCall(id: "call_1", name: "act", arguments: #"{"a":1}"#)]), .done])
+        XCTAssertEqual(ev, [.toolCallPiece(ToolCallPiece(index: 0, id: "call_1", name: "act", arguments: #"{"a":1}"#)),
+                            .toolCalls([ToolCall(id: "call_1", name: "act", arguments: #"{"a":1}"#)]), .done])
     }
 
     static func anthropicTurn(_ blocks: [String]) -> [String] {

@@ -88,6 +88,19 @@ public struct ToolCall: Codable, Sendable, Equatable {
     }
 }
 
+/// The next piece of a tool call that is still being written. A preview: only `.toolCalls` says the call is whole and may run.
+public struct ToolCallPiece: Sendable, Equatable {
+    /// Tells the calls of one reply apart (not always counted from 0).
+    public var index: Int
+    public var id: String
+    public var name: String
+    /// What was written since the last piece, cut anywhere.
+    public var arguments: String
+    public init(index: Int, id: String, name: String, arguments: String) {
+        self.index = index; self.id = id; self.name = name; self.arguments = arguments
+    }
+}
+
 /// `.final`: the line is the whole answer, no second model round. `.result`: goes back to the model.
 public enum ToolResult: Sendable, Equatable {
     case final(String)
@@ -230,6 +243,10 @@ public struct BridgeConfig: Sendable, Equatable {
     /// The AI company this config talks to with a pasted key ("anthropic", …; `AIConnect.config`); nil = the bridge or a
     /// server of the person's own. Only AIConnect sets it: `fromDefaults` (the bridge's own keys) never does.
     public var providerId: String?
+    /// How hard Claude thinks before it answers, on the bridge only (its request field `effort`); nil: Claude Code's own setting.
+    /// Never sent to an AI company. A bridge from before the field takes no notice of it.
+    public enum Effort: String, Sendable, CaseIterable { case low, medium, high }
+    public var effort: Effort?
     public init(baseURL: URL, token: String? = nil, model: String = BridgeConfig.defaultModel, sessionKey: String, providerId: String? = nil) {
         self.baseURL = baseURL; self.token = token; self.model = model; self.sessionKey = sessionKey; self.providerId = providerId
     }
@@ -295,6 +312,8 @@ public enum BridgeEvent: Sendable, Equatable {
     /// A progress note ("using Read ..."), never reply text.
     case note(String)
     case toolCalls([ToolCall])
+    /// A tool call grows (`ChatHost.callGrew`); `.toolCalls` still brings it whole. A bridge from before the pieces: one, at the end.
+    case toolCallPiece(ToolCallPiece)
     /// The model's own content blocks for this turn (Anthropic), to send back unchanged with the tool results.
     case assistantBlocks(JSONValue)
     case done

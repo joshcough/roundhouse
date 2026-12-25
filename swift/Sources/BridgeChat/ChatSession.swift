@@ -8,6 +8,12 @@ public protocol ChatHost: AnyObject {
     func context() -> String
     var tools: [ToolSpec] { get }
     func run(_ call: ToolCall) async -> ToolResult
+    /// A tool call grows while the model writes it: `call.arguments` is all there is so far (not yet whole JSON), `piece` what is
+    /// new in it. For showing the first parts of a long answer early; nothing more may be done with it, because a call can still be
+    /// cut off, and then `run` never comes. When it does, it brings the whole call, whose spacing may differ. A turn picked up after a
+    /// lost connection starts the call over (`call.arguments == piece`), and through the relay the pieces are larger and rarer.
+    /// Default: nothing.
+    func callGrew(_ call: ToolCall, piece: String)
     /// The app's display name; goes in front of every Terminal message as "[<appName>] ".
     var appName: String { get }
     /// The app's id on the bridge ("guitar", "tuner"; "chat" when not overridden): notes, terminal messages and the status line are per app.
@@ -100,6 +106,7 @@ public protocol ChatHost: AnyObject {
 }
 
 public extension ChatHost {
+    func callGrew(_ call: ToolCall, piece: String) {}
     var appId: String { "chat" }
     func greeting(_ tab: AITab) -> String? { nil }
     func placeholder(_ tab: AITab) -> String? { nil }
@@ -475,11 +482,18 @@ public final class ChatSession {
 
     private func consume(_ stream: AsyncThrowingStream<BridgeEvent, Error>, job: String) async -> Round {
         var r = Round()
+        var growing: [Int: ToolCall] = [:]
         do {
             for try await e in stream {
                 switch e {
                 case .delta(let s): r.content += s; setAssistant(job: job, text: r.content); progress = nil
                 case .note(let n): progress = n.trimmingCharacters(in: .whitespacesAndNewlines)
+                case .toolCallPiece(let p):
+                    if Task.isCancelled { break }   // after Stop the host hears no more of it
+                    var c = growing[p.index] ?? ToolCall(id: p.id, name: p.name, arguments: "")
+                    c.arguments += p.arguments
+                    growing[p.index] = c
+                    host.callGrew(c, piece: p.arguments)
                 case .toolCalls(let c): r.calls += c
                 case .assistantBlocks(let b): r.blocks = b
                 case .error(let m): if m == "stopped" { r.stopped = true } else { r.error = m }

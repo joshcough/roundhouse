@@ -98,14 +98,16 @@ final class ParserTests: XCTestCase {
     }
     func testWholeToolCallInOneChunk() {
         let ev = parse([callChunk(args: "{\"do\":[]}"), "data: [DONE]"])
-        XCTAssertEqual(ev, [.toolCalls([ToolCall(id: "call_1", name: "act", arguments: "{\"do\":[]}")]), .done])
+        XCTAssertEqual(ev, [.toolCallPiece(ToolCallPiece(index: 0, id: "call_1", name: "act", arguments: "{\"do\":[]}")),
+                            .toolCalls([ToolCall(id: "call_1", name: "act", arguments: "{\"do\":[]}")]), .done])
     }
     func testArgumentsSplitByIndex() {
         func part(_ head: String, _ a: String, finish: String? = nil) -> String {
             chunk("{\"tool_calls\":[{\"index\":0\(head),\"function\":{\(head.isEmpty ? "" : "\"name\":\"act\",")\"arguments\":\"\(a)\"}}]}", finish: finish)
         }
         let ev = parse([part(",\"id\":\"c9\"", "{\\\"do\\\""), part("", ":[]"), part("", "}", finish: "tool_calls"), "data: [DONE]"])
-        XCTAssertEqual(ev, [.toolCalls([ToolCall(id: "c9", name: "act", arguments: "{\"do\":[]}")]), .done])
+        XCTAssertEqual(ev, ["{\"do\"", ":[]", "}"].map { .toolCallPiece(ToolCallPiece(index: 0, id: "c9", name: "act", arguments: $0)) }
+                       + [.toolCalls([ToolCall(id: "c9", name: "act", arguments: "{\"do\":[]}")]), .done])
     }
     func testTopLevelErrorThenDone() {
         let ev = parse([sse("{\"error\":{\"message\":\"stopped\"}}"), "data: [DONE]"])

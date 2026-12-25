@@ -72,6 +72,13 @@ module Component.ChatHelpers
   , sendPlan
   , sendWaitMs
   , sendsAgain
+  , VoicePlan(..)
+  , voicePlan
+  , voiceOffered
+  , sameReply
+  , voiceBusy
+  , voiceGoing
+  , voiceLong
   ) where
 
 import Prelude
@@ -647,6 +654,48 @@ sendWaitMs = 65000.0
 -- | first 3 s (a double tap would cut the last words, which take up to 2 s); after that yes, and at once when he changed the box.
 sendsAgain :: { now :: Number, until :: Number, draft :: String, dictated :: Maybe String } -> Boolean
 sendsAgain d = d.dictated /= Just d.draft || d.now >= d.until - sendWaitMs + 3000.0
+
+-- | To-do #3096: Reply by voice, the microphone beside Reply: Reply, then Speak, in one tap. VoiceStart: the chip, and the
+-- | app listens. VoiceMove: it already listens and has heard nothing: the chip moves, the microphone stays on. VoiceOn: it
+-- | already listens for this very message. VoiceHold: nothing changes, and the line over the box says why.
+data VoicePlan = VoiceStart | VoiceMove | VoiceOn | VoiceHold String
+
+derive instance Eq VoicePlan
+derive instance Generic VoicePlan _
+instance Show VoicePlan where
+  show = genericShow
+
+-- | listening: the app listens, or was just asked to; settling: the last words are on their way after Stop; sending: a
+-- | message waits for its last words before it goes; words: anything in the box or the tray; long: past what Speak takes;
+-- | about: the message on the chip. Words said or written for one message never move to another: the plain Reply does that,
+-- | where he sees the words he moves.
+voicePlan :: { listening :: Boolean, settling :: Boolean, sending :: Boolean, words :: Boolean, long :: Boolean, about :: Maybe Reply, to :: Reply } -> VoicePlan
+voicePlan v = go (maybe false (sameReply v.to) v.about)
+  where
+  go same
+    | v.sending = VoiceHold voiceGoing
+    | v.listening && same = VoiceOn
+    | v.words && not same && (isJust v.about || v.listening || v.settling) = VoiceHold voiceBusy
+    | v.listening = VoiceMove
+    | v.long = VoiceHold voiceLong
+    | otherwise = VoiceStart
+
+-- | One message or row, whatever its quoted words.
+sameReply :: Reply -> Reply -> Boolean
+sameReply a b = a.kind == b.kind && a.id == b.id && a.ref == b.ref
+
+voiceBusy :: String
+voiceBusy = "Send or clear the message in the box first, then tap the microphone again"
+
+voiceGoing :: String
+voiceGoing = "Your last message is still going. Tap the microphone again in a moment"
+
+voiceLong :: String
+voiceLong = "The message in the box is too long to add to by voice"
+
+-- | The microphone beside Reply shows only where the app listens: an iPhone or an iPad (Utils.Meta.deviceKind).
+voiceOffered :: { speak :: Boolean, kind :: String } -> Boolean
+voiceOffered d = d.speak && elem d.kind [ "iPhone", "iPad" ]
 
 -- | Story #212: his star on a row ("msg:<id>" or "note:<id>"), drawn at once; every other row is untouched.
 setStar :: String -> Boolean -> Array ThreadRow -> Array ThreadRow

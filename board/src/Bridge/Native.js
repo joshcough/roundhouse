@@ -23,6 +23,9 @@ export const shellImpl = () => !!nativeHandler();
 // A hook for board.css (the app's start script adds it too).
 export const markApp = () => { try { document.documentElement.classList.add("nr-app"); } catch (_) { /* no document */ } };
 
+// To-do #3096: board.css shows the microphone beside every Reply only with this class.
+export const showVoiceReply = () => { try { document.documentElement.classList.add("voice-reply"); } catch (_) { /* no document */ } };
+
 const shape = r => (r && typeof r === "object" && Number.isInteger(r.status))
   ? {status: r.status, type: typeof r.type === "string" ? r.type : "", body: typeof r.body === "string" ? r.body : "", base64: r.base64 === true}
   : {status: -1, type: "", body: "", base64: false}; // not the agreed shape: BadAnswer

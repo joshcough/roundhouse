@@ -46,6 +46,7 @@ import Component.Action (Action(..))
 import Component.AgentsHelpers (kindOf)
 import Component.ChatHelpers (Reply, agentReply, changeReply)
 import Component.View (testId)
+import Component.VoiceReply (voiceRow)
 import Data.Array (elem, find, foldl, uncons)
 import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
@@ -165,6 +166,7 @@ render panel key b =
               [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩" ]
               , HH.span [ cls [ "reply-word", "act-face" ] ] [ HH.text (fromMaybe b.reply.label (stripPrefix (Pattern "↩ ") b.reply.label)) ]
               ]
+          , voiceRow [] ("ai." <> panel <> ".reply." <> key) b.reply.aria b.reply.reply
           ]
     )
   where

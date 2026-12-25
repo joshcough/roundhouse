@@ -27,6 +27,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.PlanHelpers (ReplyView, Work, askBtnId)
 import Component.View (empty, testId)
+import Component.VoiceReply (replyIcon, voiceRow)
 import Data.Array (length, null)
 import Data.String as S
 import Data.String (toLower, trim)
@@ -73,7 +74,7 @@ replyButton tid r =
     , HP.title ("Reply in Chat: your message says it is about " <> r.name)
     , HP.attr (HH.AttrName "aria-label") ("Reply to Claude about " <> r.name <> ": " <> (if S.length r.title > 80 then S.take 79 r.title <> "…" else r.title))
     ]
-    [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "↩" ], HH.span [ cls [ "reply-word", "act-face" ] ] [ HH.text "Reply" ] ]
+    [ HH.span [ cls [ "reply-mark" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ replyIcon ], HH.span [ cls [ "reply-word", "act-face" ] ] [ HH.text "Reply" ] ]
 
 -- | Story #414: Ask Claude about a story. ref and title name it; section is the page section it was asked from (Nothing:
 -- | from the story as a whole); open: its box is showing here; text: the words typed; busy: Ask Claude is sending; note:
@@ -159,7 +160,7 @@ row ids it =
       <> maybe [] (\w -> [ HH.span [ cls [ "plan-unranked", "dim" ] ] [ HH.text w ] ]) it.rankWord
       <> progressBits (ids <> ".progress." <> it.key) it.progress it.noProgress
   -- the row's one button, at the end of its state line
-  act = maybe [] (\a -> [ rowAskButton (ids <> ".ask." <> it.key) a ]) it.ask <> maybe [] (\r -> [ replyButton (ids <> ".reply." <> it.key) r ]) it.reply
+  act = maybe [] (\a -> [ rowAskButton (ids <> ".ask." <> it.key) a ]) it.ask <> maybe [] (\r -> [ HH.span [ cls [ "reply-pair" ] ] [ replyButton (ids <> ".reply." <> it.key) r, voiceRow [ "plan-act-btn" ] (ids <> ".reply." <> it.key) ("Reply to " <> r.name) r.reply ] ]) it.reply
 
 -- | A group: its heading with the count, a note when it has one, the rows.
 group :: forall w. String -> { key :: String, title :: String, rows :: Array Item, note :: Maybe String } -> Array (HH.HTML w Action) -> HH.HTML w Action

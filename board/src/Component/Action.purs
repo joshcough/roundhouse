@@ -58,6 +58,8 @@ data Action
   | CancelPick
   -- | #2013: Reply on a chat bubble (his message or Claude's note): the chip over the box, the send carries replyTo
   | ReplyTo Reply
+  -- | To-do #3096: the microphone beside Reply: the same chip, and the app listens (ChatHelpers.voicePlan)
+  | ReplyVoice Reply
   | ClearAsk
   -- | Story #361: the reply chip's "Answers the question" box (on: the reply answers its question; off: only a comment)
   | ReplyAnswers Boolean

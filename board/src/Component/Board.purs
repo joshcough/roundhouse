@@ -21,7 +21,7 @@ import Control.Alt ((<|>))
 
 import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (CardsEvent, HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, noCards, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
+import Bridge.NativeHelpers (CardsEvent, HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, noCards, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
@@ -117,7 +117,7 @@ import Component.Outbox (Outgoing, PendingIn, SendCheck(..), answerOf, decodeOut
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, ReplyRows, ticketReply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), sendsAgain, sendWaitMs, dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
+import Component.ChatHelpers (Reply, ReplyRows, ticketReply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), VoicePlan(..), voicePlan, voiceOffered, sendsAgain, sendWaitMs, dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -300,6 +300,7 @@ type State =
   , cardsOpen :: Array String
   , cardTraces :: Array { key :: String, text :: String, full :: String, at :: Number }
   , sendHintAt :: Number
+  , voiceNote :: Maybe { text :: String, at :: Number } -- to-do #3096: why the microphone beside a Reply did nothing, for a few seconds
   , seenNoteT :: Number
   , seenSent :: Number -- to-do #2424: the seen time last sent to the bridge (the app icon's unread badge); 0 = none this load
   , atBottom :: Boolean
@@ -591,6 +592,7 @@ initialState i =
   , cardsOpen: []
   , cardTraces: []
   , sendHintAt: 0.0
+  , voiceNote: Nothing
   , seenNoteT: 0.0
   , seenSent: 0.0
   , atBottom: true
@@ -1346,7 +1348,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords (projCtx s) s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1802,7 +1804,9 @@ handleAction = case _ of
     f <- liftEffect Native.features
     when s0.native (H.modify_ _ { speak = f.dictation, attachMenu = f.attach })
     app <- liftEffect Native.inApp
-    macShell <- (_ == "Mac") <$> liftEffect deviceKind
+    kind <- liftEffect deviceKind
+    let macShell = kind == "Mac"
+    when (voiceOffered { speak: s0.native && f.dictation, kind }) (liftEffect Native.showVoiceReply) -- to-do #3096
     share <- liftEffect Tab512.canShare
     H.modify_ _ { hfOffered = f.handsFree, captureWay = Capture.wayOf { app, offered: f.capture, macShell, share } }
     when f.handsFree do
@@ -2380,7 +2384,29 @@ handleAction = case _ of
     fingers <- liftEffect (deviceKind >>= fingerTyping)
     typing <- liftEffect isTyping
     replyTo r (not fingers || typing)
-  ClearAsk -> H.modify_ _ { replying = Nothing, replyComment = false }
+  -- to-do #3096 ("reply and speak at the same time"): the chip and the microphone in one tap, no keyboard. His tap also ends
+  -- hands-free, as any touch does (a screen reader's press sends no touch). voicePlan: what is said for one message never
+  -- goes to another.
+  ReplyVoice r -> do
+    s0 <- H.get
+    when (s0.native && s0.speak) do
+      when (HF.active s0.handsFree) (handsFree HF.Tap)
+      s <- H.get
+      fingers <- liftEffect (deviceKind >>= fingerTyping)
+      let
+        point = do
+          replyTo r (not fingers)
+          when fingers blur
+          H.modify_ _ { voiceNote = Nothing }
+      case voicePlan { listening: s.listening || isJust s.micPending, settling: s.refining, sending: isJust s.sendWaiting || (s.sendWhenUp && isNothing s.sendError), words: trim s.draft /= "" || not (null s.shots), long: SCU.length s.draft > maxDraft, about: if isJust (replyingChip s) then s.replying else Nothing, to: r } of
+        VoiceStart -> point *> startSpeak
+        VoiceMove -> point
+        VoiceOn -> showChat
+        VoiceHold why -> do
+          now <- liftEffect nowMs
+          H.modify_ _ { voiceNote = Just { text: why, at: now } }
+          showChat
+  ClearAsk -> H.modify_ _ { replying = Nothing, replyComment = false, voiceNote = Nothing }
   ReplyAnswers on -> H.modify_ _ { replyComment = not on }
   -- #1999: a tap on an option of a question in a note: his answer (the row's own send). #2005: it goes through Send's
   -- queue like a message (pending, in order, again until it lands, never twice), so a tap with the bridge away waits
@@ -2437,7 +2463,7 @@ handleAction = case _ of
     H.modify_ _ { filterOpen = false }
     blur
   DraftInput d -> do
-    H.modify_ _ { draft = d, sendHintAt = 0.0 }
+    H.modify_ _ { draft = d, sendHintAt = 0.0, voiceNote = Nothing }
     liftEffect (Prefs.set "draft" d)
   ComposerKey e -> do
     touch <- liftEffect touchKeyboard
@@ -2482,7 +2508,7 @@ handleAction = case _ of
       WaitUpload -> H.modify_ _ { sendWhenUp = true, sendError = Nothing } -- Tick sends it once the pictures are up
       Go -> do
         now <- liftEffect nowMs
-        H.modify_ _ { sendHintAt = 0.0 }
+        H.modify_ _ { sendHintAt = 0.0, voiceNote = Nothing }
         let
           mine = going s.shots -- story #512: a screenshot taken since he pressed Send stays in the tray
           text = outgoingAll (trim s.draft) (ready mine) (fileLines mine) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
@@ -2952,10 +2978,8 @@ handleAction = case _ of
   MicToggle -> do
     s <- H.get
     when (s.native && s.speak) do
-      liftEffect (Native.post (dictationMessage (if s.listening then "stop" else "start") s.draft))
-      unless s.listening do
-        now <- liftEffect nowMs
-        H.modify_ _ { dictNote = "", dictated = Just s.draft, micPending = Just now }
+      H.modify_ _ { voiceNote = Nothing }
+      if s.listening then liftEffect (Native.post (dictationMessage "stop" "")) else startSpeak
   NativeEvent e | Just a <- decodeAttachEvent (Native.eventDetail e) -> do -- the app's attach menu: as if picked here
     fs <- liftEffect (Pictures.nativeFiles a.pictures)
     docs <- liftEffect (Pictures.nativeDocs (map (\d -> { name: d.name, base64: d.base64 }) (filter (not <<< _.tooBig) a.files)))
@@ -4148,7 +4172,11 @@ handsFree input = do
   for_ r.effects case _ of
     HF.Listen -> liftEffect (Native.post (handsFreeMessage "listen"))
     HF.Quiet -> liftEffect (Native.post (handsFreeMessage "quiet"))
-    HF.End -> liftEffect (Native.post (handsFreeMessage "end"))
+    HF.End -> do
+      liftEffect (Native.post (handsFreeMessage "end"))
+      -- to-do #3096: its microphone is off from here (the app says so a moment later): a tap on a Reply's microphone, which
+      -- ends hands-free as it lands, starts Speak instead of waiting for words from the one just ended
+      H.modify_ _ { listening = false, refining = false, micPending = Nothing }
     HF.Speak x -> liftEffect (Native.post (handsFreeSpeak x))
     HF.ClearDraft -> do
       H.modify_ _ { draft = "", dictated = Nothing }
@@ -4732,6 +4760,18 @@ showChat = do
   -- room for one lane, another lane on screen: showing Chat there means selecting it
   s <- H.get
   when (not (chatOn s)) (selectPane Chat)
+
+-- | Speak: the app listens, its words after what the box holds.
+startSpeak :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+startSpeak = do
+  s <- H.get
+  liftEffect (Native.post (dictationMessage "start" s.draft))
+  now <- liftEffect nowMs
+  H.modify_ _ { dictNote = "", dictated = Just s.draft, micPending = Just now }
+
+-- | To-do #3096: the line over the box after a tap on a Reply's microphone that changed nothing.
+voiceNoteOf :: State -> Maybe String
+voiceNoteOf s = s.voiceNote >>= \n -> if s.now - n.at < 8000.0 then Just n.text else Nothing
 
 -- | A Reply: Chat on screen with the chip of what is replied to; `focus`: the box takes the focus (Action ReplyTo).
 replyTo :: forall o m. MonadAff m => MonadBridge m => Reply -> Boolean -> H.HalogenM State Action () o m Unit

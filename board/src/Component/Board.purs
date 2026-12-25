@@ -4172,7 +4172,11 @@ handsFree input = do
   for_ r.effects case _ of
     HF.Listen -> liftEffect (Native.post (handsFreeMessage "listen"))
     HF.Quiet -> liftEffect (Native.post (handsFreeMessage "quiet"))
-    HF.End -> liftEffect (Native.post (handsFreeMessage "end"))
+    HF.End -> do
+      liftEffect (Native.post (handsFreeMessage "end"))
+      -- to-do #3096: its microphone is off from here (the app says so a moment later): a tap on a Reply's microphone, which
+      -- ends hands-free as it lands, starts Speak instead of waiting for words from the one just ended
+      H.modify_ _ { listening = false, refining = false, micPending = Nothing }
     HF.Speak x -> liftEffect (Native.post (handsFreeSpeak x))
     HF.ClearDraft -> do
       H.modify_ _ { draft = "", dictated = Nothing }

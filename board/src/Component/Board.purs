@@ -849,7 +849,7 @@ compactButton s = case s.status >>= _.compact of
     let
       tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Can't compact yet: " <> SessionMenu.whyText "compact" c.why
     in
-      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -} , HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
+      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -}, HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
 
 -- | Compact's answer in the status line for 20 s after a press (no standing line, #1559); a refusal stays until it is closed.
 compactWords :: forall w. State -> HH.HTML w Action
@@ -934,7 +934,7 @@ header s =
         -- #2057: the percent alone at every width; the popover has the period, the reset and the rest. Near or over
         -- the limit, the notices' sign comes with the colour (review: never colour alone): a triangle when used ahead
         -- of the time gone, a circle with "!" from 90%
-        ((if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ])
+        ( (if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ] )
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings on its Connection tab
   connRoad = liveRoad (map (\r -> { road: r.road, host: r.host }) s.road) (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
@@ -1088,8 +1088,8 @@ panesView s =
               -- #985: List | Graph, ⋯ and × as one group: with no room beside the title they go under it together
               , HH.div [ cls [ "lane-ctrls" ] ]
                   ( modeSwitch l
-                      <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> ", give it its default width, or hide its tab"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
-                      <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
+                  <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> ", give it its default width, or hide its tab"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
+                  <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
                   )
               ]
           ]
@@ -1474,33 +1474,9 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s =
-  { empty: noChangesText s
-  , changes: projChanges s
-  , checkedAt: s.checkedAt
-  , now: s.now
-  , filter: if s.tab == Changes then s.filter else ""
-  , showEnded: s.showEnded
-  , cursor: s.cursor
-  , flash: s.flash
-  , loaded: s.changesLoaded
-  , reviewName: s.changesReview
-  , hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden
-  , fixing: s.fixing
-  , fixSent: s.fixSent
-  , fixSending: s.fixSending
-  , fixError: s.fixError
-  , autofix: { top: s.autofix.top, open: s.autofix.open, editable: not s.native, sending: s.autofix.sending, error: s.autofix.error }
-  , reviewsBy: maybe O.empty _.reviewsBy s.todoCounts
-  , handledBy: foldl
-      ( \m t -> case t.change of
-          Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
-          _ -> m
-      )
-      O.empty
-      s.todos
-  , diffDrafts: O.fromFoldable (draftCounts "change" s)
-  }
+changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, autofix: { top: s.autofix.top, open: s.autofix.open, editable: not s.native, sending: s.autofix.sending, error: s.autofix.error }, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
+    Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
+    _ -> m) O.empty s.todos, diffDrafts: O.fromFoldable (draftCounts "change" s) }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
@@ -2067,12 +2043,9 @@ handleAction = case _ of
     let fromTag = isJust x && s.tab /= Plan -- a story tag on a Work or To do row
     when (isJust x && isNothing s.planOpen) (liftEffect (keepLanePlace "plan")) -- Back returns to this place (to-do #2494)
     -- a jump from one story's page to another keeps where it came from, for Back
-    H.modify_ _
-      { planOpen = x
-      , planTrail = case s.planOpen, x of
-          Just o, Just n | not fromTag && o /= n -> s.planTrail <> [ o ]
-          _, _ -> []
-      }
+    H.modify_ _ { planOpen = x, planTrail = case s.planOpen, x of
+      Just o, Just n | not fromTag && o /= n -> s.planTrail <> [ o ]
+      _, _ -> [] }
     when fromTag (selectPane Plan)
     planShown
   PlanBack -> do
@@ -2664,14 +2637,11 @@ handleAction = case _ of
       H.modify_ \st -> st { diff = map (\x -> if diffKey x.target == diffKey d.target && map _.path x.file == Just path then x { file = Just { path, view: v } } else x) st.diff }
       liftEffect (scrollTopSel ".diff-sheet .sheet-body")
   DiffBack -> H.modify_ \st -> let k = keepDiffBox st in k { diff = map (_ { file = Nothing, editing = Nothing }) k.diff }
-  DiffEdit a -> (*>)
-    ( H.modify_ \st ->
-        let
-          k = if map (anchorKey <<< _.anchor) (st.diff >>= _.editing) == Just (anchorKey a) then st else keepDiffBox st -- a tap on another line keeps what was typed in the open box
-        in
-          k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false, deleteAsk = Nothing }) k.diff }
-    )
-    (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
+  DiffEdit a -> (*>) (H.modify_ \st ->
+    let
+      k = if map (anchorKey <<< _.anchor) (st.diff >>= _.editing) == Just (anchorKey a) then st else keepDiffBox st -- a tap on another line keeps what was typed in the open box
+    in
+      k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false, deleteAsk = Nothing }) k.diff }) (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
   DiffEditInput t -> H.modify_ \st -> st { diff = map (\d -> d { editing = map (_ { text = t }) d.editing }) st.diff }
   DiffEditCancel -> H.modify_ \st -> st { diff = map (_ { editing = Nothing }) st.diff }
   DiffEditSave -> do
@@ -3087,13 +3057,11 @@ handleAction = case _ of
       r <- getJson ("../v1/watchers/" <> c0.id)
       H.modify_ \st -> st
         { watcherCard = map
-            ( \c ->
-                if c.id /= c0.id then c
-                else case r <#> decodeWatcherCard of
-                  Right (Just card) -> c { card = Just card, error = Nothing, loadedAt = st.now }
-                  Right Nothing -> c { error = Just "the bridge's answer was not understood", loadedAt = st.now }
-                  Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet", loadedAt = st.now }
-                  Left e -> c { error = Just (errorText e), loadedAt = st.now }
+            ( \c -> if c.id /= c0.id then c else case r <#> decodeWatcherCard of
+                Right (Just card) -> c { card = Just card, error = Nothing, loadedAt = st.now }
+                Right Nothing -> c { error = Just "the bridge's answer was not understood", loadedAt = st.now }
+                Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet", loadedAt = st.now }
+                Left e -> c { error = Just (errorText e), loadedAt = st.now }
             )
             st.watcherCard
         , watchers = case r <#> decodeWatcherCard of
@@ -3217,13 +3185,9 @@ handleAction = case _ of
     H.modify_ (setP (map step) <<< _ { pacingError = Nothing })
     r <- pacingPost key n
     case r of
-      Right j -> H.modify_
-        ( setP
-            ( \p -> case decodePacing j of
-                Just v -> Just v
-                Nothing -> p
-            )
-        )
+      Right j -> H.modify_ (setP (\p -> case decodePacing j of
+        Just v -> Just v
+        Nothing -> p))
       Left e -> do
         H.modify_ (setP (const before) <<< _ { pacingError = Just (errorText e) })
         when (e == StaleKey) staleKey
@@ -3273,16 +3237,16 @@ handleAction = case _ of
     H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
     liftEffect (focusById "session-btn")
   SessionConfirm k -> do
-    asked <- H.gets _.sessionAskAt
-    tapped <- liftEffect nowMs
-    when (tapped - asked >= 500.0) do -- sooner is the second half of a double tap: the question stays
-      H.modify_ _ { sessionMenu = false, sessionAsk = Nothing, sessionRefused = Nothing }
-      liftEffect (focusById "session-btn")
-      r <- resetSession k
-      case r of
-        Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
-        Left e -> H.modify_ _ { sessionRefused = Just (SessionMenu.refusedText k (errorText e)) }
-          *> liftEffect (focusById "board.sessionRefused.close")
+   asked <- H.gets _.sessionAskAt
+   tapped <- liftEffect nowMs
+   when (tapped - asked >= 500.0) do -- sooner is the second half of a double tap: the question stays
+    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing, sessionRefused = Nothing }
+    liftEffect (focusById "session-btn")
+    r <- resetSession k
+    case r of
+      Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
+      Left e -> H.modify_ _ { sessionRefused = Just (SessionMenu.refusedText k (errorText e)) }
+        *> liftEffect (focusById "board.sessionRefused.close")
   SessionRefusedClose -> do -- the refusal, or the "did not come back" line
     H.modify_ \st -> if isJust st.sessionRefused then st { sessionRefused = Nothing } else st { sessionAfterSeen = maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) }
     liftEffect (focusById "session-btn")
@@ -3641,8 +3605,7 @@ moveLater ids park batch = do
   s0 <- H.get
   let rows = filter (\t -> elem t.id ids && not (elem t.id s0.ticking) && not t.done && elem (if park then "later" else "back") (handActions t)) s0.todos
   let sent = map _.id rows
-  if null rows then pure { moved: [], err: Nothing }
-  else do
+  if null rows then pure { moved: [], err: Nothing } else do
     let
       home row = maybe (if row.kind == "for-claude" then "forClaude" else "forYou") (\l -> if l.for == "claude" then "forClaude" else "forYou") row.later
       moved t =
@@ -3653,15 +3616,11 @@ moveLater ids park batch = do
     r0 <- if batch then laterTodos sent park else laterTodo (fromMaybe 0 (head sent)) park
     -- an older bridge or an unpaired app has no batch route: one action a row; the rows refused are put back, the first refusal said
     res <- case r0 of
-      Left e | batch && routeClosed e -> foldM
-        ( \acc id -> do
-            x <- laterTodo id park
-            pure case x of
-              Right _ -> acc { moved = acc.moved <> [ id ] }
-              Left err -> acc { err = if isJust acc.err then acc.err else Just err }
-        )
-        { moved: [], err: Nothing }
-        sent
+      Left e | batch && routeClosed e -> foldM (\acc id -> do
+        x <- laterTodo id park
+        pure case x of
+          Right _ -> acc { moved = acc.moved <> [ id ] }
+          Left err -> acc { err = if isJust acc.err then acc.err else Just err }) { moved: [], err: Nothing } sent
       Right j | batch -> pure { moved: movedIds j, err: Nothing } -- the bridge skips a row that cannot move: that one goes back
       Right _ -> pure { moved: sent, err: Nothing }
       Left e -> pure { moved: [], err: Just e }
@@ -3964,9 +3923,7 @@ hfRow s
 -- | and the box is empty (no words, no pictures): what he typed is never sent or read over.
 hfCanStart :: State -> Boolean
 hfCanStart s = s.hfOffered && s.threadLive && trim s.draft == "" && null s.shots && null s.outbox
-  && not s.listening
-  && isNothing s.micPending
-  && not s.refining -- code review 6: not while a plain Speak runs
+  && not s.listening && isNothing s.micPending && not s.refining   -- code review 6: not while a plain Speak runs
 
 -- | Story #323: one input to the hands-free loop, then its effects, each turned into what exists: the app's `nrNative`
 -- | messages, Send (its result read back from the state: SendNow returns nothing), a question card's answer by the tap's
@@ -4142,33 +4099,33 @@ addPicture = addPictureFrom Nothing
 -- | from: a screenshot the app took by itself (story #512) and where; made ready at once, but uploaded only after Send.
 addPictureFrom :: forall o m. MonadAff m => MonadBridge m => Maybe Capture.Place -> File -> H.HalogenM State Action () o m Unit
 addPictureFrom from f = do
-  url <- liftEffect (Pictures.objectUrl f)
-  st <- H.modify \st -> st { shotN = st.shotN + 1 }
-  let n = st.shotN
-  H.modify_ \x -> x { shots = x.shots <> [ maybe (picture n url) (screenshot n url) from ] }
-  void $ H.fork $ whenM (awaitTurn n) do
-    -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
-    prep <- liftAff (attempt (Pictures.prepImage st.native f))
-    case prep of
-      Left err -> setShot n _ { error = Just (message err), again = false }
-      Right p -> do
-        small <- liftAff (Pictures.thumbUrl p.bytes p.mime)
-        here <- inTray n
-        case here of
-          Nothing -> dropImageUrl small
-          Just _ -> do
-            setShot n _ { url = small }
-            dropImageUrl url
-            sz <- liftAff (Pictures.bytesSize p.bytes p.mime) -- to-do #2271: its box in the sent message
-            whenM (awaitSend n) (upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path }))
-            up <- inTray n
-            for_ (up >>= _.path >>= shotName) \name -> do
-              keepShotSize name sz
-              -- to-do #2291: its own bytes draw the sent message at once (never fetched back) and are kept on the device
-              full <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
-              setShot n _ { full = full }
-              bridge <- liftEffect Kept.bridge
-              liftEffect (PicCache.put bridge name full)
+    url <- liftEffect (Pictures.objectUrl f)
+    st <- H.modify \st -> st { shotN = st.shotN + 1 }
+    let n = st.shotN
+    H.modify_ \x -> x { shots = x.shots <> [ maybe (picture n url) (screenshot n url) from ] }
+    void $ H.fork $ whenM (awaitTurn n) do
+      -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
+      prep <- liftAff (attempt (Pictures.prepImage st.native f))
+      case prep of
+        Left err -> setShot n _ { error = Just (message err), again = false }
+        Right p -> do
+          small <- liftAff (Pictures.thumbUrl p.bytes p.mime)
+          here <- inTray n
+          case here of
+            Nothing -> dropImageUrl small
+            Just _ -> do
+              setShot n _ { url = small }
+              dropImageUrl url
+              sz <- liftAff (Pictures.bytesSize p.bytes p.mime) -- to-do #2271: its box in the sent message
+              whenM (awaitSend n) (upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path }))
+              up <- inTray n
+              for_ (up >>= _.path >>= shotName) \name -> do
+                keepShotSize name sz
+                -- to-do #2291: its own bytes draw the sent message at once (never fetched back) and are kept on the device
+                full <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
+                setShot n _ { full = full }
+                bridge <- liftEffect Kept.bridge
+                liftEffect (PicCache.put bridge name full)
 
 -- | To-do #2270: "a picture could not be uploaded" over the box goes once he tries it again or takes it off.
 clearPictureFailed :: Maybe String -> Maybe String
@@ -4724,8 +4681,7 @@ toBottom = do
   s <- H.get
   let un = unreadNow s
   d <- go
-  d' <-
-    if d > 2.0 && not (null un) && Unread.startLine un s.unreadLines /= s.unreadLines then do
+  d' <- if d > 2.0 && not (null un) && Unread.startLine un s.unreadLines /= s.unreadLines then do
       H.modify_ \st -> st { unreadLines = Unread.startLine un st.unreadLines }
       go
     else pure d
@@ -4906,13 +4862,9 @@ pacingSend body = do
   r <- pacingPostBody body
   case r of
     Right j -> do
-      H.modify_
-        ( setP
-            ( \p -> case decodePacing j of
-                Just v -> Just v
-                Nothing -> p
-            )
-        )
+      H.modify_ (setP (\p -> case decodePacing j of
+        Just v -> Just v
+        Nothing -> p))
       pure true
     Left e -> do
       H.modify_ _ { pacingError = Just (errorText e) }

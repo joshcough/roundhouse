@@ -340,36 +340,28 @@ renderWithFilters filtersOpen p =
             , HH.span [ cls [ "row-meta" ] ]
                 -- to-do #1272: a closed row keeps its meta on one line; what does not fit is hidden from the end (never the
                 -- number) and counted in "+N" (Utils/RowFit.js), so whose move it is and the status come first
-                ( (if opened then runOfChip t else [])
-                    <>
-                      [ case t.yourStep of
-                          Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
-                          _ -> HH.text ""
-                      , case t.idle of
-                          Just words | not t.done -> HH.span [ cls [ "q-status", "idle-chip" ], HP.title "Claude's move, and nobody is on it. Claude is told once a day; after a week you are asked whether you still want it.", testId ("ai.todos.idle." <> show t.id) ] [ HH.text words ]
-                          _ -> HH.text ""
-                      , case ownerOf t of
-                          Just o -> HH.span [ cls [ "owner", "owner-" <> o.key, clsIf (isJust t.later) "pin" ], HP.title (if o.key == "claude" then "Claude's row: Claude owns the outcome" else "Your row: you own the outcome"), testId ("ai.todos.owner." <> show t.id) ] [ HH.text o.text ]
-                          Nothing -> HH.text ""
-                      , case statusChip catchUp t of
-                          Just s -> HH.span [ cls [ "q-status", toneClass s.tone ], HP.title (fromMaybe s.text t.doneNote), testId ("ai.todos.status." <> show t.id) ] [ HH.text s.text ]
-                          Nothing -> HH.text ""
-                      , case recommendedChip t of
-                          Just r -> HH.span [ cls [ "q-status", if r.rec then "q-rec" else "q-norec" ], HP.title (if r.rec then "Claude's recommended answer" else "Claude has no pick: why"), testId ("ai.todos.rec." <> show t.id) ] [ HH.text r.text ]
-                          Nothing -> HH.text ""
-                      , case catchUpWhy t of
-                          Just w | catchUp -> HH.span [ cls [ "q-status", "q-claude" ], HP.title "Why this is in Catch up", testId ("ai.todos.why." <> show t.id) ] [ HH.text w ]
-                          _ -> HH.text ""
-                      -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
-                      , if (t.done && not (isHeld t)) || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
-                      ]
-                    <> endedChipHtml t
-                    <> workChipHtml t
-                    <> mapWithIndex (chip t) (metaChips t)
-                    <> refChips p.refs t.title
-                    <> picsChip t
-                    <> stepsChip t
-                    <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
+                ( (if opened then runOfChip t else []) <> [ case t.yourStep of
+                        Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
+                        _ -> HH.text ""
+                    , case t.idle of
+                        Just words | not t.done -> HH.span [ cls [ "q-status", "idle-chip" ], HP.title "Claude's move, and nobody is on it. Claude is told once a day; after a week you are asked whether you still want it.", testId ("ai.todos.idle." <> show t.id) ] [ HH.text words ]
+                        _ -> HH.text ""
+                    , case ownerOf t of
+                        Just o -> HH.span [ cls [ "owner", "owner-" <> o.key, clsIf (isJust t.later) "pin" ], HP.title (if o.key == "claude" then "Claude's row: Claude owns the outcome" else "Your row: you own the outcome"), testId ("ai.todos.owner." <> show t.id) ] [ HH.text o.text ]
+                        Nothing -> HH.text ""
+                    , case statusChip catchUp t of
+                        Just s -> HH.span [ cls [ "q-status", toneClass s.tone ], HP.title (fromMaybe s.text t.doneNote), testId ("ai.todos.status." <> show t.id) ] [ HH.text s.text ]
+                        Nothing -> HH.text ""
+                    , case recommendedChip t of
+                        Just r -> HH.span [ cls [ "q-status", if r.rec then "q-rec" else "q-norec" ], HP.title (if r.rec then "Claude's recommended answer" else "Claude has no pick: why"), testId ("ai.todos.rec." <> show t.id) ] [ HH.text r.text ]
+                        Nothing -> HH.text ""
+                    , case catchUpWhy t of
+                        Just w | catchUp -> HH.span [ cls [ "q-status", "q-claude" ], HP.title "Why this is in Catch up", testId ("ai.todos.why." <> show t.id) ] [ HH.text w ]
+                        _ -> HH.text ""
+                    -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
+                    , if (t.done && not (isHeld t)) || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
+                    ]
+                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (metaChips t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
                     <>
                       [ reviewLink t
                       , srcTag t
@@ -605,8 +597,7 @@ renderWithFilters filtersOpen p =
   recBadge t o = if isRecommended t o then [ HH.span [ cls [ "q-rec-badge" ], testId ("ai.todos.recbadge." <> show t.id) ] [ HH.text "Recommended" ] ] else []
   detail t =
     HH.div [ cls [ "todo-detail" ], testId ("ai.todos.info." <> show t.id) ]
-      ( [ if hasParts then parts t
-          else case t.detail of
+      ( [ if hasParts then parts t else case t.detail of
             Just _ | told.shown == "" -> HH.text ""
             Just _ -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines told.shown))
             Nothing -> HH.div [ cls [ "detail-none" ] ]
@@ -641,11 +632,11 @@ renderWithFilters filtersOpen p =
     told = foldTodo (if hasParts then fromMaybe "" t.why else withoutTitle t.title (fromMaybe "" t.detail))
     proof = (if told.details == "" then [] else [ HH.div [ cls [ "detail-text" ] ] (map line (detailLines told.details)) ])
       <> catMaybes
-        [ t.from >>= \f -> if isJust f.repo || isJust f.branch then Just (fact "Branch" "branch" [ HH.code_ [ HH.text (joinWith " · " (catMaybes [ f.repo, f.branch ])) ] ]) else Nothing
-        , t.from >>= _.worktree <#> \w -> fact "Worktree" "worktree" [ HH.code_ [ HH.text w ] ]
-        , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
-        , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
-        ]
+            [ t.from >>= \f -> if isJust f.repo || isJust f.branch then Just (fact "Branch" "branch" [ HH.code_ [ HH.text (joinWith " · " (catMaybes [ f.repo, f.branch ])) ] ]) else Nothing
+            , t.from >>= _.worktree <#> \w -> fact "Worktree" "worktree" [ HH.code_ [ HH.text w ] ]
+            , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
+            , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
+            ]
     fact label key value = HH.div [ cls [ "fact" ], testId ("ai.todos.info." <> key <> "." <> show t.id) ] [ HH.span [ cls [ "fact-k", "dim" ] ] [ HH.text label ], HH.span [ cls [ "fact-v" ] ] value ]
     -- to-do #283: a short Why line, the steps as a numbered list, a Done-when line; each part's `code` and links as in chat
     parts r = HH.div [ cls [ "detail-text", "detail-parts" ], testId ("ai.todos.detail." <> show r.id) ] $ catMaybes
@@ -681,12 +672,10 @@ renderWithFilters filtersOpen p =
               [ HH.text (if st.done then "☑" else "☐") ]
           , HH.div [ cls [ "step-body" ] ]
               ( [ HH.span [ cls [ "step-n", "dim" ] ] [ HH.text (show n <> ".") ], Markdown.renderRefs p.refs x ]
-                  <>
-                    ( case st.who of
-                        Just "user" -> [ HH.span [ cls [ "owner", "owner-you" ], testId ("ai.todos.stepwho." <> sid) ] [ HH.text "You" ] ]
-                        Just "claude" -> [ HH.span [ cls [ "owner", "owner-claude" ], HP.title (if st.back then "You sent this step back to Claude" else "Claude's step"), testId ("ai.todos.stepwho." <> sid) ] [ HH.text (if st.back then "Claude (sent back)" else "Claude") ] ]
-                        _ -> []
-                    )
+                  <> (case st.who of
+                    Just "user" -> [ HH.span [ cls [ "owner", "owner-you" ], testId ("ai.todos.stepwho." <> sid) ] [ HH.text "You" ] ]
+                    Just "claude" -> [ HH.span [ cls [ "owner", "owner-claude" ], HP.title (if st.back then "You sent this step back to Claude" else "Claude's step"), testId ("ai.todos.stepwho." <> sid) ] [ HH.text (if st.back then "Claude (sent back)" else "Claude") ] ]
+                    _ -> [])
                   <> (if isJust st.value && isNothing st.input && st.done then [ HH.span [ cls [ "step-value" ], testId ("ai.todos.stepvalue." <> sid) ] [ HH.code_ [ HH.text (fromMaybe "" st.value) ] ] ] else [])
                   <> (if st.tell then [ HH.span [ cls [ "step-tell", "dim" ], HP.title "Ticking this step sends Claude a message", testId ("ai.todos.steptell." <> sid) ] [ HH.text "tells Claude" ] ] else [])
                   <> case st.input of
@@ -753,7 +742,7 @@ renderWithFilters filtersOpen p =
   -- repeats chip and the Repeats line say it
   repeatLine t = case t.repeat, t.runOf of
     Just rp, _ | not t.done -> HH.div [ cls [ "row-sub", clsIf rp.paused "paused" ], HP.title (rp.text <> (if rp.paused then ": paused, no runs until you resume it" else ": it comes back by itself")), testId ("ai.todos.repeats." <> show t.id) ]
-      [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ]
+        [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ]
     _, Just _ | t.done -> HH.div [ cls [ "row-sub" ], testId ("ai.todos.runline." <> show t.id) ] [ HH.text (runOfText p.now t) ]
     _, _ -> HH.text ""
   -- to-do #2195: why an open row waits, never greyed (board.css): closed, one short line ("Waits on #12, #14",
@@ -763,10 +752,10 @@ renderWithFilters filtersOpen p =
   whyLine opened t = case whyOf' t of
     Nothing -> HH.text ""
     Just w | not opened -> HH.div [ cls [ "row-sub", "wait-why", clsIf (any _.warn w.lines) "warn" ], HP.title (joinWith "\n" (map _.text w.lines)), HE.onClick \_ -> ToggleTodo t.id, testId ("ai.todos.waitwhy." <> show t.id) ]
-      -- to-do #2204: each wait in its own span, so Utils/RowFit.js can say how many a cut line hides ("+2 more")
-      [ HH.span [ cls [ "why-text" ] ] (map (\pt -> HH.span [ cls [ "why-item" ] ] [ HH.text (pt.sep <> pt.text) ]) w.parts)
-      , HH.span [ cls [ "why-more" ], testId ("ai.todos.waitwhy.more." <> show t.id) ] []
-      ]
+        -- to-do #2204: each wait in its own span, so Utils/RowFit.js can say how many a cut line hides ("+2 more")
+        [ HH.span [ cls [ "why-text" ] ] (map (\pt -> HH.span [ cls [ "why-item" ] ] [ HH.text (pt.sep <> pt.text) ]) w.parts)
+        , HH.span [ cls [ "why-more" ], testId ("ai.todos.waitwhy.more." <> show t.id) ] []
+        ]
     Just w ->
       HH.div [ cls [ "wait-why", "why-full" ], testId ("ai.todos.waitwhy." <> show t.id) ]
         ( mapWithIndex

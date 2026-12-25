@@ -205,10 +205,13 @@ public final class BridgeMonitor {
         let url = c.config.baseURL.absoluteString
         tickSeq += 1
         let seq = tickSeq
+        let asked = BridgePush.shared.badgeAsk, who = BridgePush.shared.liveProfile
         do {
             let s = try await c.status(timeout: offline ? Self.statusTimeoutOffline : Self.statusTimeout)
             guard seq > tickTaken else { return }
             tickTaken = seq
+            // at once (to-do #3120): what follows asks iOS and the bridge more, and a short visit ends before that
+            if who == BridgePush.shared.liveProfile { BridgePush.shared.statusSaid(s, asked: asked) }
             caps = Caps(bridge: true, terminal: s.terminal, terminalLive: s.terminalLive, desk: s.desk, deskLive: s.deskLive, sessions: s.sessions, appBoard: s.appBoard ?? false)
             now = s.now; recent = s.recent; quota = s.quota
             aiLive = s.aiLive; aiState = s.aiState; aiText = s.aiText; aiSeenAt = s.aiSeenAt
@@ -219,7 +222,6 @@ public final class BridgeMonitor {
             applyQuestions(s.cards)
             await BridgePush.shared.tick(c, wanted: !s.asks.isEmpty || !s.cards.isEmpty || panelVisible)
             if let a = s.activity { BridgePush.shared.onActivity?(a) }   // story #325: the Live Activity and the widgets
-            BridgePush.shared.setBadge(Self.badge(s))
             defaults.set(url, forKey: Self.bridgeSeenKey)
             setOffline(false)
         } catch BridgeError.http(404, _) {

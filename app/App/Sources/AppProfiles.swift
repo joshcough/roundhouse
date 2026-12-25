@@ -17,6 +17,7 @@ enum AppProfiles {
     /// not the live one goes to that profile's own address.
     static func installPush() {
         BridgePush.shared.profile = { shared.active.pushProfile }
+        BridgePush.shared.liveConfig = { ChatAppHost.config() }   // to-do #3120: the icon's number as he leaves is the live bridge's
         BridgePush.shared.profileConfig = { id in UUID(uuidString: id).flatMap { shared.directConfig($0) } }
         shared.onSwitch = { left in if LiveActivityHost.shared.offersActivity { Task { await leftBridge(left) } } }
     }
@@ -78,11 +79,16 @@ enum AppProfiles {
     /// Tells a profile's bridge about this device's notifications (to-do #329): its switch, its new name, or (`forget`)
     /// that the profile is gone. The live profile's own registration does it at once; another profile's goes on that
     /// profile's own road (its address, or its relay pairing). false when that bridge could not be told (it hears it the
-    /// next time the profile is live).
+    /// next time the profile is live). A forgotten profile is never live again, so that is tried three times.
     @discardableResult
     static func tellBridge(_ p: BridgeProfile, forget: Bool = false) async -> Bool {
         if p.id == shared.activeID, !forget { await BridgePush.shared.profileChanged(now: true); return true }
-        guard let road = shared.pushRoad(p.id) else { return false }
-        return await BridgePush.shared.register(elsewhere: p.pushProfile, forget: forget, send: road)
+        guard let road = BridgeProfiles.pushRoad(of: p) else { return false }   // of p, not its id: a deleted one has left the list
+        for wait in forget ? [10, 60, 0] : [0] {
+            if await BridgePush.shared.register(elsewhere: p.pushProfile, forget: forget, send: road) { return true }
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        }
+        if forget { BoardShell.log.error("a deleted profile's bridge could not be told: it may keep pushing to this device") }
+        return false
     }
 }

@@ -284,7 +284,10 @@ public final class BridgeProfiles: ObservableObject {
     /// A profile's own bridge address and token, for a call to a direct profile that is not the live one (Allow from its
     /// notification, its push registration); nil for a relay profile (only its pairing reaches it) or one with no address.
     public func directConfig(_ id: UUID, appId: String = "chat") -> BridgeConfig? {
-        guard let p = list.profiles.first(where: { $0.id == id }), !p.viaRelay, let u = URL(string: p.url), u.host != nil else { return nil }
+        list.profiles.first { $0.id == id }.flatMap { Self.directConfig(of: $0, appId: appId) }
+    }
+    static func directConfig(of p: BridgeProfile, appId: String) -> BridgeConfig? {
+        guard !p.viaRelay, let u = URL(string: p.url), u.host != nil else { return nil }
         var c = BridgeConfig(baseURL: u, token: p.token.isEmpty ? nil : p.token, sessionKey: "push")
         c.appId = appId
         return c
@@ -452,17 +455,27 @@ extension BridgeProfiles {
     public func pushRoad(_ id: UUID, app: String = "chat",
                          makeLink: @escaping @MainActor (PhoneLink.Stored) -> PhoneLink = { PhoneLink(store: MemoryPhoneLinkStore($0)) },
                          transport: @escaping @Sendable () -> ChatTransport = { URLSessionTransport() }) -> ((Data) async throws -> (ok: Bool, push: Bool?))? {
-        guard let p = list.profiles.first(where: { $0.id == id }) else { return nil }
-        if p.viaRelay {
-            guard let s = p.pairing else { return nil }
-            return { body in
+        list.profiles.first { $0.id == id }.flatMap { Self.pushRoad(of: $0, app: app, makeLink: makeLink, transport: transport) }
+    }
+    /// The same from the profile itself, so a deleted one's bridge can still be told (to-do #3120: it was looked up in the
+    /// list after it had left it, so that bridge never heard and kept pushing its number to the icon). A profile that picks
+    /// its road by itself and whose address does not answer here goes through its pairing.
+    public static func pushRoad(of p: BridgeProfile, app: String = "chat",
+                                makeLink: @escaping @MainActor (PhoneLink.Stored) -> PhoneLink = { PhoneLink(store: MemoryPhoneLinkStore($0)) },
+                                transport: @escaping @Sendable () -> ChatTransport = { URLSessionTransport() }) -> ((Data) async throws -> (ok: Bool, push: Bool?))? {
+        let relay: ((Data) async throws -> (ok: Bool, push: Bool?))? = p.pairing.map { s in
+            { body in
                 let l = await makeLink(s)
                 defer { Task { @MainActor in l.forget() } }   // its listener closes; the store is memory only
                 let a = try await l.rpc(method: "POST", path: "/v1/apns/register", app: app, body: String(decoding: body, as: UTF8.self))
                 return (a.status == 200, a.status == 200 ? JSONValue.parse(String(decoding: a.body, as: UTF8.self))?["push"]?.bool : nil)
             }
         }
-        guard let c = directConfig(id, appId: app) else { return nil }
-        return { body in try await BridgeClient(config: c, transport: transport(), direct: true).registerPush(body) }
+        if p.viaRelay { return relay }
+        guard let c = directConfig(of: p, appId: app) else { return nil }
+        return { body in
+            do { return try await BridgeClient(config: c, transport: transport(), direct: true).registerPush(body) }
+            catch { if p.mode == .auto, let relay { return try await relay(body) }; throw error }
+        }
     }
 }

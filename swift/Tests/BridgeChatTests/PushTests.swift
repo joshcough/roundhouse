@@ -11,7 +11,7 @@ import BridgeChatTestSupport
     func authorization() async -> PushAuth { auth }
     func requestAuthorization() async -> Bool { requests += 1; auth = grants ? .allowed : .denied; return grants }
     func registerForRemoteNotifications() { registers += 1 }
-    func setBadge(_ n: Int) { badges.append(n) }
+    func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) { badges.append(n) }
     func notify(title: String, body: String, userInfo: [String: String]) { notices.append((title, body, userInfo)) }
 }
 

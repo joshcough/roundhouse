@@ -27,7 +27,9 @@ Notes too, for the apps in server.mjs `NOTE_PUSH_APPS` (today only `chat`, Round
   own count, ChatHelpers `unseen`). The board sends that time with `POST /v1/board/seen {t}` (his board or paired app
   only, actor rule `chat-seen`); the bridge keeps the newest per app in `<state>/chat-read.json`, so reading on any device
   clears it on all. `GET /v1/status` answers the same number as `badge`, and BridgeChat sets the icon to it on every
-  status poll (`setBadgeCount`). An older bridge (no `badge`): asks + cards. Cards and to-dos are not on it (the Lock
+  status poll (`setBadgeCount`), on the answer to `POST /v1/board/seen` (`{seen, badge}`), and once more as he leaves the
+  app (to-do #3120: the next poll is up to two minutes away over the relay, so the number of the opening stayed). When no
+  bridge answered in a whole visit the icon is cleared. An older bridge (no `badge`): asks + cards. Cards and to-dos are not on it (the Lock
   Screen still counts them). A device nobody opens (no polls) gets a **badge-only push** (`{aps: {badge}}`, no alert, no
   sound, no `content-available`; priority 5, collapse id `badge`) when the chat is marked seen (`apns.notifyBadge`); a note
   that pushes no alert sends none (#1916), the next push or status poll carries it. At most one per device per 30 s: a change inside the gap goes out once at its end with

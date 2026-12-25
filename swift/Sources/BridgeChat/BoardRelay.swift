@@ -243,8 +243,17 @@ public final class BoardRelay: Sendable {
         return q
     }
 
-    /// Checks the call, sends it if it may go, and answers the page. Never throws: unreachable is status 0.
+    /// Checks the call, sends it if it may go, and answers the page. Never throws: unreachable is status 0. The answer to
+    /// "he read the chat" also carries the icon's number (to-do #3120).
     public func send(_ r: BoardRequest) async -> BoardReply {
+        guard r.method == "POST", r.path == "/v1/board/seen" else { return await sent(r) }
+        let who = await BridgePush.shared.liveProfile
+        let a = await sent(r)
+        await BridgePush.shared.chatRead(status: a.status, body: a.body, asked: who)
+        return a
+    }
+
+    private func sent(_ r: BoardRequest) async -> BoardReply {
         if let why = Self.refusal(r) {
             Self.log.notice("app board call refused \(r.id, privacy: .public) \(r.method, privacy: .public) \(r.path, privacy: .public): \(why, privacy: .public)")
             return .refused(r.id, why)

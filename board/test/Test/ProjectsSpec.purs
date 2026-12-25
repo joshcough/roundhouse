@@ -8,15 +8,16 @@ import Prelude
 import Bridge.Types.Agent (Agent, decodeAgent)
 import Bridge.Types.Change (Change, decodeChange)
 import Bridge.Types.Todo (Todo, decodeTodo)
-import Component.Projects (Ctx, Project(..), scopeWords, agentProject, changeProject, ctxOf, entries, nameOf, inProject, parseProject, projectPref, storyProject, textProject, todoProject, todoShown)
-import Data.Array (any, filter, mapMaybe)
+import Component.Projects (Ctx, Project(..), Rows, scopeWords, agentProject, changeProject, ctxOf, entries, found, nameOf, nothingFound, labelOf, inProject, parseProject, projectPref, storyProject, textProject, todoProject, todoShown, withKnown)
+import Data.Array (any, filter, length, mapMaybe)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
-import Data.Tuple (Tuple(..))
+import Data.Tuple (Tuple(..), fst, snd)
 import Component.TodosHelpers (groupChoices)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Utils.Json (parse)
+import Utils.Same (same, sameFields, settled)
 
 changes :: Array Change
 changes = mapMaybe (\t -> parse t >>= decodeChange)
@@ -54,7 +55,7 @@ ctx =
   let
     c = ctxOf [] todos agents changes Nothing (M.fromFoldable [ Tuple "todo:7" { ref: "Lark-Org/sky-lark-ipad#5", title: "iPad" }, Tuple "agent:a5" { ref: "acme/board#248", title: "Filter" } ])
   in
-    c { known = c.known <> [ "Lark-Org/tide-pool", "Lark-Org/sky-lark-ipad" ] }
+    withKnown (c.known <> [ "Lark-Org/tide-pool", "Lark-Org/sky-lark-ipad" ]) c
 
 spec :: Spec Unit
 spec = describe "the project picker (story #248)" do
@@ -146,3 +147,69 @@ spec = describe "the project picker (story #248)" do
       scopeWords c (OneProject "tide-pool") `shouldEqual` Just "in Tide Pool"
     it "the Project field offers every product, and the other groups in use" do
       groupChoices (map _.name products) rows `shouldEqual` { projects: [ "Sky Lark", "Tide Pool" ], groups: [ "Housekeeping" ] }
+  describe "found once, kept while nothing changed (to-do #3125)" do
+    let
+      products = [ { name: "Reef Kit", repos: [ "Lark-Org/tide-pool" ] } ]
+      c = ctxOf products [] [] [] Nothing M.empty # withKnown [ "acme/board", "acme/cat", "Lark-Org/sky-lark", "Lark-Org/sky-lark-ipad", "Lark-Org/tide-pool", "one/twin", "two/twin" ]
+    it "every rule for a repo the words name, in its order" do
+      let
+        table =
+          -- in full, any case, the first place in the text
+          [ Tuple "See ACME/Board, then Lark-Org/tide-pool" (Just "acme/board")
+          , Tuple "then Lark-Org/tide-pool, see acme/board" (Just "Lark-Org/tide-pool")
+          -- in full, at one place: the longer name
+          , Tuple "on Lark-Org/sky-lark-ipad now" (Just "Lark-Org/sky-lark-ipad")
+          -- a letter just before it: not that name
+          , Tuple "xacme/boards" Nothing
+          -- in full wins over a reference before it
+          , Tuple "tide-pool#4 left from acme/board" (Just "acme/board")
+          -- a reference, with a digit after the #; a short name counts here
+          , Tuple "fix cat#12" (Just "acme/cat")
+          , Tuple "fix cat#x" Nothing
+          , Tuple "a bobcat#12" Nothing
+          -- a reference wins over a path, a path over words
+          , Tuple "/tmp/tide-pool/x and cat#3" (Just "acme/cat")
+          , Tuple "the board, in /w/cat-wt/fix" (Just "acme/cat")
+          , Tuple "in /w/cat/src" (Just "acme/cat")
+          -- words: a dash is a space, whole words, four letters or more
+          , Tuple "Sky Lark iPad 1.2" (Just "Lark-Org/sky-lark-ipad")
+          , Tuple "sky lark: go" (Just "Lark-Org/sky-lark")
+          , Tuple "keyboards" Nothing
+          , Tuple "a cat" Nothing
+          -- a product by its own name, as the list spells it
+          , Tuple "the reef kit is out" (Just "Reef Kit")
+          -- a name two repos share names neither, except in full
+          , Tuple "twin#3 in /w/twin/ and twin" Nothing
+          , Tuple "two/twin" (Just "two/twin")
+          , Tuple "" Nothing
+          ]
+      map (textProject c <<< fst) table `shouldEqual` map snd table
+    let
+      rows0 = { products, todos, agents, changes, page: Nothing } :: Rows
+      f0 = found rows0 nothingFound
+      count = length todos + length agents
+    it "what is kept is what each row gives by itself" do
+      map _.repo f0.todos `shouldEqual` map (todoProject f0.ctx { said = M.empty, named = M.empty }) todos
+      map _.repo f0.agents `shouldEqual` map (agentProject f0.ctx { said = M.empty, named = M.empty }) agents
+      map _.byLinks f0.todos `shouldEqual` map (\t -> labelOf f0.ctx <$> todoProject f0.ctx (t { group = Nothing })) todos
+      map _.label (entries f0.ctx AllProjects f0.repos) `shouldEqual` map _.label (entries f0.ctx AllProjects (map _.repo f0.todos <> map _.repo f0.agents <> map changeProject changes))
+    it "an unchanged poll works nothing out again; one row's new words read that row alone" do
+      f0.reads `shouldEqual` count
+      same (found rows0 f0) f0 `shouldEqual` true
+      -- the same answer read again (new rows, the same words)
+      let again = found (rows0 { todos = map (\t -> t { done = t.done }) todos, agents = map (\a -> a { label = a.label }) agents }) f0
+      again.reads `shouldEqual` count
+      map _.repo again.todos `shouldEqual` map _.repo f0.todos
+      let one = found (rows0 { todos = map (\t -> if t.id == 6 then t { title = "Fix acme/board" } else t) todos }) again
+      one.reads `shouldEqual` (count + 1)
+      map _.repo (filter (\t -> t.row.id == 6) one.todos) `shouldEqual` [ Just "acme/board" ]
+    it "a new repo or product is looked for in every row, and a row that left is forgotten" do
+      let more = found (rows0 { products = products <> [ { name: "Trader status", repos: [] } ] }) f0
+      more.reads `shouldEqual` (2 * count)
+      map _.repo (filter (\t -> t.row.id == 6) more.todos) `shouldEqual` [ Just "Trader status" ]
+      M.size (found (rows0 { todos = [] }) f0).ctx.said `shouldEqual` length agents
+    it "a step that changes no field hands back the very same state (so nothing is drawn)" do
+      let st = { a: 1, b: [ 2 ], c: Just "x" }
+      same (settled (\x -> x { a = 1, b = x.b }) st) st `shouldEqual` true
+      (settled (_ { a = 2 }) st).a `shouldEqual` 2
+      sameFields st (st { b = [ 2 ] }) `shouldEqual` false

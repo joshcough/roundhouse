@@ -179,6 +179,7 @@ import Utils.Unread as Unread
 import Utils.History as History
 import Utils.Transcript as Transcript
 import Utils.Prefs as Prefs
+import Utils.Same (sameFields, settled)
 import Utils.TextSize as TextSize
 import Utils.Paste as Paste
 import Web.DOM.Element as Element
@@ -327,6 +328,7 @@ type State =
   , refused :: Int
   , tokenDraft :: String
   , ticking :: Array Int
+  , proj :: Proj.Found -- to-do #3125: every row's project, found once per change of the lists (projFound)
   , stepDrafts :: Map String String -- to-do #295: input steps' fields as typed, by "<row>:<step>"
   , undo :: Maybe { id :: Int, title :: String, done :: Boolean, dismissed :: Boolean, at :: Number }
   , holds :: Array TH.Held -- to-do #2475: rows his own tick moved out of the tab on screen, drawn where they were until he has moved on
@@ -619,6 +621,7 @@ initialState i =
   , refused: 0
   , tokenDraft: ""
   , ticking: []
+  , proj: Proj.nothingFound
   , stepDrafts: M.empty
   , undo: Nothing
   , holds: []
@@ -772,7 +775,15 @@ initialState i =
 -- ---------------------------------------------------------------- render
 
 render :: forall m. State -> H.ComponentHTML Action () m
-render s =
+render = HH.memoized sameFields draw <<< keepProjects <<< undrawn
+
+-- | To-do #3125: the fields that only say when to ask the bridge again are no part of what is drawn: a step that changes
+-- | nothing else draws nothing. (Blanked here, so a drawing that starts to read one shows it at once, never late.)
+undrawn :: State -> State
+undrawn = _ { lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, threadLive = false, backAt = 0.0, qPickAt = 0.0 }
+
+draw :: forall m. State -> H.ComponentHTML Action () m
+draw s =
   HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board", HE.onClick \e -> TapAnywhere (ME.toEvent e) ]
     ( [ header s
       -- story #512: the floating lines, in one place of the page: Utils.Quiet moves the very elements, so a sheet that opens must never take one over
@@ -1183,7 +1194,7 @@ panesView s =
       , HP.attr (HH.AttrName "aria-label") (paneTitle s p)
       , testId ("board.lane." <> paneSlug p)
       ]
-      [ laneHead p, body p ]
+      [ laneHead p, laneBody { pane: p, st: laneState (isJust (place p)) p s } ]
   laneHead p = case paneLane p of
     Nothing -> HH.div [ cls [ "lane-head" ] ] [ HH.h2 [ cls [ "pane-title" ] ] [ HH.text (paneTitle s p) ] ]
     Just l ->
@@ -1340,6 +1351,20 @@ panesView s =
           ] <> (if on then [ HP.tabIndex 0 ] else [])
         )
         []
+
+-- | To-do #3125: a lane is drawn again only when something it may read changed. The message box is Chat's alone, so a letter
+-- | typed there redraws no other lane; a lane that is not on screen keeps up with its rows, and with the clock once a minute.
+laneState :: Boolean -> Pane -> State -> State
+laneState on p s = asked { now = if on then s.now else 60000.0 * Number.floor (s.now / 60000.0) }
+  where
+  asked = if p == Chat then s else s { draft = "", sendHintAt = 0.0, voiceNote = Nothing, sendError = Nothing, boxOffer = false, dictated = Nothing, atBottom = true }
+
+laneBody :: forall m. { pane :: Pane, st :: State } -> H.ComponentHTML Action () m
+laneBody = HH.memoized (\a b -> a.pane == b.pane && sameFields a.st b.st) \l -> drawLane l.st l.pane
+
+drawLane :: forall m. State -> Pane -> H.ComponentHTML Action () m
+drawLane s = body
+  where
   body = case _ of
     Agents -> AgentsPanel.renderPhone { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu } s.watcherGroupFolds s.watchers (agentsProps s) -- to-do #2269: the phone's layout under 600 px, as the CSS's
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
@@ -1358,10 +1383,10 @@ panesView s =
       -- to-do #2271: a sent one whose row has come is drawn once, as the row (it leaves the queue just after)
       map (\o -> { key: o.key, words: o.words, pics: o.pics, shots: map (sizedImage st.shotSizes <<< shotImage) (fromMaybe [] (M.lookup o.key st.sentPics)), shotFrom: shotPlace o.text, chip: o.chip, line: pendingLine pin o }) (filter (\o -> not (o.inFlight && landed o st.rows)) st.outbox)
 
-  maybe' :: forall a. a -> Maybe a -> a
-  maybe' d = case _ of
-    Just x -> x
-    Nothing -> d
+maybe' :: forall a. a -> Maybe a -> a
+maybe' d = case _ of
+  Just x -> x
+  Nothing -> d
 
 -- | The road now, for the words of a queued message (Outbox.pendingLine).
 pendingInOf :: State -> PendingIn
@@ -1499,13 +1524,21 @@ refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 -- | Story #248: what a row's project is read from (Component.Projects), and the rows of the chosen project.
 projCtx :: State -> Proj.Ctx
-projCtx s = Proj.ctxOf s.todoProducts s.todos s.agents.agents s.changes s.plan.page (storyTags s.plan.page)
+projCtx s = (projFound s).ctx
+
+-- | To-do #3125: every row's project, kept in the state (s.proj) from the lists as they are now. keepProjects puts it
+-- | there; a step that changed a list and did not call it costs one more look, never an old answer.
+projFound :: State -> Proj.Found
+projFound s = Proj.found { products: s.todoProducts, todos: s.todos, agents: s.agents.agents, changes: s.changes, page: s.plan.page } s.proj
+
+keepProjects :: State -> State
+keepProjects = settled \s -> s { proj = projFound s }
 
 projTodos :: State -> Array Todo
-projTodos s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.todoShown c s.project <<< Proj.todoProject c) s.todos else s.todos
+projTodos s = if Proj.narrowed s.project then let f = projFound s in map _.row (filter (Proj.todoShown f.ctx s.project <<< _.repo) f.todos) else s.todos
 
 projAgents :: State -> Array Agent
-projAgents s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.inProject c s.project <<< Proj.agentProject c) s.agents.agents else s.agents.agents
+projAgents s = if Proj.narrowed s.project then let f = projFound s in map _.row (filter (Proj.inProject f.ctx s.project <<< _.repo) f.agents) else s.agents.agents
 
 projChanges :: State -> Array Change
 projChanges s = if Proj.narrowed s.project then filter (Proj.inProject (projCtx s) s.project <<< Proj.changeProject) s.changes else s.changes
@@ -1549,9 +1582,9 @@ projCounts s = if Proj.narrowed s.project then s.todoCounts <#> \c -> c { review
 projectEntries :: State -> Array Proj.Entry
 projectEntries s =
   let
-    c = projCtx s
+    f = projFound s
   in
-    Proj.entries c s.project (map (Proj.todoProject c) s.todos <> map (Proj.agentProject c) s.agents.agents <> map Proj.changeProject s.changes <> maybe [] (\pg -> map Proj.storyProject pg.stories) s.plan.page)
+    Proj.entries f.ctx s.project f.repos
 
 agentsProps :: State -> AgentsPanel.Props
 agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords (projCtx s) s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, jira: { host: s.jira.host, rows: concatMap _.rows s.jira.lists }, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s), changeOne: (changeWordsOf s).one }
@@ -1567,11 +1600,11 @@ finishedOf s = case s.finishedCounts of
 grouping :: State -> TH.Grouping
 grouping s = { projects: g.projects, groups: g.groups, loose, byLinks }
   where
-  c = projCtx s
-  byLinks = mapMaybe (\t -> Proj.todoProject c (t { group = Nothing }) <#> \r -> { id: t.id, name: Proj.labelOf c r }) (if null s.todoProducts then [] else filter (not <<< _.done) s.todos)
+  f = projFound s
+  byLinks = mapMaybe (\t -> t.byLinks <#> \name -> { id: t.row.id, name }) (if null s.todoProducts then [] else filter (not <<< _.row.done) f.todos)
   g = TH.groupChoices (map _.name s.todoProducts) (filter (not <<< _.done) s.todos)
   loose = case s.project of
-    Proj.OneProject _ -> map _.id (filter (\t -> Proj.todoProject c t == Nothing) s.todos)
+    Proj.OneProject _ -> map _.row.id (filter (\t -> isNothing t.repo) f.todos)
     _ -> []
 
 todosProps :: State -> TodosPanel.Props
@@ -1888,7 +1921,7 @@ handleAction = case _ of
     -- on the state as it is now, never on `ad`: a tick answered meanwhile has added its hold (review: a row left under a resting pointer)
     if listHeld then H.modify_ \st -> st { holds = (TH.holdsTick true st.now st.holds).stay }
     else releaseHolds (\h -> not (null (TH.holdsTick false ad.now [ h ]).go))
-    H.modify_ \st -> st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, shotSaid = if maybe0 (_.at) st.shotSaid + Capture.lineMs < st.now then Nothing else st.shotSaid, captureSaid = if maybe0 (_.at) st.captureSaid + Capture.lineMs < st.now then Nothing else st.captureSaid, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
+    H.modify_ $ settled \st -> keepProjects $ st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, shotSaid = if maybe0 (_.at) st.shotSaid + Capture.lineMs < st.now then Nothing else st.shotSaid, captureSaid = if maybe0 (_.at) st.captureSaid + Capture.lineMs < st.now then Nothing else st.captureSaid, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
@@ -2151,7 +2184,7 @@ handleAction = case _ of
     let before = minimum (map finishTime (finishedRows s.agents.agents))
     r <- getJson ("../v1/agents?finished=1&limit=50" <> maybe'' (\b -> "&before=" <> show b) before)
     case r of
-      Right j -> for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = (merge st.agents page { last = st.agents.last }), olderMore = page.more, skipped = st.skipped + page.agents.skipped }
+      Right j -> for_ (decodeAgentsPage j) \page -> H.modify_ \st -> keepProjects $ st { agents = (merge st.agents page { last = st.agents.last }), olderMore = page.more, skipped = st.skipped + page.agents.skipped }
       Left e -> failed e
   TodoTab t -> do
     releaseHolds (const true) -- to-do #2475: another tab is moving on
@@ -4620,7 +4653,11 @@ loadImages = do
     plan = imagePlan maxImages (map _.id wanted) s.images
     todo = A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted))
   -- pictures that left the screen (a row closed, Chat hidden, a note out of the window, past the cap) let their bytes go
-  H.modify_ \st -> st { images = foldl (\m f -> M.insert f.im.id imageLoading m) (M.filterKeys (\k -> M.member k plan.keep || not (M.member k s.images)) st.images) todo }
+  H.modify_ $ settled \st ->
+    let
+      stay = M.filterKeys (\k -> M.member k plan.keep || not (M.member k s.images)) st.images
+    in
+      if null todo && M.size stay == M.size st.images then st else st { images = foldl (\m f -> M.insert f.im.id imageLoading m) stay todo }
   for_ plan.revoke dropImageUrl
   -- to-do #2291: the pictures come off the round (the next poll, with a new note, waited for every one of them) and two
   -- at a time (the browser's other connections stay free for the polls); each from the device's copy when it has one
@@ -4654,7 +4691,11 @@ lanesOf k xs = map (\j -> A1007.mapMaybe (\(Tuple i x) -> if i `mod` k == j then
 drawCards :: forall o m. MonadAff m => Boolean -> H.HalogenM State Action () o m Unit
 drawCards fresh = do
   now <- liftEffect nowMs
-  H.modify_ \st -> st { drawnAt = armCards now (map _.id (openCards st)) (if fresh || not (chatOn st) then M.empty else st.drawnAt) }
+  H.modify_ $ settled \st ->
+    let
+      armed = armCards now (map _.id (openCards st)) (if fresh || not (chatOn st) then M.empty else st.drawnAt)
+    in
+      if armed == st.drawnAt then st else st { drawnAt = armed }
 
 -- ---------------------------------------------------------------- helpers
 
@@ -5309,9 +5350,9 @@ checkBuild :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 checkBuild = do
   s <- H.get
   keepChatPlace case decideBuild { bundled: s.native, mine: buildStamp, served: s.served } of
-    Current -> H.modify_ _ { newBuild = false, appBehind = false }
-    ShowBar -> H.modify_ _ { newBuild = true }
-    AppBehind -> H.modify_ _ { appBehind = true }
+    Current -> H.modify_ $ settled _ { newBuild = false, appBehind = false }
+    ShowBar -> H.modify_ $ settled _ { newBuild = true }
+    AppBehind -> H.modify_ $ settled _ { appBehind = true }
 
 -- | #132: what his Reload kept (board.kept), read once: the draft, the reply chip, the tab; the chat's place is put
 -- | back on the first thread load (restoreChat).
@@ -5419,7 +5460,7 @@ roundOnce s0 polls = do
       )
       \j -> applyAgents true j $> true
     PollTodos -> kept' "todos" ("../v1/todos" <> (if s0.todosLoaded then "?since=" <> show s0.todosLast else ""))
-      (\j -> for_ (decodeTodosPage j) \page -> H.modify_ _ { changesHint = if isJust page.changes then page.changes else s0.changesHint })
+      (\j -> for_ (decodeTodosPage j) \page -> H.modify_ $ settled _ { changesHint = if isJust page.changes then page.changes else s0.changesHint })
       applyTodos
     PollStatus -> get' "../v1/status" \j -> do
       H.modify_ _ { status = decodeStatus j }
@@ -5427,7 +5468,7 @@ roundOnce s0 polls = do
     PollThread -> do
       asked <- liftEffect nowMs
       ok <- kept' "thread" ("../v1/board/thread" <> (if s0.rev == "" then "" else "?since=" <> s0.rev)) (applyThread (Just asked)) \j -> applyThread (Just asked) j $> true
-      when ok (H.modify_ _ { threadLive = true }) -- story #323: the bridge answered in this page load
+      when ok (H.modify_ $ settled _ { threadLive = true }) -- story #323: the bridge answered in this page load
       pure ok
     PollChanges -> kept' "changes" "../v1/changes" (\_ -> H.modify_ \st -> st { changesSeen = st.changesHint, changesAt = st.now }) \j -> applyChanges j $> true
     PollGraph -> do
@@ -5465,7 +5506,7 @@ roundOnce s0 polls = do
       case r of
         Right j -> do
           for_ (decodeStoriesPage j) \page -> do
-            H.modify_ \st -> st { plan = applyStories st.now page st.plan }
+            H.modify_ \st -> keepProjects $ st { plan = applyStories st.now page st.plan }
             unless page.unchanged (liftEffect (Kept.keep "stories" j))
           pure true
         Left Missing -> do
@@ -5517,7 +5558,7 @@ roundOnce s0 polls = do
 
 -- | A whole answer of each list drawn (a poll's, or what the board kept from last time: hydrate).
 applyAgents :: forall o m. MonadAff m => Boolean -> Json -> H.HalogenM State Action () o m Unit
-applyAgents all j = for_ (decodeAgentsPage j) \page -> H.modify_ \st -> st { agents = merge (if all then { last: 0, agents: [] } else st.agents) page, finished = page.finished, finishedCounts = page.counts, agentsLoaded = true, agentsAllAt = if all then st.now else st.agentsAllAt, skipped = page.agents.skipped }
+applyAgents all j = for_ (decodeAgentsPage j) \page -> H.modify_ \st -> keepProjects $ st { agents = merge (if all then { last: 0, agents: [] } else st.agents) page, finished = page.finished, finishedCounts = page.counts, agentsLoaded = true, agentsAllAt = if all then st.now else st.agentsAllAt, skipped = page.agents.skipped }
 
 -- | false: not drawn (not understood, or a question's option is selected: the rows hold still), so not kept either.
 applyTodos :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Boolean
@@ -5525,11 +5566,11 @@ applyTodos j = case decodeTodosPage j of
   Just page | not page.unchanged -> do
     st0 <- H.get
     if isJust st0.qPick && st0.now - st0.qPickAt < 60000.0 then pure false
-    else H.modify_ (\st -> st { todos = page.todos.items, todoCounts = page.counts, todoProducts = page.products, todosLast = page.last, todosLoaded = true, changesHint = page.changes, skipped = st.skipped + page.todos.skipped }) $> true
+    else H.modify_ (\st -> keepProjects $ st { todos = page.todos.items, todoCounts = page.counts, todoProducts = page.products, todosLast = page.last, todosLoaded = true, changesHint = page.changes, skipped = st.skipped + page.todos.skipped }) $> true
   _ -> pure false
 
 applyChanges :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Unit
-applyChanges j = for_ (decodeChangesPage j) \page -> H.modify_ \st -> st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, autofix = st.autofix { top = page.autofix }, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
+applyChanges j = for_ (decodeChangesPage j) \page -> H.modify_ \st -> keepProjects $ st { changes = page.changes.items, checkedAt = page.checkedAt, changesReview = page.reviewName, changesNames = page.names, changesHidden = page.hidden, autofix = st.autofix { top = page.autofix }, changesLoaded = true, changesSeen = st.changesHint, changesAt = st.now }
 
 -- | `asked`: when the bridge was asked for it (Nothing: what this device kept).
 applyThread :: forall o m. MonadAff m => MonadBridge m => Maybe Number -> Json -> H.HalogenM State Action () o m Unit
@@ -5538,7 +5579,7 @@ applyThread asked j = for_ (decodeThread j) \th -> do
   away0 <- H.gets _.away
   when (live && away0) waitMark
   hid <- liftEffect pageHidden
-  H.modify_ _ { served = th.build }
+  H.modify_ $ settled _ { served = th.build }
   checkBuild
   unless th.unchanged do
     liftEffect (History.add j) -- story #213: every row this device is served stays on it
@@ -5553,7 +5594,7 @@ applyThread asked j = for_ (decodeThread j) \th -> do
       -- to-do #1290: an open reactions bar holds the log still (following the end took it out of view); the pill says more came
       _ -> if not st.threadLoaded then openPlace else arrived st (away0 || hid)
   backAt <- H.gets _.backAt
-  when (not hid && maybe false (_ >= backAt) asked) (H.modify_ _ { away = false, coldOpen = false })
+  when (not hid && maybe false (_ >= backAt) asked) (H.modify_ $ settled _ { away = false, coldOpen = false })
   bindUnread
 
 -- | to-do #766: what this device kept of this bridge is drawn before the first round (the header says "Updating…"
@@ -5571,7 +5612,7 @@ hydrate = do
   for_ (O.lookup "changes" o) applyChanges
   for_ (O.lookup "watchers" o) \j -> H.modify_ _ { watchers = decodeWatchers j } *> applyHost (decodeBridgeHost j)
   for_ (O.lookup "graph" o) \j -> H.modify_ _ { graph = decodeGraph j }
-  for_ (O.lookup "stories" o >>= decodeStoriesPage) \page -> H.modify_ \st -> st { plan = (applyStories 0.0 page st.plan) { at = 0.0 } }
+  for_ (O.lookup "stories" o >>= decodeStoriesPage) \page -> H.modify_ \st -> keepProjects $ st { plan = (applyStories 0.0 page st.plan) { at = 0.0 } }
   for_ (O.lookup "jira" o >>= decodeJiraPage) \page -> H.modify_ \st -> st { jira = (applyPage 0.0 page st.jira) { at = 0.0 } }
   for_ (O.lookup "thread" o) (applyThread Nothing)
   -- story #213: the newest rows this device kept, past the window last served (and with no bridge at all)
@@ -5711,7 +5752,7 @@ todoPlanMove list ref mv = do
   r <- todoOrderPost mv.ids mv.id mv.priority
   case r of
     Right j -> do
-      for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
+      for_ (decodeStoriesPage j) \page -> H.modify_ \st -> keepProjects $ st { plan = applyStories st.now page st.plan }
       planMoved { list, ref, bad: false, text: "Moved. Claude starts to-dos in this order from now on." <> maybe "" (\p -> " It is " <> p <> " priority now.") mv.priority }
     Left e -> planMoved { list, ref, text: "Not moved: " <> errorText e, bad: true }
 
@@ -5732,7 +5773,7 @@ planMove list ref place = do
     After a -> storyOrderPost ref "after" (Just a)
   case r of
     Right j -> do
-      for_ (decodeStoriesPage j) \page -> H.modify_ \st -> st { plan = applyStories st.now page st.plan }
+      for_ (decodeStoriesPage j) \page -> H.modify_ \st -> keepProjects $ st { plan = applyStories st.now page st.plan }
       s <- H.get
       let watcherOn = maybe false _.on (find (\w -> w.id == "stories") s.watchers)
       planMoved { list, ref, bad: false, text: "Moved. Claude works in this order from now on." <> (if watcherOn then " GitHub gets the new order at the Stories watcher's next check." else " GitHub gets the new order when the Stories watcher is on.") }

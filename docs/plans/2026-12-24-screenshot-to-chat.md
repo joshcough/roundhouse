@@ -52,7 +52,7 @@ Picked:
   not exist (a phone's browser, a plain http address), the same button opens the same sheet with "Choose a picture"
   (the system's photo picker) in place of the picture. A picture that is not what he saw is never made.
 - **No drawn copy and no capture library.** Fast, but wrong in exactly the places a layout report is about.
-- Unproved until phase 4: Chrome shows a "sharing this tab" bar while a capture runs, which may make the window a
+- Settled in phase 4 (it does move, and the sheet says so; see "as built" there). Before it: Chrome shows a "sharing this tab" bar while a capture runs, which may make the window a
   little shorter for the frame. Headless shows no bar. Phase 4 checks it in a real Chrome and, if the page moves, says
   so in the sheet.
 
@@ -308,6 +308,25 @@ reviewer who walks it as a new user before merge.
   see Settings). It covers the screenshot buttons' path too: the page drops such a picture and says why.
 - Files: `Settings.purs`, `Search.purs`, `DiffPanel.purs`, `WatcherCard.purs`, `Board.purs` (graph, keys and problem
   pages), `Capture.purs`, `CaptureHelpers.purs`, `board.css`, `board/tools/shots.mjs`.
+
+- Phases 4 and 5 as built (2026-12-25), where they differ from or add to the lines above:
+  - Chrome's sharing bar does move the page: 57 px in a headless browser with the prompt accepted, sliding in before the
+    first frame. The sheet says "The browser's sharing bar made the page a little shorter in this picture." and the page
+    is as it was once the frame is taken. What a real Chrome window and Safari show is still to be looked at by eye.
+  - The browser's picker can give another window. Only a capture that proves it is this page (its capture handle, or this
+    tab's kind and size) is called "this screen"; any other is shown as "a window you picked in the browser", and the
+    message's line says so. A chosen picture is "a chosen picture; the board showed ...".
+  - After a "no" the sheet offers "Ask the browser again" beside "Choose a picture"; the note and the row are kept.
+  - A row counts as open when it is in the picture, not when it has been scrolled away. With two or more open, the line
+    names them and the message is a plain one.
+  - From 800 px on the button says "Screenshot" beside its icon (UI review: a new user looked for it on the row first), on
+    the tab row, Settings, Changes, the graph and the problem page. Narrower, and in Search, Keys and a watcher's run, it
+    is the icon.
+  - Keys has its button at the foot, where its Close is. The old Mac window has no button. The picture viewer and the
+    update sheet have none.
+  - On a problem page the screenshot is kept, and goes by itself when the board works again.
+  - The status line no longer looks for a free place: it lies at the foot of the page, and the page or the sheet over it
+    ends where it begins (`dockLine`, `Utils/Quiet.js`). So it covers nothing at any text size and stays in one place.
 
 ### Phase 6: the share sheet, no extension (1.5 days). AC3
 

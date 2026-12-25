@@ -11,6 +11,7 @@ import Prelude
 import Bridge.Types.Diff (Anchor, Comment, DiffEntry, DiffFile, DiffLine, DiffList, DiffSheet, Loadable(..))
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.Capture (Camera, beside)
 import Component.DiffHelpers (anchorKey, canSave, commentFor, countsText, entryNote, factsLine, fileComments, hunkWords, lineNumber, pathParts, quoteOf, sendLabel, targetWords, waitingCount)
 import Component.View (testId)
 import Data.Array (concatMap, length, nub, null)
@@ -24,8 +25,8 @@ type Props = { sheet :: DiffSheet, comments :: Array Comment }
 attr :: forall r i. String -> String -> HP.IProp r i
 attr k v = HP.attr (HH.AttrName k) v
 
-sheet :: forall w. Props -> HH.HTML w Action
-sheet p =
+sheet :: forall w. Maybe Camera -> Props -> HH.HTML w Action
+sheet camera p =
   HH.div [ cls [ "sheet", "diff-sheet" ], testId "board.diff", attr "role" "dialog", attr "aria-label" ("Changes: " <> targetWords s.target) ]
     [ HH.div [ cls [ "sheet-body" ] ] $
         [ HH.div [ cls [ "diff-head" ] ]
@@ -35,7 +36,7 @@ sheet p =
               )
                 <>
                   [ HH.h2 [ cls [ "diff-title" ] ] ((if isJust s.file then [] else [ HH.span [ cls [ "dim" ] ] [ HH.text "Changes: " ] ]) <> [ HH.text (targetWords s.target) ]) -- in a file, the name alone (a phone at Huge has room for little)
-                  , HH.button [ cls [ "chip", "diff-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffClose, testId "board.diff.close" ] [ HH.text "Close" ]
+                  , beside camera "changes" $ HH.button [ cls [ "chip", "diff-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> DiffClose, testId "board.diff.close" ] [ HH.text "Close" ]
                   ]
             )
         , HH.div [ cls [ "diff-main" ] ]

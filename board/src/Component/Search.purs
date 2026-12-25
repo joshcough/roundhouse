@@ -35,6 +35,7 @@ import Prelude
 import Bridge.Api (ApiError(..))
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.Capture (Camera, beside)
 import Component.View (testId)
 import Data.Argonaut.Core (Json, toArray, toNumber)
 import Data.Array (concatMap, foldl, length, mapMaybe, mapWithIndex, null, snoc)
@@ -240,8 +241,8 @@ searchButton =
 type SheetIn = { search :: SearchState, now :: Number, tz :: Number, many :: String }
 
 -- | The sheet: the box, a line saying what is happening, the grouped hits. A tap outside the sheet closes it.
-sheet :: forall w. SheetIn -> HH.HTML w Action
-sheet p =
+sheet :: forall w. Maybe Camera -> SheetIn -> HH.HTML w Action
+sheet camera p =
   HH.div [ cls [ "sheet", "search-sheet" ], testId "board.searchSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") "Search" ]
     [ HH.div [ cls [ "search-backdrop" ], HE.onClick \_ -> SearchClose ] []
     , HH.div [ cls [ "sheet-body", "search-body" ] ]
@@ -259,7 +260,7 @@ sheet p =
                 , HE.onKeyDown SearchKey
                 , testId "board.searchBox"
                 ]
-            , HH.button [ cls [ "chip", "search-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SearchClose, testId "board.searchClose" ] [ HH.text "Close" ]
+            , beside camera "search" $ HH.button [ cls [ "chip", "search-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SearchClose, testId "board.searchClose" ] [ HH.text "Close" ]
             ]
         , HH.p [ cls [ "dim", "search-state" ], testId "board.searchState", HP.attr (HH.AttrName "role") "status" ] (stateLine <> (if CP.length words < minChars then [ HH.span [ cls [ "search-keys-hint" ] ] [ HH.text " Up and down pick a result, Enter opens it, Esc closes." ] ] else []))
         , HH.div [ cls [ "search-list" ], testId "board.searchList" ] (map row rows)

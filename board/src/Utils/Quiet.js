@@ -1,8 +1,6 @@
 // Story #512: a floating line that never lies over a button (Utils/Quiet.purs).
 const EDGE = 16, GAP = 4, STEP = 8;
-const TALL = 8.2; // em
-const WIDE = 12; // round a line with buttons of its own: none of them right beside a row's Stop
-const PRESS = "a[href], button, input, select, textarea, label, summary, message-box, [contenteditable='true'], [role='button'], [role='tab'], [role='link'], [tabindex='0'], .shot-said";
+const PRESS = "a[href], button, input, select, textarea, label, summary, message-box, [contenteditable='true'], [role='button'], [role='tab'], [role='link'], [tabindex='0'], .capture-line";
 const over = (r, x, y, w, h) => {
   const a = Math.min(r.x + r.w, x + w) - Math.max(r.x, x), b = Math.min(r.y + r.h, y + h) - Math.max(r.y, y);
   return a > 0 && b > 0 ? a * b : 0;
@@ -38,28 +36,16 @@ const pressable = (line, screen) => {
 export const placeQuiet = id => () => requestAnimationFrame(() => {
   const el = document.getElementById(id);
   if (!el) return;
-  const own = id === "capture-line", gap = own ? WIDE : GAP;
   if (el.quietPut) return el.quietPut(); // the same line with new words
   const put = el.quietPut = () => {
     const screen = {w: document.documentElement.clientWidth, h: window.innerHeight};
     el.style.pointerEvents = "none"; // looked through, for elementFromPoint
     const boxes = pressable(el, screen), r = el.getBoundingClientRect();
     el.style.pointerEvents = "";
-    // the screenshot's line grows by its two buttons when it cannot be sent: room for them is kept over it from the
-    // start, so it stays in one place from "Sending" to "Sent"
-    const h = own ? Math.max(r.height, TALL * parseFloat(getComputedStyle(el).fontSize)) : r.height, top = r.bottom - h;
     const inside = r.left >= 0 && r.top >= 0 && r.right <= screen.w && r.bottom <= screen.h;
-    if (el.style.visibility === "visible" && inside && (covered(boxes, r.left, top, r.width, h, gap) === 0 || (el.quietTight && covered(boxes, r.left, r.top, r.width, r.height, GAP) === 0))) return; // still clear: it stays put
-    // off every button first; a full screen may cost it its one place, then its wider room
-    let at = null;
-    for (const [high, room] of [[h, gap], [r.height, gap], [r.height, GAP]]) {
-      at = {...quietSpot({boxes, size: {w: r.width, h: high}, screen, gap: room}), high};
-      if (at.free) break;
-    }
-    el.quietTight = at.high !== h || !at.free; // it could not have all its room: a smaller clear place is good enough to stay
-    el.style.left = at.x + "px"; el.style.visibility = "visible";
-    if (own) { el.style.top = "auto"; el.style.bottom = screen.h - at.y - at.high + "px"; } // it grows upwards
-    else el.style.top = at.y + "px";
+    if (el.style.visibility === "visible" && inside && covered(boxes, r.left, r.top, r.width, r.height, GAP) === 0) return; // still clear: it stays put
+    const at = quietSpot({boxes, size: {w: r.width, h: r.height}, screen});
+    el.style.left = at.x + "px"; el.style.top = at.y + "px"; el.style.visibility = "visible";
   };
   let wait = 0;
   const soon = () => { clearTimeout(wait); wait = setTimeout(check, 100); };
@@ -71,4 +57,18 @@ export const placeQuiet = id => () => requestAnimationFrame(() => {
   const every = setInterval(check, 500); // a redraw under it
   document.addEventListener("scroll", soon, {capture: true, passive: true}); window.addEventListener("resize", soon);
   put();
+});
+
+// The screenshot's line lies at the foot of the page, and the page (or the sheet over it) ends where the line begins:
+// its height, as it is now, is --foot. So it covers nothing however long it gets, and it is always in one place.
+export const dockLine = id => () => requestAnimationFrame(() => {
+  const el = document.getElementById(id), root = document.documentElement.style;
+  if (!el || el.docked) return;
+  el.docked = true;
+  const see = new ResizeObserver(() => {
+    if (el.isConnected) return root.setProperty("--foot", Math.ceil(el.getBoundingClientRect().height) + "px");
+    see.disconnect();
+    if (!document.getElementById(id)) root.removeProperty("--foot"); // else a newer line has said its own
+  });
+  see.observe(el, {box: "border-box"});
 });

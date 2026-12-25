@@ -39,6 +39,8 @@ module Component.Settings
   , usageGauge
   , usageOf
   , sheet
+  , sheetWith
+  , openTab
   , tabAttention
   , textSizeRow
   ) where
@@ -61,6 +63,7 @@ import Bridge.Types.Shell (Pref, Shell, chipName, liveProfile, unpaired)
 import Component.ConnectionSettings (ProfileForm, connectionBody)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.Capture (Camera, beside)
 import Component.SettingsTab (Tab(..))
 import Component.Lanes (Lane, laneSlug)
 import Component.SettingsTab as Tab
@@ -271,18 +274,26 @@ gearButton v =
     in
       SE.line [ SA.x1 (8.0 + 4.6 * cos t), SA.y1 (8.0 + 4.6 * sin t), SA.x2 (8.0 + 6.8 * cos t), SA.y2 (8.0 + 6.8 * sin t), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 2.2 ]
 
+-- | The tab drawn: the one picked last, while this device has it.
+openTab :: SettingsView -> Tab
+openTab v = Tab.current (map _.id (sections v)) v.tab
+
 -- | The full-window page (msg #495): its head (Settings, Close), the tabs (to-do #761) and the open tab's sections in
 -- | one column (to-do #838: one bounded column on every tab, so a wide window has no split hairline and no empty half).
 -- | The tabs are one row of plain words, the open one underlined in gold (the style guide's selected tab); on a phone
 -- | or at a large Text size the row scrolls sideways instead of wrapping. A section whose title would only repeat its
 -- | tab's name has none.
 sheet :: forall w. SettingsView -> HH.HTML w Action
-sheet v =
+sheet = sheetWith Nothing
+
+-- | The same with the camera button beside its Close (story #512, phase 5).
+sheetWith :: forall w. Maybe Camera -> SettingsView -> HH.HTML w Action
+sheetWith camera v =
   HH.div [ cls [ "settings" ], testId "board.settings", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-label") "Settings" ]
     [ HH.div [ cls [ "settings-panel" ] ]
         [ HH.div [ cls [ "settings-head" ], HP.id "settings-top" ]
             [ HH.h2_ [ HH.text "Settings" ]
-            , if unpaired v.shell then HH.text "" else HH.button [ HP.id "settings-close", cls [ "chip", "settings-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
+            , if unpaired v.shell then HH.text "" else beside camera "settings" $ HH.button [ HP.id "settings-close", cls [ "chip", "settings-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
         , HH.div [ cls [ "settings-tabbar" ] ]
             [ HH.div [ cls [ "settings-tabs", "tabs-" <> show (length tabs) ], testId "board.settingsTabs", HP.attr (HH.AttrName "role") "tablist", HP.attr (HH.AttrName "aria-label") "Settings" ] (map tabButton tabs) ]
@@ -292,9 +303,8 @@ sheet v =
     ]
   where
   secs = sections v
-  ids = map _.id secs
-  tabs = Tab.shown ids
-  open = Tab.current ids v.tab
+  tabs = Tab.shown (map _.id secs)
+  open = openTab v
   tabId t = "settings-tab-" <> Tab.key t
   tabButton t =
     HH.button

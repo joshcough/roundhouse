@@ -13,10 +13,25 @@ module Component.CaptureHelpers
   , verdict
   , Panel
   , panelWords
+  , Sheet(..)
+  , sheetWords
+  , sheetShort
   , Origin
   , originPlaces
   , shotFrom
   , fromMax
+  , Got(..)
+  , placeWords
+  , shotFromGot
+  , OpenRow
+  , About
+  , aboutOf
+  , aboutShown
+  , Way(..)
+  , WayIn
+  , wayOf
+  , Why(..)
+  , whyWords
   , Cap
   , noteFits
   , encodeWaiting
@@ -31,16 +46,17 @@ import Prelude
 
 import Bridge.Api (ApiError, errorText)
 import Component.BoardHelpers (Pane(..))
+import Component.ChatHelpers (Reply, replyBody)
 import Component.ShotHelpers (Shot, captured, maxShots, shotBadge)
-import Data.Argonaut.Core (fromObject, fromString, stringify)
-import Data.Array (catMaybes, filter, length)
+import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString, stringify)
+import Data.Array (catMaybes, drop, filter, length, take)
 import Data.Int (ceil)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
-import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, trim)
+import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, stripPrefix, stripSuffix, trim)
 import Data.String.CodeUnits as CU
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
-import Utils.Json (obj, parse, str, strOr)
+import Utils.Json (boolOr, field, obj, parse, str, strOr)
 import Utils.Pictures (Prepared)
 
 -- | What is on screen: a sheet over the lanes by its name, else the lanes in screen order.
@@ -108,9 +124,51 @@ panelWords p = joinWith ", " (filter (_ /= "") ([ p.title ] <> extra))
     Changes -> [ graph ]
     _ -> [ fromMaybe "" p.open, if isJust p.open then "" else graph ]
 
+-- | What lies over the lanes. ChangesOf: the row's words, and the file open in it; the others that carry a name: the
+-- | Settings tab, the graph's panel, the watcher, the problem page's title.
+data Sheet
+  = PictureSheet
+  | OwnSheet
+  | ChangesOf String (Maybe String)
+  | WatcherRun String
+  | GraphOf String
+  | UpdateSheet
+  | KeysSheet
+  | SearchSheet
+  | SettingsOn String
+  | Problem String
+
+sheetWords :: Sheet -> String
+sheetWords = case _ of
+  PictureSheet -> "A picture, full screen"
+  OwnSheet -> "The screenshot sheet"
+  ChangesOf row file -> "Changes of " <> row <> maybe "" (", " <> _) file
+  WatcherRun name -> "Watcher run: " <> name
+  GraphOf panel -> "Graph of " <> panel
+  UpdateSheet -> "Update ready"
+  KeysSheet -> "Keys"
+  SearchSheet -> "Search"
+  SettingsOn tab -> "Settings, " <> tab
+  Problem title -> "Problem page: " <> fromMaybe title (stripSuffix (Pattern ".") title)
+
+-- | The same in a word or two, under a picture's tile in Chat's tray (phase 1).
+sheetShort :: Sheet -> String
+sheetShort = case _ of
+  PictureSheet -> "Picture"
+  OwnSheet -> "The screenshot sheet"
+  ChangesOf _ _ -> "Changes"
+  WatcherRun _ -> "Watcher run"
+  GraphOf _ -> "Graph"
+  UpdateSheet -> "Update"
+  KeysSheet -> "Keys"
+  SearchSheet -> "Search"
+  SettingsOn _ -> "Settings"
+  Problem _ -> "Bridge problem"
+
 -- | Where a screenshot is from: a sheet over the lanes, else each lane's words in screen order; the project picked; the
--- | window in points; the text size when it is not the default.
-type Origin = { sheet :: Maybe String, lanes :: Array String, project :: Maybe String, w :: Int, h :: Int, text :: Maybe String }
+-- | opened rows on screen ("" for one its lane names already); the window in points; the text size when it is not the
+-- | default.
+type Origin = { sheet :: Maybe Sheet, lanes :: Array String, project :: Maybe String, open :: Array String, w :: Int, h :: Int, text :: Maybe String }
 
 -- | The most characters of a "(shot from: …)" line's inside.
 fromMax :: Int
@@ -118,23 +176,114 @@ fromMax = 200
 
 -- | The places alone, as the sheet's From says them.
 originPlaces :: Origin -> String
-originPlaces o = fromMaybe (joinWith " | " o.lanes) o.sheet
+originPlaces o = maybe (joinWith " | " o.lanes) sheetWords o.sheet
 
 -- | The inside of the message's "(shot from: …)" line. Never a bracket or a new line (the line's own end), nor a ";" in a
 -- | name (it ends the place). Too long: the places give way, never the size.
 shotFrom :: Origin -> String
-shotFrom o = cut (fromMax - CU.length tail) places <> tail
+shotFrom = shotFromGot ThisPage
+
+-- | What the picture shows: this page; another window he picked in the browser's own question (Safari and Firefox let
+-- | him pick, and another tab can be picked too); or a picture he chose himself.
+data Got = ThisPage | OtherWindow | Chosen
+
+derive instance Eq Got
+
+-- | The sheet's From.
+placeWords :: Got -> Origin -> String
+placeWords g o = case g of
+  ThisPage -> originPlaces o
+  OtherWindow -> "a window you picked in the browser"
+  Chosen -> "a picture you chose"
+
+-- | shotFrom for any of them. The board cannot know what another window or a chosen picture shows, so the line says what
+-- | it is, and what the board showed then.
+shotFromGot :: Got -> Origin -> String
+shotFromGot got o = lead <> cut (fromMax - CU.length lead - CU.length tail) places <> tail
   where
+  lead = case got of
+    ThisPage -> ""
+    OtherWindow -> "a window picked in the browser; the board showed "
+    Chosen -> "a chosen picture; the board showed "
   places = if trim (clean (originPlaces o)) == "" then "Roundhouse" else clean (originPlaces o)
-  tail = maybe "" (\p -> "; project " <> cut 60 (clean p)) o.project <> "; " <> show o.w <> " by " <> show o.h <> maybe "" (\t -> ", text " <> clean t) o.text
+  rows = map (cut (if got == ThisPage then 40 else 20) <<< clean) (filter (_ /= "") o.open)
+  opened = if rows == [] then "" else "; open: " <> joinWith ", " (take 2 rows <> (if length rows > 2 then [ "+" <> show (length (drop 2 rows)) <> " more" ] else []))
+  -- short enough beside each other that the places always keep some room
+  tail = maybe "" (\p -> "; project " <> cut (if rows == [] then 60 else 30) (clean p)) o.project <> opened <> "; " <> show o.w <> " by " <> show o.h <> maybe "" (\t -> ", text " <> clean t) o.text
   clean = one "(" "" >>> one ")" "" >>> one "\n" " " >>> one "\r" " " >>> one ";" ","
   one a b = replaceAll (Pattern a) (Replacement b)
   cut n t = if CU.length t <= n then t else CU.take (n - 1) t <> "…"
 
+-- | One opened row on screen (or an open story's or ticket's page): its words in the message's line, and the Reply its
+-- | own Reply button gives, with that reply's chip. question: it is an open question.
+type OpenRow = { word :: String, chip :: String, reply :: Reply, question :: Boolean }
+
+-- | The row the message is a reply to.
+type About = { chip :: String, reply :: Json, question :: Boolean }
+
+-- | Exactly one row open: the message is about it. Several: about none (the line names them).
+aboutOf :: Array OpenRow -> Maybe About
+aboutOf = case _ of
+  [ r ] -> Just { chip: r.chip, reply: replyBody r.reply, question: r.question }
+  _ -> Nothing
+
+-- | The sheet's chip: "About: to-do #25 Limiter flag".
+aboutShown :: String -> String
+aboutShown chip = "About: " <> fromMaybe chip (stripPrefix (Pattern "Re: ") chip)
+
+-- | Who takes the picture when the button is pressed: the app; the browser's own screen capture; or nobody, and he
+-- | chooses a picture in the sheet (a phone's browser, a plain http address).
+data Way = AppTakes | TabTakes | OnlyChoose
+
+derive instance Eq Way
+instance Show Way where
+  show = case _ of
+    AppTakes -> "the app"
+    TabTakes -> "the browser"
+    OnlyChoose -> "he chooses"
+
+-- | app: the board runs in the iPhone's or iPad's app; offered: the app (or the screenshots run's stand-in) says it takes
+-- | pictures; macShell: the old Mac app's window; share: this browser can capture this page.
+type WayIn = { app :: Boolean, offered :: Boolean, macShell :: Boolean, share :: Boolean }
+
+-- | Nothing: no button. An app from before the button is one: it takes none, and its page never asks the web view for one.
+wayOf :: WayIn -> Maybe Way
+wayOf w
+  | w.offered = Just AppTakes
+  | w.app || w.macShell = Nothing
+  | w.share = Just TabTakes
+  | otherwise = Just OnlyChoose
+
+-- | Why the sheet has no picture yet.
+data Why = SaidNo | CannotHere | DidNotWork
+
+derive instance Eq Why
+
+whyWords :: Why -> String
+whyWords = case _ of
+  SaidNo -> "No picture was taken: the browser was not allowed to. Ask it again, or choose a picture you already have."
+  CannotHere -> "This browser cannot take the picture by itself here. Take a screenshot the way you always do, then choose it."
+  DidNotWork -> "No picture was taken: the browser could not do it. Ask it again, or choose a picture you already have."
+
 -- | The one capture: its picture (never in Chat's tray; ShotHelpers.Shot, so the upload is the tray's own), where it is
--- | from (place: the sheet's words, from: the message's line), his note, the bytes once made ready. going: he pressed
--- | Send; started: its upload began; kept: the device holds it until it is queued (Nothing: not known yet).
-type Cap = { shot :: Shot, place :: String, from :: String, note :: String, prep :: Maybe Prepared, going :: Boolean, started :: Boolean, kept :: Maybe Boolean }
+-- | from (place: the sheet's words, from: the message's line),
+-- | the row it is about, his note, the bytes once made ready. why: there is no picture yet, and why; hint: one line about
+-- | the picture; got: what it shows. going: he pressed Send; started: its upload began; kept: the device holds it until
+-- | it is queued (Nothing: not known yet).
+type Cap =
+  { shot :: Shot
+  , place :: String
+  , from :: String
+  , about :: Maybe About
+  , why :: Maybe Why
+  , hint :: Maybe String
+  , got :: Got
+  , note :: String
+  , prep :: Maybe Prepared
+  , going :: Boolean
+  , started :: Boolean
+  , kept :: Maybe Boolean
+  }
 
 -- | How many characters the message is past the limit with this note (0: it fits). The picture's path is not known
 -- | before the upload: 200 characters are kept for it.
@@ -142,14 +291,16 @@ noteFits :: forall r. Int -> { note :: String, from :: String | r } -> Int
 noteFits maxChars c = max 0 (CU.length (captured { note: c.note, from: c.from, path: "" }) + 200 - maxChars)
 
 -- | What is kept on the device beside the picture's bytes while it is sent (Prefs "capture").
-encodeWaiting :: forall r. { place :: String, from :: String, note :: String | r } -> String
-encodeWaiting c = stringify (fromObject (O.fromFoldable [ Tuple "place" (fromString c.place), Tuple "from" (fromString c.from), Tuple "note" (fromString c.note) ]))
+encodeWaiting :: forall r. { place :: String, from :: String, note :: String, about :: Maybe About | r } -> String
+encodeWaiting c = stringify (fromObject (O.fromFoldable ([ Tuple "place" (fromString c.place), Tuple "from" (fromString c.from), Tuple "note" (fromString c.note) ] <> maybe [] about c.about)))
+  where
+  about a = [ Tuple "chip" (fromString a.chip), Tuple "reply" a.reply, Tuple "question" (fromBoolean a.question) ]
 
-decodeWaiting :: String -> Maybe { place :: String, from :: String, note :: String }
+decodeWaiting :: String -> Maybe { place :: String, from :: String, note :: String, about :: Maybe About }
 decodeWaiting s = do
   o <- parse s >>= obj
   from <- str o "from"
-  pure { from, place: strOr from o "place", note: strOr "" o "note" }
+  pure { from, place: strOr from o "place", note: strOr "" o "note", about: (\chip reply -> { chip, reply, question: boolOr false o "question" }) <$> str o "chip" <*> field o "reply" }
 
 -- | Why the camera button does nothing now, in words; Nothing: it takes a picture.
 tapRefusal :: Maybe Cap -> Maybe String
@@ -170,11 +321,12 @@ instance Show LineAct where
 -- | The status line about a capture that is being sent: its words, the one thing to press, and whether it can be let go.
 type SendLine = { text :: String, act :: Maybe LineAct, discard :: Boolean, bad :: Boolean }
 
--- | cap: the capture (nothing is said while its sheet is open); refused: the bridge said no to a queued one; queued: one in
+-- | cap: the capture (nothing is said while its sheet is open); stuck: a problem page is up, so nothing can go; refused: the bridge said no to a queued one; queued: one in
 -- | the queue, with why it waits when the road failed; said: the last thing that happened (sent, or could not be taken).
-sendLine :: { cap :: Maybe Cap, refused :: Maybe ApiError, queued :: Maybe { wait :: Maybe String }, said :: Maybe { text :: String, sent :: Boolean }, chatSeen :: Boolean, now :: Number } -> Maybe SendLine
+sendLine :: { cap :: Maybe Cap, stuck :: Boolean, refused :: Maybe ApiError, queued :: Maybe { wait :: Maybe String }, said :: Maybe { text :: String, sent :: Boolean }, chatSeen :: Boolean, now :: Number } -> Maybe SendLine
 sendLine i
   | Just c <- i.cap, not c.going = Nothing
+  | Just c <- i.cap, i.stuck, not c.started = Just { text: "Screenshot kept. It is sent when the board works again." <> (if c.kept == Just false then " Keep Roundhouse open until then." else ""), act: Nothing, discard: true, bad: true }
   | Just c <- i.cap = Just (uploadLine i.now c)
   | Just e <- i.refused = Just { text: "Screenshot not sent, but kept: " <> errorText e, act: Just TryAgain, discard: true, bad: true }
   | Just q <- i.queued = Just { text: fromMaybe "Sending the screenshot…" q.wait, act: Nothing, discard: false, bad: isJust q.wait }

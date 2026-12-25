@@ -70,7 +70,7 @@ sheetWith :: (DiffSheet -> DiffSheet) -> DiffSheet
 sheetWith f = f { target, list: maybe Reading Got (parse listJson >>= decodeDiffList), file: Nothing, editing: Nothing, sending: false, sent: 0, error: Nothing, discardAsk: false, deleteAsk: Nothing }
 
 draw :: DiffSheet -> Array Comment -> Array String
-draw s cs = htmlFacts (DiffPanel.sheet { sheet: s, comments: cs })
+draw s cs = htmlFacts (DiffPanel.sheet Nothing { sheet: s, comments: cs })
 
 has :: Array String -> String -> Boolean
 has f x = elem x f

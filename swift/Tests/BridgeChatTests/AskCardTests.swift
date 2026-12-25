@@ -5,6 +5,9 @@ import XCTest
 private final class AskBridge: ChatTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var _open = true, _status = "open", _decideCode = 200, _urls: [String] = [], _bodies: [String] = [], _drops = 0, _kind = "permission"
+    private var _decides = true
+    /// false: the status names no place for decisions (to-do #3071).
+    var decides: Bool { get { lock.lock(); defer { lock.unlock() }; return _decides } set { lock.lock(); _decides = newValue; lock.unlock() } }
     /// The next N decision POSTs fail on the network (the Mac's listener unreachable).
     var drops: Int { get { lock.lock(); defer { lock.unlock() }; return _drops } set { lock.lock(); _drops = newValue; lock.unlock() } }
     var kind: String { get { lock.lock(); defer { lock.unlock() }; return _kind } set { lock.lock(); _kind = newValue; lock.unlock() } }
@@ -19,7 +22,7 @@ private final class AskBridge: ChatTransport, @unchecked Sendable {
         lock.lock()
         if path.hasSuffix("/v1/status") {
             let card = "{\"id\":\"ask-12345678\",\"kind\":\"\(_kind)\",\"tool\":\"Bash\",\"summary\":\"git push origin main\",\"repo\":\"proj\",\"expiresAt\":4102444800000}"
-            line = "{\"terminal\":true,\"recent\":[],\"decideUrl\":\"http://100.1.2.3:8788\",\"asks\":[" + (_open ? card : "") + "]}"
+            line = "{\"terminal\":true,\"recent\":[]," + (_decides ? "\"decideUrl\":\"http://100.1.2.3:8788\"," : "") + "\"asks\":[" + (_open ? card : "") + "]}"
         } else if path.contains("asks/") && req.httpMethod == "POST" {
             _urls.append(full); _bodies.append(req.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "")
             if _drops > 0 { _drops -= 1; lock.unlock(); throw URLError(.cannotConnectToHost) }
@@ -40,6 +43,36 @@ final class AskCardTests: XCTestCase {
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "app-a")
         return AIWindowModel(host: FakeHost(), sessionKey: "app-a", config: { c }, transport: t, directory: tmpDir(),
                              defaults: UserDefaults(suiteName: "ask-" + UUID().uuidString)!)
+    }
+
+    /// To-do #3071: where a card is answered, and each card counted once.
+    func testTheCardRoadLeadsToTheOneThatWorks() {
+        XCTAssertEqual(CardRoad.of(relay: true, decides: true, paired: true), .paired, "the relay never reaches the listener")
+        XCTAssertEqual(CardRoad.of(relay: false, decides: true, paired: true), .direct)
+        XCTAssertEqual(CardRoad.of(relay: false, decides: false, paired: true), .paired)
+        XCTAssertEqual(CardRoad.of(relay: false, decides: false, paired: false), .none)
+        XCTAssertEqual(CardRoad.paired.waiting(relay: false, asks: ["a", "b"], prompts: ["b", "c"]), 3)
+        XCTAssertEqual(CardRoad.paired.waiting(relay: true, asks: ["old"], prompts: ["b"]), 1)
+        XCTAssertEqual(CardRoad.direct.waiting(relay: false, asks: ["a"], prompts: ["a"]), 1)
+        XCTAssertEqual(PermissionCardsView.capsuleWords(1, road: .paired), "1 card: Allow or Deny")
+        XCTAssertEqual(PermissionCardsView.capsuleWords(2, road: .none), "2 cards waiting")
+        XCTAssertNil(PermissionCardsView.capsuleWords(0, road: .none))
+        XCTAssertTrue(AskCard.cannot(device: "iPad").hasPrefix("This iPad isn't paired"))
+    }
+
+    /// To-do #3071: with no decision listener Leave it puts the card away here and tells nobody; Allow says why it cannot.
+    func testWithNoListenerNothingIsSentAndLeaveItPutsTheCardAway() async {
+        let t = AskBridge(), m = make(t)
+        t.decides = false
+        await m.monitor.tick()
+        XCTAssertNil(m.monitor.decideUrl)
+        await m.monitor.decide(m.monitor.asks[0], allow: true)
+        XCTAssertEqual(m.monitor.askError, AskCard.cannot())
+        XCTAssertEqual(m.monitor.asks.count, 1)
+        m.monitor.hide(m.monitor.asks[0])
+        XCTAssertTrue(m.monitor.asks.isEmpty)
+        XCTAssertEqual(m.monitor.putAway, ["ask-12345678"])
+        XCTAssertTrue(t.urls.isEmpty)
     }
 
     func testStatusShowsTheCardAndNothingIsDecidedByItself() async {

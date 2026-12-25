@@ -46,6 +46,19 @@ enum RelayBoard {
         return .some(try? await l.rpc(method: r.method, path: r.path, app: "chat", body: r.body))
     }
 
+    /// To-do #3071: where a card is answered now, and the one count of those that wait (BridgeChat CardRoad).
+    static func cardRoad(_ monitor: BridgeMonitor) -> CardRoad { CardRoad.of(relay: on(), decides: monitor.decideUrl != nil, paired: link.paired != nil) }
+    static func waiting(_ monitor: BridgeMonitor) -> Int {
+        // a card answered here is still listed by the bridge until its next status: not counted again
+        let road = cardRoad(monitor), asks = road == .paired ? link.notHere(monitor.asks) : monitor.asks
+        return road.waiting(relay: on(), asks: asks.map(\.id), prompts: link.prompts.map(\.ask))
+    }
+    /// Fresh cards for the button and the sheet: the bridge's own, and the relay's prompts where those are what he answers.
+    static func refreshCards(_ monitor: BridgeMonitor) async {
+        await monitor.tick()
+        if cardRoad(monitor) == .paired { await link.refresh() }
+    }
+
     /// The app's own native calls through the relay too (to-do #305; BridgeChat NativeRelay): with the relay on, every
     /// BridgeClient call (the status read behind push registration and the badge, push registration, dictation's Whisper
     /// pass, Siri, a question card's answer) goes through it, checked by NativeRelay.refusal first; nothing goes to the
@@ -58,6 +71,51 @@ enum RelayBoard {
     /// How often the shell's status pump reads the bridge's status through the relay (push registration, the badge):
     /// every read is two relay messages at least, and the cards come from Phone approvals' own prompts meanwhile.
     static let statusEvery: TimeInterval = 120
+}
+
+/// To-do #3071: the one button for the cards that wait, on the board's strip and the old-bridge page.
+struct CardsButton: View {
+    let monitor: BridgeMonitor
+    @ObservedObject var link: PhoneLink
+    let open: () -> Void
+    /// Nothing to answer here: not the row's primary button.
+    private var quiet: Bool { RelayBoard.cardRoad(monitor) == .none }
+
+    var body: some View {
+        if let words = PermissionCardsView.capsuleWords(RelayBoard.waiting(monitor), road: RelayBoard.cardRoad(monitor)) {
+            Button(action: open) {
+                Label(words, systemImage: "hand.raised").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(quiet ? RoundhouseTheme.text : .white)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(quiet ? RoundhouseTheme.panel : RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(quiet ? RoundhouseTheme.grid : .clear, lineWidth: 1))
+            }
+            .accessibilityIdentifier("shell.cards")
+        }
+    }
+}
+
+/// And the one sheet it, the card in Chat and a notification open: the paired approvals (signed by the approve key, Face ID)
+/// where those are what the bridge takes, else the bridge's own cards. `open`: a notification's Allow or Deny (to-do #337).
+struct CardsSheet: View {
+    let model: AIWindowModel
+    @ObservedObject var link: PhoneLink
+    var open: PushOpenCard?
+    let close: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if RelayBoard.cardRoad(model.monitor) == .paired || (open != nil && link.paired != nil) {
+                    PhoneApprovalsView(link: link, open: open, monitor: model.monitor).id(open?.ask ?? "")
+                } else { PermissionCardsView(model: model) }
+            }
+            .navigationTitle("Cards")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) } }
+        }
+        .environment(\.bridgeChatTheme, ChatScreen.theme)
+        .roundhouseTheme(forceDark: true)
+    }
 }
 
 /// The relay's sheet: pairing (the camera reads the board's QR code), the switch for the board, and the prompts waiting

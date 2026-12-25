@@ -225,6 +225,7 @@ final class BoardShellUITests: XCTestCase {
     }
 
     func testTheCapsuleOpensTheCardsInANativeSheet() {
+        stub.setDecides()
         stub.setAskCards([["id": "ask-board", "kind": "permission", "tool": "Bash", "summary": "git push origin main",
                            "what": "Push the branch", "expiresAt": Date().timeIntervalSince1970 * 1000 + 600_000]])
         let app = launch()
@@ -424,6 +425,7 @@ final class BoardShellUITests: XCTestCase {
     /// P3-R5 on the old-bridge page: the cards capsule shows and opens the app's Allow / Deny sheet.
     func testTheOldBridgePageShowsTheCardsCapsule() {
         stub.setAppBoard(false)
+        stub.setDecides()
         stub.setAskCards([["id": "ask-old", "kind": "permission", "tool": "Bash", "summary": "git push origin main",
                            "what": "Push the branch", "expiresAt": Date().timeIntervalSince1970 * 1000 + 600_000]])
         let app = launch()

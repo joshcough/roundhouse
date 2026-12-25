@@ -1,0 +1,3 @@
+- One button for the cards that wait, with one count. It, the card in Chat and the cards sheet all lead to the approvals that work: the paired ones (Face ID) when the bridge takes no decision directly.
+- A device that isn't paired shows no Allow or Retry that cannot work: the card says why and where it can be answered.
+- The app tells the board whether the keyboard is up and whether a hardware keyboard is connected, so Reply opens no keyboard you did not ask for.

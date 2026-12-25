@@ -11,7 +11,7 @@ struct AskCards: View {
         let m = model.monitor
         if !m.asks.isEmpty || m.askError != nil || !m.questions.isEmpty {
             VStack(spacing: 6) {
-                ForEach(m.asks) { PermissionCardView(card: $0, monitor: m) }
+                ForEach(m.asks) { PermissionCardView(card: $0, monitor: m, cannot: AskCard.cannot(paired: AppRelay.link.paired != nil)) }
                 if let e = m.askError { Text(e).font(.footnote).foregroundStyle(.red) }
                 if !m.questions.isEmpty {
                     // a long card (4 questions of 6 options) scrolls inside itself instead of pushing the chat off screen.
@@ -41,6 +41,11 @@ struct PermissionCardView: View {
     let monitor: BridgeMonitor
     /// The buttons' height: 36 in the AI panel (as before), 44 on the board shell's sheet (a touch screen's minimum).
     var buttonHeight: CGFloat = 36
+    /// To-do #3071: said in place of Allow while the bridge takes no decision from this app: where the card is answered.
+    var cannot: String = AskCard.cannot()
+    /// false: this list never offers Allow (Device approvals, whose own rows do the allowing).
+    var offersAllow = true
+    private var canAllow: Bool { offersAllow && monitor.decideUrl != nil }
 
     private func headline(_ a: AskCard) -> String { a.headline }
 
@@ -50,20 +55,26 @@ struct PermissionCardView: View {
             Text(headline(a)).scaledFont(size: 15, weight: .semibold)
             Text(a.plain).font(.body).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(BridgeChatID.askBlurb)
-            Text(a.summary).scaledFont(size: 11, design: .monospaced).foregroundStyle(.secondary).lineLimit(4).textSelection(.enabled)
-            if let why = a.whyLine { Text(why).font(.footnote).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true) }
+            Text(a.summary).scaledFont(size: 11, design: .monospaced).lineLimit(4).textSelection(.enabled)
+            if let why = a.whyLine { Text(why).font(.footnote).fixedSize(horizontal: false, vertical: true) }
+            if !canAllow {
+                Text(cannot).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(BridgeChatID.askCannot)
+            }
             HStack {
                 if let e = a.expiresAt {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         let left = max(0, Int(e / 1000 - ctx.date.timeIntervalSince1970))
-                        Text("\(left / 60):\(String(format: "%02d", left % 60)) left").font(.footnote).foregroundStyle(.secondary)
+                        Text((canAllow ? "" : "Expires in ") + "\(left / 60):\(String(format: "%02d", left % 60))" + (canAllow ? " left" : "")).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                Button { Task { await monitor.decide(a, allow: false) } } label: { Text(a.denyLabel).frame(minHeight: buttonHeight) }
+                Button { if canAllow { Task { await monitor.decide(a, allow: false) } } else { monitor.hide(a) } } label: { Text(canAllow ? a.denyLabel : "Leave it").frame(minHeight: buttonHeight) }
                     .buttonStyle(.bordered).accessibilityIdentifier(BridgeChatID.askDeny)
-                Button { Task { await monitor.decide(a, allow: true) } } label: { Text(a.allowLabel).frame(minHeight: buttonHeight) }
-                    .buttonStyle(.borderedProminent).accessibilityIdentifier(BridgeChatID.askAllow)
+                if canAllow {   // never an Allow or Retry that cannot work
+                    Button { Task { await monitor.decide(a, allow: true) } } label: { Text(a.allowLabel).frame(minHeight: buttonHeight) }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier(BridgeChatID.askAllow)
+                }
             }
         }
         .padding(10)
@@ -82,9 +93,10 @@ public struct PermissionCardsView: View {
 
     public init(model: AIWindowModel) { self.model = model }
 
-    /// The capsule's words beside the gear: "1 card: Allow or Deny", "3 cards: Allow or Deny"; nil when none waits.
-    public static func capsuleWords(_ count: Int) -> String? {
-        count <= 0 ? nil : "\(count) card\(count == 1 ? "" : "s"): Allow or Deny"
+    /// The capsule's words beside the gear: "1 card: Allow or Deny", "3 cards: Allow or Deny", or "1 card waiting" on a
+    /// device that can answer none (to-do #3071); nil when none waits.
+    public static func capsuleWords(_ count: Int, road: CardRoad = .direct) -> String? {
+        count <= 0 ? nil : "\(count) card\(count == 1 ? "" : "s")" + (road == .none ? " waiting" : ": Allow or Deny")
     }
 
     public var body: some View {

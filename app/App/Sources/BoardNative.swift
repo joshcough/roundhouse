@@ -25,6 +25,8 @@ enum BoardNative {
     enum Message: Equatable {
         case dictation(Action, draft: String)
         case cards
+        /// to-do #3071: Leave it on a card this device cannot answer: put away here, nothing decided
+        case leaveCard(String)
         case attach
         /// story #512: the board's camera button: a picture of the screen as it is now (PageScreenshot.captureScript)
         case capture
@@ -48,7 +50,10 @@ enum BoardNative {
         guard let o = body as? [String: Any], let v = o["v"] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue == 1,
               let op = o["op"] as? String else { return nil }
         switch op {
-        case "cards": return .cards
+        case "cards":
+            guard let leave = o["leave"] else { return .cards }
+            guard let id = leave as? String, (1...128).contains(id.count) else { return nil }
+            return .leaveCard(id)
         case "attach": return .attach
         case "capture": return .capture
         case "handsfree":
@@ -99,6 +104,15 @@ enum BoardNative {
     /// sheet and the camera button's picture always; a board that knows nothing of one of them never asks for it).
     static func featuresScript(dictation: Bool, handsFree: Bool = false) -> String {
         "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true, sharePicture: true, capture: true, handsFree: \(handsFree ? "true" : "false")});"
+    }
+
+    /// To-do #3071: where a card is answered on this device, and the cards put away here (Bridge.NativeHelpers.decodeCardsEvent).
+    static func cardsScript(road: CardRoad, device: String, left: [String]) -> String {
+        let d: [String: Any] = ["kind": "cards", "road": road.rawValue, "device": device, "left": left]
+        let data = (try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])) ?? Data("{}".utf8)
+        let json = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+        return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(json)}));"
     }
 
     /// Story #323: a hands-free event for the page, `{kind: "handsfree", event, text?, id?, why?}` (Bridge.NativeHelpers.

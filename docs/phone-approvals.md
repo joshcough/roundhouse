@@ -85,11 +85,11 @@ question cards, and phone approvals. No Tailscale, no LAN. It is off unless both
   `--phone-relay on` **and** `--phone-relay-board on`, or `BRIDGE_PHONE_RELAY=on` and `BRIDGE_PHONE_RELAY_BOARD=on` in
   its launch agent's environment). Then restart the bridge.
   `--phone-relay-board` alone does nothing.
-- **On the phone:** pair (above), then in the app tap the antenna button on the strip under the board (or **Device relay**
-  on the "This bridge does not serve the app's board" page) and pick the **Road**: **Relay only** (the app no longer
+- **On the phone:** pair (above), then in the app open Settings, Connection (or **Device relay** on the "This bridge does not
+  serve the app's board" page) and pick the **Road**: **Relay only** (the app no longer
   reads the bridge's address: every board call goes through the relay), **Automatic** (the address while this network
-  reaches it, else the relay; the strip says **Via relay** while it is on the relay) or **Address only**. A capsule on
-  the strip shows prompts waiting for Allow / Deny.
+  reaches it, else the relay; the strip says **Via relay** while it is on the relay) or **Address only**. One
+  button on the strip shows the cards waiting for Allow / Deny.
 
 What the phone may do this way is exactly what the app's board may do on a direct connection (`APP_BOARD_ROUTES` and the
 board's id routes in `bridge/board.mjs`), checked on the phone, again by the bridge (`rpcCheck` in
@@ -174,8 +174,11 @@ that may not go is answered 403 on the phone and sent nowhere):
 
 - **Allow / Deny cards.** The cards sheet (the board's "Allow or deny in the app", a card's push tap) shows Phone
   approvals' prompts: Allow / Deny is signed by the approve key behind Face ID. The bridge's own card buttons decide on
-  the decision listener (`decideUrl`), which the relay cannot reach, so they are not shown. The strip's antenna button
-  counts the prompts.
+  the decision listener (`decideUrl`), which the relay cannot reach, so they are not shown.
+- **One place per card** (to-do #3071; BridgeChat `CardRoad`). The strip's one button, the card in Chat and the cards
+  sheet lead to the same place, and count a card once: on the relay, Device approvals; on the Mac's address, the bridge's
+  own cards when it names a `decideUrl`, else Device approvals on a paired device. A device with neither offers no Allow
+  or Retry: the card says what was stopped, where it can be answered, and Leave it puts it away on that device only.
 - **Question cards** are answered on the board, as on a direct connection (`POST /v1/asks/<id>`, never a decision).
 - **Dictation.** Apple's words show while he speaks, as always; the Mac's Whisper pass works too: the probe
   (`GET /v1/jobs`), the clip (`POST /v1/transcribe`, in pieces like a picture, type `application/x-nr-dictation`, at most

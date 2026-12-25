@@ -139,7 +139,11 @@ test("to-do #1338: the chat's 1 s redraw skips unchanged notes; at Huge the newe
   const panel = read("board/src/Component/ChatPanel.purs");
   assert.match(panel, /HK\.div \[ cls \[ "chatlog-notes" \] \]/, "the notes are keyed");
   assert.match(panel, /HH\.lazy itemView \(keep sameCell k \(cellOf it\)\)/, "each note is drawn lazily from a cell kept while equal");
-  assert.match(panel, /sameCell a b = a\.it == b\.it && a\.open == b\.open && a\.busy == b\.busy && a\.look == b\.look/, "a cell is equal only with its note, bar, pictures and references the same");
+  // Every field of a cell is compared, or a note would keep an old drawing. Not refs and images: they are whole maps, and
+  // `look` sums up what this note takes from them, so another note's picture redraws nothing here.
+  const fields = [...panel.match(/^type Cell = \{(.*)\}$/m)[1].matchAll(/(\w+) ::/g)].map(m => m[1]);
+  assert.ok(["it", "open", "busy", "look", "refs", "images"].every(f => fields.includes(f)), "the cell's fields are found: " + fields);
+  assert.deepEqual(panel.match(/^sameCell a b = (.*)$/m)[1].split(" && ").sort(), fields.filter(f => f !== "refs" && f !== "images").map(f => `a.${f} == b.${f}`).sort(), "a cell is equal only with everything its drawing reads the same (its note, bar, microphone, pictures, references, questions)");
   assert.match(panel, /"data-follow"/, "the log says whether it follows its end");
   // Utils.Memo.keep: the object kept under a key comes back while the new one is equal, a changed one replaces it
   const {keep, keepOn} = await import(path.join(ROOT, "board/src/Utils/Memo.js"));

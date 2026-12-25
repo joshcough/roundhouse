@@ -166,7 +166,8 @@ test("the Swift calls cannot skip the relay: BridgeClient asks NativeRelay first
   const bad = [];
   for (const f of SWIFT_DIRS.flatMap(swiftSources)) {
     const rel = path.relative(ROOT, f);
-    const code = readFileSync(f, "utf8").split("\n").filter(l => !/^\s*\/\//.test(l)).join("\n");
+    // code only: a comment that names URLSession, on its own line or after code, opens none
+    const code = readFileSync(f, "utf8").split("\n").map(l => l.replace(/(^|\s)\/\/.*$/, "")).join("\n");
     if (/\bURLSession\b/.test(code) && !URLSESSION_OK[rel]) bad.push(rel + ": opens a URLSession: go through BridgeClient (NativeRelay), or name it in URLSESSION_OK with why");
   }
   assert.deepEqual(bad, []);

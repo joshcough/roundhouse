@@ -2268,8 +2268,8 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-pop-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .plan-pop-name { color: var(--text); }
 .plan-pop-pct { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.plan-pop-pct.plan-pop-warn { color: var(--warn); }
-.plan-pop-pct.plan-pop-bad { color: var(--bad); }
+.plan-pop-pct.plan-pop-warn, .plan-pop-sub .plan-pop-warn, .plan-pace-now .plan-pop-warn { color: var(--warn); }
+.plan-pop-pct.plan-pop-bad, .plan-pop-sub .plan-pop-bad, .plan-pace-now .plan-pop-bad { color: var(--bad); }
 .plan-pop-bar { display: block; width: 100%; height: 8px; border-radius: 4px; overflow: hidden; }
 .plan-pop-track { fill: var(--panel2); }
 .plan-pop-fill { fill: var(--accent); }

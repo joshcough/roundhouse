@@ -13,8 +13,8 @@
 //   a reset    partway through the week (a free usage reset: the figure falls to about 0, the end stays; noticed by
 //              plan-usage.mjs, from a typed reading here, or marked by hand): until the week ends, "the week" in all of
 //              this is only the time from that reset to the end, and use from before the reset is never counted.
-//   status     ahead (used more than the even pace by over PACE_SLACK points), behind (less by over PACE_SLACK),
-//              on track (within it), spent (100% or more), stale (the reset has passed: a new reading is needed),
+//   status     ahead (over pace: views/plan-usage.mjs paceTone, the rule that colours the board's number), behind (under
+//              pace), on track (neither), spent (100% or more), stale (the reset has passed: a new reading is needed),
 //              none (pacing on, no reading yet).
 //   limit      remaining share over remaining days, against an even day's share (100/7), times the base limit (the
 //              coordinator's `## Limits` workers, else 3), rounded, at least 1 and at most the base; 0 when spent. No
@@ -25,7 +25,7 @@
 // on: a `- pace by plan: on|off` line under `## Limits` in coordinator.md when there is one (`forced`), else the
 // board's switch.
 // Pure but for readPace / writePace (no clock: callers pass now).
-import {paceWords} from "../views/plan-usage.mjs"; // the pace's words (the board's too)
+import {paceWords, paceTone} from "../views/plan-usage.mjs"; // the pace's words and its one over / under rule (the board's too)
 import fs from "node:fs";
 import path from "node:path";
 import {liveWindows, usageLimit, fellToStart, STILL_MS} from "./plan-usage.mjs";
@@ -34,7 +34,6 @@ export const PACE_FILE = "pace.json";
 export const PACE_BODY_MAX = 1024;
 export const WEEK_MS = 7 * 86400000;
 export const HOUR_MS = 3600000;
-export const PACE_SLACK = 5; // percentage points either side of the even pace that still count as on track
 const KEYS = ["on", "used", "resetAt", "at", "restartedAt", "restartedFrom"]; // everything the file may hold
 const SAME_END_MS = 10 * 60000; // two ends this close are the same week's
 
@@ -156,8 +155,8 @@ function paceNumbers({pace, report = null, base = 3, now, auto = null, forced = 
   out.usedNow = usedNow; out.evenNow = evenNow; // unrounded: the words round them once (views/plan-usage.mjs paceWords); a figure rounded here first could read a point higher
   out.since = since ? {tokens: Math.round(since.tokens), usd: Math.round(since.usd * 100) / 100, pct: rate ? Math.round(add * 10) / 10 : null} : null;
   const remDays = left / 86400000, ratio = ((100 - usedNow) / remDays) / (100 / (span / 86400000));
-  const d = usedNow - evenNow;
-  out.status = usedNow >= 100 ? "spent" : d > PACE_SLACK ? "ahead" : d < -PACE_SLACK ? "behind" : "on track";
+  const {word} = paceTone({used: usedNow, gone: evenNow});
+  out.status = usedNow >= 100 ? "spent" : word === "over pace" ? "ahead" : word === "under pace" ? "behind" : "on track";
   out.limit = out.status === "spent" ? 0 : Math.max(1, Math.min(base, Math.round(base * ratio)));
   if (other && other.limit < base && other.limit <= out.limit) { out.limit = other.limit; setBy(); } // it sets (or shares) the limit: say so
   return out;

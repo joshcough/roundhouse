@@ -6,11 +6,11 @@ module Test.PlanUsageSpec where
 
 import Prelude
 
-import Bridge.Types.PlanUsage (decodePacing, decodePlanUsage, dollarsOf, planChip)
+import Bridge.Types.PlanUsage (decodePacing, decodePlanUsage, dollarsOf, paceTone, planChip, windowPace)
 import Component.Board (header, initialState)
 import Component.PlanPopover (hoursText, pacingNow, pauseText, popover, rows, updatedText)
 import Data.Argonaut.Parser (jsonParser)
-import Data.Array (elemIndex, filter)
+import Data.Array (elemIndex, filter, length, mapMaybe)
 import Data.Either (hush)
 import Effect (Effect)
 import Data.String (Pattern(..), contains)
@@ -20,12 +20,18 @@ import Bridge.Types.Status (decodeStatus)
 import Bridge.Types.Tokens (decodeTokensPage)
 import Component.TokensSettings (tokensBody)
 import Data.Array (elem)
-import Data.Maybe (Maybe(..), isNothing, maybe)
+import Data.Foldable (for_)
+import Data.Int (round)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing, maybe)
+import Data.Tuple.Nested ((/\))
+import Foreign.Object as O
+import Node.Encoding (Encoding(..))
+import Node.FS.Sync (readTextFile)
 import Halogen.HTML as HH
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Test.TodoPicturesSpec (htmlFacts)
-import Utils.Json (parse)
+import Utils.Json (arr, num, obj, parse, str)
 
 -- 2026-12-21 12:00 UTC; the week resets 2026-12-27 09:20 UTC, the 5-hour window 2026-12-21 14:00 UTC
 now :: Number
@@ -42,6 +48,40 @@ spec = do
   chipSpec
   mainSpec
   pacingSpec
+  toneSpec
+
+-- to-do #3110: the one colour rule, as the bridge reads it (the shared tests/fixtures/pace-tone.json)
+toneSpec :: Spec Unit
+toneSpec = describe "The usage colour rule on the board (to-do #3110)" do
+  it "every shared case: the week, a week cut short by a reset, the 5-hour window, the chip and the row say the fixture's colour" do
+    text <- liftEffect (readTextFile UTF8 "../tests/fixtures/pace-tone.json")
+    let cases = mapMaybe obj (arr (fromMaybe O.empty (parse text >>= obj)) "cases")
+    (length cases > 20) `shouldEqual` true
+    for_ cases \c -> do
+      let
+        n k = fromMaybe 0.0 (num c k)
+        stop = round <$> num c "stopAt"
+        name = show (n "used") <> " " <> show (n "gone") <> " " <> show stop
+        want = fromMaybe "?" (str c "tone")
+        pacing = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: fromMaybe 100 stop, saved: true, limit: 2, rule: "auto", usedNow: Nothing, evenNow: Nothing, pin: Nothing, restarted: Nothing }
+        win key len restartedAt = { key, label: key, used: n "used", left: 0.0, resetsAt: now + (1.0 - n "gone" / 100.0) * len, at: now, usedUsd: Nothing, limitUsd: Nothing, period: Nothing, restartedAt }
+        day = 86400000.0
+        week = win "seven_day" (7.0 * day) Nothing
+        plan ws = { windows: ws, at: Nothing, old: false, limit: Nothing, base: Nothing, pacing: Just pacing }
+        toneOf = _.tone <<< windowPace now (Just pacing)
+        cut = win "seven_day" (2.0 * day) (Just (now - n "gone" / 100.0 * 2.0 * day))
+      (name /\ toneOf week) `shouldEqual` (name /\ want)
+      (name /\ toneOf cut) `shouldEqual` (name /\ want)
+      (name /\ (planChip 0.0 now (plan [ week ]) <#> _.tone)) `shouldEqual` (name /\ Just want)
+      (name /\ map _.tone (rows 0.0 now (plan [ week ]))) `shouldEqual` (name /\ [ want ])
+      when (fromMaybe 100 stop == 100) do
+        (name /\ (paceTone (n "used") (n "gone")).tone) `shouldEqual` (name /\ want)
+        (name /\ toneOf (win "five_hour" (5.0 * 3600000.0) Nothing)) `shouldEqual` (name /\ want)
+  it "over pace, the pacing line's word and the row's line are drawn in the bar's colour; on pace they are plain" do
+    let shown used = map (\p -> htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))) (parse ("{\"windows\":[{\"key\":\"seven_day\",\"used\":" <> used <> ",\"resetsAt\":" <> show (now + 3.5 * 86400000.0) <> "}],\"pacing\":{\"mode\":\"auto\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":1,\"rule\":\"auto\",\"usedNow\":" <> used <> ",\"evenNow\":50}}") >>= decodePlanUsage)
+    (elem "text=over pace" <$> shown "63") `shouldEqual` Just true
+    (elem "text=13 points ahead of the time gone: about 22 h early at an even pace" <$> shown "63") `shouldEqual` Just true
+    (elem "text=Auto: on pace (55% used, 50% of the week gone) → up to 1 of 3 workers at once" <$> shown "55") `shouldEqual` Just true
 
 -- to-do #1952: the plan with the bridge's pacing rules (plan.pacing on GET /v1/status)
 pacedJson :: String -> String
@@ -197,15 +237,15 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
     over <- liftEffect (headerFacts (Just (chipJson 100.0 (now + 86400000.0) 12.0)))
     (elemIndex "testid=board.planChip" over < elemIndex "role=img" over && elemIndex "role=img" over < elemIndex "text=100%" over) `shouldEqual` true
     (parse (chipJson 100.0 (now + 86400000.0) 12.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tip <#> contains (Pattern ". Used up.")) `shouldEqual` Just true
-    (parse (chipJson 91.0 (now + 86400000.0) 12.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tip <#> contains (Pattern ". Almost used up.")) `shouldEqual` Just true
+    (parse (chipJson 96.0 (now + 86400000.0) 12.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tip <#> contains (Pattern ". Over pace.")) `shouldEqual` Just true
   it "the title spells it out" do
     case parse (chipJson 10.0 1798361200000.0 12.0) >>= decodePlanUsage >>= planChip 0.0 now of
       Just c -> do
         c.tip `shouldEqual` "10% of this week's plan used, resets Dec 27 8:46 AM. 5-hour window: 12% used, resets in 2h 00m"
         c.tone `shouldEqual` ""
       Nothing -> false `shouldEqual` true
-  it "warn when used is ahead of the time gone; bad from 90%" do
-    -- week resets in 6 days (1 day gone = 14%): 41% used is ahead
+  it "warn when over pace; bad when far over" do
+    -- week resets in 6 days (1 day gone = 14%): 41% used is 27 points ahead
     (parse (chipJson 41.0 (now + 6.0 * 86400000.0) 1.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tone) `shouldEqual` Just "warn"
     (parse (chipJson 91.0 (now + 6.0 * 86400000.0) 1.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tone) `shouldEqual` Just "bad"
     (parse (chipJson 10.0 (now + 6.0 * 86400000.0) 1.0) >>= decodePlanUsage >>= planChip 0.0 now <#> _.tone) `shouldEqual` Just ""
@@ -249,7 +289,7 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
         -- 300 minutes west of UTC: the reset is the evening of Dec 31 there, and still says Jan 1
         (planChip 300.0 now p <#> _.text) `shouldEqual` Just "90%"
         (planChip 300.0 now p <#> _.tone) `shouldEqual` Just "bad"
-        (planChip 300.0 now p <#> _.tip) `shouldEqual` Just "90% of this month's plan used, resets Jan 1. Almost used up."
+        (planChip 300.0 now p <#> _.tip) `shouldEqual` Just "90% of this month's plan used, resets Jan 1. Over pace."
         map _.resets (rows 300.0 now p) `shouldEqual` [ "resets Jan 1" ]
         map _.extra (rows 300.0 now p) `shouldEqual` [ "" ]
       Nothing -> false `shouldEqual` true

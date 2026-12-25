@@ -17,6 +17,40 @@ export function shortLine(view) {
   return ws.length ? "plan: " + ws.map(w => `${name(w)} ${Math.round(w.used)}%`).join(" · ") : "";
 }
 
+// The one rule for a usage colour and for over / under pace (to-do #3110). The board (the number at the top, the bars, the
+// words, the pacing line, Settings > Tokens) and the bridge (bridge/pace.mjs, Manual pacing's "over pace") all ask it.
+//   used     percent of the window used, as shown
+//   gone     percent of the window's time gone: the tick on the bar (after a reset partway: of the time from that reset to the end)
+//   stopAt   the percent at which new work is paused (the week's Pacing setting; 100, 0 or none: never)
+// -> {tone: "" | "warn" | "bad", ahead (points ahead of the tick; negative: behind), word}
+// Orange: ahead by more than 7 points AND by more than a fifth of the bar to the right of the tick (early in a window one
+// busy morning is enough for a lead; late in it there is less time to make one up). Red: 14 points and two fifths.
+// Used up or paused before the window ends: at least orange. Whole percents first: the colour follows from what is shown.
+const WARN_POINTS = 7, BAD_POINTS = 14; // of a week: about half a day and a day
+const WARN_SHARE = 1 / 5, BAD_SHARE = 2 / 5; // of the time left
+const stopOf = stopAt => stopAt > 0 && stopAt < 100 ? stopAt : 100;
+const whole = n => Math.round(Math.max(0, Math.min(100, n)));
+export function paceTone({used, gone, stopAt = 100}) {
+  if (!Number.isFinite(used) || !Number.isFinite(gone)) return {tone: "", ahead: 0, word: "on pace"};
+  const u = whole(used), g = whole(gone), ahead = u - g, right = 100 - g;
+  const tone = ahead > BAD_POINTS && ahead > BAD_SHARE * right ? "bad" : ahead > WARN_POINTS && ahead > WARN_SHARE * right ? "warn" : "";
+  if (tone === "" && g < 100 && u >= stopOf(stopAt)) return {tone: "warn", ahead, word: u >= 100 ? "used up" : "paused"};
+  return {tone, ahead, word: tone !== "" ? "over pace" : ahead < -WARN_POINTS ? "under pace" : "on pace"};
+}
+const spanAbout = ms => { const h = Math.round(ms / 3600000); return h < 1 ? `${Math.max(1, Math.round(ms / 60000))} min` : h < 24 ? `${h} h` : `${Math.floor(h / 24)} d${h % 24 ? ` ${h % 24} h` : ""}`; };
+/** paceTone for a window, with the line under its bar ("" when there is nothing to say). lenMs: its length; leftMs: until it
+ * resets; spend: a spend limit (never "under pace"). An unknown length or a reset that has passed: no colour. */
+export function paceSays({used, leftMs, lenMs, stopAt = 100, spend = false}) {
+  if (!(lenMs > 0) || !(leftMs > 0)) return {tone: "", ahead: 0, word: "on pace", line: ""};
+  const t = paceTone({used, gone: (1 - Math.min(leftMs, lenMs) / lenMs) * 100, stopAt}), stop = stopOf(stopAt), u = whole(used);
+  const word = spend && t.word === "under pace" ? "on pace" : t.word;
+  const line = u >= 100 ? `Used up; resets in ${spanAbout(leftMs)}`
+    : u >= stop ? `New work ${used >= stop ? "paused" : "pauses"} at ${stop}%; resets in ${spanAbout(leftMs)}` // 94.6 shows as 95%, and the pause comes at 95
+    : t.tone !== "" ? `${t.ahead} points ahead of the time gone: about ${spanAbout(t.ahead / 100 * lenMs)} early at an even pace`
+    : word === "under pace" ? `${100 - u}% left for the last ${spanAbout(leftMs)}` : "";
+  return {...t, word, line};
+}
+
 // The Plan pace sentence and the facts under it (Settings > Tokens > Plan pace; thin bridge M10). bridge/pace.mjs
 // pacePlan works out the numbers and serves them; the board words them from the served pace (Bridge/Types/Tokens.js),
 // and the bridge still serves `line` and `facts`, made here, for an older board.

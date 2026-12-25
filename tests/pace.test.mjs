@@ -60,7 +60,7 @@ test("AC2: ahead, on track, behind and used up, each with a suggested limit from
   let p = at(50);
   assert.equal(p.status, "on track"); assert.equal(p.evenNow, 50); assert.equal(p.limit, 3);
   assert.match(p.line, /^On an even pace: about 50% used, an even pace is 50% by now\. Limit now: 3 workers at once\.$/);
-  p = at(54); assert.equal(p.status, "on track", "within 5 points");
+  p = at(60); assert.equal(p.status, "on track", "10 points ahead with half the week left: no colour, so on track (tests/pace-tone.test.mjs has the edges)");
   p = at(70); // 30% over 3.5 days: 0.6 of an even day -> 3 x 0.6 = 1.8 -> 2
   assert.equal(p.status, "ahead"); assert.equal(p.limit, 2);
   assert.match(p.line, /^Using it faster than an even pace: about 70% used, an even pace is 50% by now\. Limit now: 2 workers at once \(normally 3\)\.$/);

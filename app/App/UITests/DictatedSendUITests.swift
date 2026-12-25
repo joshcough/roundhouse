@@ -42,10 +42,11 @@ final class DictatedSendUITests: XCTestCase {
         let wide = UIDevice.current.userInterfaceIdiom == .pad
         let app = UITestSupport.launch(Seed(defaults: ["dictationUseMac": false], bridge: stub.url, fakeDictation: script), orientation: wide ? .landscapeLeft : .portrait)
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
-        if !composer(app).waitForExistence(timeout: 3) {
-            app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Chat")).firstMatch.tap()
-            XCTAssertTrue(composer(app).waitForExistence(timeout: 10), "the board's composer")
-        }
+        let chat = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Chat")).firstMatch
+        waitFor("the page drew", timeout: 30) { self.composer(app).exists || chat.exists }   // slow on a busy Mac
+        if !composer(app).waitForExistence(timeout: 3) { chat.tap() }
+        XCTAssertTrue(composer(app).waitForExistence(timeout: 10), "the board's composer")
+        XCTAssertTrue(app.webViews.switches["Speak"].firstMatch.waitForExistence(timeout: 10), "Speak")
         app.webViews.switches["Speak"].firstMatch.tap()
         waitFor("the first guess in the box") { self.box(app).lowercased().contains(self.first) }
         return app

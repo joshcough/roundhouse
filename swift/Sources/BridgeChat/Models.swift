@@ -77,7 +77,7 @@ public struct ToolSpec: Sendable, Equatable {
 public struct ToolCall: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
-    /// A complete JSON string.
+    /// The JSON the model wrote, whole. A model can write broken JSON: the host parses it and answers with an error when it does not parse.
     public var arguments: String
     public init(id: String, name: String, arguments: String) {
         self.id = id; self.name = name; self.arguments = arguments
@@ -300,6 +300,11 @@ public enum BridgeEvent: Sendable, Equatable {
     case done
     /// The bridge reported an error inside the stream (the stream still ends).
     case error(String)
+
+    /// `.error`'s words when the model ran out of room in the middle of a tool call: the call is dropped, never run.
+    public static let cutOffWords = "The reply was cut off before it was complete, so nothing was done with it. Ask again."
+    /// `.error`'s words when the model declined.
+    public static let declinedWords = "The model declined to answer that."
 }
 
 /// A job's state as GET /v1/jobs/:id reports it.

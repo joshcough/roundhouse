@@ -90,6 +90,13 @@ public protocol ChatHost: AnyObject {
     /// Opens the app's own server settings (the Connect sheet's "Other server" row). nil: the AI window's own settings,
     /// when it shows them, else no row.
     var serverSettings: (() -> Void)? { get }
+    /// false hides the attach button and pastes words only: an app whose asks take no picture. Default true.
+    var showsAttach: Bool { get }
+    /// true: every ask goes out alone, with `systemPrompt`, `context()` and its own tool rounds but none of the earlier chat (an
+    /// app that uses the package for single asks). The bridge also remembers a chat, by its session key, so there each ask has
+    /// a key of its own (`<session key>-ask-<id>`), forgotten after it. The messages stay in the chat file either way.
+    /// Default false: the chat so far goes with each message.
+    var asksAlone: Bool { get }
 }
 
 public extension ChatHost {
@@ -123,6 +130,8 @@ public extension ChatHost {
     var offersConnect: Bool { false }
     var connectWords: String? { nil }
     var serverSettings: (() -> Void)? { nil }
+    var showsAttach: Bool { true }
+    var asksAlone: Bool { false }
 }
 
 public enum AITab: String, Sendable, Equatable { case ask, terminal }
@@ -153,7 +162,7 @@ public final class ChatSession {
     @ObservationIgnored private let host: ChatHost
     @ObservationIgnored private let store: ChatStore
     @ObservationIgnored private let sessionKey: String
-    @ObservationIgnored private let makeClient: () -> BridgeClient
+    @ObservationIgnored private let makeClient: (_ sessionKey: String) -> BridgeClient
     @ObservationIgnored private let config: () -> BridgeConfig
     @ObservationIgnored private let transport: ChatTransport?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -174,9 +183,9 @@ public final class ChatSession {
         let s = store ?? ChatStore(sessionKey: sessionKey)
         self.store = s
         messages = s.messages
-        makeClient = {
+        makeClient = { key in
             var c = config()
-            c.sessionKey = sessionKey
+            c.sessionKey = key
             c.appId = appId
             if c.model == BridgeConfig.onDeviceModel { c.model = BridgeConfig.defaultModel }   // never a bridge model name
             return transport.map { BridgeClient(config: c, transport: $0) } ?? BridgeClient(config: c)
@@ -219,7 +228,7 @@ public final class ChatSession {
                 consentAsk = ConsentAsk(provider: p, text: trimmed)   // once per company, before the first words go out
                 return Task {}
             }
-            return start(trimmed, client: company)
+            return start(trimmed, company: company)
         }
         if host.onDeviceOnly || config().model == BridgeConfig.onDeviceModel, let backend = host.localBackend {
             return sendLocal(trimmed, backend)
@@ -230,7 +239,7 @@ public final class ChatSession {
             notSent(trimmed)
             return Task {}
         }
-        return start(trimmed, client: makeClient())
+        return start(trimmed)
     }
 
     /// The line that says no AI is connected, in the host's words when it has its own.
@@ -254,8 +263,21 @@ public final class ChatSession {
         return transport.map { BridgeClient(config: c, transport: $0) } ?? BridgeClient(config: c)
     }
 
-    private func start(_ trimmed: String, client: BridgeClient) -> Task<Void, Never> {
-        let history = ChatStore.wireHistory(messages)
+    /// The bridge's client for the turn `base`: this chat's session, or one for this ask only (`ChatHost.asksAlone`).
+    private func bridgeClient(_ base: String) -> BridgeClient {
+        makeClient(host.asksAlone ? "\(sessionKey.prefix(100))-ask-\(base)" : sessionKey)
+    }
+    /// The turn is over: the bridge may drop that ask's own session (best effort; a turn waiting to be picked up keeps it).
+    private func forgetAlone(_ client: BridgeClient) {
+        let key = client.config.sessionKey
+        guard client.provider == nil, key != sessionKey, store.pending == nil else { return }
+        Task { await client.deleteSession(key) }   // its own task: after Stop this one is cancelled
+    }
+
+    private func start(_ trimmed: String, company: BridgeClient? = nil) -> Task<Void, Never> {
+        let base = UUID().uuidString
+        let client = company ?? bridgeClient(base)
+        let history = host.asksAlone ? [] : ChatStore.wireHistory(messages)
         append(ChatMessage(role: .user, text: trimmed))
         busy = true
         progress = nil
@@ -264,7 +286,10 @@ public final class ChatSession {
         let userWire = JSONValue.object(["role": .string("user"),
                                          "content": .string("<context>\n\(ctx)\n</context>\n\n\(trimmed)")])
         let body = client.body(system: host.systemPrompt, messages: history + [userWire], tools: host.tools)
-        let t = Task { await drive(client: client, base: UUID().uuidString, round: 0, body: body, mode: .post) }
+        let t = Task {
+            await drive(client: client, base: base, round: 0, body: body, mode: .post)
+            forgetAlone(client)
+        }
         task = t
         return t
     }
@@ -277,7 +302,7 @@ public final class ChatSession {
             onUnsent?(text)
             return Task {}
         }
-        let past = messages.compactMap { m -> LocalTurn? in
+        let past = (host.asksAlone ? [] : messages).compactMap { m -> LocalTurn? in
             switch m.role {
             case .user: return LocalTurn(isUser: true, text: m.text)
             case .assistant: return LocalTurn(isUser: false, text: m.text)
@@ -325,9 +350,12 @@ public final class ChatSession {
         }
         busy = true
         messages.removeAll { $0.id == "drop-\(p.base)" }
-        let client = makeClient()
+        let client = bridgeClient(p.base)
         currentClient = client
-        let t = Task { await resume(p, client: client, retry: true) }
+        let t = Task {
+            await resume(p, client: client, retry: true)
+            forgetAlone(client)
+        }
         task = t
         return t
     }

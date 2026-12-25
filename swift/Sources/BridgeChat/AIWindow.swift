@@ -1315,7 +1315,7 @@ struct AIWindowContent: View {
         VStack(spacing: 8) {
             HStack(alignment: .top, spacing: 6) {
                 if dictation.state == .listening { liveDraft } else { draftBox }
-                if !model.onDeviceOnly { attachMenu }
+                if model.takesPictures { attachMenu }
             }
             HStack(spacing: 8) {
                 if dictationAudio != nil { micButton }
@@ -1341,7 +1341,7 @@ struct AIWindowContent: View {
     /// The web's Paste. The system PasteButton (no "Allow Paste" prompt; the package never reads the pasteboard itself) keeps its own size,
     /// so the full-width button is drawn round it: only the control inside is the tap target.
     private var webPasteButton: some View {
-        PasteButton(supportedContentTypes: model.onDeviceOnly ? [.plainText] : [.image, .plainText]) { (items: [NSItemProvider]) in
+        PasteButton(supportedContentTypes: model.takesPictures ? [.image, .plainText] : [.plainText]) { (items: [NSItemProvider]) in
             abandonDictation()   // the web's askMicOff: a pasted text is not followed by words the recognizer was still hearing
             Task { await model.paste(items) }
         }
@@ -1389,8 +1389,8 @@ struct AIWindowContent: View {
             }
             HStack(spacing: 10) {
                 if dictationAudio != nil { micButton }
-                if !model.onDeviceOnly { attachMenu }
-                PasteButton(supportedContentTypes: model.onDeviceOnly ? [.plainText] : [.image, .plainText]) { (items: [NSItemProvider]) in
+                if model.takesPictures { attachMenu }
+                PasteButton(supportedContentTypes: model.takesPictures ? [.image, .plainText] : [.plainText]) { (items: [NSItemProvider]) in
                     Task { await model.paste(items) }
                 }
                 .labelStyle(.iconOnly)

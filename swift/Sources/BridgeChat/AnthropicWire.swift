@@ -119,26 +119,26 @@ public struct AnthropicSSEParser: Sendable {
             }
             blocks[i] = b
             return out
-        case "content_block_stop":
-            if var b = blocks[i], b["type"]?.string == "tool_use" {
-                let raw = json[i] ?? ""
-                b["input"] = raw.isEmpty ? (b["input"] ?? .object([:])) : (JSONValue.parse(raw) ?? .object([:]))
-                blocks[i] = b
-            }
         case "message_delta":
             if let s = j["delta"]?["stop_reason"]?.string { stopReason = s }
         case "message_stop":
             finished = true
             var out: [BridgeEvent] = []
-            let all = blocks.keys.sorted().compactMap { blocks[$0] }
-            let calls = all.filter { $0["type"]?.string == "tool_use" }.map { b in
-                ToolCall(id: b["id"]?.string ?? "", name: b["name"]?.string ?? "", arguments: (b["input"] ?? .object([:])).text)
+            var calls: [ToolCall] = []
+            for (i, b) in blocks.sorted(by: { $0.key < $1.key }) where b["type"]?.string == "tool_use" {
+                let raw = json[i] ?? ""
+                let input = raw.isEmpty ? (b["input"] ?? .object([:])) : JSONValue.parse(raw)
+                blocks[i]?["input"] = input ?? .object([:])   // sent back with the result, and there it must be an object
+                calls.append(ToolCall(id: b["id"]?.string ?? "", name: b["name"]?.string ?? "", arguments: input?.text ?? raw))   // broken JSON: as written
             }
-            if !calls.isEmpty {
-                out.append(.assistantBlocks(.array(all.map { JSONValue.object($0) })))
+            // Anthropic's rule: a call is complete, and may run, only when the reply stopped for it. Any other reason
+            // (max_tokens, refusal, ...) can leave half a call, even one whose text parses.
+            if !calls.isEmpty && stopReason == "tool_use" {
+                out.append(.assistantBlocks(.array(blocks.keys.sorted().compactMap { blocks[$0].map { JSONValue.object($0) } })))
                 out.append(.toolCalls(calls))
             }
-            if stopReason == "refusal" && !sawText { out.append(.error("The model declined to answer that.")) }
+            if stopReason == "refusal" { if !sawText || !calls.isEmpty { out.append(.error(BridgeEvent.declinedWords)) } }
+            else if !calls.isEmpty && stopReason != "tool_use" { out.append(.error(BridgeEvent.cutOffWords)) }
             out.append(.done)
             return out
         case "error":

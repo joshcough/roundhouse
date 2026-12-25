@@ -454,7 +454,7 @@ test("bridge: a long tool call that comes back one '}' short still runs as a too
   const dir = tempDir(t, "nr-bridge-short-");
   const bin = path.join(dir, "fake-claude");
   const broken = '{"tool_call":{"name":"write_notes","arguments":{"track":"triangle","notes":[{"pitch":"C3","bar":7,"beat":1,"dur_beats":0.5}]}}'; // one } short
-  writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: broken, is_error: false, total_cost_usd: 0}) + "\n");
+  writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: broken, stop_reason: "end_turn", is_error: false, total_cost_usd: 0}) + "\n");
   writeFileSync(bin, `#!/bin/sh\n[ "$1" = "--version" ] && exit 0\ncat >/dev/null\ncat "${path.join(dir, "result.json")}"\n`);
   chmodSync(bin, 0o755);
   const port = testPort();
@@ -476,7 +476,7 @@ test("bridge: a tool call with one '}' too many (a '}' where a ']' is open) stil
   const dir = tempDir(t, "nr-bridge-extra-");
   const bin = path.join(dir, "fake-claude");
   const broken = '{"tool_call":{"name":"act","arguments":{"do":[{"action":"write_notes","track":"triangle","notes":[{"pitch":67,"bar":2,"beat":3.3125,"dur_beats":0.125}],"replace":{"from_bar":2,"from_beat":3,"to_bar":2,"to_beat":5}}}]}}}'; // the 2026-10-11 reply: "}}}]" — one } too many
-  writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: broken, is_error: false, total_cost_usd: 0}) + "\n");
+  writeFileSync(path.join(dir, "result.json"), JSON.stringify({type: "result", subtype: "success", result: broken, stop_reason: "end_turn", is_error: false, total_cost_usd: 0}) + "\n");
   writeFileSync(bin, `#!/bin/sh\n[ "$1" = "--version" ] && exit 0\ncat >/dev/null\ncat "${path.join(dir, "result.json")}"\n`);
   chmodSync(bin, 0o755);
   const port = testPort();

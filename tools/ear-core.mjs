@@ -29,7 +29,7 @@ function flat(s) {
 }
 // every kind the bridge writes into the terminal queue; none of them is the user's words (a row of his has no kind).
 // tests/ear.test.mjs walks bridge/server.mjs and fails on a terminalAdd kind missing here.
-export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, workers: {user: false}, todoidle: {user: false}, stalled: {user: false}, workcheck: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}, merge: {user: false}, report: {user: false}};
+export const ROW_KINDS = {grant: {user: false}, answer: {user: false}, fyi: {user: false}, agent: {user: false}, todoready: {user: false}, queueready: {user: false}, workers: {user: false}, todoidle: {user: false}, stalled: {user: false}, workcheck: {user: false}, qexpired: {user: false}, peer: {user: false}, reaction: {user: false}, merge: {user: false}, report: {user: false}, disk: {user: false}};
 // The rows that END the classic watcher (term-watch.sh without --stream): every row, except the bridge's pure FYIs that
 // need nothing (ANSWERED by the helper, MERGE QUEUE). #1421: notices held for WATCH RENEW (QUEUE READY, WORK CHECK) were
 // read hours late or filtered out, and the coordinator sat idle beside ready work and dead rows. Since the Stop hook

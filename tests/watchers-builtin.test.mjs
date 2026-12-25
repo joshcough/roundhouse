@@ -8,11 +8,12 @@ import {EventEmitter} from "node:events";
 import {spawn, spawnSync} from "node:child_process";
 import http from "node:http";
 import * as httpx from "./helpers/http-request.mjs";
-import {writeFileSync, readFileSync, existsSync} from "node:fs";
+import {writeFileSync, readFileSync, existsSync, mkdirSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {watcherConfigCheck, watchersConfigLoad, watchersConfigPatch, watchersConfigCheck, watcherSettingsView, watcherScheduler, watchersLoad, watchersViewAll, watcherResultLine, watcherResultParse, WATCHER_ROWS_MAX} from "../bridge/watchers.mjs";
-import {diskLow, diskPass, diskRow, GB} from "../tools/watch-disk.mjs";
+import {formatRows, wakes} from "../tools/ear-core.mjs";
+import {diskLow, diskPass, diskRow, halfDeleted, GB} from "../tools/watch-disk.mjs";
 import {relayPass} from "../tools/watch-relay.mjs";
 import {minutesPass, billedOwners, fromUsageReport, NA_RETRY_MS} from "../tools/watch-minutes.mjs";
 import {makeWatcher} from "../tools/ci-watch.mjs";
@@ -128,6 +129,18 @@ test("disk: low only below both thresholds; the row names the biggest folders", 
   assert.equal(r.rows[0].key, "disk"); assert.equal(r.rows[0].title, "Disk space low: 12 GB free (5%)");
   assert.match(r.rows[0].detail, /3 GB +.*\/jobs: in the bridge's state folder/);
   assert.match(diskRow({pct: 5, freeGB: 1}, [], dir, {minFreePct: 10, minFreeGB: 20}).detail, /No Roundhouse folder is big/);
+});
+
+test("disk: the session is told once when free space falls under 60 GB, again only after it was back at 65; a pass by hand tells nobody", t => {
+  const dir = tmp(t), sims = tmp(t); mkdirSync(path.join(sims, "Deleting-1")); mkdirSync(path.join(sims, "Deleting-2")); mkdirSync(path.join(sims, "AAAA"));
+  assert.equal(halfDeleted(sims), 2); assert.equal(halfDeleted(path.join(sims, "none")), 0);
+  const pass = (free, env = {WATCHER_BY_BRIDGE: "1"}) => diskPass({cfg: {}, dir, env}, {statfs: () => ({blocks: 1000 * 1024, bsize: 1024 ** 2, bavail: free * 1024}), hintsOf: () => [], simulators: sims});
+  assert.equal(pass(59, {}).lines, undefined, "by hand");
+  assert.deepEqual([80, 60, 59, 40, 12, 62, 59, 65, 59].map(n => (pass(n).lines || []).length), [0, 0, 1, 0, 0, 0, 0, 0, 1]);
+  pass(70); const r = pass(59);
+  assert.equal(r.lines[0], "LOW DISK: 59 GB free (6%), under 60 GB. 2 half-deleted simulators (Deleting-) in the temporary folder ($(getconf DARWIN_USER_TEMP_DIR)). Said once, until 65 GB are free again.");
+  assert.equal(r.note, "59 GB free (6%); 2 half-deleted simulators (Deleting-)");
+  assert.deepEqual(watcherResultParse(watcherResultLine(r)).lines, r.lines, "whole, not cut");
 });
 
 test("relay: off, no count, a new day and under the threshold are no row; at or past it one row; Durable Objects count when higher", () => {
@@ -381,6 +394,26 @@ test("bridge: the disk watcher (on by default) files a For You row, updates it, 
 // to-do #692: "GitHub Actions minutes are used up (Some-Org)" was filed twice (#505 and #595): a bridge restart
 // into a build that dropped the watcher's row map, and the next pass filed the row again. One row per key and month,
 // found again from the to-do list itself, and the one he ticked stays ticked that month.
+test("bridge: the disk watcher's line reaches the main session once, as the bridge's own row, and shows in its pass", async t => {
+  const tools = tmp(t), line = "LOW DISK: 59 GB free (6%), under 60 GB.";
+  writeFileSync(path.join(tools, "watch-disk.mjs"), `console.log("WATCHER-RESULT " + JSON.stringify({rows: [], note: "59 GB free", lines: [${JSON.stringify(line)}]}));\n`);
+  const dir = tmp(t), port = testPort();
+  const child = spawn(process.execPath, [new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
+    {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools, BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh")}, stdio: ["ignore", "pipe", "pipe"]});
+  let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
+  stopFirst(t, child);
+  await bridgeUp(child, () => out);
+  const st = path.join(dir, "jobs", "state"), key = (/name="board-key" content="([^"]*)"/.exec((await raw(port, "GET", "/board/")).text) || [])[1];
+  assert.equal((await raw(port, "POST", "/v1/watchers/disk/run", {"x-board-key": key, "sec-fetch-site": "same-origin"}, {})).status, 200);
+  const rows = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs.filter(m => m.kind === "disk"); } catch { return []; } };
+  for (const end = Date.now() + 15000; !rows().length && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(rows().map(m => m.text), [line], out);
+  assert.equal(formatRows(rows())[0], `BRIDGE ROW #${rows()[0].id} [chat] (kind disk, not from the user): ${line}`);
+  assert.ok(wakes(rows()[0]));
+  const card = JSON.parse((await raw(port, "GET", "/v1/watchers/disk")).text);
+  assert.deepEqual(card.passes[0].actions, [{did: "sent", text: line}]);
+});
+
 test("bridge: a row watcher's row with a period is filed once per period, even when its row map is lost; his tick stays", async t => {
   const tools = tmp(t);
   writeFileSync(path.join(tools, "watch-disk.mjs"), FAKE_DISK);

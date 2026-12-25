@@ -2756,7 +2756,10 @@ const watcherDeps = ({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, c
       for (const l of lines) { terminalAdd(l, null, DEFAULT_APP, null, {kind: "merge"}); console.log("merge queue: " + l); } // to-do #1042: one line to the main session per merge (or drop)
       if (lines.length) terminalNotify();
     }).catch(err => console.error("reports after the merge queue: " + err.message));
-    return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid}))]};
+    const told = id === "disk" && result && Array.isArray(result.lines) ? result.lines : []; // to-do #3116: low disk space, one line to the main session (tools/watch-disk.mjs says when)
+    for (const l of told) { terminalAdd(l, null, DEFAULT_APP, null, {kind: "disk"}); console.log("disk watcher: " + l); }
+    if (told.length) terminalNotify();
+    return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid})), ...told.map(text => ({did: "sent", text}))]};
   },
   onFailing: (id, label, error) => {
     if (!todosReadable(TODOS_FILE)) return 0;

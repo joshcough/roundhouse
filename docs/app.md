@@ -102,7 +102,9 @@ Simulators are silent. Both scripts set the simulator's own volume to 0 after it
 (`tools/sim-silent.sh`); if that does not take, the simulator is shut down and nothing runs. Any other simulator run on
 a Mac someone works at goes through it too: `tools/sim-silent.sh run -- <command>`, `tools/sim-silent.sh boot <udid>`, or
 `tools/sim-silent.sh now <udid>` right after a boot of your own. A simulator created or booted that way keeps volume 0 locked
-in its own data, for later boots too (`chmod -R u+w <device data>/var/run/simulatoraudio` undoes it). The optional hook `claude/hooks/no-loud-sim.sh` (`claude/tools/install-sim-guard.sh`)
+in its own data, for later boots too (`chmod -R u+w <device data>/var/run/simulatoraudio` undoes it). Delete such a simulator with
+`tools/sim-silent.sh delete <udid>`: a bare `simctl delete` cannot empty the locked folder and leaves gigabytes behind in
+a `Deleting-` folder in the user's temporary folder. The optional hook `claude/hooks/no-loud-sim.sh` (`claude/tools/install-sim-guard.sh`)
 refuses a `simctl boot` or a simulator `xcodebuild test` that does not.
 
 `unittest.sh` and `uitest.sh` pick a booted iPhone simulator, else the first available one, and print which (`SIM=<udid>` picks

@@ -353,6 +353,9 @@ See [docs/own-watchers.md](own-watchers.md), with an example that moves Jira iss
   thresholds (10% of the disk and 20 GB by default; a big disk is not nagged at 10%, a small one not at 20 GB), one For
   You row with the biggest folders Roundhouse keeps (the state folder and its parts, the bridge's logs, this repo's
   worktrees and build folders) as hints; it ticks itself when there is room again. It deletes nothing.
+  Before that, the main session gets one line (`LOW DISK: ...`) when free space falls under 60 GB, and the next one only
+  after 65 GB were free again. The line and the watcher's note also count half-deleted simulators (`Deleting-` folders in
+  the user's temporary folder, `getconf DARWIN_USER_TEMP_DIR`), which hold gigabytes each; `tools/sim-silent.sh delete <udid>` leaves none.
 - **Worktree cleanup.** Once an hour, every linked git worktree (never a repo's main checkout) of the repos the live
   merger knows (`<state>/live-repos.json`), plus the `"repos"` listed and every repo with worktrees right under one of
   the `"roots"` (`{"worktrees": {"roots": ["~/dev"], "repos": ["/abs/repo"]}}` in `<state>/watchers.json`). With no

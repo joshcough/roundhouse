@@ -20,6 +20,8 @@ import Foundation
 ///   NR_FAKE_SPEECH       JSON `{seconds, bargeIn?}` (story #323): hands-free's silent voice "reads" for that long; the listed
 ///                        readings (1 is the first) are cut off halfway as if he spoke over them
 ///   NR_PUSH_TAP          JSON userInfo of a tapped push (`{"todo": 7}`): BridgePush.enable routes it as a real tap (O3)
+///   NR_STUB_ANTHROPIC    the address of a StubAnthropic on this machine: Anthropic is reached there (any other address is ignored)
+///   NR_LOCAL_ONLY        the app ends at the first request that would leave this machine (LocalOnlyGuard)
 public enum UITestLaunch {
     /// Also true in a hosted XCTest process, which launches the app too.
     public static var active: Bool {
@@ -51,6 +53,10 @@ public enum UITestLaunch {
         let args = ProcessInfo.processInfo.arguments
         guard args.contains("-uitest") else { return }
         let env = ProcessInfo.processInfo.environment
+        if env["NR_LOCAL_ONLY"] != nil { LocalOnlyGuard.install(stopApp: true) }
+        if let u = env["NR_STUB_ANTHROPIC"].flatMap({ URL(string: $0) }), LocalOnlyGuard.isLocal(u) {
+            AIConnect.addressOverride = { $0.id == AIProvider.anthropic.id ? u : nil }
+        }
         let defaults = UserDefaults.standard
         if !args.contains("-uitest-keep-state") {
             if let id = Bundle.main.bundleIdentifier { defaults.removePersistentDomain(forName: id) }

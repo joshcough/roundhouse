@@ -32,6 +32,10 @@ public struct Seed {
     public var pairing: String?
     /// Story #323: the silent hands-free voice's script (`NR_FAKE_SPEECH`): `{"seconds": 2, "bargeIn": [1]}`.
     public var fakeSpeech: [String: Any]?
+    /// A `StubAnthropic`'s address: "Connect your AI" with Anthropic reaches it instead (`NR_STUB_ANTHROPIC`).
+    public var anthropic: String?
+    /// The app ends, and so the test fails, at the first request that would leave this machine (`NR_LOCAL_ONLY`).
+    public var localOnly = false
 
     public init(defaults: [String: Any] = [:], chat: [String: [[String: Any]]] = [:], bridge: String? = "http://127.0.0.1:9",
                 keepState: Bool = false, numberedChat: Bool = false, fakeInput: String? = nil, extraArguments: [String] = [],
@@ -63,6 +67,8 @@ public enum UITestSupport {
         if let s = seed.fakeSpeech { env["NR_FAKE_SPEECH"] = json(s) }
         if let t = seed.pushTap { env["NR_PUSH_TAP"] = json(t) }
         if let r = seed.pairing { env["NR_SEED_PAIRING"] = r }
+        if let a = seed.anthropic { env["NR_STUB_ANTHROPIC"] = a }
+        if seed.localOnly { env["NR_LOCAL_ONLY"] = "1" }
         app.launchEnvironment = env
         app.launch()
         return app

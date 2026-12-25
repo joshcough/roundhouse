@@ -225,6 +225,8 @@ public final class AIWindowModel {
             && (monitor.caps.terminal || !terminal.messages.isEmpty || savedTab == AITab.terminal.rawValue)
     }
     public var onDeviceOnly: Bool { host.onDeviceOnly }
+    /// The attach button is there, and Paste takes a picture.
+    public var takesPictures: Bool { !host.onDeviceOnly && host.showsAttach }
     /// The app has an on-device model to offer in the picker.
     public var localOffered: Bool { host.localBackend != nil }
     /// Questions go to the on-device model (picked, or the only one).
@@ -675,7 +677,7 @@ public final class AIWindowModel {
         for p in items {
             if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                 if let d = await Self.load(p, UTType.plainText), let t = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16), !t.isEmpty { addToDraft(t) }
-            } else if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            } else if host.showsAttach, p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 if let d = await Self.load(p, UTType.image) { await shots.add([d]) } else { shots.notice = "\u{1F4F7} couldn't load that picture" }
             }
         }

@@ -26,7 +26,8 @@ public final class StubBridge: @unchecked Sendable {
     private var listener: NWListener?
     private var _port: UInt16 = 0
     private var _requests: [Recorded] = []
-    private var askReplies: [String] = []
+    private var askReplies: [StubReply] = []
+    private let anthropic: Bool   // StubAnthropic: this server plays Anthropic's API and has none of the bridge's routes
     private var workerReplies: [String] = []
     private var notes: [(id: Int, text: String, from: String?, t: Double, routine: Bool, images: [[String: Any]], replyTo: [String: Any]?)] = []
     /// GET /v1/images/<id>: pictures served by id (`setImage`); a delay makes a thumbnail load late, as over the network.
@@ -110,7 +111,8 @@ public final class StubBridge: @unchecked Sendable {
     }
     private var _onDecision: (@Sendable (String, String) -> Void)?
 
-    public init() {}
+    public init() { anthropic = false }
+    init(anthropic: Bool) { self.anthropic = anthropic }
 
     /// A message he sent earlier (the thread's history), at `at` (epoch ms).
     public func addSent(_ text: String, at: Double) {
@@ -201,7 +203,9 @@ public final class StubBridge: @unchecked Sendable {
         requests.filter { $0.method == method && $0.path.hasPrefix(pathPrefix) }
     }
     /// The text the next `POST /v1/chat/completions` streams back (default "Stub reply.").
-    public func queueAskReply(_ text: String) { lock.lock(); askReplies.append(text); lock.unlock() }
+    public func queueAskReply(_ text: String) { queueAsk(.text(text)) }
+    /// The same for any scripted reply: a tool call with arguments of the test's own, a slow one, a cut-off one, a refusal (`StubReply`).
+    public func queueAsk(_ reply: StubReply) { lock.lock(); askReplies.append(reply); lock.unlock() }
     /// A note from the Worker, delivered on the app's next inbox poll (shows in the Worker tab).
     public func queueWorkerReply(_ text: String) { queueNote(text, from: "terminal") }
     /// A note delivered on the next inbox poll. `from` nil / "terminal" = the Worker tab.
@@ -432,10 +436,48 @@ public final class StubBridge: @unchecked Sendable {
             let head = "HTTP/1.1 302 Found\r\nLocation: \(redirect)\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
             return c.send(content: Data(head.utf8), completion: .contentProcessed { _ in c.cancel() })
         }
-        let (status, type, body) = imageRoute(r) ?? { let (s, t, b) = route(r); return (s, t, Data(b.utf8)) }()
+        let path = String(r.path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0])
+        let refused = anthropic ? StubAnthropic.refusal(r) : nil
+        if r.method == "POST", path == (anthropic ? "/v1/messages" : "/v1/chat/completions"), refused == nil {
+            lock.lock()
+            let said = askReplies.isEmpty ? StubReply.text("Stub reply.") : askReplies.removeFirst()
+            let n = _requests.count
+            lock.unlock()
+            let events = anthropic ? said.anthropicEvents(model: JSONValue.parse(r.body)?["model"]?.string ?? "", n: n)
+                : said.bridgeEvents(job: r.headers["x-nr-job"] ?? "stub\(n)")
+            // no Content-Length: the body ends when the connection does, so a cut-off reply looks like a lost one
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+            return c.send(content: Data(head.utf8), completion: .contentProcessed { [weak self] e in
+                if e == nil { self?.play(c, events[...], pause: said.pause) } else { c.cancel() }
+            })
+        }
+        let (status, type, body) = anthropic ? Self.anthropicRoute(r.method, path, refused) : imageRoute(r) ?? { let (s, t, b) = route(r); return (s, t, Data(b.utf8)) }()
         let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Not Found")\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         lock.lock(); let delay = r.path.hasPrefix("/v1/images/") ? imageDelay : r.path.hasPrefix("/v1/transcribe") ? transcribeDelay : 0; lock.unlock()
         queue.asyncAfter(deadline: .now() + delay) { c.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in c.cancel() }) }
+    }
+
+    /// Sends the events one by one, `pause` seconds apart; stops when the app hangs up.
+    private func play(_ c: NWConnection, _ events: ArraySlice<String>, pause: TimeInterval) {
+        guard let first = events.first else {
+            return c.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in c.cancel() })
+        }
+        c.send(content: Data(first.utf8), completion: .contentProcessed { [weak self] e in
+            guard e == nil, let self else { return c.cancel() }
+            let rest = events.dropFirst()
+            if pause > 0, !rest.isEmpty { self.queue.asyncAfter(deadline: .now() + pause) { self.play(c, rest, pause: pause) } }
+            else { self.play(c, rest, pause: pause) }
+        })
+    }
+
+    /// Everything of Anthropic's but the message stream: the model list, and its error shape.
+    private static func anthropicRoute(_ method: String, _ path: String, _ refused: (Int, String, String)?) -> (Int, String, Data) {
+        if refused == nil, method == "GET", path == "/v1/models" {
+            let m: [String: Any] = ["type": "model", "id": StubAnthropic.model, "display_name": "Stub", "created_at": "2026-01-01T00:00:00Z"]
+            return (200, "application/json", Data(json(["data": [m], "has_more": false, "first_id": StubAnthropic.model, "last_id": StubAnthropic.model]).utf8))
+        }
+        let (status, type, message) = refused ?? (404, "not_found_error", "Not found")
+        return (status, "application/json", Data(json(["type": "error", "error": ["type": type, "message": message], "request_id": "req_stub"]).utf8))
     }
 
     private static func json(_ o: Any) -> String {
@@ -663,9 +705,6 @@ public final class StubBridge: @unchecked Sendable {
             files[p] = r.rawBody
             let n = r.rawBody.count, size = n < 1024 ? "\(n) B" : n < 1024 * 1024 ? "\(Int((Double(n) / 1024).rounded())) KB" : String(format: "%.1f MB", Double(n) / 1_048_576)
             return (200, ok, Self.json(["path": p, "name": name, "size": n, "line": "(file: \(p), \(name), \(size))"]))
-        case ("POST", "/v1/chat/completions"):
-            lock.lock(); let text = askReplies.isEmpty ? "Stub reply." : askReplies.removeFirst(); lock.unlock()
-            return (200, "text/event-stream", Self.sse(text))
         default:
             break
         }
@@ -744,15 +783,6 @@ public final class StubBridge: @unchecked Sendable {
         lock.lock(); let d = shot ? shots[id] : images[id]; lock.unlock()
         guard let d else { return (404, "application/json", Data(#"{"error":{"message":"no such image"}}"#.utf8)) }
         return (200, "image/png", d)
-    }
-
-    /// A scripted delta stream (two deltas), then [DONE].
-    private static func sse(_ text: String) -> String {
-        let mid = text.index(text.startIndex, offsetBy: text.count / 2)
-        func chunk(_ s: String, finish: Bool = false) -> String {
-            "data: " + json(["choices": [["index": 0, "delta": ["content": s], "finish_reason": finish ? "stop" : NSNull()]]]) + "\n\n"
-        }
-        return chunk(String(text[..<mid])) + chunk(String(text[mid...]), finish: true) + "data: [DONE]\n\n"
     }
 }
 

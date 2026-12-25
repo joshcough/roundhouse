@@ -42,7 +42,13 @@ public struct SSEParser: Sendable {
                 partials[i] = p
             }
         }
-        if let f = choice["finish_reason"]?.string, !f.isEmpty { out += flushCalls() }
+        if let f = choice["finish_reason"]?.string, !f.isEmpty {
+            if !partials.isEmpty, f == "length" || f == "content_filter" {   // the model stopped inside a call: never run half of one
+                partials = [:]
+                out.append(.error(f == "length" ? BridgeEvent.cutOffWords : BridgeEvent.declinedWords))
+            }
+            out += flushCalls()
+        }
         return out
     }
 

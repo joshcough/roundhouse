@@ -133,7 +133,7 @@ final class ProviderTests: XCTestCase {
 
     static func anthropicTurn(_ blocks: [String]) -> [String] {
         ["event: message_start", #"data: {"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[]}}"#] + blocks
-            + [#"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#, #"data: {"type":"message_stop"}"#]
+            + ["data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"\(blocks.contains { $0.contains("tool_use") } ? "tool_use" : "end_turn")\"}}", #"data: {"type":"message_stop"}"#]
     }
 
     func testAnthropicParser() {

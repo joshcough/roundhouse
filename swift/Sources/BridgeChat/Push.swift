@@ -523,7 +523,9 @@ public struct PushOpenCard: Equatable, Sendable {
     public func register(elsewhere p: PushProfile, app: String = "chat", forget: Bool = false,
                          send: (Data) async throws -> (ok: Bool, push: Bool?)) async -> Bool {
         guard enabled, let body = registrationBody(app: app, profile: p, forget: forget) else { return false }
-        return (try? await send(body))?.ok == true
+        guard (try? await send(body))?.ok == true else { return false }
+        if forget { posted = nil }   // the live profile may be the same bridge: its next poll registers this phone again
+        return true
     }
 
     /// Story #325: the `la` object changed (a switch, a new activity or push-to-start token): tell the live bridge now.

@@ -104,6 +104,28 @@ final class PushProfilesTests: XCTestCase {
         XCTAssertFalse(off)
     }
 
+    /// To-do #3120: a deleted profile's bridge is told to forget this phone after the profile has left the list. Looked up by
+    /// its id there was no road any more, so it was never told and kept pushing its own number to the icon.
+    func testADeletedProfilesBridgeIsStillTold() async throws {
+        let (p, _, net) = push(); p.tokenArrived("ab12")
+        let gone = BridgeProfile(name: "Work", url: "https://work.example", token: "t")   // in no list any more
+        let road = try XCTUnwrap(BridgeProfiles.pushRoad(of: gone, transport: { net }))
+        let told = await p.register(elsewhere: gone.pushProfile, forget: true, send: road)
+        XCTAssertTrue(told)
+        XCTAssertEqual(net.reqs.last?.url?.host, "work.example")
+        XCTAssertEqual(json(net.bodies.last!)["forget"] as? Bool, true)
+    }
+
+    func testAfterAForgetTheLiveProfileRegistersAgain() async {
+        let (p, _, net) = push(); p.tokenArrived("ab12")
+        p.profile = { PushProfile(id: "A-1", label: "Home") }
+        await p.tick(client(net: net), wanted: true); await p.tick(client(net: net), wanted: true)
+        XCTAssertEqual(net.bodies.count, 1)
+        _ = await p.register(elsewhere: PushProfile(id: "B-2", label: "Same Mac"), forget: true) { _ in (true, true) }
+        await p.tick(client(net: net), wanted: true)
+        XCTAssertEqual(net.bodies.count, 2, "both profiles may be one bridge, which has just dropped this phone")
+    }
+
     // MARK: #337 the buttons
 
     #if canImport(UserNotifications)

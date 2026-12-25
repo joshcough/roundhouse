@@ -277,31 +277,29 @@ final class RequestBox: @unchecked Sendable {
     /// its final (corrected) result before `stop` lets the tasks go. Callbacks of this generation still land meanwhile.
     public override func finish() {
         if state == .listening, let done = liveFinish {
-            let gen = generation
             watcher?.cancel(); watcher = nil
             box.set(nil)
             if audio != nil { audio?.stopDictationAudio(); audio = nil; clip = recorder.take() }
-            finishing = true
-            state = .idle
             liveFinish = nil
+            waitForLastWords(Self.lastWordsLimit)
             Task { await done() }
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64((Self.finishSeconds + 1) * 1_000_000_000))
-                guard let self, self.generation == gen else { return }
-                self.stop()
-            }
             return
         }
         guard state == .listening, let request else { stop(); return }
-        let gen = generation
         watcher?.cancel(); watcher = nil
         box.set(nil)
         request.endAudio(); self.request = nil
         if audio != nil { audio?.stopDictationAudio(); audio = nil; clip = recorder.take() }
+        waitForLastWords(Self.finishSeconds)
+    }
+
+    /// Listening is over; `finishing` until the last words are in (their reader calls `stop`), at most `seconds`.
+    func waitForLastWords(_ seconds: Double) {
+        let gen = generation
         finishing = true
         state = .idle
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.finishSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard let self, self.generation == gen else { return }
             self.stop()
         }

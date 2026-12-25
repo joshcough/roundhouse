@@ -70,6 +70,8 @@ module Component.ChatHelpers
   , dictatedDraft
   , SendPlan(..)
   , sendPlan
+  , sendWaitMs
+  , sendsAgain
   ) where
 
 import Prelude
@@ -636,6 +638,15 @@ sendPlan d
   | not d.listening && not d.refining = SendAtOnce
   | d.dictated == Just d.draft = HoldForWords
   | otherwise = CancelThenSend
+
+-- | How long a held Send waits for the app to say the dictated words are in (the Mac's pass may take a minute).
+sendWaitMs :: Number
+sendWaitMs = 65000.0
+
+-- | To-do #3047: does another Send, while one is held for the app's words (until `until`), send the box as it is? Not in the
+-- | first 3 s (a double tap would cut the last words, which take up to 2 s); after that yes, and at once when he changed the box.
+sendsAgain :: { now :: Number, until :: Number, draft :: String, dictated :: Maybe String } -> Boolean
+sendsAgain d = d.dictated /= Just d.draft || d.now >= d.until - sendWaitMs + 3000.0
 
 -- | Story #212: his star on a row ("msg:<id>" or "note:<id>"), drawn at once; every other row is untouched.
 setStar :: String -> Boolean -> Array ThreadRow -> Array ThreadRow

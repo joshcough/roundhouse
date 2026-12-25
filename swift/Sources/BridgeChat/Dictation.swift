@@ -42,6 +42,8 @@ public enum DictationError: LocalizedError {
     /// To-do #3047: a tapped Stop (`finish`) is still waiting for the last words' final result, so `partial` may be cut short
     /// or hold a guess; false again once it is in (or the wait ran out). An engine that never waits leaves it false.
     public var finishing = false
+    /// The longest wait for those last words after Stop, in seconds (the live engine's; the older one waits less).
+    public static let lastWordsLimit = 2.0
     /// Everything heard since `start`, all segments joined.
     public var partial = ""
     /// Story #281: when the newest `partial` came and how far behind the voice it was (nil: an engine that does not say).

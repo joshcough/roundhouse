@@ -117,7 +117,7 @@ import Component.Outbox (Outgoing, PendingIn, SendCheck(..), answerOf, decodeOut
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, ReplyRows, ticketReply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
+import Component.ChatHelpers (Reply, ReplyRows, ticketReply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), sendsAgain, sendWaitMs, dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -2443,9 +2443,11 @@ handleAction = case _ of
   Send -> do
     H.modify_ \st -> st { shots = release st.shots } -- story #512: his press; a screenshot in the tray goes up now, with this message
     s0 <- H.get
-    -- #1999: a second Send while the app waits for dictated words sends the box now (Send is never a dead button)
+    -- #1999: a second Send while the app waits for dictated words sends the box now (Send is never a dead button), but
+    -- not a double tap, which would cut the last words (#3047)
+    now <- liftEffect nowMs
     if not s0.native then handleAction SendNow
-    else if isJust s0.sendWaiting then do
+    else if isJust s0.sendWaiting then when (maybe false (\until -> sendsAgain { now, until, draft: s0.draft, dictated: s0.dictated }) s0.sendWaiting) do
       liftEffect (Native.post (dictationMessage "cancel" ""))
       H.modify_ _ { listening = false, refining = false, micPending = Nothing, dictated = Nothing }
       handleAction SendNow
@@ -2459,8 +2461,7 @@ handleAction = case _ of
         -- P3-R1, as the app's own window: Send stops the microphone and the message goes once the Mac's words are in
         -- (or its wait ran out): the NativeEvent that says listening and refining are over sends it
         when s0.listening (liftEffect (Native.post (dictationMessage "stop" "")))
-        now <- liftEffect nowMs
-        when (s0.sendWaiting == Nothing) (H.modify_ _ { sendWaiting = Just (now + 65000.0) })
+        H.modify_ _ { sendWaiting = Just (now + sendWaitMs) }
   SendNow -> do
     -- #1999 (chat #1947): Send queues. The message leaves the box at once as a pending bubble and goes to the bridge in
     -- order (flushOutbox), again until it lands; the ticks then show Claude picked it up. Send is grey only with

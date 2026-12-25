@@ -11,9 +11,12 @@ import AVFoundation
         public var seconds: Double?
         /// Story #323: one list of partials per start (hands-free listens again and again); after the last, a start hears nothing.
         public var turns: [[String]]?
-        /// To-do #3047: the whole text as the recognizer settles it `every` seconds after a tapped Stop, as the real ones do.
+        /// To-do #3047: the whole text as the recognizer settles it `every` seconds after a tapped Stop (or `lastAfter`), as the real ones do.
         public var last: String?
-        public init(partials: [String], every: Double? = nil, seconds: Double? = nil, turns: [[String]]? = nil, last: String? = nil) { self.partials = partials; self.every = every; self.seconds = seconds; self.turns = turns; self.last = last }
+        public var lastAfter: Double?
+        /// The last words never come: `finishing` ends at `lastWordsLimit` with the words heard so far.
+        public var never: Bool?
+        public init(partials: [String], every: Double? = nil, seconds: Double? = nil, turns: [[String]]? = nil, last: String? = nil, lastAfter: Double? = nil, never: Bool? = nil) { self.partials = partials; self.every = every; self.seconds = seconds; self.turns = turns; self.last = last; self.lastAfter = lastAfter; self.never = never }
     }
     private let script: Script
     private var timer: Task<Void, Never>?
@@ -61,13 +64,15 @@ import AVFoundation
 
     public override func stop() { end(); if finishing { finishing = false } }
     public override func finish() {
-        guard state == .listening, let last = script.last else { end(); return }
+        let never = script.never == true
+        guard state == .listening, never || script.last != nil else { end(); return }
+        let after = never ? Self.lastWordsLimit : script.lastAfter ?? script.every ?? 0.3
         finishing = true
         end()
         timer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64((self?.script.every ?? 0.3) * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
             guard let self, !Task.isCancelled, self.finishing else { return }
-            self.partial = last
+            if !never, let last = self.script.last { self.partial = last }
             self.finishing = false
         }
     }

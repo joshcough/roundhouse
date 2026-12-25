@@ -7,7 +7,7 @@ import Prelude
 
 import Bridge.Native as Native
 import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
-import Component.ChatHelpers (SendPlan(..), dictatedDraft, sendPlan)
+import Component.ChatHelpers (SendPlan(..), dictatedDraft, sendPlan, sendWaitMs, sendsAgain)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Either (either)
@@ -88,6 +88,12 @@ spec = describe "the app's native chat pieces (step 4)" do
     sendPlan { listening: false, refining: true, draft: "fix the", dictated: Just "fix the" } `shouldEqual` HoldForWords
     sendPlan { listening: true, refining: false, draft: "fix the!", dictated: Just "fix the" } `shouldEqual` CancelThenSend
     sendPlan { listening: false, refining: true, draft: "typed", dictated: Nothing } `shouldEqual` CancelThenSend
+  it "sendsAgain: a double tap keeps waiting for the last words; a press 3 s later, or a changed box, sends (#3047)" do
+    let held = { now: 1000.0, until: 1000.0 + sendWaitMs, draft: "fix the", dictated: Just "fix the" }
+    sendsAgain held `shouldEqual` false
+    sendsAgain held { now = 3900.0 } `shouldEqual` false
+    sendsAgain held { now = 4000.0 } `shouldEqual` true
+    sendsAgain held { draft = "fix the board" } `shouldEqual` true
   it "outside the app: no features and nothing posted" do
     liftEffect removeApp
     f <- liftEffect Native.features

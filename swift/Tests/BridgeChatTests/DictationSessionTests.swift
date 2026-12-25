@@ -1,5 +1,6 @@
 import XCTest
 @testable import BridgeChat
+@testable import BridgeChatDictation
 
 /// An audio session that refuses what the test says, the way iOS does ("Session activation failed", OSStatus '!pri').
 @MainActor private final class FakeSession: DictationSessionControl {
@@ -132,6 +133,23 @@ final class DictationSessionTests: XCTestCase {
         XCTAssertFalse(e.finishing); XCTAssertEqual(e.partial, "install the latest Game maker app")
         e.start(audio: SilentDictationAudio()); e.finish(); e.stop()
         XCTAssertFalse(e.finishing, "a cancel waits for nothing")
+    }
+
+    /// The last words never come: the wait ends on its own at its limit, in the fake engine as in the real one.
+    @MainActor func testTheWaitForTheLastWordsEndsAtItsLimit() async {
+        let e = ScriptedDictation(script: .init(partials: ["install the latest"], every: 0.05, never: true))
+        e.start(audio: SilentDictationAudio())
+        for _ in 0..<100 where e.partial.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        e.finish()
+        let real = SpeechDictation()   // never started: no microphone, no recognizer
+        real.partial = "install the latest"
+        real.waitForLastWords(Dictation.lastWordsLimit)
+        XCTAssertTrue(e.finishing); XCTAssertTrue(real.finishing)
+        let t0 = Date()
+        for _ in 0..<500 where e.finishing || real.finishing { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(e.finishing); XCTAssertFalse(real.finishing)
+        XCTAssertEqual(Date().timeIntervalSince(t0), Dictation.lastWordsLimit, accuracy: 1)
+        XCTAssertEqual(e.partial, "install the latest"); XCTAssertEqual(real.partial, "install the latest", "what was heard stays")
     }
 
     /// #1881: Speak must start at once whatever the network; the Mac's probe runs behind it.

@@ -65,7 +65,8 @@ public final class BridgeMonitor {
     @ObservationIgnored private var answering: Set<String> = []
     @ObservationIgnored private var answeredHere: Set<String> = []
     /// Where taps that must come from this device go (the bridge's tailnet decision listener; nil: none, or not polled yet).
-    @ObservationIgnored public private(set) var decideUrl: String?
+    /// Observed: a card shows Allow only while there is one (to-do #3071).
+    public private(set) var decideUrl: String?
     @ObservationIgnored private var deciding: Set<String> = []
     /// Before the one retry of a decision the network dropped (tests: 0).
     @ObservationIgnored var decideRetryDelay: TimeInterval = 1
@@ -212,7 +213,7 @@ public final class BridgeMonitor {
             now = s.now; recent = s.recent; quota = s.quota
             aiLive = s.aiLive; aiState = s.aiState; aiText = s.aiText; aiSeenAt = s.aiSeenAt
             applyDeploy(s)
-            decideUrl = s.decideUrl
+            if decideUrl != s.decideUrl { decideUrl = s.decideUrl }
             if !neverPolls { let d = s.decideUrl; Task { await BridgeAppKey.shared.ensure(c, decideUrl: d) } }   // pair once, so his taps count (AppKey.swift)
             await applyAsks(s.asks, c)
             applyQuestions(s.cards)
@@ -313,6 +314,12 @@ public final class BridgeMonitor {
         set { defaults.set(newValue, forKey: Self.dismissedKey) }
     }
 
+    /// The cards put away on this device that the bridge may still list (to-do #3071: the board hides them too).
+    public var putAway: [String] { dismissed.keys.sorted() }
+
+    /// Leave it where nothing can be decided (to-do #3071): put away on this device, and nobody is told.
+    public func hide(_ card: AskCard) { close(card, status: "denied") }
+
     private func close(_ card: AskCard, status: String) {
         let now = clock().timeIntervalSince1970
         var d = dismissed.filter { $0.value > now }
@@ -353,7 +360,7 @@ public final class BridgeMonitor {
             _ = try? await send(card.id, allow: false, url)
             return
         }
-        guard let url = decideUrl else { askError = "This bridge takes no decisions from here."; return }
+        guard let url = decideUrl else { askError = AskCard.cannot(); return }   // no card offers Allow then (PermissionCardView)
         deciding.insert(card.id); askError = nil
         defer { deciding.remove(card.id) }
         do {

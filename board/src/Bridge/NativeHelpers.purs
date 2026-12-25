@@ -17,6 +17,10 @@ module Bridge.NativeHelpers
   , decodeNativeEvent
   , dictationMessage
   , cardsMessage
+  , leaveCardMessage
+  , CardsEvent
+  , decodeCardsEvent
+  , noCards
   , attachMessage
   , NativePicture
   , decodeAttachEvent
@@ -35,7 +39,7 @@ module Bridge.NativeHelpers
 import Prelude
 
 import Bridge.Api (ApiError(..), answerOf)
-import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromObject, fromString, stringify, toArray, toObject)
+import Data.Argonaut.Core (Json, fromBoolean, fromNumber, fromObject, fromString, stringify, toArray, toObject, toString)
 import Data.Array (mapMaybe)
 import Data.Tuple (Tuple(..))
 import Foreign.Object as O
@@ -139,6 +143,25 @@ dictationMessage action draft = fromObject (O.fromFoldable
 -- | {v: 1, op: "cards"}: the app opens its own Allow / Deny sheet (the page never decides a card).
 cardsMessage :: Json
 cardsMessage = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "cards") ])
+
+-- | {v: 1, op: "cards", leave: id}: Leave it on a card this device cannot allow (to-do #3071). The app puts it away here,
+-- | as its own Leave it does; nothing is granted, and the app takes it only while it cannot answer cards itself.
+leaveCardMessage :: String -> Json
+leaveCardMessage id = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "cards"), Tuple "leave" (fromString id) ])
+
+-- | To-do #3071: {kind: "cards", road, device, left}: where a card is answered on this device: "direct" (the bridge takes
+-- | the app's Allow), "paired" (the paired approvals, Face ID) or "none" (it can answer none); the device's word, and the
+-- | cards put away here. An older app never says it (noCards): its cards button, as before. Nothing for any other event.
+type CardsEvent = { road :: String, device :: String, left :: Array String }
+
+noCards :: CardsEvent
+noCards = { road: "", device: "", left: [] }
+
+decodeCardsEvent :: Json -> Maybe CardsEvent
+decodeCardsEvent j = do
+  o <- toObject j
+  k <- str o "kind"
+  if k /= "cards" then Nothing else Just { road: strOr "" o "road", device: strOr "" o "device", left: mapMaybe toString (fromMaybe [] (O.lookup "left" o >>= toArray)) }
 
 -- | {v: 1, op: "attach"}: the app opens its own attach menu (a screenshot of the app as it is now, the photo library,
 -- | the camera, files) and hands back what he picks as an `nr-native` event (decodeAttachEvent).

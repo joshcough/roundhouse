@@ -202,14 +202,7 @@ struct OldBridgeView: View {
             .accessibilityIdentifier("shell.oldBridge")
             // P3-R5: the cards and the token line still show here (push, the badge and Allow / Deny live on)
             HStack(spacing: 8) {
-                if let words = PermissionCardsView.capsuleWords(model.monitor.asks.count) {
-                    Button { cards = true } label: {
-                        Label(words, systemImage: "hand.raised").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .accessibilityIdentifier("shell.cards")
-                }
+                CardsButton(monitor: model.monitor, link: RelayBoard.link) { cards = true }
                 if model.monitor.halt == .token {
                     Button { settings = true } label: {
                         HStack(spacing: 8) {
@@ -226,13 +219,7 @@ struct OldBridgeView: View {
             .padding(8)
         }
         .sheet(isPresented: $cards) {
-            NavigationStack {
-                PermissionCardsView(model: model)
-                    .navigationTitle("Cards")
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { cards = false } } }
-            }
-            .environment(\.bridgeChatTheme, ChatScreen.theme)
-            .roundhouseTheme(forceDark: true)
+            CardsSheet(model: model, link: RelayBoard.link) { cards = false }
         }
         .sheet(isPresented: $settings, onDismiss: { AppProfiles.shared.capture(); retry() }) {
             // to-do #352: the board's Settings, the same page as everywhere (its Close closes the sheet)
@@ -250,7 +237,7 @@ struct OldBridgeView: View {
             model.monitor.active = false
             model.monitor.panelVisible = true
             while !Task.isCancelled {
-                await model.monitor.tick()
+                await RelayBoard.refreshCards(model.monitor)
                 let base = ChatAppHost.config().baseURL
                 Shell.rememberIfCurrent(model.monitor.caps, for: base)
                 if Shell.seen(base) == true { retry(); return }

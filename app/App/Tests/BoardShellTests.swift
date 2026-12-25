@@ -1,3 +1,4 @@
+import GameController
 import XCTest
 import UIKit
 import WebKit
@@ -42,7 +43,7 @@ final class BoardShellTests: XCTestCase {
     /// The watch follows UIKit's notifications: a frame change up, a hide down.
     func testTheKeyboardWatchFollowsUIKit() {
         let center = NotificationCenter()
-        let watch = KeyboardWatch(center: center)
+        let watch = KeyboardWatch(center: center, connected: { false })
         XCTAssertFalse(watch.up)
         let shown = UIScreen.main.bounds
         center.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
@@ -50,6 +51,28 @@ final class BoardShellTests: XCTestCase {
         XCTAssertTrue(watch.up)
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil, userInfo: nil)
         XCTAssertFalse(watch.up)
+    }
+
+    /// To-do #3072: with a hardware keyboard the board's Reply takes the focus. One the system lists while the on-screen
+    /// keyboard still comes up is not in use; its bar at the bottom, or connecting it again, says it is.
+    func testAHardwareKeyboardCountsOnlyWhileNoOnScreenOneComesUp() {
+        let center = NotificationCenter(), screen = UIScreen.main.bounds
+        let rise = { (h: CGFloat) in
+            center.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: CGRect(x: 0, y: screen.height - h, width: screen.width, height: h))])
+        }
+        let hide = { center.post(name: UIResponder.keyboardWillHideNotification, object: nil, userInfo: nil) }
+        var connected = true
+        let watch = KeyboardWatch(center: center, connected: { connected })
+        XCTAssertEqual(watch.state, .hardware)
+        XCTAssertTrue(watch.script.hasPrefix("window.nrKeyboard = \"hardware\";"), watch.script)
+        rise(300); XCTAssertEqual(watch.state, .up)
+        hide(); XCTAssertEqual(watch.state, .down)
+        rise(55); XCTAssertEqual(watch.state, .hardware)
+        connected = false; center.post(name: .GCKeyboardDidDisconnect, object: nil)
+        XCTAssertEqual(watch.state, .down)
+        connected = true; center.post(name: .GCKeyboardDidConnect, object: nil)
+        XCTAssertEqual(watch.state, .hardware)
     }
 
     // MARK: Shell.current (steps 3 to 5: the app is the board)

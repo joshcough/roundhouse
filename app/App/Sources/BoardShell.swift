@@ -1,4 +1,5 @@
 import Foundation
+import GameController
 import SwiftUI
 import UIKit
 import WebKit
@@ -397,6 +398,7 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         let ucc = webView.configuration.userContentController
         ucc.removeAllUserScripts()
         ucc.addUserScript(WKUserScript(source: BoardShell.startScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: KeyboardWatch.shared.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))   // to-do #3072
         ucc.addUserScript(WKUserScript(source: BoardNative.featuresScript(dictation: dictation, handsFree: handsFree), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.addUserScript(WKUserScript(source: BoardDevicePrefs.script(profile: "app:" + AppProfiles.shared.activeID.uuidString), injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
@@ -423,7 +425,8 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// to-do #352: one op from the board's Settings, run by the app's host; what the view does next.
     func runSettings(_ op: BoardSettings.Op, host: BoardSettingsHost = .shared) async -> BoardSettingsEffect {
-        await host.handle(op) { [weak self] d in self?.sendSettings(d) }
+        if op == .hello { tellCards() }
+        return await host.handle(op) { [weak self] d in self?.sendSettings(d) }
     }
 
     func evaluate(_ js: String) {
@@ -431,10 +434,16 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
+    /// To-do #3071: where a card is answered on this device (BoardNative.cardsScript), told on every change and on the
+    /// page's hello: it listens only then, which can be before or after didFinish (as sendSettings).
+    @ObservationIgnored var cardsScript: String? { didSet { if cardsScript != oldValue { tellCards() } } }
+    private func tellCards() { if let cardsScript { webView.evaluateJavaScript(cardsScript, completionHandler: nil) } }
+
     // MARK: WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
+        evaluate(KeyboardWatch.shared.script)   // it may have changed since the load began
         BoardShell.log.notice("board loaded: \(webView.url?.absoluteString ?? "?", privacy: .public)")
         ShellRouter.shared.run = { [weak self] a in
             self?.evaluate(ShellRouter.script(a))
@@ -634,8 +643,6 @@ struct BoardShellView: View {
     }
 
     var body: some View {
-        // on the relay the cards are Phone approvals' prompts (Face ID), counted on the antenna button: no second capsule
-        let asks = RelayBoard.on() ? 0 : model.monitor.asks.count
         let shows = Self.strip(keyboardUp: keyboard.up, phone: UIDevice.current.userInterfaceIdiom == .phone,
                                stopSign: handsFree?.on == true || dictation?.listening == true)
         // P3-R9: the native row is a strip under the board, never over its composer (attach, Speak, Send)
@@ -647,15 +654,7 @@ struct BoardShellView: View {
             // to-do #352: no gear and no profile chip here: Settings (Profiles first) and the chip are the board's
             HStack(spacing: 8) {
                 if shows == .all {
-                    if let words = PermissionCardsView.capsuleWords(asks) {
-                        Button { cards = true } label: {
-                            Label(words, systemImage: "hand.raised").font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 14).frame(minHeight: 44)
-                                .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                        }
-                        .accessibilityIdentifier("shell.cards")
-                    }
+                    CardsButton(monitor: model.monitor, link: link) { openCards() }   // to-do #3071: one button, wherever they are answered
                     if link.updateNeeded {   // to-do #333: the bridge is newer than this app's relay protocol
                         Button { relay = true } label: {
                             Label("Update the app", systemImage: "arrow.down.app").font(.subheadline.weight(.semibold))
@@ -682,20 +681,6 @@ struct BoardShellView: View {
                         }
                         .accessibilityLabel("Using the relay: the Mac's address does not answer on this network")
                         .accessibilityIdentifier("shell.road")
-                    }
-                    if !link.prompts.isEmpty {   // the relay's prompts waiting for Allow / Deny (Face ID)
-                        Button { relay = true } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 15))
-                                Text("\(link.prompts.count) waiting").font(.subheadline.weight(.semibold))
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.accent))
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Device relay, \(link.prompts.count) waiting for your OK")
-                        .accessibilityIdentifier("shell.relay")
                     }
                 }
                 if handsFree?.on == true {   // story #323: the whole hands-free session has a native sign he can stop
@@ -775,16 +760,8 @@ struct BoardShellView: View {
             RelaySheet(link: link) { relay = false }
         }
         .sheet(isPresented: $cards) {
-            NavigationStack {
-                // to-do #305: on the relay, Allow / Deny is Phone approvals' (signed by the approve key, Face ID); the
-                // bridge's own cards could only be decided on its address, which the relay never reaches
-                Group { if RelayBoard.on() || (openCard != nil && link.paired != nil) { PhoneApprovalsView(link: link, open: openCard).id(openCard?.ask ?? "") } else { PermissionCardsView(model: model) } }
-                    .allowsHitTesting(!cardsLocked)
-                    .navigationTitle("Cards")
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { cards = false } } }
-            }
-            .environment(\.bridgeChatTheme, ChatScreen.theme)
-            .roundhouseTheme(forceDark: true)
+            CardsSheet(model: model, link: link, open: openCard) { cards = false }
+                .allowsHitTesting(!cardsLocked)
             .onDisappear { openCard = nil }
         }
         // to-do #329: a notification's tap made another profile live: the page loads that bridge
@@ -804,6 +781,7 @@ struct BoardShellView: View {
             p.onNative = { m in
                 switch m {
                 case .cards: openCardsForPage()
+                case .leaveCard(let id): leaveCard(id)   // to-do #3071
                 case .attach: openAttachMenu()
                 case .capture: p.capture(screenNow())   // story #512: the board's camera button
                 case .share(let name, let text): p.share(name: name, text: text)   // story #152: Save transcript
@@ -828,6 +806,10 @@ struct BoardShellView: View {
         // story #323: a native sheet over the chat ends hands-free (as Chat leaving the screen does)
         .onChange(of: cards) { if cards { handsFree?.end(why: "a sheet opened") } }
         .onChange(of: relay) { if relay { handsFree?.end(why: "a sheet opened") } }
+        // to-do #3071, #3072: what the page has to know of the app: where a card is answered, and the keyboard
+        .onChange(of: cardsScript, initial: true) { page?.cardsScript = cardsScript }
+        .onChange(of: page == nil) { page?.cardsScript = cardsScript }
+        .onChange(of: keyboard.state) { page?.evaluate(keyboard.script) }
         .onChange(of: attachMenu) { if attachMenu { handsFree?.end(why: "a sheet opened") } }
         .onChange(of: scenePhase) {
             handsFree?.scene(scenePhase)   // story #323: never in the background
@@ -854,7 +836,7 @@ struct BoardShellView: View {
                     await link.refresh()   // the relay's prompts (Allow / Deny with Face ID), for the strip's capsule
                     // to-do #305: the status read (push registration, the badge) through the relay too, less often
                     if Date().timeIntervalSince(statusAt) >= RelayBoard.statusEvery { statusAt = Date(); await monitor.tick() }
-                } else { await monitor.tick(); Shell.rememberIfCurrent(monitor.caps, for: ChatAppHost.config().baseURL) }
+                } else { await RelayBoard.refreshCards(monitor); Shell.rememberIfCurrent(monitor.caps, for: ChatAppHost.config().baseURL) }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -876,6 +858,30 @@ struct BoardShellView: View {
         return stopSign ? .stopSignOnly : .nothing
     }
 
+    /// What the board is told of the cards; nil until a status was read (it then shows its card as an older app's).
+    private var cardsScript: String? {
+        let m = model.monitor, road = RelayBoard.cardRoad(m)
+        guard m.caps.bridge || road == .paired else { return nil }
+        return BoardNative.cardsScript(road: road, device: BridgeDevice.kind ?? "", left: m.putAway)
+    }
+
+    /// His tap on the strip's button. The cards are read again behind the sheet: on the relay the status can be 2 minutes old.
+    private func openCards() {
+        cards = true
+        if RelayBoard.on() { Task { await model.monitor.tick() } }
+    }
+
+    /// The board's Leave it, on a card this device cannot answer: put away here, as the app's own Leave it. Nothing is
+    /// decided, so it is taken only while there is nowhere to decide.
+    private func leaveCard(_ id: String) {
+        Task { @MainActor in
+            let m = model.monitor
+            if !m.asks.contains(where: { $0.id == id }) { await m.tick() }
+            guard RelayBoard.cardRoad(m) == .none, let card = m.asks.first(where: { $0.id == id }) else { return }
+            m.hide(card)
+        }
+    }
+
     /// P3-R8: the board's "Allow or deny in the app" (a page message, so possibly not his tap): only while the app is in
     /// front and no sheet is up, after a fresh status read (never an empty sheet), and deaf to touch for 0.7 s.
     private func openCardsForPage() {
@@ -884,7 +890,7 @@ struct BoardShellView: View {
         let inFront = { UIApplication.shared.applicationState == .active }
         guard inFront(), !relay, !cards else { return }
         Task { @MainActor in
-            if RelayBoard.on() { await link.refresh() } else { await model.monitor.tick() }   // the relay's prompts, or the bridge's cards
+            await RelayBoard.refreshCards(model.monitor)
             guard inFront(), !relay, !cards else { return }
             cardsLocked = true
             cards = true
@@ -926,31 +932,63 @@ extension View {
     }
 }
 
-/// To-do #2251: whether the software keyboard is on screen, from UIKit's keyboard notifications (the strip under the
-/// board steps aside while it is, on an iPhone: BoardShellView.strip).
+/// The keyboard as the app knows it: on screen or not, from UIKit's keyboard notifications (to-do #2251: the strip under the
+/// board steps aside while it is, on an iPhone: BoardShellView.strip), and whether he types on a hardware one (to-do
+/// #3072: the board then puts the focus in its box on Reply; without one that would bring the keyboard over half the screen).
 @MainActor
 final class KeyboardWatch: ObservableObject {
     static let shared = KeyboardWatch()
+    enum State: String { case up, down, hardware }
     @Published private(set) var up = false
+    /// A hardware keyboard is connected (GameController), and no on-screen one has come up since: iOS can list one that is
+    /// not in use, and a keyboard over half the screen says so.
+    @Published private(set) var hardware = false
+    private var softSeen = false
+    private let connected: () -> Bool
     private var observers: [NSObjectProtocol] = []
 
-    init(center: NotificationCenter = .default) {
+    var state: State { up ? .up : hardware ? .hardware : .down }
+    /// For the page (board Utils/Dom.js fingerTyping, isTyping; `kb-up` is board.css's: a short board with the keyboard up).
+    var script: String { "window.nrKeyboard = \"\(state.rawValue)\"; try { document.documentElement.classList.toggle(\"kb-up\", \(up)); } catch (_) {}" }
+
+    /// A UI test says it itself (the simulator may count the Mac's keyboard).
+    nonisolated static func systemConnected() -> Bool {
+        UITestLaunch.active ? UITestLaunch.env("NR_HARDWARE_KEYBOARD") != nil : GCKeyboard.coalesced != nil
+    }
+
+    init(center: NotificationCenter = .default, connected: @escaping () -> Bool = KeyboardWatch.systemConnected) {
+        self.connected = connected
+        hardware = connected()
         observers.append(center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] n in
             let end = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
-            MainActor.assumeIsolated { self?.set(Self.isUp(end: end, screen: UIScreen.main.bounds)) }
+            MainActor.assumeIsolated { self?.moved(to: end, screen: UIScreen.main.bounds) }
         })
         observers.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.set(false) }
         })
+        for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.softSeen = false; self?.settle() }
+            })
+        }
     }
 
     private func set(_ v: Bool) { if up != v { up = v } }
+    private func settle() { let h = connected() && !softSeen; if hardware != h { hardware = h } }
+
+    private func moved(to end: CGRect?, screen: CGRect) {
+        let isUp = Self.isUp(end: end, screen: screen)
+        if isUp { softSeen = true } else if Self.shown(end: end, screen: screen) > 0 { softSeen = false }   // a hardware keyboard's bar
+        set(isUp); settle()
+    }
+
+    nonisolated static func shown(end: CGRect?, screen: CGRect) -> CGFloat {
+        guard let end, !end.isEmpty else { return 0 }
+        let shown = end.intersection(screen)
+        return shown.isNull ? 0 : shown.height
+    }
 
     /// A keyboard is up when its end frame covers at least 120 pt of the screen's bottom: a hardware keyboard's bar
     /// (about 55 pt) or a frame below the screen is not one.
-    nonisolated static func isUp(end: CGRect?, screen: CGRect) -> Bool {
-        guard let end, !end.isEmpty else { return false }
-        let shown = end.intersection(screen)
-        return !shown.isNull && shown.height >= 120
-    }
+    nonisolated static func isUp(end: CGRect?, screen: CGRect) -> Bool { shown(end: end, screen: screen) >= 120 }
 }

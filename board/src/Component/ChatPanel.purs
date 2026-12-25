@@ -35,7 +35,7 @@ import Data.Set as Set
 import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Bridge.NativeHelpers (maxDraft)
+import Bridge.NativeHelpers (CardsEvent, maxDraft)
 import Component.Outbox (pictureFailed)
 import Component.Unread as Unread
 import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayTroubles)
@@ -104,6 +104,7 @@ type Props =
   -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app's bundled board. `app`: a card's Allow / Deny is the app's
   -- | own sheet; `speak`: the app's dictation is offered (Speak / Stop), `listening` / `refining` its state, `dictNote` its line
   , app :: Boolean
+  , cardsAt :: CardsEvent -- to-do #3071: where the app answers a card on this device
   , speak :: Boolean
   -- | the app's attach menu (Screenshot of this screen, Photo Library, Take Photo, Choose Files) instead of the file picker
   , attachMenu :: Boolean
@@ -283,7 +284,8 @@ render p =
                 ]
             , if p.speak && not hfOn then   -- story #323 UI review 7: hands-free has its own switch and Stop
                 HH.button
-                  [ cls [ "speak", clsIf p.listening "on" ]
+                  -- to-do #3072: after a Reply, with nothing written yet, Speak is the next thing to tap
+                  [ cls [ "speak", clsIf p.listening "on", clsIf (isJust p.about && not p.listening && trim p.draft == "" && null p.shots) "next" ]
                   , HP.type_ HP.ButtonButton
                   , HE.onClick \_ -> MicToggle
                   , HP.disabled (p.sending || hfOn || (not p.listening && length p.draft > maxDraft)) -- P3-R3: past the start's cap nothing would match; C3-2: not while a send waits
@@ -292,7 +294,7 @@ render p =
                   , HP.attr (HH.AttrName "aria-pressed") (if p.listening then "true" else "false")
                   , testId "ai.chat.speak"
                   ]
-                  [ HH.text (if p.listening then "Stop" else "Speak") ]
+                  [ micIcon, HH.text (if p.listening then "Stop" else "Speak") ]
               else HH.text ""
             -- #527: the box that shows formatting (Utils.MessageBox) answers to the same properties and events; off (or on
             -- a page that cannot run it), the plain text box below, as it always was
@@ -393,7 +395,17 @@ render p =
       ]
   -- the plain words first, in normal text; then the raw command, small and monospace, cut to 3 lines (Show all opens it); then why
   holdBody h = cardView h.id (cardTextOf h)
+  -- to-do #3071: this device can answer no card (not paired, and the bridge takes none from it): never a button that
+  -- cannot work. What was stopped and why, where it can be answered, and Leave it.
   hold h
+    | p.app && p.cardsAt.road == "none" =
+        HH.div [ cls [ "card", "hold", "decide" ], testId ("ai.chat.hold." <> h.id), HP.id (domId ("ask:" <> h.id)) ]
+          [ HH.div [ cls [ "card-head" ] ] [ HH.text (holdHead h) ]
+          , holdBody (h { retry = false }) -- never "Let it retry?" where he cannot
+          , HH.div [ cls [ "hold-cannot" ], testId ("ai.chat.hold." <> h.id <> ".cannot") ] [ HH.text (cannotAnswer p.cardsAt.device) ]
+          , HH.div [ cls [ "card-send" ] ]
+              [ HH.button [ cls [ "deny" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HoldLeave h.id, testId ("ai.chat.hold." <> h.id <> ".leave") ] [ HH.text "Leave it" ] ]
+          ]
     | p.app =
         HH.div [ cls [ "card", "hold" ], testId ("ai.chat.hold." <> h.id), HP.id (domId ("ask:" <> h.id)) ]
           [ HH.div [ cls [ "card-head" ] ] [ HH.text (holdHead h) ]
@@ -707,6 +719,12 @@ itemView c = case c.it of
     Text t -> HH.text t
     Link u -> HH.a [ HP.href (Links.href u), HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ]
 
+-- | Speak's microphone (shown while Speak is the next thing to tap: board.css .speak.next).
+micIcon :: forall w i. HH.HTML w i
+micIcon =
+  SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, SA.classes [ HH.ClassName "mic-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+    [ SE.path [ HP.attr (HH.AttrName "d") "M8 1.5a2.25 2.25 0 0 1 2.25 2.25v4a2.25 2.25 0 0 1-4.5 0v-4A2.25 2.25 0 0 1 8 1.5zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5", HP.attr (HH.AttrName "fill") "none", HP.attr (HH.AttrName "stroke") "currentColor", HP.attr (HH.AttrName "stroke-width") "1.4", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
+
 -- | A card's "Other…" field (to-do #1290: focused and brought into view when it opens).
 otherId :: String -> Int -> String
 otherId id qi = "other-" <> id <> "-" <> show qi
@@ -721,6 +739,12 @@ holdHead h
   | h.worker /= "" = "Agent \"" <> h.worker <> "\" asks to use " <> h.tool
   | h.tool == "ExitPlanMode" = "Claude asks you to approve its plan"
   | otherwise = "Claude asks to use " <> h.tool
+
+-- | To-do #3071: the line on a card this device cannot answer (the app's own sheet says the same: BridgeChat AskCard.cannot).
+cannotAnswer :: String -> String
+cannotAnswer device =
+  let d = if device == "" then "device" else device
+  in "This " <> d <> " isn't paired, so it can't allow this. Answer it on the Mac, or pair this " <> d <> ": on the Mac's board open Settings, Connection, Pair a device. \"Leave it\" only hides this card here."
 
 -- | The card's buttons: the bridge's words (cardtext.mjs cardButtons), else these (an older bridge). The board's Allow
 -- | opens a confirmation on the Mac, so it gets "…".

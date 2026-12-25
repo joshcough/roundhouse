@@ -224,6 +224,7 @@ data Action
   | MicToggle
   | NativeEvent Event
   | AppCards
+  | HoldLeave String -- to-do #3071: Leave it on a card this device cannot answer (the app puts it away here)
   -- | The 📎 in the app: the app's own attach menu (Screenshot of this screen, Photo Library, Take Photo, Choose Files)
   | AppAttach
   -- | Story #323: the Hands-free switch; a press or a key anywhere while it is on ("tap" ends it, "switch" is the switch

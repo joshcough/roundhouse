@@ -251,6 +251,24 @@ export const growComposer = rule => () => {
 };
 
 export const touchKeyboard = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
+// To-do #3072: does the board bring up a keyboard over half the screen by putting the focus in a box? On a touch screen
+// yes, so a Reply there leaves the box alone and he speaks, or taps the box. Not touchKeyboard: an iPad with a Pencil or
+// a trackpad says "fine pointer" with no keyboard there. `m`: the device the app says it is ("" in a browser), whether
+// the app says a hardware keyboard is connected, the media query, and the touch points of what calls itself a Mac (an
+// iPad's browser does).
+export const fingersOnly = m => !m.hardware && (m.kind === "iPhone" || m.kind === "iPad" || (m.kind === "" && (m.coarse || (/^Mac/.test(m.platform) && m.touchPoints > 1))));
+const keyboardNow = () => ["up", "down", "hardware"].includes(globalThis.nrKeyboard) ? globalThis.nrKeyboard : ""; // the app says (BoardShell keyboardScript); "" in a browser
+export const fingerTyping = kind => () => fingersOnly({kind, hardware: keyboardNow() === "hardware", coarse: touchKeyboard(),
+  platform: (typeof navigator !== "undefined" && navigator.platform) || "", touchPoints: (typeof navigator !== "undefined" && navigator.maxTouchPoints) || 0});
+// He is typing already, so his keyboard is up: the app knows; in a browser, a text box had the focus when his finger
+// came down (the tap itself may move it).
+const typable = el => !!el && !el.readOnly && !el.disabled && (el.isContentEditable || el.localName === "textarea" || (el.localName === "input" && !/^(button|checkbox|radio|range|file|submit|reset|color)$/.test(el.type)));
+let typedAt = -1e9;
+export const watchTyping = () => {
+  if (typeof document === "undefined") return;
+  document.addEventListener("pointerdown", () => { typedAt = typable(document.activeElement) ? nowMs() : -1e9; }, {capture: true, passive: true});
+};
+export const isTyping = () => keyboardNow() ? keyboardNow() === "up" : typable(document.activeElement) || nowMs() - typedAt < 1500;
 // A lane's scroll back to its top (story #149: a story's page never opens mid-page). `slug`: the lane's (plan).
 export const scrollTopSel = sel => () => { const el = document.querySelector(sel); if (el) el.scrollTop = 0; };
 export const scrollTopOf = slug => () => {

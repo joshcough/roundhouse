@@ -1,0 +1,3 @@
+- On a phone or tablet, Reply no longer brings up the keyboard: it shows what you reply to, and Speak is the next thing to tap. A tap in the box types; with a hardware keyboard, or while you are typing, the box takes the focus as before.
+- In the app, a card this device cannot answer says so and where to answer it, with Leave it, in place of a button that could not work. The command and the reason on a card are easier to read.
+- On an iPad on its side, Send stays above the keyboard while you type in a narrow Chat lane.

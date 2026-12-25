@@ -15,7 +15,13 @@ public struct PhoneApprovalsView: View {
     @State private var open: PushOpenCard?
     @State private var openNote: String?
 
-    public init(link: PhoneLink, open: PushOpenCard? = nil) { self.link = link; _open = State(initialValue: open) }
+    /// To-do #3071: the bridge's open cards, where the app reads them on the Mac's address: one whose prompt has not come
+    /// is shown too, with where to answer it, so a card he was sent here for is never missing.
+    let monitor: BridgeMonitor?
+
+    public init(link: PhoneLink, open: PushOpenCard? = nil, monitor: BridgeMonitor? = nil) { self.link = link; self.monitor = monitor; _open = State(initialValue: open) }
+
+    private var notHere: [AskCard] { monitor.map { link.notHere($0.asks) } ?? [] }
 
     public var body: some View {
         List {
@@ -28,9 +34,10 @@ public struct PhoneApprovalsView: View {
                 }
             } else if let p = link.paired {
                 Section {
-                    if link.prompts.isEmpty { Text("Nothing waits for you.").foregroundStyle(.secondary) }
+                    if link.prompts.isEmpty && notHere.isEmpty { Text("Nothing waits for you.").foregroundStyle(.secondary) }
                     if let h = link.handledElsewhere { Text(h).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.handledElsewhere") }
                     ForEach(link.prompts) { pr in row(pr) }
+                    if let monitor { ForEach(notHere) { PermissionCardView(card: $0, monitor: monitor, buttonHeight: 44, cannot: AskCard.notHereYet, offersAllow: false) } }
                 } header: { Text("Waiting for your OK") } footer: { Text("Paired (code \(p.code)) through \(p.relay)") }
                 Section { Button("Forget this Mac", role: .destructive) { link.forget() } }
             } else {
@@ -71,8 +78,8 @@ public struct PhoneApprovalsView: View {
                 .font(.caption).foregroundStyle(.secondary)
             if !pr.allowable { Text("Too long to show in full here: allow it on the Mac.").font(.caption).foregroundStyle(.orange) }
             HStack {
-                Button("Deny", role: .destructive) { decide(pr, false) }.buttonStyle(.bordered)
-                Button("Allow") { decide(pr, true) }.buttonStyle(.borderedProminent).disabled(!pr.allowable)
+                Button(role: .destructive) { decide(pr, false) } label: { Text("Deny").frame(minHeight: 32) }.buttonStyle(.bordered)
+                Button { decide(pr, true) } label: { Text("Allow").frame(minHeight: 32) }.buttonStyle(.borderedProminent).disabled(!pr.allowable)
             }.disabled(busy.contains(pr.ask))
         }
     }

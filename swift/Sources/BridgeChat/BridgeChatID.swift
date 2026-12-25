@@ -96,6 +96,8 @@ public enum BridgeChatID {
     public static let askBlurb = "ai.ask.blurb"
     public static let askAllow = "ai.ask.allow"
     public static let askDeny = "ai.ask.deny"
+    /// To-do #3071: the line on a card this device cannot allow: where it can be answered.
+    public static let askCannot = "ai.ask.cannot"
     public static let askResult = "ai.ask.result"
     /// A question card (work-ready plan A2): the card, option k of question q (value `selected` or empty), Other… and its
     /// field for question q, Send (a multi-part or multi-select card), the line when an answer did not go through.

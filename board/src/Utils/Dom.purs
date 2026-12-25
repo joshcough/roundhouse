@@ -11,6 +11,9 @@ module Utils.Dom
   , backToLanePlace
   , scrollTopSel
   , touchKeyboard
+  , fingerTyping
+  , isTyping
+  , watchTyping
   , flashById
   , focusById
   , focusMoved
@@ -136,6 +139,14 @@ foreign import boundingRect :: Element -> Effect Box
 foreign import growComposer :: (Number -> Number -> Number) -> Effect Unit
 -- | A touch screen's own keyboard: no hover and a coarse pointer (an iPhone; an iPad with no trackpad). Read per key.
 foreign import touchKeyboard :: Effect Boolean
+
+-- | To-do #3072: on this device (Utils.Meta.deviceKind) the focus in a box brings a keyboard over half the screen: a
+-- | touch screen with no hardware keyboard the app knows of.
+foreign import fingerTyping :: String -> Effect Boolean
+
+-- | His keyboard is up already: he was typing. `watchTyping` once, at the start.
+foreign import isTyping :: Effect Boolean
+foreign import watchTyping :: Effect Unit
 foreign import onControl :: Event -> Boolean
 foreign import pointerButton :: Event -> Int
 foreign import pointerButtons :: Event -> Int

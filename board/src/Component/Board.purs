@@ -21,7 +21,7 @@ import Control.Alt ((<|>))
 
 import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, decodeAttachEvent, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
+import Bridge.NativeHelpers (CardsEvent, HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, noCards, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak)
 import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
@@ -171,7 +171,7 @@ import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
 import Utils.CardDrag as CardDrag
-import Utils.Dom (pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, touchKeyboard, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, touchKeyboard, fingerTyping, isTyping, watchTyping, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.MessageBox as MessageBox
@@ -412,6 +412,7 @@ type State =
   , starError :: Maybe { text :: String, at :: Number }
   -- | Step 4 (docs/plans/2026-12-11-native-shell.md): the app offers its dictation; it listens; the Mac refines; its note
   , speak :: Boolean
+  , cardsAt :: CardsEvent -- to-do #3071: where the app answers a card on this device, and the ones put away here
   -- | the app's own attach menu replaces the file picker (a screenshot of the app is one of its items)
   , attachMenu :: Boolean
   , listening :: Boolean
@@ -689,6 +690,7 @@ initialState i =
   , starring: []
   , starError: Nothing
   , speak: false
+  , cardsAt: noCards
   , attachMenu: false
   , listening: false
   , refining: false
@@ -997,8 +999,8 @@ header s =
             Just t -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.questions", HP.attr (HH.AttrName "aria-label") (t.short <> t.rest) ] [ HH.text t.short, HH.span [ cls [ "q-rest" ] ] [ HH.text t.rest ] ]
             Nothing -> HH.text ""
         , case s.status of
-            Just st | st.macConfirm && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny: in Chat" else " cards to allow or deny: in Chat")) ]
-            Just _ | s.native && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AppCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny" else " cards to allow or deny")) ]
+            Just st | st.macConfirm && not (s.native && s.cardsAt.road == "none") && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card to allow or deny: in Chat" else " cards to allow or deny: in Chat")) ]
+            Just _ | s.native && not (null (openHolds s)) -> HH.button [ cls [ "cards", "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AppCards, testId "board.cards" ] [ HH.text (show (length (openHolds s)) <> (if length (openHolds s) == 1 then " card " else " cards ") <> (if s.cardsAt.road == "none" then "waiting" else "to allow or deny")) ]
             Just st | not (null st.holds) -> HH.span [ cls [ "cards" ], testId "board.cards" ] [ HH.text (show (length st.holds) <> (if length st.holds == 1 then " card waiting in the app" else " cards waiting in the app")) ]
             _ -> HH.text ""
         ]
@@ -1344,7 +1346,7 @@ panesView s =
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords (projCtx s) s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1601,7 +1603,7 @@ changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
-openHolds s = filter (\h -> not (elem h.id s.answered)) (maybe [] _.holds s.status)
+openHolds s = filter (\h -> not (elem h.id s.answered || elem h.id s.cardsAt.left)) (maybe [] _.holds s.status)
 
 -- | The question cards still open (answered here: gone at once, before the next status poll says so).
 openCards :: State -> Array QuestionCard
@@ -1814,6 +1816,7 @@ handleAction = case _ of
       void $ H.subscribe (HQE.eventListener (EventType "nr-native") (Window.toEventTarget win) (Just <<< NativeEvent))
       liftEffect (Native.post helloMessage) -- to-do #352: the shell answers with its profiles and switches (a `shell` event)
     void $ H.subscribe (HQE.eventListener (EventType "resize") (Window.toEventTarget win) (const (Just Resized)))
+    liftEffect watchTyping -- to-do #3072: Reply keeps a keyboard that is up, and never brings one up on a touch screen
     liftEffect watchUserScroll -- to-do #1013: no follow-the-end while his finger or its fling moves a list
     presses <- liftEffect HS.create -- to-do #1257: a note's long press, from passive listeners on the document
     void $ H.subscribe presses.emitter
@@ -2370,10 +2373,13 @@ handleAction = case _ of
   TapAnywhere e -> do
     s <- H.get
     when (isJust s.reactOpen && not (inReactBar e)) (H.modify_ _ { reactOpen = Nothing } *> barClosed)
-  ReplyTo r -> do -- the composer with the chip; the send carries replyTo {kind, id}
-    H.modify_ _ { replying = Just r, replyComment = false, reactOpen = Nothing }
-    showChat
-    liftEffect (focusById "composer")
+  -- the composer with the chip; the send carries replyTo {kind, id}. To-do #3072 ("the keyboard immediately pops up"): on
+  -- a touch screen the box is left without the focus, so no keyboard: Speak stands ready beside it (ChatPanel's `next`),
+  -- and a tap in the box types. Where he has keys, or is typing already, the box takes the focus as it always did.
+  ReplyTo r -> do
+    fingers <- liftEffect (deviceKind >>= fingerTyping)
+    typing <- liftEffect isTyping
+    replyTo r (not fingers || typing)
   ClearAsk -> H.modify_ _ { replying = Nothing, replyComment = false }
   ReplyAnswers on -> H.modify_ _ { replyComment = not on }
   -- #1999: a tap on an option of a question in a note: his answer (the row's own send). #2005: it goes through Send's
@@ -2969,6 +2975,7 @@ handleAction = case _ of
         H.modify_ _ { shotSaid = v.line <#> \l -> { text: l.text, go: l.go, at: now } }
         liftEffect (placeQuiet "shot-said")
   NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
+  NativeEvent e | Just c <- decodeCardsEvent (Native.eventDetail e) -> H.modify_ _ { cardsAt = c } -- to-do #3071
   NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do -- to-do #352: the app's profiles and switches
     liftEffect (Kept.prune (Native.eventDetail e)) -- to-do #766: nothing stays kept of a profile that is gone
     liftEffect (Kept.pruneKeys (Native.eventDetail e) >>= History.prune) -- story #213: nor its chat history
@@ -3034,6 +3041,9 @@ handleAction = case _ of
   AppCards -> do
     s <- H.get
     when s.native (liftEffect (Native.post cardsMessage))
+  HoldLeave id -> do -- to-do #3071: the app puts it away and says so (cardsAt.left)
+    s <- H.get
+    when (s.native && s.cardsAt.road == "none") (liftEffect (Native.post (leaveCardMessage id)))
   AppAttach -> do
     s <- H.get
     when (s.native && s.attachMenu) $
@@ -3586,8 +3596,8 @@ key = case _ of
   ReplyKey -> do -- #2013, reply everywhere: the row under the cursor (a to-do, a Work row or an MR), else Claude's last note
     s <- H.get
     case cursorReply s of
-      Just r -> handleAction (ReplyTo r)
-      Nothing -> for_ (lastNoteReply s.rows) \r -> handleAction (ReplyTo r)
+      Just r -> replyTo r true -- a key was pressed: he has a keyboard
+      Nothing -> for_ (lastNoteReply s.rows) \r -> replyTo r true
   TickKey -> do
     s <- H.get
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
@@ -4474,7 +4484,7 @@ captureShow a r = do
   s <- H.get
   for_ s.capture \c -> liftEffect (PicCache.revoke c.shot.url) -- another picture chosen
   url <- maybe (pure "") (liftEffect <<< PicCache.blobUrl <<< toBlob) r.file
-  touch <- liftEffect touchKeyboard
+  touch <- liftEffect (deviceKind >>= fingerTyping)
   let n = s.shotN + 1
   H.modify_ \st -> (closePopovers st)
     { shotN = n
@@ -4722,6 +4732,13 @@ showChat = do
   -- room for one lane, another lane on screen: showing Chat there means selecting it
   s <- H.get
   when (not (chatOn s)) (selectPane Chat)
+
+-- | A Reply: Chat on screen with the chip of what is replied to; `focus`: the box takes the focus (Action ReplyTo).
+replyTo :: forall o m. MonadAff m => MonadBridge m => Reply -> Boolean -> H.HalogenM State Action () o m Unit
+replyTo r focus = do
+  H.modify_ _ { replying = Just r, replyComment = false, reactOpen = Nothing }
+  showChat
+  when focus (liftEffect (focusById "composer"))
 
 -- | `c` (#2021, BoardHelpers.chatKey): Chat waiting behind its chip comes on screen as a tap on the chip does; on screen
 -- | it is hidden (refused when it is the only lane shown); hidden it is shown.

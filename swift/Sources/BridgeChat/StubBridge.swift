@@ -66,6 +66,7 @@ public final class StubBridge: @unchecked Sendable {
     private var todoRows: [[String: Any]] = []
     private var questionCards: [[String: Any]] = []
     private var askCards: [[String: Any]] = []
+    private var relayMessages: [String: [String]] = [:]
     private var _askDecisions: [(id: String, decision: String)] = []
     private var todosLast = 0
     private var todoUnblockRefused = false
@@ -297,6 +298,8 @@ public final class StubBridge: @unchecked Sendable {
     /// Question cards the status lists in `cards` (the bridge's shape: id, kind "question", questions [{question, header,
     /// multiSelect, options [{label, description}]}], app, expiresAt). `POST /v1/asks/<id>` with {answers} closes one, as the bridge does.
     public func setQuestionCards(_ cards: [[String: Any]]) { lock.lock(); questionCards = cards; lock.unlock() }
+    /// To-do #3071: this stub is a relay too: what a device reads on `topic` (sealed messages, as the bridge posts them).
+    public func setRelayMessages(_ topic: String, _ bodies: [String]) { lock.lock(); relayMessages[topic] = bodies; lock.unlock() }
     /// Open permission cards (the status answer's `asks`: [{id, kind: "permission"|"blocked", tool, summary, what?, expiresAt}]):
     /// the window's Allow/Deny cards, drawn as the bridge would list them. Nothing here decides one.
     public func setAskCards(_ cards: [[String: Any]]) { lock.lock(); askCards = cards; lock.unlock() }
@@ -490,6 +493,11 @@ public final class StubBridge: @unchecked Sendable {
         let ok = "application/json"
         lock.lock(); let questionPost = path.hasPrefix("/v1/asks/") && questionCards.contains { $0["id"] as? String == String(path.dropFirst(9)) }; lock.unlock()
         switch (r.method, path) {
+        case ("GET", _) where path.hasSuffix("/json") && !path.hasPrefix("/v1/"):   // a relay's poll (setRelayMessages)
+            lock.lock(); defer { lock.unlock() }
+            let topic = String(path.dropFirst().dropLast(5)), since = query.split(separator: "&").first { $0.hasPrefix("since=") }.flatMap { Int($0.dropFirst(6)) } ?? 0
+            let rows = (relayMessages[topic] ?? []).enumerated().filter { since > 1_000_000_000 || $0.offset + 1 > since }
+            return (200, ok, rows.map { Self.json(["id": String($0.offset + 1), "event": "message", "message": $0.element]) }.joined(separator: "\n"))
         case ("GET", "/v1/status"):
             lock.lock(); defer { lock.unlock() }
             var st: [String: Any] = ["now": ["text": _workerStatus, "t": Date().timeIntervalSince1970 * 1000], "recent": [],

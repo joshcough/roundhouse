@@ -36,6 +36,9 @@ public struct Seed {
     public var anthropic: String?
     /// The app ends, and so the test fails, at the first request that would leave this machine (`NR_LOCAL_ONLY`).
     public var localOnly = false
+    /// To-do #3072: the app starts as if a hardware keyboard were connected (`NR_HARDWARE_KEYBOARD`). A UI test never asks the
+    /// system: the simulator may count the Mac's own keyboard as one.
+    public var hardwareKeyboard = false
 
     public init(defaults: [String: Any] = [:], chat: [String: [[String: Any]]] = [:], bridge: String? = "http://127.0.0.1:9",
                 keepState: Bool = false, numberedChat: Bool = false, fakeInput: String? = nil, extraArguments: [String] = [],
@@ -69,6 +72,7 @@ public enum UITestSupport {
         if let r = seed.pairing { env["NR_SEED_PAIRING"] = r }
         if let a = seed.anthropic { env["NR_STUB_ANTHROPIC"] = a }
         if seed.localOnly { env["NR_LOCAL_ONLY"] = "1" }
+        if seed.hardwareKeyboard { env["NR_HARDWARE_KEYBOARD"] = "1" }
         app.launchEnvironment = env
         app.launch()
         return app

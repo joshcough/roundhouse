@@ -13,6 +13,9 @@ final class BoardNativeTests: XCTestCase {
 
     func testTheMessagesTheAppTakes() {
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "cards"]), .cards)
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "cards", "leave": "ask-1"]), .leaveCard("ask-1"))   // to-do #3071
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "cards", "leave": ""]))
+        XCTAssertNil(BoardNative.message(["v": 1, "op": "cards", "leave": 7]))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "attach"]), .attach)
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "share", "name": "roundhouse-chat-2026-12-17-1504.md", "text": "# Chat"]), .share(name: "roundhouse-chat-2026-12-17-1504.md", text: "# Chat"))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": "fix the"]), .dictation(.start, draft: "fix the"))

@@ -21,6 +21,7 @@ import Foundation
 ///                        readings (1 is the first) are cut off halfway as if he spoke over them
 ///   NR_PUSH_TAP          JSON userInfo of a tapped push (`{"todo": 7}`): BridgePush.enable routes it as a real tap (O3)
 ///   NR_STUB_ANTHROPIC    the address of a StubAnthropic on this machine: Anthropic is reached there (any other address is ignored)
+///   NR_HARDWARE_KEYBOARD the app says a hardware keyboard is connected (to-do #3072); without it a UI test has none
 ///   NR_LOCAL_ONLY        the app ends at the first request that would leave this machine (LocalOnlyGuard)
 public enum UITestLaunch {
     /// Also true in a hosted XCTest process, which launches the app too.

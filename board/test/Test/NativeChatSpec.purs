@@ -6,7 +6,7 @@ module Test.NativeChatSpec where
 import Prelude
 
 import Bridge.Native as Native
-import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
+import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.ChatHelpers (SendPlan(..), dictatedDraft, sendPlan, sendWaitMs, sendsAgain)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
@@ -43,6 +43,12 @@ spec = describe "the app's native chat pieces (step 4)" do
     decodeRoadEvent (j "{\"kind\":\"road\",\"road\":\"direct\",\"host\":\"mac\"}")
       `shouldEqual` Just { road: "direct", host: "mac", why: "", net: "", tried: 0.0 }
     decodeRoadEvent (j "{\"kind\":\"attach\"}") `shouldEqual` Nothing
+  it "to-do #3071: where the app answers a card, and Leave it on one it cannot answer" do
+    decodeCardsEvent (j "{\"kind\":\"cards\",\"road\":\"none\",\"device\":\"iPad\",\"left\":[\"ask-1\",2]}")
+      `shouldEqual` Just { road: "none", device: "iPad", left: [ "ask-1" ] }
+    decodeCardsEvent (j "{\"kind\":\"cards\"}") `shouldEqual` Just { road: "", device: "", left: [] }
+    decodeCardsEvent (j "{\"kind\":\"road\",\"road\":\"direct\"}") `shouldEqual` Nothing
+    stringify (leaveCardMessage "ask-1") `shouldEqual` "{\"v\":1,\"op\":\"cards\",\"leave\":\"ask-1\"}"
   it "the messages: a start carries the box, stop and cancel do not, the cards message is only an op" do
     stringify (dictationMessage "start" "hello") `shouldEqual` "{\"v\":1,\"op\":\"dictation\",\"action\":\"start\",\"draft\":\"hello\"}"
     stringify (dictationMessage "stop" "hello") `shouldEqual` "{\"v\":1,\"op\":\"dictation\",\"action\":\"stop\"}"

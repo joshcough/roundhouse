@@ -436,6 +436,7 @@ import {boardLocalRouteOk, TERMINAL_TEXT_MAX} from "./board.mjs";
 import {FILE_MAX, FILES_PER_MIN, FILE_TYPE, FILE_LINE_RE, keepFile, pathsAsk, dropPaths} from "./files.mjs"; // story #277
 import {CF_FILE, cfCredentials, cfUsage} from "./cfusage.mjs";
 import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
+import {withoutShotFrom} from "./shot-lines.mjs"; // story #512
 import {repeatsOf, tapRow} from "./repeat.mjs"; // to-do #2448: a chat message of his that repeats one from the last day; #2476: never a board tap
 import {USER_REF, cap} from "./user-name.mjs";
 import {blockingStdio} from "./stdio.mjs";
@@ -2118,7 +2119,7 @@ function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note =
 // a To-do row (Reply on it); the id must name a stored row and the snippet is always its stored title (a client's is ignored),
 // else the quote is dropped; the watcher prints "TERMINAL MSG #n [app]: [re to-do #<id> "<title>"] text". A missing
 // msg/note snippet is filled from the stored row/note.
-function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").trim().replace(APP_TAG_RE, "").replace(/\(screenshot: [^)]*\)/g, "").replace(FILE_LINE_RE, "").replace(/\s+/g, " ").trim().replace(/^\(screenshot only\)$/, "\u{1F4F7} picture").replace(/^\(file only\)$/, "a file"); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
+function replySnippet(text) { const t = withoutShotFrom(text).replace(/<context>[\s\S]*?<\/context>/g, "").trim().replace(APP_TAG_RE, "").replace(/\(screenshot: [^)]*\)/g, "").replace(FILE_LINE_RE, "").replace(/\s+/g, " ").trim().replace(/^\(screenshot only\)$/, "\u{1F4F7} picture").replace(/^\(file only\)$/, "a file"); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
 const rowTitle = t => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > 160 ? s.slice(0, 159).trimEnd() + "\u2026" : s; }; // a Work or MR row's own title, on one line
 // Every stored quote carries `who`, the words its strip names (served.mjs replyWho; to-do #179): clients draw it.
 const REPLY_REFUSED = {error: {code: "bad-reply", message: "the message quotes something the bridge does not have or take, so it was not sent"}}; // to-do #195: never a silent drop to a plain message
@@ -3893,7 +3894,7 @@ function questionReplied(replyTo, text = "", answers, app = "") {
     if (row && todoIsCardQuestion(row)) { // a card's row: the card is answered (its row closes with it)
       const a = asks.get(row.ask);
       if (row.done || !a || a.kind !== "question" || a.status !== "open" || Date.now() >= a.expiresAt || a.questions.length !== 1) return none;
-      const asksBack = replyAsks(text), q = a.questions[0], label = pick || questionPick(row, text) || (answers === true && !asksBack ? String(text).replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim().slice(0, 1000) : "");
+      const asksBack = replyAsks(text), q = a.questions[0], label = pick || questionPick(row, text) || (answers === true && !asksBack ? withoutShotFrom(text).replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim().slice(0, 1000) : "");
       if (!label) return asksBack ? {...none, stillOpen: [{todo: row.id, card: true}]} : none; // to-do #2487: he asked back; the card waits
       cardAnswered(a, {[q.question]: label}, a.app, {note: false});
       console.log(`to-do #${row.id} [question] card ${a.id} answered in the chat`);

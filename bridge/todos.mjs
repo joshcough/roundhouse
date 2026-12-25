@@ -181,6 +181,7 @@ import {agentStuck} from "./agents.mjs";
 import {storyRef} from "./stories-store.mjs";
 import {parseEvery, nextDue, everyText} from "./recur.mjs";
 import {jobPartsParse, jobPartAct, jobPartAssign, jobPartsSettle, jobPartsAllDone, jobPartsHasOpen, jobPartsServed, jobPartNext} from "./todo-job-parts.mjs";
+import {withoutShotFrom} from "./shot-lines.mjs";
 import {TODO_SOURCE_TAGS, todoTag as tagOf, TODO_TABS, todoTab as tabOf, laterTag, TODO_HAND_ACTIONS, TODO_LATER_KINDS, todoHandRefusal as refusalOf, todoActions as actionsOf, TODO_STATUS_TONES, todoStatus, todoPriorityRank, todoDepths, sortTodos, notBeforeText, todoRepeatText, startText, runText} from "../views/todos.mjs";
 // Thin bridge M2 (views/todos.mjs): the order, tab, tag, hand actions and status chip are made there, from the served row.
 export {TODO_SOURCE_TAGS, TODO_TABS, TODO_HAND_ACTIONS, TODO_LATER_KINDS, TODO_STATUS_TONES, todoStatus, todoPriorityRank};
@@ -2295,8 +2296,8 @@ export const questionPick = (t, text) => { const k = optionKey(text); return k ?
 // starts with a question word (after trimming; the lines that carry his pictures and files aside). A plain yes ("do it")
 // is an answer, not a question. Such a reply stays a message on the question, which stays open.
 const ASKS_RX = /^(?:what|why|how|which|who|when|where|can|could|does|do|is|are)\b/i;
-export const replyAsks = text => { const s = String(text || "").replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); return !!s && !PLAIN_YES_RX.test(s) && (/\?$/.test(s) || ASKS_RX.test(s)); };
-const freeAnswer = text => { const s = String(text || "").replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); /* his words only: the lines that carry his pictures and files are not the answer */ return s.length > QUESTION_FREE_ANSWER_MAX ? s.slice(0, QUESTION_FREE_ANSWER_MAX - 1).trimEnd() + "…" : s; };
+export const replyAsks = text => { const s = withoutShotFrom(text).replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); return !!s && !PLAIN_YES_RX.test(s) && (/\?$/.test(s) || ASKS_RX.test(s)); };
+const freeAnswer = text => { const s = withoutShotFrom(text).replace(/^\((?:screenshot|file): [^\n]*\)$/gm, "").replace(/\s+/g, " ").trim(); /* his words only: the lines that carry his pictures and files are not the answer */ return s.length > QUESTION_FREE_ANSWER_MAX ? s.slice(0, QUESTION_FREE_ANSWER_MAX - 1).trimEnd() + "…" : s; };
 export function todosQuestionsAnswered(box, {note = 0, todo = 0} = {}, now = Date.now(), text = "", {answers} = {}) {
   const out = [];
   if (answers === false) return out; // story #361: he said it is only a comment

@@ -16,7 +16,7 @@ import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 
 o :: Outgoing
-o = { key: 1, text: "ship it", words: "ship it", pics: 0, reply: Nothing, answers: Nothing, chip: Nothing, qid: Nothing, at: 1000.0, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+o = { key: 1, text: "ship it", words: "ship it", pics: 0, reply: Nothing, answers: Nothing, chip: Nothing, qid: Nothing, capture: false, at: 1000.0, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
 
 mine :: Int -> Number -> String -> ThreadRow
 mine id t text = Msg { id, t, text, device: Nothing, receivedAt: Just t, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
@@ -49,4 +49,6 @@ spec = describe "Send queues (#1999)" do
     let q = [ o, o { key = 2, text = "Gold", words = "Gold", reply = Just (fromString "x"), answers = Just true, chip = Just "Re: #30", pics = 1, qid = Just 30 } ]
     let shown = map (\x -> x { reply = stringify <$> x.reply })
     shown (decodeOutbox (encodeOutbox q)) `shouldEqual` shown q
+    -- story #512: a screenshot sent from another screen is still one after a reload (a refusal never goes to the box)
+    map _.capture (decodeOutbox (encodeOutbox [ o { capture = true }, o { key = 2 } ])) `shouldEqual` [ true, false ]
     shown (decodeOutbox "not json") `shouldEqual` []

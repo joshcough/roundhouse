@@ -52,6 +52,8 @@ type Outgoing =
   , chip :: Maybe String
   -- | #2005: the note question row (--ask) this answers: an option tapped in a note goes through the queue too
   , qid :: Maybe Int
+  -- | story #512: a screenshot sent from another screen; a refusal goes to its own line, never into the message box
+  , capture :: Boolean
   , at :: Number
   , tries :: Int
   , nextAt :: Number
@@ -132,6 +134,7 @@ encodeOutbox q = stringify (fromArray (map one q))
       <> maybe [] (\a -> [ Tuple "answers" (fromBoolean a) ]) o.answers
       <> maybe [] (\c -> [ Tuple "chip" (fromString c) ]) o.chip
       <> maybe [] (\q -> [ Tuple "qid" (fromNumber (toNumber q)) ]) o.qid
+      <> (if o.capture then [ Tuple "capture" (fromBoolean true) ] else [])
 
 decodeOutbox :: String -> Array Outgoing
 decodeOutbox s = fromMaybe [] (parse s >>= toArray) # map one # catMaybes # filter (\o -> o.text /= "")
@@ -141,7 +144,7 @@ decodeOutbox s = fromMaybe [] (parse s >>= toArray) # map one # catMaybes # filt
     key <- int o "key"
     text <- str o "text"
     at <- num o "at"
-    pure { key, text, words: fromMaybe text (str o "words"), pics: fromMaybe 0 (int o "pics"), reply: field o "reply", answers: bool o "answers", chip: str o "chip", qid: int o "qid", at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+    pure { key, text, words: fromMaybe text (str o "words"), pics: fromMaybe 0 (int o "pics"), reply: field o "reply", answers: bool o "answers", chip: str o "chip", qid: int o "qid", capture: bool o "capture" == Just true, at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
 
 -- | #2005: the note questions whose answer waits in the queue, with the option (the note's card says so, no buttons:
 -- | a second tap can never send it twice).
@@ -153,7 +156,7 @@ queuedAnswers = catMaybes <<< map \o -> o.qid <#> \id -> { id, option: o.words }
 answerOf :: { key :: Int, id :: Int, option :: String, question :: String, reply :: Json, at :: Number } -> Array Outgoing -> Maybe Outgoing
 answerOf a q
   | any (\o -> o.qid == Just a.id) q = Nothing
-  | otherwise = Just { key: a.key, text: a.option, words: a.option, pics: 0, reply: Just a.reply, answers: Nothing, chip: Just ("Claude asked: " <> a.question), qid: Just a.id, at: a.at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+  | otherwise = Just { key: a.key, text: a.option, words: a.option, pics: 0, reply: Just a.reply, answers: Nothing, chip: Just ("Claude asked: " <> a.question), qid: Just a.id, capture: false, at: a.at, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
 
 -- | #2005: how long the empty-box line stays after a tap on Send.
 emptyHintMs :: Number

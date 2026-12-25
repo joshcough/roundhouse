@@ -284,6 +284,14 @@ reviewer who walks it as a new user before merge.
 - Files: `app/App/Sources/BoardNative.swift`, `BoardShell.swift`, `app/App/Tests`, `app/changelog.d/`.
 - One app build and install. He sends one from Work on his iPhone: AC5 (see the two taps, above).
 
+- Phases 2 and 3 as built (2026-12-25), where they differ from or add to the lines above: a browser, and an app that does
+  not offer `capture`, has no button until phase 4. When the app takes no picture (something of its own covers the board)
+  or does not answer in 5 seconds, a line says so and no sheet opens. The status line says "Screenshot not sent yet, but
+  kept: <why>", with Try now filled and Discard at the other end; it takes the lowest place that covers no button
+  (`Utils/Quiet.js`) and keeps it from "Sending" to "Sent". One capture at a time: the button is off, with the reason in
+  its title, while a sheet is open or an upload is going. The bridge's copy of the new line's pattern is
+  `bridge/shot-lines.mjs`.
+
 ### Phase 4: browsers (1 day)
 
 - `getDisplayMedia` behind the same button; the size asked for; the first frame, then stop. "Choose a picture" where

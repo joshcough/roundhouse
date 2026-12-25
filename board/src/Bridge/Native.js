@@ -94,7 +94,7 @@ export const blobUrlImpl = mime => b64 => () => {
 const nativeHandler = () => webkitHandler("nrNative") || (link() && link().native) || null;
 // Story #323: outside the app only, a stand-in for the app's hands-free half (the screenshots run for the UI review sets
 // it before the page loads): `globalThis.nrNativeStandIn = {features: {handsFree: true}, postMessage}`. It offers
-// hands-free alone and is given only the `op: "handsfree"` messages. Inside the app it is never looked at.
+// hands-free and (story #512) `capture`, and is given only those messages. Inside the app it is never looked at.
 const standIn = () => {
   try { const s = !inApp() && globalThis.nrNativeStandIn; return (s && typeof s.postMessage === "function") ? s : null; } catch (_) { return null; }
 };
@@ -103,12 +103,13 @@ export const featuresImpl = () => {
     const f = inApp() && nativeHandler() ? globalThis.nrNativeFeatures : null;
     const s = standIn();
     return {dictation: !!(f && f.dictation === true), attach: !!(f && f.attach === true),
-      handsFree: !!(f && f.handsFree === true) || !!(s && s.features && s.features.handsFree === true)};
-  } catch (_) { return {dictation: false, attach: false, handsFree: false}; }
+      handsFree: !!(f && f.handsFree === true) || !!(s && s.features && s.features.handsFree === true),
+      capture: !!(f && f.capture === true) || !!(s && s.features && s.features.capture === true)};
+  } catch (_) { return {dictation: false, attach: false, handsFree: false, capture: false}; }
 };
 export const postImpl = m => () => {
   const s = standIn();
-  if (s && m && m.op === "handsfree") { try { s.postMessage(m); } catch (_) { /* the stand-in went away */ } return; }
+  if (s && m && (m.op === "handsfree" || m.op === "capture")) { try { s.postMessage(m); } catch (_) { /* the stand-in went away */ } return; }
   const h = inApp() || !webkitHandler("nrNative") ? nativeHandler() : null; // the app's handler only in the app's page
   if (!h) return;
   try { h.postMessage(m); } catch (_) { /* the app went away: nothing to do */ }

@@ -72,10 +72,16 @@ final class BoardNativeTests: XCTestCase {
         XCTAssertFalse(BoardShell.accepts(mainFrame: true, scheme: "http", host: "127.0.0.1", port: 8788))
     }
 
+    /// Story #512: the board's camera button.
+    func testTheCaptureMessage() {
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "capture"]), .capture)
+        XCTAssertNil(BoardNative.message(["v": 2, "op": "capture"]))
+    }
+
     func testTheFeaturesScript() {
-        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, sharePicture: true, handsFree: false});")
-        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true, share: true, sharePicture: true, handsFree: false});")
-        XCTAssertEqual(BoardNative.featuresScript(dictation: true, handsFree: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, sharePicture: true, handsFree: true});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, sharePicture: true, capture: true, handsFree: false});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: false), "window.nrNativeFeatures = Object.freeze({dictation: false, attach: true, share: true, sharePicture: true, capture: true, handsFree: false});")
+        XCTAssertEqual(BoardNative.featuresScript(dictation: true, handsFree: true), "window.nrNativeFeatures = Object.freeze({dictation: true, attach: true, share: true, sharePicture: true, capture: true, handsFree: true});")
     }
 
     /// The attach menu's pictures (msg #470): a PNG or JPEG goes as it is, base64, in one `nr-native` attach event;

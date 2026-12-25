@@ -26,6 +26,8 @@ enum BoardNative {
         case dictation(Action, draft: String)
         case cards
         case attach
+        /// story #512: the board's camera button: a picture of the screen as it is now (PageScreenshot.captureScript)
+        case capture
         /// story #152: Save transcript's file, handed to the app's own share sheet (name: a plain file name; text: Markdown)
         case share(name: String, text: String)
         /// to-do #2299: a chat picture's own bytes, handed to the share sheet (Save Image, AirDrop…); name: its file name
@@ -40,7 +42,7 @@ enum BoardNative {
     enum HandsFreeAction: Equatable { case listen, quiet, end, speak(id: String, text: String, bargeIn: Bool) }
     static let maxSpeak = 8000
 
-    /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}`, `{v: 1, op: "cards"}` or `{v: 1, op: "attach"}`;
+    /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}`, `{v: 1, op: "cards"}`, `{v: 1, op: "attach"}` or `{v: 1, op: "capture"}`;
     /// nil for anything else.
     static func message(_ body: Any) -> Message? {
         guard let o = body as? [String: Any], let v = o["v"] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue == 1,
@@ -48,6 +50,7 @@ enum BoardNative {
         switch op {
         case "cards": return .cards
         case "attach": return .attach
+        case "capture": return .capture
         case "handsfree":
             switch o["action"] as? String {
             case "listen": return .handsFree(.listen)
@@ -92,10 +95,10 @@ enum BoardNative {
         return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(json)}));"
     }
 
-    /// Set at document start beside BoardShell.startScript: what the app offers the page (its attach menu and its share
-    /// sheet always).
+    /// Set at document start beside BoardShell.startScript: what the app offers the page (its attach menu, its share
+    /// sheet and the camera button's picture always; a board that knows nothing of one of them never asks for it).
     static func featuresScript(dictation: Bool, handsFree: Bool = false) -> String {
-        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true, sharePicture: true, handsFree: \(handsFree ? "true" : "false")});"
+        "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true, sharePicture: true, capture: true, handsFree: \(handsFree ? "true" : "false")});"
     }
 
     /// Story #323: a hands-free event for the page, `{kind: "handsfree", event, text?, id?, why?}` (Bridge.NativeHelpers.

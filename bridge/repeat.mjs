@@ -4,6 +4,8 @@
 // terminalAdd stores repeatOf (the earlier row ids) on the row, and tools/ear-core.mjs prints the REPEAT and DEVICE lines.
 // Pure functions only, so tests call them directly.
 
+import {withoutShotFrom} from "./shot-lines.mjs";
+
 export const REPEAT_WINDOW_MS = 24 * 3600 * 1000;
 export const REPEAT_MIN_WORDS = 3; // "ok", "yes please": short texts repeat all the time and mean nothing by it
 export const REPEAT_OVERLAP = 0.85; // token-set overlap (Jaccard) that counts as the same ask
@@ -11,7 +13,8 @@ export const REPEAT_MAX_IDS = 5;
 
 // lower case, punctuation gone, spaces collapsed: "Install the latest app, on Mac app." -> "install the latest app on mac app"
 export const normalizeText = s => String(s == null ? "" : s).toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const words = s => { const n = normalizeText(s); return n ? n.split(" ") : []; };
+// story #512: where a screenshot is from is not his words, and a picture with no words asks nothing twice
+const words = s => { const t = withoutShotFrom(s), n = /^\(screenshot only\)\n/.test(t) ? "" : normalizeText(t); return n ? n.split(" ") : []; };
 
 // true when b says what a says: the same normalized text, or token sets overlapping at least REPEAT_OVERLAP.
 // Never for a text under REPEAT_MIN_WORDS words.

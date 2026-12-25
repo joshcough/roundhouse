@@ -204,6 +204,16 @@ data Action
   | ViewImage String String
   | PicViewerClose
   | PicViewerSave
+  -- | Story #512 (Component.Capture): the camera button; the sheet's note (typed, a key in it), Cancel and Send; the
+  -- | status line's Try again (or Try now), Discard and Open Chat
+  | CaptureTap
+  | CaptureNote String
+  | CaptureKey KeyboardEvent
+  | CaptureCancel
+  | CaptureSend
+  | CaptureRetry
+  | CaptureDiscard
+  | CaptureChat
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the
   -- | app's dictation), an `nr-native` event from the app, and "Allow or deny in the app" (the app's own sheet)

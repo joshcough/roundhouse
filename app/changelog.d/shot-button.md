@@ -1,0 +1,1 @@
+- The board's camera button: the app takes a picture of the screen as it is and hands it to the board (story #512). It takes none while something of its own covers the board, and says so.

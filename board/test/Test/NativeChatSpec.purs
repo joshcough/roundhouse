@@ -23,6 +23,7 @@ import Utils.Json (obj, str)
 import Web.Event.Event (Event)
 
 foreign import installApp :: Boolean -> Effect Unit
+foreign import installAppWith :: String -> Effect Unit
 foreign import removeApp :: Effect Unit
 foreign import postedMessages :: Effect (Array String)
 foreign import nativeEvent :: Json -> Event

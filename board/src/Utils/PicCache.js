@@ -57,3 +57,20 @@ export const putImpl = bridge => id => url => () => {
     } catch (_) { /* storage full or blocked: fetched again next time */ }
   })();
 };
+
+// Story #512: the one screenshot he pressed Send on and that is not up yet, kept so a reload or the app closing loses
+// nothing. Its `at` is never the oldest, so the clean-up above never takes it, and its read has no time limit.
+const WAITING = "\nwaiting capture";
+const aff = (p, none) => (onError, onSuccess) => { p().then(onSuccess, () => onSuccess(none)); return (e, ce, cs) => cs(); };
+const NONE = {ok: false, bytes: new ArrayBuffer(0), mime: ""};
+// true once it is kept; false when the device refuses
+export const waitPutImpl = bridge => bytes => mime => aff(async () => {
+  if (!bridge) return false;
+  await tx("readwrite", st => st.put({id: bridge + WAITING, at: Number.MAX_SAFE_INTEGER, blob: new Blob([bytes], {type: mime})}));
+  return true;
+}, false);
+export const waitGetImpl = bridge => aff(async () => {
+  const rec = bridge ? await tx("readonly", st => st.get(bridge + WAITING)) : null;
+  return rec && rec.blob instanceof Blob && rec.blob.size > 0 ? {ok: true, bytes: await rec.blob.arrayBuffer(), mime: rec.blob.type} : NONE;
+}, NONE);
+export const waitDropImpl = bridge => () => { if (bridge) tx("readwrite", st => st.delete(bridge + WAITING)).catch(() => {}); };

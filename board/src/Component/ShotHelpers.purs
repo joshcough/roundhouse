@@ -17,6 +17,9 @@ module Component.ShotHelpers
   , shotLine
   , outgoing
   , outgoingAll
+  , captured
+  , shotFromOf
+  , shotPlace
   , fileLines
   , msgFiles
   , fileType
@@ -56,7 +59,7 @@ import Data.String (joinWith)
 import Data.Array.NonEmpty as NEA
 import Data.Either (hush)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
-import Data.String (Pattern(..), drop, joinWith, lastIndexOf, length, take, toUpper, trim) as S
+import Data.String (Pattern(..), drop, indexOf, joinWith, lastIndexOf, length, take, toUpper, trim) as S
 import Data.String.CodeUnits as CU
 import Data.String.Regex (Regex, match, regex, replace, test)
 import Data.String.Regex.Flags (global)
@@ -132,6 +135,24 @@ outgoingAll text paths lines
   | null paths && null lines = text
   | otherwise = (if text /= "" then text else if null lines then "(screenshot only)" else "(file only)") <> foldMap (\p -> "\n" <> shotLine p) paths <> foldMap (\l -> "\n" <> l) lines
 
+-- | Story #512: one screenshot sent from another screen (Component.Capture): his note, where it is from
+-- | (CaptureHelpers.shotFrom), then the picture's line.
+captured :: { note :: String, from :: String, path :: String } -> String
+captured c = (if S.trim c.note == "" then "(screenshot only)" else S.trim c.note) <> "\n(shot from: " <> c.from <> ")\n" <> shotLine c.path
+
+-- | The "(shot from: …)" line, only right over a picture's line (words he typed that look like it stay his words). The
+-- | same pattern in BridgeChat ShotText and bridge/shot-lines.mjs (tests/fixtures/parity/shots.json).
+fromRe :: Maybe Regex
+fromRe = hush (regex "\\n\\(shot from: ([^)\\n]*)\\)(?=\\n\\(screenshot: [^)\\n]*\\))" noFlags)
+
+-- | Where a message's screenshot is from, the whole of it ("Work, Now; 390 by 844").
+shotFromOf :: String -> Maybe String
+shotFromOf s = fromRe >>= \re -> match re s >>= \g -> join (NEA.index g 1)
+
+-- | The place alone, for the caption under the picture ("Work, Now").
+shotPlace :: String -> Maybe String
+shotPlace s = shotFromOf s <#> \f -> maybe f (\i -> S.take i f) (S.indexOf (S.Pattern "; ") f)
+
 -- | The uploaded files' lines, in tray order.
 fileLines :: Array Shot -> Array String
 fileLines = mapMaybe _.line
@@ -200,7 +221,8 @@ shotWords s =
     if not hit then s
     else
       let
-        noShots = maybe s (\re -> replace re "" s) lineRe
+        noFrom = maybe s (\re -> replace re "" s) fromRe
+        noShots = maybe noFrom (\re -> replace re "" noFrom) lineRe
         head = S.trim (maybe noShots (\re -> replace re "" noShots) fileLineRe)
       in
         if head == "(screenshot only)" || head == "(file only)" then "" else head

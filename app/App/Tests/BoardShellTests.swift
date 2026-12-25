@@ -187,6 +187,8 @@ final class BoardShellTests: XCTestCase {
     func testTheStartScriptHoldsNoToken() {
         let s = BoardShell.startScript
         XCTAssertTrue(s.contains("window.nrNativeShell = true"))
+        let kind = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        XCTAssertTrue(s.contains("window.nrDeviceKind = \"\(kind)\""), s)
         XCTAssertTrue(s.contains("Notification"))
         XCTAssertTrue(s.contains("nr-app"))
         XCTAssertFalse(s.lowercased().contains("token"))

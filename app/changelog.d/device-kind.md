@@ -1,3 +1,4 @@
 - Messages from this app are labelled iPad, iPhone or Mac whatever the device is called.
 - Dictation: Send right after speaking waits for the last words to settle (a second or two at most), instead of sending the first guess. The box shows "refining…" meanwhile; a second Send goes at once from three seconds after the first (a double tap keeps waiting).
 - Dictation expects the names of the apps, Game maker among them.
+- The button that asks for a newer app names the right device: an iPhone or iPad said "Mac app".

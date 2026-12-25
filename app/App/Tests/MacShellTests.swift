@@ -28,6 +28,7 @@ final class MacShellTests: XCTestCase {
     func testStartScriptRemovesNotificationsAndSetsTheToken() {
         let none = MacShell.startScript(token: nil)
         XCTAssertTrue(none.contains("window.nrNativeShell = true"))
+        XCTAssertTrue(none.contains("window.nrDeviceKind = \"Mac\""))
         XCTAssertTrue(none.contains("delete window.Notification"))
         XCTAssertFalse(none.contains("board.token"))
         XCTAssertFalse(MacShell.startScript(token: "  ").contains("board.token"))

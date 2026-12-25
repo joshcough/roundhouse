@@ -11,7 +11,7 @@ import Bridge.MonadBridge (class MonadBridge, fileQuery)
 import Data.Argonaut.Core (Json, fromObject, fromString, toObject)
 import Data.Maybe (maybe)
 import Foreign.Object as O
-import Utils.Meta (nativeShell)
+import Utils.Meta (deviceKind)
 import Control.Monad.Reader (class MonadAsk, ReaderT, asks, runReaderT)
 import Effect.Aff (Aff)
 import Effect.Aff.Class (class MonadAff, liftAff)
@@ -31,7 +31,7 @@ derive newtype instance MonadEffect AppM
 derive newtype instance MonadAff AppM
 derive newtype instance MonadAsk Env AppM
 
--- | To-do #340: a message sent from the Mac app's window (window.nrNativeShell, app/App/Sources/MacShell.swift) says so,
+-- | To-do #340: a message sent from the Mac app's window (Utils.Meta.deviceKind) says so,
 -- | so the bridge tags it "Mac app", not "Web" (the keyed board is the same page in both).
 fromMacApp :: Json -> Json
 fromMacApp b = maybe b (\o -> fromObject (O.insert "shell" (fromString "mac") o)) (toObject b)
@@ -42,7 +42,7 @@ instance MonadBridge AppM where
     liftAff (getRaw env p)
   postJson p b = do
     env <- asks identity
-    mac <- liftEffect nativeShell
+    mac <- (_ == "Mac") <$> liftEffect deviceKind
     liftAff (postRaw env p (if mac && p == "../v1/terminal" then fromMacApp b else b))
   getImageUrl p = do
     env <- asks identity

@@ -15,6 +15,7 @@ module Bridge.MonadBridge
   , Located
   , locateFiles
   , sendMessage
+  , sendTap
   , sendAbout
   , sendReply
   , sendReplyTo
@@ -143,6 +144,10 @@ locateFiles fs = postJson "../v1/board/paths" body <#> \r -> r >>= \j -> case ob
 -- | POST /v1/terminal {text}: the bridge sets the app and the device; nothing else is sent.
 sendMessage :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 sendMessage text = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text) ]))
+
+-- | POST /v1/terminal {text, tap: true}: a message a button wrote, so nobody reads it as typed or dictated (#3047).
+sendTap :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+sendTap text = postJson "../v1/terminal" (fromObject (O.fromFoldable [ Tuple "text" (fromString text), Tuple "tap" (fromBoolean true) ]))
 
 -- | POST /v1/terminal {text, replyTo: {kind, id}} (#2013): a reply to a to-do ("todo", its number), his message ("msg") or
 -- | Claude's note ("note"). Only kind and id go: the bridge checks the row exists and quotes its stored text.

@@ -64,7 +64,7 @@ final class ReplyAndCardsUITests: XCTestCase {
     }
     /// The Reply under Claude's last note.
     private func reply(_ app: XCUIApplication) -> XCUIElement {
-        let all = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reply"))
+        let all = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reply to"))
         XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 10), "Reply")
         return all.element(boundBy: all.count - 1)
     }

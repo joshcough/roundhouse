@@ -830,12 +830,16 @@ struct BoardShellView: View {
             if RelayBoard.on() { link.foreground() }   // back in front: ping the relay's listener now (to-do #402)
             let monitor = model.monitor
             monitor.panelVisible = true
-            var statusAt = Date.distantPast
+            var statusAt = Date.distantPast, profile = AppProfiles.shared.activeID
             while !Task.isCancelled {
                 if RelayBoard.on() {
+                    // to-do #305: the status read (push registration, the badge) through the relay too, less often; beside
+                    // the prompts, not after them, so a short visit gets its number (to-do #3120), and for a new profile at once
+                    let due = Date().timeIntervalSince(statusAt) >= RelayBoard.statusEvery || profile != AppProfiles.shared.activeID
+                    if due { statusAt = Date(); profile = AppProfiles.shared.activeID }
+                    async let status: Void = due ? monitor.tick() : ()
                     await link.refresh()   // the relay's prompts (Allow / Deny with Face ID), for the strip's capsule
-                    // to-do #305: the status read (push registration, the badge) through the relay too, less often
-                    if Date().timeIntervalSince(statusAt) >= RelayBoard.statusEvery { statusAt = Date(); await monitor.tick() }
+                    await status
                 } else { await RelayBoard.refreshCards(monitor); Shell.rememberIfCurrent(monitor.caps, for: ChatAppHost.config().baseURL) }
                 try? await Task.sleep(for: .seconds(5))
             }

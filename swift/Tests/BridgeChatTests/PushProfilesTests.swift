@@ -15,7 +15,7 @@ final class PushProfilesTests: XCTestCase {
         func authorization() async -> PushAuth { .allowed }
         func requestAuthorization() async -> Bool { true }
         func registerForRemoteNotifications() {}
-        func setBadge(_ n: Int) {}
+        func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) {}
         func notify(title: String, body: String, userInfo: [String: String]) { notices.append(userInfo) }
     }
     private final class Net: ChatTransport, @unchecked Sendable {

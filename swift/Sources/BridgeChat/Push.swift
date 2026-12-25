@@ -5,6 +5,7 @@ import UserNotifications
 #if canImport(UIKit)
 import UIKit
 #endif
+import os
 
 /// The push permission as far as the panel cares.
 public enum PushAuth: Equatable, Sendable { case notDetermined, allowed, denied }
@@ -27,8 +28,8 @@ public enum PushStatus: Equatable, Sendable {
     func authorization() async -> PushAuth
     func requestAuthorization() async -> Bool
     func registerForRemoteNotifications()
-    /// The app icon's number (0 clears it).
-    func setBadge(_ n: Int)
+    /// The app icon's number (0 clears it). `failed`: iOS did not take it (its reason).
+    func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void)
     /// A local notification (the "Couldn't send" fallback of a notification's Allow / Deny).
     func notify(title: String, body: String, userInfo: [String: String])
 }
@@ -123,7 +124,12 @@ public struct PushOpenCard: Equatable, Sendable {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
     func registerForRemoteNotifications() { UIApplication.shared.registerForRemoteNotifications() }
-    func setBadge(_ n: Int) { UNUserNotificationCenter.current().setBadgeCount(n) }
+    func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) {
+        UNUserNotificationCenter.current().setBadgeCount(n) { e in
+            guard let why = e?.localizedDescription else { return }
+            Task { @MainActor in failed(why) }
+        }
+    }
     func notify(title: String, body: String, userInfo: [String: String]) {
         let c = UNMutableNotificationContent()
         c.title = title; c.body = body; c.userInfo = userInfo; c.sound = .default
@@ -135,7 +141,7 @@ public struct PushOpenCard: Equatable, Sendable {
     func authorization() async -> PushAuth { .denied }
     func requestAuthorization() async -> Bool { false }
     func registerForRemoteNotifications() {}
-    func setBadge(_ n: Int) {}
+    func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) {}
     func notify(title: String, body: String, userInfo: [String: String]) {}
 }
 #endif
@@ -177,7 +183,19 @@ public struct PushOpenCard: Equatable, Sendable {
     public var registrationExtra: (@MainActor () -> [String: Any]?)?
     /// Before the one retry of a decision sent from a notification (tests: 0).
     var decideRetryDelay: TimeInterval = 1
+    private static let log = Logger(subsystem: "BridgeChat", category: "icon-number")
     private var badgeShown: Int?
+    /// Why iOS last refused the number, so a refusal at every poll is one line in the log.
+    private var badgeRefused: String?
+    /// A bridge said its number during this visit (from the app coming up to the app leaving).
+    private var badgeKnown = false
+    /// Goes up with every answer to "he read the chat": a status asked for before it is older than what he has read.
+    private var badgeReads = 0
+    /// Goes up as the app comes up, so the last read of a visit he cut short by coming back changes nothing.
+    private var visit = 0
+    /// The live bridge as the app's settings have it now (an app with profiles: the last poll may be another profile's);
+    /// nil: the last poll's.
+    public var liveConfig: (@MainActor () -> BridgeConfig)?
 
     public private(set) var enabled = false
     public private(set) var token: String?
@@ -218,6 +236,12 @@ public struct PushOpenCard: Equatable, Sendable {
         if shared.activeObserver == nil {
             shared.activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { shared.badgeMayBeStale() }
+            }
+            NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { shared.arrived() }
+            }
+            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { shared.leaveInBackground() }
             }
         }
         #endif
@@ -316,12 +340,86 @@ public struct PushOpenCard: Equatable, Sendable {
         }
     }
 
-    /// The icon's number (O5), set on every status poll; only a change reaches the system.
+    /// The icon's number (O5), set on every status poll; only a change reaches the system. One iOS refused (notifications
+    /// not allowed yet) is not the one showing: it is logged and the next poll tries again.
     func setBadge(_ n: Int) {
+        guard enabled else { return }
+        badgeKnown = true
+        show(n)
+    }
+
+    private func show(_ n: Int) {
         guard enabled, n != badgeShown else { return }
         badgeShown = n
-        system.setBadge(n)
+        system.setBadge(n) { [weak self] why in
+            guard let self else { return }
+            if badgeShown == n { badgeShown = nil }
+            if badgeRefused != why { badgeRefused = why; Self.log.error("the icon's number \(n) was not taken: \(why, privacy: .public)") }
+        }
     }
+
+    // MARK: To-do #3120: the number is right after every visit
+    // He opened the app at 15 unread, read them and left. The first status read put 15 on the icon, and the next one, up to
+    // two minutes later over the relay, never came: the icon kept 15 until some later visit. So the bridge's answer to
+    // "he read the chat" sets the number too, and leaving the app asks once more.
+
+    /// Taken before a status is asked for, given back with its number (`statusSaid`).
+    var badgeAsk: Int { badgeReads }
+
+    /// A status answer's number. One asked for before he read the chat is dropped: that read's own answer is newer.
+    func statusSaid(_ s: BridgeStatus, asked: Int) {
+        guard asked == badgeReads else { return }
+        setBadge(BridgeMonitor.badge(s))
+    }
+
+    /// The live profile, to tell whether an answer still belongs to it.
+    var liveProfile: String? { profile?()?.id }
+
+    /// The bridge's answer to the board's POST /v1/board/seen (BoardRelay.send): `{seen, badge}`. `asked`: the live profile
+    /// when it was sent.
+    func chatRead(status: Int, body: String, asked: String?) {
+        guard status == 200, asked == liveProfile, let n = JSONValue.parse(body)?["badge"]?.int, n >= 0 else { return }   // an older bridge: no such answer
+        badgeReads += 1
+        setBadge(n)
+    }
+
+    /// The app is coming up: a new visit.
+    func arrived() { visit += 1; badgeKnown = false }
+
+    /// He leaves the app: its number as it is now. The page tells the bridge what he read as it goes, so this asks a moment
+    /// after. When no bridge said a number in the whole visit, an old one does not stay.
+    func left() async {
+        guard enabled else { return }
+        let mine = visit
+        if leaveDelay > 0 { try? await Task.sleep(nanoseconds: UInt64(leaveDelay * 1e9)) }
+        guard mine == visit else { return }
+        if let c = liveConfig?() ?? pushConfig() {
+            let asked = badgeAsk, who = liveProfile
+            let s = try? await BridgeClient(config: c, transport: transportFactory()).status()
+            guard mine == visit else { return }
+            if let s, who == liveProfile { statusSaid(s, asked: asked) }
+        }
+        leftUnknown()
+    }
+    var leaveDelay: TimeInterval = 1
+
+    private func leftUnknown() {
+        guard !badgeKnown else { return }
+        Self.log.notice("no bridge said the icon's number in this visit: cleared")
+        show(0)
+    }
+
+    #if canImport(UIKit)
+    private func leaveInBackground() {
+        let mine = visit
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = { if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid } }
+        task = UIApplication.shared.beginBackgroundTask(withName: "icon-number") { [weak self] in
+            MainActor.assumeIsolated { if let self, mine == self.visit { self.leftUnknown() }; end() }
+        }
+        Task { await left(); end() }
+    }
+    #endif
 
     /// A push that arrived while the app was not in front set the icon's number itself, so the one remembered here may no
     /// longer be the one showing (0 remembered, a card's push made it 1, the card was answered on the Mac: the next poll
@@ -335,7 +433,7 @@ public struct PushOpenCard: Equatable, Sendable {
     }
 
     func enableForTest() { enabled = true }
-    func disableForTest() { enabled = false; badgeShown = nil }
+    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false }
 
     /// App delegate: `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
     public nonisolated static func didRegister(deviceToken: Data) {

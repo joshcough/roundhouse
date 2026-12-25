@@ -17,6 +17,7 @@ enum AppProfiles {
     /// not the live one goes to that profile's own address.
     static func installPush() {
         BridgePush.shared.profile = { shared.active.pushProfile }
+        BridgePush.shared.liveConfig = { ChatAppHost.config() }   // to-do #3120: the icon's number as he leaves is the live bridge's
         BridgePush.shared.profileConfig = { id in UUID(uuidString: id).flatMap { shared.directConfig($0) } }
         shared.onSwitch = { left in if LiveActivityHost.shared.offersActivity { Task { await leftBridge(left) } } }
     }

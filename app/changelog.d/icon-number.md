@@ -1,0 +1,1 @@
+- The number on the app icon no longer stays, or comes back, after you have read the chat. The app put the number of the moment you opened it on the icon and often did not look again before you left (over the relay the next look is up to two minutes later). Now it drops as soon as the chat is read, and the app looks once more as you leave (to-do #3120).

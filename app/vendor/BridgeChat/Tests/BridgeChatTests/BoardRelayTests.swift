@@ -91,9 +91,17 @@ final class BoardRelayTests: XCTestCase {
         XCTAssertEqual(h["x-nr-board"], "app")
         XCTAssertEqual(h["x-nr-app"], "chat")
         XCTAssertEqual(h["x-nr-device"], BridgeDevice.id)
+        XCTAssertEqual(h["x-nr-device-kind"], "Mac", "to-do #3047: these tests run on a Mac")
         XCTAssertEqual(h["authorization"], "Bearer s3cret")
         XCTAssertNil(h["origin"]); XCTAssertNil(h["sec-fetch-site"]); XCTAssertNil(h["cookie"])
         XCTAssertNil(h["x-board-key"])
+    }
+
+    func testTheKindIsTheHardwaresNotTheName() {   // to-do #3047
+        XCTAssertEqual(BridgeDevice.kind(model: "iPad14,3", onMac: false), "iPad")
+        XCTAssertEqual(BridgeDevice.kind(model: "iPhone16,1", onMac: false), "iPhone")
+        XCTAssertEqual(BridgeDevice.kind(model: "iPad8,6", onMac: true), "Mac", "the iPad app on a Mac")
+        XCTAssertNil(BridgeDevice.kind(model: "AudioAccessory5,1", onMac: false), "never a guess")
     }
 
     func testTheHeadersWithoutAToken() async throws {

@@ -218,7 +218,8 @@
 // (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?, profile?, label?, road?, forget?, la?} (la: story #325, the Live Activity and widget; x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
 // POST /v1/app-key {name} (x-nr-app, x-nr-device; JSON): pair an app so its taps count as his (bridge/actor.mjs). Proof:
 // his Allow in the bridge's Mac dialog (--mac-confirm) or the approver's device on the decision listener; → {key, device},
-// which the app sends as x-nr-app-key from then on. GET /v1/app-key → {paired, pairing}: is this device's key good here.
+// which the app sends as x-nr-app-key from then on. x-nr-device-kind (iPad, iPhone or Mac; every request of an app since
+// to-do #3047) is kept with the key, and names the device in the watcher line and on the board. GET /v1/app-key → {paired, pairing}: is this device's key good here.
 //
 // A blocked call the user already allowed and auto mode refused again is never carded a second time in that session: a
 // note instead, {decidable: false, refusedAgain: true} (refusedAgain, to-do #704).
@@ -377,7 +378,7 @@ import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
 import {todoRefRefusal, todoReplyArg, rowText} from "./todorefs.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
-import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
+import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, deviceKindOf, DEVICE_KIND_HEADER, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch, lanUrls} from "./phonerelay.mjs";
 import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
@@ -3059,7 +3060,8 @@ function rpcLoopback(c) {
   // x-nr-rpc-device: which paired device sent it (its pid; trusted only with x-nr-rpc), so a chat message records its name
   const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(c.to ? {"x-nr-rpc-device": c.to} : {}), ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
     ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {}),
-    ...(c.song ? {"x-nr-song": c.song} : {}), ...(c.job ? {"x-nr-job": c.job} : {})}; // a chat turn's (rpcCheck: only there)
+    ...(c.song ? {"x-nr-song": c.song} : {}), ...(c.job ? {"x-nr-job": c.job} : {}), // a chat turn's (rpcCheck: only there)
+    ...(c.deviceKind ? {[DEVICE_KIND_HEADER]: c.deviceKind} : {})};
   return new Promise((resolve, reject) => {
     // a dictation clip gets the Whisper pass's own time (a cold start loads the model); everything else 15 s
     const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: c.pathname === "/v1/transcribe" ? 120000 : 15000}, res => {
@@ -4943,10 +4945,21 @@ function actor(req) {
   return req.actorIs;
 }
 // To-do #340: where a chat message of his came from (bridge/board.mjs originOf). An app's own name is the one its key was
-// paired under (app-keys.json, by its x-nr-device); a relay call names its paired device.
+// paired under (app-keys.json, by its x-nr-device); a relay call names its paired device. The kind of device is what the
+// app says with the message, else what it said when it paired (to-do #3047).
 function messageOrigin(req) {
   const dev = String(req.headers["x-nr-device"] || ""), keyed = dev && appKeys().devices ? appKeys().devices[dev] : null;
-  return originOf({board: !!req.board, shell: req.boardShell || "", relay: req.phoneDevice || (req.phoneRpc ? {} : null), app: !!req.appBoard || !!dev, thisMac: fromThisMac(req), name: keyed ? keyed.name : ""});
+  return originOf({board: !!req.board, shell: req.boardShell || "", relay: req.phoneDevice || (req.phoneRpc ? {} : null), app: !!req.appBoard || !!dev, thisMac: fromThisMac(req), name: keyed ? keyed.name : "", sent: req.headers[DEVICE_KIND_HEADER], kept: keyed ? keyed.kind : ""});
+}
+// To-do #3047: an app from before x-nr-device-kind says nothing of the kind, but its push registration has the Live
+// Activity on (la.on) only on an iPhone (app/App/Sources/LiveActivityHost.swift offersActivity): a paired one is then
+// kept as an iPhone. Off or absent says nothing: an iPad, a Mac, or an iPhone with the switch off.
+function pairedPhone(req, b) {
+  if (!b || !b.la || b.la.on !== true || !appKeyOk(req)) return;
+  const box = appKeys(), rec = box.devices[String(req.headers["x-nr-device"])];
+  if (rec.kind) return;
+  rec.kind = "iPhone";
+  try { appKeysSave(APP_KEYS_FILE, box); } catch (err) { console.log("app key: the kind of device was not kept: " + err.message); }
 }
 const personRefused = (res, message) => json(res, 403, {error: {message, code: "person-proof"}});
 // Pairing an app (POST /v1/app-key {name}, x-nr-app and x-nr-device required): a person proves it once, then the app sends
@@ -4963,7 +4976,7 @@ async function pairRoute(req, res) {
   if (!validDevice(device)) return json(res, 400, {error: {message: "x-nr-device must be 1 to 64 of letters, digits, . : _ -"}});
   if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
   let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
-  const who = {device, app, name: b && b.name};
+  const who = {device, app, name: b && b.name, kind: deviceKindOf(req.headers[DEVICE_KIND_HEADER])};
   const issue = how => { const box = appKeys(); const key = appKeyIssue(box, who, Date.now()); appKeysSave(APP_KEYS_FILE, box); pairDenied.delete(device); console.log(`app key: paired ${app} on device ${device} (${how})`); return json(res, 200, {key, device}); };
   if (req.decideListener) { const why = approverError(req); if (why) { console.log(`app key refused (403): ${why}`); return json(res, 403, {error: {message: why}}); } return issue("approver's device"); }
   if (!MAC_CONFIRM) return json(res, 403, {error: {message: DECIDE_ADDR ? "pair on the decision listener (decideUrl) from the approver's device" : "this bridge pairs no apps: it has neither a decision listener nor --mac-confirm", code: "pair-off"}});
@@ -5950,6 +5963,7 @@ const server = http.createServer(async (req, res) => {
     if (!String(req.headers["x-nr-app"] || "").trim()) return json(res, 400, {error: {message: "x-nr-app header is required"}}); // only the apps' BridgeClient registers; it always sends it
     let raw; try { raw = await readBodyCapped(req, APNS_REGISTER_MAX); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "registration too big" : "upload broke off"}}); }
     let b; try { b = JSON.parse(raw); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    pairedPhone(req, b);
     try { return json(res, 200, apns.register(b, {relay: !!req.phoneRpc})); } catch (err) { return json(res, 400, {error: {message: err.message}}); } // through the relay: its cards' buttons open the app (to-do #337)
   }
   if (url.pathname === "/v1/session/compact") { // Compact on the board (to-do #516): the Mac's keyed board or the app's (#1492), his own tap; acts only when idle

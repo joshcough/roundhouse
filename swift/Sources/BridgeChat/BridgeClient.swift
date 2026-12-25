@@ -11,6 +11,28 @@ public enum BridgeDevice {
         UserDefaults.standard.set(s, forKey: key)
         return s
     }()
+
+    /// What this device is, "iPad", "iPhone" or "Mac" (to-do #3047), whatever its owner called it: sent as `x-nr-device-kind`
+    /// on every request to the bridge, and as `deviceKind` in the relay's pairing and sends, so a message says where it came
+    /// from. From the hardware's own model, not the window's idiom (an iPhone app on an iPad is on an iPad). nil: not one of them.
+    public static let kind: String? = {
+        #if os(macOS)
+        return "Mac"
+        #else
+        #if targetEnvironment(simulator)
+        let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+        #else
+        var u = utsname()
+        uname(&u)
+        let model = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        #endif
+        return kind(model: model, onMac: ProcessInfo.processInfo.isiOSAppOnMac || ProcessInfo.processInfo.isMacCatalystApp)
+        #endif
+    }()
+    static let kindHeader = "x-nr-device-kind"
+    static func kind(model: String, onMac: Bool) -> String? {
+        onMac ? "Mac" : model.hasPrefix("iPad") ? "iPad" : model.hasPrefix("iPhone") ? "iPhone" : nil
+    }
 }
 
 public final class BridgeClient: Sendable {
@@ -56,6 +78,7 @@ public final class BridgeClient: Sendable {
         r.setValue(config.sessionKey, forHTTPHeaderField: "x-nr-song")
         r.setValue(config.appId, forHTTPHeaderField: "x-nr-app")
         r.setValue(BridgeDevice.id, forHTTPHeaderField: "x-nr-device")   // this install's own id: a Worker message handed to a song chat (#1189) runs on the device that sent it, alone
+        if let k = BridgeDevice.kind { r.setValue(k, forHTTPHeaderField: BridgeDevice.kindHeader) }   // iPad, iPhone or Mac: the device's name need not say it (#3047)
         if let k = BridgeAppKey.key(for: config.baseURL) { r.setValue(k, forHTTPHeaderField: BridgeAppKey.header) }   // this app's own proof that a tap is his (bridge/actor.mjs; AppKey.swift)
         if let job { r.setValue(job, forHTTPHeaderField: "x-nr-job") }
         if let t = config.token, !t.isEmpty { r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }

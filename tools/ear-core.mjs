@@ -81,7 +81,9 @@ export function formatRows(msgs, {again = false} = {}) {
     const src = m.src ? ` (from ${flat([m.src, m.label].filter(Boolean).join(" · "))})` : "";
     const quick = m.quick ? " (the bridge already sent a quick offline answer)" : "";
     const shot = m.shot ? `  [screenshot: ${flat(m.shot)}]` : "";
-    const from = m.origin && typeof m.origin === "object" && m.origin.label ? ` · ${String(m.origin.label).replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 40)}` : ""; // the sending device (to-do #1322), as the board's chat names it; none on an older row
+    // the kind of device is not known ("App"): its own name beside it, so the coordinator can tell which machine it is (to-do #3047)
+    const own = m.origin && m.origin.label === "App" ? String(m.origin.name || "").replace(/[\s\x00-\x1f\x7f[\]()"]+/g, " ").trim().slice(0, 40) : "";
+    const from = m.origin && typeof m.origin === "object" && m.origin.label ? ` · ${String(m.origin.label).replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 40)}${own ? ` (${own})` : ""}` : ""; // the sending device (to-do #1322), as the board's chat names it; none on an older row
     out.push(`TERMINAL MSG #${m.id} [${app}${from}]${tag}${fwd}${src}${quick}${rep}: ${reTodo}${flat(m.text)}${shot}`);
     // to-do #2448 (bridge/repeat.mjs): he sent this before and the answer missed; an install ask from a phone or iPad
     const rp = Array.isArray(m.repeatOf) && !tapRow(m) ? m.repeatOf.filter(i => +i > 0).map(i => Math.floor(+i)) : [];

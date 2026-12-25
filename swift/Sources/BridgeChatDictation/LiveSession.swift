@@ -44,12 +44,19 @@ final class LiveSession: @unchecked Sendable {
     }
 
     /// A started session, or nil (no model, no format, the analyzer refused): the caller uses the old engine then.
-    static func start() async -> LiveSession? {
+    /// `hints`: names to expect (to-do #3047: "Game maker" is one name, not three words). A refusal costs the hints, never
+    /// the session. On this engine they do not slow the words down (measured on audio files), as they did the old one (#1875).
+    static func start(hints: [String] = []) async -> LiveSession? {
         guard await installed() else { return nil }
         let t = transcriber()
         guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { return nil }
         let a = SpeechAnalyzer(modules: [t])
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .unbounded)
+        if !hints.isEmpty {
+            let c = AnalysisContext()
+            c.contextualStrings[.general] = Array(hints.prefix(DictationWords.cap))
+            do { try await a.setContext(c) } catch { log.error("live dictation hints refused: \(String(describing: error), privacy: .public)") }
+        }
         do {
             try await a.prepareToAnalyze(in: f)
             try await a.start(inputSequence: stream)

@@ -92,7 +92,7 @@ function fakePhone(name = "Test iPhone") {
   };
   ph.pairMessage = (payload, opts = {}) => {
     const [, s, bpub] = payload.split(":"), secret = Buffer.from(s, "base64url"), pk = R.pairKeys(secret);
-    const env0 = {id: R.b64u(crypto.randomBytes(16)), t: Date.now()}, b = {x: ph.xpub, device: ph.device, approve: ph.approve, name: opts.name || name};
+    const env0 = {id: R.b64u(crypto.randomBytes(16)), t: Date.now()}, b = {x: ph.xpub, device: ph.device, approve: ph.approve, name: opts.name || name, ...(opts.deviceKind ? {deviceKind: opts.deviceKind} : {})};
     b.asig = sign(opts.apprKey || appr.privateKey, R.pairSigText(env0, b));
     const env = {v: 1, type: "pair", ...env0, body: {}, bodyJson: JSON.stringify(b)};
     env.sig = sign(dev.privateKey, R.envSigText("to-bridge", env));
@@ -305,9 +305,10 @@ test("ON: pairing needs the code typed at the Mac; then a card reaches the relay
   const phone = fakePhone();
   const {relay, b} = await pairedBridge(t, {phone, env: {}});
   const payload = await pairPayloadFrom(b);
-  const pm = phone.pairMessage(payload);
+  const pm = phone.pairMessage(payload, {deviceKind: "iPhone"});
   await relay.post(pm.topic, pm.body);
   await until(() => existsSync(path.join(b.state, "phone-relay", "pairing.json")));
+  assert.equal(pairingFile(b).devices[0].deviceKind, "iPhone", "to-do #3047: the kind it said is kept with the pairing");
   assert.equal(statSync(path.join(b.state, "phone-relay", "pairing.json")).mode & 0o777, 0o600);
   const dialog = JSON.parse(readFileSync(path.join(b.dir, "dialogs.jsonl"), "utf8").trim().split("\n")[0]);
   assert.match(dialog.text, /Test iPhone/); assert.match(dialog.title, /pair a device/); assert.match(dialog.text, /A device named/);
@@ -1101,6 +1102,18 @@ test("devices over the relay: each device's board calls are answered on its own 
   const row = JSON.parse(readFileSync(path.join(b.state, "terminal.json"), "utf8")).msgs.find(m => m.text === "hello from the iPhone");
   assert.equal(row.via, "iPhone");
   assert.match(b.out(), /\(app board\) \(via iPhone\).*hello from the iPhone/);
+  // to-do #3047: the kind it says with the call goes onto the row, in one message and in pieces; an unknown word is ignored
+  const labelOf = text => JSON.parse(readFileSync(path.join(b.state, "terminal.json"), "utf8")).msgs.find(m => m.text === text).origin.label;
+  for (const [text, deviceKind, want] of [["said iPad", "iPad", "iPad"], ["said Toaster", "Toaster", "iPhone"]]) {
+    const k = await rpcCall(relay, c, {method: "POST", path: "/v1/terminal", body: JSON.stringify({text}), deviceKind});
+    assert.equal((await until(() => rpcReply(relay, c, k))).status, 200);
+    assert.equal(labelOf(text), want);
+  }
+  const longText = "in pieces ".repeat(500).trim(), lr = rid(), ls = R.rpcSplit(lr, Buffer.from(JSON.stringify({text: longText})), "application/json");
+  await rpcCall(relay, c, {rid: lr, method: "POST", path: "/v1/terminal", deviceKind: "iPad", ...ls.head});
+  for (const piece of ls.pieces) await relay.post(c.ch.toBridge, c.envelope(c.ch.key, "rpc-part", piece));
+  assert.equal((await until(() => rpcReply(relay, c, lr))).status, 200);
+  assert.equal(labelOf(longText), "iPad");
   // a card to both: the iPad answers first; the iPhone's valid answer comes too late and is only logged
   assert.equal((await b.ask("multi-card-0201")).json.decidable, true);
   const pa = await until(() => { const o = lastOf(relay, a, "prompt"); return o && o.env.body.ask === "multi-card-0201" && o; });

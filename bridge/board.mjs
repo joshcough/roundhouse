@@ -422,6 +422,11 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
 // or Mac), an app talking to the bridge itself (the name it paired its key under, else "Mac app" on this Mac, else
 // "App"), and a program on this Mac with no app headers ("Mac terminal"). null: nothing known, nothing shown.
 // road: web | relay | app | terminal; name: the device's own name when there is one.
+// To-do #3047: a device's name need not say what it is, so an app says its kind itself: `sent`, with the message
+// (x-nr-device-kind, or the rpc's deviceKind through the relay), then `kept`, with its pairing, and only then the name.
+export const DEVICE_KIND_HEADER = "x-nr-device-kind";
+const KIND_LABELS = Object.freeze({iPad: "iPad", iPhone: "iPhone", Mac: "Mac app"});
+export const deviceKindOf = v => typeof v === "string" && Object.hasOwn(KIND_LABELS, v) ? v : ""; // anything else: not said
 export function deviceLabel(name) {
   const n = String(name == null ? "" : name);
   if (/ipad/i.test(n)) return "iPad";
@@ -429,15 +434,16 @@ export function deviceLabel(name) {
   if (/\bmac/i.test(n)) return "Mac app";
   return "";
 }
-export function originOf({board = false, shell = "", relay = null, app = false, thisMac = false, name = ""} = {}) {
+export function originOf({board = false, shell = "", relay = null, app = false, thisMac = false, name = "", sent = "", kept = ""} = {}) {
   const nm = String(name == null ? "" : name).replace(/[^\x20-\x7e]/g, "").trim().slice(0, 60);
   const named = n => n ? {name: n} : {};
+  const said = KIND_LABELS[deviceKindOf(sent) || deviceKindOf(relay ? relay.deviceKind : kept)] || "";
   if (board) return shell === "mac" ? {road: "web", label: "Mac app"} : {road: "web", label: "Web"};
   if (relay) {
     const rn = String(relay.name == null ? "" : relay.name).replace(/[^\x20-\x7e]/g, "").trim().slice(0, 60);
-    return {road: "relay", label: relay.kind === "browser" ? (/android/i.test(rn) ? "Android" : "Web") : deviceLabel(rn) || "App", ...named(rn)};
+    return {road: "relay", label: relay.kind === "browser" ? (/android/i.test(rn) ? "Android" : "Web") : said || deviceLabel(rn) || "App", ...named(rn)};
   }
-  if (app) return {road: "app", label: deviceLabel(nm) || (thisMac ? "Mac app" : "App"), ...named(nm)};
+  if (app) return {road: "app", label: said || deviceLabel(nm) || (thisMac ? "Mac app" : "App"), ...named(nm)};
   if (thisMac) return {road: "terminal", label: "Mac terminal"};
   return null;
 }

@@ -348,7 +348,7 @@ final class BoardDictation {
 
     private func observe() {
         withObservationTracking {
-            _ = engine.partial; _ = engine.state; _ = refiner.phase
+            _ = engine.partial; _ = engine.state; _ = engine.finishing; _ = refiner.phase
         } onChange: { [weak self] in
             Task { @MainActor in self?.changed(); self?.observe() }
         }
@@ -361,7 +361,10 @@ final class BoardDictation {
         if engine.state != .idle && engine.state != .listening { starting = false }   // denied, unavailable, failed
         if listening != on { listening = on }
         measure(on: on)
-        var e = BoardNative.Event(listening: on, refining: refiner.phase == .refining && open, note: note)
+        // to-do #3047: also while the recognizer's own last words are on their way after Stop, so a message sent then waits for
+        // them: it used to go at once with whatever was heard so far (cut short, or a first guess the final result corrects)
+        let settling = refiner.phase == .refining || (engine.finishing && !handsFree)
+        var e = BoardNative.Event(listening: on, refining: settling && open, note: note)
         if open, var p = part {
             let fix = host.dictationFixUps
             let heard = on ? DictationText.fixUp(engine.partial, extra: fix) : DictationText.clean(engine.partial, extra: fix)

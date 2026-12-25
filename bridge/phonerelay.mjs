@@ -11,7 +11,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
-import {appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, BOARD_BODY_MAX, PARTS_JOB_RE} from "./board.mjs";
+import {appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, deviceKindOf, BOARD_BODY_MAX, PARTS_JOB_RE} from "./board.mjs";
 import {createLocalRelay} from "./localrelay.mjs";
 
 export const PREFIX = "rh1.";
@@ -260,6 +260,7 @@ const printable = (v, n) => String(v == null ? "" : v).replace(/[^\x20-\x7e]/g, 
 // caps apply again. The answer is rpc-reply {rid, i, n, status, type, etag, z, data}: the response bytes, raw-deflated,
 // base64url, cut into RPC_CHUNK-character pieces (each relay message stays under 4 KB); or {rid, i: 0, n: 1, status,
 // type, etag, same: true} when the phone already holds those exact bytes (its etag matches).
+// A send, and the pairing message, may also say deviceKind (iPad, iPhone or Mac; to-do #3047): where a chat message came from.
 export const RPC_CHUNK = 2400, RPC_MAX_CHUNKS = 96, RPC_BODY_MAX = 2500, RPC_RESPONSE_MAX = 4 * 1024 * 1024;
 export const RPC_QUERY_RE = /^[A-Za-z0-9._~%&=+:,-]*$/;
 // A long request (a picture, a long message): its body does not fit one envelope, so the phone sends the rpc as a head,
@@ -321,6 +322,7 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   if (b.song != null && (!chat || typeof b.song !== "string" || !RPC_SONG_RE.test(b.song))) return fail(chat ? "bad song" : "only a chat turn names a song");
   if (b.job != null && (!chat || typeof b.job !== "string" || !RPC_JOB_RE.test(b.job))) return fail(chat ? "bad job" : "only a chat turn names a job");
   const shot = pathname === "/v1/shot", file = pathname === "/v1/file", raw = Object.prototype.hasOwnProperty.call(RPC_RAW_ROUTES, pathname) ? RPC_RAW_ROUTES[pathname] : null, ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || "", pv};
+  if (deviceKindOf(b.deviceKind)) ok.deviceKind = b.deviceKind; // iPad, iPhone or Mac (to-do #3047); an older app says nothing, a word this bridge does not know is not said
   if (chat) { if (b.song != null) ok.song = b.song; if (b.job != null) ok.job = b.job; }
   if (b.parts != null) { // a long request's head: the body follows in pieces
     if (b.method !== "POST" || b.body != null) return fail("only a send comes in pieces, and its body is in the pieces");
@@ -528,7 +530,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
   let devices = loadDevices(), pairing = null, lastNote = "", polling = false;
   const byPid = pid => devices.find(d => d.pid === pid) || null;
   const canApprove = d => d.kind !== "browser";
-  const info = d => ({pid: d.pid, name: d.name, ...(d.kind ? {kind: d.kind} : {}), ...(d.via ? {via: d.via} : {})});
+  const info = d => ({pid: d.pid, name: d.name, ...(d.kind ? {kind: d.kind} : {}), ...(d.deviceKind ? {deviceKind: d.deviceKind} : {}), ...(d.via ? {via: d.via} : {})});
   // where the last run left off, per device (RESUME_FILE): {v: 2, devices: {<pid>: {cursor, ids}}, seen}. A device not
   // in it (just paired, or the file is gone) starts 30 s back, as before.
   const resumed = loadResume(), seen = seenSet(now, SEEN_MS, resumed.seen);
@@ -631,7 +633,7 @@ export function createPhoneRelay({url, dir, codeDialog, hasWork = () => false, l
     const old = typeof b.replaces === "string" ? byPid(b.replaces) : null;
     if (old) { dropDevice(old); log(`phone relay: "${printable(old.name, 32)}" paired again: its old pairing is gone`); }
     if (devices.length >= MAX_DEVICES) { const oldest = [...devices].sort((x, y) => (x.rt.seenAt || +x.lastUsedAt || 0) - (y.rt.seenAt || +y.lastUsedAt || 0))[0]; dropDevice(oldest); log(`phone relay: ${MAX_DEVICES} devices at most: "${printable(oldest.name, 32)}" (used longest ago) is forgotten`); }
-    const d = deviceFrom({key: b64u(ck.key), toPhone: ck.toPhone, toBridge: ck.toBridge, pid: ck.pid, device: b.device, approve: b.approve, name, code, pairedAt: now(), lastUsedAt: now(), ...(kind ? {kind} : {}), ...(via === "local" ? {via} : {})}, log, "a pairing");
+    const d = deviceFrom({key: b64u(ck.key), toPhone: ck.toPhone, toBridge: ck.toBridge, pid: ck.pid, device: b.device, approve: b.approve, name, code, pairedAt: now(), lastUsedAt: now(), ...(kind ? {kind} : {}), ...(deviceKindOf(b.deviceKind) ? {deviceKind: b.deviceKind} : {}), ...(via === "local" ? {via} : {})}, log, "a pairing");
     d.rt.seenAt = now(); resumeDevice(d);
     devices.push(d); save(); saveResume();
     p.answering = true; // its own "paired" on the local topic is heard by its own listener: not a pairing message

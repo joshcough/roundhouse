@@ -81,6 +81,7 @@ final class PhoneRelayTests: XCTestCase {
         let env = try JSONSerialization.jsonObject(with: plain) as! [String: Any], bodyJson = env["bodyJson"] as! String
         let b = try JSONSerialization.jsonObject(with: Data(bodyJson.utf8)) as! [String: Any]
         XCTAssertEqual(b["name"] as? String, "TestPhone", "printable ASCII only")
+        XCTAssertEqual(b["deviceKind"] as? String, BridgeDevice.kind, "to-do #3047: the bridge keeps the kind with the pairing")
         let dev = try P256.Signing.PublicKey(x963Representation: d(b["device"])), appr = try P256.Signing.PublicKey(x963Representation: d(b["approve"]))
         let t = (env["t"] as! NSNumber).int64Value, id = env["id"] as! String
         XCTAssertTrue(dev.isValidSignature(try .init(rawRepresentation: d(env["sig"])), for: Data(PhoneRelay.envSigText(.toBridge, type: "pair", id: id, t: t, bodyJson: bodyJson).utf8)))
@@ -189,6 +190,7 @@ extension PhoneRelayTests {
         mode = "parts"
         _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{\"text\":\"hi\"}")
         XCTAssertEqual(seen[2]["body"] as? String, "{\"text\":\"hi\"}"); XCTAssertEqual(seen[2]["method"] as? String, "POST")
+        XCTAssertEqual(seen[2]["deviceKind"] as? String, "Mac", "to-do #3047: a send says what this device is"); XCTAssertNil(seen[0]["deviceKind"], "a read does not")
         mode = "silent"; link.rpcTimeout = 0.2
         do { _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil); XCTFail("no answer") } catch { XCTAssertEqual(error as? PhoneRelay.Failure, .timedOut) }
 

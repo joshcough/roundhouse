@@ -119,6 +119,21 @@ final class DictationSessionTests: XCTestCase {
         XCTAssertEqual(DictationError.words(for: DictationError.noMicrophone), DictationError.noMicrophone.errorDescription)
     }
 
+    /// To-do #3047: after Stop the last words are still on their way; `finishing` says so until they are in, or a cancel.
+    @MainActor func testFinishingLastsUntilTheLastWordsAreIn() async {
+        let e = ScriptedDictation(script: .init(partials: ["install the latest"], every: 0.05, last: "install the latest Game maker app"))
+        e.start(audio: SilentDictationAudio())
+        for _ in 0..<100 where e.partial.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(e.finishing)
+        e.finish()
+        XCTAssertEqual(e.state, .idle); XCTAssertTrue(e.finishing)
+        XCTAssertEqual(e.partial, "install the latest", "only the first guess yet")
+        for _ in 0..<100 where e.finishing { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(e.finishing); XCTAssertEqual(e.partial, "install the latest Game maker app")
+        e.start(audio: SilentDictationAudio()); e.finish(); e.stop()
+        XCTAssertFalse(e.finishing, "a cancel waits for nothing")
+    }
+
     /// #1881: Speak must start at once whatever the network; the Mac's probe runs behind it.
     @MainActor func testSpeakStartsAtOnceWithTheBridgeHanging() async {
         let c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, sessionKey: "k")

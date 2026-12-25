@@ -218,6 +218,25 @@ final class BoardNativeTests: XCTestCase {
         XCTAssertEqual(stub.requests(method: "POST", pathPrefix: "/v1/transcribe").count, 1, "the clip went to the Mac")
     }
 
+    /// To-do #3047: Send stops the microphone and the page sends once neither listening nor refining is on. Without the
+    /// Mac's pass that was at once, so the message went with a first guess, before the recognizer's last words were in.
+    func testStopSaysRefiningUntilTheLastWordsAreIn() async throws {
+        let own = try defaults()
+        own.set(false, forKey: DictationRefine.useMacKey)
+        let engine = ScriptedDictation(script: .init(partials: ["install the latest"], every: 0.1, last: "install the latest Game maker app"))
+        let refiner = DictationRefiner(makeClient: { BridgeClient(config: BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "t")) }, defaults: own)
+        let d = BoardDictation(engine: engine, audio: SilentDictationAudio(), refiner: refiner, host: ChatAppHost())
+        d.inFront = { true }
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "")
+        await wait("a first guess", { events.contains { $0.text == "install the latest" } })
+        d.stop()
+        await wait("stopped", { events.last?.listening == false && events.last?.refining == false })
+        let sent = try XCTUnwrap(events.firstIndex { !$0.listening && !$0.refining && $0.note.isEmpty })
+        XCTAssertEqual(apply(Array(events[...sent]), to: ""), "install the latest Game maker app", "what the page sends")
+    }
+
     func testHisEditWins() async throws {
         stub.setTranscribe(text: "The Mac's words.", delay: 0.1)
         let (d, _) = dictation(["some words"], defaults: try defaults())

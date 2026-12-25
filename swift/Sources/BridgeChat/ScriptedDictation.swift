@@ -11,7 +11,9 @@ import AVFoundation
         public var seconds: Double?
         /// Story #323: one list of partials per start (hands-free listens again and again); after the last, a start hears nothing.
         public var turns: [[String]]?
-        public init(partials: [String], every: Double? = nil, seconds: Double? = nil, turns: [[String]]? = nil) { self.partials = partials; self.every = every; self.seconds = seconds; self.turns = turns }
+        /// To-do #3047: the whole text as the recognizer settles it `every` seconds after a tapped Stop, as the real ones do.
+        public var last: String?
+        public init(partials: [String], every: Double? = nil, seconds: Double? = nil, turns: [[String]]? = nil, last: String? = nil) { self.partials = partials; self.every = every; self.seconds = seconds; self.turns = turns; self.last = last }
     }
     private let script: Script
     private var timer: Task<Void, Never>?
@@ -31,7 +33,7 @@ import AVFoundation
 
     public override func start(audio: DictationAudio) {
         guard state != .listening else { return }
-        partial = ""; clip = nil; startedAt = Date()
+        partial = ""; clip = nil; startedAt = Date(); finishing = false
         state = .listening
         let every = script.every ?? 0.3
         let n = starts
@@ -57,8 +59,18 @@ import AVFoundation
         }
     }
 
-    public override func stop() { end() }
-    public override func finish() { end() }
+    public override func stop() { end(); if finishing { finishing = false } }
+    public override func finish() {
+        guard state == .listening, let last = script.last else { end(); return }
+        finishing = true
+        end()
+        timer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((self?.script.every ?? 0.3) * 1_000_000_000))
+            guard let self, !Task.isCancelled, self.finishing else { return }
+            self.partial = last
+            self.finishing = false
+        }
+    }
     public override func takeClip() -> DictationClip? { defer { clip = nil }; return clip }
 }
 

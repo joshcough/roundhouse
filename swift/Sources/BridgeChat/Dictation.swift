@@ -39,6 +39,9 @@ public enum DictationError: LocalizedError {
 @MainActor @Observable open class Dictation {
     public enum State: Equatable { case idle, listening, denied, unavailable, failed(String) }
     public var state: State = .idle
+    /// To-do #3047: a tapped Stop (`finish`) is still waiting for the last words' final result, so `partial` may be cut short
+    /// or hold a guess; false again once it is in (or the wait ran out). An engine that never waits leaves it false.
+    public var finishing = false
     /// Everything heard since `start`, all segments joined.
     public var partial = ""
     /// Story #281: when the newest `partial` came and how far behind the voice it was (nil: an engine that does not say).

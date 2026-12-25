@@ -66,6 +66,13 @@ final class ShotsTests: XCTestCase {
         }
     }
 
+    /// Story #512: "(shot from: …)" is never part of his words; the board reads the same cases (CaptureSpec).
+    func testWordsFixtures() {
+        for c in fixture("shots.json")["words"]!.array! {
+            XCTAssertEqual(ShotText.words(c["input"]!.string!), c["app"]!.string!)
+        }
+    }
+
     func testClockFixtures() {
         let f = fixture("shots.json")["clock"]!
         var cal = Calendar(identifier: .gregorian)

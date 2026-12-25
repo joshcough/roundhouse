@@ -2723,3 +2723,67 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .plan-pace-modes .settings-seg-btn.on:disabled { color: #fff; opacity: .7; }
 .plan-pace-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .plan-pop .plan-pace-actions button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); } /* Cancel (Secondary) and Pin (Primary): one shape */
+/* Story #512, phase 2: the camera button at the right end of the tab row, its sheet, and the line about what was sent.
+   With the button in it the row (an iPad, a desktop, a narrow window with a mouse) is built as the phone's is: the tabs
+   scroll sideways in their own strip, and the Project menu, the filter box and the button stay beside it, so the button
+   never lies over a tab. Without it (a browser) nothing changes. A phone's Chat tab keeps its row as it is: 📎 is there. */
+.quiet-lines { display: contents; }
+.capture-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.4em; min-height: 32px; padding: 0; margin-left: auto; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; cursor: pointer; }
+.filter ~ .capture-btn { margin-left: 4px; }
+.capture-btn svg { width: 1.5em; height: 1.5em; display: block; }
+.capture-btn:disabled { color: var(--dim); cursor: default; }
+.capture-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: hover) { .capture-btn:not(:disabled):hover { border-color: var(--accent); } }
+@media (pointer: coarse) { .capture-btn { min-width: 44px; min-height: 44px; } }
+@media (min-width: 501px), (hover: hover), (pointer: fine) {
+  .tabs:has(> .capture-btn) { flex-wrap: nowrap; overflow: hidden; background: var(--bg); }
+  .tabs:has(> .capture-btn) .tab-strip { display: flex; gap: inherit; flex: 0 1 auto; min-width: 0; overflow-x: auto;
+    background:
+      linear-gradient(to right, var(--bg) 40%, transparent) left center / 32px 100% no-repeat local,
+      linear-gradient(to left, var(--bg) 40%, transparent) right center / 32px 100% no-repeat local,
+      linear-gradient(to right, color-mix(in srgb, var(--text) 28%, transparent), transparent) left center / 18px 100% no-repeat scroll,
+      linear-gradient(to left, color-mix(in srgb, var(--text) 28%, transparent), transparent) right center / 18px 100% no-repeat scroll,
+      var(--bg); }
+  .tabs:has(> .capture-btn) .tab { flex: none; }
+}
+@media (max-width: 500px) and (hover: none) and (pointer: coarse) {
+  /* the button's box is drawn just inside its 44 px tap area, off both of the bar's lines, and ends under the top bar's last button */
+  .tabs > .capture-btn { position: relative; margin: 0 11px 0 0; width: 44px; background: none; border-color: transparent; z-index: 0; }
+  .tabs > .capture-btn::before { content: ""; position: absolute; inset: 2px 1px 3px; z-index: -1; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+  .board:has(> .tabs .tab-chat.on) > .tabs > .capture-btn { display: none; }
+}
+/* the sheet: over what the keyboard leaves (Utils/Keyboard.js), so Send stays on screen while he types the note */
+.capture-sheet { z-index: 61; top: var(--vvt, 0px); bottom: auto; height: var(--vvh, 100dvh); box-sizing: border-box; padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.capture-sheet .sheet-backdrop { position: absolute; inset: 0; }
+.capture-sheet .sheet-body { position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 700px) { .capture-sheet .sheet-body { width: min(640px, calc(100vw - 32px)); max-width: none; } } /* a wide screen's picture fills it */
+.capture-sheet h2 { margin: 0; font-size: calc(17px * var(--ts, 1)); }
+.capture-sheet h2:focus { outline: none; }
+.capture-sheet p { margin: 0; }
+.capture-pic { flex: 0 1 auto; min-height: 88px; height: calc(var(--vvh, 100dvh) * .46); display: flex; align-items: center; justify-content: center; padding: 0; overflow: hidden; background: var(--bg); border: 1px solid var(--grid); border-radius: 10px; cursor: zoom-in; }
+.capture-pic img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; display: block; }
+.capture-pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.capture-from { font-size: calc(13px * var(--ts, 1)); overflow-wrap: anywhere; }
+.capture-note { flex: none; box-sizing: border-box; width: 100%; resize: none; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: calc(16px * var(--ts, 1)); }
+.capture-note:focus { outline: none; border-color: var(--accent); }
+.capture-sheet .sheet-actions { flex: none; margin-top: 4px; }
+.capture-sheet .sheet-actions .chip { color: var(--text); cursor: pointer; }
+.capture-sheet .sheet-actions .send { font-size: calc(14px * var(--ts, 1)); min-height: 36px; }
+@media (pointer: coarse) { .capture-sheet .sheet-actions .send { min-height: 44px; } }
+/* one width in every state, so it keeps its place from "Sending" to "Sent"; what stops it: Discard and Try now at its two ends */
+.capture-line { flex-wrap: wrap; gap: 0 8px; padding: 6px 14px; width: min(360px, calc(100vw - 32px)); }
+.capture-line > span { flex: 1 1 0; min-width: 0; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.capture-line > button { flex: none; min-height: 36px; margin: 2px 0; padding: 0 14px; border-radius: 10px; font: inherit; display: inline-flex; justify-content: center; }
+.capture-line > .chip { background: var(--panel); border: 1px solid var(--grid); color: var(--text); }
+.capture-line > .send { background: var(--accent); color: #fff; }
+@media (pointer: coarse) { .capture-line > button { min-height: 44px; } }
+.capture-line.bad { border-color: var(--warn); justify-content: space-between; }
+.capture-line.bad > span { color: var(--warn); flex-basis: 100%; }
+/* a small phone with its keyboard up: the title steps back so the note and Send fit */
+.capture-sheet { container: capture-sheet / size; }
+@container capture-sheet (max-height: 340px) {
+  .capture-sheet h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .capture-pic { min-height: 40px; }
+}
+.shot-place { color: var(--dim); font-size: calc(12px * var(--ts, 1)); margin-top: 4px; overflow-wrap: anywhere; } /* under a screenshot in Chat: where it is from */
+.bubble.mine .shot-place { color: inherit; opacity: .85; }

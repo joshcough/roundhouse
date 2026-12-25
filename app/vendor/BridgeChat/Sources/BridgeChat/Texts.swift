@@ -23,8 +23,16 @@ public enum ShotText {
 
     private static let lineRE = try! NSRegularExpression(pattern: "\\n\\(screenshot: [^)]*\\)")
 
+    /// Story #512: "(shot from: Work, Now; 390 by 844)" over a picture's line: where the board took it. Never his words
+    /// (the board's ShotHelpers.fromRe, the same pattern; the parity fixture has the cases).
+    private static let fromRE = try! NSRegularExpression(pattern: "\\n\\(shot from: [^)\\n]*\\)(?=\\n\\(screenshot: [^)\\n]*\\))")
+    private static func withoutFrom(_ text: String) -> String {
+        fromRE.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: "")
+    }
+
     /// A bubble shows the lines as camera glyphs, one per shot.
-    public static func display(_ text: String) -> String {
+    public static func display(_ sent: String) -> String {
+        let text = withoutFrom(sent)
         let ns = text as NSString
         let ms = lineRE.matches(in: text, range: NSRange(location: 0, length: ns.length))
         if ms.isEmpty { return text }
@@ -44,7 +52,8 @@ public enum ShotText {
     }
 
     /// A sent bubble's words: the shot lines out (the thumbnails show them), "(screenshot only)" as one camera glyph per shot.
-    public static func words(_ text: String) -> String {
+    public static func words(_ sent: String) -> String {
+        let text = withoutFrom(sent)
         let n = paths(text).count
         if n == 0 { return text }
         let head = lineRE.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: "")

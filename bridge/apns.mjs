@@ -13,6 +13,7 @@ import path from "node:path";
 import http2 from "node:http2";
 import crypto from "node:crypto";
 import {doneLine} from "./notify.mjs";
+import {onText} from "./whole-text.mjs";
 import {reportResult} from "../tools/report-result.mjs";
 import {activityPlan, activityRest, activitySent, activityAps, widgetPlan} from "./activity.mjs";
 
@@ -161,7 +162,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
       const req = client.request({":method": "POST", ":path": "/3/device/" + d.token, ...headers});
       let status = 0, data = "";
       req.on("response", h => { status = h[":status"]; });
-      req.on("data", c => { data += c; });
+      onText(req, s => { data += s; });
       req.on("end", () => { let reason = ""; try { reason = JSON.parse(data).reason || ""; } catch (e) {} fin({status, reason}); });
       req.on("error", err => fin({status: 0, reason: err.message}));
       req.setTimeout(10000, () => { req.close(); fin({status: 0, reason: "timeout"}); });

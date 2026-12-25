@@ -12,6 +12,7 @@ import {spawn} from "node:child_process";
 import os from "node:os";
 import {fromGetUsage, liveWindows, readUsage, recordUsage} from "../bridge/plan-usage.mjs";
 import {claudeChildEnv} from "../bridge/claude-profile.mjs";
+import {onText} from "../bridge/whole-text.mjs";
 import {sortWindows, windowLabel} from "../views/plan-usage.mjs";
 import {watcherMain} from "./watcher-pass.mjs";
 
@@ -48,7 +49,7 @@ export function askUsage({bin = "claude", cwd, env = process.env, timeoutMs = AS
       child.stdin.end(); // answered: Claude Code ends when its input does
       grace = setTimeout(stop, graceMs);
     };
-    child.stdout.on("data", d => { buf += d; const ls = buf.split("\n"); buf = ls.pop(); ls.forEach(take); });
+    onText(child.stdout, s => { buf += s; const ls = buf.split("\n"); buf = ls.pop(); ls.forEach(take); });
     child.stdin.on("error", () => { /* it ended first: "close" says so */ });
     child.on("error", err => settle({why: err.code === "ENOENT" ? "Claude Code was not found on this Mac" : "Claude Code could not be started"}));
     child.on("close", () => { if (buf) take(buf); settle(got || {why: "Claude Code stopped before it answered"}); });

@@ -7,6 +7,7 @@
 
 import {spawn} from "node:child_process";
 import {cardText} from "./cardtext.mjs";
+import {onText} from "./whole-text.mjs";
 
 export const CONFIRM_TIMEOUT_S = 60;
 export const CONFIRM_TITLE = "Claude bridge: allow this?";
@@ -65,7 +66,7 @@ export function runConfirm(text, {runner = "", title = CONFIRM_TITLE, timeoutMs 
     let child;
     try { child = spawn(args[0], args[1], {stdio: ["ignore", "pipe", "ignore"]}); } catch { return resolve(false); }
     const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} finish(false); }, timeoutMs);
-    child.stdout.on("data", d => { out += d; });
+    onText(child.stdout, s => { out += s; });
     child.on("error", () => finish(false));
     child.on("close", code => finish(dialogAllowed(code, out)));
   });
@@ -110,7 +111,7 @@ export function runCodeEntry(text, title, {runner = "", timeoutMs = (CODE_TIMEOU
     const finish = v => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
     try { child = spawn(args[0], args[1], {stdio: ["ignore", "pipe", "ignore"]}); } catch { return resolve(null); }
     const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} finish(null); }, timeoutMs);
-    child.stdout.on("data", d => { out += d; });
+    onText(child.stdout, s => { out += s; });
     child.on("error", () => finish(null));
     child.on("close", code => finish(codeEntered(code, out)));
   });

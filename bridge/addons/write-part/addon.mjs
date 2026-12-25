@@ -23,6 +23,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {spawn, spawnSync} from "node:child_process";
+import {onText} from "../../whole-text.mjs";
 
 export const ID_RE = /^\d{8}-\d{6}-[a-z0-9]{4}$/;
 export const WRITERS = ["amt", "claude-sonnet", "claude-opus", "claude-fable"];
@@ -236,8 +237,8 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     save(job);
     agent({id: "part-" + job.id, event: "start", label: job.label || job.name, model: "note model"});
     let buf = "";
-    child.stdout.on("data", d => {
-      buf += d;
+    onText(child.stdout, s => {
+      buf += s;
       const lines = buf.split("\n"); buf = lines.pop();
       for (const l of lines) {
         let m; try { m = JSON.parse(l); } catch (err) { continue; }
@@ -262,7 +263,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
         }
       }
     });
-    child.stderr.on("data", d => { job.stderr.push(...String(d).split(/[\n\r]/).filter(l => l.trim() && !/it\/s\]/.test(l))); if (job.stderr.length > 40) job.stderr = job.stderr.slice(-40); }); // tqdm bars are not errors
+    onText(child.stderr, s => { job.stderr.push(...s.split(/[\n\r]/).filter(l => l.trim() && !/it\/s\]/.test(l))); if (job.stderr.length > 40) job.stderr = job.stderr.slice(-40); }); // tqdm bars are not errors
     child.on("error", err => end(job, "error", "could not start the note model: " + err.message));
     child.on("close", (code, sig) => { // close, not exit: the last stdout line (the final take) is read first
       if (job.status !== "running") return;
@@ -288,8 +289,8 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
       const finish = r => { if (settled) return; settled = true; clearTimeout(timer); resolve({...r, secs: Math.round((now() - t0) / 100) / 10}); };
       const timer = setTimeout(() => { killGroup(job, "SIGKILL"); finish({error: label + " took longer than " + Math.round(ms / 60000) + " min"}); }, ms);
       timer.unref && timer.unref();
-      child.stdout.on("data", d => { out += d; if (out.length > 4e6) out = out.slice(-4e6); });
-      child.stderr.on("data", d => { errText += d; if (errText.length > 64e3) errText = errText.slice(-64e3); });
+      onText(child.stdout, s => { out += s; if (out.length > 4e6) out = out.slice(-4e6); });
+      onText(child.stderr, s => { errText += s; if (errText.length > 64e3) errText = errText.slice(-64e3); });
       child.stdin.on("error", () => { /* a child that died before reading */ });
       child.stdin.end(prompt);
       child.on("error", err => finish({error: "could not start Claude: " + err.message}));

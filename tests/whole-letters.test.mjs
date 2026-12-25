@@ -9,7 +9,7 @@ import path from "node:path";
 import {PassThrough} from "node:stream";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
-import * as http from "./helpers/http-request.mjs";
+import * as httpx from "./helpers/http-request.mjs";
 import {onText, wholeText} from "../bridge/whole-text.mjs";
 
 const WORDS = "aé🐙中b", BYTES = Buffer.from(WORDS);
@@ -56,7 +56,7 @@ test("a real bridge: a body and a child's words and errors that come a byte at a
   // a body, one byte a packet inside the words
   const body = Buffer.from(JSON.stringify({text: WORDS})), at = body.indexOf(BYTES);
   const sent = await new Promise((resolve, reject) => {
-    const req = http.request({host: "127.0.0.1", port: b.port, path: "/v1/terminal", method: "POST", headers: {"content-type": "application/json", "content-length": body.length}}, res => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+    const req = httpx.request({host: "127.0.0.1", port: b.port, path: "/v1/terminal", method: "POST", headers: {"content-type": "application/json", "content-length": body.length}}, res => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
     req.on("error", reject); req.setNoDelay(true);
     (async () => {
       req.write(body.subarray(0, at)); await pause(25);

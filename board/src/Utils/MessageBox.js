@@ -509,10 +509,14 @@ export const installImpl = R => () => {
 
 // Can this page run it at all? (No: the plain text box, as if the setting were off.)
 export const available = () => typeof customElements !== "undefined" && !!customElements.get(TAG) && typeof InputEvent !== "undefined" && "getTargetRanges" in InputEvent.prototype;
+// To-do #3114: not on a Mac. A dictation app there pastes, asks macOS what the box holds and pastes again when that is not
+// what it expected; this box answers as a page of styled lines (hidden marks left out, blank lines not counted), the plain
+// one with its text. board/tools/message-box-mac.mjs shows both.
+export const startsOn = d => !d.app && !(d.touchPoints > 0) && !d.coarse && !/^Mac/.test(d.platform); // an iPad with a trackpad is still a touch device
 export const onByDefault = () => {
   try {
     const app = document.documentElement.classList.contains("nr-app") || !!(globalThis.webkit && globalThis.webkit.messageHandlers);
-    return !app && !(navigator.maxTouchPoints > 0) && !matchMedia("(pointer: coarse)").matches; // an iPad with a trackpad is still a touch device
+    return startsOn({app, touchPoints: navigator.maxTouchPoints, coarse: matchMedia("(pointer: coarse)").matches, platform: navigator.platform || ""});
   } catch (_) { return false; }
 };
 export const offering = () => { const el = document.getElementById("composer"); return !!(el && el.offering); };

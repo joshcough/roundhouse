@@ -210,10 +210,10 @@ async function main() {
       await b.send("Page.reload", {ignoreCache: true}); await sleep(2500);
     };
     for (const [w, h, touch] of [[1400, 900, false], [390, 700, true], [1024, 1366, true]]) {
-      const at = `${w}${touch ? " touch" : ""}`, first = touch ? "textarea" : "message-box", other = touch ? "message-box" : "textarea";
-      await open(w, h, touch, null); same(await boxNow(), first, `${at}: never set: ${touch ? "the plain text box" : "the box that shows formatting"}`);
+      const at = `${w}${touch ? " touch" : ""}`, mac = process.platform === "darwin", plain = touch || mac, first = plain ? "textarea" : "message-box", other = plain ? "message-box" : "textarea"; // #3114: plain on a Mac too
+      await open(w, h, touch, null); same(await boxNow(), first, `${at}: never set: ${plain ? "the plain text box" : "the box that shows formatting"}`);
       if (w === 1024) continue;
-      await set(touch, touch); same(await boxNow(), other, `${at}: set by hand, his choice is kept after a reload`);
+      await set(plain, touch); same(await boxNow(), other, `${at}: set by hand, his choice is kept after a reload`);
     }
 
     // AC6: the setting, on the page itself

@@ -707,7 +707,9 @@ svg.graph { overflow: visible; }
 message-box { display: block; position: relative; flex: 1; width: 0; min-width: 0; max-height: calc(var(--vvh, 100dvh) * .4); overflow-x: hidden; overflow-y: auto; background: var(--bg); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; --mark: #929CC2; }
 .composer:has(.shot-tray) message-box { max-height: calc(var(--vvh, 100dvh) * .2); }
 message-box:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-message-box.blank::before { content: attr(data-placeholder); position: absolute; inset: 8px 10px auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #929CC2; pointer-events: none; }
+/* what CSS draws is never the box's text: with `/ ""` other Mac apps are not told it is. An empty box said it held its hint,
+   and a dictation app that looks whether its paste landed pasted again (to-do #3114). First without, for an older browser. */
+message-box.blank::before { content: attr(data-placeholder); content: attr(data-placeholder) / ""; position: absolute; inset: 8px 10px auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #929CC2; pointer-events: none; }
 @media (pointer: coarse) { message-box { font-size: max(16px, 1em) !important; } }
 message-box .strong { font-weight: 700; }
 message-box .em { font-style: italic; }
@@ -715,9 +717,9 @@ message-box .fmt.code { font-family: var(--mono); font-size: .92em; background: 
 message-box .mk { display: none; color: var(--mark); font-weight: 400; font-style: normal; }
 message-box .fmt.on > .mk { display: inline; }
 message-box .bullet { position: relative; padding-left: 1.3em; }
-message-box .bullet::before { content: "•"; position: absolute; left: .4em; }
+message-box .bullet::before { content: "•"; content: "•" / ""; position: absolute; left: .4em; }
 message-box .bullet[data-nest] { --in: calc(var(--n, 1) * 1.3em); padding-left: calc(1.3em + var(--in)); }
-message-box .bullet[data-nest]::before { content: "◦"; left: calc(.4em + var(--in)); }
+message-box .bullet[data-nest]::before { content: "◦"; content: "◦" / ""; left: calc(.4em + var(--in)); }
 message-box .bullet[data-nest="2"] { --n: 2; } message-box .bullet[data-nest="3"] { --n: 3; } message-box .bullet[data-nest="4"] { --n: 4; } message-box .bullet[data-nest="5"] { --n: 5; } message-box .bullet[data-nest="6"] { --n: 6; }
 message-box .number { padding-left: .4em; } message-box .num { color: var(--mark); }
 message-box .ln.fence { display: none; } message-box .ln.fence.on { display: block; color: var(--mark); font-family: var(--mono); font-size: .92em; }
@@ -725,7 +727,7 @@ message-box .ln.code { font-family: var(--mono); font-size: .92em; background: v
 message-box .ln.code.first { border-top-width: 1px; border-radius: 8px 8px 0 0; padding-top: 6px; margin-top: 2px; }
 message-box .ln.code.last { border-bottom-width: 1px; border-radius: 0 0 8px 8px; padding-bottom: 6px; margin-bottom: 2px; }
 message-box .ln.code.first.last { border-radius: 8px; }
-message-box .ln.code[data-info]::before { content: attr(data-info); display: block; color: var(--mark); font-family: var(--sans); font-size: 12px; }
+message-box .ln.code[data-info]::before { content: attr(data-info); content: attr(data-info) / ""; display: block; color: var(--mark); font-family: var(--sans); font-size: 12px; }
 .box-offer { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .box-offer .chip, .box-offer .about-clear { min-height: 36px; min-width: 36px; }
 @media (pointer: coarse) { .box-offer .chip, .box-offer .about-clear { min-height: 44px; min-width: 44px; } }

@@ -49,10 +49,16 @@ export const placeQuiet = id => () => requestAnimationFrame(() => {
     // start, so it stays in one place from "Sending" to "Sent"
     const h = own ? Math.max(r.height, TALL * parseFloat(getComputedStyle(el).fontSize)) : r.height, top = r.bottom - h;
     const inside = r.left >= 0 && r.top >= 0 && r.right <= screen.w && r.bottom <= screen.h;
-    if (el.style.visibility === "visible" && inside && covered(boxes, r.left, top, r.width, h, gap) === 0) return; // still clear: it stays put
-    const at = quietSpot({boxes, size: {w: r.width, h}, screen, gap});
+    if (el.style.visibility === "visible" && inside && (covered(boxes, r.left, top, r.width, h, gap) === 0 || (el.quietTight && covered(boxes, r.left, r.top, r.width, r.height, GAP) === 0))) return; // still clear: it stays put
+    // off every button first; a full screen may cost it its one place, then its wider room
+    let at = null;
+    for (const [high, room] of [[h, gap], [r.height, gap], [r.height, GAP]]) {
+      at = {...quietSpot({boxes, size: {w: r.width, h: high}, screen, gap: room}), high};
+      if (at.free) break;
+    }
+    el.quietTight = at.high !== h || !at.free; // it could not have all its room: a smaller clear place is good enough to stay
     el.style.left = at.x + "px"; el.style.visibility = "visible";
-    if (own) { el.style.top = "auto"; el.style.bottom = screen.h - at.y - h + "px"; } // it grows upwards
+    if (own) { el.style.top = "auto"; el.style.bottom = screen.h - at.y - at.high + "px"; } // it grows upwards
     else el.style.top = at.y + "px";
   };
   let wait = 0;

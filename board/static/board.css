@@ -2771,11 +2771,11 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .capture-sheet .sheet-actions .send { font-size: 14px; min-height: 36px; }
 @media (pointer: coarse) { .capture-sheet .sheet-actions .send { min-height: 44px; } }
 /* one width in every state, so it keeps its place from "Sending" to "Sent"; what stops it: Discard and Try now at its two ends */
-.capture-line { flex-wrap: wrap; gap: 0 8px; padding: 6px 14px; width: min(420px, calc(100vw - 32px)); }
+.capture-line { flex-wrap: wrap; gap: 0 8px; padding: 6px 14px; width: min(360px, calc(100vw - 32px)); }
 .capture-line > span { flex: 1 1 0; min-width: 0; padding: 4px 0; font-variant-numeric: tabular-nums; }
 .capture-line > button { flex: none; min-height: 36px; margin: 2px 0; padding: 0 14px; border-radius: 10px; font: inherit; display: inline-flex; justify-content: center; }
 .capture-line > .chip { background: var(--panel); border: 1px solid var(--grid); color: var(--text); }
-.capture-line > .send { background: var(--accent); color: #fff; font-weight: 600; }
+.capture-line > .send { background: var(--accent); color: #fff; }
 @media (pointer: coarse) { .capture-line > button { min-height: 44px; } }
 .capture-line.bad { border-color: var(--warn); justify-content: space-between; }
 .capture-line.bad > span { color: var(--warn); flex-basis: 100%; }

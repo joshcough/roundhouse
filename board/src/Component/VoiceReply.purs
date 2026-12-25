@@ -1,7 +1,7 @@
 -- | To-do #3096: Reply by voice, the microphone beside a Reply ("reply and speak at the same time"). Drawn beside every
 -- | Reply and shown by board.css only while the page has the class `voice-reply` (Board sets it where
 -- | ChatHelpers.voiceOffered says the app can listen), so no panel has to be told.
-module Component.VoiceReply (voiceBtn, voiceRow, micIcon) where
+module Component.VoiceReply (voiceBtn, voiceRow, micIcon, replyIcon) where
 
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
@@ -28,6 +28,12 @@ voiceRow more tid aria r = button ([ "voice-btn", "voice-row" ] <> more) tid ("R
 button :: forall w. Array String -> String -> String -> Reply -> Array (HH.HTML w Action) -> HH.HTML w Action
 button names tid label r = HH.button
   [ cls names, HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyVoice r, HP.title "Reply by voice: tap, then speak", HP.attr (HH.AttrName "aria-label") label, testId (tid <> ".voice") ]
+
+-- | Reply's arrow, drawn: an iPhone shows the character as a blue emoji, which stood alone where the word has no room.
+replyIcon :: forall w i. HH.HTML w i
+replyIcon =
+  SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 14.0, SA.height 14.0, SA.classes [ HH.ClassName "reply-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+    [ SE.path [ HP.attr (HH.AttrName "d") "M6 3 2.5 6.5 6 10M2.5 6.5h7.25a3.25 3.25 0 0 1 0 6.5H7.5", HP.attr (HH.AttrName "fill") "none", HP.attr (HH.AttrName "stroke") "currentColor", HP.attr (HH.AttrName "stroke-width") "1.4", HP.attr (HH.AttrName "stroke-linecap") "round", HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]
 
 -- | The microphone (Speak's own, while it is the next thing to tap: board.css .speak.next).
 micIcon :: forall w i. HH.HTML w i

@@ -986,6 +986,7 @@ html.voice-reply .reply-pair { display: inline-flex; align-items: center; flex: 
 @media (hover: hover) { .voice-btn:hover { background: var(--grid); color: var(--text); } }
 .voice-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* in a bubble the two read as a pair: a hairline between them, and more room to the time than to Reply */
+.reply-icon { vertical-align: -2px; }
 .voice-face { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 8px; }
 .voice-btn.on { opacity: 1; } .voice-btn.on .voice-face { background: var(--accent); color: #fff; }
 .voice-note { display: flex; gap: 6px; font-size: 13px; color: var(--text); } .voice-note .notice-sign { color: var(--warn); padding-top: 2px; }

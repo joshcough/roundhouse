@@ -39,7 +39,7 @@ import Bridge.NativeHelpers (CardsEvent, maxDraft)
 import Component.Outbox (pictureFailed)
 import Component.Notices (sign)
 import Component.Unread as Unread
-import Component.VoiceReply (micIcon, voiceBtn)
+import Component.VoiceReply (micIcon, replyIcon, voiceBtn)
 import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayTroubles)
 import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
@@ -704,7 +704,7 @@ itemView c = case c.it of
   time tid at full = HH.time [ cls [ "time" ], HP.title full, testId (tid <> ".time") ] [ HH.text at ]
   -- #2013: Reply under a bubble (shown on hover with a mouse, always on a touch screen), as Roundhouse's Reply
   replyBtn tid label it = case replyOf it of
-    Just r -> HH.span [ cls [ "reply-pair" ] ] [ HH.button [ cls [ "reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r, HP.title "Reply", HP.attr (HH.AttrName "aria-label") label, testId (tid <> ".reply") ] [ HH.text "↩", HH.span [ cls [ "reply-btn-word" ] ] [ HH.text " Reply" ] ], voiceBtn tid c.voice r ]
+    Just r -> HH.span [ cls [ "reply-pair" ] ] [ HH.button [ cls [ "reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r, HP.title "Reply", HP.attr (HH.AttrName "aria-label") label, testId (tid <> ".reply") ] [ replyIcon, HH.span [ cls [ "reply-btn-word" ] ] [ HH.text " Reply" ] ], voiceBtn tid c.voice r ]
     Nothing -> HH.text ""
   -- the quote a bubble answers: who and its first words, as Roundhouse's quote strip
   quote tid = case _ of

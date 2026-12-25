@@ -162,6 +162,27 @@ final class AskToolTests: XCTestCase {
         }
     }
 
+    /// The bridge's own cut-off reply (tests/fixtures/cut-off-call.json; tests/tool-call-cut.test.mjs holds the bridge to it),
+    /// played through ChatSession; and `StubReply` ends a cut-off call in the same way.
+    func testTheBridgesOwnCutOffReplyRunsNothing() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let f = try XCTUnwrap(JSONValue.parse(String(contentsOf: root.appendingPathComponent("tests/fixtures/cut-off-call.json"), encoding: .utf8)))
+        let events = try XCTUnwrap(f["events"]?.array)
+        let t = FakeTransport { _, _ in (200, events.map { "data: " + $0.text } + ["data: [DONE]"]) }
+        let host = DraftsHost()
+        let s = ChatSession(host: host, sessionKey: "k", store: ChatStore(directory: tmpDir(), sessionKey: "k"), transport: t, config: { ConnectFixture.bridge })
+        await s.send("an octopus").value
+        XCTAssertTrue(host.ran.isEmpty)
+        XCTAssertFalse(s.busy)
+        XCTAssertFalse(s.hasPending)
+        XCTAssertEqual(s.messages.map(\.role), [.user, .assistant, .note])
+        XCTAssertEqual(s.messages.last?.text, BridgeEvent.cutOffWords)
+        XCTAssertEqual(t.requests.count, 1)
+        let stub = StubReply.tool("drafts", Self.drafts, saying: "Drawing.").ending(.tokenLimit).bridgeEvents(job: "j")
+        XCTAssertEqual(stub.suffix(2).first, "data: " + events.last!.text + "\n\n")
+        XCTAssertFalse(stub.joined().contains("tool_calls"))
+    }
+
     /// A cut can fall where the text so far happens to be valid JSON: the ending decides, not the text.
     func testACutOffCallThatParsesIsStillNotRun() async throws {
         let whole = #"{"items":[]}"#.replacingOccurrences(of: "\"", with: "\\\"")

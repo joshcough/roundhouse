@@ -1770,13 +1770,26 @@ function flattenTail(messages) { // a resumed session: only what came after the 
   return flatten(list.filter((m, i) => m.role === "system" || i >= from));
 }
 function safeJSON(s) { try { return JSON.parse(s || "{}"); } catch (err) { return {}; } }
-function parseToolCall(text) { // the whole reply is one JSON line → a tool call; anything else is prose
+// A tool call the model never finished is not handed to the app, whose user would get half of it as if it were all: the
+// reply ends as an error with these words, which every client shows as a plain line (no new format, so older apps too).
+// The apps' package has the same words (swift BridgeEvent.cutOffWords, declinedWords; tests/tool-call-cut.test.mjs).
+const CUT_OFF_WORDS = "The reply was cut off before it was complete, so nothing was done with it. Ask again.";
+const DECLINED_WORDS = "The model declined to answer that.";
+const STOP_WHOLE = new Set(["end_turn", "stop_sequence", "tool_use"]); // the stop reasons of a message the model finished
+// `mend`: the model is known to have finished, so a missing or extra bracket is its own slip. Without that a missing bracket
+// may be a cut (between two items of a list, say), and closing it would pass the first half off as the whole.
+function parseToolCall(text, mend) { // the whole reply is one JSON line → a tool call; anything else is prose
   const t = (text || "").trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
   if (!t.startsWith("{") || !t.includes("tool_call")) return null;
-  for (const cand of [t, firstJSONObject(t), closeJSON(t)]) {
+  for (const cand of [t, firstJSONObject(t), ...(mend ? [closeJSON(t)] : [])]) {
     try { const j = JSON.parse(cand); if (j && j.tool_call && j.tool_call.name) return {name: String(j.tool_call.name), arguments: j.tool_call.arguments || {}}; } catch (err) { /* prose */ }
   }
   return null;
+}
+// a call, or the start of one ('{"tool_c'), whole or not
+function looksLikeToolCall(text) {
+  const t = (text || "").trim().replace(/^```(?:json)?\s*/, "").replace(/\s+/g, ""), head = '{"tool_call"';
+  return !!t && (t.startsWith(head) || head.startsWith(t));
 }
 // a long tool call (a large write) can come back one "}" short and fall
 // through as prose — the client showed raw JSON and ran nothing. Close
@@ -4590,6 +4603,10 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
   const child = spawn(CLAUDE_BIN, args, {cwd: job.route && job.route.dir || REPO, stdio: ["pipe", "pipe", "pipe"], env});
   job.child = child;
   let buf = "", err = "", sawText = false, held = "", holding = true, pend = "", turnUsage = null, lastAssistantUsage = null, apiCalls = 0;
+  // How the message being streamed ended: its stop reason, null while open. A message replaced before it ended (a dropped
+  // stream, tried again), or ended by anything but the model's own finish, leaves what is held back broken for good.
+  let stop = null, open = false, broken = "";
+  const brokeOff = why => { if ((held + pend).includes("{")) broken = broken || why; };
   const text = t => { // hold the first characters back: a one-line tool call must not stream as prose
     if (!holding) { pend += t; return flushProse(); }
     held += t; const lead = held.trimStart();
@@ -4627,6 +4644,8 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
       let j; try { j = JSON.parse(line); } catch (e) { continue; }
       if (j.type === "stream_event" && j.event) {
         const ev = j.event;
+        if (ev.type === "message_start") { if (open) brokeOff("cut"); open = true; stop = null; }
+        else if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason) { stop = String(ev.delta.stop_reason); open = false; if (!STOP_WHOLE.has(stop)) brokeOff(stop); }
         if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { sawText = true; text(ev.delta.text); }
         else if (ev.type === "content_block_start" && ev.content_block && ev.content_block.type === "tool_use") jobPush(job, {reasoning_content: "using " + ev.content_block.name + "… "});
       } else if (j.type === "assistant" && j.message) {
@@ -4635,7 +4654,7 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
         if (Array.isArray(j.message.content)) for (const c of j.message.content) if (c.type === "tool_use") jobPush(job, {reasoning_content: "using " + c.name + (c.input && (c.input.file_path || c.input.pattern || c.input.command || c.input.url) ? " " + String(c.input.file_path || c.input.pattern || c.input.command || c.input.url).slice(0, 80) : "") + "… "});
       } else if (j.type === "result") {
         if (j.is_error && !sawText) err = [err.trim(), j.result || j.error || "claude reported an error"].filter(Boolean).join(" · "); // keep stderr: "No conversation found" arrives there first and the lost-session retry reads it (#1195)
-        if (!sawText && typeof j.result === "string" && j.result) { sawText = true; text(j.result); }
+        if (!sawText && typeof j.result === "string" && j.result) { sawText = true; text(j.result); stop = j.stop_reason ? String(j.stop_reason) : null; if (stop && !STOP_WHOLE.has(stop)) brokeOff(stop); } // nothing streamed: the result says how it ended
         // the real field names, read off a live turn — input_tokens/output_tokens/cache_read_input_tokens/cache_creation_input_tokens, total_cost_usd
         if (j.usage) turnUsage = {in: j.usage.input_tokens || 0, out: j.usage.output_tokens || 0, cacheRead: j.usage.cache_read_input_tokens || 0, cacheCreate: j.usage.cache_creation_input_tokens || 0, cost: j.total_cost_usd || 0};
       } else if (j.type === "rate_limit_event") recordQuota(j.rate_limit_info); // plan-quota %: free, rides every turn already
@@ -4681,7 +4700,11 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
       ring,
     });
     const full = held || (holding ? "" : null);
-    const call = parseToolCall(holding ? held : pend);
+    const last = holding ? held : pend, finished = !broken && STOP_WHOLE.has(stop);
+    const call = parseToolCall(last, finished);
+    if (broken ? call || looksLikeToolCall(last) : !call && !finished && looksLikeToolCall(last)) {
+      return jobEnd(job, new Error(broken === "refusal" ? DECLINED_WORDS : CUT_OFF_WORDS));
+    }
     if (call) jobPush(job, {tool_calls: [{index: 0, id: "call_" + job.id, type: "function", function: {name: call.name, arguments: JSON.stringify(call.arguments)}}]}, "tool_calls");
     else {
       if (holding && held) jobPush(job, {content: held});
@@ -4746,18 +4769,31 @@ async function runUpstream(job, body, target) { // forward to an OpenAI server, 
     const r = await fetch(target.upstream.url + "/v1/chat/completions", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({...body, model: target.id, stream: true}), signal: ctl.signal});
     if (!r.ok) { let msg = "HTTP " + r.status; try { const j = await r.json(); if (j.error) msg += " — " + (j.error.message || j.error); } catch (err) { /* no body */ } throw new Error(msg); }
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    // a tool call is held back until the server says how the reply ended: a client runs what it has at the end, whole or not
+    let calls = [], over = false;
     for (;;) {
       const {done, value} = await reader.read(); if (done) break;
       buf += dec.decode(value, {stream: true}); const lines = buf.split("\n"); buf = lines.pop();
       for (const l of lines) {
-        const t = l.trim(); if (!t.startsWith("data:")) continue; const d = t.slice(5).trim(); if (d === "[DONE]") continue;
+        const t = l.trim(); if (!t.startsWith("data:")) continue; const d = t.slice(5).trim(); if (d === "[DONE]") { over = true; continue; }
         let j; try { j = JSON.parse(d); } catch (err) { continue; }
         if (j.error) throw new Error(j.error.message || String(j.error));
         const c = j.choices && j.choices[0]; if (!c) continue;
-        jobPush(job, c.delta || {}, c.finish_reason || null);
+        const {tool_calls: part, ...delta} = c.delta || {}, finish = c.finish_reason || null;
+        if (Array.isArray(part) && part.length) calls.push(part);
+        if (finish) over = true;
+        if (calls.length && (finish === "length" || finish === "content_filter")) {
+          ctl.abort(); clearTimeout(timer);
+          if (Object.keys(delta).length) jobPush(job, delta);
+          return jobEnd(job, new Error(finish === "length" ? CUT_OFF_WORDS : DECLINED_WORDS));
+        }
+        if (finish) { for (const p of calls) jobPush(job, {tool_calls: p}); calls = []; }
+        if (finish || Object.keys(delta).length) jobPush(job, delta, finish);
       }
     }
     clearTimeout(timer);
+    if (calls.length && !over && !job.killed) return jobEnd(job, new Error(CUT_OFF_WORDS)); // the stream just stopped
+    for (const p of calls) jobPush(job, {tool_calls: p}); // [DONE] with no finish_reason: the server says it is whole
     jobEnd(job, job.killed ? new Error("stopped") : null);
   } catch (err) { clearTimeout(timer); jobEnd(job, job.killed ? new Error("stopped") : err); }
 }

@@ -1,0 +1,7 @@
+{
+  "about": "What the bridge streams when the model ran out of room between two items of a tool call (id and created left out). tests/tool-call-cut.test.mjs holds bridge/server.mjs to it; swift AskToolTests plays it through ChatSession.",
+  "events": [
+    {"object": "chat.completion.chunk", "model": "claude-code", "choices": [{"index": 0, "delta": {"content": "Drawing.\n"}, "finish_reason": null}]},
+    {"error": {"message": "The reply was cut off before it was complete, so nothing was done with it. Ask again."}}
+  ]
+}

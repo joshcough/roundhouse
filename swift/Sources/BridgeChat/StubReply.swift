@@ -15,7 +15,7 @@ public struct StubReply: Sendable {
         case whole
         /// The connection closes half way, with no last event.
         case dropped
-        /// The model ran out of room half way, and the stream says so.
+        /// The model ran out of room half way. Anthropic's stream says so; the bridge drops the call and says it was cut off.
         case tokenLimit
         /// The model stops half way and declines.
         case refused
@@ -64,7 +64,8 @@ public struct StubReply: Sendable {
     }
 
     /// The bridge's stream (bridge/server.mjs, POST /v1/chat/completions). It holds a tool call back until the run is over, with only
-    /// progress notes meanwhile, and then sends it in one piece; a cut-off call is what a model server behind the bridge would send.
+    /// progress notes meanwhile, and then sends it in one piece. A call that was cut off it does not send at all: the reply ends as
+    /// an error with `BridgeEvent.cutOffWords` (tests/fixtures/cut-off-call.json, held to the bridge itself).
     func bridgeEvents(job: String) -> [String] {
         func chunk(_ delta: [String: JSONValue], _ finish: String? = nil) -> String {
             Self.event(.object(["id": .string("chatcmpl-" + job), "object": .string("chat.completion.chunk"), "created": .number(1_790_000_000), "model": .string("stub"),
@@ -74,17 +75,18 @@ public struct StubReply: Sendable {
             ["tool_calls": .array([.object(["index": .number(0), "id": .string("call_" + job), "type": .string("function"),
                                             "function": .object(["name": .string(c.name), "arguments": .string(args)])])])]
         }
+        func failed(_ words: String) -> String { Self.event(.object(["error": .object(["message": .string(words)])])) }
         let done = "data: [DONE]\n\n"
         var out = Self.split(sentText, pieces).map { chunk(["content": .string($0)]) }
         if let call {
             if pause > 0 { out += (1..<max(2, pieces)).map { _ in chunk(["reasoning_content": .string("working\u{2026} ")]) } }
-            out.append(chunk(toolCall(call, sentArguments), ending == .whole ? "tool_calls" : nil))
+            if ending == .whole { out.append(chunk(toolCall(call, call.arguments), "tool_calls")) }
         }
         switch ending {
         case .whole: out += call == nil ? [chunk([:], "stop"), done] : [done]
         case .dropped: break
-        case .tokenLimit: out += [chunk([:], "length"), done]
-        case .refused: out += [Self.event(.object(["error": .object(["message": .string(BridgeEvent.declinedWords)])])), done]
+        case .tokenLimit: out += [call == nil ? chunk([:], "length") : failed(BridgeEvent.cutOffWords), done]
+        case .refused: out += [failed(BridgeEvent.declinedWords), done]
         }
         return out
     }

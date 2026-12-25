@@ -9,6 +9,8 @@ export const installApp = dictation => () => {
   globalThis.webkit = {messageHandlers: {nrBridge: {postMessage: () => Promise.resolve({status: 0})}, nrNative: {postMessage: m => { posted.push(JSON.stringify(m)); }}}};
   globalThis.nrNativeFeatures = {dictation, attach: dictation};
 };
+// the same with exactly these features (JSON), as an older or a newer app's start script sets them
+export const installAppWith = features => () => { installApp(true)(); globalThis.nrNativeFeatures = JSON.parse(features); };
 export const removeApp = () => {
   if (!saved) return;
   try { Object.defineProperty(globalThis, "location", {value: saved.location, configurable: true, writable: true}); } catch (_) { /* fixed */ }

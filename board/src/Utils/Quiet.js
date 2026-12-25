@@ -1,6 +1,6 @@
 // Story #512: a floating line that never lies over a button (Utils/Quiet.purs).
 const EDGE = 16, GAP = 4, STEP = 8;
-const PRESS = "a[href], button, input, select, textarea, label, summary, message-box, [contenteditable='true'], [role='button'], [role='tab'], [role='link'], [tabindex='0']";
+const PRESS = "a[href], button, input, select, textarea, label, summary, message-box, [contenteditable='true'], [role='button'], [role='tab'], [role='link'], [tabindex='0'], .shot-said";
 const over = (r, x, y, w, h) => {
   const a = Math.min(r.x + r.w, x + w) - Math.max(r.x, x), b = Math.min(r.y + r.h, y + h) - Math.max(r.y, y);
   return a > 0 && b > 0 ? a * b : 0;

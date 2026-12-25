@@ -26,6 +26,14 @@ test("sameAsk: same text after normalizing, or high token overlap; never under 3
   assert.ok(!sameAsk("yes please", "Yes, please!"), "two words");
 });
 
+test("story #512: two screenshots from one place are no repeated ask, with no note or with different ones; the same note still is", () => {
+  const shot = (note, n) => `${note}\n(shot from: To do, Needs you, graph; project Acme; 1366 by 1024, text Huge)\n(screenshot: /home/x/shots/2026-12-24T10-02-11-${n}Z.jpg)`;
+  assert.ok(!sameAsk(shot("(screenshot only)", 123), shot("(screenshot only)", 124)));
+  assert.ok(!sameAsk(shot("this chip is cut", 123), shot("why is it red", 124)));
+  const again = t => `${t}\n(shot from: Work, Now; 390 by 844)\n(screenshot: /s/a.jpg)`;
+  assert.ok(sameAsk(again("paint the fence green"), again("Paint the fence green!")));
+});
+
 test("repeatsOf finds his earlier rows from the last 24 h, oldest first, and skips bridge rows", () => {
   const rows = [
     row(10, "Paint the fence green", REPEAT_WINDOW_MS + 1000), // too old

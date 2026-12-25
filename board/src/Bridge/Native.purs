@@ -42,15 +42,16 @@ foreign import callImpl :: Number -> Wire -> EffectFnAff NativeReply
 foreign import callUpImpl :: Number -> (Number -> Effect Unit) -> Wire -> EffectFnAff NativeReply
 foreign import base64Of :: ArrayBuffer -> String
 foreign import blobUrlImpl :: String -> String -> Effect String
-foreign import featuresImpl :: Effect { dictation :: Boolean, attach :: Boolean, handsFree :: Boolean }
+foreign import featuresImpl :: Effect { dictation :: Boolean, attach :: Boolean, handsFree :: Boolean, capture :: Boolean }
 foreign import postImpl :: Json -> Effect Unit
 -- | An `nr-native` event's detail (JSON null when it has none).
 foreign import eventDetail :: Event -> Json
 
 -- | What the app's native side offers the page (step 4): its dictation, and its attach menu (a screenshot of the app, the
 -- | photo library, the camera, files), and hands-free (story #323: an iPhone or iPad, or the screenshots run's stand-in).
+-- | Capture (story #512): it takes a picture of the screen when the board's camera button asks.
 -- | All false in a browser and the Mac's keyed shell.
-features :: Effect { dictation :: Boolean, attach :: Boolean, handsFree :: Boolean }
+features :: Effect { dictation :: Boolean, attach :: Boolean, handsFree :: Boolean, capture :: Boolean }
 features = featuresImpl
 
 -- | A message to the app's `nrNative` handler (Bridge.NativeHelpers: dictationMessage, cardsMessage). Nothing outside the app.

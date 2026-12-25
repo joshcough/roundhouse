@@ -78,7 +78,7 @@ import Data.Generic.Rep (class Generic)
 import Data.Show.Generic (genericShow)
 
 import Bridge.Types.Image (Image, shotImage)
-import Component.ShotHelpers (FileRef, msgFiles, shotName, shotPaths, shotWords)
+import Component.ShotHelpers (FileRef, msgFiles, shotName, shotPaths, shotPlace, shotWords)
 import Bridge.Types.Thread (Quote, Star, ThreadRow(..), rowKey, rowOrder, rowStarred, rowT, starKey)
 import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
@@ -146,7 +146,7 @@ typing now rows = case last (filter (not <<< routineRow) rows) of
 
 data Item
   = Separator String
-  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, files :: Array FileRef, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote, origin :: Maybe String, starred :: Boolean }
+  | Mine { key :: String, id :: Int, at :: String, full :: String, text :: String, shots :: Array Image, shotFrom :: Maybe String, files :: Array FileRef, tick :: Maybe Tick, reaction :: Maybe String, fromBoard :: Boolean, replyTo :: Maybe Quote, origin :: Maybe String, starred :: Boolean }
   | Theirs { key :: String, id :: Int, at :: String, full :: String, from :: String, text :: String, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote, starred :: Boolean }
   -- | #2005: a line in the log that is not a bubble: "Answered: Gold" where a question card he answered was (the bridge's
   -- | routine "Answered: …" note; `full` is its whole text, question and all)
@@ -188,7 +188,7 @@ itemsWith tz now traces rows = concat (mapWithIndex step shown)
         _ -> [ Separator (dayText tz now t <> " " <> clock tz t) ]
       item = case e of
         Right tr -> Trace { key: "trace:" <> tr.key, text: tr.text, full: tr.full }
-        Left r@(Msg m) -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: askText (shotWords (trim m.text)), shots: msgShots m.text, files: msgFiles m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
+        Left r@(Msg m) -> Mine { key: rowKey r, id: m.id, at: stamp tz now t, full: fullText tz t, text: askText (shotWords (trim m.text)), shots: msgShots m.text, shotFrom: shotPlace m.text, files: msgFiles m.text, tick: tickOf m, reaction: m.reaction, fromBoard: m.device == Just "board", replyTo: m.replyTo, origin: m.origin, starred: m.starred }
         Left r@(Note n) | n.routine -> Trace { key: rowKey r, text: answeredWords n.text, full: n.text }
         Left r@(Note n) -> Theirs { key: rowKey r, id: n.id, at: stamp tz now t, full: fullText tz t, from: n.from, text: n.text, reaction: n.reaction, images: n.images, replyTo: n.replyTo, starred: n.starred }
     in

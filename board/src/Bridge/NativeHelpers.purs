@@ -21,6 +21,8 @@ module Bridge.NativeHelpers
   , NativePicture
   , decodeAttachEvent
   , decodeScreenshotEvent
+  , captureMessage
+  , decodeCaptureEvent
   , decodeRoadEvent
   , RoadEvent
   , maxDraft
@@ -171,7 +173,7 @@ decodeAttachEvent j = do
   else do
     let ps = O.lookup "pictures" o >>= toArray
     let fs = O.lookup "files" o >>= toArray
-    if isNothing ps && isNothing fs then Nothing else pure { pictures: mapMaybe picture (fromMaybe [] ps), files: mapMaybe file (fromMaybe [] fs) }
+    if isNothing ps && isNothing fs then Nothing else pure { pictures: mapMaybe pictureOf (fromMaybe [] ps), files: mapMaybe file (fromMaybe [] fs) }
   where
   file f = do
     fo <- toObject f
@@ -179,11 +181,13 @@ decodeAttachEvent j = do
     let tooBig = boolOr false fo "tooBig"
     let b64 = strOr "" fo "base64"
     if name == "" || (not tooBig && b64 == "") then Nothing else Just { name, base64: if tooBig then "" else b64, size: fromMaybe 0.0 (num fo "size"), tooBig }
-  picture p = do
-    po <- toObject p
-    mime <- str po "mime"
-    b64 <- str po "base64"
-    if (mime == "image/png" || mime == "image/jpeg") && b64 /= "" then Just { mime, base64: b64 } else Nothing
+
+pictureOf :: Json -> Maybe NativePicture
+pictureOf p = do
+  po <- toObject p
+  mime <- str po "mime"
+  b64 <- str po "base64"
+  if (mime == "image/png" || mime == "image/jpeg") && b64 /= "" then Just { mime, base64: b64 } else Nothing
 
 -- | Story #512: {kind: "screenshot", mime, base64}: he pressed the device's screenshot buttons in the app, and this is
 -- | the app's own picture of that screen (BridgeChat PageScreenshot). Nothing for any other event.
@@ -191,9 +195,19 @@ decodeScreenshotEvent :: Json -> Maybe NativePicture
 decodeScreenshotEvent j = do
   o <- toObject j
   k <- str o "kind"
-  mime <- str o "mime"
-  b64 <- str o "base64"
-  if k == "screenshot" && (mime == "image/png" || mime == "image/jpeg") && b64 /= "" then Just { mime, base64: b64 } else Nothing
+  if k == "screenshot" then pictureOf j else Nothing
+
+-- | Story #512: {v: 1, op: "capture"}: the board's camera button; the app takes its own picture of the screen as it is now.
+captureMessage :: Json
+captureMessage = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "capture") ])
+
+-- | The app's answer, {kind: "capture", picture: {mime, base64}}; Just Nothing: it could not take one (no picture in it,
+-- | or one that is neither a PNG nor a JPEG). Nothing for any other event.
+decodeCaptureEvent :: Json -> Maybe (Maybe NativePicture)
+decodeCaptureEvent j = do
+  o <- toObject j
+  k <- str o "kind"
+  if k /= "capture" then Nothing else Just (O.lookup "picture" o >>= pictureOf)
 
 -- | Story #323: what the app says about hands-free, `{kind: "handsfree", event, text?, id?, why?}`. `Heard`: an
 -- | utterance ended at a pause (its cleaned words); `Silence`: the engine ended with nothing heard; `Spoke`: a reading

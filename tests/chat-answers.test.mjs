@@ -227,9 +227,17 @@ test("bridge → watcher: the stored message keeps `answered`, and the watcher's
   assert.ok(formatRows([row]).includes(`  answered: question to-do #${a.todo.id} closed with "yes"`), formatRows([row]).join("\n"));
 });
 
+test("story #512: where a screenshot is from is no part of his answer", () => {
+  const b = box();
+  todosNoteQuestions(b, {id: 7, app: "chat", text: ONE}, 1);
+  todosQuestionsAnswered(b, {todo: b.todos[0].id}, 2, "like this one\n(shot from: Work, Now; 390 by 844)\n(screenshot: /tmp/a.png)", {answers: true});
+  assert.match(JSON.stringify(b.todos[0]), /like this one/);
+  assert.doesNotMatch(JSON.stringify(b.todos[0]), /shot from/);
+});
+
 // ---------------------------------------------------------------- to-do #2487: a reply that asks back answers nothing
 test("replyAsks: a question mark at the end or a question word first; a plain yes or a plain answer is not one", () => {
-  for (const x of ["What does the second one mean", "why not both", "  how long would it take  ", "Which is safer?", "is that safe", "Does it keep the old links", "keep the redirect?", "do we need it?\n(screenshot: /tmp/a.png)"]) assert.equal(replyAsks(x), true, x);
+  for (const x of ["What does the second one mean", "why not both", "  how long would it take  ", "Which is safer?", "is that safe", "Does it keep the old links", "keep the redirect?", "do we need it?\n(screenshot: /tmp/a.png)", "do we need it?\n(shot from: To do, Needs you; 390 by 844)\n(screenshot: /tmp/a.png)"]) assert.equal(replyAsks(x), true, x);
   for (const x of ["", "yes", "Do it", "ok", "keep a redirect", "whatever you think is best", "doing it now is fine", "isolate it first", "red (recommended)"]) assert.equal(replyAsks(x), false, x);
 });
 

@@ -81,7 +81,7 @@ type Props =
   , sendError :: Maybe String
   -- | #1999 (Component.Outbox): what Send queued and has not landed, each with the words of what it waits for; the line
   -- | over the box while Send waits for a picture to upload
-  , pending :: Array { key :: Int, words :: String, pics :: Int, shots :: Array Image, chip :: Maybe String, line :: String }
+  , pending :: Array { key :: Int, words :: String, pics :: Int, shots :: Array Image, shotFrom :: Maybe String, chip :: Maybe String, line :: String }
   , sendNote :: Maybe String
   , waitingUp :: Boolean
   -- | #1999 (Component.NoteQuestions): each note's questions (--ask), drawn as a card in the note
@@ -505,6 +505,7 @@ render p =
       , if o.words == "" then HH.text "" else HH.div [ cls [ "text" ] ] [ HH.text o.words ]
       -- to-do #2291: his pictures in the box the sent message gives them (the same size), so the swap to it grows nothing
       , if null o.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.pending." <> show o.key <> ".pics") ] (map (picture p.images "Your picture") o.shots)
+      , fromCaption ("ai.chat.pending." <> show o.key) o.shotFrom
       , let rest = o.pics - Data.Array.length o.shots in if rest > 0 then HH.div [ cls [ "dim", "small" ] ] [ HH.text (show rest <> (if rest == 1 then " attachment" else " attachments")) ] else HH.text ""
       , HH.div [ cls [ "meta", "pending-line" ], HP.attr (HH.AttrName "role") "status", testId ("ai.chat.pending." <> show o.key <> ".line") ] [ HH.text o.line ]
       ]
@@ -551,6 +552,12 @@ cells p = mapWithIndex cell its
 refsIn :: String -> Array R.Piece
 refsIn s = Links.cut s >>= \l -> if isJust l.href then [] else filter R.isRef (R.pieces l.text)
 
+-- | Story #512: under a screenshot sent from another screen, where it is from.
+fromCaption :: forall w i. String -> Maybe String -> HH.HTML w i
+fromCaption id = case _ of
+  Just f -> HH.div [ cls [ "shot-place" ], testId (id <> ".from") ] [ HH.text ("From " <> f) ]
+  Nothing -> HH.text ""
+
 itemView :: forall m. Cell -> H.ComponentHTML Action () m
 itemView c = case c.it of
     Separator s -> HH.div [ cls [ "sep" ] ] [ HH.text s ]
@@ -566,6 +573,7 @@ itemView c = case c.it of
                 Data d -> [ Markdown.dataBlock d ]
             )
         , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture c.images "Your picture") x.shots)
+        , fromCaption ("ai.chat.msg." <> show x.id) x.shotFrom
         , if null x.files then HH.text "" else HH.div [ cls [ "files" ], testId ("ai.chat.msg." <> show x.id <> ".files") ] (map (\(f :: FileRef) -> HH.div [ cls [ "file-sent" ], HP.title f.path ] [ fileChip f.name f.size ]) x.files)
         , HH.div [ cls [ "meta" ] ]
             [ replyBtn ("ai.chat.msg." <> show x.id) "Reply to your message" (Mine x)

@@ -1469,6 +1469,9 @@ test("replies (#1448): a terminal POST, --say and --done carry replyTo; the snip
   assert.deepEqual((await b.get("/v1/terminal?since=0&app=chat")).msgs[0].replyTo, row.replyTo, "the watcher sees it");
   const said = await b.post("/v1/inbox", {text: "on it", app: "chat", replyTo: {kind: "msg", id: row.id}});
   assert.deepEqual(said.replyTo, {kind: "msg", id: row.id, who: "You", snippet: "yes do that"}, "the context block and [App] tag are left out of the quote");
+  const cap = await b.post("/v1/terminal", {text: "cut off\n(shot from: Work, Now; 390 by 844)\n(screenshot: /tmp/a.jpg)", app: "chat"}), noNote = await b.post("/v1/terminal", {text: "(screenshot only)\n(shot from: Work, Now; 390 by 844)\n(screenshot: /tmp/b.jpg)", app: "chat"});
+  assert.equal((await b.post("/v1/terminal", {text: "fixed?", app: "chat", replyTo: {kind: "msg", id: cap.id}})).replyTo.snippet, "cut off", "story #512: where a screenshot is from is no part of the quote");
+  assert.equal((await b.post("/v1/terminal", {text: "fixed?", app: "chat", replyTo: {kind: "msg", id: noNote.id}})).replyTo.snippet, "\u{1F4F7} picture");
   const about = await b.post("/v1/terminal", {text: "What's going on with \"Rebel Army fix\"?", app: "chat", replyTo: {kind: "agent", agent: "a-77", snippet: "Rebel Army fix \u00b7 Working"}});
   assert.deepEqual(about.replyTo, {kind: "agent", id: 0, who: "Agent", agent: "a-77", snippet: "Rebel Army fix \u00b7 Working"}, "an Agents row he asks about keeps its id (#1842)");
   assert.deepEqual((await b.post("/v1/terminal", {text: "x", app: "chat", replyTo: {kind: "agent", snippet: "no id"}})).replyTo, {kind: "note", id: 0, who: "Claude", snippet: "no id"}, "an agent quote without its id is a plain quote");

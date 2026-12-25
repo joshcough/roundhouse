@@ -9,7 +9,16 @@
     {"input": "plain words", "expected": "plain words"},
     {"input": "what do you see?\n(screenshot: /tmp/a.jpg)", "expected": "what do you see? 📷"},
     {"input": "(screenshot only)\n(screenshot: /tmp/a.jpg)\n(screenshot: /tmp/b.png)", "expected": "📷📷"},
-    {"input": "look\n(screenshot: /tmp/a.jpg)\n(screenshot: /tmp/b.png)", "expected": "look 📷📷"}
+    {"input": "look\n(screenshot: /tmp/a.jpg)\n(screenshot: /tmp/b.png)", "expected": "look 📷📷"},
+    {"input": "cut off\n(shot from: To do, Needs you; 390 by 844, text Huge)\n(screenshot: /tmp/a.jpg)", "expected": "cut off 📷"},
+    {"input": "(screenshot only)\n(shot from: Work, Now; 390 by 844)\n(screenshot: /tmp/a.jpg)", "expected": "📷"}
+  ],
+  "words": [
+    {"input": "plain words", "board": "plain words", "app": "plain words"},
+    {"input": "cut off\n(shot from: To do, Needs you; 390 by 844, text Huge)\n(screenshot: /tmp/a.jpg)", "board": "cut off", "app": "cut off"},
+    {"input": "(screenshot only)\n(shot from: Work, Now; 390 by 844)\n(screenshot: /tmp/a.jpg)", "board": "", "app": "📷"},
+    {"input": "see\n(shot from: my phone)", "board": "see\n(shot from: my phone)", "app": "see\n(shot from: my phone)"},
+    {"input": "two\nlines\n(shot from: Work | Chat; 1366 by 1024)\n(screenshot: /tmp/a.jpg)", "board": "two\nlines", "app": "two\nlines"}
   ],
   "clock": {
     "tz": "UTC",

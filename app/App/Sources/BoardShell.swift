@@ -469,6 +469,12 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript(js, in: nil, in: .page, completionHandler: nil)
     }
 
+    /// Story #512: the answer to the board's camera button (nil: no picture was taken, and the board says so).
+    func capture(_ d: Data?) {
+        guard loaded else { return }
+        webView.evaluateJavaScript(PageScreenshot.captureScript(d), in: nil, in: .page, completionHandler: nil)
+    }
+
     /// Story #152: Save transcript's file in the app's share sheet (Save to Files, Mail, AirDrop…); the page hears
     /// whether he finished it (BoardNative.shareScript), and keeps its mark only then. The file is written to a temp folder
     /// of its own and removed when the sheet closes.
@@ -797,6 +803,7 @@ struct BoardShellView: View {
                 switch m {
                 case .cards: openCardsForPage()
                 case .attach: openAttachMenu()
+                case .capture: p.capture(screenNow())   // story #512: the board's camera button
                 case .share(let name, let text): p.share(name: name, text: text)   // story #152: Save transcript
                 case .sharePicture(let name, let data): p.share(name: name, data: data, kind: "sharePicture")   // to-do #2299
                 case .dictation(let a, let draft): d.handle(a, draft: draft)
@@ -894,10 +901,13 @@ struct BoardShellView: View {
     /// Story #512: the screen as it is now goes to the page at once, before anything opens. Not while a native sheet is
     /// up (PageScreenshot.takes); a pairing code or a token on the board itself is the page's to refuse.
     private func takeScreenshot() {
+        if let d = screenNow() { page?.screenshot(d) }
+    }
+
+    private func screenNow() -> Data? {
         let covered = page?.webView.window?.rootViewController?.presentedViewController != nil || cards || relay || attachMenu
-        guard PageScreenshot.takes(inFront: UIApplication.shared.applicationState == .active, covered: covered),
-              let d = ScreenCapture.capture() else { return }
-        page?.screenshot(d)
+        guard PageScreenshot.takes(inFront: UIApplication.shared.applicationState == .active, covered: covered) else { return nil }
+        return ScreenCapture.capture()
     }
 
     private var chip: some View {

@@ -25,6 +25,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import {spawn, spawnSync} from "node:child_process";
+import {onText} from "../../whole-text.mjs";
 
 // The audio container a clip's first bytes name (wav, flac, ogg, m4a, mp3), or null.
 export function audioExt(head) {
@@ -179,7 +180,7 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
     const child = spawn(cmd, args, {detached: true, stdio: ["ignore", "ignore", "pipe"], env});
     const e = {child, port, pgid: child.pid, stderr: []};
     eng = e;
-    child.stderr.on("data", d => { e.stderr.push(...String(d).split("\n").filter(Boolean)); if (e.stderr.length > 30) e.stderr = e.stderr.slice(-30); });
+    onText(child.stderr, s => { e.stderr.push(...s.split("\n").filter(Boolean)); if (e.stderr.length > 30) e.stderr = e.stderr.slice(-30); });
     child.on("exit", (code, sig) => { if (eng === e) { eng = null; rm(serverFile); log(`transcribe: engine exited ${sig || code}`); } });
     try { writePrivate(serverFile, JSON.stringify({pid: child.pid, port, model, at: now()})); } catch (err) { log("transcribe server.json: " + err.message); }
     log(`transcribe: starting engine on 127.0.0.1:${port}`);
@@ -216,7 +217,7 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
       const child = spawn(cmd, [...pre, "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", input, output], {stdio: ["ignore", "ignore", "pipe"]});
       let err = "";
       const t = setTimeout(() => { child.kill("SIGKILL"); }, 60e3);
-      child.stderr.on("data", d => { err += d; });
+      onText(child.stderr, s => { err += s; });
       child.on("error", e => { clearTimeout(t); reject(Object.assign(new Error("could not convert the audio: " + e.message), {status: 502})); });
       child.on("exit", code => { clearTimeout(t); if (code === 0 && fs.existsSync(output)) resolve(); else reject(Object.assign(new Error("could not convert the audio: " + (err.trim().split("\n").pop() || "exit " + code)), {status: 400})); });
     });

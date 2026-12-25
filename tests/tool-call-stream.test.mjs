@@ -86,7 +86,7 @@ test("claude: the call's text comes while it is written, and the job has it too"
   assert.deepEqual(oldView(early), [], "an older client sees nothing yet, as before");
   const running = await b.job(s.id);
   assert.deepEqual(running.growing, [{index: 0, id: "call_" + s.id, name: "drafts", arguments: written}]);
-  assert.deepEqual(jobRead(JSON.stringify(running)), {status: "running", text: "", note: "", error: "error", content: null, calls: []}, "nor over the relay");
+  assert.deepEqual(jobRead(JSON.stringify(running)), {status: "running", text: "", note: "", error: "error", content: null, calls: [], growing: running.growing}, "the relay's reader has it too");
   b.go();
   const events = await s.rest();
   assert.equal(joined(events), ARGS);

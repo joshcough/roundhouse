@@ -17,6 +17,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {resolveBridge, BridgeTargetError} from "../tools/bridge-target.mjs";
 import {agoText, spanText} from "./served.mjs";
+import {onText} from "./whole-text.mjs";
 
 export const ROUTES = ["/v1/status", "/v1/agents", "/v1/todos", "/v1/changes"];
 const KIND_NAMES = [["for-you", "For you"], ["for-claude", "For Claude"], ["result", "Results"], ["open", "Open"]];
@@ -160,7 +161,7 @@ export async function runTermBoard(argv, env = process.env, io = {out: process.s
   out.write("\x1b[?1049h\x1b[?25l\x1b[H\x1b[J");
   if (io.inp && io.inp.isTTY) {
     io.inp.setRawMode(true); io.inp.resume();
-    io.inp.on("data", b => { const s = String(b); if (s === "q" || s === "Q" || s === "\x03" || s === "\x1b") stop(); });
+    onText(io.inp, s => { if (s === "q" || s === "Q" || s === "\x03" || s === "\x1b") stop(); });
   }
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(sig, () => { stop(); process.exit(0); });
   out.on && out.on("resize", () => { if (!stopped) draw(); });

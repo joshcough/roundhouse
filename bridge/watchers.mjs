@@ -22,6 +22,7 @@ import path from "node:path";
 import {readLimit, noteLimit, holdUntil, isRateLimited, limitText, WATCHER_WAIT_PREFIX} from "../tools/github-limit.mjs";
 import {readGitlabLimit, noteGitlabLimit, holdGitlab, isGitlabLimited, gitlabLimitText} from "../tools/gitlab-limit.mjs";
 import {redactSecrets, secretValues, tailLines} from "./redact.mjs";
+import {onText} from "./whole-text.mjs";
 import {WATCHER_GROUPS, WATCHER_OUTSIDE_GROUP} from "../views/watchers.mjs";
 import {ownListCheck, ownTable, ownArgv, ownBareResult, isOwnId, OWN_PREFIX} from "./own-watchers.mjs";
 export {WATCHER_GROUPS, WATCHER_OUTSIDE_GROUP};
@@ -774,8 +775,8 @@ export function watcherScheduler(deps) {
     save(box);
     const me = running;
     const keep = (k, d) => { me[k] = (me[k] + d).slice(k === "out" ? (t.rows ? -WATCHER_OUT_KEEP : -65536) : -4096); me.log = (me.log + d).slice(-2 * WATCHER_LIVE_MAX); };
-    if (child.stdout) child.stdout.on("data", d => running === me && keep("out", String(d)));
-    if (child.stderr) child.stderr.on("data", d => running === me && keep("err", String(d)));
+    if (child.stdout) onText(child.stdout, s => running === me && keep("out", s));
+    if (child.stderr) onText(child.stderr, s => running === me && keep("err", s));
     me.timer = setTimer(() => {
       me.timedOut = true; killGroup(me.pid, "SIGTERM");
       me.killTimer = setTimer(() => killGroup(me.pid, "SIGKILL"), WATCHER_KILL_GRACE_MS);

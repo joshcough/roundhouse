@@ -19,6 +19,7 @@ import path from "node:path";
 import readline from "node:readline";
 import {spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {onText} from "../bridge/whole-text.mjs";
 import {formatRows} from "./ear-core.mjs";
 import {reportTemplate} from "./report-result.mjs";
 import {HEADER as RECALL_HEADER, MAX_CHARS as RECALL_MAX_CHARS} from "./recall.mjs";
@@ -43,7 +44,7 @@ const SESSION = "00000000-0000-4000-8000-000000000000";
 function fakeBridge(st) {
   return new Promise(resolve => {
     const srv = http.createServer((req, res) => {
-      let body = ""; req.on("data", c => { body += c; });
+      let body = ""; onText(req, s => { body += s; });
       req.on("end", () => {
         const p = req.url.split("?")[0], send = j => { res.writeHead(200, {"content-type": "application/json"}); res.end(JSON.stringify(j)); };
         if (p === "/v1/ai-session" && req.method === "POST") return send({ok: true});
@@ -74,7 +75,7 @@ async function hookText({profile, ev, st = {ear: true, rows: []}, cli = "/opt/ro
     Object.assign(env, {BRIDGE_URL: "http://127.0.0.1:" + srv.address().port, NR_HOOK_STATE: state, NR_HOOK_CLI: cli, NR_HOOK_NOW: "2026-01-01T03:00:00", ...(profile === "home" ? {NR_HOOK_ROOT: root} : {})});
     const out = await new Promise((resolve, reject) => {
       const ch = spawn(process.execPath, [HOOK], {env, stdio: ["pipe", "pipe", "ignore"]});
-      let o = ""; ch.stdout.on("data", c => { o += c; }); ch.on("error", reject); ch.on("close", () => resolve(o));
+      let o = ""; onText(ch.stdout, s => { o += s; }); ch.on("error", reject); ch.on("close", () => resolve(o));
       ch.stdin.end(JSON.stringify({session_id: SESSION, cwd: path.join(root, "proj"), ...ev}));
     });
     if (!out.trim()) return "";

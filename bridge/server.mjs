@@ -378,6 +378,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import {promisify} from "node:util";
+import {onText, wholeText} from "./whole-text.mjs";
 import {createApns, askBlurb} from "./apns.mjs";
 import {activityNow, workingRows, ACTIVITY_TICK_MS} from "./activity.mjs";
 import {cardWords, cardHead, cardButtons} from "./cardtext.mjs";
@@ -2525,7 +2526,7 @@ function tokensRead({fresh = false} = {}) {
     const args = ["-n", "15", process.execPath, new URL("../tools/token-report.mjs", import.meta.url).pathname, "--projects", prof.dir, "--from", prof.from, "--cache", TOKENS_CACHE_FILE, "--out", TOKENS_REPORT_FILE, "--helper-sessions", SESSIONS_FILE];
     const started = Date.now();
     tokensScan = spawn("nice", args, {stdio: ["ignore", "ignore", "pipe"], env: {...process.env, NR_BRIDGE_CHILD: "1"}});
-    let err = ""; tokensScan.stderr.on("data", d => { err = (err + d).slice(-500); });
+    let err = ""; onText(tokensScan.stderr, s => { err = (err + s).slice(-500); });
     tokensScan.on("close", code => { tokensScan = null; if (code) console.error("tokens: the count failed: " + err.trim()); else { const r = readJSON(TOKENS_REPORT_FILE, null); if (r) { r.dirKey = String(prof.dir); writeJSON(TOKENS_REPORT_FILE, r); } console.log(`tokens: counted in ${Math.round((Date.now() - started) / 1000)} s`); } });
     tokensScan.on("error", e => { tokensScan = null; console.error("tokens: " + e.message); });
   }
@@ -4616,7 +4617,7 @@ function pruneBackups(dir) { // newest 300 kept; nothing younger than 7 days is 
     if (typeof at === "number" && at < cutoff) { try { fs.unlinkSync(path.join(dir, f)); } catch (err) { /* already gone */ } }
   }
 }
-async function readBodyCapped(req, max) { // like readBody, but throws (err.code 413) past `max` bytes — /v1/shot's own pattern, generalized
+async function readBodyCapped(req, max) { // like wholeText, but throws (err.code 413) past `max` bytes — /v1/shot's own pattern, generalized
   const chunks = []; let n = 0;
   for await (const c of req) { n += c.length; if (n > max) { const e = new Error("too large"); e.code = 413; throw e; } chunks.push(c); }
   return Buffer.concat(chunks).toString("utf8");
@@ -4686,8 +4687,8 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
     return keepLines.map(l => l + "\n").join("").replace(/\n$/, final ? "" : "\n") + (final ? "" : last);
   };
   const timer = setTimeout(() => { if (job.status === "running") { child.kill("SIGKILL"); jobEnd(job, new Error("claude took longer than " + TURN_MS / 60000 + " min")); } }, TURN_MS);
-  child.stdout.on("data", d => {
-    buf += d.toString(); const lines = buf.split("\n"); buf = lines.pop();
+  onText(child.stdout, s => {
+    buf += s; const lines = buf.split("\n"); buf = lines.pop();
     for (const line of lines) {
       if (!line.trim()) continue;
       let j; try { j = JSON.parse(line); } catch (e) { continue; }
@@ -4709,7 +4710,7 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
       } else if (j.type === "rate_limit_event") recordQuota(j.rate_limit_info); // plan-quota %: free, rides every turn already
     }
   });
-  child.stderr.on("data", d => { err += d.toString(); });
+  onText(child.stderr, s => { err += s; });
   child.on("error", e => { clearTimeout(timer); jobEnd(job, e); });
   child.on("close", code => {
     clearTimeout(timer);
@@ -4789,8 +4790,8 @@ function runCompact(sessionId, model, key, note = "") { // note: from compactNot
     const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env});
     let buf = "", err = "", pre = null, post = null, cost = 0, sawResult = false;
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("compact took longer than 3 min")); }, 3 * 60 * 1000);
-    child.stdout.on("data", d => {
-      buf += d.toString(); const lines = buf.split("\n"); buf = lines.pop();
+    onText(child.stdout, s => {
+      buf += s; const lines = buf.split("\n"); buf = lines.pop();
       for (const line of lines) {
         if (!line.trim()) continue;
         let j; try { j = JSON.parse(line); } catch (e) { continue; }
@@ -4799,7 +4800,7 @@ function runCompact(sessionId, model, key, note = "") { // note: from compactNot
         else if (j.type === "result") { sawResult = true; cost = j.total_cost_usd || 0; if (j.is_error) err = j.result || j.error || "compact failed"; }
       }
     });
-    child.stderr.on("data", d => { err += d.toString(); });
+    onText(child.stderr, s => { err += s; });
     child.on("error", e => { clearTimeout(timer); reject(e); });
     child.on("close", code => {
       clearTimeout(timer);
@@ -4863,7 +4864,6 @@ function epochHeader(songKey) { // changes the instant a compact (manual or auto
   const sess = peekSession(songKey);
   return sess ? {"x-nr-session-epoch": sess.id + ":" + ((sess.lastCompact && sess.lastCompact.at) || 0)} : null;
 }
-const readBody = req => new Promise((res, rej) => { let b = ""; req.on("data", d => { b += d; }); req.on("end", () => res(b)); req.on("error", rej); });
 // a page polling every second would fill the log: the first refusal of each kind is logged, then one count a minute
 const refusedSeen = new Map();
 function refusedLog(text) {
@@ -5129,7 +5129,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (url.pathname === "/v1/questions" && req.method === "POST") { // to-do #242 (msg #384): a structured question (CLI --ask); the bridge writes the note
-    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     let text; try { text = questionNote(b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message, field: String(err.message).split(":")[0]}}); }
     let images; try { images = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: "images: " + err.message, field: "images"}}); }
     const askRow = b.todo == null ? 0 : Math.floor(+b.todo); // --ask --todo <row>: the row it is about waits on the answer (the idle rule sees the wait)
@@ -5154,7 +5154,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/inbox") { // notes from the terminal: the client polls with ?since=<last id it showed>
     if (req.method === "GET") { const since = +(url.searchParams.get("since") || 0) || 0; const app = appIdOf(url.searchParams.get("app")); const box = inboxAll(), ticks = tickRows(app, req.headers["x-nr-device"]); return json(res, 200, {last: box.last, notes: box.notes.filter(n => n.id > since && forApp(n, app)), ...(ticks.length ? {ticks} : {})}); }
     if (req.method === "POST") {
-      let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+      let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       let images; try { images = imageRefs(b && b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
       if (!b || (!String(b.text || "").trim() && !images.length)) return json(res, 400, {error: {message: "a note needs text"}});
       const replyTo = replyRef(b.replyTo);
@@ -5972,14 +5972,14 @@ const server = http.createServer(async (req, res) => {
     const cur = readJSON(PREFS, {advisor: "opus", builder: "sonnet"});
     if (req.method === "GET") return json(res, 200, cur);
     if (req.method === "POST") {
-      let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+      let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       for (const k of ["advisor", "builder"]) if (b && ok.includes(b[k])) cur[k] = b[k];
       writeJSON(PREFS, cur);
       return json(res, 200, cur);
     }
   }
   if (url.pathname === "/v1/terminal/done" && req.method === "POST") { // {id, text?}: the AI answers row id — the note goes to THAT row's app (#413 by code) and the row is marked done
-    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     const row = terminalAll().msgs.find(x => x.id === +(b && b.id));
     if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
     const text = stripReceipt(String(b.text || "").trim());
@@ -6176,7 +6176,7 @@ const server = http.createServer(async (req, res) => {
       asksSweep();
       const a = asks.get(id);
       if (!a) return json(res, 404, {error: {message: "no such ask (already finished, or the bridge restarted)"}, status: "gone"});
-      let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+      let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       if (a.status !== "open") { asksLog({ev: "late", id, status: a.status}); return json(res, 409, {error: {message: a.status === "gone" ? "already finished: the Claude that asked has stopped" : "already " + a.status}, status: a.status}); }
       const decision = b && b.decision === "allow" ? "allow" : "deny"; // anything but exactly "allow" is a deny
       decideAsk(a, decision, appIdOf(b && b.app || a.app));
@@ -6205,7 +6205,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {granted: i >= 0});
   }
   if (url.pathname === "/v1/ai-session/heartbeat" && req.method === "POST") { // the AI session's hooks fired: it is alive even while its watcher is not polling
-    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     const id = String(b && b.session || "");
     if (!aiSession || aiSession.id !== id) return json(res, 200, {ok: false});
     const pid = +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0);
@@ -6254,7 +6254,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/terminal/read" && req.method === "POST") { // {id}: --read n, the AI saw row n and it needs no answer (no note); it is no longer owed
     const notLocal = localCallerError(req);
     if (notLocal) return json(res, notLocal[0], {error: {message: notLocal[1]}});
-    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     const row = terminalAll().msgs.find(x => x.id === +(b && b.id));
     if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
     // #1554 (Roundhouse #293): a bare --read on his own chat message left the chat's typing dots running and no words
@@ -6270,7 +6270,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/ai-session") { // the one AI registers itself; a second session is refused (409) while the first polled in the last 90 s, unless it says takeover or comes from the same terminal (a /clear: same tab, new id)
     if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), watcher: watcherInfo(), owed: owedRows().filter(m => !m.owedShown).length, earDeliveredAt: earDeliveredAt || null, hook: aiHook && aiSession && aiHook.session === aiSession.id ? {event: aiHook.event, at: aiHook.at} : null}); // hook: the main thread's last hook (the ear guard wakes only an idle session: Stop or StopFailure)
     if (req.method === "POST") {
-      let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+      let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       const id = String(b && b.session || "").replace(/[^\w.:-]/g, "").slice(0, 80), term = String(b && b.terminal || "").slice(0, 120);
       const st = aiStateOf(), live = aiSession && (aiListening(st) || (st === "deaf" && Date.now() - lastHeard() < BUSY_MS)), sameTerm = !!(term && aiSession && aiSession.terminal === term);
       const refuse = () => json(res, 409, {error: {message: "another AI session is live (started " + clock(aiSession.at) + ", last polled " + clock(aiSeenAt) + ")"}, registeredAt: aiSession.at, aiSeenAt});
@@ -6319,7 +6319,7 @@ const server = http.createServer(async (req, res) => {
         if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
         if (!boardSendOk()) { refusedLog("board send refused (429): more than 30 a minute"); return json(res, 429, {error: {message: "slow down: at most 30 messages a minute from the board"}}); }
         b = {text: r.text, replyTo: r.replyTo, app: boardAppFor(req), ...(r.tap ? {tap: true} : {}), ...(r.answers !== undefined ? {answers: r.answers} : {})}; if (r.shell) req.boardShell = r.shell;
-      } else { try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); } }
+      } else { try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); } }
       if (!b || (!String(b.text || "").trim() && !b.shot)) return json(res, 400, {error: {message: "a message needs text"}});
       if (String(b.text || "").length > TERMINAL_TEXT_MAX) return json(res, 413, {error: {message: `a message is at most ${TERMINAL_TEXT_MAX} characters (this one is ${String(b.text).length}): send it in parts`}}); // to-do #1782: refused out loud, never cut
       if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
@@ -6400,7 +6400,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/app-state") { // the client says the user is typing/dictating; a build waits rather than relaunch under them. In memory; stale after 2 min
     if (req.method === "GET") { const fresh = appState && Date.now() - appState.t < 120000; return json(res, 200, fresh ? appState : {composing: false}); }
     if (req.method === "POST") {
-      let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+      let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       appState = {composing: !!(b && b.composing), mic: !!(b && b.mic), t: Date.now()};
       return json(res, 200, appState);
     }
@@ -6472,7 +6472,7 @@ const server = http.createServer(async (req, res) => {
         ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
-      let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+      let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       let app = appOrCliDefault(b && b.app);
       if (b && b.msg != null) { const row = terminalAll().msgs.find(x => x.id === +b.msg); if (!row) return json(res, 404, {error: {message: "no terminal row #" + b.msg + " (older than the last 200?)"}}); app = row.app; terminalRead(row.id); } // --msg n: the app comes from row n, so a status can't be tagged to the wrong one
       const box = statusSet(b && b.text, app);
@@ -6481,7 +6481,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (req.method === "POST" && url.pathname === "/v1/deploy") { // {inSec, hold?, app?}: an install relaunches the client app in inSec seconds (0 cancels); hold:true/false pauses/releases "Not now" — independent of inSec, so a {hold:true} alone doesn't need to also know the countdown; app names the one app it is for (absent: leaves it as it was)
-    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     if (b && typeof b.hold === "boolean") { deployHold = b.hold; deployHoldAt = b.hold ? Date.now() : 0; }
     const sec = Math.max(0, Math.min(120, +(b && b.inSec) || 0));
     deployUntil = sec ? Date.now() + sec * 1000 : 0;
@@ -6648,7 +6648,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
     let body;
-    try { body = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    try { body = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     if (body && body.effort != null && !EFFORTS.includes(body.effort)) return json(res, 400, {error: {message: "effort is low, medium or high"}});
     const id = String(req.headers["x-nr-job"] || "").replace(/[^\w.-]/g, "").slice(0, 64) || "job_" + crypto.randomUUID();
     const songKey = songKeyOf(req, body);

@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {spawn as nodeSpawn, execFile} from "node:child_process";
+import {onText} from "./whole-text.mjs";
 
 export const ADDONS_STATE_FILE = "addons-state.json";
 export const ADDON_ACTIONS = ["install", "update", "uninstall", "check"];
@@ -137,8 +138,8 @@ export function createAddonJobs({addons, stateDir, spawn = nodeSpawn, agentEvent
         if (jobRowLabel(m.name, r) !== was) agent({id: "addon-" + id, event: "status", text: jobRowLabel(m.name, r)});
       }
     };
-    const feed = isOut => { let buf = ""; return d => { quiet(); buf += d; const parts = buf.split("\n"); buf = parts.pop(); for (const l of parts) onLine(l, isOut); if (buf.length > 4096) { onLine(buf, isOut); buf = ""; } }; };
-    child.stdout.on("data", feed(true)); child.stderr.on("data", feed(false));
+    const feed = isOut => { let buf = ""; return s => { quiet(); buf += s; const parts = buf.split("\n"); buf = parts.pop(); for (const l of parts) onLine(l, isOut); if (buf.length > 4096) { onLine(buf, isOut); buf = ""; } }; };
+    onText(child.stdout, feed(true)); onText(child.stderr, feed(false));
     child.on("error", err => { r.lines.push("could not run: " + err.message); end(r, null); });
     child.on("close", code => end(r, code));
     log(`add-ons: ${VERB[action].toLowerCase()} ${id} (pid ${child.pid})`);

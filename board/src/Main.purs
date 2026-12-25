@@ -23,6 +23,7 @@ import Utils.RowFit as RowFit
 import Utils.Keyboard as Keyboard
 import Utils.MessageBox as MessageBox
 import Utils.Meta (metaContent, showFailure)
+import Utils.PasteGuard as PasteGuard
 import Data.Either (either)
 import Effect.Aff (message, runAff_)
 
@@ -38,6 +39,7 @@ main = do
   growComposer composerHeight
   RowFit.install -- to-do #1272: a closed to-do row's meta on one line, the rest in "+N"
   Keyboard.install -- to-do #2244: typing on a phone, the messages and the box get the screen
+  PasteGuard.install -- to-do #3114: a dictation app that presses Command-V again pastes once
   MessageBox.install -- #527: the message box that shows formatting as he types
   runAff_ (either (showFailure <<< message) pure) do
     body <- HA.awaitBody

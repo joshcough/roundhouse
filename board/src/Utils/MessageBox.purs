@@ -24,9 +24,8 @@ install = installImpl rules
 -- | Whether this page can run it; if not, the plain text box is drawn.
 foreign import available :: Effect Boolean
 
--- | On until he says otherwise: in a browser on a computer that is not a Mac (to-do #3114: dictation apps paste twice
--- | into it there). Off on a touch device and in the app, where the box has not been tried yet with the system's own
--- | dictation and keyboard; Settings turns it on there.
+-- | On until he says otherwise: in a browser on a computer. Off on a touch device and in the app, where the box has not
+-- | been tried yet with the system's own dictation and keyboard; Settings turns it on there.
 foreign import onByDefault :: Effect Boolean
 
 -- | Whether the box holds a paste that could be a code block (its `box-offer` event says when that changes).

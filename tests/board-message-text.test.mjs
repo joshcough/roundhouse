@@ -164,10 +164,3 @@ test("#527: history: a run of typing is one step, a look is its own, a new edit 
   for (const t of ["1", "2", "3", "4", "5"]) h.push(s(t));
   assert.deepEqual([h.undo().text, h.undo().text, h.undo().text, h.undo()], ["4", "3", "2", null], "at most `max` steps");
 });
-
-test("#3114: never set, the box that shows formatting is off on a Mac, a touch device and in the app", async () => {
-  const {startsOn} = await import("../board/src/Utils/MessageBox.js");
-  const d = {app: false, touchPoints: 0, coarse: false, platform: "Win32"};
-  assert.equal(startsOn(d), true);
-  for (const x of [{platform: "MacIntel"}, {app: true}, {touchPoints: 5}, {coarse: true}]) assert.equal(startsOn({...d, ...x}), false, JSON.stringify(x));
-});

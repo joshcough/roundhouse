@@ -67,7 +67,7 @@ import Graph.Zoom as Zoom
 import Component.JiraHelpers (JiraState, applyPage, availableLanes, filterRows, issues, jiraAvailable, jiraDue, jiraPath, noJira, pickedLists)
 import Component.JiraPanel as JiraPanel
 import Bridge.Types.Story (Story, decodeStoriesPage)
-import Component.PlanHelpers (PlanFilter, PlanState, Place(..), applyStories, askMessage, askBtnId, moveBy, movePlace, storyRepoCheck, noPlan, noPlanFilter, planDue, planPath, storyTags)
+import Component.PlanHelpers (PlanFilter, PlanState, Place(..), applyStories, askMessage, askBtnId, moveBy, movePlace, storyRepoCheck, storyRepos, noPlan, noPlanFilter, planDue, planPath, storyTags)
 import Component.PlanHelpers (TodoMove, dropAt, dropLayout, gripId, groups, isTodoList, moveBtnId, stuckWords, todoMove, workStories, workTodos) as PlanGroups
 import Bridge.Types.WorkOrder (WorkRow, workOrderOf)
 import Bridge.MonadBridge (storyOrderPost, todoOrderPost) -- story #399, to-do #2496
@@ -92,7 +92,7 @@ import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
 import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
 import Bridge.Types.Thread (Star, Thread, ThreadRow, decodeStars, decodeThread, rowKey, rowT, starKey, starParts)
-import Bridge.Types.Todo (Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
+import Bridge.Types.Todo (Product, Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketFolded, ticketIn, jiraKnown, toggleJobsFold, toggleKind, toggleTicketFold, toggleFinishedOpen, workRows)
@@ -133,7 +133,7 @@ import Component.Unread as Unread
 import Component.SettingsTab as SettingsTab
 import Component.Notices as Notices
 import Bridge.Types.Notice (Notice)
-import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldM, foldl, head, index, init, last, length, mapWithIndex, nub, nubByEq, null, take, takeEnd, zip)
+import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldM, foldl, head, index, init, last, length, mapMaybe, mapWithIndex, nub, nubByEq, null, take, takeEnd, zip)
 import Utils.Json (field, obj)
 import Utils.Json as J
 import Data.String.CodeUnits as SCU
@@ -223,6 +223,7 @@ type State =
   , finished :: Maybe Int
   , finishedCounts :: Maybe AgentCounts
   , todoCounts :: Maybe TodoCounts
+  , todoProducts :: Array Product -- to-do #2622: the bridge's products and their repos (the Project menu, the Group field)
   , agentsTab :: String
   , showSystem :: Boolean -- the Work lane's ⋯ "Show system jobs" (board.systemJobs, per device); off: hidden
   , todoFiltersOpen :: Boolean -- to-do #2138: a narrow or touch To do lane's From chips open (board.todoFiltersOpen, per device)
@@ -320,6 +321,7 @@ type State =
   , rowMoveAt :: Number -- the last press on a row's Bring back or Move to Later: one within 0.4 s of it is the same double press, now over the next row
   , rowLink :: Maybe { hash :: String, since :: Number } -- #159: the row the address names (#row-agent-<id>...), looked for until the board has it
   , installAskedAt :: Number -- when the app-behind notice's tap last asked Claude to install (0 = never)
+  , groupMoved :: Maybe { id :: Int, from :: String, at :: Number } -- to-do #2622: the last row put in another project or group, and where it was: the row note of that moment has an Undo
   , rowNote :: Maybe { text :: String, at :: Number } -- ... and the note when it is not there
   , tickError :: Maybe { text :: String, at :: Number }
   , openAgents :: Array String
@@ -510,6 +512,7 @@ initialState i =
   , finished: Nothing
   , finishedCounts: Nothing
   , todoCounts: Nothing
+  , todoProducts: []
   , agentsTab: "now"
   , showSystem: false
   , work: { kindsOff: [], hidden: [], reveal: false, jobFolds: [], ticketFolds: [], finishedOpen: [] }
@@ -603,6 +606,7 @@ initialState i =
   , rowLink: Nothing
   , installAskedAt: 0.0
   , rowNote: Nothing
+  , groupMoved: Nothing
   , tickError: Nothing
   , openAgents: []
   , openTodos: []
@@ -845,7 +849,7 @@ compactButton s = case s.status >>= _.compact of
     let
       tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Can't compact yet: " <> SessionMenu.whyText "compact" c.why
     in
-      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -}, HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
+      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -} , HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
 
 -- | Compact's answer in the status line for 20 s after a press (no standing line, #1559); a refusal stays until it is closed.
 compactWords :: forall w. State -> HH.HTML w Action
@@ -930,7 +934,7 @@ header s =
         -- #2057: the percent alone at every width; the popover has the period, the reset and the rest. Near or over
         -- the limit, the notices' sign comes with the colour (review: never colour alone): a triangle when used ahead
         -- of the time gone, a circle with "!" from 90%
-        ( (if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ] )
+        ((if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ])
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings on its Connection tab
   connRoad = liveRoad (map (\r -> { road: r.road, host: r.host }) s.road) (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
@@ -1013,15 +1017,16 @@ laneBar s =
 projectPicker :: forall w. State -> HH.HTML w Action
 projectPicker s =
   let
-    isSel e = toLower e.value == toLower (fromMaybe "" (Proj.projectPref s.project))
+    picked = maybe "" (toLower <<< Proj.nameOf (projCtx s)) (Proj.projectPref s.project) -- a repo saved before it had a product: that product
+    isSel e = toLower e.value == picked
     face = maybe "All projects" _.label (find isSel (projectEntries s))
   in
-  HH.label [ cls [ "proj-pick", clsIf (Proj.narrowed s.project) "on" ], HP.title "Show one project's to-dos, work, changes and stories" ]
-    [ HH.span [ cls [ "proj-word" ] ] [ HH.text "Project" ]
-    , HH.span [ cls [ "proj-face" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text face ] -- to-do #2306: a phone draws this at the tabs' 14 px over the 16 px select (iOS zooms a smaller one)
-    , HH.select [ cls [ "proj-select" ], HE.onValueChange SetProject, testId "board.project", HP.attr (HH.AttrName "aria-label") "Project: show one project on every panel" ]
-        (map (\e -> HH.option [ HP.value e.value, HP.selected (toLower e.value == toLower (fromMaybe "" (Proj.projectPref s.project))), HP.title e.full ] [ HH.text e.label ]) (projectEntries s))
-    ]
+    HH.label [ cls [ "proj-pick", clsIf (Proj.narrowed s.project) "on" ], HP.title "Show one project's to-dos, work, changes and stories" ]
+      [ HH.span [ cls [ "proj-word" ] ] [ HH.text "Project" ]
+      , HH.span [ cls [ "proj-face" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text face ] -- to-do #2306: a phone draws this at the tabs' 14 px over the 16 px select (iOS zooms a smaller one)
+      , HH.select [ cls [ "proj-select" ], HE.onValueChange SetProject, testId "board.project", HP.attr (HH.AttrName "aria-label") "Project: show one project on every panel" ]
+          (map (\e -> HH.option [ HP.value e.value, HP.selected (isSel e), HP.title e.full ] [ HH.text e.label ]) (projectEntries s))
+      ]
 
 -- | To-do #2251: Chat's All | Starred on the lane bar, beside Project. Only a phone under a finger shows it (board.css:
 -- | the lane's own head row, which holds only All | Starred there, then steps aside), so the two share one row and the
@@ -1083,8 +1088,8 @@ panesView s =
               -- #985: List | Graph, ⋯ and × as one group: with no room beside the title they go under it together
               , HH.div [ cls [ "lane-ctrls" ] ]
                   ( modeSwitch l
-                  <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> ", give it its default width, or hide its tab"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
-                  <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
+                      <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> ", give it its default width, or hide its tab"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
+                      <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
                   )
               ]
           ]
@@ -1225,7 +1230,7 @@ panesView s =
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
-    Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
+    Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords (projCtx s) s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
     Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening || isJust s.micPending, refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
@@ -1299,7 +1304,7 @@ graphProps s l room =
     let
       sg = storyGraph (projPlanFilter s) (maybe [] _.stories (projPlan s).page)
     in
-      { readyList: Nothing, epics: [], chips: [], epicPick: Nothing, graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", badge: \id -> M.lookup id sg.badges, ordered: true, lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
+      { readyList: Nothing, epics: [], chips: [], epicPick: Nothing, graph: if s.plan.loaded then Just sg.graph else Nothing, missing: false, room, flash: s.flash, ids: "ai.plan.graph", badge: \id -> M.lookup id sg.badges, ordered: true, lone: "No blockers", none: maybe "No open stories to draw." (\w -> "No open stories " <> w <> " to draw.") (Proj.scopeWords (projCtx s) s.project), wide: wideOf, dim: sg.dim, group: false, mr: false, dashed: [], bar: const Nothing, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
   else if l == LJira then
     -- story #363: the tickets the Jira tab shows (its list chip and filter box), an arrow from blocker to blocked and a
     -- dashed one to a parent or epic; a box opens the ticket in Jira
@@ -1318,7 +1323,7 @@ graphProps s l room =
     let
       tg = tabGraph s.todoTab <<< projGraph s <$> s.graph
     in
-      { readyList: Nothing, epics: [], chips: [], epicPick: Nothing, graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", badge: const Nothing, ordered: false, lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
+      { readyList: Nothing, epics: [], chips: [], epicPick: Nothing, graph: _.graph <$> tg, missing: s.graphMissing, room, flash: s.flash, ids: "ai.todos.graph", badge: const Nothing, ordered: false, lone: "No waits", none: maybe "Nothing in this tab." (\w -> "No to-dos here " <> w <> ".") (Proj.scopeWords (projCtx s) s.project), wide: wideOf, dim: maybe [] _.dim tg, group: true, mr: false, dashed: [], bar: graphBar s, note: Nothing, jira: [], zoom: Nothing, key: Nothing, ranks: Nothing, showDone: Nothing, lead: Nothing }
   where
   -- to-do #960: Wide only where the sheet is wider than the lane
   wideOf = if GraphPanel.wideHelps s.width room then Just (GraphWide (Just l)) else Nothing
@@ -1372,20 +1377,20 @@ refsOf s = refCtx s.todosLoaded s.todos s.changesLoaded s.changes
 
 -- | Story #248: what a row's project is read from (Component.Projects), and the rows of the chosen project.
 projCtx :: State -> Proj.Ctx
-projCtx s = Proj.ctxOf s.todos s.agents.agents s.changes s.plan.page (storyTags s.plan.page)
+projCtx s = Proj.ctxOf s.todoProducts s.todos s.agents.agents s.changes s.plan.page (storyTags s.plan.page)
 
 projTodos :: State -> Array Todo
-projTodos s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.todoShown s.project <<< Proj.todoProject c) s.todos else s.todos
+projTodos s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.todoShown c s.project <<< Proj.todoProject c) s.todos else s.todos
 
 projAgents :: State -> Array Agent
-projAgents s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.inProject s.project <<< Proj.agentProject c) s.agents.agents else s.agents.agents
+projAgents s = if Proj.narrowed s.project then let c = projCtx s in filter (Proj.inProject c s.project <<< Proj.agentProject c) s.agents.agents else s.agents.agents
 
 projChanges :: State -> Array Change
-projChanges s = if Proj.narrowed s.project then filter (Proj.inProject s.project <<< Proj.changeProject) s.changes else s.changes
+projChanges s = if Proj.narrowed s.project then filter (Proj.inProject (projCtx s) s.project <<< Proj.changeProject) s.changes else s.changes
 
 -- | The Plan lane's page with the chosen project's stories only.
 projPlan :: State -> PlanState
-projPlan s = if Proj.narrowed s.project then s.plan { page = s.plan.page <#> \pg -> pg { stories = filter (Proj.inProject s.project <<< Proj.storyProject) pg.stories } } else s.plan
+projPlan s = if Proj.narrowed s.project then s.plan { page = s.plan.page <#> \pg -> pg { stories = filter (Proj.inProject (projCtx s) s.project <<< Proj.storyProject) pg.stories } } else s.plan
 
 -- | To-do #2523: while a card is held, and until its move is saved, the Plan keeps the list it lifted from: a poll or the
 -- | clock must not change the rows under his finger.
@@ -1394,11 +1399,14 @@ planHeld s = case s.planDrag of
   Just d -> s { plan = d.plan, now = d.now }
   _ -> s
 
--- | The Plan lane's filter: its own (Ready only, the lane bar's words) and the chosen repo (for "could not be read").
+-- | The Plan lane's filter: its own (Ready only, the lane bar's words) and the chosen project's repos (for "could not be read").
 projPlanFilter :: State -> PlanFilter
-projPlanFilter s = s.planFilter { text = if s.tab == Plan then s.filter else "", repo = case s.project of
-  Proj.OneProject r -> Just r
-  _ -> Nothing }
+projPlanFilter s = s.planFilter
+  { text = if s.tab == Plan then s.filter else ""
+  , repos = case s.project of
+      Proj.OneProject r -> let c = projCtx s in Just (filter (Proj.inProject c s.project <<< Just) (cons r (maybe [] storyRepos s.plan.page)))
+      _ -> Nothing
+  }
 
 -- | Story #248: the to-do graph with the chosen project's to-dos only (and the links between them).
 projGraph :: State -> Graph -> Graph
@@ -1424,7 +1432,7 @@ projectEntries s =
     Proj.entries c s.project (map (Proj.todoProject c) s.todos <> map (Proj.agentProject c) s.agents.agents <> map Proj.changeProject s.changes <> maybe [] (\pg -> map Proj.storyProject pg.stories) s.plan.page)
 
 agentsProps :: State -> AgentsPanel.Props
-agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, jira: { host: s.jira.host, rows: concatMap _.rows s.jira.lists }, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s), changeOne: (changeWordsOf s).one }
+agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords (projCtx s) s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, jira: { host: s.jira.host, rows: concatMap _.rows s.jira.lists }, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s), changeOne: (changeWordsOf s).one }
 
 -- | The Finished tab's number: the bridge's count (without system jobs unless they are shown), else an older bridge's total.
 finishedOf :: State -> Maybe Int
@@ -1432,8 +1440,20 @@ finishedOf s = case s.finishedCounts of
   Just c -> Just (if s.showSystem then c.finishedAll else c.finished)
   Nothing -> s.finished
 
+-- | What an opened row's Project field offers, from every open to-do, whatever project is picked; and the rows shown only
+-- | because no project was found for them.
+grouping :: State -> TH.Grouping
+grouping s = { projects: g.projects, groups: g.groups, loose, byLinks }
+  where
+  c = projCtx s
+  byLinks = mapMaybe (\t -> Proj.todoProject c (t { group = Nothing }) <#> \r -> { id: t.id, name: Proj.labelOf c r }) (if null s.todoProducts then [] else filter (not <<< _.done) s.todos)
+  g = TH.groupChoices (map _.name s.todoProducts) (filter (not <<< _.done) s.todos)
+  loose = case s.project of
+    Proj.OneProject _ -> map _.id (filter (\t -> Proj.todoProject c t == Nothing) s.todos)
+    _ -> []
+
 todosProps :: State -> TodosPanel.Props
-todosProps s = { held: TH.heldLines s.holds s.todos, refs: refsOf s, todos: TH.holdRows s.holds (projTodos s), tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, scope: Proj.scopeWords s.project, images: s.images, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, dropAsk: s.dropAsk, changeOne: (changeWordsOf s).one }
+todosProps s = { held: TH.heldLines s.holds s.todos, refs: refsOf s, todos: TH.holdRows s.holds (projTodos s), tab: s.todoTab, folded: s.blockedFolded, filter: if s.tab == Todos then s.filter else "", now: s.now, cursor: s.cursor, flash: s.flash, loaded: s.todosLoaded, ticking: s.ticking, stepDrafts: s.stepDrafts, open: s.openTodos, changes: s.changes, changesLoaded: s.changesLoaded, tz: s.tz, src: s.todoSrc, oneTap: map _.id (filter answersOnTap (openCards s)), pick: s.qPick, picking: s.qPicking, pickError: s.qPickError, scope: Proj.scopeWords (projCtx s) s.project, images: s.images, stories: storyTags s.plan.page, groupFolds: s.todoGroupFolds, grouping: grouping s, dropAsk: s.dropAsk, changeOne: (changeWordsOf s).one }
 
 -- | The composer's chip: "Re: to-do #9 Pick the change" while that row is still in the list (#1999, #2013), or the
 -- | message a Reply answers.
@@ -1454,9 +1474,33 @@ replyingChip :: State -> Maybe String
 replyingChip s = s.replying >>= replyChip { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, autofix: { top: s.autofix.top, open: s.autofix.open, editable: not s.native, sending: s.autofix.sending, error: s.autofix.error }, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
-    Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
-    _ -> m) O.empty s.todos, diffDrafts: O.fromFoldable (draftCounts "change" s) }
+changesProps s =
+  { empty: noChangesText s
+  , changes: projChanges s
+  , checkedAt: s.checkedAt
+  , now: s.now
+  , filter: if s.tab == Changes then s.filter else ""
+  , showEnded: s.showEnded
+  , cursor: s.cursor
+  , flash: s.flash
+  , loaded: s.changesLoaded
+  , reviewName: s.changesReview
+  , hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden
+  , fixing: s.fixing
+  , fixSent: s.fixSent
+  , fixSending: s.fixSending
+  , fixError: s.fixError
+  , autofix: { top: s.autofix.top, open: s.autofix.open, editable: not s.native, sending: s.autofix.sending, error: s.autofix.error }
+  , reviewsBy: maybe O.empty _.reviewsBy s.todoCounts
+  , handledBy: foldl
+      ( \m t -> case t.change of
+          Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
+          _ -> m
+      )
+      O.empty
+      s.todos
+  , diffDrafts: O.fromFoldable (draftCounts "change" s)
+  }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
@@ -1489,6 +1533,10 @@ toastRest s = case s.reactError, s.tickError, (if maybe false (\m -> maybe true 
     , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> UndoMove, HP.id "move-undo", HP.attr (HH.AttrName "aria-label") "Undo the move", testId "board.moveUndo.button" ] [ HH.text "Undo" ]
     ]
   _, _, _ -> case s.rowNote of
+    Just n | Just m <- s.groupMoved, m.at == n.at -> HH.div [ cls [ "toast", "toast-move" ], testId "board.rowNote", HP.attr (HH.AttrName "role") "status" ]
+      [ HH.span_ [ HH.text n.text ]
+      , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> GroupTodo m.id m.from, HP.attr (HH.AttrName "aria-label") "Undo the move", testId "board.groupMoved.undo" ] [ HH.text "Undo" ]
+      ]
     Just n -> HH.div [ cls [ "toast" ], testId "board.rowNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n.text ]
     Nothing -> HH.text ""
   where
@@ -2019,9 +2067,12 @@ handleAction = case _ of
     let fromTag = isJust x && s.tab /= Plan -- a story tag on a Work or To do row
     when (isJust x && isNothing s.planOpen) (liftEffect (keepLanePlace "plan")) -- Back returns to this place (to-do #2494)
     -- a jump from one story's page to another keeps where it came from, for Back
-    H.modify_ _ { planOpen = x, planTrail = case s.planOpen, x of
-      Just o, Just n | not fromTag && o /= n -> s.planTrail <> [ o ]
-      _, _ -> [] }
+    H.modify_ _
+      { planOpen = x
+      , planTrail = case s.planOpen, x of
+          Just o, Just n | not fromTag && o /= n -> s.planTrail <> [ o ]
+          _, _ -> []
+      }
     when fromTag (selectPane Plan)
     planShown
   PlanBack -> do
@@ -2613,11 +2664,14 @@ handleAction = case _ of
       H.modify_ \st -> st { diff = map (\x -> if diffKey x.target == diffKey d.target && map _.path x.file == Just path then x { file = Just { path, view: v } } else x) st.diff }
       liftEffect (scrollTopSel ".diff-sheet .sheet-body")
   DiffBack -> H.modify_ \st -> let k = keepDiffBox st in k { diff = map (_ { file = Nothing, editing = Nothing }) k.diff }
-  DiffEdit a -> (*>) (H.modify_ \st ->
-    let
-      k = if map (anchorKey <<< _.anchor) (st.diff >>= _.editing) == Just (anchorKey a) then st else keepDiffBox st -- a tap on another line keeps what was typed in the open box
-    in
-      k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false, deleteAsk = Nothing }) k.diff }) (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
+  DiffEdit a -> (*>)
+    ( H.modify_ \st ->
+        let
+          k = if map (anchorKey <<< _.anchor) (st.diff >>= _.editing) == Just (anchorKey a) then st else keepDiffBox st -- a tap on another line keeps what was typed in the open box
+        in
+          k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false, deleteAsk = Nothing }) k.diff }
+    )
+    (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
   DiffEditInput t -> H.modify_ \st -> st { diff = map (\d -> d { editing = map (_ { text = t }) d.editing }) st.diff }
   DiffEditCancel -> H.modify_ \st -> st { diff = map (_ { editing = Nothing }) st.diff }
   DiffEditSave -> do
@@ -3033,11 +3087,13 @@ handleAction = case _ of
       r <- getJson ("../v1/watchers/" <> c0.id)
       H.modify_ \st -> st
         { watcherCard = map
-            ( \c -> if c.id /= c0.id then c else case r <#> decodeWatcherCard of
-                Right (Just card) -> c { card = Just card, error = Nothing, loadedAt = st.now }
-                Right Nothing -> c { error = Just "the bridge's answer was not understood", loadedAt = st.now }
-                Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet", loadedAt = st.now }
-                Left e -> c { error = Just (errorText e), loadedAt = st.now }
+            ( \c ->
+                if c.id /= c0.id then c
+                else case r <#> decodeWatcherCard of
+                  Right (Just card) -> c { card = Just card, error = Nothing, loadedAt = st.now }
+                  Right Nothing -> c { error = Just "the bridge's answer was not understood", loadedAt = st.now }
+                  Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet", loadedAt = st.now }
+                  Left e -> c { error = Just (errorText e), loadedAt = st.now }
             )
             st.watcherCard
         , watchers = case r <#> decodeWatcherCard of
@@ -3161,9 +3217,13 @@ handleAction = case _ of
     H.modify_ (setP (map step) <<< _ { pacingError = Nothing })
     r <- pacingPost key n
     case r of
-      Right j -> H.modify_ (setP (\p -> case decodePacing j of
-        Just v -> Just v
-        Nothing -> p))
+      Right j -> H.modify_
+        ( setP
+            ( \p -> case decodePacing j of
+                Just v -> Just v
+                Nothing -> p
+            )
+        )
       Left e -> do
         H.modify_ (setP (const before) <<< _ { pacingError = Just (errorText e) })
         when (e == StaleKey) staleKey
@@ -3213,16 +3273,16 @@ handleAction = case _ of
     H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
     liftEffect (focusById "session-btn")
   SessionConfirm k -> do
-   asked <- H.gets _.sessionAskAt
-   tapped <- liftEffect nowMs
-   when (tapped - asked >= 500.0) do -- sooner is the second half of a double tap: the question stays
-    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing, sessionRefused = Nothing }
-    liftEffect (focusById "session-btn")
-    r <- resetSession k
-    case r of
-      Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
-      Left e -> H.modify_ _ { sessionRefused = Just (SessionMenu.refusedText k (errorText e)) }
-        *> liftEffect (focusById "board.sessionRefused.close")
+    asked <- H.gets _.sessionAskAt
+    tapped <- liftEffect nowMs
+    when (tapped - asked >= 500.0) do -- sooner is the second half of a double tap: the question stays
+      H.modify_ _ { sessionMenu = false, sessionAsk = Nothing, sessionRefused = Nothing }
+      liftEffect (focusById "session-btn")
+      r <- resetSession k
+      case r of
+        Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
+        Left e -> H.modify_ _ { sessionRefused = Just (SessionMenu.refusedText k (errorText e)) }
+          *> liftEffect (focusById "board.sessionRefused.close")
   SessionRefusedClose -> do -- the refusal, or the "did not come back" line
     H.modify_ \st -> if isJust st.sessionRefused then st { sessionRefused = Nothing } else st { sessionAfterSeen = maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) }
     liftEffect (focusById "session-btn")
@@ -3581,7 +3641,8 @@ moveLater ids park batch = do
   s0 <- H.get
   let rows = filter (\t -> elem t.id ids && not (elem t.id s0.ticking) && not t.done && elem (if park then "later" else "back") (handActions t)) s0.todos
   let sent = map _.id rows
-  if null rows then pure { moved: [], err: Nothing } else do
+  if null rows then pure { moved: [], err: Nothing }
+  else do
     let
       home row = maybe (if row.kind == "for-claude" then "forClaude" else "forYou") (\l -> if l.for == "claude" then "forClaude" else "forYou") row.later
       moved t =
@@ -3592,11 +3653,15 @@ moveLater ids park batch = do
     r0 <- if batch then laterTodos sent park else laterTodo (fromMaybe 0 (head sent)) park
     -- an older bridge or an unpaired app has no batch route: one action a row; the rows refused are put back, the first refusal said
     res <- case r0 of
-      Left e | batch && routeClosed e -> foldM (\acc id -> do
-        x <- laterTodo id park
-        pure case x of
-          Right _ -> acc { moved = acc.moved <> [ id ] }
-          Left err -> acc { err = if isJust acc.err then acc.err else Just err }) { moved: [], err: Nothing } sent
+      Left e | batch && routeClosed e -> foldM
+        ( \acc id -> do
+            x <- laterTodo id park
+            pure case x of
+              Right _ -> acc { moved = acc.moved <> [ id ] }
+              Left err -> acc { err = if isJust acc.err then acc.err else Just err }
+        )
+        { moved: [], err: Nothing }
+        sent
       Right j | batch -> pure { moved: movedIds j, err: Nothing } -- the bridge skips a row that cannot move: that one goes back
       Right _ -> pure { moved: sent, err: Nothing }
       Left e -> pure { moved: [], err: Just e }
@@ -3624,14 +3689,14 @@ setGroup id g = do
     for_ (find (\t -> t.id == id && not t.done) s0.todos) \row -> do
       -- a name that matches a group in use (any case or spacing) takes that group's spelling
       let same = TH.groupKeyOf (row { group = Just (trim g) })
-      let v = if trim g == "" then Nothing else Just (fromMaybe (trim g) (find (\n -> map _.key (TH.groupKeyOf (row { group = Just n })) == map _.key same) (TH.groupNames (filter (not <<< _.done) s0.todos))))
+      let v = if trim g == "" then Nothing else Just (fromMaybe (trim g) (find (\n -> map _.key (TH.groupKeyOf (row { group = Just n })) == map _.key same) (let g0 = grouping s0 in g0.projects <> g0.groups)))
       H.modify_ \st -> st { ticking = cons id st.ticking, todos = map (\t -> if t.id == id then t { group = v } else t) st.todos, tickError = Nothing }
       r <- groupTodo id (fromMaybe "" v)
       now <- H.gets _.now
       H.modify_ \st -> st { ticking = delete id st.ticking }
       case r of
         Right _ -> do
-          H.modify_ \st -> st { stepDrafts = M.delete ("group:" <> show id) st.stepDrafts } -- kept until it is saved: a refusal leaves what he typed
+          H.modify_ \st -> st { stepDrafts = M.delete ("group:" <> show id) st.stepDrafts, rowNote = Just { text: maybe ("Took #" <> show id <> " out of " <> fromMaybe "its group" row.group) (\n -> "Moved #" <> show id <> " to " <> n) v, at: now }, groupMoved = Just { id, from: fromMaybe "" row.group, at: now }, undo = Nothing, moveUndo = Nothing } -- kept until it is saved: a refusal leaves what he typed. The line says where it went: a picked project may no longer show it
           round [ PollTodos ]
         Left e -> do
           H.modify_ \st -> st { todos = map (\t -> if t.id == id then t { group = row.group } else t) st.todos, tickError = Just { text: errorText e, at: now } }
@@ -3899,7 +3964,9 @@ hfRow s
 -- | and the box is empty (no words, no pictures): what he typed is never sent or read over.
 hfCanStart :: State -> Boolean
 hfCanStart s = s.hfOffered && s.threadLive && trim s.draft == "" && null s.shots && null s.outbox
-  && not s.listening && isNothing s.micPending && not s.refining   -- code review 6: not while a plain Speak runs
+  && not s.listening
+  && isNothing s.micPending
+  && not s.refining -- code review 6: not while a plain Speak runs
 
 -- | Story #323: one input to the hands-free loop, then its effects, each turned into what exists: the app's `nrNative`
 -- | messages, Send (its result read back from the state: SendNow returns nothing), a question card's answer by the tap's
@@ -4075,33 +4142,33 @@ addPicture = addPictureFrom Nothing
 -- | from: a screenshot the app took by itself (story #512) and where; made ready at once, but uploaded only after Send.
 addPictureFrom :: forall o m. MonadAff m => MonadBridge m => Maybe Capture.Place -> File -> H.HalogenM State Action () o m Unit
 addPictureFrom from f = do
-    url <- liftEffect (Pictures.objectUrl f)
-    st <- H.modify \st -> st { shotN = st.shotN + 1 }
-    let n = st.shotN
-    H.modify_ \x -> x { shots = x.shots <> [ maybe (picture n url) (screenshot n url) from ] }
-    void $ H.fork $ whenM (awaitTurn n) do
-      -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
-      prep <- liftAff (attempt (Pictures.prepImage st.native f))
-      case prep of
-        Left err -> setShot n _ { error = Just (message err), again = false }
-        Right p -> do
-          small <- liftAff (Pictures.thumbUrl p.bytes p.mime)
-          here <- inTray n
-          case here of
-            Nothing -> dropImageUrl small
-            Just _ -> do
-              setShot n _ { url = small }
-              dropImageUrl url
-              sz <- liftAff (Pictures.bytesSize p.bytes p.mime) -- to-do #2271: its box in the sent message
-              whenM (awaitSend n) (upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path }))
-              up <- inTray n
-              for_ (up >>= _.path >>= shotName) \name -> do
-                keepShotSize name sz
-                -- to-do #2291: its own bytes draw the sent message at once (never fetched back) and are kept on the device
-                full <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
-                setShot n _ { full = full }
-                bridge <- liftEffect Kept.bridge
-                liftEffect (PicCache.put bridge name full)
+  url <- liftEffect (Pictures.objectUrl f)
+  st <- H.modify \st -> st { shotN = st.shotN + 1 }
+  let n = st.shotN
+  H.modify_ \x -> x { shots = x.shots <> [ maybe (picture n url) (screenshot n url) from ] }
+  void $ H.fork $ whenM (awaitTurn n) do
+    -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
+    prep <- liftAff (attempt (Pictures.prepImage st.native f))
+    case prep of
+      Left err -> setShot n _ { error = Just (message err), again = false }
+      Right p -> do
+        small <- liftAff (Pictures.thumbUrl p.bytes p.mime)
+        here <- inTray n
+        case here of
+          Nothing -> dropImageUrl small
+          Just _ -> do
+            setShot n _ { url = small }
+            dropImageUrl url
+            sz <- liftAff (Pictures.bytesSize p.bytes p.mime) -- to-do #2271: its box in the sent message
+            whenM (awaitSend n) (upLoop n (\progress -> uploadShot progress p.mime p.bytes) (\path sh -> sh { path = Just path }))
+            up <- inTray n
+            for_ (up >>= _.path >>= shotName) \name -> do
+              keepShotSize name sz
+              -- to-do #2291: its own bytes draw the sent message at once (never fetched back) and are kept on the device
+              full <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
+              setShot n _ { full = full }
+              bridge <- liftEffect Kept.bridge
+              liftEffect (PicCache.put bridge name full)
 
 -- | To-do #2270: "a picture could not be uploaded" over the box goes once he tries it again or takes it off.
 clearPictureFailed :: Maybe String -> Maybe String
@@ -4657,7 +4724,8 @@ toBottom = do
   s <- H.get
   let un = unreadNow s
   d <- go
-  d' <- if d > 2.0 && not (null un) && Unread.startLine un s.unreadLines /= s.unreadLines then do
+  d' <-
+    if d > 2.0 && not (null un) && Unread.startLine un s.unreadLines /= s.unreadLines then do
       H.modify_ \st -> st { unreadLines = Unread.startLine un st.unreadLines }
       go
     else pure d
@@ -4770,12 +4838,12 @@ jumpRow t = do
           s' <- H.modify \st -> st { todoGroupFolds = filter (_ /= key) st.todoGroupFolds }
           liftEffect (Prefs.set "todoGroupFolds" (joinWith "\n" s'.todoGroupFolds))
         H.modify_ \st -> st { openTodos = if row.jobParts.summary /= "" && not (elem row.id st.openTodos) then cons row.id st.openTodos else st.openTodos } -- story #460 (UI review): a job in parts opens to its parts
-        H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.todoShown st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row
+        H.modify_ \st -> st { todoTab = tabOf row, blockedFolded = false, todoSrc = if passes st.todoSrc row then st.todoSrc else noFilter, project = if Proj.todoShown (projCtx st) st.project (Proj.todoProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a row the From filter or the project hides shows every row
       selectPane Todos
     Nothing -> case stripPrefix (Pattern "agent:") t of
       Just a -> do
         for_ (find (\x -> x.id == a) s.agents.agents) \row -> do
-          H.modify_ \st -> st { agentsTab = if row.show.group == "finished" then "finished" else "now", work = st.work { reveal = st.work.reveal || isHidden st.work.hidden row }, project = if Proj.inProject st.project (Proj.agentProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a hidden row shows the hidden rows (for now)
+          H.modify_ \st -> st { agentsTab = if row.show.group == "finished" then "finished" else "now", work = st.work { reveal = st.work.reveal || isHidden st.work.hidden row }, project = if Proj.inProject (projCtx st) st.project (Proj.agentProject (projCtx st) row) then st.project else Proj.AllProjects } -- a jump to a hidden row shows the hidden rows (for now)
           -- a jump to a row whose kind is off turns that kind back on (kept: it is what the chips now show)
           when (not (kept row) && elem (kindOf row) s.work.kindsOff) do
             s' <- H.modify \st -> st { work = st.work { kindsOff = filter (_ /= kindOf row) st.work.kindsOff } }
@@ -4797,7 +4865,7 @@ jumpRow t = do
             -- story #246: a jump to a merged or closed change shows them for now (not saved)
             for_ (find (\c -> c.id == x) s.changes) \c -> do
               when (not (isLive c)) (H.modify_ _ { showEnded = true })
-              unless (Proj.inProject s.project (Proj.changeProject c)) (H.modify_ _ { project = Proj.AllProjects }) -- story #248: a jump shows the row
+              unless (Proj.inProject (projCtx s) s.project (Proj.changeProject c)) (H.modify_ _ { project = Proj.AllProjects }) -- story #248: a jump shows the row
             selectPane Changes
         | isJust (stripPrefix (Pattern "ask:") t) -> selectPane Chat -- #159: a question or permission card is in the Chat lane
         | isJust (stripPrefix (Pattern "note:") t) -> selectPane Chat -- to-do #212: a to-do's note, in the Chat lane when it is loaded
@@ -4838,9 +4906,13 @@ pacingSend body = do
   r <- pacingPostBody body
   case r of
     Right j -> do
-      H.modify_ (setP (\p -> case decodePacing j of
-        Just v -> Just v
-        Nothing -> p))
+      H.modify_
+        ( setP
+            ( \p -> case decodePacing j of
+                Just v -> Just v
+                Nothing -> p
+            )
+        )
       pure true
     Left e -> do
       H.modify_ _ { pacingError = Just (errorText e) }
@@ -5073,7 +5145,7 @@ applyTodos j = case decodeTodosPage j of
   Just page | not page.unchanged -> do
     st0 <- H.get
     if isJust st0.qPick && st0.now - st0.qPickAt < 60000.0 then pure false
-    else H.modify_ (\st -> st { todos = page.todos.items, todoCounts = page.counts, todosLast = page.last, todosLoaded = true, changesHint = page.changes, skipped = st.skipped + page.todos.skipped }) $> true
+    else H.modify_ (\st -> st { todos = page.todos.items, todoCounts = page.counts, todoProducts = page.products, todosLast = page.last, todosLoaded = true, changesHint = page.changes, skipped = st.skipped + page.todos.skipped }) $> true
   _ -> pure false
 
 applyChanges :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Unit
@@ -5150,7 +5222,7 @@ changeWordsOf s = changeWords (_.id <$> s.bridgeHost) s.changesNames
 
 -- | To-do #974: the empty changes lane in the host's words.
 noChangesText :: State -> String
-noChangesText s = case _.id <$> s.bridgeHost, Proj.scopeWords s.project of
+noChangesText s = case _.id <$> s.bridgeHost, Proj.scopeWords (projCtx s) s.project of
   Just "github", Nothing -> "No pull requests tracked."
   Just "github", Just w -> "No pull requests " <> w <> "."
   _, Nothing -> "No merge requests tracked."

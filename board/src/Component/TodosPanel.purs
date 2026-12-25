@@ -39,20 +39,20 @@ import Component.Action (Action(..))
 import Component.JobPartsView (jobPartsList)
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
-import Component.TodosHelpers (SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, withoutTitle, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupsOf, groupNames)
+import Component.TodosHelpers (Grouping, groupKeyOf, groupsBy, SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, withoutTitle, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupNames)
 import Component.View (button, domId, empty, picture, testId)
 import Data.Array (all, any, range, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null, sortWith)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
-import Data.String (joinWith, trim)
+import Data.String (joinWith, trim, toLower)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Utils.Details (foldTodo)
 import Utils.Time (ago, stamp)
 
-type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, stories :: Map String StoryTag, groupFolds :: Array String, dropAsk :: Maybe Int, changeOne :: String, held :: Array { id :: Int, text :: String, touch :: String } } -- held (to-do #2475): rows his tick moved, kept where they were, each with its line
+type Props = { refs :: RefCtx, todos :: Array Todo, tab :: Tab, folded :: Boolean, filter :: String, now :: Number, cursor :: Maybe String, flash :: Maybe String, loaded :: Boolean, ticking :: Array Int, stepDrafts :: Map String String, open :: Array Int, changes :: Array Change, changesLoaded :: Boolean, tz :: Number, src :: SrcFilter, oneTap :: Array String, pick :: Maybe { id :: Int, option :: String }, picking :: Array Int, pickError :: Maybe { id :: Int, text :: String }, scope :: Maybe String, images :: Map String String, stories :: Map String StoryTag, groupFolds :: Array String, grouping :: Grouping, dropAsk :: Maybe Int, changeOne :: String, held :: Array { id :: Int, text :: String, touch :: String } } -- held (to-do #2475): rows his tick moved, kept where they were, each with its line
 
 -- | The rows the From chips let through (the project picker already narrowed `todos`, story #248) (docs/plans/2026-12-10-todo-sources.md): the tabs' counts, the
 -- | list and the cursor all use these.
@@ -63,6 +63,7 @@ rowIds :: Props -> Array String
 rowIds p = map (\t -> "todo:" <> show t.id) (drawnRows p)
 
 -- | The rows in the order the panel draws them (the cursor walks these): each open group's rows, then the rest's ready rows,
+-- | (while one project is picked) the ready rows of no project,
 -- | then the rest's repeating ones, its blocked ones unless that group is folded, its scheduled ones unless folded.
 drawnRows :: Props -> Array Todo
 drawnRows p =
@@ -70,7 +71,7 @@ drawnRows p =
     l = layout p
     w = waitGroups p l.blocked
   in
-    concatMap (\g -> if elem g.key p.groupFolds then [] else g.rows) l.groups <> l.ready <> w.repeating <> (if p.folded then [] else w.blocked) <> (if elem scheduledKey p.groupFolds then [] else w.scheduled)
+    concatMap (\g -> if elem g.key p.groupFolds then [] else g.rows) l.groups <> l.ready <> l.loose <> w.repeating <> (if p.folded then [] else w.blocked) <> (if elem scheduledKey p.groupFolds then [] else w.scheduled)
 
 -- | To-do #2195: why a row waits (views/todos.mjs blockedWhy): its date in the device's zone, a change by its title.
 whyOf :: Props -> Todo -> BlockedWhy
@@ -90,16 +91,23 @@ waitGroups p ts =
   in
     { repeating: filter (\t -> isJust t.repeat) ts, blocked: filter (not <<< dated) rest, scheduled: sortWith (\t -> (whyOf p t).until) (filter dated rest) }
 
--- | The tab's rows split into its groups (story #358) and the ungrouped ready and blocked rows.
-layout :: Props -> { groups :: Array TodoGroup, ready :: Array Todo, blocked :: Array Todo }
+-- | The tab's rows split into its groups (story #358) and the ungrouped ready and blocked rows. To-do #2622: a row in no
+-- | group is drawn under the product its links name; while one project is picked, the ready rows of no project (every
+-- | project shows them) stand apart, also those in another group.
+layout :: Props -> { groups :: Array TodoGroup, ready :: Array Todo, blocked :: Array Todo, loose :: Array Todo }
 layout p =
   let
     r = rowsOf p.tab p.filter (shown p)
     -- while he searches, the matches are a plain list: a group of only the matches would move or count too few
-    g = if trim p.filter /= "" then { groups: [], rest: r.ready <> r.blocked } else groupsOf p.tab (r.ready <> r.blocked)
+    plain = trim p.filter /= "" || p.tab == CatchUp || p.tab == Done
+    isLoose t = not plain && elem t.id p.grouping.loose
+    g = if plain then { groups: [], rest: r.ready <> r.blocked } else groupsBy (groupKeyOf <<< placed) p.tab (filter (not <<< isLoose) (r.ready <> r.blocked))
+    placed t = case t.group, find (\x -> x.id == t.id) p.grouping.byLinks of
+      Nothing, Just x | elem x.name p.grouping.projects -> t { group = Just x.name }
+      _, _ -> t
     left t = elem t.id (map _.id g.rest)
   in
-    { groups: g.groups, ready: filter left r.ready, blocked: filter left r.blocked }
+    { groups: g.groups, ready: filter left r.ready, blocked: filter (\t -> left t || isLoose t) r.blocked, loose: filter isLoose r.ready }
 
 -- | The five tabs (also over the lane's graph, #2032); each tinted by its kind (green For you, blue For Claude, grey Open).
 -- | Catch up's number is its unseen rows.
@@ -168,7 +176,7 @@ renderWithFilters filtersOpen p =
       ]
   r0 = rowsOf p.tab p.filter (shown p)
   l = layout p
-  r = { ready: l.ready, blocked: l.blocked }
+  r = { ready: l.ready, blocked: l.blocked, loose: l.loose }
   catchUp = p.tab == CatchUp
   wg = waitGroups p r.blocked
   waiting = wg.repeating -- story #324: waiting for its time (or paused), not blocked
@@ -183,41 +191,53 @@ renderWithFilters filtersOpen p =
         , HH.button [ cls [ "linkish" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SeenAll (unseenIds r0.ready), HP.title "Mark every row shown here seen: they move to Done", testId "ai.todos.seenall" ] [ HH.text ("Mark all " <> show (length r0.ready) <> " seen") ]
         ]
   body =
-    if null r.ready && null r.blocked && null l.groups then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if isJust p.scope then "No to-dos here " <> fromMaybe "" p.scope <> "." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
+    if null r.ready && null r.blocked && null l.groups && null r.loose then [ empty "ai.todos.empty" (if not p.loaded then "Loading…" else if p.filter /= "" || p.src.change /= Nothing || srcId p.src.from /= "all" then "Nothing matches." else if isJust p.scope then "No to-dos here " <> fromMaybe "" p.scope <> "." else if p.tab == Done then "Nothing done in the list." else if catchUp then "All caught up." else "Nothing here.") ]
     else
-      groupNamesList <> mapWithIndex groupHtml l.groups <>
-      ( let
-          idle = filter isIdle r.ready
-          rest = filter (not <<< isIdle) r.ready
-        in
-          if null idle then (if null l.groups || null rest then [] else [ HH.div [ cls [ "group" ], testId "ai.todos.ungrouped" ] [ HH.text ("Not in a group " <> show (length rest)) ] ]) <> map (row false) r.ready
-          else
-            [ HH.div [ cls [ "group", "idle-head" ], HP.title "Claude's move, and nobody is on it: no worker, no wait, no date", testId "ai.todos.idle" ] [ HH.text ("Idle " <> show (length idle)) ] ]
-              <> map (row false) idle
-              <> (if null rest then [] else [ HH.div [ cls [ "group" ], testId "ai.todos.ready" ] [ HH.text ("Ready " <> show (length rest)) ] ])
-              <> map (row false) rest
-      )
-      <>
-        ( if null waiting then []
-          else [ HH.div [ cls [ "group" ], HP.title "Repeating to-dos: each comes back by itself at its next time", testId "ai.todos.waiting" ] [ HH.text ("Comes back later " <> show (length waiting)) ] ] <> map (row false) waiting
-        )
-      <>
-        ( if null blocked then []
-          else
-            [ HH.button [ cls [ "group", "blocked-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.blocked", HE.onClick \_ -> FoldBlocked, HP.attr (HH.AttrName "aria-expanded") (if p.folded then "false" else "true") ]
-                [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length blocked)), HH.span [ cls [ "group-note" ] ] [ HH.text "\x00a0· each waits on other work" ] ]
-            -- to-do #2204: a no-break space before the dot (under a finger the header is a flex box, which drops a leading space)
-            ] <> (if p.folded then [] else map (row true) blocked)
-        )
-      <>
-        ( if null scheduled then []
-          else
-            [ HH.button [ cls [ "group", "blocked-head", "scheduled-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.scheduled", HE.onClick \_ -> FoldTodoGroup scheduledKey, HP.title "Nothing blocks these: each starts on its date", HP.attr (HH.AttrName "aria-expanded") (if scheduledFolded then "false" else "true") ]
-                [ HH.text ((if scheduledFolded then "▸ " else "▾ ") <> "Scheduled " <> show (length scheduled)), HH.span [ cls [ "group-note" ] ] [ HH.text "\x00a0· each starts on its date" ] ]
-            ] <> (if scheduledFolded then [] else map (row true) scheduled)
-        )
-  -- story #358: the names in use, offered by every opened row's Group field
-  groupNamesList = [ HH.element (HH.ElemName "datalist") [ HP.id "todo-group-names" ] (map (\n -> HH.option [ HP.value n ] []) (groupNames (filter (not <<< _.done) p.todos))) ]
+      groupNamesList <> noneHere <> mapWithIndex groupHtml l.groups
+        <>
+          ( let
+              idle = filter isIdle r.ready
+              rest = filter (not <<< isIdle) r.ready
+            in
+              if null idle then (if null l.groups || null rest then [] else [ HH.div [ cls [ "group" ], testId "ai.todos.ungrouped" ] [ HH.text ((if not (null p.grouping.projects) && all noLinks rest then "No project " else "Not in a group ") <> show (length rest)) ] ]) <> map (row false) r.ready
+              else
+                [ HH.div [ cls [ "group", "idle-head" ], HP.title "Claude's move, and nobody is on it: no worker, no wait, no date", testId "ai.todos.idle" ] [ HH.text ("Idle " <> show (length idle)) ] ]
+                  <> map (row false) idle
+                  <> (if null rest then [] else [ HH.div [ cls [ "group" ], testId "ai.todos.ready" ] [ HH.text ("Ready " <> show (length rest)) ] ])
+                  <> map (row false) rest
+          )
+        <> looseHtml
+        <>
+          ( if null waiting then []
+            else [ HH.div [ cls [ "group" ], HP.title "Repeating to-dos: each comes back by itself at its next time", testId "ai.todos.waiting" ] [ HH.text ("Comes back later " <> show (length waiting)) ] ] <> map (row false) waiting
+          )
+        <>
+          ( if null blocked then []
+            else
+              [ HH.button [ cls [ "group", "blocked-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.blocked", HE.onClick \_ -> FoldBlocked, HP.attr (HH.AttrName "aria-expanded") (if p.folded then "false" else "true") ]
+                  [ HH.text ((if p.folded then "▸ " else "▾ ") <> "Blocked " <> show (length blocked)), HH.span [ cls [ "group-note" ] ] [ HH.text "\x00a0· each waits on other work" ] ]
+              -- to-do #2204: a no-break space before the dot (under a finger the header is a flex box, which drops a leading space)
+              ] <> (if p.folded then [] else map (row true) blocked)
+          )
+        <>
+          ( if null scheduled then []
+            else
+              [ HH.button [ cls [ "group", "blocked-head", "scheduled-head" ], HP.type_ HP.ButtonButton, testId "ai.todos.scheduled", HE.onClick \_ -> FoldTodoGroup scheduledKey, HP.title "Nothing blocks these: each starts on its date", HP.attr (HH.AttrName "aria-expanded") (if scheduledFolded then "false" else "true") ]
+                  [ HH.text ((if scheduledFolded then "▸ " else "▾ ") <> "Scheduled " <> show (length scheduled)), HH.span [ cls [ "group-note" ] ] [ HH.text "\x00a0· each starts on its date" ] ]
+              ] <> (if scheduledFolded then [] else map (row true) scheduled)
+          )
+  -- to-do #2622: while one project is picked, the rows of no project stand apart and say why they are here; when the
+  -- project has nothing on this tab, that is said first
+  looseHtml =
+    if null r.loose then []
+    else [ HH.div [ cls [ "group" ], testId "ai.todos.loose" ] [ HH.text ("No project " <> show (length r.loose)), HH.span [ cls [ "group-note" ] ] [ HH.text "\x00a0· shown under every project" ] ] ] <> map (row false) r.loose
+  noneHere =
+    if null r.loose || not (null l.groups && null r.ready && all (\t -> elem t.id p.grouping.loose) r.blocked) then []
+    else [ empty "ai.todos.noneHere" ("No to-dos here " <> fromMaybe "" p.scope <> ".") ]
+  noLinks t = not (any (\x -> x.id == t.id) p.grouping.byLinks)
+  isProject n = any (\x -> toLower x == toLower n) p.grouping.projects
+  -- story #358: the names in use and the products (to-do #2622), offered by every opened row's Group field
+  groupNamesList = [ HH.element (HH.ElemName "datalist") [ HP.id "todo-group-names" ] (map (\n -> HH.option [ HP.value n ] []) (p.grouping.projects <> p.grouping.groups)) ]
   -- story #358: a group: its header (fold, name, count, the move button) and, unless folded, its rows
   groupHtml i g =
     let
@@ -245,7 +265,7 @@ renderWithFilters filtersOpen p =
                   , testId (tid <> ".fold")
                   ]
                   [ HH.span [ cls [ "caret" ] ] [ HH.text (if folded then "▸ " else "▾ ") ]
-                  , HH.span [ cls [ "todo-group-kind" ] ] [ HH.text (if isJust g.story then "Story" else "Group") ]
+                  , HH.span [ cls [ "todo-group-kind" ] ] [ HH.text (if isJust g.story then "Story" else if isProject g.name then "Project" else "Group") ]
                   , HH.span [ cls [ "todo-group-name" ], testId (tid <> ".name") ] [ HH.text name ]
                   , HH.span [ cls [ "todo-group-count" ], testId (tid <> ".count") ] [ HH.text (show n) ]
                   ]
@@ -320,28 +340,36 @@ renderWithFilters filtersOpen p =
             , HH.span [ cls [ "row-meta" ] ]
                 -- to-do #1272: a closed row keeps its meta on one line; what does not fit is hidden from the end (never the
                 -- number) and counted in "+N" (Utils/RowFit.js), so whose move it is and the status come first
-                ( (if opened then runOfChip t else []) <> [ case t.yourStep of
-                        Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
-                        _ -> HH.text ""
-                    , case t.idle of
-                        Just words | not t.done -> HH.span [ cls [ "q-status", "idle-chip" ], HP.title "Claude's move, and nobody is on it. Claude is told once a day; after a week you are asked whether you still want it.", testId ("ai.todos.idle." <> show t.id) ] [ HH.text words ]
-                        _ -> HH.text ""
-                    , case ownerOf t of
-                        Just o -> HH.span [ cls [ "owner", "owner-" <> o.key, clsIf (isJust t.later) "pin" ], HP.title (if o.key == "claude" then "Claude's row: Claude owns the outcome" else "Your row: you own the outcome"), testId ("ai.todos.owner." <> show t.id) ] [ HH.text o.text ]
-                        Nothing -> HH.text ""
-                    , case statusChip catchUp t of
-                        Just s -> HH.span [ cls [ "q-status", toneClass s.tone ], HP.title (fromMaybe s.text t.doneNote), testId ("ai.todos.status." <> show t.id) ] [ HH.text s.text ]
-                        Nothing -> HH.text ""
-                    , case recommendedChip t of
-                        Just r -> HH.span [ cls [ "q-status", if r.rec then "q-rec" else "q-norec" ], HP.title (if r.rec then "Claude's recommended answer" else "Claude has no pick: why"), testId ("ai.todos.rec." <> show t.id) ] [ HH.text r.text ]
-                        Nothing -> HH.text ""
-                    , case catchUpWhy t of
-                        Just w | catchUp -> HH.span [ cls [ "q-status", "q-claude" ], HP.title "Why this is in Catch up", testId ("ai.todos.why." <> show t.id) ] [ HH.text w ]
-                        _ -> HH.text ""
-                    -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
-                    , if (t.done && not (isHeld t)) || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
-                    ]
-                    <> endedChipHtml t <> workChipHtml t <> mapWithIndex (chip t) (metaChips t) <> refChips p.refs t.title <> picsChip t <> stepsChip t <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
+                ( (if opened then runOfChip t else [])
+                    <>
+                      [ case t.yourStep of
+                          Just y | not t.done -> HH.span [ cls [ "q-status", "your-step-tag" ], HP.title "The next move is yours: Claude waits for it", testId ("ai.todos.yourstep.tag." <> show t.id) ] [ HH.text ("Your step " <> show y.n <> " of " <> show y.of) ]
+                          _ -> HH.text ""
+                      , case t.idle of
+                          Just words | not t.done -> HH.span [ cls [ "q-status", "idle-chip" ], HP.title "Claude's move, and nobody is on it. Claude is told once a day; after a week you are asked whether you still want it.", testId ("ai.todos.idle." <> show t.id) ] [ HH.text words ]
+                          _ -> HH.text ""
+                      , case ownerOf t of
+                          Just o -> HH.span [ cls [ "owner", "owner-" <> o.key, clsIf (isJust t.later) "pin" ], HP.title (if o.key == "claude" then "Claude's row: Claude owns the outcome" else "Your row: you own the outcome"), testId ("ai.todos.owner." <> show t.id) ] [ HH.text o.text ]
+                          Nothing -> HH.text ""
+                      , case statusChip catchUp t of
+                          Just s -> HH.span [ cls [ "q-status", toneClass s.tone ], HP.title (fromMaybe s.text t.doneNote), testId ("ai.todos.status." <> show t.id) ] [ HH.text s.text ]
+                          Nothing -> HH.text ""
+                      , case recommendedChip t of
+                          Just r -> HH.span [ cls [ "q-status", if r.rec then "q-rec" else "q-norec" ], HP.title (if r.rec then "Claude's recommended answer" else "Claude has no pick: why"), testId ("ai.todos.rec." <> show t.id) ] [ HH.text r.text ]
+                          Nothing -> HH.text ""
+                      , case catchUpWhy t of
+                          Just w | catchUp -> HH.span [ cls [ "q-status", "q-claude" ], HP.title "Why this is in Catch up", testId ("ai.todos.why." <> show t.id) ] [ HH.text w ]
+                          _ -> HH.text ""
+                      -- review: a closed row draws its priority only when it is not the default (High, Low); opened, always
+                      , if (t.done && not (isHeld t)) || catchUp || (not opened && t.priority == "normal") then HH.text "" else RowActions.priorityChip (elem t.id p.ticking) t
+                      ]
+                    <> endedChipHtml t
+                    <> workChipHtml t
+                    <> mapWithIndex (chip t) (metaChips t)
+                    <> refChips p.refs t.title
+                    <> picsChip t
+                    <> stepsChip t
+                    <> storyChip ("ai.todos.story." <> show t.id) (M.lookup ("todo:" <> show t.id) p.stories)
                     <>
                       [ reviewLink t
                       , srcTag t
@@ -522,26 +550,52 @@ renderWithFilters filtersOpen p =
       draft = fromMaybe cur (M.lookup key p.stepDrafts)
       busy = elem t.id p.ticking
       same = trim draft == cur
+      box =
+        HH.input
+          [ cls [ "step-input", "group-input" ]
+          , HP.id ("todo-group-" <> show t.id)
+          , HP.type_ HP.InputText
+          , HP.value draft
+          , HP.placeholder "e.g. Release prep"
+          , HP.attr (HH.AttrName "list") "todo-group-names"
+          , HP.attr (HH.AttrName "aria-label") "The group's name"
+          , HP.attr (HH.AttrName "maxlength") "40"
+          , HP.attr (HH.AttrName "autocomplete") "off"
+          , HP.disabled busy
+          , HE.onValueInput (GroupDraft t.id)
+          , HE.onKeyDown (GroupKey t.id)
+          , testId ("ai.todos.group.input." <> show t.id)
+          ]
+      typing = isJust (M.lookup key p.stepDrafts)
+      -- to-do #2622: with products on the bridge, a menu of them and of the other groups; a tap moves the row at once.
+      -- "New group…" opens the box to type a name in
+      -- in no group: the project its repo, change or words name, if any; not offered when that is where the row is put
+      byItself = case _.name <$> find (\x -> x.id == t.id) p.grouping.byLinks of
+        Just n | toLower n == toLower cur -> []
+        found -> [ option "" (maybe "No project" (_ <> " (from its links)") found) ]
+      option v words = HH.option [ HP.value v, HP.selected (if typing then v == "@new" else toLower v == toLower cur) ] [ HH.text words ]
+      part label xs = if null xs then [] else [ HH.optgroup [ HP.attr (HH.AttrName "label") label ] (map (\n -> option n n) xs) ]
+      menu =
+        HH.select
+          [ cls [ "group-pick" ]
+          , HP.id ("todo-project-" <> show t.id)
+          , HP.disabled busy
+          , HE.onValueChange \v -> if v == "@new" then GroupDraft t.id "" else GroupTodo t.id v
+          , testId ("ai.todos.group.pick." <> show t.id)
+          ]
+          (byItself <> part "Projects" p.grouping.projects <> part "Other groups" p.grouping.groups <> [ option "@new" "New group…" ])
     in
       if t.done then HH.text ""
+      else if not (null p.grouping.projects) then
+        HH.div [ cls [ "fact", "group-field" ], testId ("ai.todos.info.group." <> show t.id) ]
+          [ HH.label [ cls [ "fact-k", "dim" ], HP.for ("todo-project-" <> show t.id) ] [ HH.text "Project or group" ]
+          , HH.span [ cls [ "fact-v", "group-edit" ] ] ([ menu ] <> (if typing then [ box, HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (busy || trim draft == "" || same), HE.onClick \_ -> GroupTodo t.id (trim draft), testId ("ai.todos.group.set." <> show t.id) ] [ HH.text "Move to group" ] ] else []))
+          ]
       else
         HH.div [ cls [ "fact", "group-field" ], testId ("ai.todos.info.group." <> show t.id) ]
           [ HH.label [ cls [ "fact-k", "dim" ], HP.for ("todo-group-" <> show t.id) ] [ HH.text "Group" ]
           , HH.span [ cls [ "fact-v", "group-edit" ] ]
-              [ HH.input
-                  [ cls [ "step-input", "group-input" ]
-                  , HP.id ("todo-group-" <> show t.id)
-                  , HP.type_ HP.InputText
-                  , HP.value draft
-                  , HP.placeholder "e.g. Release prep"
-                  , HP.attr (HH.AttrName "list") "todo-group-names"
-                  , HP.attr (HH.AttrName "maxlength") "40"
-                  , HP.attr (HH.AttrName "autocomplete") "off"
-                  , HP.disabled busy
-                  , HE.onValueInput (GroupDraft t.id)
-                  , HE.onKeyDown (GroupKey t.id)
-                  , testId ("ai.todos.group.input." <> show t.id)
-                  ]
+              [ box
               , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (busy || trim draft == "" || same), HE.onClick \_ -> GroupTodo t.id (trim draft), HP.title "Put this to-do in the group with this name (Enter does it too; a new name makes a new group)", testId ("ai.todos.group.set." <> show t.id) ] [ HH.text (if cur == "" then "Put in group" else "Move to group") ]
               , if cur == "" then HH.text ""
                 else HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> GroupTodo t.id "", HP.title ("Take it out of " <> cur), testId ("ai.todos.group.clear." <> show t.id) ] [ HH.text "Take out" ]
@@ -551,7 +605,8 @@ renderWithFilters filtersOpen p =
   recBadge t o = if isRecommended t o then [ HH.span [ cls [ "q-rec-badge" ], testId ("ai.todos.recbadge." <> show t.id) ] [ HH.text "Recommended" ] ] else []
   detail t =
     HH.div [ cls [ "todo-detail" ], testId ("ai.todos.info." <> show t.id) ]
-      ( [ if hasParts then parts t else case t.detail of
+      ( [ if hasParts then parts t
+          else case t.detail of
             Just _ | told.shown == "" -> HH.text ""
             Just _ -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines told.shown))
             Nothing -> HH.div [ cls [ "detail-none" ] ]
@@ -586,11 +641,11 @@ renderWithFilters filtersOpen p =
     told = foldTodo (if hasParts then fromMaybe "" t.why else withoutTitle t.title (fromMaybe "" t.detail))
     proof = (if told.details == "" then [] else [ HH.div [ cls [ "detail-text" ] ] (map line (detailLines told.details)) ])
       <> catMaybes
-            [ t.from >>= \f -> if isJust f.repo || isJust f.branch then Just (fact "Branch" "branch" [ HH.code_ [ HH.text (joinWith " · " (catMaybes [ f.repo, f.branch ])) ] ]) else Nothing
-            , t.from >>= _.worktree <#> \w -> fact "Worktree" "worktree" [ HH.code_ [ HH.text w ] ]
-            , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
-            , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
-            ]
+        [ t.from >>= \f -> if isJust f.repo || isJust f.branch then Just (fact "Branch" "branch" [ HH.code_ [ HH.text (joinWith " · " (catMaybes [ f.repo, f.branch ])) ] ]) else Nothing
+        , t.from >>= _.worktree <#> \w -> fact "Worktree" "worktree" [ HH.code_ [ HH.text w ] ]
+        , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
+        , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
+        ]
     fact label key value = HH.div [ cls [ "fact" ], testId ("ai.todos.info." <> key <> "." <> show t.id) ] [ HH.span [ cls [ "fact-k", "dim" ] ] [ HH.text label ], HH.span [ cls [ "fact-v" ] ] value ]
     -- to-do #283: a short Why line, the steps as a numbered list, a Done-when line; each part's `code` and links as in chat
     parts r = HH.div [ cls [ "detail-text", "detail-parts" ], testId ("ai.todos.detail." <> show r.id) ] $ catMaybes
@@ -626,10 +681,12 @@ renderWithFilters filtersOpen p =
               [ HH.text (if st.done then "☑" else "☐") ]
           , HH.div [ cls [ "step-body" ] ]
               ( [ HH.span [ cls [ "step-n", "dim" ] ] [ HH.text (show n <> ".") ], Markdown.renderRefs p.refs x ]
-                  <> (case st.who of
-                    Just "user" -> [ HH.span [ cls [ "owner", "owner-you" ], testId ("ai.todos.stepwho." <> sid) ] [ HH.text "You" ] ]
-                    Just "claude" -> [ HH.span [ cls [ "owner", "owner-claude" ], HP.title (if st.back then "You sent this step back to Claude" else "Claude's step"), testId ("ai.todos.stepwho." <> sid) ] [ HH.text (if st.back then "Claude (sent back)" else "Claude") ] ]
-                    _ -> [])
+                  <>
+                    ( case st.who of
+                        Just "user" -> [ HH.span [ cls [ "owner", "owner-you" ], testId ("ai.todos.stepwho." <> sid) ] [ HH.text "You" ] ]
+                        Just "claude" -> [ HH.span [ cls [ "owner", "owner-claude" ], HP.title (if st.back then "You sent this step back to Claude" else "Claude's step"), testId ("ai.todos.stepwho." <> sid) ] [ HH.text (if st.back then "Claude (sent back)" else "Claude") ] ]
+                        _ -> []
+                    )
                   <> (if isJust st.value && isNothing st.input && st.done then [ HH.span [ cls [ "step-value" ], testId ("ai.todos.stepvalue." <> sid) ] [ HH.code_ [ HH.text (fromMaybe "" st.value) ] ] ] else [])
                   <> (if st.tell then [ HH.span [ cls [ "step-tell", "dim" ], HP.title "Ticking this step sends Claude a message", testId ("ai.todos.steptell." <> sid) ] [ HH.text "tells Claude" ] ] else [])
                   <> case st.input of
@@ -696,7 +753,7 @@ renderWithFilters filtersOpen p =
   -- repeats chip and the Repeats line say it
   repeatLine t = case t.repeat, t.runOf of
     Just rp, _ | not t.done -> HH.div [ cls [ "row-sub", clsIf rp.paused "paused" ], HP.title (rp.text <> (if rp.paused then ": paused, no runs until you resume it" else ": it comes back by itself")), testId ("ai.todos.repeats." <> show t.id) ]
-        [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ]
+      [ HH.text (if rp.paused then "Paused" else "Repeats · " <> maybe "due now" (\n -> "next " <> stamp p.tz p.now n) rp.next) ]
     _, Just _ | t.done -> HH.div [ cls [ "row-sub" ], testId ("ai.todos.runline." <> show t.id) ] [ HH.text (runOfText p.now t) ]
     _, _ -> HH.text ""
   -- to-do #2195: why an open row waits, never greyed (board.css): closed, one short line ("Waits on #12, #14",
@@ -706,10 +763,10 @@ renderWithFilters filtersOpen p =
   whyLine opened t = case whyOf' t of
     Nothing -> HH.text ""
     Just w | not opened -> HH.div [ cls [ "row-sub", "wait-why", clsIf (any _.warn w.lines) "warn" ], HP.title (joinWith "\n" (map _.text w.lines)), HE.onClick \_ -> ToggleTodo t.id, testId ("ai.todos.waitwhy." <> show t.id) ]
-        -- to-do #2204: each wait in its own span, so Utils/RowFit.js can say how many a cut line hides ("+2 more")
-        [ HH.span [ cls [ "why-text" ] ] (map (\pt -> HH.span [ cls [ "why-item" ] ] [ HH.text (pt.sep <> pt.text) ]) w.parts)
-        , HH.span [ cls [ "why-more" ], testId ("ai.todos.waitwhy.more." <> show t.id) ] []
-        ]
+      -- to-do #2204: each wait in its own span, so Utils/RowFit.js can say how many a cut line hides ("+2 more")
+      [ HH.span [ cls [ "why-text" ] ] (map (\pt -> HH.span [ cls [ "why-item" ] ] [ HH.text (pt.sep <> pt.text) ]) w.parts)
+      , HH.span [ cls [ "why-more" ], testId ("ai.todos.waitwhy.more." <> show t.id) ] []
+      ]
     Just w ->
       HH.div [ cls [ "wait-why", "why-full" ], testId ("ai.todos.waitwhy." <> show t.id) ]
         ( mapWithIndex

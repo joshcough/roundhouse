@@ -2120,6 +2120,9 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 @container todo-rows (max-width: 32em) { .todo-group-move .move-long { display: none; } .todo-group-move .move-short { display: inline; } } /* to-do #2663: room for the group's name beside it */
 .group-field .group-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .todo-detail .group-field .group-input { flex: 0 1 13em; width: 13em; min-width: min(100%, 11em); max-width: 100%; } /* to-do #2204: in em, so its placeholder is whole at every Text size */
+.todo-detail .group-field .group-pick { flex: 0 1 auto; max-width: 100%; min-height: 36px; font: inherit; font-size: 13px; padding: 3px 8px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); text-overflow: ellipsis; } /* to-do #2622: the Project menu of an opened row */
+.todo-detail .group-field .group-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (pointer: coarse) { .todo-detail .group-field .group-pick { min-height: 44px; font-size: 16px; } } /* 16 px: iOS zooms a smaller one */
 .todo-detail .group-field .group-edit { flex: 1 1 13em; } /* to-do #2204: with no room for the box beside "Group" (a phone at 320 px, Huge), the box goes under it, whole */
 @media (pointer: coarse) { button.group.todo-group-fold, .todo-group-move, .group-field .chip { min-height: 44px; } }
 /* To-do #1907: the Jira graph's zoom. The bar stays at the top of the lane while it scrolls; the drawing has a frame of

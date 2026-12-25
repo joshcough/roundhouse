@@ -54,7 +54,10 @@ module Component.TodosHelpers
   , fileName
   , TodoGroup
   , groupsOf
+  , groupsBy
   , groupNames
+  , groupChoices
+  , Grouping
   , groupKeyOf
   , MoveUndo
   , movedWords
@@ -181,9 +184,12 @@ chipsOf now t = map one t.chips
 runOfText :: Number -> Todo -> String
 runOfText now t = case t.runOf of
   Just r | r.text == "" -> "Run " <> show r.n -- an older bridge's run with no words: as before
-  Just r -> runWords r.n (case t.doneAt of
-    Just d | d /= 0.0 -> d
-    _ -> t.created) now
+  Just r -> runWords r.n
+    ( case t.doneAt of
+        Just d | d /= 0.0 -> d
+        _ -> t.created
+    )
+    now
   Nothing -> ""
 
 nextTab :: Tab -> Tab
@@ -558,16 +564,20 @@ groupKeyOf t = case t.group, t.story of
 -- | For you, For Claude and Later (Catch up and Done are records). A hand-made group shows with any number of rows (he
 -- | made it); a story's rows only make a group when two or more are on the tab.
 groupsOf :: Tab -> Array Todo -> { groups :: Array TodoGroup, rest :: Array Todo }
-groupsOf tab ts
+groupsOf = groupsBy groupKeyOf
+
+-- | The same, by another rule for a row's group.
+groupsBy :: (Todo -> Maybe { key :: String, name :: String, story :: Maybe String }) -> Tab -> Array Todo -> { groups :: Array TodoGroup, rest :: Array Todo }
+groupsBy keyOf tab ts
   | tab == CatchUp || tab == Done = { groups: [], rest: ts }
   | otherwise =
       let
-        keyed = mapMaybe (\t -> groupKeyOf t <#> \k -> { k, t }) ts
+        keyed = mapMaybe (\t -> keyOf t <#> \k -> { k, t }) ts
         keys = nub (map _.k.key keyed)
         one key = let rs = filter (\x -> x.k.key == key) keyed in Array.head rs <#> \h -> { key, name: h.k.name, story: h.k.story, rows: map _.t rs }
         kept g = isNothing g.story || length g.rows >= 2
         groups = filter kept (mapMaybe one keys)
-        inGroup t = maybe false (\k -> Array.elem k.key (map _.key groups)) (groupKeyOf t)
+        inGroup t = maybe false (\k -> Array.elem k.key (map _.key groups)) (keyOf t)
       in
         { groups, rest: filter (not <<< inGroup) ts }
 
@@ -684,3 +694,16 @@ heldLine t =
   }
   where
   what = if t.done then "Done." else if tabOf t == ForClaude then "Claude's move now." else "Open again."
+
+-- | To-do #2622: what an opened row's Project field offers: the bridge's products, and the groups in use that are none of
+-- | them, each A to Z. No products (no list on the bridge): the Group field, a name typed in. `loose`: while one project
+-- | is picked, the rows of no project, which every project shows. `byLinks`: an open row's project as its repo, change
+-- | or words say, whatever group it is put in: a row in no group is drawn under it when it is a product.
+type Grouping = { projects :: Array String, groups :: Array String, loose :: Array Int, byLinks :: Array { id :: Int, name :: String } }
+
+-- | The products, and the groups in use that are no product. A group spelled another way than its product ("tide pool")
+-- | is that product.
+groupChoices :: Array String -> Array Todo -> { projects :: Array String, groups :: Array String }
+groupChoices products ts = { projects: products', groups: _ } $ filter (\n -> not (Array.elem (toLower n) (map toLower products'))) (groupNames ts)
+  where
+  products' = sort products

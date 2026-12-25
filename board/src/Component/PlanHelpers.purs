@@ -101,10 +101,10 @@ applyStories now pg p
   | otherwise = { loaded: true, missing: false, configured: true, page: Just pg, error: Nothing, last: pg.last, at: now }
 
 -- | The lane's filters: one repo (Nothing: all), ready only, and the lane bar's filter words.
-type PlanFilter = { repo :: Maybe String, ready :: Boolean, text :: String }
+type PlanFilter = { repos :: Maybe (Array String), ready :: Boolean, text :: String }
 
 noPlanFilter :: PlanFilter
-noPlanFilter = { repo: Nothing, ready: false, text: "" }
+noPlanFilter = { repos: Nothing, ready: false, text: "" }
 
 -- | "owner/repo#12" → "owner/repo".
 repoOf :: String -> String
@@ -133,7 +133,7 @@ findStory ref = find (\s -> toLower s.ref == toLower ref)
 
 passes :: PlanFilter -> Story -> Boolean
 passes f s =
-  (maybe' true (\r -> toLower (repoOf s.ref) == toLower r) f.repo)
+  (maybe' true (any (\r -> toLower (repoOf s.ref) == toLower r)) f.repos)
     && (not f.ready || s.state == "ready")
     && (f.text == "" || contains (Pattern (toLower f.text)) (toLower (s.ref <> " " <> s.title)))
   where

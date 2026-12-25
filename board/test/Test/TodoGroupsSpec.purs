@@ -48,8 +48,35 @@ parked = mapMaybe todo
 
 props :: Tab -> Array Todo -> Array String -> Array Int -> TodosPanel.Props
 props tab todos groupFolds open =
-  { refs: noRefs, todos, tab, folded: false, filter: "", now: 1000.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.singleton "todo:2" { ref: "o/r#5", title: "Story A" }, groupFolds, dropAsk: Nothing, held: [], changeOne: "PR" }
+  { refs: noRefs
+  , todos
+  , tab
+  , folded: false
+  , filter: ""
+  , now: 1000.0
+  , cursor: Nothing
+  , flash: Nothing
+  , loaded: true
+  , ticking: []
+  , stepDrafts: M.empty
+  , open
+  , changes: []
+  , changesLoaded: false
+  , tz: 0.0
+  , src: noFilter
+  , oneTap: []
+  , pick: Nothing
+  , picking: []
+  , pickError: Nothing
+  , scope: Nothing
+  , images: M.empty
+  , stories: M.singleton "todo:2" { ref: "o/r#5", title: "Story A" }
+  , groupFolds
+  , grouping: { projects: [], groups: [], loose: [], byLinks: [] }
+  , dropAsk: Nothing
+  , held: []
+  , changeOne: "PR"
+  }
 
 facts :: Tab -> Array Todo -> Array String -> Array Int -> Array String
 facts tab todos f open = htmlFacts (TodosPanel.render (props tab todos f open))
@@ -93,6 +120,23 @@ spec = describe "to-do groups (story #358)" do
     elem "testid=ai.todos.group.clear.1" f `shouldEqual` false
     elem "testid=ai.todos.group.clear.3" f `shouldEqual` true
     elem "text=Move to group" f `shouldEqual` true
+  it "with products (to-do #2622): a menu of them and the other groups, a box only for a new group's name; a product's header says Project; rows of no project say why they show" do
+    let
+      open = (props ForYou rows [] [ 1, 3 ]) { grouping = { projects: [ "Release prep", "Tide Pool" ], groups: [ "Taxes" ], loose: [ 1 ], byLinks: [ { id: 3, name: "Tide Pool" } ] } }
+      f = htmlFacts (TodosPanel.render open)
+      typing = htmlFacts (TodosPanel.render (open { stepDrafts = M.singleton "group:1" "" }))
+    map (\x -> elem x f) [ "testid=ai.todos.group.pick.1", "text=Tide Pool", "text=Taxes", "text=New group…", "text=Project or group", "text=Tide Pool (from its links)" ] `shouldEqual` [ true, true, true, true, true, true ]
+    elem "testid=ai.todos.group.input.1" f `shouldEqual` false
+    elem "testid=ai.todos.group.input.1" typing `shouldEqual` true
+    elem "testid=ai.todos.group.input.3" typing `shouldEqual` false
+  it "while one project is picked, rows of no project stand apart, also those in a group; a row in no group is drawn under the product its links name; nothing of the project here is said" do
+    let
+      picked = (props ForYou rows [] []) { scope = Just "in Tide Pool", grouping = { projects: [ "Tide Pool" ], groups: [ "Release prep" ], loose: [ 1, 3, 5, 6 ], byLinks: [ { id: 2, name: "Tide Pool" }, { id: 4, name: "Tide Pool" } ] } }
+      f = htmlFacts (TodosPanel.render picked)
+      none = htmlFacts (TodosPanel.render (picked { grouping = picked.grouping { loose = [ 1, 2, 3, 4, 5, 6 ] } }))
+    TodosPanel.rowIds picked `shouldEqual` [ "todo:2", "todo:4", "todo:1", "todo:3", "todo:5", "todo:6" ]
+    map (\x -> elem x f) [ "text=Tide Pool", "text=No project 4", "text=Release prep", "testid=ai.todos.noneHere" ] `shouldEqual` [ true, true, false, false ]
+    elem "testid=ai.todos.noneHere" none `shouldEqual` true
   it "posts exactly {ids, later} for a group and {action: group, group} for one row" do
     let Tuple _ w = runMock (world [ Tuple "later" (Right (fromObject O.empty)), Tuple "action" (Right (fromObject O.empty)) ]) (laterTodos [ 3, 5 ] true *> laterTodos [ 40 ] false *> groupTodo 7 "Taxes" *> groupTodo 7 "")
     w.calls `shouldEqual` [ "POST ../v1/todos/later", "POST ../v1/todos/later", "POST ../v1/todos/7/action", "POST ../v1/todos/7/action" ]

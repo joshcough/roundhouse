@@ -134,7 +134,7 @@ spec = describe "Plan live (story #177)" do
     sg.dim `shouldEqual` [ "acme/tools#40" ] -- an issue that is not a story on the list: kept for its arrow, dimmed
     (find (\n -> n.id == "acme/tools#40") sg.graph.nodes <#> _.type) `shouldEqual` Just "issue"
     -- a blocker the filter hides stays, one hop, dimmed
-    let tools = storyGraph noPlanFilter { repo = Just "acme/app" } pg.stories
+    let tools = storyGraph noPlanFilter { repos = Just [ "acme/app" ] } pg.stories
     elem "acme/app#12" (map _.id tools.graph.nodes) `shouldEqual` true
     -- the box's target opens the story; an outside issue has none
     case find (\s -> s.ref == "acme/app#14") pg.stories of

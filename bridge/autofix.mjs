@@ -210,8 +210,8 @@ export function autofixPass(st, {changes = [], tbox, covers = () => false, now =
       if (adoptRow) { e.tries.push({n, todo: adoptRow.id, at: now, keys, adopted: true}); out.adopted++; out.changed = true; return true; }
       let t = null;
       const body = {title: autofixTitle(c, keys, n), kind: "for-claude", detail: autofixDetail(c, keys, todos, R), closesOn: ["change:" + c.id + ":ended"], from: {change: c.id, ...(/^https?:\/\//.test(String(c.url || "")) ? {url: c.url} : {})}};
-      try { t = todosAdd(tbox, body, now, () => null, findChange, {changes}); }
-      catch (err) { try { delete body.from; t = todosAdd(tbox, body, now, () => null, findChange, {changes}); } catch (err2) { return false; } }
+      try { t = todosAdd(tbox, body, now, () => null, findChange, {changes, inherit: true}); }
+      catch (err) { try { delete body.from; t = todosAdd(tbox, body, now, () => null, findChange, {changes, inherit: true}); } catch (err2) { return false; } }
       t.autofix = {change: c.id, n};
       e.tries.push({n, todo: t.id, at: now, keys});
       out.filed.push(t.id); out.todosChanged = true; out.changed = true;
@@ -221,7 +221,7 @@ export function autofixPass(st, {changes = [], tbox, covers = () => false, now =
       if (e.gaveUp) return;
       const parked = red.filter(t => !t.later && !todoStarted(t)).map(t => t.id);
       const body = {title: "Auto-fix gave up on " + c.id + " after " + AUTOFIX_MAX + " tries" + (reasons([...(freshPipe ? [freshPipe] : []), ...freshComments]) ? ": " + reasons([...(freshPipe ? [freshPipe] : []), ...freshComments]) : ""), kind: "for-you", detail: giveUpDetail(c, parked), closesOn: ["change:" + c.id + ":ended"], from: {change: c.id, ...(/^https?:\/\//.test(String(c.url || "")) ? {url: c.url} : {})}};
-      let t; try { t = todosAdd(tbox, body, now, () => null, findChange, {changes}); } catch (err) { try { delete body.from; t = todosAdd(tbox, body, now, () => null, findChange, {changes}); } catch (err2) { return; } }
+      let t; try { t = todosAdd(tbox, body, now, () => null, findChange, {changes, inherit: true}); } catch (err) { try { delete body.from; t = todosAdd(tbox, body, now, () => null, findChange, {changes, inherit: true}); } catch (err2) { return; } }
       t.autofix = {change: c.id, gaveUp: true};
       e.gaveUp = t.id; out.gaveUp.push(t.id); out.todosChanged = true; out.changed = true;
     }

@@ -43,7 +43,7 @@ run = todo """{"id": 34, "title": "Look at last night's CI", "kind": "for-claude
 facts :: Tab -> Maybe Todo -> Array Int -> Maybe Int -> Array String
 facts tab t open dropAsk = htmlFacts $ TodosPanel.render
   { refs: noRefs, todos: fromMaybe [] (pure <$> t), tab, folded: false, filter: "", now: 1000.0, cursor: Nothing, flash: Nothing, loaded: true, ticking: [], stepDrafts: M.empty, open
-  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk, held: [], groupFolds: [], changeOne: "PR" }
+  , changes: [], changesLoaded: false, tz: 0.0, src: noFilter, oneTap: [], pick: Nothing, picking: [], pickError: Nothing, scope: Nothing, images: M.empty, stories: M.empty, dropAsk, held: [], groupFolds: [], grouping: { projects: [], groups: [], loose: [], byLinks: [] }, changeOne: "PR" }
 
 spec :: Spec Unit
 spec = describe "recurring to-dos (story #324)" do

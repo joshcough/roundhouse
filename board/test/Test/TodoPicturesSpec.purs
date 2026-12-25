@@ -58,7 +58,7 @@ facts todos open = htmlFacts $ TodosPanel.render
   , images: M.fromFoldable [ Tuple "img_abc123" "blob:pic-1" ]
   , stories: M.empty
   , dropAsk: Nothing, held: []
-  , groupFolds: [], changeOne: "PR"
+  , groupFolds: [], grouping: { projects: [], groups: [], loose: [], byLinks: [] }, changeOne: "PR"
   }
 
 spec :: Spec Unit

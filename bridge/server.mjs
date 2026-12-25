@@ -359,6 +359,7 @@
 // No dependencies. Node 18+.
 
 import http from "node:http";
+import {productsReader, todoProduct} from "./todo-product.mjs";
 import {spawn, spawnSync, execFile} from "node:child_process";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -396,7 +397,7 @@ import {proofRefusal} from "./proof-note.mjs";
 import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS} from "./note-repeat.mjs";
 import {parseEvery} from "./recur.mjs";
 import {jobPartReadyText} from "./todo-job-parts.mjs";
-import {todosLoad, todosSave, todosAdd, forYouRefusal, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, replyAsks, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosPlaceWith, forYouRefusal, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, replyAsks, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -667,6 +668,7 @@ export function watcherArgs(argv, cmd) {
 //   --todo-group <id> <name>|none                 set or clear a row's hand-made group (story #358): the To-do panel
 //                                                 draws a group's rows under one header (a story's rows group by
 //                                                 themselves); --group <name> on --todo-add too
+//                                                 (a new row with no --group takes its product's: bridge/todo-product.mjs)
 //   --todo-priority <id> high|normal|low [--force] set its priority; one the user set on the board or an app is refused
 //                                                 unless --force (his choice wins)
 //   --closes-on <list> (on --todo-add and --todo-block; #2012)  what finishes the row: change:<id>:merged,
@@ -852,6 +854,8 @@ function attentionArg(v) {
   try { return parseAttention(v) || (() => { throw new Error(""); })(); } catch (err) { throw new Error("--attention takes " + CATCH_UP_REASONS.join(", ")); }
 }
 // --group / --todo-group (story #358): the name is checked here (todos.mjs parseGroup), so a bad one never reaches the bridge.
+// The line under a row the bridge found no product for (bridge/todo-product.mjs); the row is made all the same.
+export const unplacedLine = (id, names) => "no product found for #" + id + ": give --group next time (" + names.join(", ") + "), and now: --todo-group " + id + " \"<name>\"";
 function groupArg(v, what) {
   try { return parseGroup(String(v == null ? "" : v)); } catch (err) { throw new Error(what + ": " + err.message); }
 }
@@ -1287,7 +1291,7 @@ export function main(argv, profile) {
         else if (todoCmd === "--todo-image") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.images) || []).length + " picture" + (((j.todo && j.todo.images) || []).length === 1 ? "" : "s") + " on the row");
         else if (todoCmd === "--todo-part") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.parts ? j.todo.parts.map(p => p.n + ". " + (p.done ? "done" : p.parked ? "parked" : p.agent ? (p.label || p.agent) + " on it" : "to do") + (p.change ? " (" + p.change + ")" : "") + ": " + p.title).join("; ") : "no parts"));
         else if (todoCmd === "--todo-start") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.work ? "started (agent " + j.todo.work.label + ")" : "not started"));
-        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.images && j.todo.images.length ? " · " + j.todo.images.length + " picture" + (j.todo.images.length > 1 ? "s" : "") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); process.exit(await sendReply()); }
+        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.images && j.todo.images.length ? " · " + j.todo.images.length + " picture" + (j.todo.images.length > 1 ? "s" : "") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); if (Array.isArray(j.unplaced)) console.error(unplacedLine(j.todo.id, j.unplaced)); process.exit(await sendReply()); }
         else if (todoCmd === "--todo-priority") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.priority) || "normal") + " priority");
         else if (todoCmd === "--todo-not-before") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.notBefore ? "not before " + notBeforeText(j.todo.notBefore) : "no start time" + (j.todo && j.todo.waits && j.todo.waits.length ? "" : " (ready)")));
         else if (todoCmd === "--todo-step" && !(j.todo && j.todo.repeat && (j.run || j.notDue))) { const t = j.todo || {}, st = t.stepState || [], k = r.body.step; console.log("to-do #" + r.path.split("/")[3] + " step " + k + "/" + st.length + ": " + (st[k - 1] && st[k - 1].done ? "ticked" : "not ticked") + " · " + st.filter(x => x.done).length + " of " + st.length + " ticked" + (t.done ? " · the to-do is done" : "")); }
@@ -3410,7 +3414,7 @@ function reportApply(box, a, now = Date.now()) {
     const findAgent = id => agentsFind(box, id);
     const label = String(a.label || a.id).replace(/\s+/g, " ").trim().slice(0, 200);
     const made = [];
-    const add = body => { const o = {posted: true}; const t = todosAdd(tbox, body, now, findAgent, () => null, o); if (!o.dup) made.push(t); return t; };
+    const add = body => { const o = {posted: true, inherit: true}; const t = todosAdd(tbox, body, now, findAgent, () => null, o); if (!o.dup) made.push(t); return t; };
     const commits = resultHashes(res);
     if (res.status === "done") {
       const detail = "Proved by: " + (res.proof || "(the report gave no proof)") + (res.not_done ? "\nNot done: " + res.not_done : "") + (res.summary ? "\nSummary: " + res.summary : "") + (res.change ? "\nChange: " + res.change : "");
@@ -3529,7 +3533,7 @@ async function reportFinish(snap, {ref = null, pr = null, sha = ""}) {
   let todo = null;
   const nd = notDoneRow(snap);
   if (nd) {
-    try { const tbox = todosLoad(TODOS_FILE); if (todosReadable(TODOS_FILE)) { const o = {posted: true}; const abox = agentsLoad(AGENTS_FILE), find = id => agentsFind(abox, id); if (!find(snap.id)) delete nd.from; const t = todosAdd(tbox, nd, Date.now(), find, () => null, o); todosSave(TODOS_FILE, tbox); todo = t.id; console.log(`to-do #${t.id} [for-claude]: not_done of agent ${snap.id}`); } }
+    try { const tbox = todosLoad(TODOS_FILE); if (todosReadable(TODOS_FILE)) { const o = {posted: true, inherit: true}; const abox = agentsLoad(AGENTS_FILE), find = id => agentsFind(abox, id); if (!find(snap.id)) delete nd.from; const t = todosAdd(tbox, nd, Date.now(), find, () => null, o); todosSave(TODOS_FILE, tbox); todo = t.id; console.log(`to-do #${t.id} [for-claude]: not_done of agent ${snap.id}`); } }
     catch (err) { return reportWake(snap, ["its not_done could not be filed: " + err.message]); }
   }
   const self = !!(ref && SELF_REPO && ref.repo.toLowerCase() === SELF_REPO.toLowerCase() && sha && SELF_UPDATE_CMD);
@@ -3853,10 +3857,10 @@ function questionExpiredRows(list) {
   }
   if (list && list.length) terminalNotify();
 }
-function noteQuestionRows(note) {
+function noteQuestionRows(note, about = 0) { // about: the to-do an --ask --todo is about
   if (!note || !/^QUESTION:/m.test(note.text || "") || !todosReadable(TODOS_FILE)) return;
   try {
-    const box = todosLoad(TODOS_FILE), r = todosNoteQuestions(box, note, Date.now(), {minMs: QUESTION_MIN_MS});
+    const box = todosLoad(TODOS_FILE), r = todosNoteQuestions(box, note, Date.now(), {minMs: QUESTION_MIN_MS, about: about ? box.todos.find(t => t.id === about) : null});
     if (r.added.length + r.updated.length + r.removed.length) { todosSave(TODOS_FILE, box); console.log(`to-do: note #${note.id} questions: ${r.added.length} added, ${r.updated.length} asked again, ${r.removed.length} superseded`); }
   } catch (err) { console.error("question rows: " + err.message); }
 }
@@ -4454,6 +4458,13 @@ function todoActionError(req, action) {
 // web board (its key opens only BOARD_ROUTES). Not the approver gate: that refuses the Mac itself, work's only client.
 const changeFiltersCallerError = req => req.board ? [403, "the board may not change the filters"] : todoActionError(req, "unblock");
 let todoAgentBox = null; // one agents.json read per request for findAgent
+// A new to-do's product (bridge/todo-product.mjs), from <state>/todo-products.json and what the row knows.
+const todoProducts = productsReader(STATE_DIR, {parseGroup, log: m => console.error(m)});
+todosPlaceWith((box, t, opts) => {
+  let abox = null; // agents.json, read only when the row names a worker
+  const findAgent = id => agentsFind(abox || (abox = agentsLoad(AGENTS_FILE)), id);
+  return todoProduct(t, {box, products: todoProducts(), findAgent, findChange: todoFindChange, changes: (changesCached() || {changes: []}).changes}, opts);
+});
 const todoFindAgent = id => agentsFind(todoAgentBox || (todoAgentBox = agentsLoad(AGENTS_FILE)), id);
 const normIp = v => { let x = String(v).trim().replace(/^\[|\]$/g, "").replace(/^::ffff:/i, ""); if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(x)) x = x.slice(0, x.lastIndexOf(":")); return x; };
 // Who may decide. Headers prove nothing: the AI runs on this Mac, which reaches 127.0.0.1 directly (any header it
@@ -5029,7 +5040,7 @@ const server = http.createServer(async (req, res) => {
     }
     const note = inboxAdd(text, b.from, appOrCliDefault(b.app), images.length ? {images} : undefined);
     console.log(`inbox #${note.id} [${note.app}] from ${note.from}: question ${String(b.text).slice(0, 80)}`);
-    noteQuestionRows(note);
+    noteQuestionRows(note, askRow);
     let todo = null, waits = 0;
     try {
       const box = todosLoad(TODOS_FILE);
@@ -5567,7 +5578,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail? or why?/steps?/doneWhen?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
     if (req.method === "GET") {
-      const whole = since => { const v = todosView(todosSettled(null), since, {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; return v; };
+      const whole = since => { const v = todosView(todosSettled(null), since, {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; const p = todoProducts(); if (p.length && !v.unchanged) v.products = p; return v; }; // products: the board merges the names of one product (Component/Projects.purs)
       if (url.searchParams.has("cur")) { const box = todosSettled(null); return json(res, 200, boardDeltas.answer("todos", "", url.searchParams.get("cur"), () => whole(null), box.last + "|" + changesHint.last + "|" + changesHintOn() + "|" + Math.floor(Date.now() / 20000))); } // to-do #766: only what changed (bridge/delta.mjs); made again when the list moved, and every 20 s for what the clock moves
       return json(res, 200, whole(url.searchParams.get("since")));
     } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
@@ -5593,7 +5604,8 @@ const server = http.createServer(async (req, res) => {
       todosClosedRows(box, settled.closed);
       todosReadyRows(box, settled.ready, [t.id]);
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
-      return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});
+      const names = b.group == null && !t.group ? todoProducts().map(p => p.name) : []; // unplaced: the CLI says to give --group
+      return json(res, 200, {last: box.last, todo: todosRow(box, t.id), ...(names.length ? {unplaced: names} : {})});
     }
   }
   const agentOut = /^\/v1\/agents\/([\w.:-]{1,64})\/output$/.exec(url.pathname);

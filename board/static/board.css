@@ -975,6 +975,54 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 @media (hover: hover) { .react-opt:hover { background: var(--panel2); } }
 .react-opt.on { background: var(--accent); border-color: var(--accent); }
 .react-opt:disabled { opacity: .5; cursor: default; }
+/* To-do #3096: Reply by voice, the microphone beside every Reply. Drawn only where the app listens (the class voice-reply:
+   Board, on an iPhone or iPad with speech); it and Reply wrap as one, 8 px apart, each its own 44 px box under a finger. */
+html:not(.voice-reply) .voice-btn { display: none !important; }
+.reply-pair { display: contents; }
+html.voice-reply .reply-pair { display: inline-flex; align-items: center; flex: none; }
+.voice-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; background: none; border: 0; padding: 0 6px; border-radius: 8px; color: #A3ACCF; cursor: pointer; font: inherit; }
+.bubble .voice-btn { min-height: 18px; opacity: 0; }
+.bubble:hover .voice-btn, .bubble:focus-within .voice-btn, .voice-btn:focus-visible { opacity: 1; }
+@media (hover: hover) { .voice-btn:hover { background: var(--grid); color: var(--text); } }
+.voice-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* in a bubble the two read as a pair: a hairline between them, and more room to the time than to Reply */
+.voice-face { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 8px; }
+.voice-btn.on { opacity: 1; } .voice-btn.on .voice-face { background: var(--accent); color: #fff; }
+.voice-note { display: flex; gap: 6px; font-size: 13px; color: var(--text); } .voice-note .notice-sign { color: var(--warn); padding-top: 2px; }
+.voice-row { position: relative; min-width: 28px; min-height: 24px; }
+.voice-row .act-face { display: inline-flex; align-items: center; }
+@media (hover: none) { .bubble .voice-btn { opacity: 1; } }
+@media (pointer: coarse) {
+  .voice-btn, .bubble .voice-btn { min-width: 44px; min-height: 44px; }
+  .bubble .voice-btn { position: relative; justify-content: flex-start; padding: 0 0 0 6px; }
+  .bubble .voice-btn::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: currentColor; opacity: .35; }
+  html.voice-reply .bubble .reply-btn { padding: 0 9px 0 6px; text-align: right; }
+  .voice-row { padding: 0; margin-left: 4px; justify-content: flex-end; color: var(--text); } /* its face at the row's end, the room before it is its own */
+  .voice-row.chip { justify-content: center; margin-left: 0; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+  .voice-row:not(.chip) .act-face { box-sizing: border-box; height: 22px; padding: 0 9px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+  .voice-row:focus-visible { outline: none; } .voice-row:focus-visible .act-face, .voice-row.chip:focus-visible { border-color: var(--accent); }
+  /* a bubble's last line keeps to one line: where it has no room, Reply is its arrow alone, 44 px as before */
+  html.voice-reply .chatlog { container: chat-log / inline-size; }
+  @container chat-log (max-width: 470px) {
+    html.voice-reply .bubble.mine .reply-btn-word { display: none; }
+    html.voice-reply .bubble .meta { column-gap: 2px; }
+  }
+  @container chat-log (max-width: 330px) {
+    html.voice-reply .bubble .reply-btn-word { display: none; }
+    html.voice-reply .bubble { max-width: 96%; }
+    html.voice-reply .bubble .meta { column-gap: 0; }
+  }
+  @container work-rows (max-width: 420px) { html.voice-reply .row.agent .row-side button.chip { padding: 0 8px; } }
+  @container (max-width: 24em) { html.voice-reply .plan-row .row-reply .reply-word { display: none; } html.voice-reply .plan-row .row-reply .reply-mark { display: inline; box-sizing: border-box; height: 22px; padding: 0 9px; line-height: 20px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; } }
+  @container work-rows (max-width: 330px) {
+    html.voice-reply .ticket-line { flex-wrap: wrap; justify-content: flex-end; }
+    html.voice-reply .row.agent .row-side button.chip { padding: 0 5px; }
+    html.voice-reply .row.agent .status-text .meta:has(.row-side) { column-gap: 4px; }
+    html.voice-reply .row.agent .status-text .meta .row-side { column-gap: 4px; flex-shrink: 0; max-width: calc(100% - 52px); }
+  }
+  .plan-row .voice-row { margin: -12px 0 -12px 4px; } .ticket-meta .voice-row { margin: -11px 0 -11px 4px; } /* as their Reply: the card grows no line for it */
+  html.voice-reply .row.change > .row-head { padding-right: calc(72px * var(--ts, 1) + 48px); }
+}
 /* #2013: Reply under a bubble and on a to-do row; the quote a bubble answers; the chip over the box */
 .reply-btn { background: none; border: 0; padding: 0 6px; border-radius: 8px; cursor: pointer; color: inherit; opacity: 0; font-size: 12px; line-height: 18px; }
 .bubble:hover .reply-btn, .bubble:focus-within .reply-btn, .reply-btn:focus-visible { opacity: .85; }
@@ -1040,6 +1088,14 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
     .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-act { grid-area: 1 / 2 / span 2; }
     /* these open the row, as the title over them does: no 12 px margins to keep them apart, so the row stays short */
     .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-meta > :is(.steps-chip, .pics-chip) { margin-top: 0; margin-bottom: 0; }
+  }
+}
+/* to-do #3096: four lanes on an iPad leave a to-do about 250 px: with two buttons beside it the title kept two words, so
+   there they sit on the tags' line and the title has the row's width */
+@media (pointer: coarse) {
+  @container todo-rows (max-width: 330px) {
+    html.voice-reply .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .lead { grid-area: 1 / 1 / auto / span 2; }
+    html.voice-reply .row.todo:not(.open) .row-head:not(:has(> .row-back, .row-extra)) > .row-act { grid-area: 2 / 2; }
   }
 }
 /* a Work row's head: the opener (icon, tag, title, status, chevron) takes the room the bar leaves, never less than its
@@ -1330,6 +1386,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
    Below 470 px of composer the box takes the whole first line and the clip, Speak and Send sit under it (Send at the
    right), words kept. Measured by board/tools/shots.mjs --composer. */
 .composer { container: composer / inline-size; }
+@container composer (max-width: 400px) { .speak.next { padding: 0 10px; } .speak.next .mic-icon { display: none; } } /* to-do #3096: with its icon Speak pushed Send to a line of its own on a phone */
 @container composer (max-width: 469px) {
   .compose-row:has(.speak) { flex-wrap: wrap; }
   .compose-row:has(.speak) message-box, .compose-row:has(.speak) textarea { order: -1; flex-basis: 100%; }

@@ -1,0 +1,1 @@
+- Reply by voice: the microphone beside Reply on a message or a row picks what you answer and starts listening in one tap.

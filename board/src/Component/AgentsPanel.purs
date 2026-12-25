@@ -42,6 +42,7 @@ import Component.Action (Action(..))
 import Component.RowActions (agentBar)
 import Component.ChatHelpers (Reply, cardReply, ticketReply)
 import Component.RowActions as RowActions
+import Component.VoiceReply (voiceRow)
 import Component.JobPartsView (jobPartsLine, jobPartsList)
 import Component.AgentsHelpers (Card, Cause, Entry, Ticket, backgroundCard, backgroundLine, phoneCards, isHelper, partCards, cardCount, cardEntries, cardExtra, cardState, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.View (button, domId, empty, picture, testId)
@@ -520,13 +521,14 @@ renderOpen ph folds ws p =
       -- UI review: "Stuck: agent quiet 36m" when the row's name is the card's own title again
       causeText x = if Just x.row.label == title || Just x.row.label == map (\y -> y <> " story") title then kindOf x.row <> (if x.detail == "" then "" else " " <> x.detail) else x.what
       cardCauseNow = if g == "finished" then Nothing else cardCause p.tz p.now c
+      replyName = "Reply to " <> (if t.kind == "jira" then name else toLower name)
       replyBtn =
         HH.button
           [ cls [ "row-reply", "ticket-reply" ]
           , HP.type_ HP.ButtonButton
           , HE.onClick \_ -> ReplyTo (replyToCard t title cardCauseNow)
           , HP.title ("Reply to Claude about " <> name <> " as a whole" <> maybe "" (\x -> ": your message quotes it and says what is " <> toLower x.word) cardCauseNow)
-          , HP.attr (HH.AttrName "aria-label") ("Reply to " <> (if t.kind == "jira" then name else toLower name))
+          , HP.attr (HH.AttrName "aria-label") replyName
           , testId (tid <> ".reply")
           ]
           -- to-do #2663: the Plan card's compact Reply (its aria-label names the card), never on a line of its own
@@ -535,7 +537,7 @@ renderOpen ph folds ws p =
       foldAct = if g == "finished" then OpenFinished t.key else FoldTicket t.key
       foldWords = if shut then "Show the agents on " <> name else "Fold the agents on " <> name <> " into this line"
       -- to-do #2663: Reply ends the line of the card's facts; with no facts it ends the title's line
-      cardReply = if g == "finished" then [] else [ replyBtn ]
+      cardReply = if g == "finished" then [] else [ HH.span [ cls [ "reply-pair" ] ] [ replyBtn, voiceRow [] (tid <> ".reply") replyName (replyToCard t title cardCauseNow) ] ]
       titleReply = if null meta then cardReply else []
       metaHtml = if null meta then [] else [ HH.div [ cls [ "ticket-meta", clsIf (isJust cardCauseNow) "has-cause" ] ] ([ HH.span [ cls [ "ticket-facts" ] ] meta ] <> cardReply) ]
       titleSpan = maybe [] (\x -> [ HH.span [ cls [ "ticket-title" ], HP.title x, HP.attr (HH.AttrName "aria-label") x, testId (tid <> ".title") ] [ HH.text x ] ]) title
@@ -712,14 +714,16 @@ renderOpen ph folds ws p =
   -- Details; a row with no status line has them in its head. In order: Resume, Stop, Ask Claude. An opened row's Hide
   -- rows like this and This is wrong end its details' first heading line. A question they ask (Stop it?, File it?) is
   -- its own block under the status line: it has words.
-  sideItems a isOpen = refsParts a <> stopChips a <> askChip a isOpen <> (if isOpen then [] else changesChip a true) <> [ sideReply a ]
+  sideItems a isOpen = refsParts a <> stopChips a <> askChip a isOpen <> (if isOpen then [] else changesChip a true) <> sideReply a
   -- to-do #1957 (the review of PR #411): on a touch screen the floating "↩" circle sat over the card's corner with no
   -- word; there the row's Reply is a labelled button among its others (CSS shows one or the other by the pointer)
   sideReply a =
     let
       r = (agentBar a).reply
     in
-      HH.button [ cls [ "chip", "side-reply" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r.reply, HP.title r.title, HP.attr (HH.AttrName "aria-label") r.aria, testId ("ai.agents.sideReply." <> a.id) ] [ HH.text "Reply" ]
+      [ HH.button [ cls [ "chip", "side-reply" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r.reply, HP.title r.title, HP.attr (HH.AttrName "aria-label") r.aria, testId ("ai.agents.sideReply." <> a.id) ] [ HH.text "Reply" ]
+      , voiceRow [ "chip", "side-reply" ] ("ai.agents.sideReply." <> a.id) r.aria r.reply
+      ]
   -- story #170: ❓ Ask Claude on any Work row, among its buttons (never only on hover): on a row that needs a look always,
   -- on any other once it is opened. Once sent, the row says so in plain text, whatever the pointer does.
   askChip a isOpen

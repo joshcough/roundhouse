@@ -37,7 +37,9 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Bridge.NativeHelpers (CardsEvent, maxDraft)
 import Component.Outbox (pictureFailed)
+import Component.Notices (sign)
 import Component.Unread as Unread
+import Component.VoiceReply (micIcon, voiceBtn)
 import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayTroubles)
 import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
@@ -48,7 +50,7 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (Item(..), LocalTrace, Piece(..), agentWords, pillWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (Reply, sameReply, Item(..), LocalTrace, Piece(..), agentWords, pillWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, picture, testId)
 import Component.ImagesHelpers (sizedImage)
@@ -83,6 +85,8 @@ type Props =
   -- | over the box while Send waits for a picture to upload
   , pending :: Array { key :: Int, words :: String, pics :: Int, shots :: Array Image, shotFrom :: Maybe String, chip :: Maybe String, line :: String }
   , sendNote :: Maybe String
+  , voiceNote :: Maybe String -- to-do #3096: why a tap on a Reply's microphone changed nothing
+  , voiceTo :: Maybe Reply -- the message the app listens for a reply to
   , waitingUp :: Boolean
   -- | #1999 (Component.NoteQuestions): each note's questions (--ask), drawn as a card in the note
   , noteQs :: Map Int (Array NoteQ)
@@ -233,6 +237,9 @@ render p =
             Just e | e == pictureFailed && hasFailedPic -> HH.text ""
             Just e -> HH.div [ cls [ "send-error" ], testId "ai.chat.notSent", HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Not sent: " <> e <> " "), if e == pictureFailed then HH.text "" else button [ "retry" ] "ai.chat.retry" Send "Retry" ]
             Nothing -> HH.text ""
+        , case p.voiceNote of
+            Just n -> HH.div [ cls [ "send-note", "voice-note" ], testId "ai.chat.voiceNote", HP.attr (HH.AttrName "role") "status" ] [ sign "warning", HH.span_ [ HH.text n ] ]
+            Nothing -> HH.text ""
         , case p.sendNote of
             Just n -> HH.div [ cls [ "send-note", "dim", "small" ], testId "ai.chat.sendNote", HP.attr (HH.AttrName "role") "status" ] [ HH.text n ]
             Nothing -> HH.text ""
@@ -303,8 +310,8 @@ render p =
                 , HP.ref (H.RefLabel "composer")
                 , HP.prop (HH.PropName "value") p.draft
                 , HP.prop (HH.PropName "readOnly") p.listening
-                , HP.attr (HH.AttrName "data-placeholder") "Message Claude"
-                , HP.attr (HH.AttrName "aria-placeholder") "Message Claude"
+                , HP.attr (HH.AttrName "data-placeholder") hint
+                , HP.attr (HH.AttrName "aria-placeholder") hint
                 , HP.title "Return sends; Shift-Return makes a new line"
                 , HE.onValueInput DraftInput
                 , HE.onKeyDown ComposerKey
@@ -321,7 +328,7 @@ render p =
                 , HP.value p.draft
                 , HP.readOnly p.listening -- P3-R3: while the app listens the box is its (one key would lose every later word)
                 , HP.rows 1 -- the height is set from the text (Utils.Dom.growComposer)
-                , HP.placeholder "Message Claude"
+                , HP.placeholder hint
                 , HP.title "Return sends; Shift-Return makes a new line"
                 , HE.onValueInput DraftInput
                 , HE.onKeyDown ComposerKey
@@ -354,6 +361,7 @@ render p =
           [ HH.span [ cls [ "pill-face" ] ] [ HH.text words, HH.span [ cls [ "pill-arrow" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text " ↓" ] ] ]
       ]
   troubles = trayTroubles p.now p.shots
+  hint = if p.listening then "Listening…" else "Message Claude"
   hasFailedPic = Data.Array.any (\t -> t.key == "failed") troubles
   heldByPic = p.sendError == Just pictureFailed
   -- a picture in the tray: a square preview, its 44 px take-off, and while it is not up a few words and a bar of how
@@ -527,10 +535,10 @@ render p =
       [ HH.span [] [], HH.span [] [], HH.span [] [] ]
 -- | To-do #1338: one note (or time line) and what its drawing reads besides the note itself. `look` sums up that part:
 -- | its pictures' addresses and zoom, and its references' targets.
-type Cell = { it :: Item, refs :: RefCtx, images :: Map String String, open :: Boolean, busy :: Boolean, look :: String, qs :: Array NoteQ }
+type Cell = { it :: Item, refs :: RefCtx, images :: Map String String, open :: Boolean, voice :: Boolean, busy :: Boolean, look :: String, qs :: Array NoteQ }
 
 sameCell :: Cell -> Cell -> Boolean
-sameCell a b = a.it == b.it && a.open == b.open && a.busy == b.busy && a.look == b.look && a.qs == b.qs
+sameCell a b = a.it == b.it && a.open == b.open && a.voice == b.voice && a.busy == b.busy && a.look == b.look && a.qs == b.qs
 
 -- | The log's notes, each keyed (a note that came first stays its own element) and drawn by Halogen.HTML.lazy from a cell
 -- | kept while it is equal (Utils.Memo.keep): the board's 1 s tick redrew every note, Markdown and all (about 85 ms with
@@ -556,7 +564,11 @@ cells p = mapWithIndex cell its
     -- to-do #2271: his pictures get their box before they load (their size from when he sent them or saw them)
     Mine x -> let y = x { shots = map (sizedImage p.sizes) x.shots } in base (Mine y) false false (pics y.shots) []
     Theirs x -> base it (p.reactOpen == Just x.id) (elem x.id p.reacting) (pics x.images <> "|" <> refLook x.key x.text) (fromMaybe [] (M.lookup x.id p.noteQs))
-  base it open busy look qs = { it, refs: p.refs, images: p.images, open, busy, look, qs }
+  base it open busy look qs = { it, refs: p.refs, images: p.images, open, voice: voiced it, busy, look, qs }
+  -- to-do #3096: the app listens for a reply to this one: its microphone is filled
+  voiced it = case replyOf it, p.voiceTo of
+    Just r, Just v -> sameReply r v
+    _, _ -> false
   pics ims = joinWith "," (ims <#> \im -> im.id <> ":" <> show im.w <> "x" <> show im.h <> "=" <> fromMaybe "-" (M.lookup im.id p.images))
   refLook key text = joinWith "," (map (show <<< target p.refs) (keepOn ("refs:" <> key) text \_ -> refsIn text))
 
@@ -692,7 +704,7 @@ itemView c = case c.it of
   time tid at full = HH.time [ cls [ "time" ], HP.title full, testId (tid <> ".time") ] [ HH.text at ]
   -- #2013: Reply under a bubble (shown on hover with a mouse, always on a touch screen), as Roundhouse's Reply
   replyBtn tid label it = case replyOf it of
-    Just r -> HH.button [ cls [ "reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r, HP.title "Reply", HP.attr (HH.AttrName "aria-label") label, testId (tid <> ".reply") ] [ HH.text "↩ Reply" ]
+    Just r -> HH.span [ cls [ "reply-pair" ] ] [ HH.button [ cls [ "reply-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ReplyTo r, HP.title "Reply", HP.attr (HH.AttrName "aria-label") label, testId (tid <> ".reply") ] [ HH.text "↩", HH.span [ cls [ "reply-btn-word" ] ] [ HH.text " Reply" ] ], voiceBtn tid c.voice r ]
     Nothing -> HH.text ""
   -- the quote a bubble answers: who and its first words, as Roundhouse's quote strip
   quote tid = case _ of
@@ -718,12 +730,6 @@ itemView c = case c.it of
   piece = case _ of
     Text t -> HH.text t
     Link u -> HH.a [ HP.href (Links.href u), HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ]
-
--- | Speak's microphone (shown while Speak is the next thing to tap: board.css .speak.next).
-micIcon :: forall w i. HH.HTML w i
-micIcon =
-  SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, SA.classes [ HH.ClassName "mic-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
-    [ SE.path [ HP.attr (HH.AttrName "d") "M8 1.5a2.25 2.25 0 0 1 2.25 2.25v4a2.25 2.25 0 0 1-4.5 0v-4A2.25 2.25 0 0 1 8 1.5zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5", HP.attr (HH.AttrName "fill") "none", HP.attr (HH.AttrName "stroke") "currentColor", HP.attr (HH.AttrName "stroke-width") "1.4", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
 
 -- | A card's "Other…" field (to-do #1290: focused and brought into view when it opens).
 otherId :: String -> Int -> String

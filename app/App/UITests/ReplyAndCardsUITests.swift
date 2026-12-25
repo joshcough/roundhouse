@@ -48,8 +48,8 @@ final class ReplyAndCardsUITests: XCTestCase {
         let k = app.keyboards.firstMatch
         return k.exists && k.frame.height > 120 && k.frame.minY < app.frame.maxY - 100
     }
-    private func launch(pairing: String? = nil, hardwareKeyboard: Bool = false, dictation: [String: Any]? = nil) -> XCUIApplication {
-        var seed = Seed(defaults: ["dictationUseMac": false], bridge: stub.url, fakeDictation: dictation ?? ["partials": ["put it at", "put it at the top"], "every": 0.4])
+    private func launch(pairing: String? = nil, hardwareKeyboard: Bool = false, dictation: [String: Any]? = nil, speech: Bool = true) -> XCUIApplication {
+        var seed = Seed(defaults: ["dictationUseMac": false], bridge: stub.url, fakeDictation: !speech ? nil : dictation ?? ["partials": ["put it at", "put it at the top"], "every": 0.4])
         seed.pairing = pairing
         if pairing != nil { seed.defaults["bridgeRoad"] = "direct" }
         seed.hardwareKeyboard = hardwareKeyboard
@@ -135,6 +135,57 @@ final class ReplyAndCardsUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         app.typeText("typed")
         XCTAssertTrue(box(app).contains("typed"), "the box had the focus: \(box(app))")
+    }
+
+    // MARK: #3096: Reply by voice
+
+    private func voices(_ app: XCUIApplication) -> XCUIElementQuery { app.webViews.buttons.matching(NSPredicate(format: "label == %@", "Reply by voice")) }
+    /// The microphone under Claude's last note (`back` 0) or an earlier one.
+    private func voice(_ app: XCUIApplication, back: Int = 0) -> XCUIElement {
+        XCTAssertTrue(voices(app).firstMatch.waitForExistence(timeout: 10), "Reply by voice")
+        return voices(app).element(boundBy: voices(app).count - 1 - back)
+    }
+    private var sentTo: Int? { (sent.first?["replyTo"] as? [String: Any])?["id"] as? Int }
+
+    /// One tap: what is replied to, and it listens; no keyboard. Then a tap under another note, with words said, changes nothing.
+    func testReplyByVoiceListensAtOnceAndKeepsItsMessage() {
+        let app = launch()
+        let v = voice(app)
+        XCTAssertGreaterThanOrEqual(v.frame.width, 43.5); XCTAssertGreaterThanOrEqual(v.frame.height, 43.5)
+        XCTAssertFalse(v.frame.insetBy(dx: 1, dy: 1).intersects(reply(app).frame), "clear of Reply")
+        shot("voice-chat")
+        v.tap()
+        XCTAssertTrue(app.webViews.switches["Stop"].firstMatch.waitForExistence(timeout: 5), "it listens")
+        XCTAssertTrue(web(app, "Cancel the reply").exists, "what is replied to")
+        waitFor("his words") { self.box(app).lowercased().contains("at the top") }
+        XCTAssertFalse(keyboardUp(app), "no keyboard")
+        voice(app, back: 1).tap()
+        XCTAssertTrue(web(app, "Send or clear the message").waitForExistence(timeout: 5), "why nothing changed")
+        XCTAssertTrue(web(app, "Replying to Claude: The export is ready").exists, "still this message")
+        shot("voice-held")
+        app.webViews.buttons["Send"].firstMatch.tap()
+        assertSentAsReply("put it at the top")
+        XCTAssertEqual(sentTo, 10, "the message he pointed at: \(sent)")
+    }
+
+    /// Nothing said yet: the tap under another note moves the reply there, and it still listens.
+    func testReplyByVoiceMovesBeforeAWordIsSaid() {
+        let app = launch(dictation: ["partials": ["go on"], "every": 9.0])
+        voice(app).tap()
+        XCTAssertTrue(app.webViews.switches["Stop"].firstMatch.waitForExistence(timeout: 5), "it listens")
+        voice(app, back: 1).tap()
+        XCTAssertTrue(web(app, "Replying to Claude: Step 9").waitForExistence(timeout: 5), "the reply moved")
+        XCTAssertTrue(app.webViews.switches["Stop"].firstMatch.exists, "still listening")
+        waitFor("his words") { self.box(app).lowercased().contains("go on") }
+        app.webViews.buttons["Send"].firstMatch.tap()
+        assertSentAsReply("go on")
+        XCTAssertEqual(sentTo, 9, "the second message: \(sent)")
+    }
+
+    func testNoMicrophoneBesideReplyWithoutSpeech() {
+        let app = launch(speech: false)
+        XCTAssertTrue(reply(app).exists)
+        XCTAssertEqual(voices(app).count, 0)
     }
 
     // MARK: #3071

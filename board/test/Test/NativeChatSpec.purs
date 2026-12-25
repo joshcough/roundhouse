@@ -7,7 +7,7 @@ import Prelude
 
 import Bridge.Native as Native
 import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
-import Component.ChatHelpers (SendPlan(..), dictatedDraft, sendPlan, sendWaitMs, sendsAgain)
+import Component.ChatHelpers (SendPlan(..), VoicePlan(..), dictatedDraft, sendPlan, sendWaitMs, sendsAgain, voiceBusy, voiceGoing, voiceLong, voiceOffered, voicePlan)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Either (either)
@@ -88,6 +88,36 @@ spec = describe "the app's native chat pieces (step 4)" do
     dictatedDraft "same" { was: Just "same", text: Just "same" } `shouldEqual` Nothing
     dictatedDraft "x" { was: Nothing, text: Just "y" } `shouldEqual` Nothing
     dictatedDraft "x" { was: Just "x", text: Nothing } `shouldEqual` Nothing
+  -- to-do #3096: Reply by voice. The words he says go to the message he pointed at, or the tap does nothing and says why
+  let
+    a = { kind: "note", id: 4, ref: "", snippet: "Top or end?" }
+    b = { kind: "todo", id: 9, ref: "", snippet: "" }
+    quiet = { listening: false, settling: false, sending: false, words: false, long: false, about: Nothing, to: a }
+  it "voicePlan: nothing going on: the chip and Speak in one tap, with what he had already written (as Reply, then Speak)" do
+    voicePlan quiet `shouldEqual` VoiceStart
+    voicePlan quiet { about = Just b } `shouldEqual` VoiceStart
+    voicePlan quiet { words = true } `shouldEqual` VoiceStart
+    voicePlan quiet { words = true, about = Just a } `shouldEqual` VoiceStart
+  it "voicePlan: listening, nothing said yet: the reply moves to the new message and the microphone stays on" do
+    voicePlan quiet { listening = true } `shouldEqual` VoiceMove
+    voicePlan quiet { listening = true, about = Just b } `shouldEqual` VoiceMove
+  it "voicePlan: a second tap on the message he is answering changes nothing" do
+    voicePlan quiet { listening = true, words = true, about = Just a { snippet = "cut" } } `shouldEqual` VoiceOn
+    voicePlan quiet { listening = true, about = Just a } `shouldEqual` VoiceOn
+  it "voicePlan: words said or written for one message are never moved to another" do
+    voicePlan quiet { listening = true, words = true, about = Just b } `shouldEqual` VoiceHold voiceBusy
+    voicePlan quiet { listening = true, words = true } `shouldEqual` VoiceHold voiceBusy
+    voicePlan quiet { settling = true, words = true, about = Just b } `shouldEqual` VoiceHold voiceBusy
+    voicePlan quiet { settling = true, words = true } `shouldEqual` VoiceHold voiceBusy
+    voicePlan quiet { words = true, about = Just b } `shouldEqual` VoiceHold voiceBusy
+  it "voicePlan: a message still waiting for its last words keeps its own reply mark" do
+    voicePlan quiet { sending = true } `shouldEqual` VoiceHold voiceGoing
+    voicePlan quiet { sending = true, settling = true, words = true, about = Just a } `shouldEqual` VoiceHold voiceGoing
+  it "voicePlan: more than Speak can start from (P3-R3)" do
+    voicePlan quiet { words = true, long = true } `shouldEqual` VoiceHold voiceLong
+  it "voiceOffered: the app on an iPhone or iPad with speech, nowhere else" do
+    map (\kind -> voiceOffered { speak: true, kind }) [ "iPhone", "iPad", "Mac", "" ] `shouldEqual` [ true, true, false, false ]
+    map (\kind -> voiceOffered { speak: false, kind }) [ "iPhone", "iPad" ] `shouldEqual` [ false, false ]
   it "sendPlan: Send holds for the app's words only while the box is what the app wrote; an edited box goes at once (C3-2)" do
     sendPlan { listening: false, refining: false, draft: "x", dictated: Just "x" } `shouldEqual` SendAtOnce
     sendPlan { listening: true, refining: false, draft: "fix the", dictated: Just "fix the" } `shouldEqual` HoldForWords

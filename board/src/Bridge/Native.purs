@@ -6,6 +6,7 @@ module Bridge.Native
   , inApp
   , shellAvailable
   , markApp
+  , showVoiceReply
   , guardMs
   , shotGuardMs
   , getJsonWith
@@ -38,6 +39,7 @@ foreign import availableImpl :: Effect Boolean
 foreign import inAppImpl :: Effect Boolean
 foreign import shellImpl :: Effect Boolean
 foreign import markApp :: Effect Unit
+foreign import showVoiceReply :: Effect Unit
 foreign import callImpl :: Number -> Wire -> EffectFnAff NativeReply
 foreign import callUpImpl :: Number -> (Number -> Effect Unit) -> Wire -> EffectFnAff NativeReply
 foreign import base64Of :: ArrayBuffer -> String

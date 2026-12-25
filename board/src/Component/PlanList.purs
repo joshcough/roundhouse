@@ -27,6 +27,7 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.PlanHelpers (ReplyView, Work, askBtnId)
 import Component.View (empty, testId)
+import Component.VoiceReply (voiceRow)
 import Data.Array (length, null)
 import Data.String as S
 import Data.String (toLower, trim)
@@ -159,7 +160,7 @@ row ids it =
       <> maybe [] (\w -> [ HH.span [ cls [ "plan-unranked", "dim" ] ] [ HH.text w ] ]) it.rankWord
       <> progressBits (ids <> ".progress." <> it.key) it.progress it.noProgress
   -- the row's one button, at the end of its state line
-  act = maybe [] (\a -> [ rowAskButton (ids <> ".ask." <> it.key) a ]) it.ask <> maybe [] (\r -> [ replyButton (ids <> ".reply." <> it.key) r ]) it.reply
+  act = maybe [] (\a -> [ rowAskButton (ids <> ".ask." <> it.key) a ]) it.ask <> maybe [] (\r -> [ HH.span [ cls [ "reply-pair" ] ] [ replyButton (ids <> ".reply." <> it.key) r, voiceRow [ "plan-act-btn" ] (ids <> ".reply." <> it.key) ("Reply to " <> r.name) r.reply ] ]) it.reply
 
 -- | A group: its heading with the count, a note when it has one, the rows.
 group :: forall w. String -> { key :: String, title :: String, rows :: Array Item, note :: Maybe String } -> Array (HH.HTML w Action) -> HH.HTML w Action

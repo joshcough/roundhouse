@@ -1,0 +1,1 @@
+- A microphone beside every Reply on an iPhone or iPad: one tap shows what you reply to and starts listening, with no keyboard. If it already listens and has heard nothing, the reply moves to the message you tapped; words said for one message never go to another. A browser and the Mac show only Reply, as before.

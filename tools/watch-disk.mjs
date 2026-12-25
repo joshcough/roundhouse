@@ -5,6 +5,11 @@
 // itself keeps (its state folder and what is in it, its logs, the repo's worktrees and build folders) as hints; the row
 // ticks itself when space is back above either threshold. Plain Node, no AI; it reads sizes (du) only while the space is
 // low, and deletes nothing.
+// Before that (to-do #3116): the main session gets ONE line when free space falls under TELL_GB (60 GB), and the next one
+// only after it was back at TELL_AGAIN_GB (65 GB, so a disk that hovers at 60 is not told of every quarter hour). Kept in
+// <state>/disk-told.json, written only by the bridge's own passes (a pass by hand sends no line). The line and the note
+// also count the simulators that were deleted but left their disk space behind: the Deleting- names in one plain listing
+// of the user's temporary folder, where simctl moves them (tools/sim-silent.sh delete is the delete that leaves none).
 //   node tools/watch-disk.mjs [--once]      (the bridge runs it; WATCHER_CONFIG {minFreePct, minFreeGB})
 // Exit 0 with one WATCHER-RESULT line (tools/watcher-pass.mjs); 1 when the disk cannot be read.
 import {spawnSync} from "node:child_process";
@@ -12,7 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {watcherMain} from "./watcher-pass.mjs";
+import {watcherMain, readJson, writeJson} from "./watcher-pass.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const GB = 1024 ** 3;
@@ -32,6 +37,21 @@ export function diskLow({total, free}, {minFreePct = 10, minFreeGB = 20} = {}) {
 
 const gb = n => n >= 10 * GB ? Math.round(n / GB) + " GB" : n >= GB ? (Math.round(n / GB * 10) / 10) + " GB" : Math.max(1, Math.round(n / 1024 ** 2)) + " MB";
 const tilde = p => { const h = os.homedir(); return p === h || p.startsWith(h + "/") ? "~" + p.slice(h.length) : p; };
+
+export const TELL_GB = 60, TELL_AGAIN_GB = 65;
+// The user's temporary folder as the system names it (TMPDIR may say another): simctl's own.
+const userTemp = () => { const r = spawnSync("getconf", ["DARWIN_USER_TEMP_DIR"], {encoding: "utf8", timeout: 5000}); return r.status === 0 && String(r.stdout).trim() || os.tmpdir(); };
+// How many half-deleted simulators lie there: one listing, no folder is opened. A delete that is still going counts too.
+export function halfDeleted(dir = userTemp()) {
+  try { return fs.readdirSync(dir).filter(n => n.startsWith("Deleting-")).length; } catch { return 0; }
+}
+// told (was the session told of this low already?) → {told, line?}: the line only on the way down.
+export function diskTell({freeGB, pct}, told, half = 0) {
+  if (freeGB >= TELL_AGAIN_GB) return {told: false};
+  if (told || freeGB >= TELL_GB) return {told: !!told};
+  return {told: true, line: `LOW DISK: ${gb(freeGB * GB)} free (${Math.round(pct)}%), under ${TELL_GB} GB.${half ? ` ${halfText(half)} in the temporary folder ($(getconf DARWIN_USER_TEMP_DIR)).` : ""} Said once, until ${TELL_AGAIN_GB} GB are free again.`};
+}
+const halfText = n => `${n} half-deleted simulator${n === 1 ? "" : "s"} (Deleting-)`;
 
 // The folders Roundhouse keeps that may be worth a look: [{path, why}]. root: this checkout.
 export function candidates(stateDir, root = path.resolve(HERE, ".."), {home = os.homedir(), git = args => spawnSync("git", args, {encoding: "utf8", timeout: 10000})} = {}) {
@@ -86,11 +106,19 @@ export function diskRow(v, hs, stateDir, cfg) {
   return {key: "disk", title: `Disk space low: ${gb(v.freeGB * GB)} free (${Math.round(v.pct)}%)`, detail: lines.join("\n")};
 }
 
-export function diskPass({cfg, dir}, {statfs, hintsOf = hints} = {}) {
+export function diskPass({cfg, dir, env = {}}, {statfs, hintsOf = hints, simulators} = {}) {
   const c = {minFreePct: 10, minFreeGB: 20, ...cfg};
   const v = diskLow(diskOf(dir, statfs), c);
-  if (!v.low) return {rows: [], note: `${gb(v.freeGB * GB)} free (${Math.round(v.pct)}%)`};
-  return {rows: [diskRow(v, hintsOf(dir), dir, c)], note: `low: ${gb(v.freeGB * GB)} free (${Math.round(v.pct)}%)`};
+  const half = halfDeleted(simulators), file = path.join(dir, "disk-told.json");
+  let lines = {};
+  if (env.WATCHER_BY_BRIDGE) {
+    const was = !!readJson(file).told, t = diskTell(v, was, half);
+    if (t.told !== was) writeJson(file, {told: t.told});
+    if (t.line) lines = {lines: [t.line]};
+  }
+  const note = `${gb(v.freeGB * GB)} free (${Math.round(v.pct)}%)${half ? "; " + halfText(half) : ""}`;
+  if (!v.low) return {rows: [], note, ...lines};
+  return {rows: [diskRow(v, hintsOf(dir), dir, c)], note: "low: " + note, ...lines};
 }
 
 watcherMain(import.meta, "disk", ctx => diskPass(ctx));

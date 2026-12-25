@@ -3,7 +3,7 @@
 // macOS only: the script reads the simulator's settings with plutil.
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, writeFileSync, chmodSync, mkdirSync, existsSync, readFileSync, statSync, utimesSync} from "node:fs";
+import {mkdtempSync, writeFileSync, chmodSync, mkdirSync, existsSync, readFileSync, readdirSync, statSync, utimesSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, dirname} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -13,6 +13,7 @@ const script = join(dirname(fileURLToPath(import.meta.url)), "..", "tools", "sim
 const skip = process.platform !== "darwin" || !existsSync("/usr/bin/plutil");
 const A = "AAAAAAAA-0000-0000-0000-000000000001", B = "BBBBBBBB-0000-0000-0000-000000000002";
 const GONE = "CCCCCCCC-0000-0000-0000-000000000003";   // no such simulator: it cannot be booted
+const LEFT = "Deleting-DDDDDDDD-0000-0000-0000-000000000004";   // where a delete moves a simulator's data
 const plist = v => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>sim_volume</key><integer>${v}</integer></dict></plist>\n`;
 
 const bootFile = t => `<plist version="1.0"><dict><key>EnvironmentVariables</key><dict>\n<key>SIMULATOR_BOOT_TIME</key>\n<string>${t}</string>\n</dict></dict></plist>\n`;
@@ -26,6 +27,7 @@ function mac({booted = [A], stuck = [], fresh = [], notReady = 0, booting = []} 
   const devices = join(dir, "Devices"), settings = u => join(devices, u, "data/var/run/simulatoraudio/audiosettings.plist");
   for (const u of booted) if (!fresh.includes(u)) { mkdirSync(dirname(settings(u)), {recursive: true}); writeFileSync(settings(u), plist(60)); }
   for (const u of booted) { mkdirSync(join(devices, u, "data/var/run"), {recursive: true}); writeFileSync(join(devices, u, "data/var/run/launchd_bootstrap.plist"), bootFile(1700000000)); }
+  mkdirSync(join(dir, "temp"));
   writeFileSync(join(dir, "bootn"), "1700000000");
   writeFileSync(join(dir, "booted"), booted.map(u => `    iPad (${u}) (Booted) \n`).join(""));
   writeFileSync(join(dir, "stuck"), stuck.join("\n") + "\n");
@@ -47,12 +49,14 @@ case "$2" in
     echo "    iPad ($3) (Booted) " >> '${dir}/booted' ;;
   create) mkdir -p '${devices}/${B}/data'; echo '${B}' ;;
   launch) echo "launched at volume $(/usr/bin/plutil -extract sim_volume raw -o - '${devices}'/"$3"/data/var/run/simulatoraudio/audiosettings.plist)" ;;
-  shutdown) grep -v "$3" '${dir}/booted' > '${dir}/booted.new'; mv '${dir}/booted.new' '${dir}/booted' ;;
+  delete) [ -d '${devices}'/"$3" ] || { echo "Invalid device: $3" >&2; exit 148; }; [ ! -e '${dir}/deletefails' ] || { echo "no luck" >&2; exit 1; }
+    mkdir -p '${dir}/temp/${LEFT}'; mv '${devices}'/"$3"/data '${dir}/temp/${LEFT}/'; rm -r '${devices}'/"$3" '${dir}/temp/${LEFT}' 2>/dev/null; exit 0 ;;
+  shutdown) [ ! -e '${dir}/noshutdown' ] || exit 1; grep -v "$3" '${dir}/booted' > '${dir}/booted.new'; mv '${dir}/booted.new' '${dir}/booted' ;;
 esac
 `);
   chmodSync(join(dir, "xcrun"), 0o755);
   const run = (...args) => runEnv({}, ...args), runEnv = (env, ...args) => spawnSync("bash", [script, ...args], {encoding: "utf8",
-    env: {PATH: `${dir}:/usr/bin:/bin`, HOME: dir, SIM_SILENT_DEVICES: devices, SIM_SILENT_WAIT: "2", SIM_SILENT_EVERY: "1", SIM_SILENT_BOOT: "1", ...env}});
+    env: {PATH: `${dir}:/usr/bin:/bin`, HOME: dir, SIM_SILENT_DEVICES: devices, SIM_SILENT_TEMP: join(dir, "temp"), SIM_SILENT_WAIT: "2", SIM_SILENT_EVERY: "1", SIM_SILENT_BOOT: "1", ...env}});
   return {dir, settings, run, runEnv, calls: () => readFileSync(join(dir, "calls"), "utf8"),
     finishBoot: `printf '\\n' > '${join(dir, "booting")}'`};
 }
@@ -288,4 +292,55 @@ test("sim-silent: a simulator that does not boot gives simctl's own error at onc
   assert.equal(m.run("boot", GONE).status, 1);
   assert.ok(Date.now() - t0 < 60000, "not the 120 s of SIM_SILENT_READY");
   assert.doesNotMatch(m.calls(), /shutdown|spawn/);
+});
+
+const folders = (m, f = "Devices") => readdirSync(join(m.dir, f)).sort();
+test("sim-silent delete: a locked simulator leaves nothing on disk, where a bare simctl delete leaves its Deleting- folder; others stay", {skip}, () => {
+  const bare = mac(); assert.equal(bare.run("now", A).status, 0);
+  spawnSync(join(bare.dir, "xcrun"), ["simctl", "delete", A]);
+  assert.deepEqual([folders(bare), folders(bare, "temp")], [[], [LEFT]], "the fault this command is for");
+  const m = mac({booted: [A, B]}); assert.equal(m.run("now", A, B).status, 0);
+  const r = m.run("delete", A.toLowerCase());
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, new RegExp(`simulator ${A} is deleted, nothing of it is left`));
+  assert.deepEqual([folders(m), folders(m, "temp")], [[B], []]);
+  assert.equal(statSync(m.settings(B)).mode & 0o222, 0, "the other one keeps its lock");
+  assert.doesNotMatch(m.calls(), new RegExp(`simctl (shutdown|delete) ${B}`));
+});
+
+test("sim-silent delete: a folder that stays is said loudly with exit 1; an old Deleting- folder of another is not this one's", {skip}, () => {
+  const m = mac(), stuck = join(m.dir, "Devices", A, "data/other");
+  mkdirSync(stuck); writeFileSync(join(stuck, "f"), ""); chmodSync(stuck, 0o555);
+  let r = m.runEnv({SIM_SILENT_GONE: "1"}, "delete", A);
+  chmodSync(join(m.dir, "temp", LEFT, "data/other"), 0o755);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(`simulator ${A} is NOT GONE`)); assert.match(r.stderr, new RegExp(`STILL ON DISK: .*${LEFT}`));
+  const n = mac(); mkdirSync(join(n.dir, "temp", "Deleting-old", "data"), {recursive: true});
+  r = n.run("delete", A);
+  assert.equal(r.status, 0, r.stderr); assert.deepEqual([folders(n), folders(n, "temp")], [[], ["Deleting-old"]], "never touched");
+});
+
+test("sim-silent delete: takes full udids only, and nothing is deleted when one argument is not", {skip}, () => {
+  for (const args of [[], ["all"], ["unavailable"], ["booted"], ["iPad"], [A, "all"], [A + "0"], ["../" + A]]) {
+    const m = mac(), r = m.run("delete", ...args);
+    assert.equal(r.status, 2, args.join(" ")); assert.equal(m.calls(), ""); assert.deepEqual(folders(m), [A]);
+  }
+});
+
+test("sim-silent delete: the lock never comes off a simulator that stays: not shut down, no answer, or a refused delete", {skip}, () => {
+  for (const [f, rx] of [["noshutdown", /does not shut down/], ["listfails", /does not list/], ["deletefails", /NOT GONE \(no luck\)/]]) {
+    const m = mac(); assert.equal(m.run("now", A).status, 0); writeFileSync(join(m.dir, f), "");
+    const r = m.run("delete", A);
+    assert.equal(r.status, 1); assert.match(r.stderr, rx);
+    assert.equal(statSync(m.settings(A)).mode & 0o222, 0, f); assert.equal(statSync(dirname(m.settings(A))).mode & 0o222, 0, f);
+  }
+});
+
+test("sim-silent run: the command's own `simctl delete <udid>` unlocks and checks too; a name or `all` goes to simctl as it is", {skip}, () => {
+  const m = mac({booted: []});
+  const r = m.run("run", "--", "bash", "-c", `u=$(xcrun simctl create x y z); xcrun simctl boot $u; xcrun simctl delete $u && '${script}' delete ${A}; xcrun simctl delete all; true`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, new RegExp(`simulator ${B} is deleted`)); assert.deepEqual([folders(m), folders(m, "temp")], [[], []]);
+  assert.match(r.stderr, new RegExp(`simulator ${A} is NOT GONE \\(Invalid device`));
+  assert.equal(m.calls().match(/simctl delete/g).length, 3, "one real delete each"); assert.match(m.calls(), /simctl delete all/);
 });

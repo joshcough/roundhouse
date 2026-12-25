@@ -14,6 +14,11 @@
 #   sim-silent.sh now [<udid>...]       set volume 0 on these booted simulators (default: every booted one) and check
 #                                       it took. Exit 1 when one is not silent: that simulator is shut down, so nothing
 #                                       can play through it. Run this right after a boot, before anything launches.
+#   sim-silent.sh delete <udid>...      delete these simulators and their disk space: shut down, take the lock below off,
+#                                       `simctl delete`, then look that neither the simulator's folder nor a Deleting-
+#                                       folder of it is left. Exit 1 and a loud line when one is. Only full udids are
+#                                       taken (never "all", "unavailable" or a name). Inside `run` the command's own
+#                                       `xcrun simctl delete <udid>` does the same.
 #   sim-silent.sh check [<udid>...]     read only: print each booted simulator's volume; exit 1 unless all are 0.
 # Why the volume, measured on Xcode 27.2 / iOS 27.2 with a tool that rendered digital silence inside a simulator while
 # the host's CoreAudio clients were listed:
@@ -35,6 +40,9 @@
 #     begins, on every later boot too, whoever boots it. `simctl erase` takes the lock away; the next boot sets it again.
 #     `now <udid>` locks it too, once it is at 0: a boot's 60 can still come after bootstatus and after our first 0.
 #     To hear a simulator again: chmod -R u+w <device data>/var/run/simulatoraudio.
+#   - a bare `simctl delete` cannot empty that read-only folder: it says it worked, the simulator is off the list, and
+#     its data stays for good in a Deleting-<random uuid> folder in the user's temporary folder (49 of them held 116 GB
+#     after one day, to-do #3116). `delete` makes the folder writable first, when the simulator is down and plays nothing.
 #   - the file outlives a shutdown: until it is rewritten, a 0 in it is the last boot's, not this one's. A file that is
 #     not locked and is older than the boot therefore counts as no volume yet.
 # Nothing here plays a sound or touches the Mac's own volume or output device.
@@ -53,6 +61,8 @@
 #                       (to-do #1744: a Roundhouse UI test booted an iPhone while another app's run's watch was up; nothing
 #                       was launched on it yet, but the run failed as "came back"). A boot that has not finished within
 #                       SIM_SILENT_READY seconds of the watch first seeing the simulator counts as finished then.
+#   SIM_SILENT_GONE     seconds `delete` waits for the folders to be gone (default 60)
+#   SIM_SILENT_TEMP     where simctl puts what it is deleting (default: the user's temporary folder, whatever TMPDIR says)
 #   SIM_SILENT_DEVICES  the simulators' folder (default ~/Library/Developer/CoreSimulator/Devices)
 # Inside `run` the command sees SIM_SILENT=1.
 set -u
@@ -60,6 +70,8 @@ EVERY="${SIM_SILENT_EVERY:-2}"
 WAIT="${SIM_SILENT_WAIT:-20}"
 READY="${SIM_SILENT_READY:-120}"
 BOOT="${SIM_SILENT_BOOT:-30}"
+GONE="${SIM_SILENT_GONE:-60}"
+TEMP="${SIM_SILENT_TEMP:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo "${TMPDIR:-/tmp}")}"; TEMP="${TEMP%/}"
 DEVICES="${SIM_SILENT_DEVICES:-$HOME/Library/Developer/CoreSimulator/Devices}"
 NOTE=com.apple.springboard.volumestate
 say() { echo "sim-silent: $*" >&2; }
@@ -188,6 +200,47 @@ cmd_check() {
   return "$bad"
 }
 
+is_udid() { [[ "$1" =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ ]]; }
+# What is left on disk of simulator $1: its folder, or the Deleting- folder its data was moved to. That one has a random
+# name, so it is known by the data folder's own number $2, which a move keeps.
+left_of() {
+  local d
+  [ ! -e "$DEVICES/$1" ] || echo "$DEVICES/$1"
+  [ -n "$2" ] || return 0
+  for d in "$TEMP"/Deleting-*; do
+    [ "$(/usr/bin/stat -f %i "$d/data" 2>/dev/null)" != "$2" ] || echo "$d"
+  done
+}
+delete_one() {
+  local u="$1" dir="$DEVICES/$1" node out rc=0 left end
+  node="$(/usr/bin/stat -f %i "$dir/data" 2>/dev/null)"
+  xcrun simctl shutdown "$u" >/dev/null 2>&1 || true
+  # The lock comes off only a simulator that is surely down: a booted one could play.
+  out="$(booted)" || { say "simulator $u: NOT deleted, simctl does not list the simulators"; return 1; }
+  case "$out" in *"$u"*) say "simulator $u: NOT deleted, it does not shut down"; return 1 ;; esac
+  if [ -d "$dir/data/var/run/simulatoraudio" ] && [ ! -L "$dir/data/var/run/simulatoraudio" ]; then
+    chmod -R u+w "$dir/data/var/run/simulatoraudio" || true
+  fi
+  out="$(SIM_SILENT_DELETING=1 xcrun simctl delete "$u" 2>&1)" || rc=$?
+  end=$(($(date +%s) + GONE))
+  while left="$(left_of "$u" "$node")"; [ "$rc" -eq 0 ] && [ -n "$left" ] && [ "$(date +%s)" -lt "$end" ]; do sleep 1; done
+  [ ! -d "$dir/data" ] || lock "$u"   # still there: silent again on its next boot
+  if [ "$rc" -ne 0 ] || [ -n "$left" ]; then
+    say "simulator $u is NOT GONE${out:+ ($out)}"
+    [ -z "$left" ] || echo "$left" | while IFS= read -r d; do say "  STILL ON DISK: $d"; done
+    return 1
+  fi
+  say "simulator $u is deleted, nothing of it is left on disk"
+}
+cmd_delete() {
+  local u bad=0
+  [ $# -gt 0 ] || { echo "usage: sim-silent.sh delete <udid>..." >&2; exit 2; }
+  for u in "$@"; do is_udid "$u" || { echo "sim-silent.sh delete: '$u' is not a simulator's udid; nothing was deleted" >&2; exit 2; }; done
+  # In capitals, as simctl lists them: a booted simulator must be seen as one.
+  for u in "$@"; do delete_one "$(printf '%s' "$u" | tr a-f A-F)" || bad=1; done
+  return "$bad"
+}
+
 # Forget what the watch knew of a simulator's earlier boot. up/<udid> is named by the watch's count of its boots, so an
 # old boot's waiter that returns late says nothing about the new boot.
 forget() { rm -f "$1/found/$2" "$1/seen/$2" "$1/boot/$2"; echo x >> "$1/nth/$2"; }
@@ -262,9 +315,13 @@ gate() {
       boot) how=after ;;
       bootstatus) case " $* " in *" -b "*) how=after ;; esac ;;
       launch|openurl) how=before ;;
+      delete) # full udids only; "all", "unavailable" and names stay simctl's own business
+        [ $# -lt 3 ] || [ -n "${SIM_SILENT_DELETING:-}" ] || how=delete
+        for a in "${@:3}"; do is_udid "$a" || how=""; done ;;
     esac
   fi
   [ -n "$how" ] || exec "$real" "$@"
+  if [ "$how" = delete ]; then cmd_delete "${@:3}"; return; fi
   if [ "$how" = create ]; then
     a="$("$real" "$@")"; rc=$?
     [ -z "$a" ] || echo "$a"
@@ -272,7 +329,7 @@ gate() {
     return "$rc"
   fi
   for a in "${@:3}"; do case "$a" in -*) ;; *) u="$a"; break ;; esac; done
-  if printf '%s' "$u" | grep -qE '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$'; then set -- "$u" "$@"; else set -- "" "$@"; fi
+  if is_udid "$u"; then set -- "$u" "$@"; else set -- "" "$@"; fi
   u="$1"; shift   # empty for a name or "booted": every booted simulator is checked then
   if [ "$how" = before ]; then
     [ -z "$u" ] || is_booted "$u" || exec "$real" "$@"   # not booted: simctl says so itself
@@ -323,6 +380,7 @@ case "${1:-}" in
   now) shift; cmd_now "$@" ;;
   check) shift; cmd_check "$@" ;;
   boot) shift; cmd_boot "$@" ;;
+  delete) shift; cmd_delete "$@" ;;
   gate) shift; gate "$@" ;;   # only from the xcrun that `run` writes
-  *) echo "usage: sim-silent.sh run -- <command...> | boot <udid> | now [<udid>...] | check [<udid>...]" >&2; exit 2 ;;
+  *) echo "usage: sim-silent.sh run -- <command...> | boot <udid> | now [<udid>...] | delete <udid>... | check [<udid>...]" >&2; exit 2 ;;
 esac

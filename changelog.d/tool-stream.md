@@ -1,0 +1,3 @@
+- The bridge passes the text of a tool call on while the model writes it, so an app can show the first parts of a long answer early: `delta.tool_call_piece` in the stream, `growing` in `GET /v1/jobs/<id>` (the relay). The closing `tool_calls` is as before, and an app that does not know the pieces sees what it always saw.
+- A chat request may say how hard Claude thinks: `effort`, "low", "medium" or "high". Left out, nothing changes.
+- The BridgeChat package: `ChatHost.callGrew` hears a tool call grow, on the bridge, over the relay and with a pasted key (default: nothing); `BridgeConfig.effort`; and `StubReply.inPieces()` makes the test bridge send a call in pieces.

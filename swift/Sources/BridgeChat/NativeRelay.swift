@@ -225,7 +225,7 @@ extension BridgeClient {
 
     /// A chat turn through the relay (to-do #349): the relay carries no stream, so the turn is started (the bridge answers
     /// at once with its job) and its job is read every NativeRelay.jobPollEvery until it ends, the new text handed on as
-    /// deltas, the newest note as a note and the tool calls at the end: the same events as the streamed road. A relay
+    /// deltas, the newest note as a note, a growing tool call's new text as a piece and the tool calls at the end: the same events as the streamed road. A relay
     /// that stops answering mid-turn ends it `.interrupted`, as a dropped stream does (the chat then asks for the job again).
     func relayStream(_ req: URLRequest, job: String) -> AsyncThrowingStream<BridgeEvent, Error> {
         AsyncThrowingStream { cont in
@@ -236,9 +236,10 @@ extension BridgeClient {
                         throw BridgeError.http(a.status, Self.message(String(decoding: a.body, as: UTF8.self)))
                     }
                     var shown = "", note = "", misses = 0
+                    var grown: [Int: String] = [:]
                     while true {
                         try Task.checkCancellation()
-                        let read: (status: JobStatus, note: String?)
+                        let read: (status: JobStatus, note: String?, growing: [ToolCallPiece])
                         do {
                             let (status, text) = try await self.exchange(self.request("GET", "/v1/jobs/\(job)", timeout: 15))
                             read = try Self.jobRead(status: status, text: text); misses = 0
@@ -246,6 +247,13 @@ extension BridgeClient {
                             misses += 1; continue
                         } catch BridgeError.unreachable { throw BridgeError.interrupted }
                         if let n = read.note, !n.isEmpty, n != note { note = n; cont.yield(.note(n)) }
+                        for var g in read.growing {   // by bytes: a letter's accent can come in the next read
+                            let had = grown[g.index] ?? "", all = g.arguments
+                            guard all.utf8.count > had.utf8.count, all.utf8.starts(with: had.utf8) else { continue }
+                            g.arguments = String(decoding: all.utf8.dropFirst(had.utf8.count), as: UTF8.self)
+                            grown[g.index] = all
+                            cont.yield(.toolCallPiece(g))
+                        }
                         switch read.status {
                         case .notFound: throw BridgeError.interrupted
                         case .failed(let m): cont.yield(.error(m)); cont.finish(); return

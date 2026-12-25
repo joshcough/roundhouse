@@ -112,7 +112,10 @@ public struct AnthropicSSEParser: Sendable {
                 let t = d["text"]?.string ?? ""
                 b["text"] = .string((b["text"]?.string ?? "") + t)
                 if !t.isEmpty { sawText = true; out.append(.delta(t)) }
-            case "input_json_delta": json[i, default: ""] += d["partial_json"]?.string ?? ""
+            case "input_json_delta":
+                let t = d["partial_json"]?.string ?? ""
+                json[i, default: ""] += t
+                if !t.isEmpty { out.append(.toolCallPiece(ToolCallPiece(index: i, id: b["id"]?.string ?? "", name: b["name"]?.string ?? "", arguments: t))) }
             case "thinking_delta": b["thinking"] = .string((b["thinking"]?.string ?? "") + (d["thinking"]?.string ?? ""))
             case "signature_delta": b["signature"] = .string((b["signature"]?.string ?? "") + (d["signature"]?.string ?? ""))
             default: break

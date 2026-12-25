@@ -88,9 +88,11 @@ public final class BridgeClient: Sendable {
 
     /// The chat-completions body. The system message goes first.
     public func body(system: String, messages: [JSONValue], tools: [ToolSpec]) -> JSONValue {
-        .object(["model": .string(config.model), "stream": .bool(true),
-                 "messages": .array([.object(["role": .string("system"), "content": .string(system)])] + messages),
-                 "tools": .array(tools.map(\.wire))])
+        var o: [String: JSONValue] = ["model": .string(config.model), "stream": .bool(true),
+                                      "messages": .array([.object(["role": .string("system"), "content": .string(system)])] + messages),
+                                      "tools": .array(tools.map(\.wire))]
+        if provider == nil, let e = config.effort { o["effort"] = .string(e.rawValue) }
+        return .object(o)
     }
 
     /// A request that ended because its task was cancelled (the view went away), however it surfaced: never "unreachable".
@@ -295,13 +297,17 @@ public final class BridgeClient: Sendable {
         return try Self.jobRead(status: status, text: text).status
     }
 
-    /// GET /v1/jobs/:id's answer: the job's state, and its newest progress note (jobView's `notes`, last one).
-    static func jobRead(status: Int, text: String) throws -> (status: JobStatus, note: String?) {
-        if status == 404 { return (.notFound, nil) }
+    /// GET /v1/jobs/:id's answer: the job's state, its newest progress note (jobView's `notes`, last one), and the tool calls
+    /// being written, each with all its text so far (`growing`).
+    static func jobRead(status: Int, text: String) throws -> (status: JobStatus, note: String?, growing: [ToolCallPiece]) {
+        if status == 404 { return (.notFound, nil, []) }
         guard status == 200 else { throw BridgeError.http(status, Self.message(text)) }
         guard let j = JSONValue.parse(text) else { throw BridgeError.badResponse }
         let note = j["notes"]?.array?.last.flatMap { $0.string ?? $0["text"]?.string }
-        return (try jobStatus(j), note)
+        let growing = (j["growing"]?.array ?? []).enumerated().map { i, g in
+            ToolCallPiece(index: g["index"]?.int ?? i, id: g["id"]?.string ?? "", name: g["name"]?.string ?? "", arguments: g["arguments"]?.string ?? "")
+        }
+        return (try jobStatus(j), note, growing)
     }
 
     static func jobStatus(_ j: JSONValue) throws -> JobStatus {

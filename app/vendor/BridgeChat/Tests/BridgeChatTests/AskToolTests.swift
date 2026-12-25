@@ -11,6 +11,7 @@ private final class DraftsHost: ChatHost {
     var tools = [ToolSpec(name: "drafts", description: "Hand in the drafts.",
                           schema: .object(["type": .string("object"), "required": .array([.string("items")])]))]
     var ran: [ToolCall] = []
+    var grew: [(call: ToolCall, piece: String, ranBefore: Int)] = []
     var results: [ToolResult] = []
     var alone = false
     var attach = true
@@ -19,6 +20,7 @@ private final class DraftsHost: ChatHost {
         ran.append(call)
         return results.isEmpty ? .final("2 drafts") : results.removeFirst()
     }
+    func callGrew(_ call: ToolCall, piece: String) { grew.append((call, piece, ran.count)) }
     var offersConnect: Bool { true }
     var bridgeDefaultURL: String? { nil }
     var asksAlone: Bool { alone }
@@ -123,6 +125,69 @@ final class AskToolTests: XCTestCase {
         }
     }
 
+    // MARK: a call while it is written
+
+    func testACallIsShownWhileItIsWritten() async throws {
+        try await each { r in
+            r.queue(.tool("drafts", Self.drafts, saying: "Drawing.").slow(pieces: 6, pause: 0.03).inPieces())
+            await r.session.send("an octopus").value
+            let name = r.path.rawValue
+            XCTAssertGreaterThan(r.host.grew.count, 3, name)
+            XCTAssertTrue(r.host.grew.allSatisfy { $0.ranBefore == 0 }, "every piece comes before the whole call: \(name)")
+            var soFar = ""
+            for g in r.host.grew { soFar += g.piece; XCTAssertEqual(g.call.arguments, soFar, name); XCTAssertEqual(g.call.name, "drafts", name) }
+            XCTAssertEqual(r.host.ran.map(\.arguments), [Self.drafts.text], name)
+            XCTAssertEqual(soFar, Self.drafts.text, "the pieces are the whole, letter for letter: \(name)")
+            XCTAssertEqual(Set(r.host.grew.map(\.call.id)), [r.host.ran[0].id], name)
+        }
+    }
+
+    /// Cut off or stopped after some pieces: the call never runs.
+    func testACallCutOffAfterItsPiecesIsNotRun() async throws {
+        for cut in [StubReply.Ending.dropped, .tokenLimit, .refused] {
+            try await each { r in
+                r.queue(.tool("drafts", Self.drafts).ending(cut).inPieces())
+                await r.session.send("an octopus").value
+                XCTAssertFalse(r.host.grew.isEmpty, "\(r.path) \(cut)")
+                XCTAssertTrue(r.host.ran.isEmpty, "\(r.path) \(cut)")
+                XCTAssertEqual(r.session.messages.last?.role, .note, "\(r.path) \(cut)")
+            }
+        }
+        try await each { r in
+            r.queue(.tool("drafts", Self.drafts).slow(pieces: 40, pause: 0.05).inPieces())
+            let t = r.session.send("an octopus")
+            for _ in 0..<300 where r.host.grew.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+            r.session.stop()
+            let n = r.host.grew.count
+            await t.value
+            XCTAssertGreaterThan(n, 0, r.path.rawValue)
+            XCTAssertEqual(r.host.grew.count, n, "nothing more after Stop: \(r.path)")
+            XCTAssertTrue(r.host.ran.isEmpty, r.path.rawValue)
+            XCTAssertEqual(r.session.messages.last?.text, "stopped", r.path.rawValue)
+        }
+    }
+
+    /// The parser with the bridge's own events: a piece is never counted twice, two calls stay apart, and without the pieces
+    /// the rest is what it was.
+    func testTheBridgesPiecesBesideTheWholeCalls() {
+        func piece(_ i: Int, _ args: String) -> String { chunk(#"{"tool_call_piece":{"index":\#(i),"id":"c\#(i)","name":"f\#(i)","arguments":\#(JSONValue.string(args).text)}}"#) }
+        func whole(_ i: Int, _ args: String) -> String { chunk(#"{"tool_calls":[{"index":\#(i),"id":"c\#(i)","function":{"name":"f\#(i)","arguments":\#(JSONValue.string(args).text)}}]}"#) }
+        let end = [whole(0, #"{"a":1}"#), whole(1, #"{"b":2}"#), stopChunk, "data: [DONE]"]
+        func p(_ i: Int, _ args: String) -> BridgeEvent { .toolCallPiece(ToolCallPiece(index: i, id: "c\(i)", name: "f\(i)", arguments: args)) }
+        let calls: [BridgeEvent] = [.toolCalls([ToolCall(id: "c0", name: "f0", arguments: #"{"a":1}"#), ToolCall(id: "c1", name: "f1", arguments: #"{"b":2}"#)]), .done]
+        XCTAssertEqual(parse([piece(0, #"{"a":"#), piece(0, "1}"), piece(1, #"{"b":2}"#)] + end), [p(0, #"{"a":"#), p(0, "1}"), p(1, #"{"b":2}"#)] + calls)
+        XCTAssertEqual(parse(end), [p(0, #"{"a":1}"#), p(1, #"{"b":2}"#)] + calls)
+    }
+
+    func testEffortGoesToTheBridgeAlone() {
+        var c = ConnectFixture.bridge
+        XCTAssertNil(BridgeClient(config: c).body(system: "S", messages: [], tools: [])["effort"], "not asked for: the body of before")
+        c.effort = .low
+        XCTAssertEqual(BridgeClient(config: c).body(system: "S", messages: [], tools: [])["effort"], .string("low"))
+        c.providerId = "openai"
+        XCTAssertNil(BridgeClient(config: c).body(system: "S", messages: [], tools: [])["effort"], "never to an AI company")
+    }
+
     // MARK: nothing changes
 
     func testStopInTheMiddleChangesNothing() async throws {
@@ -187,7 +252,7 @@ final class AskToolTests: XCTestCase {
     func testACutOffCallThatParsesIsStillNotRun() async throws {
         let whole = #"{"items":[]}"#.replacingOccurrences(of: "\"", with: "\\\"")
         XCTAssertEqual(parse([chunk("{\"tool_calls\":[{\"index\":0,\"id\":\"c\",\"function\":{\"name\":\"drafts\",\"arguments\":\"\(whole)\"}}]}", finish: "length"), "data: [DONE]"]),
-                       [.error(BridgeEvent.cutOffWords), .done])
+                       [.toolCallPiece(ToolCallPiece(index: 0, id: "c", name: "drafts", arguments: #"{"items":[]}"#)), .error(BridgeEvent.cutOffWords), .done])
         var p = AnthropicSSEParser()
         let out = [
             #"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"drafts","input":{}}}"#,
@@ -195,7 +260,7 @@ final class AskToolTests: XCTestCase {
             #"data: {"type":"content_block_stop","index":0}"#,
             #"data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#, #"data: {"type":"message_stop"}"#,
         ].flatMap { p.feed($0) }
-        XCTAssertEqual(out, [.error(BridgeEvent.cutOffWords), .done])
+        XCTAssertEqual(out, [.toolCallPiece(ToolCallPiece(index: 0, id: "t", name: "drafts", arguments: #"{"items":[]}"#)), .error(BridgeEvent.cutOffWords), .done])
     }
 
     /// Words alone that hit the limit still show, with no note, as before.

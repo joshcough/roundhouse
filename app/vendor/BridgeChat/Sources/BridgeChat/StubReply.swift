@@ -6,6 +6,7 @@ import Foundation
 ///
 ///     stub.queueAsk(.tool("drafts", .object(["items": .array([])])))
 ///     stub.queueAsk(.tool("drafts", args).slow(pieces: 10, pause: 0.2))
+///     stub.queueAsk(.tool("drafts", args).slow(pieces: 10, pause: 0.2).inPieces())
 ///     stub.queueAsk(.tool("drafts", args).ending(.dropped))
 ///     stub.queueAsk(.tool("drafts", raw: "{\"items\":["))        // a finished call whose JSON is broken
 ///     stub.queueAsk(.refusal)
@@ -27,6 +28,7 @@ public struct StubReply: Sendable {
     var ending = Ending.whole
     var pieces = 2
     var pause: TimeInterval = 0
+    var showsCall = false
 
     public static func text(_ s: String) -> StubReply { StubReply(text: s) }
     /// A call of the app's tool `name`, with some words before it when `saying` is given.
@@ -43,6 +45,11 @@ public struct StubReply: Sendable {
     public func ending(_ e: Ending) -> StubReply { var r = self; r.ending = e; return r }
     /// Sent as about `pieces` pieces with `pause` seconds before each one after the first.
     public func slow(pieces: Int, pause: TimeInterval) -> StubReply { var r = self; r.pieces = max(1, pieces); r.pause = pause; return r }
+
+    /// The bridge's stream passes the call's text on while it is written, as the bridge does (`ChatHost.callGrew`), in `slow`'s
+    /// number of pieces, then the whole call as always; a cut-off one stops half way. Without this: a bridge from before that.
+    /// Anthropic's stream always comes in pieces.
+    public func inPieces() -> StubReply { var r = self; r.showsCall = true; return r }
 
     // MARK: the two formats
 
@@ -64,7 +71,7 @@ public struct StubReply: Sendable {
     }
 
     /// The bridge's stream (bridge/server.mjs, POST /v1/chat/completions). It holds a tool call back until the run is over, with only
-    /// progress notes meanwhile, and then sends it in one piece. A call that was cut off it does not send at all: the reply ends as
+    /// progress notes meanwhile (`inPieces`: with its text as it grows, a preview), and then sends it in one piece. A call that was cut off it does not send at all: the reply ends as
     /// an error with `BridgeEvent.cutOffWords` (tests/fixtures/cut-off-call.json, held to the bridge itself).
     func bridgeEvents(job: String) -> [String] {
         func chunk(_ delta: [String: JSONValue], _ finish: String? = nil) -> String {
@@ -79,7 +86,10 @@ public struct StubReply: Sendable {
         let done = "data: [DONE]\n\n"
         var out = Self.split(sentText, pieces).map { chunk(["content": .string($0)]) }
         if let call {
-            if pause > 0 { out += (1..<max(2, pieces)).map { _ in chunk(["reasoning_content": .string("working\u{2026} ")]) } }
+            if showsCall {
+                out += Self.split(sentArguments, pieces).map { chunk(["tool_call_piece": .object([
+                    "index": .number(0), "id": .string("call_" + job), "name": .string(call.name), "arguments": .string($0)])]) }
+            } else if pause > 0 { out += (1..<max(2, pieces)).map { _ in chunk(["reasoning_content": .string("working\u{2026} ")]) } }
             if ending == .whole { out.append(chunk(toolCall(call, call.arguments), "tool_calls")) }
         }
         switch ending {

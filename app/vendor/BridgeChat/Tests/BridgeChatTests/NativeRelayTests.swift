@@ -175,6 +175,29 @@ final class NativeRelayTests: XCTestCase {
         XCTAssertEqual(stub.requests.count, before, "nothing went to the bridge's address")
     }
 
+    /// A tool call that grows between two reads comes as pieces, each only what is new, and whole at the end.
+    func testAGrowingToolCallComesInPieces() async throws {
+        let client = BridgeClient(config: BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, token: nil, sessionKey: "k"))
+        final class Reads: @unchecked Sendable { var n = 0 }
+        let reads = Reads()
+        NativeRelay.jobPollEvery = 0.01
+        defer { NativeRelay.jobPollEvery = 1.5 }
+        func growing(_ args: String) -> String {
+            #"{"status":"running","text":"","growing":[{"index":0,"id":"c1","name":"drafts","arguments":\#(JSONValue.string(args).text)}]}"#
+        }
+        let bodies = [#"{"status":"running","text":""}"#, growing(#"{"n":"e"#), growing(#"{"n":"e"#), growing("{\"n\":\"e\u{301}\""),
+                      #"{"status":"done","text":"","result":{"tool_calls":[{"id":"c1","function":{"name":"drafts","arguments":"{}"}}]}}"#]
+        NativeRelay.shared.install(on: { true }, via: { c in
+            if c.method == "POST" { return PhoneLink.RpcAnswer(status: 202, type: "application/json", body: Data(#"{"job":"j1","status":"running"}"#.utf8)) }
+            reads.n += 1
+            return PhoneLink.RpcAnswer(status: 200, type: "application/json", body: Data(bodies[min(reads.n, bodies.count) - 1].utf8))
+        })
+        var events: [BridgeEvent] = []
+        for try await e in client.stream(body: .object([:]), job: "j1") { events.append(e) }
+        func p(_ s: String) -> BridgeEvent { .toolCallPiece(ToolCallPiece(index: 0, id: "c1", name: "drafts", arguments: s)) }
+        XCTAssertEqual(events, [p(#"{"n":"e"#), p("\u{301}\""), .toolCalls([ToolCall(id: "c1", name: "drafts", arguments: "{}")]), .done])
+    }
+
     func testAChatTurnTheBridgeRefusesSaysWhy() async {
         let client = BridgeClient(config: BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, token: nil, sessionKey: "k"))
         NativeRelay.shared.install(on: { true }, via: { _ in

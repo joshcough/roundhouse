@@ -18,7 +18,10 @@ module Component.Projects
   , parseProject
   , projectPref
   , Ctx
+  , Words
+  , Said
   , ctxOf
+  , withKnown
   , nameOf
   , labelOf
   , knownRepos
@@ -33,6 +36,10 @@ module Component.Projects
   , Entry
   , entries
   , scopeWords
+  , Rows
+  , Found
+  , nothingFound
+  , found
   ) where
 
 import Prelude
@@ -41,16 +48,17 @@ import Bridge.Types.Agent (Agent)
 import Bridge.Types.Change (Change)
 import Bridge.Types.Story (StoriesPage)
 import Bridge.Types.Todo (Product, Todo)
-import Component.PlanHelpers (StoryTag)
+import Component.PlanHelpers (StoryTag, storyTags)
 import Control.Alt ((<|>))
-import Data.Array (any, catMaybes, concatMap, cons, filter, find, foldl, head, last, length, nubByEq, sortBy)
+import Data.Array (any, catMaybes, concatMap, cons, filter, find, foldl, head, last, length, nub, nubByEq, sortBy)
 import Data.Foldable (minimumBy)
 import Data.Map (Map)
 import Data.Map as M
-import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, split, toLower)
 import Data.String.CodeUnits as CU
 import Data.Tuple (Tuple(..), fst, snd)
+import Utils.Same (same)
 
 data Project = AllProjects | NoProject | OneProject String
 
@@ -78,22 +86,63 @@ projectPref = case _ of
 
 -- | What a row's project is read from: the repos the board knows by full name (changes, stories, to-dos' own), each
 -- | change's repo by id, the agents by id (and aka), and the story each to-do or agent is on (PlanHelpers.storyTags).
+-- | words: what the known repos and products are looked for as (made once here, not for every row); said: what each row's
+-- | own words named the last time they were read (to-do #3125; by "todo:12" / "agent:w1"); named: nameOf's answers for the
+-- | repos found (one not in it is worked out).
 type Ctx =
   { known :: Array String
+  , words :: Words
+  , said :: Map String Said
+  , named :: Map String String
   , changes :: Map String String
   , agents :: Map String Agent
   , tags :: Map String StoryTag
   , products :: Array Product
   }
 
+-- | The names `textProject` looks for, in small letters, each with what it names. full: every known repo; own: the repos
+-- | whose own name is the only one of its kind (so "sky-lark" names one repo); spoken: a product's or repo's name as
+-- | words, four letters or more.
+type Words =
+  { full :: Array (Tuple String String)
+  , own :: Array (Tuple String String)
+  , spoken :: Array (Tuple String String)
+  }
+
+-- | A row's words and the repo they name.
+type Said = { text :: String, repo :: Maybe String }
+
 ctxOf :: Array Product -> Array Todo -> Array Agent -> Array Change -> Maybe StoriesPage -> Map String StoryTag -> Ctx
 ctxOf products todos agents changes page tags =
-  { known: oneSpelling (knownRepos todos changes page <> concatMap _.repos products)
-  , changes: M.fromFoldable (catMaybes (map (\c -> Tuple c.id <$> changeProject c) changes))
-  , agents: foldl (\m a -> let m1 = M.insert a.id a m in maybe m1 (\k -> M.insert k a m1) a.aka) M.empty agents
-  , tags
-  , products
-  }
+  let
+    known = oneSpelling (knownRepos todos changes page <> concatMap _.repos products)
+  in
+    { known
+    , words: wordsOf products known
+    , said: M.empty
+    , named: M.empty
+    , changes: M.fromFoldable (catMaybes (map (\c -> Tuple c.id <$> changeProject c) changes))
+    , agents: foldl (\m a -> let m1 = M.insert a.id a m in maybe m1 (\k -> M.insert k a m1) a.aka) M.empty agents
+    , tags
+    , products
+    }
+
+-- | The same rows, read with these repos.
+withKnown :: Array String -> Ctx -> Ctx
+withKnown known ctx = ctx { known = known, words = wordsOf ctx.products known, said = M.empty, named = M.empty }
+
+wordsOf :: Array Product -> Array String -> Words
+wordsOf products known =
+  let
+    names = map (\r -> Tuple (toLower (shortOf r)) r) known
+    times = foldl (\m (Tuple n _) -> M.insertWith (+) n 1 m) M.empty names
+    own = filter (\(Tuple n _) -> M.lookup n times == Just 1) names
+    named = map (\p -> Tuple (toLower p.name) p.name) products -- a product by its own name
+  in
+    { full: map (\r -> Tuple (toLower r) r) known
+    , own
+    , spoken: map (\(Tuple n r) -> Tuple (replaceAll (Pattern "-") (Replacement " ") n) r) (filter (\x -> CU.length (fst x) >= 4) (named <> own))
+    }
 
 -- | A repo known in full ("acme/app") and by its bare name ("app") too: the full name only.
 oneSpelling :: Array String -> Array String
@@ -129,12 +178,14 @@ nonEmpty = case _ of
 
 -- | The known spelling of a repo, named in full or by its bare name (or as it is).
 canon :: Ctx -> String -> String
-canon ctx r = fromMaybe (byFolder ctx r) (find (\k -> toLower k == toLower r) ctx.known)
+canon ctx r = fromMaybe (byFolder ctx r) (snd <$> find (\k -> fst k == toLower r) ctx.words.full)
 
 -- | What the menu calls a repo (or a product, or a saved choice): its product's name, else the repo as known. A bare name
 -- | is a product's only when no other product has a repo of that name (the bridge's rule too: bridge/todo-product.mjs).
 nameOf :: Ctx -> String -> String
-nameOf ctx r = fromMaybe repo (productNamed ctx r <|> exact r <|> exact repo <|> near)
+nameOf ctx r = case M.lookup r ctx.named of
+  Just n -> n
+  Nothing -> fromMaybe repo (productNamed ctx r <|> exact r <|> exact repo <|> near)
   where
   repo = canon ctx r
   same a b = toLower a == toLower b
@@ -156,44 +207,61 @@ productNamed ctx n = _.name <$> find (\p -> toLower p.name == toLower n) ctx.pro
 shortOf :: String -> String
 shortOf r = fromMaybe r (last (split (Pattern "/") r))
 
--- | The known repos whose own name is the only one of its kind (so "sky-lark" names one repo).
-uniqueNames :: Ctx -> Array (Tuple String String)
-uniqueNames ctx =
-  let
-    names = map (\r -> Tuple (toLower (shortOf r)) r) ctx.known
-  in
-    filter (\(Tuple n _) -> length (filter (\x -> fst x == n) names) == 1) names
-
 -- | A repo folder's name (an agent's checkout) → the known repo of that name, else the folder itself.
 byFolder :: Ctx -> String -> String
-byFolder ctx f = maybe f snd (find (\x -> fst x == toLower f) (uniqueNames ctx))
+byFolder ctx f = maybe f snd (find (\x -> fst x == toLower f) ctx.words.own)
 
 agentProject :: Ctx -> Agent -> Maybe String
 agentProject ctx = go 3
   where
   go :: Int -> Agent -> Maybe String
   go n a =
-    (tagOf ("agent:" <> a.id) <|> (a.aka >>= \k -> tagOf ("agent:" <> k))) -- the story it is on first, so Work and Plan agree
+    ( (tagOf ("agent:" <> a.id) <|> (a.aka >>= \k -> tagOf ("agent:" <> k))) -- the story it is on first, so Work and Plan agree
 
-      <|> (a.change >>= \c -> M.lookup c ctx.changes)
-      <|> (nonEmpty a.repo <#> byFolder ctx)
-      <|> (if n > 0 then a.parent >>= \p -> M.lookup p ctx.agents >>= go (n - 1) else Nothing)
-      <|> textProject ctx (joinWith "\n" (catMaybes [ Just a.label, a.worktree, a.cmd, Just a.brief ]))
+        <|> (a.change >>= \c -> M.lookup c ctx.changes)
+        <|> (nonEmpty a.repo <#> byFolder ctx)
+        <|> (if n > 0 then a.parent >>= \p -> M.lookup p ctx.agents >>= go (n - 1) else Nothing)
+    )
+      `orElse` \_ -> saidOf ctx (agentKey a) (agentWords a)
   tagOf k = M.lookup k ctx.tags >>= storyProject
 
 todoProject :: Ctx -> Todo -> Maybe String
 todoProject ctx t =
-  (t.group >>= productNamed ctx) -- to-do #2622: his own word, or the bridge's when it made the row
+  ( (t.group >>= productNamed ctx) -- to-do #2622: his own word, or the bridge's when it made the row
 
-    <|> (nonEmpty t.repo <#> canon ctx)
-    <|> (t.from >>= \f -> nonEmpty f.repo <#> canon ctx)
-    <|> (t.change >>= \c -> M.lookup c ctx.changes)
-    <|> (t.from >>= _.change >>= \c -> M.lookup c ctx.changes)
-    <|> (head (catMaybes (map (\c -> M.lookup c ctx.changes) t.closesOnChanges)))
-    <|> (M.lookup ("todo:" <> show t.id) ctx.tags >>= storyProject)
-    <|> (t.work >>= \w -> M.lookup w.agent ctx.agents >>= agentProject ctx)
-    <|> (t.from >>= _.agent >>= \a -> M.lookup a ctx.agents >>= agentProject ctx)
-    <|> textProject ctx (joinWith "\n" (catMaybes [ Just t.title, t.detail, t.why ] <> t.steps))
+      <|> (nonEmpty t.repo <#> canon ctx)
+      <|> (t.from >>= \f -> nonEmpty f.repo <#> canon ctx)
+      <|> (t.change >>= \c -> M.lookup c ctx.changes)
+      <|> (t.from >>= _.change >>= \c -> M.lookup c ctx.changes)
+      <|> (head (catMaybes (map (\c -> M.lookup c ctx.changes) t.closesOnChanges)))
+      <|> (M.lookup ("todo:" <> show t.id) ctx.tags >>= storyProject)
+      <|> (t.work >>= \w -> M.lookup w.agent ctx.agents >>= agentProject ctx)
+      <|> (t.from >>= _.agent >>= \a -> M.lookup a ctx.agents >>= agentProject ctx)
+  )
+    `orElse` \_ -> saidOf ctx (todoKey t) (todoWords t)
+
+-- | The second only when the first found nothing (`<|>` works both out: reading a row's words is the slow part).
+orElse :: forall a. Maybe a -> (Unit -> Maybe a) -> Maybe a
+orElse a b = if isJust a then a else b unit
+
+agentKey :: Agent -> String
+agentKey a = "agent:" <> a.id
+
+todoKey :: Todo -> String
+todoKey t = "todo:" <> show t.id
+
+-- | The words of a row that may name a repo.
+agentWords :: Agent -> String
+agentWords a = joinWith "\n" (catMaybes [ Just a.label, a.worktree, a.cmd, Just a.brief ])
+
+todoWords :: Todo -> String
+todoWords t = joinWith "\n" (catMaybes [ Just t.title, t.detail, t.why ] <> t.steps)
+
+-- | What this row's words name: as read before while they are the same words, else read now.
+saidOf :: Ctx -> String -> String -> Maybe String
+saidOf ctx key text = case M.lookup key ctx.said of
+  Just x | x.text == text -> x.repo
+  _ -> textProject ctx text
 
 -- | A repo the words name, tried in this order: in full ("acme/app"), as a reference ("app#12"), as a path's folder
 -- | ("/app/" or the worktree folder "/app-wt/"), as words ("App", "Sky Lark iPad"; names of four letters or more).
@@ -202,14 +270,12 @@ textProject :: Ctx -> String -> Maybe String
 textProject ctx s =
   let
     low = toLower s
-    names = uniqueNames ctx
-    full = earliest (map (\r -> Tuple (findAt low (toLower r) (const true)) r) ctx.known)
-    ref = earliest (map (\(Tuple n r) -> Tuple (findAt low (n <> "#") (\i -> isDigit (CU.charAt i low))) r) names)
-    path = earliest (concatMap (\(Tuple n r) -> [ Tuple (findAt low ("/" <> n <> "/") (const true)) r, Tuple (findAt low ("/" <> n <> "-wt/") (const true)) r ]) names)
-    named = map (\p -> Tuple (toLower p.name) p.name) ctx.products -- a product by its own name
-    words = earliest (map (\(Tuple n r) -> Tuple (findAt low (replaceAll (Pattern "-") (Replacement " ") n) (\i -> not (nameChar (CU.charAt i low)))) r) (filter (\x -> CU.length (fst x) >= 4) (named <> names)))
+    full = earliest (map (\(Tuple n r) -> Tuple (findAt low n (const true)) r) ctx.words.full)
+    ref _ = earliest (map (\(Tuple n r) -> Tuple (findAt low (n <> "#") (\i -> isDigit (CU.charAt i low))) r) ctx.words.own)
+    path _ = earliest (concatMap (\(Tuple n r) -> [ Tuple (findAt low ("/" <> n <> "/") (const true)) r, Tuple (findAt low ("/" <> n <> "-wt/") (const true)) r ]) ctx.words.own)
+    words _ = earliest (map (\(Tuple n r) -> Tuple (findAt low n (\i -> not (nameChar (CU.charAt i low)))) r) ctx.words.spoken)
   in
-    full <|> ref <|> path <|> words
+    full `orElse` ref `orElse` path `orElse` words
   where
   -- the first place `needle` starts in `hay` with no name letter just before it, and `after` true of the place after it
   findAt :: String -> String -> (Int -> Boolean) -> Maybe Int
@@ -233,10 +299,10 @@ textProject ctx s =
   nameChar = maybe false (\c -> (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || (c >= 'A' && c <= 'Z'))
 
 inProject :: Ctx -> Project -> Maybe String -> Boolean
-inProject ctx p mr = case p of
-  AllProjects -> true
-  NoProject -> mr == Nothing
-  OneProject r -> maybe false (\x -> toLower (nameOf ctx x) == toLower (nameOf ctx r)) mr
+inProject ctx = case _ of
+  AllProjects -> const true
+  NoProject -> isNothing
+  OneProject r -> let want = toLower (nameOf ctx r) in maybe false (\x -> toLower (nameOf ctx x) == want)
 
 -- | Whether a to-do shows in the To do lane under the picked project (issue #352). A row no repo is found for (a chat
 -- | or CLI row that names no repo, change, story or worker: "Make a UAT ticket for DevOps") belongs to no project, so a
@@ -257,11 +323,11 @@ type Entry = { value :: String, label :: String, full :: String }
 -- | The menu: All, every product or repo that has a to-do, a worker, a change or a story, once each (by name; a repo's
 -- | owner only where two share a name), then No project. The chosen repo stays listed when nothing names it now.
 entries :: Ctx -> Project -> Array (Maybe String) -> Array Entry
-entries ctx p found =
+entries ctx p repo =
   let
     repos = nubByEq (\a b -> toLower a == toLower b)
       ( map (nameOf ctx)
-          ( catMaybes found <>
+          ( catMaybes repo <>
               ( case p of
                   OneProject r -> [ r ]
                   _ -> []
@@ -283,3 +349,63 @@ scopeWords ctx = case _ of
   AllProjects -> Nothing
   NoProject -> Just "without a project"
   OneProject r -> Just ("in " <> labelOf ctx r)
+
+-- | What the projects are found from: the lists as the board holds them.
+type Rows =
+  { products :: Array Product
+  , todos :: Array Todo
+  , agents :: Array Agent
+  , changes :: Array Change
+  , page :: Maybe StoriesPage
+  }
+
+-- | To-do #3125: every row's project, kept in the board's state beside the lists it was found from. The lanes, the counts
+-- | and the menu all read it; it was worked out for every row, several times over, at every drawing. byLinks: what a
+-- | to-do's project is called without its group. repos: every project a to-do, a worker, a change or a story is in, once
+-- | each as found (the menu's). reads: how many times a row's words were read for it (the tests count it).
+type Found =
+  { from :: Rows
+  , ctx :: Ctx
+  , todos :: Array { row :: Todo, repo :: Maybe String, byLinks :: Maybe String }
+  , agents :: Array { row :: Agent, repo :: Maybe String }
+  , repos :: Array (Maybe String)
+  , reads :: Int
+  }
+
+nothingFound :: Found
+nothingFound =
+  { from: { products: [], todos: [], agents: [], changes: [], page: Nothing }
+  , ctx: ctxOf [] [] [] [] Nothing M.empty
+  , todos: []
+  , agents: []
+  , repos: []
+  , reads: 0
+  }
+
+-- | The projects of these rows, from the ones found before: the same answer while every list is the very same one; else a
+-- | row's words are read again only when they changed, or the names looked for did. Only the rows listed now are kept.
+found :: Rows -> Found -> Found
+found rows old
+  | same rows.products old.from.products && same rows.todos old.from.todos && same rows.agents old.from.agents && same rows.changes old.from.changes && same rows.page old.from.page = old
+  | otherwise =
+      let
+        ctx0 = ctxOf rows.products rows.todos rows.agents rows.changes rows.page (storyTags rows.page)
+        before = if ctx0.words == old.ctx.words then old.ctx.said else M.empty
+        read acc (Tuple key text) = case M.lookup key before of
+          Just x | x.text == text -> acc { said = M.insert key x acc.said }
+          _ -> { said: M.insert key { text, repo: textProject ctx0 text } acc.said, reads: acc.reads + 1 }
+        r = foldl read { said: M.empty, reads: old.reads } (map (\a -> Tuple (agentKey a) (agentWords a)) rows.agents <> map (\t -> Tuple (todoKey t) (todoWords t)) rows.todos)
+        ctx1 = ctx0 { said = r.said }
+        linked = map (\t -> let byLinks = todoProject ctx1 (t { group = Nothing }) in { row: t, repo: (t.group >>= productNamed ctx1) <|> byLinks, byLinks }) rows.todos
+        agents = map (\a -> { row: a, repo: agentProject ctx1 a }) rows.agents
+        repos = nub (map _.repo linked <> map _.repo agents <> map changeProject rows.changes <> maybe [] (\pg -> map storyProject pg.stories) rows.page)
+        ctx = ctx1 { named = M.fromFoldable (map (\x -> Tuple x (nameOf ctx1 x)) (catMaybes (repos <> nub (map _.byLinks linked)))) }
+        labels = M.fromFoldable (map (\x -> Tuple x (labelOf ctx x)) (catMaybes (nub (map _.byLinks linked))))
+      in
+        { from: rows
+        , ctx
+        , todos: map (\t -> t { byLinks = t.byLinks >>= \x -> M.lookup x labels }) linked
+        , agents
+        , repos
+        , reads: r.reads
+        }

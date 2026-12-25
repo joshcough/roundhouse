@@ -104,7 +104,9 @@ export const install = () => {
   // the board's own draws (rows, chips, a row opened or closed); our writes are a style or the "+N" text, which settle
   // after one pass (nothing changes the second time)
   const ours = el => !!el && !!el.classList && (el.classList.contains("meta-more") || el.classList.contains("why-more"));
-  new MutationObserver(muts => { if (muts.some(m => !ours(m.target) && !ours(m.target.parentElement))) soon(); })
+  // to-do #3125: only a draw in a to-do row, or of something that holds one (the clock in another lane changes no fit)
+  const touches = n => { const el = n.nodeType === 1 ? n : n.parentElement; return !!el && !!(el.closest(".row.todo") || el.querySelector(".row.todo")); };
+  new MutationObserver(muts => { if (muts.some(m => !ours(m.target) && !ours(m.target.parentElement) && touches(m.target))) soon(); })
     .observe(document.documentElement, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"]});
   // a lane made wider or narrower, the window, Text size (--ts on <html>)
   new MutationObserver(soon).observe(document.documentElement, {attributes: true, attributeFilter: ["style"]});

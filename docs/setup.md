@@ -192,6 +192,12 @@ inside one. Paste code or terminal output and "Make it a code block" is one tap.
 and what is sent is always the plain Markdown. **Settings, General, Message box** turns it on or off for this device: it starts on in a
 browser on a computer, and off on a phone, a tablet and in the app.
 
+To show Claude what is on your screen, press Screenshot (a camera) at the right end of the tab row, or beside Close in Settings,
+Search, Changes, a wide graph, a watcher's run and Keys. The browser asks whether the board may see this tab; it takes
+one picture and stops. You see the picture first, can add a note, and nothing is sent before Send. If one row is open the
+message is about that row; × takes that off. If you say no, or the browser cannot do it (most phones, and a plain http
+address), choose a picture instead. Where the camera is not on the screen, attach or paste a picture in Chat.
+
 ### To-dos by product
 
 A product is one thing you make; it can have more than one repo. Name yours in `<state>/todo-products.json` (it stays on

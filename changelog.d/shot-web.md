@@ -1,0 +1,4 @@
+- The screenshot button is in the browser too, and in a wide window it says "Screenshot". The browser asks if it may see this tab, takes one picture, and you see it before you send it. If you say no, or the browser cannot do it, choose a picture instead.
+- The camera is also beside Close in Settings, Search, Changes, a wide graph, a watcher's run and Keys, and on the page that says what is wrong with the bridge. From there the picture is kept, and sent when the board works again.
+- With one row open, the screenshot is about that row: Claude gets it as a reply to it. × takes that off.
+- The line that says what became of a screenshot now sits at the foot of the page and covers nothing.

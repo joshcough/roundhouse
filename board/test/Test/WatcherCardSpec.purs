@@ -91,11 +91,11 @@ spec = describe "a watcher's card (to-do #710)" do
     passMark ((pass [ "filed" ] 0) { ok = false }) `shouldEqual` Just "bad"
   it "the passes are a table: a row each with its one line, the newest open and the rest folded, the marked ones marked" do
     let f = facts true
-    openFolds (HH.div_ [ sheet (props (ciCard true) Nothing) ]) `shouldEqual` [ true, false, false ]
+    openFolds (HH.div_ [ sheet Nothing (props (ciCard true) Nothing) ]) `shouldEqual` [ true, false, false ]
     for' [ "testid=board.watcherCard.pass.0", "testid=board.watcherCard.passRow.1", "testid=board.watcherCard.passRow.2", "text=Status", "text=Result", "text=1 filed, 1 ticked, +3 more", "text=stopped by a bridge restart", "text=7:57 AM · 3m ago", "text=5 s",
       "testid=board.watcherCard.passMark.0", "testid=board.watcherCard.passMark.1", "testid=board.watcherCard.passMark.2" ] \x -> elem x f `shouldEqual` true
     -- a card whose passes all went fine and did nothing notable: no mark on any row
-    let quiet = htmlFacts (HH.div_ [ sheet (props (map (\c -> c { passes = [ pass [ "new", "updated" ] 0, (pass [] 0) { at = now - 300000.0 } ] }) (ciCard true)) Nothing) ])
+    let quiet = htmlFacts (HH.div_ [ sheet Nothing (props (map (\c -> c { passes = [ pass [ "new", "updated" ] 0, (pass [] 0) { at = now - 300000.0 } ] }) (ciCard true)) Nothing) ])
     elem "text=1 new, 1 updated" quiet `shouldEqual` true
     elem "text=nothing new" quiet `shouldEqual` true
     elem "testid=board.watcherCard.passMark.0" quiet `shouldEqual` false
@@ -107,15 +107,15 @@ spec = describe "a watcher's card (to-do #710)" do
   it "story #197: while a pass runs, its time and output so far, and a status where Run now was (never a button)" do
     let
       running = map (\c -> c { watcher = c.watcher { state = "running" }, limitSec = Just 600.0, live = Just { startedAt: now - 102000.0, elapsedMs: 100000.0, limitSec: 600.0, output: "reading me/app\ngh: token [redacted]\n", cut: true } }) (ciCard true)
-      f = htmlFacts (HH.div_ [ sheet ((props running Nothing) { now = now + 2000.0 }) ])
+      f = htmlFacts (HH.div_ [ sheet Nothing ((props running Nothing) { now = now + 2000.0 }) ])
     for' [ "testid=board.watcherCard.running", "text=Running now", "text=for 1 min 42 s · stopped if it runs past 10 min", "testid=board.watcherCard.live", "text=Output so far", "text=Earlier lines are not shown; these are the newest." ] \x -> elem x f `shouldEqual` true
     elem "testid=board.watcherCard.run" f `shouldEqual` false
     -- nothing printed yet; the app's board shows the run too (read only)
-    let quiet = htmlFacts (HH.div_ [ sheet (props (map (\c -> c { editable = false, watcher = c.watcher { state = "running" }, live = Just { startedAt: now, elapsedMs: 3000.0, limitSec: 120.0, output: "", cut: false } }) (ciCard false)) Nothing) ])
+    let quiet = htmlFacts (HH.div_ [ sheet Nothing (props (map (\c -> c { editable = false, watcher = c.watcher { state = "running" }, live = Just { startedAt: now, elapsedMs: 3000.0, limitSec: 120.0, output: "", cut: false } }) (ciCard false)) Nothing) ])
     for' [ "text=Nothing printed yet.", "text=for 3 s · stopped if it runs past 2 min", "testid=board.watcherCard.running" ] \x -> elem x quiet `shouldEqual` true
   it "story #197: idle, Run now says what it does; a kept run shows its output; a run past its limit reads Stopped" do
     let
-      idle = htmlFacts (HH.div_ [ sheet (props (map (\c -> c { limitSec = Just 600.0, passes = [ (pass [] 0) { output = Just "all green\n" }, (pass [] 0) { at = now - 60000.0 } ] }) (ciCard true)) Nothing) ])
+      idle = htmlFacts (HH.div_ [ sheet Nothing (props (map (\c -> c { limitSec = Just 600.0, passes = [ (pass [] 0) { output = Just "all green\n" }, (pass [] 0) { at = now - 60000.0 } ] }) (ciCard true)) Nothing) ])
     for' [ "testid=board.watcherCard.run", "text=Runs once now, without waiting for the next run. A run is stopped if it goes past 10 min.", "testid=board.watcherCard.output.0", "text=all green\n", "testid=board.watcherCard.noOutput.1" ] \x -> elem x idle `shouldEqual` true
     runHint Nothing `shouldEqual` "Runs once now, without waiting for the next run."
     outputNote 5 6 `shouldEqual` "Output is kept for the newest 5 runs only."
@@ -127,9 +127,9 @@ spec = describe "a watcher's card (to-do #710)" do
     map limitText [ 45.0, 600.0 ] `shouldEqual` [ "45 s", "10 min" ]
     runStatusText Nothing Nothing `shouldEqual` ""
   it "while it loads, or when the bridge is older" do
-    elem "text=Reading…" (htmlFacts (sheet (props Nothing Nothing))) `shouldEqual` true
-    elem "text=this bridge is older" (htmlFacts (sheet (props Nothing (Just "this bridge is older")))) `shouldEqual` true
+    elem "text=Reading…" (htmlFacts (sheet Nothing (props Nothing Nothing))) `shouldEqual` true
+    elem "text=this bridge is older" (htmlFacts (sheet Nothing (props Nothing (Just "this bridge is older")))) `shouldEqual` true
   where
   props card error = { id: "ci", label: "CI failures", card, error, now, tz: 0.0, known: [ 41, 42 ], loadedAt: now }
-  facts editable = htmlFacts (HH.div_ [ sheet (props (ciCard editable) Nothing) ])
+  facts editable = htmlFacts (HH.div_ [ sheet Nothing (props (ciCard editable) Nothing) ])
   for' xs g = traverse_ g xs

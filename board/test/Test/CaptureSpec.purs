@@ -8,13 +8,15 @@ import Bridge.Api (ApiError(..))
 import Bridge.Native as Native
 import Bridge.NativeHelpers (captureMessage, decodeAttachEvent, decodeCaptureEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, decodeScreenshotEvent)
 import Component.BoardHelpers (Pane(..))
-import Component.CaptureHelpers (Cap, LineAct(..), Origin, Panel, Secrets, decodeWaiting, encodeWaiting, fromMax, noteFits, originPlaces, panelWords, placeOf, secretShown, sendLine, shotFrom, tapRefusal, verdict)
+import Component.CaptureHelpers (Cap, Got(..), LineAct(..), OpenRow, Origin, Panel, Secrets, Sheet(..), Way(..), Why(..), aboutOf, aboutShown, decodeWaiting, encodeWaiting, fromMax, noteFits, originPlaces, panelWords, placeOf, placeWords, secretShown, sendLine, sheetShort, sheetWords, shotFrom, shotFromGot, tapRefusal, verdict, wayOf, whyWords)
+import Component.ChatHelpers (Reply, replyBody, replyChip)
 import Component.Outbox (SendCheck(..), sendCheck)
 import Component.ShotHelpers (captured, going, maxShots, myTurn, picture, release, room, screenshot, shotBadge, shotFromOf, shotPaths, shotPlace, shotTrouble, shotWords)
 import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toObject, toString)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (mapMaybe, range, replicate)
 import Data.Either (either)
+import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), fromMaybe, isNothing)
 import Data.String (Pattern(..), contains, joinWith, length)
 import Effect.Class (liftEffect)
@@ -39,10 +41,13 @@ panel :: Pane -> String -> Panel
 panel pane title = { pane, title, starred: false, finished: false, sub: "Needs you", graph: false, open: Nothing }
 
 work :: Origin
-work = { sheet: Nothing, lanes: [ "Work, Now" ], project: Nothing, w: 390, h: 844, text: Nothing }
+work = { sheet: Nothing, lanes: [ "Work, Now" ], project: Nothing, open: [], w: 390, h: 844, text: Nothing }
+
+todo25 :: OpenRow
+todo25 = { word: "to-do #25", chip: "Re: to-do #25 Limiter flag", reply: { kind: "todo", id: 25, ref: "", snippet: "" }, question: false }
 
 cap :: Cap
-cap = { shot: picture 1 "blob:x", place: "Work, Now", from: "Work, Now; 390 by 844", note: "", prep: Nothing, going: true, started: true, kept: Just true }
+cap = { shot: picture 1 "blob:x", place: "Work, Now", from: "Work, Now; 390 by 844", about: Nothing, why: Nothing, hint: Nothing, got: ThisPage, note: "", prep: Nothing, going: true, started: true, kept: Just true }
 
 spec :: Spec Unit
 spec = describe "a screenshot from any screen (story #512)" do
@@ -126,8 +131,8 @@ spec = describe "a screenshot from any screen (story #512)" do
     shotFrom work { text = Just "Huge" } `shouldEqual` "Work, Now; 390 by 844, text Huge"
     shotFrom work { lanes = [ "Work, Now", "To do, Needs you", "Chat" ], project = Just "Acme", w = 1366, h = 1024 }
       `shouldEqual` "Work, Now | To do, Needs you | Chat; project Acme; 1366 by 1024"
-    originPlaces work { sheet = Just "Settings" } `shouldEqual` "Settings"
-    shotFrom work { sheet = Just "Bridge problem" } `shouldEqual` "Bridge problem; 390 by 844"
+    originPlaces work { sheet = Just SearchSheet } `shouldEqual` "Search"
+    shotFrom work { sheet = Just (Problem "This bridge wants its token") } `shouldEqual` "Problem page: This bridge wants its token; 390 by 844"
 
   it "it never ends its own line early, and never runs past its length: the places give way, not the size" do
     shotFrom work { lanes = [ "Plan, a)b\nc;d" ], project = Just "Old (2024)" } `shouldEqual` "Plan, ab c,d; project Old 2024; 390 by 844"
@@ -168,12 +173,13 @@ spec = describe "a screenshot from any screen (story #512)" do
     tapRefusal (Just cap) `shouldEqual` Just "The last screenshot is still being sent"
 
   it "what is kept over a reload reads back; anything else is nothing" do
-    decodeWaiting (encodeWaiting cap { note = "look\nhere" }) `shouldEqual` Just { place: "Work, Now", from: "Work, Now; 390 by 844", note: "look\nhere" }
-    decodeWaiting "nonsense" `shouldEqual` Nothing
+    let back = decodeWaiting (encodeWaiting cap { note = "look\nhere" })
+    (back <#> \w -> { place: w.place, from: w.from, note: w.note, about: _.chip <$> w.about }) `shouldEqual` Just { place: "Work, Now", from: "Work, Now; 390 by 844", note: "look\nhere", about: Nothing }
+    isNothing (decodeWaiting "nonsense") `shouldEqual` true
 
   it "the status line: how far it is, what stops it and what he can do, sent; nothing while the sheet is open" do
     let
-      i = { cap: Nothing, refused: Nothing, queued: Nothing, said: Nothing, chatSeen: false, now: 1000.0 }
+      i = { cap: Nothing, stuck: false, refused: Nothing, queued: Nothing, said: Nothing, chatSeen: false, now: 1000.0 }
       up f = sendLine i { cap = Just cap { shot = f cap.shot } }
     sendLine i `shouldEqual` Nothing
     sendLine i { cap = Just cap { going = false }, said = Just { text: "Sent to Claude", sent: true } } `shouldEqual` Nothing
@@ -221,3 +227,98 @@ spec = describe "a screenshot from any screen (story #512)" do
     s <- liftEffect Native.features
     s.capture `shouldEqual` false
     liftEffect removeStandIn
+
+  -- ---------------------------------------------------------------- phases 4 and 5
+  it "who takes the picture: the app when it offers to, else the browser, else he chooses one; an older app has no button" do
+    let w = { app: false, offered: false, macShell: false, share: false }
+    wayOf w { app = true, offered = true } `shouldEqual` Just AppTakes
+    wayOf w { app = true, offered = true, share = true } `shouldEqual` Just AppTakes
+    wayOf w { app = true } `shouldEqual` Nothing
+    wayOf w { app = true, share = true } `shouldEqual` Nothing
+    wayOf w { macShell = true, share = true } `shouldEqual` Nothing
+    wayOf w { share = true } `shouldEqual` Just TabTakes
+    wayOf w `shouldEqual` Just OnlyChoose
+
+  it "an app from before the button: nothing asked of it, no picture of another kind taken for an answer" do
+    liftEffect removeApp
+    liftEffect (installAppWith "{\"dictation\":true,\"attach\":true}")
+    f <- liftEffect Native.features
+    app <- liftEffect Native.inApp
+    wayOf { app, offered: f.capture, macShell: false, share: true } `shouldEqual` Nothing
+    liftEffect removeApp
+    liftEffect (installAppWith "{\"dictation\":true,\"attach\":true,\"capture\":true}")
+    g <- liftEffect Native.features
+    app' <- liftEffect Native.inApp
+    wayOf { app: app', offered: g.capture, macShell: false, share: true } `shouldEqual` Just AppTakes
+    liftEffect removeApp
+
+  it "where it is from, place by place: every sheet, the problem page, the opened rows" do
+    let
+      t want o = { want, o }
+      sh x = work { sheet = Just x }
+      table =
+        [ t "Work, Now; 390 by 844" work
+        , t "Settings, Tokens; 390 by 844" (sh (SettingsOn "Tokens"))
+        , t "Settings, Add-ons; 390 by 844" (sh (SettingsOn "Add-ons"))
+        , t "Search; 390 by 844" (sh SearchSheet)
+        , t "Changes of agent Fix the chips; 390 by 844" (sh (ChangesOf "agent Fix the chips" Nothing))
+        , t "Changes of PR #69, src/a.js; 390 by 844" (sh (ChangesOf "PR #69" (Just "src/a.js")))
+        , t "Graph of To do; 390 by 844" (sh (GraphOf "To do"))
+        , t "Watcher run: Uptime check; 390 by 844" (sh (WatcherRun "Uptime check"))
+        , t "Keys; 390 by 844" (sh KeysSheet)
+        , t "Update ready; 390 by 844" (sh UpdateSheet)
+        , t "A picture, full screen; 390 by 844" (sh PictureSheet)
+        , t "Problem page: Open the board on the Mac that runs the bridge; 390 by 844" (sh (Problem "Open the board on the Mac that runs the bridge."))
+        , t "Settings, Tokens; project Acme; 390 by 844" (sh (SettingsOn "Tokens")) { project = Just "Acme" }
+        , t "To do, Needs you; open: to-do #25; 390 by 844" work { lanes = [ "To do, Needs you" ], open = [ "to-do #25" ] }
+        , t "To do, Needs you; project Acme; open: to-do #25, agent Build it, +2 more; 390 by 844, text Huge"
+            work { lanes = [ "To do, Needs you" ], project = Just "Acme", open = [ "to-do #25", "agent Build it", "PR #9", "to-do #1" ], text = Just "Huge" }
+        , t "Plan, acme/app#12; 390 by 844" work { lanes = [ "Plan, acme/app#12" ], open = [ "" ] } -- the lane says it already
+        , t "To do; open: agent ab c,d; 390 by 844" work { lanes = [ "To do" ], open = [ "agent a)b\nc;d" ] }
+        ]
+    for_ table \r -> shotFrom r.o `shouldEqual` r.want
+    -- never past its length, and the size is always there
+    let long = shotFrom (sh (ChangesOf (joinWith "" (replicate 300 "x")) (Just "y"))) { open = replicate 4 (joinWith "" (replicate 90 "z")), project = Just (joinWith "" (replicate 90 "p")) }
+    (length long <= fromMax) `shouldEqual` true
+    contains (Pattern "390 by 844") long `shouldEqual` true
+
+  it "the tile under a picture in Chat's tray keeps its short names" do
+    map sheetShort [ SettingsOn "Tokens", ChangesOf "x" Nothing, GraphOf "To do", WatcherRun "x", KeysSheet, SearchSheet, UpdateSheet, PictureSheet, OwnSheet, Problem "x" ]
+      `shouldEqual` [ "Settings", "Changes", "Graph", "Watcher run", "Keys", "Search", "Update", "Picture", "The screenshot sheet", "Bridge problem" ]
+    sheetWords OwnSheet `shouldEqual` "The screenshot sheet"
+
+  it "a picture that is not this page never says it is: what it is, and what the board showed then" do
+    let o = work { open = [ "to-do #25" ], project = Just "Acme" }
+    shotFromGot ThisPage o `shouldEqual` "Work, Now; project Acme; open: to-do #25; 390 by 844"
+    shotFromGot OtherWindow o `shouldEqual` "a window picked in the browser; the board showed Work, Now; project Acme; open: to-do #25; 390 by 844"
+    shotFromGot Chosen o `shouldEqual` "a chosen picture; the board showed Work, Now; project Acme; open: to-do #25; 390 by 844"
+    shotPlace (captured { note: "", from: shotFromGot Chosen o, path: "/s/a.jpg" }) `shouldEqual` Just "a chosen picture"
+    placeWords ThisPage o `shouldEqual` "Work, Now"
+    placeWords OtherWindow o `shouldEqual` "a window you picked in the browser"
+    placeWords Chosen o `shouldEqual` "a picture you chose"
+    (length (shotFromGot Chosen o { lanes = replicate 9 "To do, Needs you, graph" }) <= fromMax) `shouldEqual` true
+
+  it "exactly one row open: the message is about it; none or several: about no row" do
+    (_.chip <$> aboutOf [ todo25 ]) `shouldEqual` Just "Re: to-do #25 Limiter flag"
+    aboutShown "Re: to-do #25 Limiter flag" `shouldEqual` "About: to-do #25 Limiter flag"
+    isNothing (aboutOf []) `shouldEqual` true
+    isNothing (aboutOf [ todo25, todo25 { word = "to-do #26" } ]) `shouldEqual` true
+    -- its reply is the one the row's own Reply button sends
+    (stringify <<< _.reply <$> aboutOf [ todo25 ]) `shouldEqual` Just (stringify (replyBody todo25.reply))
+    replyChip { todos: [], agents: [], changes: [], one: "PR" } (todo25.reply :: Reply) `shouldEqual` Nothing
+
+  it "the row survives a reload with the rest" do
+    let kept = decodeWaiting (encodeWaiting cap { about = aboutOf [ todo25 { question = true } ] }) >>= _.about
+    (_.chip <$> kept) `shouldEqual` Just "Re: to-do #25 Limiter flag"
+    (_.question <$> kept) `shouldEqual` Just true
+    (stringify <<< _.reply <$> kept) `shouldEqual` Just "{\"kind\":\"todo\",\"id\":25}"
+
+  it "no picture taken: the sheet says why in plain words, and nothing can be sent yet" do
+    for_ [ SaidNo, CannotHere, DidNotWork ] \y -> contains (Pattern "hoose") (whyWords y) `shouldEqual` true
+    (whyWords SaidNo /= whyWords CannotHere && whyWords CannotHere /= whyWords DidNotWork) `shouldEqual` true
+
+  it "on a problem page it is kept, and the line says when it goes" do
+    sendLine { cap: Just cap { started = false }, stuck: true, refused: Nothing, queued: Nothing, said: Nothing, chatSeen: false, now: 0.0 }
+      `shouldEqual` Just { text: "Screenshot kept. It is sent when the board works again.", act: Nothing, discard: true, bad: true }
+    sendLine { cap: Just cap { started = false, kept = Just false }, stuck: true, refused: Nothing, queued: Nothing, said: Nothing, chatSeen: false, now: 0.0 }
+      `shouldEqual` Just { text: "Screenshot kept. It is sent when the board works again. Keep Roundhouse open until then.", act: Nothing, discard: true, bad: true }

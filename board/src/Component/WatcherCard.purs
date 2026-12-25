@@ -28,6 +28,7 @@ import Prelude
 import Bridge.Types.Watcher (CardTodo, CardWork, LiveRun, Watcher, WatcherAction, WatcherCard, WatcherPass)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.Capture (Camera, beside)
 import Component.View (testId)
 import Component.WatchersHelpers (watcherBit)
 import Data.Array (any, elem, filter, find, length, mapMaybe, mapWithIndex, nub, null)
@@ -59,13 +60,13 @@ type Props =
 upperFirst :: String -> String
 upperFirst s = toUpper (take 1 s) <> drop 1 s
 
-sheet :: forall w. Props -> HH.HTML w Action
-sheet p =
+sheet :: forall w. Maybe Camera -> Props -> HH.HTML w Action
+sheet camera p =
   HH.div [ cls [ "sheet", "watcher-sheet" ], testId "board.watcherCard", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-label") (p.label <> " watcher") ]
     [ HH.div [ cls [ "sheet-body" ] ]
         ( [ HH.div [ cls [ "watcher-card-head" ] ]
               [ HH.h2_ [ HH.text p.label ]
-              , HH.button [ cls [ "chip", "watcher-run", "watcher-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherClose, testId "board.watcherCard.close" ] [ HH.text "Close" ]
+              , beside camera "watcher" $ HH.button [ cls [ "chip", "watcher-run", "watcher-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> WatcherClose, testId "board.watcherCard.close" ] [ HH.text "Close" ]
               ]
           ]
             <> case p.card of

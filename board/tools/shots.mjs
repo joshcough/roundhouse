@@ -32,7 +32,8 @@
 //   node board/tools/shots.mjs <port> --topbar <out dir>  (to-dos #2488/#2477: at 390 and 320 touch, the top bar's controls at the same x and y on every tab, on one row, the percent with the right-hand group; the Work card's chevron to "#n" at most 16 px at 390 touch, 1194 touch and 1280 mouse, "#n" a 44 px target under a finger; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --workbar <out dir>  (to-do #2463: the Work bar at a 450 px and a 760 px lane with a mouse and at 320 and 390 touch: Now | Finished and Filter on ONE line, nothing past the lane's edge; the Filter menu's four kinds, a kind turned off shows a count of 1 on the button and stays off after a reload, a tap outside and Escape close the menu; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --uploads <out dir> [--relay <mac port>]  (to-do #2270: two photos at 390 and 320 touch on slow 3G: each tile's percent goes up, square tiles, 44 px take-off, a message sent meanwhile goes once both are up; a dropped upload waits, says why and when (44 px Try now) and goes up by itself; a refused one says why with 44 px Try again and Take it off; exit 1 on a failure)
-//   node board/tools/shots.mjs <port> --capture <out dir>  (story #512: the camera button with a stand-in for the app: 44 px under a finger and at the row's end at 320, 390, 820, 1194, 1280 and 1366, Default and Huge, no new row, every tab still reached; the sheet with Send on screen; Cancel uploads nothing; a failed upload, Try now, a reload half way, a refusal; one message each, the message box and tray untouched; no button without the app; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --capture <out dir>  (story #512: the camera button with a stand-in for the app: 44 px under a finger and at the row's end at 320, 390, 820, 1194, 1280 and 1366, Default and Huge, no new row, every tab still reached; the sheet with Send on screen; Cancel uploads nothing; a failed upload, Try now, a reload half way, a refusal; one message each, the message box and tray untouched; the line in one place from Sending to failed, off every button and link, also at Huge; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --capture-web <out dir>  (story #512, phases 4 and 5: the browser captures its own tab: one frame, stopped at once, as big as the screen, under 2% of its pixels apart from the real screenshot; no; another window; no capture at all; a chosen picture; the open row; the button on each sheet and the problem page at 390, 820, 1366 and 1280, and each one's line; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -56,7 +57,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
 const WIDTHS = [390, 640, 834, 940, 1024, 1194, 1240, 1366, 1500, 1920];
 
-export async function launch(browsers = BROWSERS, waitMs = 10000) {
+export async function launch(browsers = BROWSERS, waitMs = 10000, flags = []) {
   const bin = browsers.find(b => fs.existsSync(b));
   if (!bin) throw new Error("no Brave or Chrome in /Applications");
   let dir = "", child = null;
@@ -70,7 +71,7 @@ export async function launch(browsers = BROWSERS, waitMs = 10000) {
   for (const sig of SIGNALS) process.once(sig, onSignal);
   try {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "nr-shots-"));
-    child = spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars", "about:blank"], {stdio: "ignore"});
+    child = spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars", ...flags, "about:blank"], {stdio: "ignore"});
   } catch (e) { wipe(); unhook(); throw e; }
   let ws = null;
   // the throwaway profile goes with the browser (awaited: a caller that exits next leaves nothing behind)
@@ -2589,7 +2590,7 @@ async function captureRun(port, out) {
     await b.send("Emulation.setEmulatedMedia", {features: touch ? [{name: "pointer", value: "coarse"}, {name: "hover", value: "none"}] : [{name: "pointer", value: "fine"}, {name: "hover", value: "hover"}]});
     if (stageId) await b.send("Page.removeScriptToEvaluateOnNewDocument", {identifier: stageId});
     stageId = (await b.send("Page.addScriptToEvaluateOnNewDocument", {source: `try { ${fresh ? "localStorage.clear(); " : ""}localStorage.setItem("board.textSize", ${JSON.stringify(size)}); } catch {}
-      ${camera === null ? "" : `globalThis.asked = 0; globalThis.nrNativeStandIn = {features: ${camera ? "{capture: true}" : "{attach: true}"}, postMessage(m) { if (m.op === "capture") globalThis.asked++; }};`}`})).identifier;
+      ${camera === null ? "" : camera ? `globalThis.asked = 0; globalThis.nrNativeStandIn = {features: {capture: true}, postMessage(m) { if (m.op === "capture") globalThis.asked++; }};` : "globalThis.nrNativeShell = true;"}`})).identifier;
     await b.send("Page.navigate", {url}); await until(`document.querySelector(".tabs .tab")`); await sleep(1500);
   };
   const answer = async (picture = true) => {
@@ -2614,13 +2615,13 @@ async function captureRun(port, out) {
       const tag = `${w} ${touch ? "touch" : "mouse"} ${size}`, phone = touch && w <= 500, before = {};
       await open(w, h, touch, size, false);
       for (const t of ["chat", "agents", "todos"]) { await tab(t); before[t] = await js(ROW); }
-      say(Object.values(before).every(m => !m.btn), `${tag}: no button in an app that cannot take a picture (an older one)`, before);
+      say(Object.values(before).every(m => !m.btn), `${tag}: no button where nothing takes a picture (the old Mac window; an older app: CaptureSpec)`, before);
       await open(w, h, touch, size);
       for (const t of ["chat", "agents", "todos"]) {
         await tab(t);
         const m = await js(ROW), was = before[t];
         if (phone && t === "chat") say(!m.btn && m.bar.h === was.bar.h, `${tag} ${t}: the phone's Chat tab as it was (📎 is there)`, {m, was});
-        else say(!!m.btn && m.btn.r <= w && m.btn.x > w - 90 && m.btn.y >= m.bar.y && m.btn.b <= m.bar.b && (!touch || (m.btn.w >= 44 && m.btn.h >= 44)), `${tag} ${t}: the button at the row's right end, inside it${touch ? ", 44 px" : ""}`, m);
+        else say(!!m.btn && m.btn.r <= w && m.btn.r > w - 30 && m.btn.y >= m.bar.y && m.btn.b <= m.bar.b && (touch ? m.btn.w >= 44 && m.btn.h >= 44 : m.btn.h >= 36), `${tag} ${t}: the button at the row's right end, inside it${touch ? ", 44 px" : ""}`, m);
         const oneRow = was.bar.h <= 60 || (phone && t === "chat") ? m.bar.h <= Math.max(was.bar.h, touch ? 58 : 48) : m.bar.h <= was.bar.h;
         say(oneRow && m.top === was.top, `${tag} ${t}: no new row (the tab row ${was.bar.h} to ${m.bar.h} px, the top bar ${m.top})`, {m, was});
         say(m.covered.length === 0 && m.page <= 0, `${tag} ${t}: every tab can be reached, nothing runs off the page`, m);
@@ -2647,7 +2648,7 @@ async function captureRun(port, out) {
     }
 
     await open(1280, 900, false, "default", null);
-    say(await js(`!document.querySelector(".capture-btn")`), "no button in a plain browser");
+    say(await js(`!!document.querySelector(".capture-btn")`), "a plain browser has the button too (--capture-web)");
     fresh = false; // from here on what the page keeps stays over a reload
     await open(390, 844, true); mode = "go";
     await tab("chat");
@@ -2702,6 +2703,22 @@ async function captureRun(port, out) {
     await click("board.capture"); await answer(false);
     say(await until(`/^Couldn't take the picture/.test((${q("board.captureLine.text")} || {}).innerText || "")`) && await js(`!${q("board.captureSheet")}`), "the app took none: it says so, no sheet, no wrong picture", await line());
 
+    // the line at its tallest and at its shortest: one place, off everything that can be pressed, links too
+    const spot = () => js(`(() => { const l = document.getElementById("capture-line"); if (!l || getComputedStyle(l).visibility !== "visible") return null;
+      const r = l.getBoundingClientRect(), hit = []; l.style.pointerEvents = "none";
+      for (const e of document.querySelectorAll("a[href], button, input, select, textarea, summary, [role=button], [tabindex='0']")) { if (l.contains(e)) continue; const q = e.getBoundingClientRect(); const w = Math.min(q.right, r.right) - Math.max(q.left, r.left), h = Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top);
+        if (w > 0 && h > 0) { const at = document.elementFromPoint(Math.max(q.left, r.left) + w / 2, Math.max(q.top, r.top) + h / 2); if (at && e.contains(at)) hit.push(e.innerText.slice(0, 30)); } }
+      l.style.pointerEvents = ""; return {clear: document.querySelector(".board").getBoundingClientRect().bottom <= r.top + 1, b: Math.round(r.bottom), h: Math.round(r.height), hit}; })()`);
+    for (const [w, h, touch, size] of [[390, 844, true, "huge"], [320, 568, true, "huge"], [820, 1180, true, "huge"], [1366, 1024, true, "default"], [1366, 1024, true, "huge"], [1280, 900, false, "default"]]) {
+      const tag = `${w} ${size}`; mode = "hold"; await open(w, h, touch, size); await tab("agents"); await take(); await click("board.capture.send");
+      await until(`document.getElementById("capture-line")`); await sleep(400); const a = await spot(); await png(`capture-line-going-${w}-${size}.png`);
+      mode = "drop"; await click("board.captureLine.discard").catch(() => {}); await b.send("Page.reload", {}); await until(`/Trying again in/.test((${q("board.captureLine.text")} || {}).innerText || "")`, 12000); await sleep(700);
+      const c = await spot(); await png(`capture-line-failed-${w}-${size}.png`);
+      mode = "go"; await click("board.captureLine.act"); await until(`/^Sent to Claude/.test((${q("board.captureLine.text")} || {}).innerText || "")`); await sleep(300); const d = await spot();
+      say(a && c && d && a.b === c.b && c.b === d.b, `${tag}: Sending, not sent yet and Sent in one place (${a && a.b}, ${c && c.b}, ${d && d.b})`, {a, c, d});
+      say(![a, c, d].some(x => !x || !x.clear || x.hit.length), `${tag}: over no button and no link`, {a, c, d});
+    }
+
     mode = "go"; await open(1366, 1024, true); await take(); await sleep(300);
     await b.evalJs(`${q("board.capture.picture")}.click()`); say(await until(q("board.picViewer.img"), 2000), "a tap on the picture opens it whole");
     await b.send("Input.dispatchKeyEvent", {type: "keyDown", key: "Escape", code: "Escape"}); await sleep(200);
@@ -2711,6 +2728,183 @@ async function captureRun(port, out) {
     const bad = b.events.filter(e => e.method === "Runtime.exceptionThrown");
     say(bad.length === 0, "no error in the page", bad.slice(0, 2));
   } finally { alive = false; await serving; await b.close(); }
+  console.log(failed ? `${failed} FAILED` : "all ok");
+  return failed;
+}
+
+// ---------------------------------------------------------------- story #512, phases 4 and 5: a browser's own capture; sheets, the problem page, rows
+// The browser really captures its own tab (headless, a flag answers its question; never a window or the Mac's screen:
+// preferCurrentTab, and the browser has only this tab). The window's true size, never emulated: the capture reads that.
+async function captureWebRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const url = `http://127.0.0.1:${port}/board/`;
+  let failed = 0, b = null, stage = null, refuse = false, served = 0, alive = false, serving = null, key = "", shots = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const png = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); if (name) fs.writeFileSync(path.join(out, name), Buffer.from(r.data, "base64")); return r.data; };
+  const js = async e => JSON.parse(await b.evalJs(`JSON.stringify(${e})`));
+  const q = id => `document.querySelector('[data-testid="${id}"]')`;
+  const until = async (e, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) if (await b.evalJs(`!!(${e})`)) return true; return false; };
+  // a real press: the browser gives its capture only inside one
+  const press = async id => {
+    await b.evalJs(`${q(id)}.scrollIntoView({block: "nearest"})`);
+    const p = await js(`(() => { const r = ${q(id)}.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", {type, x: p.x, y: p.y, button: "left", clickCount: 1});
+  };
+  const text = id => js(`(${q(id)} || {}).innerText || ""`);
+  const start = async (flags, before) => {
+    if (b) { alive = false; await serving; await b.close(); }
+    b = await launch(undefined, undefined, flags); served = 0; alive = true; stage = null;
+    await b.send("Fetch.enable", {patterns: [{urlPattern: "*/v1/*"}]});
+    serving = (async () => { while (alive) { for (; served < b.events.length; served++) {
+      const e = b.events[served]; if (e.method !== "Fetch.requestPaused") continue;
+      const {requestId, request} = e.params; key = request.headers["x-board-key"] || request.headers["X-Board-Key"] || key; if (request.url.endsWith("/v1/shot")) shots++;
+      try { if (refuse) await b.send("Fetch.fulfillRequest", {requestId, responseCode: 401, responseHeaders: [{name: "Content-Type", value: "application/json"}], body: Buffer.from(JSON.stringify({error: {message: "wrong token"}})).toString("base64")}); else await b.send("Fetch.continueRequest", {requestId}); } catch {}
+    } await sleep(30); } })();
+    await load(before);
+  };
+  const load = async (before = "", settle = `document.querySelector(".tabs .tab")`) => {
+    if (stage) await b.send("Page.removeScriptToEvaluateOnNewDocument", {identifier: stage});
+    stage = (await b.send("Page.addScriptToEvaluateOnNewDocument", {source: `try { localStorage.clear(); } catch {}
+      globalThis.streams = []; if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) { const g = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getDisplayMedia = async o => { globalThis.wanted = o; const s = await g(o); streams.push(s); return s; }; }
+      ${before}`})).identifier;
+    await b.send("Page.navigate", {url}); await until(settle); await sleep(1500);
+  };
+  const LANES = (...on) => `localStorage.setItem("board.lanes", JSON.stringify({v: 1, order: ["chat", "agents", "todos", "mrs", "plan"], hidden: ${JSON.stringify(["chat", "agents", "todos", "mrs", "plan"].filter(x => !on.includes(x)))}, widths: {}, last: null}));`;
+  const OPEN = (...ids) => `localStorage.setItem("board.openTodos", ${JSON.stringify(ids.join(","))});`;
+  const note = t => b.evalJs(`(() => { const n = ${q("board.capture.note")}; n.value = ${JSON.stringify(t)}; n.dispatchEvent(new Event("input", {bubbles: true})); })()`);
+  const row = async words => (JSON.parse(await b.evalJs(`fetch("../v1/board/thread", {headers: {"x-board-key": ${JSON.stringify(key)}}}).then(r => r.text())`)).rows ?? []).filter(r => (r.text || "").startsWith(words + "\n(shot from:"));
+  const send = async (words, name) => { await note(words); await press("board.capture.send"); const ok = await until(`/^Sent to Claude/.test((${q("board.captureLine.text")} || {}).innerText || "")`, 12000); if (name) await png(name); if (!ok) return []; await until(`!${q("board.captureLine")}`, 9000); return row(words); };
+  const ALLOW = ["--auto-accept-this-tab-capture", "--window-size=1366,1111", "--force-device-scale-factor=2"], DENY = ["--auto-reject-this-tab-capture", "--window-size=1280,987", "--force-device-scale-factor=2"];
+  const chooseFile = async f => { const {root} = await b.send("DOM.getDocument", {}); const {nodeId} = await b.send("DOM.querySelector", {nodeId: root.nodeId, selector: "#capture-file"}); await b.send("DOM.setFileInputFiles", {nodeId, files: [f]}); };
+  try {
+    // ---- the browser takes it
+    await start(ALLOW, LANES("agents", "todos") + OPEN(25));
+    const size0 = await js(`[innerWidth, innerHeight, devicePixelRatio]`);
+    await b.evalJs(`(() => { globalThis.heights = [innerHeight]; const go = () => { if (heights[heights.length - 1] !== innerHeight) heights.push(innerHeight); requestAnimationFrame(go); }; go(); })()`);
+    await press("board.capture"); say(await until(q("board.captureSheet")), "one press and the browser's yes: the sheet");
+    await sleep(700);
+    const got = await js(`(() => { const i = document.querySelector(".capture-pic img"); return {w: i.naturalWidth, h: i.naturalHeight, live: streams.flatMap(s => s.getTracks()).filter(t => t.readyState === "live").length, asked: streams.length, now: innerHeight, low: Math.min(...heights), wanted, title: document.getElementById("capture-title").innerText}; })()`);
+    say(got.asked === 1 && got.live === 0, "one capture, and it is stopped at once", got);
+    say(got.w === size0[0] * size0[2] && Math.abs(got.h - got.low * size0[2]) <= 2, `the frame is as big as the page on this screen (${got.w} by ${got.h}; the page was ${size0[1]} px high, ${got.low} while it was shared)`, {got, size0});
+    say(got.wanted.preferCurrentTab === true && got.wanted.audio === false && got.wanted.video.width.ideal === size0[0] * size0[2], "it asks for this tab, no sound, at the screen's size", got.wanted);
+    const hint = await text("board.capture.hint");
+    say(got.low === size0[1] ? hint === "" : /sharing bar made the page a little shorter/.test(hint), got.low === size0[1] ? "the page did not move" : `the browser's sharing bar moved the page by ${size0[1] - got.low} px, and the sheet says so`, hint);
+    say(got.now === size0[1], "and the page is as it was after that", got);
+    say(got.title === "Send this screen to Claude" && /^From: Work, Now \| To do, Needs you$/.test(await text("board.capture.from")), "it says this screen, and from where", got.title);
+    say(/^About: to-do #25 /.test(await text("board.capture.about")), "one open row: About: to-do #25", await text("board.capture.about"));
+    await png("web-taken.png");
+    // against the browser's own screenshot of the same page at the height it had then
+    const frame = await b.evalJs(`fetch(document.querySelector(".capture-pic img").src).then(() => "", () => "").then(() => { const i = document.querySelector(".capture-pic img"), c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext("2d").drawImage(i, 0, 0); return c.toDataURL("image/png").split(",")[1]; })`);
+    fs.writeFileSync(path.join(out, "web-frame.png"), Buffer.from(frame, "base64"));
+    const W1 = "the row is cut off " + Date.now(), one = await send(W1, "web-sent.png");
+    say(one.length === 1 && one[0].replyTo && one[0].replyTo.kind === "todo" && one[0].replyTo.id === 25, "one message, a reply to to-do #25", one);
+    say(one.length === 1 && one[0].text.includes(`\n(shot from: Work, Now | To do, Needs you; open: to-do #25; ${size0[0]} by ${size0[1]})\n(screenshot: `), "its line: the lanes, the open row, the size", one[0] && one[0].text);
+    const {windowId, bounds} = await b.send("Browser.getWindowForTarget", {});
+    await b.send("Browser.setWindowBounds", {windowId, bounds: {height: bounds.height - (size0[1] - got.low)}}); await sleep(900);
+    await b.evalJs("document.activeElement.blur()"); const real = await png("web-real.png");
+    const apart = await b.evalJs(`Promise.all([${JSON.stringify(frame)}, ${JSON.stringify(real)}].map(d => new Promise((ok, bad) => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d"); g.drawImage(i, 0, 0); ok(g.getImageData(0, 0, c.width, c.height)); }; i.onerror = bad; const s = atob(d), u = new Uint8Array(s.length); for (let k = 0; k < s.length; k++) u[k] = s.charCodeAt(k); i.src = URL.createObjectURL(new Blob([u], {type: "image/png"})); }))).then(([x, y]) => { if (x.width !== y.width || x.height !== y.height) return 100; let n = 0; for (let k = 0; k < x.data.length; k += 4) if (Math.abs(x.data[k] - y.data[k]) > 24 || Math.abs(x.data[k + 1] - y.data[k + 1]) > 24 || Math.abs(x.data[k + 2] - y.data[k + 2]) > 24) n++; return 100 * n / (x.data.length / 4); })`);
+    say(apart < 2, `the picture is the page: ${apart.toFixed(2)}% of its pixels apart from the browser's own screenshot`, apart);
+    await b.send("Browser.setWindowBounds", {windowId, bounds: {height: bounds.height}});
+
+    // ---- the row: taken off, two open, scrolled away, a story's page
+    await load(LANES("agents", "todos") + OPEN(25)); await press("board.capture"); await until(q("board.captureSheet")); await press("board.capture.aboutOff"); await sleep(150);
+    say(!await js(`!!${q("board.capture.about")}`), "× takes the row off"); const W2 = "not about it " + Date.now(), two = await send(W2);
+    say(two.length === 1 && !two[0].replyTo && /open: to-do #25;/.test(two[0].text), "then it is a plain message; the line still names the open row", two);
+    await load(LANES("todos") + OPEN(25, 24)); await press("board.capture"); await until(q("board.captureSheet"));
+    say(!await js(`!!${q("board.capture.about")}`), "two rows open: about neither"); const W3 = "two rows " + Date.now(), three = await send(W3);
+    say(three.length === 1 && !three[0].replyTo && /open: to-do #2[45], to-do #2[45];/.test(three[0].text), "and the line names both", three);
+    await b.send("Browser.setWindowBounds", {windowId, bounds: {height: 640}});
+    await load(LANES("todos") + OPEN(25)); await b.evalJs(`(() => { const r = document.getElementById("row-todo-25"); for (let p = r.parentElement; p; p = p.parentElement) p.scrollTop = p.scrollHeight; })()`); await sleep(300);
+    say(await js(`document.getElementById("row-todo-25").getBoundingClientRect().bottom < 120`), "(the open row is scrolled away)", await js(`document.getElementById("row-todo-25").getBoundingClientRect().bottom`));
+    await press("board.capture"); await until(q("board.captureSheet")); say(!await js(`!!${q("board.capture.about")}`), "a row that is not in the picture is not what it is about"); await press("board.capture.cancel"); await b.send("Browser.setWindowBounds", {windowId, bounds: {height: bounds.height}});
+    await load(LANES("todos")); await b.evalJs(`document.querySelector(".tab-plan")?.click()`); await until(`document.querySelector('[data-testid^="ai.plan.row.acme/"]')`); await b.evalJs(`document.querySelector('[data-testid^="ai.plan.row.acme/"]')?.click()`); await until(`document.getElementById("plan-story")`, 3000);
+    if (await js(`!!document.getElementById("plan-story")`)) {
+      await press("board.capture"); await until(q("board.captureSheet")); const sw = "a story " + Date.now(), about = await text("board.capture.about"), st = await send(sw);
+      say(/^About: story acme\//.test(about) && st.length === 1 && st[0].replyTo && st[0].replyTo.kind === "story" && / Plan, acme\//.test(st[0].text) && !/open:/.test(st[0].text), "a story's page: about that story", {about, st});
+    } else say(false, "a story's page opens");
+
+    // ---- another window picked; a browser that cannot say what it captured
+    await load(LANES("agents") + `navigator.mediaDevices.getDisplayMedia = async () => { const c = document.createElement("canvas"); c.width = 800; c.height = 500; const g = c.getContext("2d"); let n = 0; const t = () => { g.fillStyle = "#345"; g.fillRect(0, 0, 800, 500); g.fillStyle = "#fff"; g.font = "40px sans-serif"; g.fillText("Another window " + n++, 40, 90); }; t(); setInterval(t, 50); const s = c.captureStream(20); streams.push(s); return s; };`);
+    await press("board.capture"); await until(q("board.captureSheet")); await sleep(300);
+    say(await text("board.capture.from") === "From: a window you picked in the browser" && /may not be the board/.test(await text("board.capture.hint")) && await js(`document.getElementById("capture-title").innerText`) === "Send a picture to Claude", "another window: shown, and never called this screen", await text("board.captureSheet"));
+    await png("web-other.png"); const W4 = "other " + Date.now(), four = await send(W4);
+    say(four.length === 1 && /\(shot from: a window picked in the browser; the board showed Work, Now; /.test(four[0].text), "its line says so", four);
+    say(await js(`streams.every(s => s.getTracks().every(t => t.readyState === "ended"))`), "and that capture is stopped too");
+
+    // ---- he says no; then chooses a picture
+    const pic = path.join(out, "web-chosen-source.png"); fs.writeFileSync(pic, Buffer.from(frame, "base64")); const txt = path.join(out, "not-a-picture.txt"); fs.writeFileSync(txt, "words");
+    await start(DENY, LANES("agents", "todos") + OPEN(25)); const n0 = shots;
+    await press("board.capture"); await until(q("board.captureSheet")); await sleep(200);
+    say(/^No picture was taken: the browser was not allowed to/.test(await text("board.capture.none")) && await js(`${q("board.capture.send")}.disabled && !document.querySelector(".capture-pic") && !${q("board.capture.from")}`), "he says no: why, no picture, nothing to send", await text("board.captureSheet"));
+    await png("web-no.png"); await note("typed before"); await press("board.capture.askAgain"); await sleep(600);
+    say(await js(`(${q("board.capture.note")} || {}).value === "typed before"`), "Ask again keeps his note");
+    await chooseFile(txt); await sleep(300); say(/not a picture/.test(await text("board.capture.hint")) && await js(`${q("board.capture.send")}.disabled`), "a file that is no picture is refused in words", await text("board.capture.hint"));
+    await chooseFile(pic); say(await until(`document.querySelector(".capture-pic img") && !${q("board.capture.send")}.disabled`), "a chosen picture is shown"); await sleep(300);
+    say(await text("board.capture.from") === "From: a picture you chose" && /^About: to-do #25/.test(await text("board.capture.about")), "it says it was chosen; the row stays", await text("board.captureSheet"));
+    await png("web-chosen.png"); say(shots === n0, "nothing went up before Send"); const W5 = "chosen " + Date.now(), five = await send(W5);
+    say(five.length === 1 && /\(shot from: a chosen picture; the board showed Work, Now \| To do, Needs you; open: to-do #25; /.test(five[0].text) && five[0].replyTo && five[0].replyTo.id === 25, "its line says so, and it is a reply to the row", five);
+    // Escape goes back to the button it came from
+    await press("board.capture"); await until(q("board.captureSheet")); await b.send("Input.dispatchKeyEvent", {type: "keyDown", key: "Escape", code: "Escape"}); await sleep(200);
+    say(await js(`!${q("board.captureSheet")} && document.activeElement.id === "capture-btn"`), "Escape closes it, the focus back on the camera");
+
+    // ---- no capture in this browser (a phone; a plain http address)
+    for (const [w, h, touch] of [[390, 844, true], [820, 1180, true], [1280, 900, false]]) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: touch}); await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+      await b.send("Emulation.setEmulatedMedia", {features: touch ? [{name: "pointer", value: "coarse"}, {name: "hover", value: "none"}] : [{name: "pointer", value: "fine"}, {name: "hover", value: "hover"}]});
+      await load(LANES("todos") + OPEN(25) + `Object.defineProperty(navigator, "mediaDevices", {value: undefined});`);
+      await b.evalJs(`document.querySelector(".tab-todos:not(.on)")?.click()`); await sleep(400);
+      await b.evalJs(`${q("board.capture")}.click()`); await until(q("board.captureSheet")); await sleep(200);
+      const m = await js(`(() => { const r = ${q("board.capture.choose")}.getBoundingClientRect(), s = ${q("board.capture.send")}.getBoundingClientRect(); return {h: r.height, in: s.bottom <= innerHeight && r.right <= innerWidth, again: !!${q("board.capture.askAgain")}, words: ${q("board.capture.none")}.innerText}; })()`);
+      say(/cannot take the picture by itself/.test(m.words) && !m.again && m.in && m.h >= (touch ? 44 : 36), `${w}: a browser without capture: Choose a picture at once`, m); await png(`web-choose-${w}.png`);
+    }
+
+    // ---- the button on every sheet, with the stand-in for the app (a phone and an iPad) and without
+    const click = id => b.evalJs(`${q(id)}.click()`);
+    const answer = async () => { await until("globalThis.asked > 0", 3000); await b.evalJs("globalThis.asked = 0"); const r = await b.send("Page.captureScreenshot", {format: "jpeg", quality: 70}); await b.evalJs(`window.dispatchEvent(new CustomEvent("nr-native", {detail: {kind: "capture", picture: {mime: "image/jpeg", base64: ${JSON.stringify(r.data)}}}}))`); };
+    const STAND = `globalThis.asked = 0; globalThis.nrNativeStandIn = {features: {capture: true}, postMessage(m) { if (m.op === "capture") globalThis.asked++; }};`;
+    const places = [
+      ["settings", /^Settings, Tokens$/, async () => { await click("board.settingsBtn"); await until(q("board.settingsTab.tokens")); await click("board.settingsTab.tokens"); }, "board.settingsClose"],
+      ["search", /^Search$/, () => click("board.search"), "board.searchClose"],
+      ["changes", /^Changes of (PR|MR) !41$/, async () => { await b.evalJs(`document.querySelector(".tab-changes:not(.on)")?.click()`); await until(q("ai.changes.diff.shop-api!41")); await click("ai.changes.diff.shop-api!41"); await until(q("board.diff.files")); }, "board.diff.close"],
+      ["watcher", /^Watcher run: /, async () => { await b.evalJs(`document.querySelector(".tab-agents:not(.on)")?.click()`); await until(`document.querySelector('[data-testid^="ai.agents.watcher.open"]')`); await b.evalJs(`document.querySelector('[data-testid^="ai.agents.watcher.open"]').click()`); }, "board.watcherCard.close"],
+      ["graph", /^Graph of To do$/, async () => { await click("board.lane.todos.graph"); await until(q("ai.todos.graph.wide")); await click("ai.todos.graph.wide"); }, "board.graphSheet.close"],
+      ["keys", /^Keys$/, () => click("board.keys"), "board.keysClose"],
+    ];
+    for (const size of ["default", "huge"]) for (const [w, h, touch] of [[390, 844, true], [820, 1180, true], [1366, 1024, true], [1280, 900, false]]) {
+      await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: touch}); await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
+      await b.send("Emulation.setEmulatedMedia", {features: touch ? [{name: "pointer", value: "coarse"}, {name: "hover", value: "none"}] : [{name: "pointer", value: "fine"}, {name: "hover", value: "hover"}]});
+      for (const [place, from, go, close] of places) {
+        const tag = `${w} ${size} ${place}`;
+        if (place === "graph" && w <= 820) continue; // Wide is offered only where the sheet is wider than the lane
+        await load(STAND + `localStorage.setItem("board.textSize", "${size}");` + LANES("agents", "todos", "mrs")); await go(); await until(q(`board.capture.${place}`), 4000); await sleep(400);
+        const m = await js(`(() => { const x = ${q(`board.capture.${place}`)}, c = ${q(close)}; if (!x || !c) return null; const r = x.getBoundingClientRect(), k = c.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return {w: r.width, h: r.height, gap: k.left - r.right, dy: Math.abs(r.top - k.top), dh: Math.abs(r.height - k.height), in: r.left >= 0 && k.right <= innerWidth && r.top >= 0 && k.bottom <= innerHeight, hit: !!at && x.contains(at), wrap: k.height > 70}; })()`);
+        say(m && m.in && m.hit && m.gap >= 6 && m.gap <= 10 && m.dy < 1 && m.dh < 1 && !m.wrap && m.w >= 44 && m.h >= (touch ? 44 : 36), `${tag}: the camera beside Close, as tall as it, on screen`, m);
+        await png(`sheet-${place}-${w}-${size}.png`);
+        if (size === "huge" && w !== 390) continue;
+        await click(`board.capture.${place}`); await answer(); const up = await until(q("board.captureSheet"), 3000), f = (await text("board.capture.from")).replace(/^From: /, "");
+        say(up && from.test(f), `${tag}: from "${f}"`, f);
+        if (w === 1280) {
+          const about = await text("board.capture.about"), words = `${place} ` + Date.now(), r = await send(words);
+          say(r.length === 1 && r[0].text.includes(`(shot from: ${f}; `) && (place === "changes" ? /^About: (PR|MR) !41 /.test(about) && r[0].replyTo && r[0].replyTo.kind === "change" : !about && !r[0].replyTo), `${tag}: sent, its line right${place === "changes" ? ", a reply to that row" : ""}`, {about, r});
+          say(await js(`!!${q(close)}`), `${tag}: the sheet is still open after it`);
+        } else { await click("board.capture.cancel"); await sleep(150); say(await js(`document.activeElement.id === "capture-btn-${place}"`), `${tag}: Cancel goes back to it`); }
+      }
+    }
+    // a pairing code or a typed token in Settings is never taken
+    await load(STAND); refuse = true; await load(STAND + `sessionStorage.clear();`, q("board.token")); await sleep(500);
+    say(await js(`!!${q("board.capture.problem")}`), "the problem page has the button");
+    await b.evalJs(`(() => { const t = document.getElementById("token"); t.value = "abc"; t.dispatchEvent(new Event("input", {bubbles: true})); })()`); await sleep(100); await click("board.capture.problem"); await sleep(300);
+    say(/^Not while a token is showing/.test(await text("board.captureLine.text")) && !await js(`!!${q("board.captureSheet")}`), "not while a token is typed", await text("board.captureLine.text"));
+    await b.evalJs(`(() => { const t = document.getElementById("token"); t.value = ""; t.dispatchEvent(new Event("input", {bubbles: true})); })()`); await sleep(100);
+    await click("board.capture.problem"); await answer(); await until(q("board.captureSheet")); say(await text("board.capture.from") === "From: Problem page: This bridge wants its token", "it says which problem", await text("board.capture.from")); await png("sheet-problem-1280.png");
+    const W6 = "a problem " + Date.now(), n1 = shots; await note(W6); await click("board.capture.send"); await sleep(1500);
+    say(await text("board.captureLine.text") === "Screenshot kept. It is sent when the board works again." && shots === n1, "it is kept, and says when it goes; nothing is tried", await text("board.captureLine.text")); await png("problem-kept.png");
+    refuse = false; await b.evalJs(`(() => { const t = document.getElementById("token"); t.value = "abc"; t.dispatchEvent(new Event("input", {bubbles: true})); [...document.querySelectorAll('[data-testid="board.token"] button.send')][0].click(); })()`);
+    say(await until(`/^Sent to Claude/.test((${q("board.captureLine.text")} || {}).innerText || "")`, 12000), "the board works again: it goes by itself", await text("board.captureLine.text")); const six = await row(W6);
+    say(six.length === 1 && /\(shot from: Problem page: This bridge wants its token; /.test(six[0].text), "once, with its line", six);
+    for (const [w, h] of [[390, 844], [820, 1180]]) { refuse = true; await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: true}); await load(STAND, q("board.token")); await sleep(400); await png(`sheet-problem-${w}.png`); refuse = false; }
+    const bad = b.events.filter(e => e.method === "Runtime.exceptionThrown"); say(bad.length === 0, "no error in the page", bad.slice(0, 2));
+  } finally { alive = false; if (serving) await serving; if (b) await b.close(); }
   console.log(failed ? `${failed} FAILED` : "all ok");
   return failed;
 }
@@ -2748,6 +2942,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--worktab") process.exit(await worktabRun(port, process.argv[4] || "shots", process.argv[5] === "--baseline" ? process.argv[6] : null) ? 1 : 0);
   else if (process.argv[3] === "--topbar") process.exit(await topbarRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--capture") process.exit(await captureRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--capture-web") process.exit(await captureWebRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--workbar") process.exit(await workbarRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--uploads") process.exit(await uploadsRun(port, process.argv[4] || "shots", process.argv[5] === "--relay" ? +process.argv[6] : 0) ? 1 : 0);
   else if (process.argv[3] === "--keyboard") process.exit(await keyboardRun(port, process.argv[4] || "shots") ? 1 : 0);

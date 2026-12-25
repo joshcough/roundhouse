@@ -50,6 +50,8 @@ final class RequestBox: @unchecked Sendable {
     /// back on, for an A/B on the device without a build.
     static var hints: Bool { UserDefaults.standard.bool(forKey: "dictationHints") }
     private static let log = Logger(subsystem: "BridgeChat", category: "dictation")
+    /// The app's own names, for the live engine (to-do #3047; `prepare`). Only these, not the whole `words` list.
+    private var names: [String] = []
     /// The largest gap seen this dictation between a word being spoken and its partial arriving (seconds; logged at stop).
     private var worstLag = 0.0
     /// Story #281: the newest spoken word's end so far (uptime), and the segments that have had a result.
@@ -96,6 +98,7 @@ final class RequestBox: @unchecked Sendable {
     public override func start(audio: DictationAudio) {
         guard state != .listening, starting == nil else { return }
         partial = ""
+        if finishing { finishing = false }
         if state != .idle { state = .idle }   // story #323 (code review 4): a last refusal is not this start's
         worstLag = 0
         lastSpoken = 0
@@ -134,7 +137,7 @@ final class RequestBox: @unchecked Sendable {
         // Story #281: the live engine when this iOS has it and its model is here (it is always on the device); else the old one.
         var live: AnyObject?
         if #available(iOS 26, macOS 26, *), UserDefaults.standard.string(forKey: DictationEngine.settingKey) != DictationEngine.recognizer.rawValue {
-            let s = await LiveSession.start()
+            let s = await LiveSession.start(hints: names)
             guard gen == generation else { s?.cancel(); return }   // stopped while it started
             live = s
         }
@@ -274,29 +277,29 @@ final class RequestBox: @unchecked Sendable {
     /// its final (corrected) result before `stop` lets the tasks go. Callbacks of this generation still land meanwhile.
     public override func finish() {
         if state == .listening, let done = liveFinish {
-            let gen = generation
             watcher?.cancel(); watcher = nil
             box.set(nil)
             if audio != nil { audio?.stopDictationAudio(); audio = nil; clip = recorder.take() }
-            state = .idle
             liveFinish = nil
+            waitForLastWords(Self.lastWordsLimit)
             Task { await done() }
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64((Self.finishSeconds + 1) * 1_000_000_000))
-                guard let self, self.generation == gen else { return }
-                self.stop()
-            }
             return
         }
         guard state == .listening, let request else { stop(); return }
-        let gen = generation
         watcher?.cancel(); watcher = nil
         box.set(nil)
         request.endAudio(); self.request = nil
         if audio != nil { audio?.stopDictationAudio(); audio = nil; clip = recorder.take() }
+        waitForLastWords(Self.finishSeconds)
+    }
+
+    /// Listening is over; `finishing` until the last words are in (their reader calls `stop`), at most `seconds`.
+    func waitForLastWords(_ seconds: Double) {
+        let gen = generation
+        finishing = true
         state = .idle
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.finishSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard let self, self.generation == gen else { return }
             self.stop()
         }
@@ -317,9 +320,11 @@ final class RequestBox: @unchecked Sendable {
         tasks = []
         if audio != nil { audio?.stopDictationAudio(); audio = nil; clip = recorder.take() }
         if state == .listening { state = .idle }
+        if finishing { finishing = false }
     }
 
     public override func prepare(modelWords: [String], pronunciations: [DictationPronunciation]) {
+        names = modelWords
         CustomModel.prepare(host: modelWords, pronunciations: pronunciations)
         if #available(iOS 26, macOS 26, *) { LiveSession.prepareModel() }
     }

@@ -115,6 +115,7 @@ public final class PhoneLink: ObservableObject {
         let id = PhoneRelay.randomId(), t = PhoneRelay.nowMs()
         let asig = try approve.sign(Data(PhoneRelay.pairSigText(id: id, t: t, x: xs, device: ds, approve: aps, name: nm).utf8))
         var body: [String: Any] = ["x": xs, "device": ds, "approve": aps, "name": nm, "asig": PhoneRelay.b64u(asig)]
+        if let kind = BridgeDevice.kind { body["deviceKind"] = kind }   // to-do #3047: iPad, iPhone or Mac, whatever its name says
         // pairing again with the same bridge: the bridge drops this device's old pairing, so no stale twin stays (to-do #341)
         if let old = paired, old.relay == p.relay { body["replaces"] = old.channel.pid }
         let since = String(Int(now().timeIntervalSince1970) - 5)
@@ -273,6 +274,7 @@ public final class PhoneLink: ObservableObject {
         let rid = PhoneRelay.randomId()
         var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app, "pv": PhoneRelay.protocolVersion]
         for (k, v) in fields { b[k] = v }
+        if method == "POST", let kind = BridgeDevice.kind { b["deviceKind"] = kind }   // to-do #3047; an older bridge does not read it
         if let body { b["body"] = body }
         if method == "GET", let c = rpcCache[path] { b["etag"] = c.etag }
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "rpc", body: b, device: deviceSigner!)
@@ -289,6 +291,7 @@ public final class PhoneLink: ObservableObject {
         let rid = PhoneRelay.randomId(), split = PhoneRelay.rpcSplit(rid: rid, data: bytes, type: type)
         var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app, "pv": PhoneRelay.protocolVersion]
         for (k, v) in fields { b[k] = v }
+        if let kind = BridgeDevice.kind { b["deviceKind"] = kind }
         b.merge(split.head) { _, new in new }
         let key = SymmetricKey(data: s.channel.key), relay = transport(s.relay)
         do {

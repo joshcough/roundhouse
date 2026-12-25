@@ -13,7 +13,6 @@ module Component.BuildHelpers
   , Kept
   , barText
   , decideBuild
-  , installDevice
   , installRequest
   , knownBuild
   , parseKept
@@ -120,16 +119,9 @@ parseKept s = do
     id <- num r "id" >>= Int.fromNumber
     pure { kind, id, ref: fromMaybe "" (str r "ref"), snippet: fromMaybe "" (str r "snippet") }
 
--- | The device's name as the board knows it: the Mac app's window, else a touch screen as wide as an iPad's.
-installDevice :: { mac :: Boolean, width :: Number } -> String
-installDevice d
-  | d.mac = "Mac app"
-  | d.width >= 700.0 = "iPad"
-  | otherwise = "iPhone"
-
 -- | A tap on the "board differs" notice asks Claude to install the latest app: the message to send, or Nothing when one
--- | went in the last five minutes (`last` 0 = never). One ask is enough; a second tap does not repeat it.
+-- | went in the last five minutes (`last` 0 = never). It names the app and the device (Utils.Meta.deviceKind; "" says none). One ask is enough; a second tap does not repeat it.
 installRequest :: { last :: Number, now :: Number, device :: String } -> Maybe String
 installRequest r
   | r.last > 0.0 && r.now - r.last < 300000.0 = Nothing
-  | otherwise = Just ("Install the latest app on " <> r.device)
+  | otherwise = Just ("Install the latest Roundhouse" <> if r.device == "" then "" else " on my " <> r.device)

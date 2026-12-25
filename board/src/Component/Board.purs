@@ -26,7 +26,7 @@ import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
-import Bridge.MonadBridge (class MonadBridge, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.Capture as CaptureView
 import Component.CaptureHelpers as Capture
 import Component.ShotHelpers (Shot, captured, dropNote, dropSplit, fileLines, fileMax, folderUnread, going, myTurn, outgoingAll, picture, ready, release, screenshot, retryWait, room, shotName, shotPlace, tooMany)
@@ -108,8 +108,8 @@ import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug,
 import Component.Dock as Dock
 import Component.DockAuto (Autos, autoOn, bucket, decodeAutos, drawnDock, encodeAutos, fits)
 import Data.Number.Format (fixed, toStringWith)
-import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, installDevice, installRequest, parseKept, showKept)
-import Utils.Meta (nativeShell)
+import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, installRequest, parseKept, showKept)
+import Utils.Meta (deviceKind)
 import Component.ChangesPanel as ChangesPanel
 import Component.ConnHelpers (connState, connWordsShown, liveRoad, offline, relayLine, relayTried, roadWord)
 import Component.Reconnect (refetchAfter, reconnecting, retryDelay)
@@ -117,7 +117,7 @@ import Component.Outbox (Outgoing, PendingIn, SendCheck(..), answerOf, decodeOut
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, ReplyRows, ticketReply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
+import Component.ChatHelpers (Reply, ReplyRows, ticketReply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), sendsAgain, sendWaitMs, dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -1800,7 +1800,7 @@ handleAction = case _ of
     f <- liftEffect Native.features
     when s0.native (H.modify_ _ { speak = f.dictation, attachMenu = f.attach })
     app <- liftEffect Native.inApp
-    macShell <- liftEffect nativeShell
+    macShell <- (_ == "Mac") <$> liftEffect deviceKind
     share <- liftEffect Tab512.canShare
     H.modify_ _ { hfOffered = f.handsFree, captureWay = Capture.wayOf { app, offered: f.capture, macShell, share } }
     when f.handsFree do
@@ -1925,12 +1925,12 @@ handleAction = case _ of
     liftEffect (Prefs.set "appBarHidden" s.served)
   InstallAsk -> do
     s <- H.get
-    mac <- liftEffect nativeShell
+    device <- liftEffect deviceKind
     now <- liftEffect nowMs
-    case installRequest { last: s.installAskedAt, now, device: installDevice { mac, width: s.width } } of
+    case installRequest { last: s.installAskedAt, now, device } of
       Nothing -> H.modify_ _ { rowNote = Just { text: "Already asked Claude to install", at: s.now } }
       Just text -> do
-        r <- sendMessage text
+        r <- sendTap text
         case r of
           Right _ -> do
             H.modify_ _ { installAskedAt = now, rowNote = Just { text: "Asked Claude to install", at: s.now } }
@@ -2443,9 +2443,11 @@ handleAction = case _ of
   Send -> do
     H.modify_ \st -> st { shots = release st.shots } -- story #512: his press; a screenshot in the tray goes up now, with this message
     s0 <- H.get
-    -- #1999: a second Send while the app waits for dictated words sends the box now (Send is never a dead button)
+    -- #1999: a second Send while the app waits for dictated words sends the box now (Send is never a dead button), but
+    -- not a double tap, which would cut the last words (#3047)
+    now <- liftEffect nowMs
     if not s0.native then handleAction SendNow
-    else if isJust s0.sendWaiting then do
+    else if isJust s0.sendWaiting then when (maybe false (\until -> sendsAgain { now, until, draft: s0.draft, dictated: s0.dictated }) s0.sendWaiting) do
       liftEffect (Native.post (dictationMessage "cancel" ""))
       H.modify_ _ { listening = false, refining = false, micPending = Nothing, dictated = Nothing }
       handleAction SendNow
@@ -2459,8 +2461,7 @@ handleAction = case _ of
         -- P3-R1, as the app's own window: Send stops the microphone and the message goes once the Mac's words are in
         -- (or its wait ran out): the NativeEvent that says listening and refining are over sends it
         when s0.listening (liftEffect (Native.post (dictationMessage "stop" "")))
-        now <- liftEffect nowMs
-        when (s0.sendWaiting == Nothing) (H.modify_ _ { sendWaiting = Just (now + 65000.0) })
+        H.modify_ _ { sendWaiting = Just (now + sendWaitMs) }
   SendNow -> do
     -- #1999 (chat #1947): Send queues. The message leaves the box at once as a pending bubble and goes to the bridge in
     -- order (flushOutbox), again until it lands; the ticks then show Claude picked it up. Send is grey only with

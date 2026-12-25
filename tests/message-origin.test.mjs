@@ -29,6 +29,16 @@ test("originOf: web, the Mac app's window, a relay device by kind or name, an ap
   assert.deepEqual(originOf({app: true}), {road: "app", label: "App"});
   assert.deepEqual(originOf({thisMac: true}), {road: "terminal", label: "Mac terminal"});
   assert.equal(originOf({}), null);
+  // to-do #3047: the kind sent with the message, then the kind kept with the pairing, then the name
+  assert.deepEqual(originOf({app: true, name: "BlueWhale", sent: "iPad"}), {road: "app", label: "iPad", name: "BlueWhale"});
+  assert.deepEqual(originOf({app: true, name: "BlueWhale", kept: "iPhone"}), {road: "app", label: "iPhone", name: "BlueWhale"});
+  assert.equal(originOf({app: true, name: "Old iPhone", sent: "iPad", kept: "Mac"}).label, "iPad");
+  assert.equal(originOf({app: true, name: "Old iPhone", kept: "iPad"}).label, "iPad", "kept with the pairing, over the name");
+  assert.equal(originOf({app: true, name: "BlueWhale", sent: "Mac"}).label, "Mac app");
+  assert.equal(originOf({relay: {name: "BlueWhale"}, sent: "iPad"}).label, "iPad");
+  assert.equal(originOf({relay: {name: "BlueWhale", deviceKind: "iPhone"}}).label, "iPhone");
+  assert.equal(originOf({relay: {name: "A laptop", kind: "browser"}, sent: "iPad"}).label, "Web", "a browser stays Web");
+  for (const sent of ["Toaster", "ipad", "constructor", "", null, ["iPad"]]) assert.equal(originOf({app: true, name: "BlueWhale", sent}).label, "App", "ignored: " + JSON.stringify(sent));
   assert.deepEqual(["iPad Pro", "IPHONE 15", "Test MacBook", "Pixel"].map(deviceLabel), ["iPad", "iPhone", "Mac app", ""]);
 });
 
@@ -61,6 +71,9 @@ test("a bridge records each road: Web, Mac app (window and app's board), the app
   const file = path.join(state, "app-keys.json"), box = appKeysLoad(file);
   const macKey = appKeyIssue(box, {device: "mac-1", app: "chat", name: "test"}, Date.now());
   const padKey = appKeyIssue(box, {device: "pad-1", app: "chat", name: "Test iPad"}, Date.now());
+  const whaleKey = appKeyIssue(box, {device: "pad-2", app: "chat", name: "BlueWhale"}, Date.now()); // an iPad whose name says nothing
+  const keptKey = appKeyIssue(box, {device: "pad-3", app: "chat", name: "GreyWhale", kind: "iPad"}, Date.now());
+  const oldPhoneKey = appKeyIssue(box, {device: "phone-1", app: "chat", name: "RedWhale"}, Date.now());
   appKeysSave(file, box);
   const port = testPort();
   const env = {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", BRIDGE_TESTS_PEER_HEADER: "x-test-peer", NR_TEST_PROFILE: "{}", BRIDGE_DECIDE_ADDR: "", BRIDGE_MAC_CONFIRM: "", BRIDGE_HOSTS: ""};
@@ -77,9 +90,20 @@ test("a bridge records each road: Web, Mac app (window and app's board), the app
     [keyed, {text: "from the Mac app's window", shell: "mac"}, "Mac app"],
     [appB("mac-1", macKey), {text: "app board on this Mac"}, "Mac app"],
     [appB("pad-1", padKey, {"x-test-peer": "100.64.0.20"}), {text: "app board on the iPad"}, "iPad"],
+    [appB("pad-2", whaleKey, {"x-test-peer": "100.64.0.20", "x-nr-device-kind": "iPad"}), {text: "an iPad named BlueWhale"}, "iPad"],
+    [appB("pad-2", whaleKey, {"x-test-peer": "100.64.0.20", "x-nr-device-kind": "Toaster"}), {text: "a kind the bridge does not know"}, "App"],
+    [appB("pad-3", keptKey, {"x-test-peer": "100.64.0.20"}), {text: "an iPad that said so when it paired"}, "iPad"],
+    [appB("phone-1", oldPhoneKey, {"x-test-peer": "100.64.0.20"}), {text: "an older app on an iPhone named RedWhale"}, "iPhone"],
     [appB("other-1", undefined, {"x-test-peer": "100.64.0.20"}), {text: "an unpaired app elsewhere"}, "App"],
     [{"content-type": "application/json"}, {text: "a program on this Mac", app: "chat"}, "Mac terminal"],
   ];
+  // an app from before the kind was sent: its push registration has the Live Activity on only on an iPhone; off says nothing
+  const old = (device, k) => ({"x-nr-app": "chat", "x-nr-device": device, [APP_KEY_HEADER]: k, "x-test-peer": "100.64.0.20", "content-type": "application/json"});
+  for (const [device, k, on, c] of [["phone-1", oldPhoneKey, true, "a"], ["pad-2", whaleKey, false, "b"], ["pad-3", keptKey, true, "c"], ["phone-1", "x".repeat(43), true, "d"]]) {
+    const r = await req("POST", "/v1/apns/register", old(device, k), {app: "chat", bundleId: "com.example.chat", token: c.repeat(64), env: "sandbox", la: {on, details: false, widget: true}});
+    assert.equal(r.status, 200, r.text);
+  }
+  assert.deepEqual(Object.values(appKeysLoad(file).devices).map(d => [d.name, d.kind]).filter(x => x[1]), [["GreyWhale", "iPad"], ["RedWhale", "iPhone"]]);
   for (const [h, b, want] of sends) {
     const r = await req("POST", "/v1/terminal", h, b);
     assert.equal(r.status, 200, b.text + ": " + r.text);

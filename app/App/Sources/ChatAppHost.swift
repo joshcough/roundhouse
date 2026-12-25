@@ -54,7 +54,7 @@ final class ChatAppHost: ChatHost {
 
     /// The suite's own names, for the recognizer's hint list (#1844); the shared list adds the rest.
     func dictationWords() -> [String] {
-        ["Kubernetes", "Blue Moon", "Media Player", "Roundhouse", "NR Chat", "Piano", "Tuner", "Agents panel", "Fable", "Opus", "Sonnet", "worktree",
+        ["Kubernetes", "Blue Moon", "Media Player", "Roundhouse", "NR Chat", "Piano", "Tuner", "Agents panel", "Fable", "Opus", "Sonnet", "worktree", "Game maker",
          "bar line", "bar lines", "meter", "downbeat", "Final Fantasy", "Waltz", "triangle", "note model",
          "TestFlight retro", "TestFlight piano", "TestFlight kubernetes"]
     }

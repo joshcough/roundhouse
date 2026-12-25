@@ -57,7 +57,7 @@ export function allows(rule, actor) {
   return r.includes(actor);
 }
 
-// ---- app keys: STATE_DIR/app-keys.json {devices: {<device>: {hash, app, name, at}}}; only sha256 hashes are kept.
+// ---- app keys: STATE_DIR/app-keys.json {devices: {<device>: {hash, app, name, at, kind?}}}; only sha256 hashes are kept.
 export const hashKey = key => crypto.createHash("sha256").update(String(key)).digest("hex");
 export const validDevice = d => typeof d === "string" && DEVICE_RE.test(d);
 export function appKeysLoad(file) {
@@ -77,11 +77,12 @@ export function appKeyMatches(box, device, key) {
   if (!rec || typeof rec.hash !== "string" || rec.hash.length !== 64) return false;
   return crypto.timingSafeEqual(Buffer.from(hashKey(key)), Buffer.from(rec.hash));
 }
-// A new key for the device (replacing any it had); returns the key itself, which is never stored.
-export function appKeyIssue(box, {device, app, name}, now) {
+// A new key for the device (replacing any it had); returns the key itself, which is never stored. kind: iPad, iPhone or
+// Mac when the app said so (bridge/board.mjs deviceKindOf, checked by the caller), kept for its messages' origin.
+export function appKeyIssue(box, {device, app, name, kind}, now) {
   if (!validDevice(device)) throw Object.assign(new Error("x-nr-device must be 1 to 64 of letters, digits, . : _ -"), {code: 400});
   const key = crypto.randomBytes(32).toString("base64url");
-  box.devices[device] = {hash: hashKey(key), app: clean(app, 40), name: clean(name, 60), at: now};
+  box.devices[device] = {hash: hashKey(key), app: clean(app, 40), name: clean(name, 60), at: now, ...(kind ? {kind} : {})};
   const ids = Object.keys(box.devices).sort((a, b) => (box.devices[b].at || 0) - (box.devices[a].at || 0));
   for (const id of ids.slice(APP_KEYS_MAX)) delete box.devices[id];
   return key;

@@ -74,8 +74,10 @@ enum BoardShell {
 
     /// Run at document start, main frame. Native push wins (the never-both rule): the page has no Notification, so notify.js
     /// draws no chip and polls nothing. `nr-app` is board.css's hook. No token: the page never holds it (D2).
+    /// `nrDeviceKind` is the page's one source for what device this is (to-do #3047).
     static let startScript = """
     window.nrNativeShell = true;
+    window.nrDeviceKind = \(MacShell.jsString(BridgeDevice.kind ?? ""));
     try { delete window.Notification; } catch (_) {}
     try { Object.defineProperty(window, "Notification", {value: undefined, writable: false, configurable: false}); } catch (_) {}
     try { document.documentElement.classList.add("nr-app"); } catch (_) {}

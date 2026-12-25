@@ -14,5 +14,11 @@ export const showFailure = text => () => {
   p.textContent = "The board could not start: " + text;
   document.body.appendChild(p);
 };
-// The Mac app's window sets window.nrNativeShell at document start (app/App/Sources/MacShell.swift startScript).
-export const nativeShell = () => typeof window !== "undefined" && window.nrNativeShell === true;
+// What device the app runs on, "iPhone", "iPad" or "Mac": the app says so at document start (window.nrDeviceKind, BridgeChat's
+// BridgeDevice.kind). "" in a browser. window.nrNativeShell is set by every app, so alone it means the Mac only on the
+// bridge's own page (a Mac app from before nrDeviceKind), never on the app's bundled one (to-do #3047).
+export const deviceKind = () => {
+  if (typeof window === "undefined") return "";
+  if (["iPhone", "iPad", "Mac"].includes(window.nrDeviceKind)) return window.nrDeviceKind;
+  return window.nrNativeShell === true && typeof location !== "undefined" && location.protocol !== "nr-board:" ? "Mac" : "";
+};

@@ -6,7 +6,7 @@ module Test.BuildSpec where
 import Prelude
 
 import Bridge.Api (ApiError(..), bounded)
-import Component.BuildHelpers (BuildVerdict(..), Kept, barText, decideBuild, installDevice, installRequest, knownBuild, parseKept, showKept)
+import Component.BuildHelpers (BuildVerdict(..), Kept, barText, decideBuild, installRequest, knownBuild, parseKept, showKept)
 import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Data.Time.Duration (Milliseconds(..))
@@ -47,12 +47,12 @@ spec = do
       knownBuild "93b7099eddb6c57" `shouldEqual` false
   describe "the app-behind notice's tap asks Claude to install (#1541)" do
     it "the message names the device; a second tap within five minutes sends nothing" do
-      installRequest { last: 0.0, now: 1000.0, device: "iPad" } `shouldEqual` Just "Install the latest app on iPad"
+      installRequest { last: 0.0, now: 1000.0, device: "iPad" } `shouldEqual` Just "Install the latest Roundhouse on my iPad"
+      installRequest { last: 0.0, now: 1000.0, device: "iPhone" } `shouldEqual` Just "Install the latest Roundhouse on my iPhone"
+      installRequest { last: 0.0, now: 1000.0, device: "Mac" } `shouldEqual` Just "Install the latest Roundhouse on my Mac"
+      installRequest { last: 0.0, now: 1000.0, device: "" } `shouldEqual` Just "Install the latest Roundhouse"
       installRequest { last: 1000.0, now: 200000.0, device: "iPad" } `shouldEqual` Nothing
-      installRequest { last: 1000.0, now: 301001.0, device: "iPad" } `shouldEqual` Just "Install the latest app on iPad"
-      installDevice { mac: true, width: 1200.0 } `shouldEqual` "Mac app"
-      installDevice { mac: false, width: 820.0 } `shouldEqual` "iPad"
-      installDevice { mac: false, width: 390.0 } `shouldEqual` "iPhone"
+      installRequest { last: 1000.0, now: 301001.0, device: "iPad" } `shouldEqual` Just "Install the latest Roundhouse on my iPad"
   describe "the bar at the top (#132)" do
     it "a new build: 'A new version is available' with Reload" do
       barText { keyStale: false, newBuild: true, native: false } `shouldEqual` Just "A new version is available"

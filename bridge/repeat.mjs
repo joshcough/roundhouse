@@ -31,7 +31,8 @@ export function sameAsk(a, b) {
 // A row the bridge wrote for a tap on the board, not words he typed (to-do #2476): a step tick, an option pick or an
 // input value ("ticked", "ticked: "Done"") and "sent back to Claude" all carry replyTo.step. The same tap twice is no
 // repeated ask, so such a row never gets a REPEAT line and never counts as the earlier ask.
-export const tapRow = r => !!(r && r.replyTo && typeof r.replyTo === "object" && r.replyTo.step);
+// `tap`: a whole message a button wrote (the board's install notice, to-do #3047).
+export const tapRow = r => !!(r && (r.tap === true || (r.replyTo && typeof r.replyTo === "object" && r.replyTo.step)));
 
 // The ids of his earlier rows (no kind: his own words; taps skipped) within REPEAT_WINDOW_MS of now that say the same as
 // text, oldest first, at most REPEAT_MAX_IDS (the newest kept).
@@ -67,6 +68,7 @@ export function handDevice(origin) {
   return /^ipad/i.test(l) ? "iPad" : /^iphone/i.test(l) ? "iPhone" : "";
 }
 export function deviceLine(m, env = process.env) {
+  if (m && m.tap === true) return ""; // a button's message names the app and the device itself
   const dev = handDevice(m && m.origin);
   return dev && installAsk(m.text, env) ? `DEVICE: sent from ${dev}; "the app" means Roundhouse on that device.` : "";
 }

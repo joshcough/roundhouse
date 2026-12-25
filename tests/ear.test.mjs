@@ -565,4 +565,9 @@ test("the watcher line names the sending device when the row carries its origin 
   assert.equal(formatRows([row(9, {road: "web", label: "We\nb] x"})])[0], "TERMINAL MSG #9 [chat · We b] x]: hi"); // a label cannot start a new line
   assert.equal(formatRows([row(10)])[0], "TERMINAL MSG #10 [chat]: hi"); // an older row, or one with no origin: as before
   assert.equal(formatRows([row(11, null)])[0], "TERMINAL MSG #11 [chat]: hi");
+  // to-do #3047: "App" is a device whose kind nobody said: its own name beside it; a known kind never carries it
+  assert.equal(formatRows([row(12, {road: "app", label: "App", name: "BlueWhale"})])[0], "TERMINAL MSG #12 [chat · App (BlueWhale)]: hi");
+  assert.equal(formatRows([row(13, {road: "app", label: "iPad", name: "BlueWhale"})])[0], "TERMINAL MSG #13 [chat · iPad]: hi");
+  assert.equal(formatRows([row(14, {road: "app", label: "App"})])[0], "TERMINAL MSG #14 [chat · App]: hi");
+  assert.equal(formatRows([row(15, {road: "app", label: "App", name: "x)] y"})])[0], "TERMINAL MSG #15 [chat · App (x y)]: hi", "a name cannot close the tag");
 });

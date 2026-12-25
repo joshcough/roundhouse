@@ -46,6 +46,7 @@ enum MacShell {
     nonisolated static func startScript(token: String?) -> String {
         var js = """
         window.nrNativeShell = true;
+        window.nrDeviceKind = "Mac";
         try { delete window.Notification; } catch (_) {}
         try { Object.defineProperty(window, "Notification", {value: undefined, writable: false, configurable: false}); } catch (_) {}
         """

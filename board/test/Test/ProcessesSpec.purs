@@ -9,10 +9,10 @@ import Bridge.Types.Process (Processes, decodeProcesses)
 import Bridge.Types.Story (Story)
 import Bridge.Types.Todo (Todo)
 import Component.ChatHelpers (replyBody, replyChip)
-import Component.ProcessesList (Line, View, headline, jobName, lineFor, lineTitle, openKey, openReplies, processLines, replyFor, section, sentence, shutKey, stopIds, stopKey, stoppedText, toneOf)
+import Component.ProcessesList (Line, View, headline, jobName, lineFor, lineTitle, openKey, openReplies, processLines, replyFor, ofWork, section, sentence, stillOf, stopIds, stopKey, stoppedText, summary, toneOf, within)
 import Data.Argonaut.Core (stringify)
 import Data.Argonaut.Parser (jsonParser)
-import Data.Array (elem, find, mapMaybe, null)
+import Data.Array (elem, filter, find, mapMaybe, null)
 import Data.Either (hush)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), contains)
@@ -49,7 +49,7 @@ world :: { stories :: Array Story, todos :: Array Todo }
 world = { stories: [], todos: [] }
 
 view :: View
-view = { now, phone: false, folds: [], open: [], filter: "", stopAsk: Nothing, sending: [], note: Nothing, stories: [], todos: [] }
+view = { now, told: [], folds: [], open: [], filter: "", stopAsk: Nothing, sending: [], note: Nothing, stories: [], todos: [] }
 
 facts :: View -> Processes -> Array String
 facts v ps = htmlFacts (HH.div_ (section v ps))
@@ -88,26 +88,43 @@ spec = describe "Processes on the Work tab (story #569)" do
     line "job:b2" (sentence true now) `shouldEqual` "Nothing has come from it for 17m, so it is probably stuck. Claude is told; it is not stopped by itself."
     line "job:b1" (sentence true now) `shouldEqual` "Running for 37m. It is busy now."
     line "job:b3" (sentence true now) `shouldEqual` "It has not started: only a few run on this Mac at once. It is the next one. It has waited 6m."
-  it "on a phone the list is folded until he opens it, but what is wrong shows; anything wider has it open" do
-    let shut = facts (view { phone = true }) some
-    elem "testid=ai.agents.process.job:a1" shut `shouldEqual` true
-    elem "testid=ai.agents.process.job:b2" shut `shouldEqual` true
-    elem "testid=ai.agents.process.job:b1" shut `shouldEqual` false
-    elem "testid=ai.agents.process.job:b1" (facts (view { phone = true, folds = [ openKey ] }) some) `shouldEqual` true
-    elem "testid=ai.agents.process.job:b1" (facts view some) `shouldEqual` true
-    elem "testid=ai.agents.process.job:b1" (facts (view { folds = [ shutKey ] }) some) `shouldEqual` false
-    elem "testid=ai.agents.process.job:b1" (facts (view { phone = true, filter = "export" }) some) `shouldEqual` true
+  it "the list is one shut line at every width that says how many and what is wrong; it opens only when he opens it (#3380)" do
+    let shut = facts view some
+    map (\x -> elem x shut) [ "text=Processes", "text=7", "text=1 left over", "text=1 quiet", "aria-expanded=false" ] `shouldEqual` [ true, true, true, true, true ]
+    any (\k -> elem ("testid=ai.agents.process." <> k) shut) (map _.key lines) `shouldEqual` false
+    let open = facts (view { folds = [ openKey ] }) some
+    map (\k -> elem ("testid=ai.agents.process." <> k) open) (map _.key lines) `shouldEqual` map (const true) lines -- all of them, also a story's
+    elem "testid=ai.agents.process.job:b1" (facts (view { filter = "export" }) some) `shouldEqual` true
     null (section view (some { list = [] })) `shouldEqual` true
+    -- a quiet test that its story's line says is not said a second time; what is left over always is
+    map _.text (summary now [ "b2", "a1" ] some).wrong `shouldEqual` [ "1 left over" ]
+    (summary now [] some).all `shouldEqual` "1 left over, 1 quiet, 3 running, 2 waiting"
+  it "an opened story lists its own, also those of an agent that finished; none: one quiet line in their place (#3380)" do
+    let mine x = map _.key (filter (ofWork x) lines)
+    mine { ids: [ "b2" ], story: Nothing, todos: [] } `shouldEqual` [ "job:b2" ]
+    mine { ids: [], story: Just "Me/Repo#5", todos: [] } `shouldEqual` [ "job:b1" ]
+    mine { ids: [], story: Nothing, todos: [ 7 ] } `shouldEqual` [ "job:b2" ]
+    let own v x = htmlFacts (HH.div_ (within v some { place: "ticket:t", named: false } (ofWork x)))
+    let f = own (view { open = [ "more:process:job:b1@ticket:t" ] }) { ids: [ "b1" ], story: Nothing, todos: [] }
+    map (\x -> elem ("testid=ai.agents." <> x) f) [ "process.job:b1@ticket:t.reply", "process.job:b1@ticket:t.reply.voice", "stop.process:job:b1@ticket:t", "processes.none.ticket:t" ] `shouldEqual` [ true, true, true, false ]
+    stopIds (Just some) "job:b1@ticket:t" `shouldEqual` [ "ui", "wait", "sim-1" ]
+    elem "testid=ai.agents.processes.none.ticket:t" (own view { ids: [ "nobody" ], story: Nothing, todos: [] }) `shouldEqual` true
+    -- opened in its story, it is not opened in the list, and what came of a Stop is said where he pressed it
+    elem "testid=ai.agents.process.job:b1.opened" (facts (view { folds = [ openKey ], open = [ "more:process:job:b1@ticket:t" ] }) some) `shouldEqual` false
+    let said = view { note = Just { id: "process:job:b1@ticket:t", text: "Stopped." } }
+    map (elem "text=Stopped.") [ own said { ids: [ "b1" ], story: Nothing, todos: [] }, facts said some ] `shouldEqual` [ true, false ]
+  it "a job that just finished counts what still runs of it, then that it is left over (#3380)" do
+    map (stillOf now (Just some)) [ "a2", "a1", "b1" ] `shouldEqual` [ { still: 1, left: 0 }, { still: 0, left: 1 }, { still: 0, left: 0 } ]
   it "opened: the state, the last output, Reply with the microphone, and Stop, which asks first and stops all of it" do
     let open = [ "more:process:job:b1", "more:process:one:slot.1" ]
-    let f = facts (view { open = open }) some
+    let f = facts (view { folds = [ openKey ], open = open }) some
     elem "testid=ai.agents.process.job:b1.last" f `shouldEqual` true
     elem "testid=ai.agents.process.job:b1.reply" f `shouldEqual` true
     elem "testid=ai.agents.process.job:b1.reply.voice" f `shouldEqual` true
     elem "testid=ai.agents.stop.process:job:b1" f `shouldEqual` true
     elem "testid=ai.agents.process.one:slot.1.reply" f `shouldEqual` true -- he can ask about what cannot be stopped
     elem "testid=ai.agents.stop.process:one:slot.1" f `shouldEqual` false
-    let asked = facts (view { open = open, stopAsk = Just "process:job:b1" }) some
+    let asked = facts (view { folds = [ openKey ], open = open, stopAsk = Just "process:job:b1" }) some
     elem "testid=ai.agents.stop.confirm.process:job:b1" asked `shouldEqual` true
     elem "testid=ai.agents.stop.process:job:b1" asked `shouldEqual` true -- it keeps its place, so Reply does not move under the finger
     says "Stop all 3" asked `shouldEqual` true
@@ -119,7 +136,7 @@ spec = describe "Processes on the Work tab (story #569)" do
     line "job:b1" (\l -> fromMaybe "" (replyChip { todos: [], agents: [], changes: [], one: "MR" } (replyFor world l))) `shouldEqual` "Re: Test on a simulator, for Export builder"
     line "one:slot.1" (\l -> (replyFor world l).snippet) `shouldEqual` "Waiting for a build, not known for what"
     map (_.reply.ref) (openReplies world [ "more:process:job:b1" ] (Just some)) `shouldEqual` [ "ui" ]
-    line "job:b1" stopKey `shouldEqual` "process:job:b1"
+    line "job:b1" (\l -> stopKey l.key) `shouldEqual` "process:job:b1"
     line "job:b2" (\l -> (jobName world l).ref) `shouldEqual` "To-do #7"
   it "a job's line says that its test waits, its place and how long; nobody else's does" do
     map _.text (lineFor now (Just some) "b3") `shouldEqual` Just "1st in line"

@@ -18,8 +18,8 @@ import Prelude
 import Bridge.Types.Installs (Change(..), Installs, Ready, When(..), allWhen, whenKey)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.Icons (foldChev)
 import Component.Menu as Menu
+import Component.SideLine as SideLine
 import Component.View (testId)
 import Data.Array (all, concatMap, elem, filter, find, length, nub, nubByEq, null, sortWith)
 import Data.Int (toNumber)
@@ -55,13 +55,13 @@ nextMorning tz now = let l = local tz now in toNumber (if l.hours < 5 then l.day
 versions :: Int -> String
 versions n = show n <> " new version" <> (if n == 1 then "" else "s")
 
--- | The line's words. quiet: nothing asks for a tap (all wait for his word, a pause holds them, or Claude is on them).
+-- | The line's words, after its name ("New versions 2 ready"). quiet: nothing asks for a tap (all wait for his word, a pause holds them, or Claude is on them).
 headline :: Number -> Number -> Installs -> { text :: String, note :: String, quiet :: Boolean }
 headline tz now i = case installable now i of
-  [] -> { text: "Asked Claude to install " <> versions (length i.ready), note: "", quiet: true }
-  rs | Just p <- i.pause -> { text: versions (length rs) <> " ready", note: "Installs are paused" <> maybe "" (\t -> " until " <> untilText tz now t) p.until, quiet: true }
-  rs | all (\r -> r.when == WhenISay) rs -> { text: versions (length rs) <> " ready", note: "Waiting until you say so", quiet: true }
-  rs -> { text: versions (length rs) <> " ready", note: "", quiet: false }
+  [] -> { text: show (length i.ready) <> " asked for", note: "Claude installs them", quiet: true }
+  rs | Just p <- i.pause -> { text: show (length rs) <> " ready", note: "Installs are paused" <> maybe "" (\t -> " until " <> untilText tz now t) p.until, quiet: true }
+  rs | all (\r -> r.when == WhenISay) rs -> { text: show (length rs) <> " ready", note: "Waiting until you say so", quiet: true }
+  rs -> { text: show (length rs) <> " ready", note: "", quiet: false }
 
 -- | The number on the Work tab: what is ready where he chose a button. Never for what waits for his word, nor in a pause.
 tabCount :: Number -> Installs -> Int
@@ -78,15 +78,8 @@ section v i
   | null i.ready = []
   | otherwise =
       [ HH.div [ cls [ "bg-jobs", "installs", clsIf open "open", clsIf h.quiet "quiet" ], testId "ai.agents.installs", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "New versions" ]
-          ( [ HH.button
-                [ cls [ "bg-jobs-toggle" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> FoldWatcherGroup openKey, HP.attr (HH.AttrName "aria-expanded") (if open then "true" else "false"), testId "ai.agents.installs.toggle" ]
-                [ foldChev (not open)
-                , HH.span [ cls [ "installs-head" ] ]
-                    ( [ HH.span [ cls [ "bg-jobs-name" ] ] [ HH.text h.text ] ]
-                        <> (if h.note == "" then [] else [ HH.span [ cls [ "installs-note" ], testId "ai.agents.installs.note" ] [ HH.text h.note ] ])
-                    )
-                ]
-            ]
+          ( [ SideLine.line { id: "ai.agents.installs", name: "New versions", n: Nothing, parts: [ { text: h.text, tone: "" } ], hint: if h.note == "" then "of your apps, to install" else h.note, open, searching: false, act: FoldWatcherGroup openKey } ]
+              <> (if open && h.note /= "" then [ HH.p [ cls [ "installs-hint" ], testId "ai.agents.installs.note" ] [ HH.text (h.note <> ".") ] ] else [])
               <> maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], HP.attr (HH.AttrName "role") "alert", testId "ai.agents.installs.error" ] [ HH.text ("Not sent: " <> e) ] ]) v.error
               <> (if open then list else [])
           )

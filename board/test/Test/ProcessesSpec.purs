@@ -73,8 +73,9 @@ spec = describe "Processes on the Work tab (story #569)" do
     elem "testid=ai.agents.stop.process:hung" asked `shouldEqual` false
     elem "testid=ai.agents.processes.note" (facts (view { note = Just { id: "process:hung", text: "Stopped." } }) (some { list = [] })) `shouldEqual` true
   it "a job's line says that its test waits, its place and how long; nobody else's does" do
-    map _.text (lineFor now (Just some) "b2") `shouldEqual` Just "In line for a test: 1st · waiting 6m"
-    map _.text (lineFor now (Just some) "c3") `shouldEqual` Just "Test quiet for 17m" -- the worst first
+    map _.text (lineFor now (Just some) "b2") `shouldEqual` Just "1st in line"
+    map _.spoken (lineFor now (Just some) "b2") `shouldEqual` Just "In line for a test: 1st · waiting 6m"
+    map _.text (lineFor now (Just some) "c3") `shouldEqual` Just "Test quiet 17m" -- the worst first
     stoppedText (Just some) "hung" `shouldEqual` "Stopped: Pictures · node walk.mjs"
     lineFor now (Just some) "zz" `shouldEqual` Nothing
     lineFor now Nothing "b2" `shouldEqual` Nothing

@@ -773,7 +773,7 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .amsg.main { background: var(--panel2); }
 .amsg .who { font-size: 11px; font-weight: 600; }
 .report, .result { font-size: 13px; }
-.result { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; } .result-part .k { font-size: 12px; font-weight: 600; color: var(--dim); margin-bottom: 2px; }
+.result { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; } .result-part .k { font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--text) 78%, var(--panel)); margin-bottom: 2px; }
 .md { white-space: normal; }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md blockquote, .md pre { margin: 0 0 6px; }

@@ -893,7 +893,7 @@ renderOpen ph folds ws p =
       ( (if hasChanges a then [ HH.div [ cls [ "chips", "diff-chips" ] ] (changesChip a false) ] else [])
           <> where_ a
           <> (if firstHead0 == "" && not (null acts) then [ section "This row" ] else [])
-          <> maybe [] (\r -> [ section "Result", HH.div [ cls [ "result" ], testId ("ai.agents.result." <> a.id) ] (resultPart "What changed" r.summary <> resultPart "Proved by" r.proof <> resultPart "Left to do" r.notDone <> resultPart "Question" r.question) ]) result
+          <> maybe [] (\r -> [ section "Result", HH.div [ cls [ "result" ], testId ("ai.agents.result." <> a.id) ] (resultPart "What changed" r.summary <> resultPart "Proved by" r.proof <> resultPart "Left to do" (if r.notDone == "" then "Nothing reported." else r.notDone) <> resultPart "Question" r.question) ]) result
           <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (mapWithIndex (stepItem a) a.steps) ])
           <> (case A.last a.pastRuns of
                 Just r | a.sentBack /= Nothing, not (null r.steps) -> [ section "Before it was sent back", HH.ol [ cls [ "agent-steps", "past-steps" ], testId ("ai.agents.pastSteps." <> a.id) ] (map pastItem r.steps) ]

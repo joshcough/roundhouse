@@ -255,11 +255,11 @@ struct FoundationModelsBackend: LocalBackend {
                     switch e {
                     case .exceededContextWindowSize: cont.yield(.error("That was too long for the on-device model. Try a shorter question."))
                     case .guardrailViolation, .refusal: cont.yield(.error("The on-device model declined that question."))
-                    default: cont.yield(.error("The on-device model could not answer (\(e.localizedDescription))."))
+                    default: cont.yield(.error("The AI built into this device could not answer. Try again, or choose another one in Settings."))
                     }
                     cont.finish()
                 } catch {
-                    cont.yield(.error("The on-device model could not answer (\(error.localizedDescription))."))
+                    cont.yield(.error("The AI built into this device could not answer. Try again, or choose another one in Settings."))
                     cont.finish()
                 }
             }

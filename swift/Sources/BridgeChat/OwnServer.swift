@@ -10,7 +10,12 @@ public enum OwnServer {
         public var isMac: Bool { models.contains { $0.hasPrefix("claude-code") } }
     }
     /// Why it did not work, in words with the next step in them.
-    public struct Trouble: Error, Equatable { public let words: String }
+    public struct Trouble: Error, Equatable {
+        public let words: String
+        /// Nothing answered at all.
+        var silent = false
+        var wantsPassword = false
+    }
 
     static let lmStudioPort = 1234, ollamaPort = 11434
 
@@ -48,7 +53,7 @@ public enum OwnServer {
     }
 
     static func name(_ u: URL) -> String { u.port == ollamaPort ? "Ollama" : u.port == lmStudioPort ? "LM Studio" : unnamed }
-    static let unnamed = "Your AI server"
+    static let unnamed = "The AI on your computer"
     /// The models that can talk: one for embedding answers no question.
     static func talking(_ ids: [String]) -> [String] { ids.filter { !$0.lowercased().contains("embed") } }
 
@@ -77,15 +82,46 @@ public enum OwnServer {
             case nil: break
             }
         }
-        return .failure(Trouble(words: trouble(worst?.0 ?? first, worst?.1 ?? .unreachable)))
+        let e = worst?.1 ?? .unreachable
+        return .failure(Trouble(words: trouble(worst?.0 ?? first, e), silent: e == .unreachable || e == .timeout, wantsPassword: e.wantsPassword))
+    }
+
+    /// The model to use: the likeliest that really answers a small question, of at most four. nil: none does.
+    static func talker(_ f: Found, password: String, saved: String?, transport: ChatTransport?) async -> String? {
+        let ids = talking(f.models), p = provider(f.address), first = p.pick(ids, saved: saved)
+        for id in ([first] + ids.filter { $0 != first }).filter({ !$0.isEmpty }).prefix(4) {
+            let c = AIConnect.config(of: .init(provider: p, password: password.isEmpty ? nil : password, model: id), base: nil)
+            if await answers(transport.map { BridgeClient(config: c, transport: $0) } ?? BridgeClient(config: c)) { return id }
+        }
+        return nil
+    }
+    /// A refusal is a no. A large model that is still loading after a while is a yes: the chat waits longer than this page.
+    private static func answers(_ client: BridgeClient) async -> Bool {
+        await withTaskGroup(of: Bool.self) { g in
+            g.addTask {
+                let body = client.body(system: "", messages: [.object(["role": .string("user"), "content": .string("Say hi.")])], tools: [])
+                do {
+                    for try await e in client.stream(body: body, job: UUID().uuidString) { if case .error = e { return false }; return true }
+                    return false
+                } catch { return false }
+            }
+            g.addTask { try? await Task.sleep(nanoseconds: 40_000_000_000); return true }
+            let r = await g.next() ?? false
+            g.cancelAll()
+            return r
+        }
     }
 
     static func trouble(_ u: URL, _ e: BridgeError) -> String {
         switch e {
-        case .http(401, _), .http(403, _): return "It wants a password. Open \u{201C}It asks for a password\u{201D} below, type it there and try again."
+        case .http(401, _), .http(403, _): return "It wants a password. Type it here and try again."
         case .http(let s, _): return "Something answers there, but not like an AI server (\(s)). Check the address."
         case .badResponse: return "Something answers there, but it is not an AI server. Check the address."
         default: return "Nothing answers at \(u.host ?? "that address"). Is the server switched on there, and is this device on the same Wi-Fi? If you were just asked about your local network, choose Allow and try again."
         }
     }
+}
+
+private extension BridgeError {
+    var wantsPassword: Bool { if case .http(let c, _) = self { return c == 401 || c == 403 }; return false }
 }

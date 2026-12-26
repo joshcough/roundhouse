@@ -82,6 +82,8 @@ final class AccountsPageTests: XCTestCase {
         one.front(); XCTAssertEqual(one.page.who, .mac, "chosen in one app, so in the others")
         one.page.pickModel("big-model"); one.page.tap(.server); one.page.forgetServer()
         XCTAssertEqual(one.page.who, .mac, "without the server the Mac goes on")
+        await one.page.connect(address: "http://half:1234", password: "")
+        XCTAssertEqual(one.accounts.server?.model, "talks", "a model that refuses a test question is passed over")
     }
 
     func testTheServerGetsNoneOfTheBridgesHeadersAndNoRelay() throws {
@@ -104,11 +106,17 @@ final class AccountsPageTests: XCTestCase {
         XCTAssertEqual(a.page.who, .server, "an AI server typed as a Mac"); XCTAssertEqual(a.page.macs.count, 0)
         await a.page.connect(address: "http://desk:8788", password: "t")
         XCTAssertEqual(a.page.who, .mac, "a Mac typed as an AI server"); XCTAssertEqual(a.profiles.active.token, "t"); XCTAssertEqual(a.profiles.profiles.count, 1, "the empty entry is gone")
-        for (typed, say) in [("", "Type the address"), ("http://ai.example.com:1234", "https://"), ("nobody.local", "Nothing answers at nobody.local"), ("http://locked:1234", "password"), ("http://empty:1234", "no model yet")] {
+        for (typed, say) in [("", "Type the address"), ("http://ai.example.com:1234", "https://"), ("nobody.local", "Nothing answers at nobody.local"), ("http://locked:1234", "password"), ("http://empty:1234", "no model that can talk"), ("http://mute:1234", "none of its models answered")] {
             await a.page.connect(address: typed, password: "")
             XCTAssertTrue(a.page.trouble?.contains(say) == true, "\(typed): \(a.page.trouble ?? "nothing said")")
             XCTAssertEqual(a.page.who, .mac)
         }
+        XCTAssertTrue(a.page.asksPassword, "the box for the password opened by itself")
+        a.page.adding = true
+        await a.page.connect(address: "nobody.local", password: "")
+        XCTAssertTrue(a.page.trouble?.contains("Is Roundhouse running on that Mac") == true, "a Mac is asked for in a Mac's words")
+        a.page.adding = false
+        XCTAssertNil(a.page.trouble)
         XCTAssertEqual(OwnServer.addresses("https://ai.example.com/v1").map(\.absoluteString), ["https://ai.example.com"])
     }
 
@@ -125,6 +133,7 @@ final class AccountsPageTests: XCTestCase {
         XCTAssertEqual(one.page.who, .key); XCTAssertNil(one.key.get(), "it is kept in the shared place alone")
         let two = app("Two")
         XCTAssertEqual(two.page.who, .key); XCTAssertEqual(AIConnect.saved, .openai); XCTAssertNil(AIConnect.model)
+        XCTAssertEqual(two.page.afterwards(without: .key), ""); one.front(); XCTAssertEqual(one.page.afterwards(without: .key), " Your Mac answers then."); two.front()
         XCTAssertFalse(AIConnect.consented(.openai), "each app asks once before it sends")
         try AIConnect.save(.anthropic, key: "sk-made-up-2", model: "m2")
         one.front()
@@ -165,13 +174,21 @@ private final class Desk: ChatTransport, @unchecked Sendable {
     func send(_ req: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
         let u = req.url!, at = "\(u.host ?? ""):\(u.port ?? 80)"
         func models(_ ids: [String]) -> (Int, String) { (200, #"{"data":[\#(ids.map { #"{"id":"\#($0)"}"# }.joined(separator: ","))]}"#) }
-        let a: (Int, String)
+        var a: (Int, String)
+        if u.path.hasSuffix("/chat/completions") {
+            let body = String(decoding: req.httpBody ?? Data(), as: UTF8.self)
+            if at == "mute:1234" || body.contains("refuses") { a = (400, #"{"error":{"message":"does not support chat"}}"#) }
+            else { a = (200, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}") }
+            return (a.0, AsyncThrowingStream { $0.yield(a.1); $0.yield(""); $0.yield("data: [DONE]"); $0.yield(""); $0.finish() })
+        }
         switch at {
         case _ where down: throw URLError(.cannotConnectToHost)
         case "desk:8788", "office:8788", "built:8788": a = models(["claude-code-sonnet", "claude-code-opus"])
         case "192.168.1.20:1234": a = models(["text-embed-1", "small-model", "big-model"].sorted())
         case "locked:1234": a = (401, "{}")
-        case "empty:1234": a = models([])
+        case "empty:1234": a = models(["nomic-embed-text"])
+        case "mute:1234": a = models(["m1"])
+        case "half:1234": a = models(["refuses", "talks"].reversed())
         default: throw URLError(.cannotConnectToHost)
         }
         return (a.0, AsyncThrowingStream { $0.yield(a.1); $0.finish() })

@@ -242,6 +242,8 @@ public struct ConnectAIView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let onDevice: (() -> Void)?
     let otherServer: (() -> Void)?
+    /// The sheet is for the key alone (a page before it had the choice): no way back to other ways, and it closes when the key works.
+    private var keyOnly: Bool { onDevice == nil && otherServer == nil }
 
     /// `onDevice`: the app picks its on-device model (nil: it has none, no row; its words: `AIConnect.thisDeviceWords`).
     /// `onDeviceInUse`: that model answers now. `otherServer`: the app's own server settings (nil hides the row); the sheet
@@ -268,6 +270,8 @@ public struct ConnectAIView: View {
                 .onChange(of: model.result) { _, r in
                     if r != .none { withAnimation { reader.scrollTo(Self.resultId, anchor: .center) } }
                 }
+                // a pasted key: the button comes out from under the keyboard
+                .onChange(of: model.canTest) { _, can in if can { withAnimation { reader.scrollTo(BridgeChatID.connectTest, anchor: .bottom) } } }
             }
             .background(Night.bg)
             .navigationTitle(pasting ? "Paste a key" : "Connect your AI")
@@ -277,16 +281,17 @@ public struct ConnectAIView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             #endif
             .toolbar {
-                if pasting {
+                if pasting, !keyOnly {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Back") { pasting = false; model.cancelRemove() }.frame(minHeight: 44).accessibilityIdentifier(BridgeChatID.connectBack)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.frame(minHeight: 44).accessibilityIdentifier(BridgeChatID.connectDone)
+                    Button(keyOnly ? "Cancel" : "Done") { dismiss() }.frame(minHeight: 44).accessibilityIdentifier(BridgeChatID.connectDone)
                 }
             }
         }
+        .onChange(of: model.result) { _, r in if keyOnly, r == .works { dismiss() } }
         .tint(Night.accentText)
         .foregroundStyle(Night.text)
         .preferredColorScheme(.dark)
@@ -394,11 +399,14 @@ public struct ConnectAIView: View {
             .textContentType(.password)
             #endif
             .autocorrectionDisabled()
+            .submitLabel(.go)
+            .onSubmit { if model.canTest { Task { await model.test() } } }
             .accessibilityIdentifier(BridgeChatID.connectKey)
         Button { Task { await model.test() } } label: { Text("Test and save") }
             .buttonStyle(NightButton(kind: .primary))   // the sheet's one Primary; Disabled until a company and a key
             .disabled(!model.canTest)
             .accessibilityIdentifier(BridgeChatID.connectTest)
+            .id(BridgeChatID.connectTest)
             .accessibilityValue(model.canTest ? "enabled" : "disabled")
         if let needs = model.testNeeds {   // why it is Disabled, in words, right under it
             Text(needs).font(.footnote).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)

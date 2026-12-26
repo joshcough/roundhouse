@@ -56,7 +56,12 @@ public final class AccountsModel {
     public private(set) var fresh = false
     /// Why the last set-up did not work, and whether one runs.
     public private(set) var trouble: String?
+    /// "Add another Mac" is open: its trouble belongs there.
+    var adding = false { didSet { trouble = nil } }
+    /// The box for an AI server's password is open; it opens by itself when one is wanted.
+    var asksPassword = false
     public private(set) var working = false
+    public private(set) var workingWords = "Looking\u{2026}"
     /// The models the AI server has, when the page has asked.
     public private(set) var models: [String] = []
     /// Bumped when the list of Macs changed (it is no Observable).
@@ -82,7 +87,11 @@ public final class AccountsModel {
         return (host.profiles?.profiles ?? []).filter { isMac($0) }
     }
     private func isMac(_ p: BridgeProfile) -> Bool { !p.url.isEmpty || (!host.simple && p.pairing != nil) || (host.builtInMac && !p.viaRelay) }
-    public var liveMac: BridgeProfile? { _ = macStamp; return host.profiles.map(\.active).flatMap { isMac($0) ? $0 : nil } }
+    public var liveMac: BridgeProfile? { _ = macStamp; 
+        // while a code is scanned the live entry is an empty one: the page goes on about the Mac that was there
+        if let b = before, let p = host.profiles?.profiles.first(where: { $0.id == b.live }), isMac(p) { return p }
+        return host.profiles.map(\.active).flatMap { isMac($0) ? $0 : nil }
+    }
     /// The one built into this build: it has no address of its own, so there is nothing to share or to forget.
     public func isBuiltIn(_ p: BridgeProfile) -> Bool { host.builtInMac && p.url.isEmpty && p.pairing == nil }
     func road(_ p: BridgeProfile) -> String {
@@ -113,7 +122,28 @@ public final class AccountsModel {
         guard let l = host.profiles, let gone = l.profiles.first(where: { $0.id == p.id }), !isBuiltIn(gone) else { return }
         l.forget(gone.id, next: l.profiles.first { $0.id != gone.id && isMac($0) }?.id)
         host.forgot?(gone)
-        macMoved(); answers.heard(); fresh = false; check()
+        macMoved(); next()
+    }
+    /// Who answers when this one is gone: another that is set up, so nobody is left without an answer they already had.
+    func successor(without w: Answerer) -> Answerer? {
+        if w == .mac, macs.count > 1 || macs.contains(where: { isBuiltIn($0) }) { return .mac }
+        return [.mac, .server, .key, .device].first { $0 != w && answers.can($0) }
+    }
+    /// The end of a Forget's question: what happens then.
+    public func afterwards(without w: Answerer) -> String {
+        guard answers.who == w, let n = successor(without: w) else { return "" }
+        switch n {
+        case .mac: return w == .mac && macs.contains(where: { isBuiltIn($0) }) ? " The Mac built into this version of the app answers then." : " Your \(w == .mac ? "other " : "")Mac answers then."
+        case .server: return " The AI on your computer answers then."
+        case .key: return " \(AIConnect.saved?.name ?? "Your AI company") answers then."
+        case .device: return " The AI built into this \(Self.device) answers then."
+        }
+    }
+    /// After something was taken out: the next one that is set up answers.
+    private func next() {
+        answers.heard(); fresh = false; trouble = nil
+        if answers.who == nil, let n = [Answerer.mac, .server, .key, .device].first(where: { answers.can($0) }) { try? answers.choose(n) }
+        check()
     }
 
     /// "Scan the code": an empty entry becomes the live one, because a scan pairs the live one. `scanEnded` puts the old one
@@ -144,6 +174,9 @@ public final class AccountsModel {
         if answers.can(w) || (w == .server && host.simple && hasMac) { connected(w == .server && !answers.can(.server) ? .mac : w, fresh: false) }
         else { settingUp = settingUp == w ? nil : w }
     }
+    /// The computer that answers got another address.
+    public func change() { trouble = nil; settingUp = .server }
+    public func keepAddress() { trouble = nil; settingUp = nil }
     private func connected(_ w: Answerer, fresh f: Bool = true) {
         do { try answers.choose(w) } catch { trouble = words(error); return }
         settingUp = nil; trouble = nil; fresh = f
@@ -157,10 +190,12 @@ public final class AccountsModel {
     /// server, whichever box it was typed in.
     public func connect(address: String, password: String) async {
         guard !working else { return }
-        working = true; trouble = nil
+        working = true; trouble = nil; workingWords = "Looking\u{2026}"
         defer { working = false }
         switch await OwnServer.find(address, password: password, transport: transport) {
-        case .failure(let t): trouble = t.words
+        case .failure(let t):
+            if t.wantsPassword { asksPassword = true }
+            trouble = t.silent && (settingUp == .mac || adding) ? "Nothing answers at \(address.trimmingCharacters(in: .whitespaces)). Is Roundhouse running on that Mac, and is this \(Self.device) on the same Wi-Fi?" : t.words
         case .success(let f) where f.isMac:
             let url = f.address.absoluteString
             if let take = host.takeComputer { take(url, password) }
@@ -174,8 +209,11 @@ public final class AccountsModel {
             }
             macMoved(); connected(.mac)
         case .success(let f):
-            guard let model = Optional(AIProvider.ownServer(name: "", address: f.address).pick(f.models, saved: accounts.server?.model)), !model.isEmpty else {
-                trouble = "\(OwnServer.name(f.address)) answers, but it has no model yet. Download one there, then try again."
+            workingWords = "Asking it a test question\u{2026}"
+            guard let model = await OwnServer.talker(f, password: password, saved: accounts.server?.model, transport: transport) else {
+                let name = OwnServer.name(f.address)
+                trouble = (name == OwnServer.unnamed ? "It" : name) + (OwnServer.talking(f.models).isEmpty ? " is there, but it has no model that can talk yet. Load one there, then try again."
+                                                                                                             : " is there, but none of its models answered a test question. Load another one there, then try again.")
                 return
             }
             // an address that was taken for a Mac before (a shop build had one box for both)
@@ -193,8 +231,8 @@ public final class AccountsModel {
         do { try accounts.saveServer(s) } catch { trouble = words(error) }
         answers.heard()
     }
-    public func forgetServer() { do { try accounts.removeServer() } catch { trouble = words(error) }; models = []; fresh = false; answers.heard(); check() }
-    public func removeKey() { do { try AIConnect.disconnect() } catch { trouble = words(error) }; fresh = false; answers.heard(); check() }
+    public func forgetServer() { do { try accounts.removeServer() } catch { trouble = words(error) }; models = []; next() }
+    public func removeKey() { do { try AIConnect.disconnect() } catch { trouble = words(error) }; next() }
     public func setDifferent(_ on: Bool) { answers.setDifferent(on); fresh = false; check() }
 
     public func signOutEverything() {
@@ -210,13 +248,15 @@ public final class AccountsModel {
 
     /// Asks the one in use for its models: the smallest question both a Mac and an AI server answer. A company is not asked
     /// just because the page opened.
-    public func check() {
+    /// `quiet`: while the page is open it looks again now and then, without a flicker.
+    public func check(quiet: Bool = false) {
+        if quiet, working || who != .mac && who != .server { return }
         ask += 1
         let n = ask, w = answers.who
         guard w == .mac || w == .server else { health = w == nil ? .unknown : .answers; return }
         guard let cfg = w == .mac ? host.macConfig() : AIConnect.serverConfig(BridgeConfig(baseURL: URL(string: "https://unused.invalid")!, sessionKey: "")) else { return }
         if transport == nil, UITestLaunch.active { health = .unknown; return }   // no test asks anybody's Mac
-        health = .asking
+        if !quiet { health = .asking }
         Task { [weak self, transport] in
             let client = transport.map { BridgeClient(config: cfg, transport: $0) } ?? BridgeClient(config: cfg)
             let now: Health, ids: [String]
@@ -228,10 +268,15 @@ public final class AccountsModel {
         }
     }
     static func silentWords(_ w: Answerer, _ e: BridgeError, _ c: BridgeConfig, simple: Bool) -> String {
-        if w == .server { return e.words(for: c.provider) }
+        if w == .server {
+            switch e {
+            case .unreachable, .timeout, .interrupted: return "Nothing is lost: it is still set up. Is it open on your computer, with its server switched on?"
+            default: return e.words(for: c.provider)
+            }
+        }
         let it = simple ? "Your computer" : "Your Mac"
         switch e {
-        case .http(401, _), .http(403, _): return "\(it) wants its password. It is under Details."
+        case .http(401, _), .http(403, _): return "\(it) wants its password. It is under Details, Advanced."
         case .http(let s, _): return "\(it) answered with an error (\(s))."
         case .badResponse: return "\(it) sent something unreadable."
         default: return "Nothing is lost: it is still connected. Is \(simple ? "it" : "the Mac") on, awake and online?"
@@ -248,14 +293,16 @@ public final class AccountsModel {
     var hasOtherApps: Bool { apps.count > 1 }
     var isPrivate: Bool { if case .privateOnly = accounts.state { return true }; return false }
 
+    public var isSilent: Bool { if case .silent = health { return true }; return false }
+
     public var title: String {
-        let quiet: Bool = { if case .silent = health { return true }; return false }()
+        let quiet = isSilent
         switch who {
         case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers here")
                                       : (quiet ? "Your Mac does not answer right now" : "Claude on your Mac answers here")
         case .server: let n = accounts.server.map { $0.name == OwnServer.unnamed ? "The AI" : $0.name } ?? "The AI"
             return quiet ? "\(n) on your computer does not answer right now" : "\(n) on your computer answers here"
-        case .device: return "The AI built into this \(Self.device) answers here"
+        case .device: return "The AI built into this \(Self.device) answers questions about the app"
         case .key: return "\(AIConnect.saved?.name ?? "The company") answers here"
         case nil: return "Who should answer you?"
         }
@@ -282,29 +329,29 @@ public final class AccountsModel {
         case .mac: return "Claude on my Mac"
         case .server: return "An AI on my computer"
         case .device: return "The AI built into this \(Self.device)"
-        case .key: return "An AI company, with a key"
+        case .key: return "An AI company"
         }
     }
     public func line(_ w: Answerer) -> String {
         switch w {
-        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is connected. It costs nothing here." : "For a Mac on which Claude and Roundhouse already run."
+        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). It costs nothing here." : "For a Mac on which Claude and Roundhouse already run."
         case .server:
             if let s = accounts.server { return (s.name == OwnServer.unnamed ? "It is connected, with " : "\(s.name), with ") + "\(s.model)." }
             if host.simple, hasMac { return "Your computer is connected." }
-            return "LM Studio or Ollama, free programs that run an AI on a computer of yours."
+            return "Free. For a computer that runs an AI with a program like LM Studio or Ollama."
         case .device: return AIConnect.thisDeviceWords
         case .key:
             if let p = AIConnect.saved { return "Your \(p.name) key is here. Each question costs a little." }
-            return hasMac || answers.can(.server) ? "A key is like a password you buy from an AI company. Nobody with \(host.simple ? "an AI on their computer" : "a Mac") needs one."
-                          : "Works anywhere. You make an account with the company, copy its key into this app, and pay it for what you use, usually cents."
+            return hasMac || answers.can(.server) ? "It gives you a key, a long password, that you paste here, and you pay it for what you use. Nobody with \(host.simple ? "an AI on their computer" : "a Mac") needs one."
+                          : "ChatGPT, Claude or Gemini. You make an account with the company and pay it for what you use, usually cents. It gives you a key, a long password, that you paste here."
         }
     }
 
     /// What is in the shared place, by name: "0 accounts" would tell nobody anything.
     public var contents: [String] {
         var l = macs.map { isBuiltIn($0) ? "Your Mac, built into this version of the app. It is not shared." : "Your \(host.simple ? "computer" : "Mac"): \($0.name)" }
-        if let s = accounts.server { l.append(s.name == OwnServer.unnamed ? "Your AI server, at \(s.address)" : "Your AI server: \(s.name)") }
-        if let p = AIConnect.saved { l.append("Your key: \(p.name)") }
+        if let s = accounts.server { l.append(s.name == OwnServer.unnamed ? "The AI on your computer, at \(s.address)" : "The AI on your computer: \(s.name)") }
+        if let p = AIConnect.saved { l.append("Your key from \(p.name)") }
         if accounts.github != nil { l.append("Your GitHub") }
         return l
     }

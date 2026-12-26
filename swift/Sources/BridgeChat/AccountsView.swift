@@ -1,5 +1,8 @@
 import Accounts
 import SwiftUI
+#if canImport(UIKit)
+import AVFoundation
+#endif
 
 /// The settings page "Who should answer you?", the same in every app of the team. Connected: one calm line that says who
 /// answers and what it is used for. Not connected: the question and a few big choices, one line each. Everything technical
@@ -12,14 +15,16 @@ public struct AccountsView: View {
     @State private var sharing = false
     @State private var address = ""
     @State private var password = ""
-    @State private var asksPassword = false
     @State private var typing = false       // the Mac by its address instead of its code
-    @State private var adding = false
     @State private var question: Question?
     @State private var renaming = false
     @State private var newName = ""
     @State private var keySheet = false
     @State private var scanning = false
+    @State private var approving = false
+    @State private var advanced = false
+    @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 32
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Question: Equatable { case mac(UUID), server, key, everything }
 
@@ -29,25 +34,28 @@ public struct AccountsView: View {
         _ = AIConnectStamp.shared.n
         return VStack(alignment: .leading, spacing: 16) {
             if let who = model.who { answering(who) } else { asking }
-            if let g = model.host.gitHub?() { gitHub(g) }
             sharingFold
         }
         .fixedSize(horizontal: false, vertical: true)   // every row at its full height: a frame's minimum would let it be squeezed to that
-        .frame(maxWidth: 680, alignment: .leading)
+        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 680, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(Night.text)
         .tint(Night.accentText)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccountsID.page)
-        .task { model.check() }
-        .onChange(of: model.who) { _, _ in others = false; details = false; adding = false; question = nil }
+        .task {
+            model.check()
+            while !Task.isCancelled { try? await Task.sleep(nanoseconds: 8_000_000_000); if !Task.isCancelled { model.check(quiet: true) } }
+        }
+        .onChange(of: model.who) { _, _ in others = false; details = false; advanced = false; model.adding = false; question = nil }
         .connectAISheet(isPresented: $keySheet, onDismiss: { model.keySheetClosed() }) { ConnectAIView() }
         #if canImport(UIKit)
-        .sheet(isPresented: $scanning, onDismiss: { model.scanEnded() }) {
+        .sheet(isPresented: $scanning, onDismiss: { model.scanEnded() }) { if let link = model.host.link { ScanSheet(link: link) } }
+        .sheet(isPresented: $approving) {
             if let link = model.host.link {
                 NavigationStack {
                     PhoneApprovalsView(link: link)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { scanning = false }.accessibilityIdentifier(BridgeChatID.relayPairDone) } }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { approving = false }.accessibilityIdentifier(BridgeChatID.relayPairDone) } }
                 }
             }
         }
@@ -61,24 +69,27 @@ public struct AccountsView: View {
             card {
                 let silent: String? = { if case .silent(let w) = model.health { return w }; return nil }()
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: silent == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(silent == nil ? Night.ok : Night.warn).accessibilityHidden(true)
+                    // the device's own AI knows the app and nothing of the work in it: that is no tick
+                    Image(systemName: who == .device ? symbol(.device) : silent == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(who == .device ? Night.accentText : silent == nil ? Night.ok : Night.warn).accessibilityHidden(true)
                     Text(model.title).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(AccountsID.title).accessibilityAddTraits(.isHeader)
                 }
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
                 if model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
-                else if silent == nil, who != .device { words("Nothing else to set up.") }
                 flow {
                     if silent != nil {
                         Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again)
                     } else if let open = model.host.openChat {
-                        Button("Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
+                        Button(who == .device ? "Ask about the app" : "Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
                     }
                 }
             }
-            fold("Choose someone else", $others, id: AccountsID.others) { choices }
-            fold("Details", $details, id: AccountsID.details) { detail(who) }
+            if who == .device { choices }   // it answers only part of what a person asks: the others are in sight
+            else {
+                fold("Choose someone else", $others, id: AccountsID.others) { choices }
+                fold("Details", $details, id: AccountsID.details) { detail(who) }
+            }
         }
     }
 
@@ -103,7 +114,7 @@ public struct AccountsView: View {
             }
             if let hint = model.deviceHint { words(hint) }
             if model.who != nil && model.hasOtherApps || model.answers.accounts.answersDifferently { different }
-            troubleLine
+            if model.settingUp == nil, !model.adding { troubleLine }
         }
     }
 
@@ -111,14 +122,18 @@ public struct AccountsView: View {
         let on = model.who == w || (w == .server && model.host.simple && model.who == .mac), open = model.settingUp == w
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                if w == .key, !model.answers.can(.key) { keySheet = true } else { address = ""; password = ""; asksPassword = false; typing = false; model.tap(w) }
+                if w == .key, !model.answers.can(.key) { keySheet = true } else { address = ""; password = ""; model.asksPassword = false; typing = false; model.tap(w) }
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: symbol(w)).font(.title3).foregroundStyle(Night.accentText).frame(minWidth: 30).accessibilityHidden(true)
+                    // at the largest text a picture beside the words leaves room for one word a line
+                    if !typeSize.isAccessibilitySize { Image(systemName: symbol(w)).font(.title3).foregroundStyle(Night.accentText).frame(width: iconWidth).accessibilityHidden(true) }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.name(w)).font(.headline).fixedSize(horizontal: false, vertical: true)
                         words(model.line(w))
-                        if on { Label("Answers now", systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(Night.ok) }
+                        if on {
+                            Label(model.isSilent ? "Chosen. Not answering right now" : w == .device ? "Answers about the app" : "Answers now", systemImage: model.isSilent ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(model.isSilent ? Night.warn : Night.ok).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     Spacer(minLength: 0)
                     if !on { Image(systemName: open ? "chevron.down" : "chevron.right").foregroundStyle(Night.dim).accessibilityHidden(true) }
@@ -131,7 +146,7 @@ public struct AccountsView: View {
             .buttonStyle(.plain)
             .allowsHitTesting(!on)
             .accessibilityIdentifier(AccountsID.choice(w))
-            .accessibilityValue(on ? "answers now" : "")
+            .accessibilityValue(on ? (model.isSilent ? "chosen, not answering" : "answers now") : "")
             if open {
                 VStack(alignment: .leading, spacing: 12) { setUp(w) }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14).padding(.bottom, 14)
             }
@@ -168,7 +183,7 @@ public struct AccountsView: View {
         #endif
         fold("Type its address instead", $typing, id: AccountsID.typeAddress) {
             addressBox("Your Mac's address", example: "http://192.168.1.20:8788")
-            secret("Its token, if it has one")
+            secret("Its password, if it has one")
             connectButton
         }
         if !model.host.simple { troubleLine }
@@ -176,14 +191,15 @@ public struct AccountsView: View {
 
     @ViewBuilder private var serverSetUp: some View {
         words("1. On your computer, open LM Studio, choose a model, and open its Developer page.\n2. Switch the server on, and turn on \u{201C}Serve on Local Network\u{201D}.\n3. It shows an address. Type it here.")
+        words("With Ollama: turn on \u{201C}Expose Ollama to the network\u{201D} in its settings, and type your computer\u{2019}s address.")
         addressBox("The address it shows", example: "http://192.168.1.20:1234")
-        fold("It asks for a password", $asksPassword, id: AccountsID.asksPassword) { secret("Password") }
+        fold("It asks for a password", $model.asksPassword, id: AccountsID.asksPassword) { secret("Password") }
         connectButton
         troubleLine
     }
 
     private var connectButton: some View {
-        Button { Task { await model.connect(address: address, password: password) } } label: { Text(model.working ? "Looking\u{2026}" : "Connect") }
+        Button { Task { await model.connect(address: address, password: password) } } label: { Text(model.working ? model.workingWords : "Connect") }
             .buttonStyle(NightButton(kind: .primary))
             .disabled(model.working || address.trimmingCharacters(in: .whitespaces).isEmpty)
             .accessibilityIdentifier(AccountsID.connect)
@@ -195,10 +211,12 @@ public struct AccountsView: View {
                 .keyboardType(.URL).textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
+                .submitLabel(.go)
                 .onSubmit { Task { await model.connect(address: address, password: password) } }
                 .modifier(NightField())
                 .accessibilityIdentifier(AccountsID.address)
         }
+        .id(AccountsID.address)
     }
     private func secret(_ label: String) -> some View {
         labelled(label) {
@@ -206,25 +224,32 @@ public struct AccountsView: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-                .autocorrectionDisabled().modifier(NightField()).accessibilityIdentifier(AccountsID.password)
+                .autocorrectionDisabled().submitLabel(.go).onSubmit { Task { await model.connect(address: address, password: password) } }
+                .modifier(NightField()).accessibilityIdentifier(AccountsID.password)
         }
     }
     @ViewBuilder private var troubleLine: some View {
         if let t = model.trouble {
             Label { Text(t).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }
                 .font(.body).accessibilityElement(children: .combine).accessibilityIdentifier(AccountsID.trouble)
+                .id(AccountsID.trouble).preference(key: AccountsTroubleKey.self, value: t)
         }
     }
 
     private var different: some View {
-        Toggle(isOn: Binding(get: { model.answers.accounts.answersDifferently }, set: { model.setDifferent($0) })) {
+        // at the largest text the words need the whole width, so the switch goes under them
+        let says = model.answers.accounts.answersDifferently ? "What you choose here counts in this app only." : "What you choose counts in all your \(model.suite) apps. Turn this on to choose for this one only."
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return row {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Different in this app").font(.body)
-                words(model.answers.accounts.answersDifferently ? "What you choose here counts in this app only." : "Off: what you choose here counts in all your \(model.suite) apps.")
+                Text("Different in this app").font(.body).fixedSize(horizontal: false, vertical: true)
+                words(says)
             }
+            .frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
+            Toggle(isOn: Binding(get: { model.answers.accounts.answersDifferently }, set: { model.setDifferent($0) })) { Text("Different in this app. \(says)") }
+                .labelsHidden().tint(Night.accent).frame(minHeight: 44)
+                .accessibilityIdentifier(AccountsID.different)
         }
-        .tint(Night.accent).frame(minHeight: 44)
-        .accessibilityIdentifier(AccountsID.different)
     }
 
     // MARK: details
@@ -234,10 +259,13 @@ public struct AccountsView: View {
         case .mac: macDetail
         case .server: serverDetail
         case .key: keyDetail
-        case .device: words("Nothing to set. It works without the internet, and nothing you ask leaves this \(AccountsModel.device).")
+        case .device: EmptyView()
         }
-        if w != .mac, let x = extras(w) { x }
+        if w != .mac { more(w) }
     }
+
+    /// The app's own technical rows.
+    @ViewBuilder private func more(_ w: Answerer) -> some View { if let x = extras(w) { fold("Advanced", $advanced, id: AccountsID.advanced) { x } } }
 
     @ViewBuilder private var macDetail: some View {
         let macs = model.macs
@@ -258,19 +286,19 @@ public struct AccountsView: View {
                     Button("Save the name") { model.rename(p, newName); renaming = false }.buttonStyle(NightButton())
                 }
             } else if question == .mac(p.id) {
-                ask("Forget \(p.name)? It leaves all your \(model.suite) apps on this \(AccountsModel.device). Your Mac still lists this \(AccountsModel.device) until you remove it there.", "Forget \(p.name)") { model.forget(p) }
+                ask("Forget \(p.name)? None of your \(model.suite) apps on this \(AccountsModel.device) can ask it any more.\(model.afterwards(without: .mac)) On the Mac, this \(AccountsModel.device) stays in the list until you remove it there.", "Forget \(p.name)") { model.forget(p) }
             } else {
                 flow {
                     #if canImport(UIKit)
-                    if p.pairing != nil, model.host.link != nil { Button("Pairing and approvals") { scanning = true }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.relayPairOpen) }
+                    if p.pairing != nil, model.host.link != nil { Button("Pairing and approvals") { approving = true }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.relayPairOpen) }
                     #endif
                     Button("Rename\u{2026}") { newName = p.name; renaming = true }.buttonStyle(NightButton())
                     if !model.isBuiltIn(p) { Button("Forget\u{2026}") { question = .mac(p.id) }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.forget) }
                 }
             }
         }
-        if let x = extras(.mac) { x }   // the app's own rows are about the Mac in use, so before another one
-        if !model.host.simple { fold("Add another Mac", $adding, id: BridgeChatID.profileAdd) { macSetUp } }
+        more(.mac)   // about the Mac in use, so before another one
+        if !model.host.simple { fold("Add another Mac", $model.adding, id: BridgeChatID.profileAdd) { macSetUp } }
     }
 
     @ViewBuilder private var serverDetail: some View {
@@ -282,8 +310,14 @@ public struct AccountsView: View {
                     Button { model.pickModel(m) } label: { radio(m, m == s.model) }.buttonStyle(.plain).accessibilityIdentifier(AccountsID.model(m)).accessibilityValue(m == s.model ? "in use" : "")
                 }
             } else { row("Model", s.model) }
-            if question == .server { ask("Forget \(s.name)? It leaves all your \(model.suite) apps on this \(AccountsModel.device).", "Forget \(s.name)") { model.forgetServer() } }
-            else { flow { Button("Forget\u{2026}") { question = .server }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.forget) } }
+            if question == .server { ask("Forget \(s.name == OwnServer.unnamed ? "the AI on your computer" : s.name)? None of your \(model.suite) apps on this \(AccountsModel.device) can ask it any more.\(model.afterwards(without: .server))", "Forget it") { model.forgetServer() } }
+            else if model.settingUp == .server, !others {
+                setUp(.server)
+                Button("Cancel") { model.keepAddress() }.buttonStyle(NightButton())
+            }
+            else { flow {
+                Button("Change the address\u{2026}") { others = false; address = s.address; password = ""; model.asksPassword = false; model.change() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.change)
+                Button("Forget\u{2026}") { question = .server }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.forget) } }
         }
     }
 
@@ -291,7 +325,7 @@ public struct AccountsView: View {
         if let p = AIConnect.saved {
             row("Company", p.name)
             if let a = model.answers.accounts.ai { row("Added", "in \(a.addedIn), \(a.added.formatted(date: .abbreviated, time: .omitted)). The key itself is never shown.") }
-            if question == .key { ask("Remove the \(p.name) key? It leaves all your \(model.suite) apps on this \(AccountsModel.device).", "Remove the key from all apps") { model.removeKey() } }
+            if question == .key { ask("Remove the \(p.name) key? None of your \(model.suite) apps on this \(AccountsModel.device) can use it any more.\(model.afterwards(without: .key))", "Remove the key from all apps") { model.removeKey() } }
             else {
                 flow {
                     Button("Change the key\u{2026}") { keySheet = true }.buttonStyle(NightButton())
@@ -327,6 +361,7 @@ public struct AccountsView: View {
             let l = model.contents
             if l.isEmpty { words("Nothing yet.") } else { ForEach(l, id: \.self) { Text($0).font(.body).fixedSize(horizontal: false, vertical: true) } }
             if !model.isPrivate { words("Used by \(model.apps.formatted(.list(type: .and))).") }
+            if let g = model.host.gitHub?() { gitHub(g) }
             ForEach(a.different) { d in
                 Text(d.slot == .ai ? "This app had its own key\(AIProvider.byId(d.company).map { " (\($0.name))" } ?? "")." : "This app had its own GitHub token.").font(.body)
                 flow {
@@ -336,7 +371,7 @@ public struct AccountsView: View {
             }
             words("Kept in this \(AccountsModel.device)'s keychain, for our apps only. Never in iCloud, never sent to us. Deleting an app does not sign you out: use the button.")
             if question == .everything {
-                ask("Sign out of everything? The AI, your Mac and GitHub leave \(model.apps.formatted(.list(type: .and))) on this \(AccountsModel.device). Your work stays.", "Sign out of all apps") { model.signOutEverything() }
+                ask("Sign out of everything? \(model.apps.formatted(.list(type: .and))) on this \(AccountsModel.device) lose what is listed above.\(model.macs.contains { model.isBuiltIn($0) } ? " The Mac built into this version of the app stays." : "") Your work stays.", "Sign out of all apps") { model.signOutEverything() }
             } else if !l.isEmpty {
                 flow { Button("Sign out of everything\u{2026}") { question = .everything }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.signOut) }
             }
@@ -397,6 +432,61 @@ public struct AccountsView: View {
     }
 }
 
+/// What went wrong while setting one up: the page around this one scrolls to it (`AccountsID.trouble`).
+public struct AccountsTroubleKey: PreferenceKey {
+    public static let defaultValue: String? = nil
+    public static func reduce(value: inout String?, nextValue: () -> String?) { value = value ?? nextValue() }
+}
+
+#if canImport(UIKit)
+/// "Scan the code": the camera at once, the code to type at the Mac after it, and it closes by itself when the Mac agreed.
+private struct ScanSheet: View {
+    @ObservedObject var link: PhoneLink
+    @Environment(\.dismiss) private var dismiss
+    @State private var trouble: String?
+    @State private var attempt = 0
+    private var noCamera: Bool { QRScanner.ScannerController.camera() == nil || [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let code = link.pairingCode {
+                        Text("Type this code into the window on your Mac:").font(.body)
+                        Text(code).font(.system(.largeTitle, design: .monospaced)).captureSecret().accessibilityIdentifier("phone.code")
+                        Text("This closes by itself when the Mac agrees.").font(.body).foregroundStyle(Night.dim)
+                        Button("Scan again") { link.cancelPairing(); attempt += 1 }.buttonStyle(NightButton()).accessibilityIdentifier("phone.cancelPairing")
+                    } else {
+                        Text("On your Mac, open Roundhouse and press \u{201C}Pair a device\u{201D}. Then hold the camera over the code it shows.").font(.body)
+                        if noCamera {
+                            Text("The camera is not available. Allow it for this app in the \(AccountsModel.device)\u{2019}s Settings, or go back and type the Mac\u{2019}s address instead.").font(.body).foregroundStyle(Night.dim)
+                        } else {
+                            QRScanner { text in
+                                Task {
+                                    do { try await link.pair(scanned: text, name: UIDevice.current.name); trouble = nil }
+                                    catch { trouble = "That code did not work. Show a new one on the Mac and scan it."; attempt += 1 }
+                                }
+                            }
+                            .id(attempt).frame(height: 380).clipShape(RoundedRectangle(cornerRadius: 12)).accessibilityLabel("The camera").accessibilityIdentifier("phone.camera")
+                        }
+                        if let t = trouble { Label(t, systemImage: "exclamationmark.triangle.fill").font(.body) }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(16).frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
+            }
+            .background(Night.bg)
+            .navigationTitle("Scan the code").navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Night.panel, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if link.pairingCode != nil { link.cancelPairing() }; dismiss() }.frame(minHeight: 44).accessibilityIdentifier(BridgeChatID.relayPairDone) } }
+        }
+        .foregroundStyle(Night.text).tint(Night.accentText).preferredColorScheme(.dark).presentationBackground(Night.bg)
+        .task { while !Task.isCancelled { await link.refresh(); try? await Task.sleep(nanoseconds: 2_000_000_000) } }
+        .onChange(of: link.paired) { _, p in if p != nil { dismiss() } }
+    }
+}
+#endif
+
 /// The road to the live Mac: by itself, its address only, or the relay only.
 private struct RoadRow: View {
     @ObservedObject var profiles: BridgeProfiles
@@ -430,7 +520,7 @@ extension View {
 /// The page's names for tests.
 public enum AccountsID {
     public static let page = "accounts.page", title = "accounts.title", serves = "accounts.serves", again = "accounts.again", openChat = "accounts.openChat"
-    public static let others = "accounts.others", details = "accounts.details", sharing = "accounts.sharing", different = "accounts.different"
+    public static let others = "accounts.others", advanced = "accounts.advanced", change = "accounts.change", details = "accounts.details", sharing = "accounts.sharing", different = "accounts.different"
     public static let scan = "accounts.scan", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password"
     public static let connect = "accounts.connect", trouble = "accounts.trouble", forget = "accounts.forget", question = "accounts.question", yes = "accounts.yes"
     public static let gitHub = "accounts.gitHub", signOut = "accounts.signOut"

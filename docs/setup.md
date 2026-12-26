@@ -189,8 +189,9 @@ The board only comes in a dark theme.
 The message box shows formatting as you type: `**bold**`, `*italic*`, `` `code` ``, bullets and numbers. Three backticks
 and Return open a code block; Return on an empty last line, or an arrow key, leaves it, and Command-Return sends from
 inside one. Paste code or terminal output and "Make it a code block" is one tap. Undo gives the plain characters back,
-and what is sent is always the plain Markdown. **Settings, General, Message box** turns it on or off for this device: it starts on in a
-browser on a computer, and off on a phone, a tablet and in the app.
+and what is sent is always the plain Markdown. **Settings, General, Message box** turns it off for this device; it starts on
+everywhere. In a code block an iPad's or iPhone's keyboard corrects nothing, and its curly quotes and long dash are the
+plain characters.
 
 To show Claude what is on your screen, press Screenshot (a camera) at the right end of the tab row, or beside Close in Settings,
 Search, Changes, a wide graph, a watcher's run and Keys. The board draws the picture itself, in any browser, and asks

@@ -1834,7 +1834,6 @@ handleAction = case _ of
     draft <- liftEffect (Prefs.get "draft")
     richBox <- liftEffect (Prefs.get "richBox")
     richWorks <- liftEffect MessageBox.available
-    richDefault <- liftEffect MessageBox.onByDefault
     sizes0 <- liftEffect Pictures.keptSizes
     H.modify_ _ { shotSizes = M.fromFoldable (map (\x -> Tuple x.id { w: x.w, h: x.h }) sizes0) }
     kept <- liftEffect (Prefs.get "outbox") -- #1999: what was queued and had not landed when the page closed
@@ -1876,7 +1875,7 @@ handleAction = case _ of
       , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: [], finishedOpen: [] }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
-      , richBox = maybe richDefault (_ == "on") richBox -- his own choice, once made, always wins
+      , richBox = maybe true (_ == "on") richBox -- on everywhere; his own choice, once made, always wins
       , richWorks = richWorks
       , appBarHidden = fromMaybe "" appBarHidden
       , seenNoteT = fromMaybe 0.0 (seen >>= Number.fromString)

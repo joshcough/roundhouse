@@ -16,6 +16,7 @@ module Bridge.NativeHelpers
   , DictationEvent
   , decodeNativeEvent
   , dictationMessage
+  , dictationSend
   , cardsMessage
   , leaveCardMessage
   , CardsEvent
@@ -141,6 +142,12 @@ dictationMessage action draft = fromObject (O.fromFoldable
   ( [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "dictation"), Tuple "action" (fromString action) ]
       <> (if action == "start" then [ Tuple "draft" (fromString (take maxDraft draft)) ] else [])
   ))
+
+-- | {v: 1, op: "dictation", action: "stop", send: true}: the stop a message waits for (to-do #3270). The app then gives the
+-- | Mac's correction a short time only, and writes nothing after it said the words are in. An older app reads a plain stop.
+dictationSend :: Json
+dictationSend = fromObject (O.fromFoldable
+  [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "dictation"), Tuple "action" (fromString "stop"), Tuple "send" (fromBoolean true) ])
 
 -- | {v: 1, op: "cards"}: the app opens its own Allow / Deny sheet (the page never decides a card).
 cardsMessage :: Json

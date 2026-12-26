@@ -30,8 +30,8 @@ final class BoardShellUITests: XCTestCase {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
     }
 
-    private func launch(pushTap: [String: Any]? = nil, dictation: [String: Any]? = nil, keepState: Bool = false) -> XCUIApplication {
-        var seed = Seed(bridge: stub.url, keepState: keepState, fakeDictation: dictation)
+    private func launch(pushTap: [String: Any]? = nil, dictation: [String: Any]? = nil, keepState: Bool = false, defaults: [String: Any] = [:]) -> XCUIApplication {
+        var seed = Seed(defaults: defaults, bridge: stub.url, keepState: keepState, fakeDictation: dictation)
         seed.pushTap = pushTap
         return UITestSupport.launch(seed, orientation: wide ? .landscapeLeft : .portrait)
     }
@@ -338,19 +338,53 @@ final class BoardShellUITests: XCTestCase {
         }
     }
 
-    /// P3-R1: Send while listening stops the microphone and sends once the Mac's words are in, as the native window did.
-    func testSendWhileListeningSendsTheMacsWords() {
-        stub.setTranscribe(text: "The Mac heard this clearly.", delay: 0.5)
-        let app = launch(dictation: ["partials": ["the mac", "the mac heard this"], "every": 0.4, "seconds": 3])
+    /// He picked the Mac for dictation, on a bridge that has the add-on (story #240: neither is the default any more).
+    private static let macPicked: [String: Any] = ["dictationUseMac": true, "dictationMacOffered": true]
+    private var sent: [String] {
+        stub.requests(method: "POST", pathPrefix: "/v1/terminal").compactMap { ((try? JSONSerialization.jsonObject(with: Data($0.body.utf8))) as? [String: Any])?["text"] as? String }
+    }
+    private var clips: Int { stub.requests(method: "POST", pathPrefix: "/v1/transcribe").count }
+
+    /// Speaks "the mac heard this" and taps Send while it still listens; then one message goes, once, and the box is empty.
+    private func sendWhileListening(_ defaults: [String: Any]) -> TimeInterval {
+        let app = launch(dictation: ["partials": ["the mac", "the mac heard this"], "every": 0.4, "seconds": 3], defaults: defaults)
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
         showChat(app)
         mic(app, "Speak").tap()
         waitFor("Apple's words in the box") { (self.composer(app).value as? String)?.contains("heard this") == true }
         app.webViews.buttons["Send"].firstMatch.tap()
-        waitFor("the Mac's words were sent") {
-            self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("The Mac heard this clearly.") }
-        }
+        let t = Date()
+        waitFor("a message was sent") { !self.sent.isEmpty }
+        let took = Date().timeIntervalSince(t)
+        Thread.sleep(forTimeInterval: 4)   // a slow Mac has answered by now
+        XCTAssertEqual(sent.count, 1, "sent once: \(sent)")
+        XCTAssertFalse((composer(app).value as? String)?.lowercased().contains("heard") == true, "no late words in the empty box")
         XCTAssertFalse(app.id("shell.listening").exists)
+        return took
+    }
+
+    /// P3-R1: Send while listening stops the microphone and sends once the Mac's words are in, as the native window did.
+    func testSendWhileListeningSendsTheMacsWords() {
+        stub.setTranscribe(text: "The Mac heard this clearly.", delay: 0.5)
+        _ = sendWhileListening(Self.macPicked)
+        XCTAssertEqual(sent, ["The Mac heard this clearly."])
+    }
+
+    /// To-do #3270: a slow connection to the Mac does not hold the message; it goes with the device's own words.
+    func testSendWhileListeningDoesNotWaitForASlowMac() {
+        stub.setTranscribe(text: "Too late.", delay: 4)
+        let took = sendWhileListening(Self.macPicked)
+        XCTAssertEqual(sent.first?.lowercased(), "the mac heard this")
+        XCTAssertEqual(clips, 1, "the Mac was asked")
+        XCTAssertLessThan(took, 3.5)
+    }
+
+    /// To-do #3270: the Mac not picked (the default): nothing goes to it, and the message holds the device's words.
+    func testSendWhileListeningWithoutTheMacSendsTheDevicesWords() {
+        stub.setTranscribe(text: "The Mac heard this clearly.", delay: 0.5)
+        _ = sendWhileListening([:])
+        XCTAssertEqual(sent.first?.lowercased(), "the mac heard this")
+        XCTAssertEqual(clips, 0, "no clip left the device")
     }
 
     /// To-do #3256: Settings over the chat hides the page's Stop while the microphone is on: now the app shows its own.

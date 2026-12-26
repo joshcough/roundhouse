@@ -2965,7 +2965,8 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 .slim .pbar::-webkit-progress-value { background: currentColor; border-radius: 2px; }
 .slim .pbar::-moz-progress-bar { background: currentColor; border-radius: 2px; }
 .slim-age { min-width: 3.9em; text-align: right; }
-.slim-alert { font-weight: 600; }
+.slim-alert { font-weight: 600; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* long words end in …, they never run over the count or out of the row */
+.slim-steps, .slim-age { flex: none; }
 .slim-alert.tone-red { color: var(--bad); } .slim-alert.tone-orange { color: var(--warn); } .slim-alert.tone-grey { color: var(--dim); font-weight: 500; }
 .row.slim.alert-red { border-color: color-mix(in srgb, var(--bad) 60%, var(--grid)); background: color-mix(in srgb, var(--bad) 9%, var(--panel)); }
 .row.slim.alert-orange { border-color: color-mix(in srgb, var(--warn) 55%, var(--grid)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
@@ -3048,5 +3049,5 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 /* the background jobs: a quiet heading like the groups', their lines under it */
 .bg-jobs-hint { font-size: calc(12px * var(--ts, 1)); color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Huge text in the narrowest lane: the bar gives its room to the words (the count says the same) */
-@container work-rows (max-width: 15em) { .slim > .slim-btn .pbar { display: none; } .row.slim > .slim-btn > .slim-facts { grid-column: 1 / -1; } .slim-facts > .slim-steps, .slim-facts > .slim-age, .slim-facts > .slim-alert { flex: none; } }
+@container work-rows (max-width: 15em) { .slim > .slim-btn .pbar { display: none; } .row.slim > .slim-btn > .slim-facts { grid-column: 1 / -1; } .slim-facts { flex-wrap: wrap; } }
 @container work-rows (max-width: 480px) { .bg-jobs-hint { display: none; } }

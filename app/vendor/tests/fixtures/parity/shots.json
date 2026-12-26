@@ -20,6 +20,16 @@
     {"input": "see\n(shot from: my phone)", "board": "see\n(shot from: my phone)", "app": "see\n(shot from: my phone)"},
     {"input": "two\nlines\n(shot from: Work | Chat; 1366 by 1024)\n(screenshot: /tmp/a.jpg)", "board": "two\nlines", "app": "two\nlines"}
   ],
+  "shotFrom": [
+    {"place": "Song editor, bar 12", "w": 834, "h": 1194, "expected": "Song editor, bar 12; 834 by 1194"},
+    {"place": "Score page 3 of 8", "w": 1366, "h": 1024, "text": "XXL", "expected": "Score page 3 of 8; 1366 by 1024, text XXL"},
+    {"place": "Plan, a)b\nc;d (x)", "w": 390, "h": 844, "expected": "Plan, ab c,d x; 390 by 844"},
+    {"place": "abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde", "w": 390, "h": 844, "text": "Huge", "expected": "abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdea…; 390 by 844, text Huge"}
+  ],
+  "captured": [
+    {"note": " the bar line is missing ", "from": "Score page 3 of 8; 1366 by 1024", "path": "/s/a.jpg", "expected": "the bar line is missing\n(shot from: Score page 3 of 8; 1366 by 1024)\n(screenshot: /s/a.jpg)"},
+    {"note": "", "from": "Song editor, bar 12; 834 by 1194", "path": "/s/a.jpg", "expected": "(screenshot only)\n(shot from: Song editor, bar 12; 834 by 1194)\n(screenshot: /s/a.jpg)"}
+  ],
   "clock": {
     "tz": "UTC",
     "now": 1790000000000,

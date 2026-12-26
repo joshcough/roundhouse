@@ -11,10 +11,18 @@ import Observation
     /// The dictation is over for the window: `sent` true when its text was sent (Send), false when the mic was abandoned
     /// (the panel closed or the tab changed). A host that paused something for the microphone may resume it here. Default: nothing.
     func dictationEnded(sent: Bool)
+    /// To-do #2728: the system stopped the microphone (headphones in or out, a call): open it again for the same listener.
+    /// Throws while it cannot. Default: it cannot.
+    func restartDictationAudio() throws
+    /// `f` is called when this source notices itself that its microphone stopped. Default: it never does (the listener notices
+    /// that no sound comes, a moment later).
+    func whenDictationAudioStops(_ f: @escaping @MainActor () -> Void)
 }
 
 public extension DictationAudio {
     func dictationEnded(sent: Bool) {}
+    func restartDictationAudio() throws { throw DictationError.notListening }
+    func whenDictationAudioStops(_ f: @escaping @MainActor () -> Void) {}
 }
 
 public enum DictationError: LocalizedError {
@@ -38,7 +46,16 @@ public enum DictationError: LocalizedError {
 /// product's `SpeechDictation` is the real one. An app that does not link it has no microphone button.
 @MainActor @Observable open class Dictation {
     public enum State: Equatable { case idle, listening, denied, unavailable, failed(String) }
+    /// `listening` means sound is really being kept (to-do #2728): whatever is said from then on is in the words.
     public var state: State = .idle
+    /// To-do #2728: asked to start, and no sound is kept yet (the permission, the microphone opening).
+    public var starting = false
+    /// To-do #2728: plain words when some of what was said may not be in the text ("" when all is well).
+    public var missed = ""
+    /// To-do #2728: called once when the microphone is off after `finish` and the clip is whole (`takeClip`): a tapped Stop
+    /// hears a moment more, so the last word is not cut.
+    @ObservationIgnored public var onAudioEnd: (() -> Void)?
+    public func audioEnded() { let f = onAudioEnd; onAudioEnd = nil; f?() }
     /// To-do #3047: a tapped Stop (`finish`) is still waiting for the last words' final result, so `partial` may be cut short
     /// or hold a guess; false again once it is in (or the wait ran out). An engine that never waits leaves it false.
     public var finishing = false
@@ -64,5 +81,5 @@ public enum DictationError: LocalizedError {
     open func stop() {}
     /// A tapped Stop: listening ends at once, but the recognizer's last result for the final words may still land in `partial`
     /// for a moment (the corrected last words used to be lost). Default: `stop()`.
-    open func finish() { stop() }
+    open func finish() { stop(); audioEnded() }
 }

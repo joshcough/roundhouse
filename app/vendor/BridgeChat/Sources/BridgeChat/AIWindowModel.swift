@@ -36,6 +36,8 @@ public final class AIWindowModel {
     /// The Mac's Whisper pass over finished dictations (#1869).
     public let refiner: DictationRefiner
     public let termShots: Attachments
+    /// The camera button's sheet (story #512 AC6): its own picture and note, never this window's box.
+    public let capture: CaptureToChat
 
     /// What the person last tapped; written only by `selectTab`.
     public private(set) var savedTab: String
@@ -132,6 +134,7 @@ public final class AIWindowModel {
         askShots = Attachments(makeClient: make)
         refiner = DictationRefiner(makeClient: make, defaults: defaults, onMac: onMac)   // on a Mac no clip ever goes up (#723)
         termShots = Attachments(makeClient: make)
+        capture = CaptureToChat(host: host, makeClient: make)
         drafts = DraftStore(sessionKey: sessionKey, defaults: defaults)
         savedTab = defaults.string(forKey: Self.tabKey) ?? AITab.ask.rawValue
         let hiddenKey = Self.chatHiddenKey(for: sessionKey), markKey = Self.foldMarkKey(for: sessionKey)
@@ -154,6 +157,10 @@ public final class AIWindowModel {
         askDraft = a.text; termDraft = t.text
         askShots.restore(a.shots); termShots.restore(t.shots)
 
+        capture.deliver = { [weak self] words, path in
+            guard let self else { return "the chat is closed" }
+            return await self.sendCapture(words, path: path)
+        }
         monitor.onNotes = { [weak self] in self?.onNotes($0) }
         monitor.onTicks = { [weak self] in self?.terminal.applyTicks($0) }
         monitor.onTick = { [weak self] in
@@ -589,6 +596,22 @@ public final class AIWindowModel {
             return nil
         case .failed(let w):
             return w
+        }
+    }
+
+    /// The camera button is there: this window has Claude's chat, and the bridge at its address takes messages for it. No
+    /// address, a company's key alone, or a model server that is no bridge: no button.
+    public var captureOffered: Bool { !host.onDeviceOnly && host.terminalTab && monitor.takesTerminal }
+
+    /// A screenshot from the camera button: always Claude on the Mac, never the Ask chat, the Front Desk or a song's chat,
+    /// whatever tab is on screen. As `sendFix`: his draft, his reply and his pictures are never touched, and a failure stays
+    /// in the capture's sheet, whose Try again is the only resend.
+    func sendCapture(_ words: String, path: String) async -> String? {
+        switch await terminal.send(words, shots: [path]) {
+        case .sent:
+            if host.singleAI { await monitor.pollInbox() }
+            return nil
+        case .failed(let w): return w
         }
     }
 

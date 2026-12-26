@@ -132,12 +132,14 @@ public struct DictationTiming: Sendable {
 /// the page takes it only while its box is still `was`).
 public struct DictationPageEvent: Equatable, Sendable {
     public var listening: Bool
+    /// To-do #2728: asked to start, and no sound is kept yet: the button says "Wait…".
+    public var starting: Bool
     public var refining: Bool
     public var note: String
     public var was: String?
     public var text: String?
-    public init(listening: Bool = false, refining: Bool = false, note: String = "", was: String? = nil, text: String? = nil) {
-        self.listening = listening; self.refining = refining; self.note = note; self.was = was; self.text = text
+    public init(listening: Bool = false, starting: Bool = false, refining: Bool = false, note: String = "", was: String? = nil, text: String? = nil) {
+        self.listening = listening; self.starting = starting; self.refining = refining; self.note = note; self.was = was; self.text = text
     }
 }
 

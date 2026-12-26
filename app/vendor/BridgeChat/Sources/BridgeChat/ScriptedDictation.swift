@@ -65,10 +65,11 @@ import AVFoundation
     public override func stop() { end(); if finishing { finishing = false } }
     public override func finish() {
         let never = script.never == true
-        guard state == .listening, never || script.last != nil else { end(); return }
+        guard state == .listening, never || script.last != nil else { end(); audioEnded(); return }
         let after = never ? Self.lastWordsLimit : script.lastAfter ?? script.every ?? 0.3
         finishing = true
         end()
+        audioEnded()
         timer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
             guard let self, !Task.isCancelled, self.finishing else { return }

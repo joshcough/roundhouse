@@ -7,11 +7,11 @@ import Prelude
 import Bridge.Types.Agent (Agent)
 import Component.AgentsHelpers (ticketCards, ticketOf, tree)
 import Component.AgentsPanel as AgentsPanel
-import Component.WorkRows (Line, cardLines, expandKeys, isExpanded, isOpenKey, lineAlert, lineIds, nested, openIds, openRow, parentIds, plainName, progress, rowOpen, runFor, spoken, stateWord, toggleKey, toggleRow)
-import Data.Array (concatMap, elem, filter, find, head, length)
+import Component.WorkRows (Line, NowWork, agentCount, cardLines, doing, expandKeys, isExpanded, isOpenKey, lineAlert, nested, nowWork, openIds, progress, revealAgent, runFor, spoken, spokenWork, stateWord, toggleAgent, toggleExpand, toggleKey, toggleWork, workAlert, workIds, workKey, workProgress, workWho)
+import Data.Array (concatMap, elem, filter, head, length, range)
 import Data.Foldable (for_)
 import Data.Maybe (Maybe(..))
-import Data.String (Pattern(..), stripPrefix)
+import Data.String (Pattern(..), joinWith, stripPrefix, stripSuffix)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Test.TodoPicturesSpec (htmlFacts)
@@ -39,18 +39,15 @@ lines rows = concatMap cardLines (ticketCards (ticketOf rows todos) (tree rows "
 alertOf :: Array Agent -> Maybe String
 alertOf rows = _.text <$> (head (lines rows) >>= lineAlert now)
 
+now' :: Array Agent -> NowWork
+now' rows = nowWork now (ticketOf rows todos) (filter (\a -> a.show.group /= "finished") rows) (filter (\a -> a.show.group == "finished") rows) (const [])
+
 -- the lines the panel draws while nothing is open: the number that has to fit
 drawn :: AgentsPanel.Props -> Int
-drawn p = length (filter (\x -> stripPrefix (Pattern "testid=ai.agents.row.") x /= Nothing) (htmlFacts (AgentsPanel.render [] p)))
+drawn p = length (filter (\x -> stripPrefix (Pattern "testid=ai.agents.row.") x /= Nothing || (stripPrefix (Pattern "testid=ai.agents.ticket.") x /= Nothing && stripSuffix (Pattern ".toggle") x /= Nothing)) (htmlFacts (AgentsPanel.render [] p)))
 
 spec :: Spec Unit
 spec = describe "Work's running jobs as slim lines (to-do #3293)" do
-  it "one name: the worker's own, unless it is a code or the title says the same shorter" do
-    plainName (Just "Weather page: show how likely rain is for every hour of the day") "Weather page: rain chance for every hour" `shouldEqual` "Weather page: rain chance for every hour"
-    plainName (Just "Fix the tick") "Fix the tick in the metronome of every app" `shouldEqual` "Fix the tick"
-    plainName (Just "Fix the tick") "work-rows" `shouldEqual` "Fix the tick"
-    plainName (Just "Icons") "Four livelier pictures for the recipe book" `shouldEqual` "Four livelier pictures for the recipe book"
-    plainName Nothing "work-rows" `shouldEqual` "work-rows"
   it "how far: the bridge's bar, else its own steps (a waiting row is served no bar); a word where nothing is counted" do
     let steps = "\"steps\": [{\"text\": \"One\", \"done\": true}, {\"text\": \"Two\"}, {\"text\": \"Three\"}],"
     progress (row "a" "agent" steps green) `shouldEqual` Just { done: 1, total: 3 }
@@ -72,58 +69,71 @@ spec = describe "Work's running jobs as slim lines (to-do #3293)" do
     let
       rows = [ row "a" "agent" "" green, row "p1" "agent" (of' "a") green, row "p2" "agent" (of' "p1") green, row "b" "agent" "\"todos\": [41]," green, row "c" "agent" "\"todos\": [50]," green { kind = "quiet", tone = "grey" } ]
       f = htmlFacts (AgentsPanel.render [] (props rows))
-    lineIds now (const false) (ticketOf rows todos) rows `shouldEqual` [ "c", "b", "a" ]
+    workIds [] (now' rows) `shouldEqual` [ "ticket:todo:50", "ticket:todo:41", "agent:a" ]
     map (length <<< nested) (lines rows) `shouldEqual` [ 0, 0, 2 ]
     drawn (props rows) `shouldEqual` 3
-    for_ [ "text=2 helpers", "text=Quiet 10m", "testid=ai.agents.alert.c" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
+    for_ [ "text=Quiet 10m", "testid=ai.agents.ticket.working.todo:50.alert" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     -- none of what an opened row holds
     for_ [ "text=Reply", "text=Stop", "testid=ai.agents.opened.a", "testid=ai.agents.row.p1" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: false }
   it "a screen reader hears the name, what is wrong, how far, its helpers and for how long" do
     let rows = [ row "a" "agent" "\"steps\": [{\"text\": \"One\", \"done\": true}, {\"text\": \"Two\"}]," green { kind = "stalled", tone = "grey" }, row "h" "agent" (of' "a") green ]
     map (spoken now rows "Icons") (head (lines rows)) `shouldEqual` Just "Icons. Stuck, no sign of life for 10m. 1 of 2 done. 1 helper. Running for 12m"
-  it "nine jobs are nine lines (44 px each and 6 px between: 444 px), whatever they hold; two on one to-do add one heading" do
+  it "nine jobs are nine lines (44 px each and 6 px between: 444 px), whatever they hold; two on one to-do are one line" do
     let nine = map (\n -> row ("n" <> show n) "agent" "" green) [ 1, 2, 3, 4, 5, 6, 7, 8, 9 ] <> [ row "h" "agent" (of' "n1") green ]
     drawn (props nine) `shouldEqual` 9
-  it "opened rows stay open while the list refreshes, in either view; expanded, a new job comes in opened and its helpers stay lines" do
+  it "a story's line: the steps of all its agents, how many they are, the loudest trouble of any; one wherever they stand" do
     let
-      a = row "a" "agent" "" green
+      st n m = "\"todos\": [41], \"steps\": [" <> joinWith "," (map (\i -> "{\"text\": \"S\", \"done\": " <> (if i <= n then "true}" else "false}")) (range 1 m)) <> "],"
+      rows = [ row "a" "agent" (st 1 3) green, row "b" "agent" (st 2 5) green { group = "idle", kind = "paused", tone = "grey" }, row "c" "agent" (st 0 2) green { kind = "stalled", tone = "grey" } ]
+      n = now' rows
+    map (\w -> { k: workKey w, who: workWho w, p: workProgress w, x: _.text <$> workAlert now w }) n.work `shouldEqual` [ { k: "ticket:todo:41", who: "3 agents", p: Just { done: 3, total: 10 }, x: Just "Stuck 10m" } ]
+    agentCount n.work `shouldEqual` 3
+    map (spokenWork now "To-do" "Fix the tick") n.work `shouldEqual` [ "To-do: Fix the tick. Stuck, no sign of life for 10m. 3 agents. 3 of 10 steps done, all agents together. Running for 12m" ]
+  it "what it is doing, in one sentence" do
+    let steps = "\"steps\": [{\"text\": \"One\", \"done\": true}, {\"text\": \"Two\"}],"
+    doing (row "a" "agent" steps green) `shouldEqual` "Working on step 2 of 2: Two"
+    doing (row "a" "agent" steps green { kind = "stalled" }) `shouldEqual` "Silent at step 2 of 2: Two"
+    doing (row "a" "agent" "" green) `shouldEqual` "Working; it gave no list of steps"
+  it "opened lines stay open while the list refreshes, in either view; an agent alone on its line opens with it; Expand all opens every one" do
+    let
+      a = row "a" "agent" "\"todos\": [41]," green
       h = row "h" "agent" (of' "a") green
-      b = row "b" "agent" "" green
-      done = b { show = b.show { group = "finished", kind = "done" } }
-      ks = toggleRow [ a, h ] "a" []
-    openIds ks [ a, h ] `shouldEqual` [ "a" ]
-    openIds ks [ b, a { rev = 9 }, h ] `shouldEqual` [ "a" ] -- a refresh with a new job: the same row is open
-    toggleRow [ a, h ] "a" ks `shouldEqual` []
+      b = row "b" "agent" "\"todos\": [41]," green
+      c = row "c" "agent" "" green
+      wk rs = (now' rs).work
+      open ks rs = openIds ks (wk rs) rs
+      ks = toggleWork (wk [ a, h ]) "ticket:todo:41" []
+    open ks [ a, h ] `shouldEqual` [ "a" ]
+    open ks [ c, a { rev = 9 }, h ] `shouldEqual` [ "a" ] -- a refresh with a new agent elsewhere
+    open ks [ b, a, h ] `shouldEqual` [ "a" ] -- a second agent joins: the open one stays open
+    isOpenKey (toggleWork (wk [ a, h ]) "ticket:todo:41" ks) "ticket:todo:41" `shouldEqual` false
     isExpanded expandKeys `shouldEqual` true
-    openIds expandKeys [ a, h ] `shouldEqual` [ "a" ]
-    openIds expandKeys [ b, a, h ] `shouldEqual` [ "b", "a" ] -- b is new
-    let shut = toggleRow [ b, a, h ] "a" expandKeys
-    openIds shut [ b, a, h ] `shouldEqual` [ "b" ] -- closed by hand in the expanded view
-    openIds (toggleRow [ b, a, h ] "h" shut) [ b, a, h ] `shouldEqual` [ "b", "h" ]
-    openIds (toggleRow [ b, a, h ] "a" shut) [ b, a, h ] `shouldEqual` [ "b", "a" ]
-    rowOpen expandKeys [ done ] done `shouldEqual` false -- a finished row only by a tap
+    open expandKeys [ c, a, h ] `shouldEqual` [ "c", "a" ]
+    open expandKeys [ c, a, b ] `shouldEqual` [ "c", "a", "b" ]
+    open (toggleExpand [ "h" ]) [ c, a, h ] `shouldEqual` [ "c", "a", "h" ] -- it shuts nothing he had opened
+    toggleExpand expandKeys `shouldEqual` []
+    let shut = toggleAgent [ "a", "c" ] "c" expandKeys
+    open shut [ c, a ] `shouldEqual` [ "a" ] -- closed by hand in the expanded view
+    open (toggleAgent [ "a", "c" ] "c" shut) [ c, a ] `shouldEqual` [ "c", "a" ]
     isOpenKey (toggleKey "ticket:todo:41" []) "ticket:todo:41" `shouldEqual` true
-    -- a jump to a helper opens the job above it, once
-    parentIds [ a, h ] h `shouldEqual` [ "a" ]
-    openRow [ a, h ] "a" ks `shouldEqual` ks
-  it "the button beside Filter says what a tap will do; the opened row has its buttons, steps, model and helpers" do
+    -- a jump to a helper opens its line and the agent above it
+    let to = revealAgent (wk [ a, b, h ]) [ a, b, h ] h []
+    { line: isOpenKey to "ticket:todo:41", rows: open to [ a, b, h ] } `shouldEqual` { line: true, rows: [ "a" ] }
+  it "the opened agent: what it does, its buttons, its steps under a heading that says so, model, helpers" do
     let
       a = row "a" "agent" "\"model\": \"opus-5-6\", \"actions\": [\"stop\"], \"steps\": [{\"text\": \"Draw it\", \"done\": true}, {\"text\": \"Test it\"}], \"brief\": \"The brief\", \"commit\": {\"at\": 1796985480000, \"sha\": \"abc1234\", \"subject\": \"First part\"}," green
       p = props [ a, row "h" "agent" (of' "a") green ]
-      slim = htmlFacts (AgentsPanel.render [] p)
       wide = htmlFacts (AgentsPanel.render [] (p { open = expandKeys }))
-    for_ [ { f: slim, x: "text=Expand all", has: true }, { f: slim, x: "text=Collapse all", has: false }, { f: wide, x: "text=Collapse all", has: true } ] \c -> elem c.x c.f `shouldEqual` c.has
-    for_ [ "testid=ai.agents.stop.a", "testid=ai.agents.sideReply.a", "testid=ai.agents.sideReply.a.voice", "testid=ai.agents.steps.a", "text=opus-5-6", "text=Last commit 4m ago: First part", "testid=ai.agents.row.h", "testid=ai.agents.moreOf.a" ] \x -> { x, has: elem x wide } `shouldEqual` { x, has: true }
+    for_ [ "text=Agent", "text=Working on step 2 of 2: Test it", "text=This agent is on no story or to-do.", "text=This agent's steps", "text=Its helpers", "testid=ai.agents.stop.a", "testid=ai.agents.sideReply.a", "testid=ai.agents.sideReply.a.voice", "testid=ai.agents.steps.a", "text=opus-5-6", "text=Last commit 4m ago: First part", "testid=ai.agents.row.h", "testid=ai.agents.moreOf.a" ] \x -> { x, has: elem x wide } `shouldEqual` { x, has: true }
     for_ [ "testid=ai.agents.brief.a", "testid=ai.agents.opened.h" ] \x -> { x, has: elem x wide } `shouldEqual` { x, has: false }
     elem "testid=ai.agents.brief.a" (htmlFacts (AgentsPanel.render [] (p { open = [ "a", "more:a" ] }))) `shouldEqual` true
-    -- Finished has no running rows to open
-    elem "testid=ai.agents.expand" (htmlFacts (AgentsPanel.render [] (p { tab = "finished" }))) `shouldEqual` false
-  it "one that just failed is a line above the running ones, red and in words, opened with the rest" do
+  it "one that just failed is in its story's line; on none, a line above the running ones, red and in words" do
     let
-      bad = ag """{"id": "x", "label": "Nightly backup", "worker": "agent", "state": "failed", "startedAt": 1796985000000, "finishedAt": 1796985480000, "show": {"group": "finished", "kind": "failed", "tone": "red", "line": "Failed", "step": false}}"""
-      p = props [ bad, row "a" "agent" "" green ]
-      f = htmlFacts (AgentsPanel.render [] (p { open = expandKeys }))
-    AgentsPanel.rowIds p `shouldEqual` [ "agent:x", "agent:a" ]
-    for_ [ { x: "testid=ai.agents.alert.x", has: true }, { x: "text=Failed", has: true }, { x: "text=4m ago", has: true }, { x: "testid=ai.agents.justFinished.x", has: false }, { x: "testid=ai.agents.opened.x", has: true } ] \c -> { x: c.x, has: elem c.x f } `shouldEqual` c
-    let o = htmlFacts (AgentsPanel.render [] (p { open = [ "x" ] }))
-    find (_ == "testid=ai.agents.justFinished.dismiss.x") o `shouldEqual` Just "testid=ai.agents.justFinished.dismiss.x"
+      bad t = ag ("""{"id": "x", "label": "Nightly backup", "worker": "agent", """ <> t <> """ "state": "failed", "startedAt": 1796985000000, "finishedAt": 1796985480000, "show": {"group": "finished", "kind": "failed", "tone": "red", "line": "Failed", "step": false}}""")
+      a = row "a" "agent" "\"todos\": [41]," green
+      p = props [ bad "", a ]
+      f = htmlFacts (AgentsPanel.render [] (p { open = [ "x" ] }))
+    AgentsPanel.rowIds p `shouldEqual` [ "agent:x", "ticket:todo:41" ]
+    for_ [ "testid=ai.agents.alert.x", "text=Failed", "text=4m ago", "testid=ai.agents.justFinished.dismiss.x" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
+    elem "testid=ai.agents.justFinished.x" f `shouldEqual` false
+    map (\w -> { a: length w.agents, e: length w.ended, x: _.text <$> workAlert now w }) (now' [ bad "\"todos\": [41],", a ]).work `shouldEqual` [ { a: 1, e: 1, x: Just "Failed" } ]

@@ -262,7 +262,7 @@ export function agentsLoad(file) {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
     if (j && Array.isArray(j.agents)) {
       for (const a of j.agents) if (finished(a) && !a.finishedAt) a.finishedAt = finishTime(a); // backfill (#1644)
-      return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : [], archived: +j.archived || 0, ...(j.sessions && typeof j.sessions === "object" && !Array.isArray(j.sessions) ? {sessions: j.sessions} : {}), ...(j.ownerEnded && typeof j.ownerEnded === "object" && !Array.isArray(j.ownerEnded) ? {ownerEnded: j.ownerEnded} : {}), ...(j.jobsEnded && typeof j.jobsEnded === "object" && !Array.isArray(j.jobsEnded) ? {jobsEnded: j.jobsEnded} : {}), ...(Array.isArray(j.calls) ? {calls: j.calls} : {})};
+      return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : [], archived: +j.archived || 0, ...(j.sessions && typeof j.sessions === "object" && !Array.isArray(j.sessions) ? {sessions: j.sessions} : {}), ...(j.ownerEnded && typeof j.ownerEnded === "object" && !Array.isArray(j.ownerEnded) ? {ownerEnded: j.ownerEnded} : {}), ...(j.jobsEnded && typeof j.jobsEnded === "object" && !Array.isArray(j.jobsEnded) ? {jobsEnded: j.jobsEnded} : {}), ...(Array.isArray(j.calls) ? {calls: j.calls} : {}), ...(typeof j.mainSession === "string" && j.mainSession ? {mainSession: j.mainSession} : {})}; // mainSession: after a restart the main session's own jobs were "started by another Claude" (to-do #3324)
     }
   } catch (err) { /* none yet */ }
   return {last: 0, agents: [], young: [], spawns: [], made: [], archived: 0};
@@ -1629,9 +1629,12 @@ function taskEnd(a, state, line, now, t, why) {
 // lives with no exit line). A Monitor is not a service by itself (to-do #958: most are waits, "until … done"): the hook
 // says so from its command like any Bash; it is still never Stuck or "may be stuck" (agentStuck, taskLimit).
 const SYSTEM_LABEL = /\bchanges?[- ]poll\b|\bto-?do[- ]sources[- ]poll\b|\bbridge watcher\b|\bterm-watch\b|\bupdate-bridges\b/i;
+const LISTENER_LABEL = /^live updates for artifact\b/i;
 const SERVICE_LABEL = /\b(?:serve[rs]?|serving|poll(?:s|er|ing)?|watch(?:es|er|ing)?|listen(?:s|er|ing)?|daemons?|on port \d+|ports? \d{2,5}|dev (?:server|bridge)|bridge server)\b/i;
 const taskFlags = (a, t, label) => {
   let changed = false;
+  // a page's own listener (the hook's `listener`; the label for a row from before it): served as the fact, and plumbing, so never counted
+  if (!a.task.listener && (t.listener === true || (a.task.type === "monitor" && !a.task.cmd && LISTENER_LABEL.test(label)))) { a.task.listener = true; a.task.system = true; changed = true; }
   if (!a.task.system && (t.system === true || SYSTEM_LABEL.test(label))) { a.task.system = true; changed = true; }
   if (!a.task.service && a.task.type !== "workflow" && (t.service === true || (!/^(?:Waiting|Polling)\b/.test(label) && SERVICE_LABEL.test(String(label || "").replace(/\s*\([^()]*\)$/, ""))))) { a.task.service = true; changed = true; } // a wait is never a service; never by the place: "(x · watch)"
   return changed;
@@ -2216,6 +2219,7 @@ const shown = (a, now = Date.now(), box = null) => {
   if (!a.task && a.commit && +a.commit.at > 0) v.commit = {at: +a.commit.at, sha: a.commit.sha, subject: a.commit.subject}; // issue #435: the newest commit in its worktree, as data
   if (a.sentBack) v.sentBack = {at: +a.sentBack.at || 0, why: a.sentBack.why || ""};
   v.worker = a.task ? (a.task.type === "workflow" ? "workflow" : a.task.service ? "service" : "job") : "agent"; // the row's tag: Agent, Job, Service, Workflow
+  if (a.task && a.task.listener) v.listener = true; // a page's live updates, not work: no client draws it
   if (a.task && a.task.system) v.system = true; // the Roundhouse's own plumbing: the board hides it unless "Show system jobs"
   if (a.task && Array.isArray(a.task.tail) && a.task.tail.length) v.tail = a.task.tail; // the output's last lines, as data (never the output path)
   if (a.task && a.task.exit != null) v.exit = a.task.exit;

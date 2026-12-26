@@ -1,0 +1,3 @@
+- Work: each line of Now is a story or a to-do, with the steps of all its agents counted together. Tap it to see the agents on it; tap an agent to see what it is doing, its steps and its helpers.
+- Work: Now, Done, expand and filter are in the panel's title row, as icons with their words for a screen reader; "Now 5" counts agents only.
+- Work: background jobs fold into one quiet line, each with who started it. A page's own live updates no longer show as a job.

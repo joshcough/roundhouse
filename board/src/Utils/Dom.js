@@ -97,7 +97,7 @@ export const revealWorkRow = id => () => {
     const el = document.querySelector('[data-testid="' + CSS.escape(id) + '"]');
     if (!el || (el.classList.contains("slim") && !el.classList.contains("open"))) return;
     const lane = el.closest(".pane"); if (!lane) return;
-    const r = el.getBoundingClientRect(), l = lane.getBoundingClientRect(), bar = lane.querySelector(".work-bar");
+    const r = el.getBoundingClientRect(), l = lane.getBoundingClientRect(), bar = lane.querySelector(".lane-head");
     const by = Math.min(r.bottom + 12 - Math.min(l.bottom, innerHeight), r.top - l.top - (bar ? bar.offsetHeight : 0) - 6);
     if (by > 0) lane.scrollTop += by;
   } catch (_) {}

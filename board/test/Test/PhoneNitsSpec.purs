@@ -17,6 +17,7 @@ import Data.Array (catMaybes, elem, filter)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), contains)
+import Halogen.HTML as HH
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Test.TodoPicturesSpec (htmlFacts)
@@ -47,7 +48,7 @@ spec = describe "phone nits (#1957, #2015)" do
       map (\x -> elem x f) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.sideReply.w2", "text=Reply", "testid=ai.agents.stop.w1" ]
         `shouldEqual` [ true, true, true, true ]
     it "a kind in the Filter menu that is on carries a mark; one that is off has none" do
-      let m = htmlFacts (AgentsPanel.renderWithFilters true [] [] (props rows))
+      let m = htmlFacts (HH.div_ (AgentsPanel.filterMenu { on: true, filtersOpen: true, bgOpen: false, menu: Nothing, procs: Nothing } [] (props rows)))
       map (\x -> elem x m) [ "testid=ai.agents.kind.agent.mark", "testid=ai.agents.kind.job.mark" ] `shouldEqual` [ true, false ]
   describe "a #n in the bridge's away note" do
     it "is his message there, a to-do anywhere else" do

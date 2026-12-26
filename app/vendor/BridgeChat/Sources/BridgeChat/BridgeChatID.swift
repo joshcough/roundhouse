@@ -178,6 +178,12 @@ public enum BridgeChatID {
     public static let captureStatus = "capture.status"
     public static let captureCancel = "capture.cancel"
     public static let captureSend = "capture.send"
+    /// Speak for the note, its line, and the question before words go (to-do #3292).
+    public static let captureSpeak = "capture.speak"
+    public static let captureSpeakNote = "capture.speak.note"
+    public static let captureLeaving = "capture.leaving"
+    public static let captureKeep = "capture.keep"
+    public static let captureThrow = "capture.throw"
     public static let captureOpenChat = "capture.openChat"
     public static let captureDone = "capture.done"
     /// The line about a screenshot that joined the message (to-do #3266), its Undo, Try again, Discard and Open chat.

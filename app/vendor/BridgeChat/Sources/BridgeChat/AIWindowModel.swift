@@ -79,6 +79,10 @@ public final class AIWindowModel {
     @ObservationIgnored private var draftTask: Task<Void, Never>?
     @ObservationIgnored private var composingSent = false
     @ObservationIgnored private var composingMic = false
+    /// The message box listens now (AIWindow says so).
+    @ObservationIgnored var dictating = false
+    /// May what he says go to the Mac's Whisper pass? Only where the host asked for it, never for the on-device model's chat (review change 9).
+    var dictationMayUseMac: Bool { host.dictationUsesMac && !onDeviceOnly && !localActive }
     @ObservationIgnored private var composingAt: Date?
 
     public static let tabKey = "aiTab"
@@ -615,11 +619,11 @@ public final class AIWindowModel {
     public var captureOffered: Bool { !host.onDeviceOnly && host.terminalTab && monitor.takesTerminal }
 
     /// To-do #3266, the board's rule (board CaptureHelpers.joins): the camera button's picture joins the message he is writing to
-    /// Claude when there are words or a picture in its box (blanks are no words); else the sheet comes up. Not while that
+    /// Claude when there are words or a picture in its box (blanks are no words), or it listens for them; else the sheet comes up. Not while that
     /// message is on its way out: its pictures are cleared when it is sent.
     var captureJoins: Bool {
         takesPictures && !terminal.sending
-            && (!termDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !termShots.shots.isEmpty || termShots.uploading > 0)
+            && ((dictating && tab == .terminal) || !termDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !termShots.shots.isEmpty || termShots.uploading > 0)
     }
 
     /// A screenshot sent from the camera button's sheet: always Claude on the Mac, never the Ask chat, the Front Desk or a song's chat,
@@ -632,6 +636,17 @@ public final class AIWindowModel {
             return nil
         case .failed(let w): return w
         }
+    }
+
+    /// Speak for the screenshot sheet's note (`captureSheet`): the message box's code with the note as its box.
+    func captureListens(_ audio: DictationAudio?, engine: (() -> Dictation)?) {
+        capture.listen {
+            let given = DictationBox.source(audio: audio, engine: engine)
+            guard given.audio != nil else { return nil }
+            return DictationBox(engine: given.engine, audio: given.audio, host: host, refiner: refiner, usesMac: { [weak self] in self?.dictationMayUseMac ?? false },
+                                read: { [weak self] in self?.capture.note ?? "" }, write: { [weak self] in self?.capture.note = $0 })
+        }
+        capture.speech?.engine.prepare(modelWords: host.dictationModelWords, pronunciations: host.dictationPronunciations)
     }
 
     func sendDesk(_ words: String, shots paths: [String]) async {

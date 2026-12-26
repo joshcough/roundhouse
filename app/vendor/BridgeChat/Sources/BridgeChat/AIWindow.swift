@@ -63,14 +63,9 @@ struct AIWindowContent: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var logHeight: CGFloat = 0
     @FocusState private var focused: Bool
-    @State private var dictation: Dictation
-    @State private var dictationBase = ""
-    /// Send ends the dictation: words the recognizer delivers after it are dropped, never typed back into the emptied box (#395).
-    @State private var dictationSent = false
-    /// The draft as dictation last wrote it: a late final result after Stop never overwrites what was typed since.
-    @State private var dictationShown = ""
-    /// The dictated part of the box and the Mac's text for it (#1869, `DictatedPart`).
-    @State private var dictatedPart: DictatedPart?
+    /// Speak: the engine and the words' way into the message box (DictationBox, the screenshot sheet's too).
+    @State private var speech: DictationBox
+    private var dictation: Dictation { speech.engine }
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var showCamera = false
@@ -87,14 +82,10 @@ struct AIWindowContent: View {
 
     init(model: AIWindowModel, title: String, showsSettings: Bool, showsTabs: Bool, style: AIWindowStyle, dictation: DictationAudio?, engine: (() -> Dictation)?, onClose: (() -> Void)?) {
         self.model = model; self.title = title; self.showsSettings = showsSettings; self.showsTabs = showsTabs; self.style = style; self.onClose = onClose
-        // A UI test's fake engine (review change 11): scripted words and clip, no microphone, no sound.
-        if let fake = ScriptedDictation.fromLaunch() {
-            self.dictationAudio = SilentDictationAudio()
-            _dictation = State(initialValue: fake)
-        } else {
-            self.dictationAudio = engine == nil ? nil : dictation
-            _dictation = State(initialValue: engine?() ?? Dictation())
-        }
+        let given = DictationBox.source(audio: dictation, engine: engine)
+        dictationAudio = given.audio
+        _speech = State(initialValue: DictationBox(engine: given.engine, audio: given.audio, host: model.host, refiner: model.refiner, usesMac: { model.dictationMayUseMac },
+                                                   read: { model.draft }, write: { model.draft = $0 }))
     }
 
     private var web: Bool { style == .web }
@@ -158,18 +149,18 @@ struct AIWindowContent: View {
             model.setChatFolded(folded)   // first: opening on a folded chat must not count its notes as seen
             model.setVisible(true)
             dictation.prepare(modelWords: model.host.dictationModelWords, pronunciations: model.host.dictationPronunciations)
-            model.refiner.onText = { gen, raw in macText(gen, raw) }
         }
-        .onDisappear { abandonDictation(); dictationAudio?.dictationEnded(sent: false); model.setVisible(false) }
+        .onDisappear { speech.abandon(); dictationAudio?.dictationEnded(sent: false); model.setVisible(false) }
         .onChange(of: folded) { _, f in
             model.setChatFolded(f)
-            if f { focused = false; abandonDictation(); dictationAudio?.dictationEnded(sent: false) }   // the box is gone: no keys, no microphone
+            if f { focused = false; speech.abandon(); dictationAudio?.dictationEnded(sent: false) }   // the box is gone: no keys, no microphone
         }
-        .onChange(of: tab) { abandonDictation(); dictationAudio?.dictationEnded(sent: false); model.markSeen() }
-        .onChange(of: dictation.partial) { showDictation() }
+        .onChange(of: tab) { speech.abandon(); dictationAudio?.dictationEnded(sent: false); model.markSeen() }
+        .onChange(of: dictation.partial) { speech.show() }
         .onChange(of: dictation.state) {
-            if dictation.state != .listening { showDictation() }   // ended: the repeat clean-up runs on the whole text
-            if dictation.state == .listening { model.composing(true, mic: true) } else { model.composing(false) }
+            if dictation.state != .listening { speech.show() }   // ended: the repeat clean-up runs on the whole text
+            model.dictating = dictation.state == .listening
+            if model.dictating { model.composing(true, mic: true) } else { model.composing(false) }
         }
         .onChange(of: model.ask.busy) { if !model.ask.busy { Task { await model.refreshSession() } } }
         .onChange(of: model.draft) {
@@ -1107,16 +1098,10 @@ struct AIWindowContent: View {
     // MARK: input
 
     @ViewBuilder private var dictationNote: some View {
-        let note: String? = switch dictation.state {
-        case .denied: "Speech recognition is off. Turn it on in Settings."
-        case .unavailable: "Speech recognition is not available right now."
-        case .failed(let m): m
-        default: nil
-        }
-        if let note { Text(note).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.top, 6)
+        if let note = speech.refusal { Text(note).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.top, 6)
             .frame(maxWidth: .infinity, alignment: .leading) }
         // The Mac's Whisper pass (#1869): a small mark while it works. When it did not answer, nothing is said (#723).
-        if model.refiner.phase == .refining && !dictationSent {
+        if speech.refining {
             Label("refining\u{2026}", systemImage: "wand.and.stars").font(.footnote).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier(BridgeChatID.dictationRefining)
@@ -1133,16 +1118,7 @@ struct AIWindowContent: View {
     private var micButton: some View {
         let on = dictation.state == .listening
         return Button {
-            if on { dictation.finish(); submitClip() }
-            else if let a = dictationAudio {
-                dictationBase = model.draft; dictationShown = model.draft; dictationSent = false
-                dictation.words = DictationWords.list(host: model.host.dictationWords())
-                // The Mac only where the host asked for it, never for the on-device model's chat (review change 9).
-                let mac = model.host.dictationUsesMac && !model.onDeviceOnly && !model.localActive
-                dictation.recordsClip = model.refiner.begin(allowed: mac)
-                dictatedPart = DictatedPart(generation: model.refiner.generation, base: model.draft)
-                dictation.start(audio: a)
-            }
+            speech.toggle()
         } label: {
             if web {
                 Label(on ? "Stop" : "Speak", systemImage: on ? "mic.fill" : "mic").scaledFont(size: 17, weight: .semibold, design: .monospaced).lineLimit(1).minimumScaleFactor(0.5).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -1165,62 +1141,13 @@ struct AIWindowContent: View {
     /// the words (Send while listening, or soon after Stop) the message goes when its text lands or its wait runs out (#1869).
     /// `keepFocus`: a keyboard send (#1974) leaves the caret in the box for the next message, as Messages does on the Mac.
     private func sendNow(keepFocus: Bool = false) {
-        if dictation.state == .listening { showDictation(ended: true); dictationSent = true; dictation.stop(); submitClip() }
-        let r = model.refiner
-        var sent = false
-        if r.refining, let part = dictatedPart, part.untouched(model.draft), let wait = r.claim() {
-            let base = part.base, fix = model.host.dictationFixUps
-            sent = model.sendWhenRefined {
-                guard let mac = await wait() else { return nil }
-                let final = DictationText.merge(base: base, partial: DictationText.clean(mac.text, extra: fix))
-                r.reportSent(final: final, engine: "mac", clip: mac.clip)
-                return final
-            }
-        } else {
-            if r.refining { r.cancel() }   // he edited the box since Stop: his words go as they are
-            else if dictatedPart?.mac != nil, dictatedPart?.untouched(model.draft) == true { r.reportSent(final: model.draft, engine: "mac") }
-            sent = model.send() != nil
-        }
+        let sent = if let better = speech.send() { model.sendWhenRefined(better) } else { model.send() != nil }
         if sent { dictationAudio?.dictationEnded(sent: true) }   // the host's song may come back (it paused for the mic)
         // Sent: the keys go away so the reply is readable (#1909); a tap on the box brings them back for the next message.
         if sent && !keepFocus { focused = false }
         // Your own message always lands in view (#1447): sending takes hold of the end again.
         follow.reset()
         pinToEnd += 1
-    }
-
-    /// The heard text into the draft: fix-ups while listening (#1320 plan), repeat removal too once the dictation has ended.
-    /// Once the Mac's text is in, Apple's late results never overwrite it (`DictatedPart`).
-    private func showDictation(ended: Bool? = nil) {
-        guard !dictationSent else { return }
-        let done = ended ?? (dictation.state != .listening)
-        if done, model.draft != dictationShown { return }
-        let fix = model.host.dictationFixUps
-        let heard = done ? DictationText.clean(dictation.partial, extra: fix) : DictationText.fixUp(dictation.partial, extra: fix)
-        var part = dictatedPart ?? DictatedPart(generation: -1, base: dictationBase)
-        if let d = part.apple(heard, draft: model.draft, ended: done) { model.draft = d; dictationShown = d }
-        dictatedPart = part
-    }
-
-    /// Stop or Send: the clip (if one was recorded) goes to the Mac.
-    private func submitClip() {
-        model.refiner.submit(clip: dictation.takeClip(), apple: dictation.partial, words: dictation.words, app: model.host.appId)
-    }
-
-    /// The Mac's words for dictation `gen` replace the dictated part, unless he edited the box since (his edit wins).
-    private func macText(_ gen: Int, _ raw: String) {
-        guard !dictationSent, var part = dictatedPart else { return }
-        let clean = DictationText.clean(raw, extra: model.host.dictationFixUps)
-        if let d = part.mac(clean, generation: gen, draft: model.draft) { model.draft = d; dictationShown = d }
-        dictatedPart = part
-    }
-
-    /// The dictation was abandoned (tab change, panel closed, Paste): its clip is thrown away, never uploaded.
-    private func abandonDictation() {
-        let was = dictation.state == .listening
-        dictation.stop()
-        _ = dictation.takeClip()
-        if was || model.refiner.refining { model.refiner.cancel() }
     }
 
     private var boxHeight: CGFloat { ComposerSize.height(tall: tallBox, panel: panelHeight) }
@@ -1350,7 +1277,7 @@ struct AIWindowContent: View {
     /// so the full-width button is drawn round it: only the control inside is the tap target.
     private var webPasteButton: some View {
         PasteButton(supportedContentTypes: model.takesPictures ? [.image, .plainText] : [.plainText]) { (items: [NSItemProvider]) in
-            abandonDictation()   // the web's askMicOff: a pasted text is not followed by words the recognizer was still hearing
+            speech.abandon()   // the web's askMicOff: a pasted text is not followed by words the recognizer was still hearing
             Task { await model.paste(items) }
         }
         .labelStyle(.titleAndIcon)
@@ -1364,7 +1291,7 @@ struct AIWindowContent: View {
     /// The host's Paste (ChatHost.hostPaste, #1451): Speak's face and size, an icon and the word; the host reads the clipboard.
     private var hostPasteButton: some View {
         Button {
-            abandonDictation()   // as the system Paste: no heard words after a pasted text
+            speech.abandon()   // as the system Paste: no heard words after a pasted text
             let items = model.host.pasteboardItems()
             if items.isEmpty { model.notice = "Nothing to paste"; return }
             Task { await model.paste(items) }

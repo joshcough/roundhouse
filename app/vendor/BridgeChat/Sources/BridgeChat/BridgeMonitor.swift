@@ -211,8 +211,11 @@ public final class BridgeMonitor {
         tickSeq += 1
         let seq = tickSeq
         let asked = BridgePush.shared.badgeAsk, who = BridgePush.shared.liveProfile
+        BridgePush.shared.lookAtIcon()
+        let icon = BridgePush.shared.iconFound   // to-do #3415: said once a visit
         do {
-            let s = try await c.status(timeout: offline ? Self.statusTimeoutOffline : Self.statusTimeout)
+            let s = try await c.status(timeout: offline ? Self.statusTimeoutOffline : Self.statusTimeout, icon: icon)
+            if icon != nil { BridgePush.shared.iconFoundSaid() }
             guard seq > tickTaken else { return }
             tickTaken = seq
             // at once (to-do #3120): what follows asks iOS and the bridge more, and a short visit ends before that

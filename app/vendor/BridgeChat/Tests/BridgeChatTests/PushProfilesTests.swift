@@ -11,6 +11,7 @@ import BridgeChatTestSupport
 @MainActor
 final class PushProfilesTests: XCTestCase {
     @MainActor private final class Sys: PushSystem {
+        var badgeNow: Int? { nil }
         var notices: [[String: String]] = []
         func authorization() async -> PushAuth { .allowed }
         func requestAuthorization() async -> Bool { true }

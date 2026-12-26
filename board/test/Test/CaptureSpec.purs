@@ -8,7 +8,7 @@ import Bridge.Api (ApiError(..))
 import Bridge.Native as Native
 import Bridge.NativeHelpers (captureMessage, decodeAttachEvent, decodeCaptureEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, decodeScreenshotEvent)
 import Component.BoardHelpers (Pane(..))
-import Component.CaptureHelpers (Cap, Got(..), LineAct(..), OpenRow, Origin, Panel, Secrets, Sheet(..), Way(..), Why(..), aboutOf, aboutShown, decodeWaiting, encodeWaiting, fromMax, noteFits, originPlaces, panelWords, placeOf, placeWords, secretShown, sendLine, sheetShort, sheetWords, shotFrom, shotFromGot, tapRefusal, verdict, wayOf, whyWords)
+import Component.CaptureHelpers (Cap, Got(..), LineAct(..), OpenRow, Origin, Panel, Secrets, Sheet(..), Way(..), Why(..), aboutOf, aboutShown, decodeWaiting, drawnHint, encodeWaiting, fromMax, noteFits, originPlaces, panelWords, placeOf, placeWords, realOffered, secretShown, sendLine, sheetShort, sheetWords, shotFrom, shotFromGot, tapRefusal, verdict, wayOf, whyWords)
 import Component.ChatHelpers (Reply, replyBody, replyChip)
 import Component.Outbox (SendCheck(..), sendCheck)
 import Component.ShotHelpers (captured, going, maxShots, myTurn, picture, release, room, screenshot, shotBadge, shotFromOf, shotPaths, shotPlace, shotTrouble, shotWords)
@@ -229,28 +229,42 @@ spec = describe "a screenshot from any screen (story #512)" do
     liftEffect removeStandIn
 
   -- ---------------------------------------------------------------- phases 4 and 5
-  it "who takes the picture: the app when it offers to, else the browser, else he chooses one; an older app has no button" do
+  it "who takes the picture: the app when it offers to, else the page draws itself; only a browser of his own can be asked for its picture" do
     let w = { app: false, offered: false, macShell: false, share: false }
     wayOf w { app = true, offered = true } `shouldEqual` Just AppTakes
     wayOf w { app = true, offered = true, share = true } `shouldEqual` Just AppTakes
-    wayOf w { app = true } `shouldEqual` Nothing
-    wayOf w { app = true, share = true } `shouldEqual` Nothing
+    -- an app from before the button: the page's way, and its web view is never asked
+    wayOf w { app = true } `shouldEqual` Just (PageDraws { share: false })
+    wayOf w { app = true, share = true } `shouldEqual` Just (PageDraws { share: false })
     wayOf w { macShell = true, share = true } `shouldEqual` Nothing
-    wayOf w { share = true } `shouldEqual` Just TabTakes
-    wayOf w `shouldEqual` Just OnlyChoose
+    wayOf w { share = true } `shouldEqual` Just (PageDraws { share: true })
+    wayOf w `shouldEqual` Just (PageDraws { share: false })
 
   it "an app from before the button: nothing asked of it, no picture of another kind taken for an answer" do
     liftEffect removeApp
     liftEffect (installAppWith "{\"dictation\":true,\"attach\":true}")
     f <- liftEffect Native.features
     app <- liftEffect Native.inApp
-    wayOf { app, offered: f.capture, macShell: false, share: true } `shouldEqual` Nothing
+    wayOf { app, offered: f.capture, macShell: false, share: true } `shouldEqual` Just (PageDraws { share: false })
     liftEffect removeApp
     liftEffect (installAppWith "{\"dictation\":true,\"attach\":true,\"capture\":true}")
     g <- liftEffect Native.features
     app' <- liftEffect Native.inApp
     wayOf { app: app', offered: g.capture, macShell: false, share: true } `shouldEqual` Just AppTakes
     liftEffect removeApp
+
+  it "the browser's own picture is offered only where there is one, and never while a code or token is on the screen" do
+    realOffered (Just (PageDraws { share: true })) Nothing `shouldEqual` true
+    realOffered (Just (PageDraws { share: true })) (Just "a token") `shouldEqual` false
+    realOffered (Just (PageDraws { share: false })) Nothing `shouldEqual` false
+    realOffered (Just AppTakes) Nothing `shouldEqual` false
+    realOffered Nothing Nothing `shouldEqual` false
+
+  it "the sheet says what a drawn picture leaves out" do
+    drawnHint { missing: 0, blanked: 0 } `shouldEqual` Nothing
+    drawnHint { missing: 0, blanked: 2 } `shouldEqual` Just "The code or token on this screen is covered in the picture."
+    drawnHint { missing: 1, blanked: 0 } `shouldEqual` Just "One picture on this screen could not be drawn: it is an empty box here."
+    drawnHint { missing: 3, blanked: 1 } `shouldEqual` Just "The code or token on this screen is covered in the picture. 3 pictures on this screen could not be drawn: they are empty boxes here."
 
   it "where it is from, place by place: every sheet, the problem page, the opened rows" do
     let

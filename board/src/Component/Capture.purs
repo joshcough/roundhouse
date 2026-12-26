@@ -62,8 +62,9 @@ button place { why } =
 pictureId :: String
 pictureId = "capture"
 
-sheet :: forall w. Cap -> HH.HTML w Action
-sheet c =
+-- | real: the browser's own picture can be had in place of the drawn one (CaptureHelpers.realOffered).
+sheet :: forall w. { real :: Boolean } -> Cap -> HH.HTML w Action
+sheet v c =
   HH.div [ cls [ "sheet", "capture-sheet" ], HP.id "capture-sheet", testId "board.captureSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-labelledby") "capture-title" ]
     [ HH.div [ cls [ "sheet-backdrop" ], HE.onClick \_ -> CaptureCancel, testId "board.capture.backdrop" ] []
     , HH.div [ cls [ "sheet-body" ] ]
@@ -83,7 +84,9 @@ sheet c =
             Nothing -> HH.text ""
         , if isJust c.why then HH.text "" else HH.div [ cls [ "capture-facts" ] ]
             [ HH.p [ cls [ "dim", "capture-from" ], testId "board.capture.from" ] [ HH.text ("From: " <> c.place) ]
-            , if c.got == Chosen then choose "chip" "Choose another" else HH.text ""
+            , if c.got == Chosen then choose "chip" "Choose another"
+              else if v.real && c.got == ThisPage then HH.button [ cls [ "chip", "capture-real" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CaptureAskAgain, HP.title "Not as you see it? The browser can take one; it asks you first", testId "board.capture.real" ] [ HH.text "Use the browser's picture" ]
+              else HH.text ""
             ]
         , case c.about of
             Just a -> HH.div [ cls [ "about", "capture-about" ], testId "board.capture.about" ]

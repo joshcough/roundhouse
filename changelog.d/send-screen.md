@@ -1,0 +1,3 @@
+- The Screenshot button in a browser asks nothing: the board draws the picture of the screen itself, in a phone's browser too. You still see it before you send it. If it is not what you see, "Use the browser's picture" takes the real one (the browser asks first; if it refuses, the board's picture stays).
+- The camera is on a phone's Chat tab too, at the same place as on the other tabs, and it is never in its own picture.
+- A pairing code or a token on the screen is covered in the picture the board draws, and what could not be drawn is said under it.

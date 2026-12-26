@@ -4866,6 +4866,16 @@
      "on": true
     },
     {
+     "id": "processes",
+     "label": "Process cleanup",
+     "group": "computer",
+     "everySec": 120,
+     "nextAt": 1800000000000,
+     "state": "new",
+     "by": "bridge",
+     "on": true
+    },
+    {
      "id": "work",
      "label": "Work check",
      "group": "roundhouse",
@@ -4985,6 +4995,11 @@
    },
    {
     "id": "worktrees",
+    "tone": "new",
+    "error": null
+   },
+   {
+    "id": "processes",
     "tone": "new",
     "error": null
    },

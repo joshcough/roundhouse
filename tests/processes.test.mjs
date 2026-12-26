@@ -91,6 +91,25 @@ test("a resumed worker's test is spared, also when it is resumed while the pass 
   await w.pass(); assert.equal(alive(a.pid), false); assert.equal(alive(c.pid), false);
 });
 
+test("a worker that only ended its turn with no report is not finished: its test is never stopped, however long; one the person stopped is", async t => {
+  const w = world(t, []), c = w.start("sleep", ["300"]);
+  w.record("r1", {pid: c.pid, start: lstart(c.pid), agent: "a1", kind: "test", cmd: "node long.mjs"});
+  const gone = {...running("a1"), state: "stopped", finishedAt: Date.now() - 90 * MIN};
+  w.jobs([{...gone, stopBy: "auto"}]);
+  assert.equal(w.row(/long/).job.finished, false); await w.pass(); assert.ok(alive(c.pid));
+  w.jobs([{...gone, stopBy: "auto", report: "All done"}]); assert.equal(w.row(/long/).job.finished, true, "it had reported");
+  w.jobs([{...gone, stopBy: "auto", ended: "asked"}]); assert.equal(w.row(/long/).job.finished, true, "the person stopped it");
+});
+
+test("a loop that only waits for something is never called quiet", async t => {
+  const w = world(t, [running("a1")]), a = w.start("sleep", ["300"]), b = w.start("sleep", ["300"]), t0 = Date.now();
+  w.record("r1", {pid: a.pid, start: lstart(a.pid), agent: "a1", kind: "test", cmd: 'sh -c until grep -q BUILD x.log; do sleep 5; done; tail x.log'});
+  w.record("r2", {pid: b.pid, start: lstart(b.pid), agent: "a1", kind: "test", cmd: "node long.mjs"});
+  await w.pass(t0); await w.pass(t0 + 16 * MIN);
+  const v = w.view(t0 + 16 * MIN).processes, of = re => v.find(p => re.test(p.cmd));
+  assert.ok(!of(/until/).quiet); assert.equal(of(/long/).quiet, true);
+});
+
 test("a pid that was used again, an unknown start time and a process with no record are spared", async t => {
   const w = world(t, [done("a1", 30)]), one = w.start("sleep", ["303"]), two = w.start("sleep", ["304"]), three = w.start("sleep", ["305"]);
   await until("they run", () => lstart(three.pid));

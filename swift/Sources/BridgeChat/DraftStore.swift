@@ -6,7 +6,9 @@ public struct DraftStore {
     public struct Draft: Codable, Equatable, Sendable {
         public var text: String
         public var shots: [String]
-        public init(text: String = "", shots: [String] = []) { self.text = text; self.shots = shots }
+        /// Where a screenshot that joined the message is from, by its path (`ShotText.outgoing`); none in an older draft.
+        public var from: [String: String]?
+        public init(text: String = "", shots: [String] = [], from: [String: String]? = nil) { self.text = text; self.shots = shots; self.from = from }
         public var isEmpty: Bool { text.isEmpty && shots.isEmpty }
     }
 

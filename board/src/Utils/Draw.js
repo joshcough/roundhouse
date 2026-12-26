@@ -203,4 +203,13 @@ export const drawImpl = (onError, onSuccess) => {
 };
 
 // The camera itself is never in a picture, whoever takes it: hidden (its place kept) from the tap until there is one.
-export const cameraHidden = on => () => { document.documentElement.classList.toggle("capturing", on); };
+// The browser takes the focus off a camera that is hidden: it is put back, unless something else has it by then (to-do #3266).
+let cameraFocus = null;
+export const cameraHidden = on => () => {
+  if (on) { const at = document.activeElement; cameraFocus = at && at.matches(".capture-btn") ? at : null; }
+  document.documentElement.classList.toggle("capturing", on);
+  if (on || !cameraFocus) return;
+  const at = document.activeElement;
+  if ((!at || at === document.body) && cameraFocus.isConnected) cameraFocus.focus({preventScroll: true});
+  cameraFocus = null;
+};

@@ -42,7 +42,7 @@ public struct CaptureButton<Style: ButtonStyle>: View {
                 }
             }
             .buttonStyle(style)
-            .disabled(model.capture.isOpen)
+            .disabled(!model.capture.canTake)
             .help(CaptureWords.button)
             .accessibilityLabel(CaptureWords.button)
             .accessibilityIdentifier(id)
@@ -59,7 +59,8 @@ public extension CaptureButton where Style == CaptureButtonStyle {
 
 public extension View {
     /// The sheet `CaptureButton` opens: once, on the app's root view (and inside a sheet that has a button of its own).
-    /// `openChat` shows the app's chat with Claude; nil: no "Open chat" after a send.
+    /// `openChat` shows the app's chat with Claude; nil: no "Open chat" after a send. A screenshot that joined the message he is
+    /// writing has a line here instead, under the content, where the chat is not in front of him.
     func captureSheet(model: AIWindowModel, openChat: (() -> Void)? = nil) -> some View {
         modifier(CaptureSheetHost(capture: model.capture, openChat: openChat))
     }
@@ -69,8 +70,72 @@ private struct CaptureSheetHost: ViewModifier {
     let capture: CaptureToChat
     let openChat: (() -> Void)?
     func body(content: Content) -> some View {
-        content.sheet(isPresented: Binding(get: { capture.isOpen }, set: { if !$0 { capture.close() } })) {
-            CaptureSheet(capture: capture, openChat: openChat)
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let j = capture.join, j.shown { CaptureJoinLine(capture: capture, join: j, openChat: openChat) }
+            }
+            .onChange(of: capture.join?.phase) { _, now in
+                if case .adding = now { return }   // said once it is there
+                if let j = capture.join { AccessibilityNotification.Announcement(j.words).post() }
+            }
+            .sheet(isPresented: Binding(get: { capture.isOpen }, set: { if !$0 { capture.close() } })) {
+                CaptureSheet(capture: capture, openChat: openChat)
+            }
+    }
+}
+
+/// What became of a screenshot that joins the message: the board's line (Component.Board shotSaidLine).
+struct CaptureJoinLine: View {
+    let capture: CaptureToChat
+    let join: CaptureToChat.Join
+    let openChat: (() -> Void)?
+
+    private var bad: Bool { if case .failed = join.phase { return true }; return false }
+    private var again: Bool { if case .failed(_, again: true) = join.phase { return true }; return false }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Night.grid.frame(height: 1)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { words.fixedSize(); Spacer(minLength: 8); acts }
+                VStack(alignment: .leading, spacing: 8) {
+                    words.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { acts }
+                        VStack(alignment: .trailing, spacing: 8) { acts }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+        }
+        .background(Night.panel.ignoresSafeArea(edges: .bottom))
+        .accessibilityElement(children: .contain).accessibilityIdentifier(BridgeChatID.captureJoined)
+        .bridgeChatTextSize()
+    }
+
+    private var words: some View {
+        HStack(spacing: 8) {
+            if bad { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.bad).accessibilityHidden(true) }
+            else if join.phase == .adding { ProgressView().tint(Night.text) }
+            Text(join.words).font(.body).foregroundStyle(Night.text)
+        }
+    }
+
+    @ViewBuilder private var acts: some View {
+        if again {
+            Button("Discard") { capture.undoJoin() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.captureJoinDrop)
+            Button("Try again") { capture.retryJoin() }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(BridgeChatID.captureJoinAgain)
+        } else {
+            if capture.canUndoJoin {
+                Button("Undo") {
+                    capture.undoJoin()
+                    AccessibilityNotification.Announcement(CaptureWords.removed).post()
+                }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.captureUndo)
+            }
+            if let openChat, !join.seen, join.phase != .adding {
+                Button("Open chat") { openChat() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.captureJoinChat)
+            }
         }
     }
 }

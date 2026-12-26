@@ -40,7 +40,7 @@ import Component.Outbox (pictureFailed)
 import Component.Notices (sign)
 import Component.Unread as Unread
 import Component.VoiceReply (micIcon, replyIcon, voiceBtn)
-import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayLabel, trayPictures, trayTroubles)
+import Component.ShotHelpers (FileRef, Shot, fileType, outgoingShots, room, shotBadge, shotTrouble, sizeText, trayLabel, trayPictures, trayTroubles)
 import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
 import Web.Event.Event (EventType(..))
@@ -331,7 +331,7 @@ render p =
               [ HH.text (if p.dictNote /= "" then p.dictNote else "refining…") ]
           else HH.text ""
         , let
-            n = length (outgoingAll (trim p.draft) (ready p.shots) (fileLines p.shots)) -- what Send measures: the words and the pictures' and files' lines
+            n = length (outgoingShots (trim p.draft) p.shots) -- what Send measures: the words and the pictures' and files' lines
           in
             if n > maxChars - 2000 then HH.div [ cls [ "count", clsIf (n > maxChars) "over" ] ] [ HH.text (show n <> " / " <> show maxChars) ] else HH.text ""
         ]
@@ -363,7 +363,7 @@ render p =
         [ case sh.file of
             Just f -> fileChip f.name (sizeText f.size)
             -- to-do #3253: a tap opens it full screen, the tray's other pictures a swipe away
-            Nothing -> HH.button [ cls [ "shot-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ViewImage (map _.pic tray) (fromMaybe 0 (Data.Array.findIndex (\t -> t.n == sh.n) tray)), HP.title "Open full screen", HP.attr (HH.AttrName "aria-label") (trayLabel sh <> ": open full screen"), testId ("ai.chat.shot." <> show sh.n <> ".open") ]
+            Nothing -> HH.button [ cls [ "shot-open" ], HP.id ("shot-open-" <> show sh.n), HP.type_ HP.ButtonButton, HE.onClick \_ -> ViewImage (map _.pic tray) (fromMaybe 0 (Data.Array.findIndex (\t -> t.n == sh.n) tray)), HP.title "Open full screen", HP.attr (HH.AttrName "aria-label") (trayLabel sh <> ": open full screen"), testId ("ai.chat.shot." <> show sh.n <> ".open") ]
               [ HH.img [ HP.src sh.url, HP.alt (trayLabel sh) ] ]
         , HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title ("Take this " <> what <> " off"), HP.attr (HH.AttrName "aria-label") ("Take this " <> what <> " off"), testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.span [ cls [ "shot-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ] ]
         , if badge == "" then HH.text ""

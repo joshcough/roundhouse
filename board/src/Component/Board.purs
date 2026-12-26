@@ -29,7 +29,7 @@ import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, o
 import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.Capture as CaptureView
 import Component.CaptureHelpers as Capture
-import Component.ShotHelpers (Shot, captured, dropNote, dropSplit, fileLines, fileMax, folderUnread, going, myTurn, outgoingAll, picture, ready, release, screenshot, retryWait, room, shotName, shotPlace, tooMany, trayId, trayPictures)
+import Component.ShotHelpers (Shot, captured, dropNote, dropSplit, fileLines, fileMax, folderUnread, going, joining, myTurn, outgoingShots, picture, ready, release, screenshot, retryWait, room, shotName, shotPlace, tooMany, trayId, trayPictures)
 import Utils.Pictures as Pictures
 import Utils.PicCache as PicCache
 import Utils.Quiet (dockLine, placeQuiet)
@@ -278,7 +278,9 @@ type State =
   , shots :: Array Shot -- his pictures for the next message (docs/plans/2026-12-11-board-send-pictures.md)
   , shotN :: Int
   , shotNote :: Maybe { text :: String, at :: Number } -- "only 4 fit", "only pictures": a line over the box for 8 s
-  , shotSaid :: Maybe { text :: String, go :: Boolean, at :: Number } -- story #512: "Screenshot is in Chat", for a few seconds
+  -- | story #512: "Screenshot is in Chat", for a few seconds. quiet: said to VoiceOver alone; undo: the one that joined his
+  -- | message (to-do #3266), and the camera button it was taken with
+  , shotSaid :: Maybe { text :: String, go :: Boolean, quiet :: Boolean, undo :: Maybe { n :: Int, btn :: String }, at :: Number }
   -- | Story #512 (Component.Capture): who takes the picture of the screen (Nothing: no button); asked and not answered yet;
   -- | what the board showed at that tap, while its sheet is open; the one capture (its sheet, then its upload); queued ones
   -- | the bridge refused, kept until Try again or Discard; what was said last
@@ -792,7 +794,9 @@ draw s =
   HH.div [ cls [ "board", "tab-" <> paneSlug s.tab, clsIf (isJust s.drag || isJust s.divDrag || maybe false _.moved s.dockDrag) "dragging" ], testId "board", HE.onClick \e -> TapAnywhere (ME.toEvent e) ]
     ( [ header s
       -- story #512: the floating lines, in one place of the page: Utils.Quiet moves the very elements, so a sheet that opens must never take one over
-      , HH.div [ cls [ "quiet-lines" ] ] [ maybe (HH.text "") shotSaidLine s.shotSaid, maybe (HH.text "") CaptureView.line (captureLineOf s) ]
+      , HH.div [ cls [ "quiet-lines" ] ] [ maybe (HH.text "") (\l -> if shotSaidShown s l then shotSaidLine l else HH.text "") s.shotSaid, maybe (HH.text "") CaptureView.line (captureLineOf s) ]
+      -- to-do #3266: always on the page, so VoiceOver says what comes into it
+      , HH.div [ cls [ "sr-only" ], HP.attr (HH.AttrName "role") "status", testId "board.shotHeard" ] [ HH.text (maybe "" (\l -> l.text <> (if isJust l.undo then ". Undo is available" else "")) s.shotSaid) ]
       ]
         <> case s.problem of
           Just p -> case problemNotice s.native p of
@@ -836,7 +840,11 @@ type CaptureFor = { origin :: Capture.Origin, about :: Maybe Capture.About, btn 
 
 -- | The camera button here: Nothing where nobody takes a picture (an app from before it) or no Mac is paired yet.
 cameraOf :: State -> Maybe CaptureView.Camera
-cameraOf s = if isJust s.captureWay && not (unpaired s.shell) then Just { why: Capture.tapRefusal s.capture } else Nothing
+cameraOf s = if isJust s.captureWay && not (unpaired s.shell) then Just { why: Capture.tapRefusal s.capture, joins: joinsNow s } else Nothing
+
+-- | Would the camera's picture join the message he is writing now (Capture.joins)?
+joinsNow :: State -> Boolean
+joinsNow s = Capture.joins { draft: s.draft, shots: s.shots, leaving: isJust s.sendWaiting || (s.sendWhenUp && isNothing s.sendError), stuck: isJust s.problem }
 
 -- | Story #512, phase 5: the opened rows of what is on screen, each with its element's id ("" when it is what the open
 -- | sheet is about): the Changes sheet's row; else the opened to-dos and work rows, a story's or a ticket's page.
@@ -888,12 +896,20 @@ originOf s size =
 
 -- | Story #512: one short line about the screenshot he just took; the whole of it is the button to Chat. It floats (the
 -- | page never moves) where no button lies (Utils.Quiet).
-shotSaidLine :: forall w r. { text :: String, go :: Boolean | r } -> HH.HTML w Action
+shotSaidLine :: forall w r. { text :: String, go :: Boolean, undo :: Maybe { n :: Int, btn :: String } | r } -> HH.HTML w Action
 shotSaidLine l =
-  HH.div [ cls [ "shot-said" ], HP.id "shot-said", testId "board.shotSaid", HP.attr (HH.AttrName "role") "status" ]
+  HH.div [ cls [ "shot-said" ], HP.id "shot-said", testId "board.shotSaid", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "About your screenshot" ]
     [ if l.go then HH.button [ HP.type_ HP.ButtonButton, HE.onClick \_ -> ShotLineGo, HP.title "Go to Chat", testId "board.shotSaid.go" ] [ HH.span_ [ HH.text l.text ], HH.span [ cls [ "shot-said-go" ] ] [ HH.text "Open" ] ]
       else HH.span_ [ HH.text l.text ]
+    , case l.undo of
+        Just u -> HH.button [ cls [ "shot-said-undo" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CaptureUndo u, HP.title "Take the screenshot off your message", testId "board.shotSaid.undo" ] [ HH.text "Undo" ]
+        Nothing -> HH.text ""
     ]
+
+-- | Nothing is drawn for VoiceOver's words alone, nor about a screenshot that is gone from the tray (sent, or taken off),
+-- | nor once Chat is in front of him: what the line opens.
+shotSaidShown :: forall r. State -> { quiet :: Boolean, go :: Boolean, undo :: Maybe { n :: Int, btn :: String } | r } -> Boolean
+shotSaidShown s l = not l.quiet && not (l.go && chatSeenOf s) && maybe true (\u -> any (\x -> x.n == u.n) s.shots) l.undo
 
 -- | Story #512: what is on screen, for the place a screenshot is from (the topmost sheet, else the lanes).
 lookOf :: State -> Capture.Look
@@ -1921,12 +1937,13 @@ handleAction = case _ of
     when (maybe false (\c -> maybe false (\k -> k.watcher.state == "running" || isJust k.live) c.card && ad.now - c.loadedAt >= 1500.0) ad.watcherCard) (handleAction WatcherCardLoad)
     when (ad.settingsOpen && maybe false _.scanning ad.tokensPage && maybe true (\t -> ad.now - t >= 3000.0) ad.tokensAt) (handleAction (TokensLoad false)) -- Settings > Tokens: every 3 s while the count runs
     held <- if isJust ad.moveUndo then liftEffect (matchesAny ".toast-move:hover, .toast-move :focus-visible") else pure false
+    saidHeld <- if isJust ad.shotSaid then liftEffect (matchesAny "#shot-said:hover, #shot-said :focus-visible") else pure false -- to-do #3266: not from under his pointer or his keyboard
     -- to-do #2475: a held row stays while the pointer or the keyboard is on the list or a tick is on its way, and leaves holdMs after
     listHeld <- if null ad.holds then pure false else if not (null ad.ticking) then pure true else liftEffect (pointerOrFocusIn "[data-testid=\"ai.todos.panel\"] .rows")
     -- on the state as it is now, never on `ad`: a tick answered meanwhile has added its hold (review: a row left under a resting pointer)
     if listHeld then H.modify_ \st -> st { holds = (TH.holdsTick true st.now st.holds).stay }
     else releaseHolds (\h -> not (null (TH.holdsTick false ad.now [ h ]).go))
-    H.modify_ $ settled \st -> keepProjects $ st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, shotSaid = if maybe0 (_.at) st.shotSaid + Capture.lineMs < st.now then Nothing else st.shotSaid, captureSaid = if maybe0 (_.at) st.captureSaid + Capture.lineMs < st.now then Nothing else st.captureSaid, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
+    H.modify_ $ settled \st -> keepProjects $ st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, shotSaid = if saidHeld then map (_ { at = st.now }) st.shotSaid else if maybe0 (_.at) st.shotSaid + Capture.lineMs < st.now then Nothing else st.shotSaid, captureSaid = if maybe0 (_.at) st.captureSaid + Capture.lineMs < st.now then Nothing else st.captureSaid, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
@@ -2556,7 +2573,7 @@ handleAction = case _ of
         H.modify_ _ { sendHintAt = 0.0, voiceNote = Nothing }
         let
           mine = going s.shots -- story #512: a screenshot taken since he pressed Send stays in the tray
-          text = outgoingAll (trim s.draft) (ready mine) (fileLines mine) -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
+          text = outgoingShots (trim s.draft) mine -- his pictures ride as "(screenshot: <path>)" lines, as the apps send them; his files as the bridge's "(file: …)" lines (story #277)
           reply = case s.replying of
             Just q | isJust (replyingChip s) -> Just (replyBody q)
             _ -> Nothing
@@ -2616,6 +2633,7 @@ handleAction = case _ of
     H.modify_ \st -> (closePopovers st) { shotSaid = Nothing, settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, watcherCard = Nothing, graphWide = Nothing, updateOpen = false, keysOpen = false, search = st.search { open = false } }
     when s.starredOpen (handleAction (ChatStarred false))
     selectPane Chat
+    for_ (s.shotSaid >>= _.undo) \u -> liftEffect (focusById ("shot-open-" <> show u.n)) -- to-do #3266: on the picture, never in the box (a phone's keyboard)
   CaptureTap btn -> do -- story #512: the picture is taken now, before anything opens
     s <- H.get
     when (isJust s.captureWay && isNothing s.captureAsked && isNothing (Capture.tapRefusal s.capture)) case secretOf s of
@@ -2647,13 +2665,18 @@ handleAction = case _ of
       fs <- maybe (pure []) (\p -> liftEffect (Pictures.nativeFiles [ p ])) r
       case head fs of
         Nothing -> captureMissed
-        Just f -> captureShow a { got: Capture.ThisPage, file: Just f, why: Nothing, hint: Nothing }
+        Just f -> captureTaken a { got: Capture.ThisPage, file: Just f, why: Nothing, hint: Nothing }
   CaptureNote t -> H.modify_ \st -> st { capture = map (_ { note = t }) st.capture }
   CaptureKey e -> do -- as the message box: Return sends with a mouse, and is a new line under a finger
     touch <- liftEffect touchKeyboard
     when (returnKey { key: KE.key e, shift: KE.shiftKey e, composing: KE.isComposing e, touch } == SendIt) do
       liftEffect (preventDefault (KE.toEvent e))
       handleAction CaptureSend
+  CaptureUndo u -> do
+    handleAction (RemoveShot u.n)
+    now <- liftEffect nowMs
+    H.modify_ _ { shotSaid = Just { text: "Screenshot taken off your message", go: false, quiet: true, undo: Nothing, at: now } }
+    liftEffect (focusById u.btn) -- the button he pressed is gone
   CaptureCancel -> do
     s <- H.get
     when (captureOpen s) do
@@ -3043,7 +3066,7 @@ handleAction = case _ of
       for_ fs (addPictureFrom (Just (Capture.placeOf (lookOf s))))
       when v.full (H.modify_ _ { shotNote = Just { text: tooMany 0, at: now } })
       unless (v.take && null fs) do
-        H.modify_ _ { shotSaid = v.line <#> \l -> { text: l.text, go: l.go, at: now } }
+        H.modify_ _ { shotSaid = v.line <#> \l -> { text: l.text, go: l.go, quiet: false, undo: Nothing, at: now } }
         liftEffect (placeQuiet "shot-said")
   NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
   NativeEvent e | Just c <- decodeCardsEvent (Native.eventDetail e) -> H.modify_ _ { cardsAt = c } -- to-do #3071
@@ -4399,11 +4422,15 @@ addPicture = addPictureFrom Nothing
 
 -- | from: a screenshot the app took by itself (story #512) and where; made ready at once, but uploaded only after Send.
 addPictureFrom :: forall o m. MonadAff m => MonadBridge m => Maybe Capture.Place -> File -> H.HalogenM State Action () o m Unit
-addPictureFrom from f = do
+addPictureFrom from = void <<< addPictureAs (\n url -> maybe (picture n url) (screenshot n url) from)
+
+-- | Into the tray as this tile; its number there.
+addPictureAs :: forall o m. MonadAff m => MonadBridge m => (Int -> String -> Shot) -> File -> H.HalogenM State Action () o m Int
+addPictureAs tile f = do
     url <- liftEffect (Pictures.objectUrl f)
     st <- H.modify \st -> st { shotN = st.shotN + 1 }
     let n = st.shotN
-    H.modify_ \x -> x { shots = x.shots <> [ maybe (picture n url) (screenshot n url) from ] }
+    H.modify_ \x -> x { shots = x.shots <> [ tile n url ] }
     void $ H.fork $ whenM (awaitTurn n) do
       -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
       prep <- liftAff (attempt (Pictures.prepImage st.native f))
@@ -4420,6 +4447,7 @@ addPictureFrom from f = do
               setShot n _ { url = small, full = full }
               dropImageUrl url
               whenM (awaitSend n) (uploadPicture n p)
+    pure n
 
 -- | A picture made ready goes up, wherever it is held (Chat's tray or the capture), until it is up or let go.
 uploadPicture :: forall o m. MonadAff m => MonadBridge m => Int -> Pictures.Prepared -> H.HalogenM State Action () o m Unit
@@ -4562,16 +4590,47 @@ captureAsk way a = do
         when (still == Just at) captureMissed
     Capture.PageDraws w -> do
       secret <- H.gets secretOf
-      captureDrawn a { said: Nothing, why: if w.share && isNothing secret then Capture.DidNotWork else Capture.CannotHere }
+      captureTaken a =<< captureDrawn { said: Nothing, why: if w.share && isNothing secret then Capture.DidNotWork else Capture.CannotHere }
+
+-- | What came of a try to take the picture.
+type Taken = { got :: Capture.Got, file :: Maybe File, why :: Maybe Capture.Why, hint :: Maybe String }
+
+-- | The camera button's picture is in: into the message he is writing, or the sheet (Capture.joins, the one place that
+-- | decides, for the app and the browser alike; asked now, so words dictated since the tap count).
+captureTaken :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> Taken -> H.HalogenM State Action () o m Unit
+captureTaken a r = do
+  s <- H.get
+  if joinsNow s then captureJoin a r
+  else captureShow a r
+
+-- | Into Chat's tray: no sheet, and the words, the caret and a dictation that runs are left alone.
+captureJoin :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> Taken -> H.HalogenM State Action () o m Unit
+captureJoin a r = do
+  liftEffect (Draw.cameraHidden false)
+  s <- H.get
+  now <- liftEffect nowMs
+  let
+    seen = chatSeenOf s
+    j = Capture.joined { got: isJust r.file, room: room s.shots, hint: r.hint, chatSeen: seen }
+  H.modify_ _ { captureAsked = Nothing, captureFor = Nothing }
+  n <- case r.file of
+    Just f | j.take -> Just <$> addPictureAs (\n url -> joining n url (Capture.placeFrom a.origin) (Capture.shotFrom a.origin)) f
+    _ -> pure Nothing
+  -- in front of Chat the words go over its box, where its other notes are
+  H.modify_ \st -> st
+    { shotSaid = Just { text: j.text, go: not seen, quiet: seen, undo: if j.undo then { n: _, btn: a.btn } <$> n else Nothing, at: now }
+    , shotNote = if seen && j.shown then Just { text: j.text, at: now } else st.shotNote
+    }
+  liftEffect (placeQuiet "shot-said")
 
 -- | The page draws itself. `said`: a line for the sheet; `why`: when it could not.
-captureDrawn :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> { said :: Maybe String, why :: Capture.Why } -> H.HalogenM State Action () o m Unit
-captureDrawn a o = do
+captureDrawn :: forall o m. MonadAff m => { said :: Maybe String, why :: Capture.Why } -> H.HalogenM State Action () o m Taken
+captureDrawn o = do
   secret <- H.gets secretOf
   d <- liftAff Draw.draw
   -- a secret that is on the screen and was not covered: no picture at all
   let safe = isNothing secret || d.blanked > 0
-  captureShow a
+  pure
     if d.ok && safe then { got: Capture.ThisPage, file: head d.files, why: Nothing, hint: o.said <> map (if isJust o.said then (" " <> _) else identity) (Capture.drawnHint { missing: d.missing, blanked: d.blanked }) }
     else { got: Capture.Chosen, file: Nothing, why: Just o.why, hint: Nothing }
 
@@ -4585,11 +4644,11 @@ captureGrab a = do
   case r.got of
     "page" -> captureShow a { got: Capture.ThisPage, file: head r.files, why: Nothing, hint: if r.moved then Just "The browser's sharing bar made the page a little shorter in this picture." else Nothing }
     "other" -> captureShow a { got: Capture.OtherWindow, file: head r.files, why: Nothing, hint: Just "This may not be the board: it is what you picked in the browser. Cancel to pick again." }
-    "no" -> captureDrawn a { said: Just Capture.stillDrawn, why: Capture.SaidNo }
-    _ -> captureDrawn a { said: Just Capture.stillDrawn, why: Capture.DidNotWork }
+    "no" -> captureShow a =<< captureDrawn { said: Just Capture.stillDrawn, why: Capture.SaidNo }
+    _ -> captureShow a =<< captureDrawn { said: Just Capture.stillDrawn, why: Capture.DidNotWork }
 
 -- | The sheet, with the picture (made ready to send at once) or with why there is none.
-captureShow :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> { got :: Capture.Got, file :: Maybe File, why :: Maybe Capture.Why, hint :: Maybe String } -> H.HalogenM State Action () o m Unit
+captureShow :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> Taken -> H.HalogenM State Action () o m Unit
 captureShow a r = do
   liftEffect (Draw.cameraHidden false)
   s <- H.get

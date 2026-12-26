@@ -180,6 +180,12 @@ public enum BridgeChatID {
     public static let captureSend = "capture.send"
     public static let captureOpenChat = "capture.openChat"
     public static let captureDone = "capture.done"
+    /// The line about a screenshot that joined the message (to-do #3266), its Undo, Try again, Discard and Open chat.
+    public static let captureJoined = "capture.joined"
+    public static let captureUndo = "capture.joined.undo"
+    public static let captureJoinAgain = "capture.joined.again"
+    public static let captureJoinDrop = "capture.joined.drop"
+    public static let captureJoinChat = "capture.joined.chat"
     public static let attachScreenshot = "ai.attach.screenshot"
     /// Take Photo (#1671): only where the host declares NSCameraUsageDescription and the device has a camera.
     public static let attachCamera = "ai.attach.camera"

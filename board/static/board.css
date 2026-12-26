@@ -918,6 +918,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .shot-said > span { padding: 8px 14px; }
 .shot-said > button { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; background: none; border: 0; border-radius: 10px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .shot-said-go { color: #7D95F0; } /* the toast's link colour */
+.shot-said > .shot-said-undo { flex: none; min-width: 44px; justify-content: center; color: #7D95F0; border-left: 1px solid var(--grid); border-radius: 0 10px 10px 0; } /* to-do #3266 */
 
 /* notices, the keys sheet */
 .notice { max-width: 560px; margin: 48px auto; padding: 0 16px; }

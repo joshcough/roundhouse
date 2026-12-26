@@ -28,7 +28,7 @@ import Prelude
 
 import Bridge.Api (ApiError(..))
 import Bridge.Types.Thread (ThreadRow(..))
-import Component.ShotHelpers (Shot, fileLines, going, outgoingAll, ready, uploading)
+import Component.ShotHelpers (Shot, fileLines, going, outgoingShots, ready, uploading)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString, stringify, toArray)
 import Data.Array (any, catMaybes, filter, null)
 import Data.Int (ceil, toNumber)
@@ -77,7 +77,7 @@ sendCheck :: { draft :: String, shots :: Array Shot, maxChars :: Int } -> SendCh
 sendCheck c0 =
   let
     c = c0 { shots = going c0.shots } -- story #512: a held screenshot is not in this message
-    n = CU.length (outgoingAll (S.trim c.draft) (ready c.shots) (fileLines c.shots)) -- UTF-16 units, as the bridge counts (to-do #195)
+    n = CU.length (outgoingShots (S.trim c.draft) c.shots) -- UTF-16 units, as the bridge counts (to-do #195)
   in
     if S.trim c.draft == "" && null c.shots then Empty
     else if any (\s -> isJust s.error && isNothing s.file) c.shots then Fix pictureFailed

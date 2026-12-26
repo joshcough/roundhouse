@@ -1291,7 +1291,15 @@ struct AIWindowContent: View {
     @ViewBuilder private var shotChip: some View {
         if !shots.shots.isEmpty || shots.uploading > 0 {
             HStack(spacing: 8) {
-                ForEach(shots.shots) { s in ShotThumb(data: s.thumbnail) }
+                ForEach(shots.shots) { s in
+                    if let place = s.place {
+                        VStack(spacing: 2) {
+                            ShotThumb(data: s.thumbnail)
+                            Text(place).font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 88)
+                        }
+                        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage).accessibilityLabel("Screenshot of \(place), to send")
+                    } else { ShotThumb(data: s.thumbnail) }
+                }
                 if shots.uploading > 0 { ProgressView().frame(width: 44, height: 44) }
                 Spacer()
                 Button { shots.clear(); model.saveDrafts() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 22)) }

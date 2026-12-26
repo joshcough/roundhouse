@@ -211,6 +211,7 @@ data Action
   -- | Story #512 (Component.Capture): the camera button (its own id: the focus goes back to it); the sheet's note (typed, a key in it), Cancel and Send; the
   -- | status line's Try again (or Try now), Discard and Open Chat
   | CaptureTap String
+  | CaptureUndo { n :: Int, btn :: String } -- to-do #3266: the screenshot that joined the message is taken off again
   | CaptureNote String
   -- | phases 4 and 5: a picture chosen in the sheet, the browser asked again, the row taken off the message
   | CapturePicked Event

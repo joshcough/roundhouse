@@ -357,7 +357,7 @@ final class BoardDictation {
             changed(always: true)   // a Send may be waiting for this
             return
         }
-        guard engine.state == .listening else { return }
+        guard engine.state == .listening else { changed(always: true); return }   // a Send may be waiting for an answer (the start was refused)
         let gen = refiner.generation
         engine.onAudioEnd = { [weak self] in   // the clip is whole once the microphone is off, a moment after the tap (to-do #2728)
             guard let self, self.refiner.generation == gen else { return }

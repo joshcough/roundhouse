@@ -241,8 +241,11 @@ final class DictationWordsTests: XCTestCase {
 
     func testAResultThatLostTheStartKeepsIt() {
         let k = DictationText.keepingStart
-        XCTAssertEqual(k("I don't wanna buy", "Wanna buy a pack"), "I don't Wanna buy a pack")
-        XCTAssertEqual(k("I don't", "Don't buy it"), "I Don't buy it")
+        XCTAssertEqual(k("I don't wanna buy", "Wanna buy a pack"), "I don't wanna buy a pack")
+        XCTAssertEqual(k("I don't", "Don't buy it"), "I don't buy it")
+        XCTAssertEqual(k("The agent is stuck on the", "The agents stuck on the board"), "The agents stuck on the board", "the start is there, said differently: nothing doubles")
+        XCTAssertEqual(k("That is fine I like that", "That's fine, I like that."), "That's fine, I like that.")
+        XCTAssertEqual(k("You want that", "That you want"), "That you want")
         XCTAssertEqual(k("I want the board", "I want the blue board"), "I want the blue board", "a revision stands")
         XCTAssertEqual(k("The bored is wrong", "The board is wrong"), "The board is wrong")
         XCTAssertEqual(k("the the board is", "the board is red"), "the board is red", "a word said twice")
@@ -250,7 +253,7 @@ final class DictationWordsTests: XCTestCase {
         XCTAssertEqual(k("", "hello there"), "hello there")
         var segments = ["I don't wanna buy"], slots = [0: 0]
         DictationText.place("Wanna buy a pack", segment: 0, segments: &segments, slots: &slots)
-        XCTAssertEqual(segments, ["I don't Wanna buy a pack"])
+        XCTAssertEqual(segments, ["I don't wanna buy a pack"])
     }
 
     func testTheLiveTextKeepsWordsNoResultReplaced() {
@@ -265,7 +268,16 @@ final class DictationWordsTests: XCTestCase {
         XCTAssertEqual(t.take("", final: true, start: 0, end: 1), "Never", "a final result with no words")
         t = DictationLiveText()
         _ = t.take("I don't wanna buy a pack", final: false, start: 0, end: 2)
-        XCTAssertEqual(t.take("Wanna buy a pack.", final: true, start: 0, end: 2), "I don't Wanna buy a pack.")
+        XCTAssertEqual(t.take("Wanna buy a pack.", final: true, start: 0, end: 2), "I don't wanna buy a pack.")
+        t = DictationLiveText()
+        _ = t.take("I do not", final: false, start: 0, end: 2)
+        _ = t.take("want it", final: false, start: 2, end: 3)
+        XCTAssertEqual(t.take("I do not.", final: true, start: 0, end: 2), "I do not. want it", "its own final after later words: replaced, not added")
+        XCTAssertEqual(t.take("want it now", final: true, start: 2, end: 3.5), "I do not. want it now")
+        t = DictationLiveText()
+        _ = t.take("I do not", final: false, start: 0, end: 2)
+        _ = t.take("want", final: false, start: 2, end: 3)
+        XCTAssertEqual(t.take("I do not want it", final: true, start: 0, end: 3), "I do not want it", "one final for both")
         t = DictationLiveText()
         _ = t.take("install the latest", final: false, start: 0, end: 1)
         XCTAssertEqual(t.take("Install the latest app.", final: true, start: 0, end: 1), "Install the latest app.", "the same sound: the final one wins")

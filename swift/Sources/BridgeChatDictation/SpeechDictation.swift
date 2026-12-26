@@ -66,6 +66,8 @@ import BridgeChat
     private var spokenIn: [Int: Double] = [:]
     private var liveEnd = 0.0
     private var overlaps: Set<Int> = []
+    /// Segments whose last result has not come.
+    private var unsettled: Set<Int> = []
     private var startMissed = false
     private var stalledAt: Double?, mendedAt = 0.0
     private var saying: Task<Void, Never>?
@@ -100,7 +102,7 @@ import BridgeChat
 
     /// To-do #2728: the microphone is opened first, in the tap itself, and every sound from then on is kept (`RequestBox.hold`);
     /// the engine gets it all when it is ready. It used to be the other way round: whatever was said while the engine loaded
-    /// (0.05 s on a warm Mac, a second or more on an iPad) was never recorded, so "I don't wanna" began at "wanna".
+    /// (0.05 to 0.4 s on a Mac, not measured on an iPad) was never recorded, so "I don't wanna" began at "wanna".
     public override func start(audio: DictationAudio) {
         guard state != .listening, !starting else { return }
         if finishing { stop() }
@@ -119,6 +121,7 @@ import BridgeChat
         spokenIn = [:]
         liveEnd = 0
         overlaps = []
+        unsettled = []
         segment = -1
         emptyEnds = 0
         live = nil
@@ -333,9 +336,11 @@ import BridgeChat
                     self.answered.insert(seg)
                     self.heard = DictationHeard(at: now, spokenEnd: spoken, restart: restart)
                 }
-                guard ended, seg == self.segment else { return }
-                // A tapped Stop (`finish`) was waiting for this, the last segment's final result: done.
-                if self.audio == nil { self.stop(); return }
+                guard ended else { return }
+                self.unsettled.remove(seg)
+                // A tapped Stop (`finish`) was waiting for this, the last segment's final result (and the one before's): done.
+                if self.audio == nil { if self.unsettled.isEmpty { self.stop() }; return }
+                guard seg == self.segment else { return }
                 // The current segment ended on its own (time limit, a pause): keep listening in a new one, which first hears what was
                 // said since this one's last word (to-do #2728: a word said while it ended was heard by neither).
                 // A recognizer that keeps ending at once with nothing heard is broken; give up after three.
@@ -345,10 +350,13 @@ import BridgeChat
                 if self.emptyEnds >= 3 { self.say(DictationMissed.engine); self.stop() }
                 else {
                     let silent = self.segments[self.slot[seg] ?? at].isEmpty
-                    self.startSegment(gen: gen, from: self.spokenIn[seg].map { $0 + 0.1 } ?? (silent ? begins : nil))
+                    if let end = self.spokenIn[seg] { self.startSegment(gen: gen, from: end + 0.1) }
+                    else if silent { self.startSegment(gen: gen, from: begins) }
+                    else { self.startSegment(gen: gen, from: self.box.position - Self.overlapSeconds, overlap: true) }   // no times: the last second again
                 }
             }
         }
+        unsettled.insert(seg)
         tasks.append(task)
         if tasks.count > 4 { tasks.removeFirst() }
     }
@@ -490,7 +498,7 @@ extension SFSpeechRecognizer: OnDeviceRecognizing {}
 
 /// To-do #2728: what the line under the box says when some of what he said may not be in the text.
 enum DictationMissed {
-    static let start = "Your first word may be missing. Start talking when the button says Stop."
+    static let start = "Your first word may be missing. Wait until the button says Stop, then talk."
     static let gap = "The microphone was off for a moment. A few words may be missing."
     static let stopped = "The microphone stopped. Your last words may be missing."
     static let engine = "Speech recognition started again. A few words may be missing."

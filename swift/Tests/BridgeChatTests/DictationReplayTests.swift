@@ -91,6 +91,7 @@ final class DictationReplayTests: XCTestCase {
                 while engine.finishing, ProcessInfo.processInfo.systemUptime < stopped + 12 { try await Task.sleep(nanoseconds: 5_000_000) }
                 let r = Self.missing(Self.words(text), Self.words(engine.partial))
                 print("REPLAY \(name) \(how): lost \(r.lost.count) \(r.lost) extra \(r.extra) of \(Self.words(text).count) | listening after \(on.map { String(format: "%.2f", $0) } ?? "-") s, last words \(String(format: "%.2f", ProcessInfo.processInfo.systemUptime - stopped)) s after Stop | engine \(engine.engine.rawValue) state \(engine.state) | says \(engine.missed)\n   heard: \(engine.partial)\n   at Stop: \(live.suffix(60))")
+                if how == "careful" { XCTAssertEqual(engine.missed, "", "he waited: nothing to warn about") }
                 if how == "usual" { total += r.lost.count }
                 engine.stop()
             }

@@ -19,7 +19,7 @@ final class RequestBox: @unchecked Sendable {
     static let pendingMax = 600
     private struct Piece { var buffer: AVAudioPCMBuffer; var at: Double; var end: Double }
     private var recent: [Piece] = []
-    static let recentSeconds = 3.0
+    static let recentSeconds = 10.0
     /// How much sound came so far, in seconds: the clock of this dictation's sound.
     private var heard = 0.0
     var position: Double { lock.lock(); defer { lock.unlock() }; return heard }

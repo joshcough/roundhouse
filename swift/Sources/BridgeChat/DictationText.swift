@@ -97,6 +97,9 @@ public enum DictationText {
             guard n >= 2 || a[i].word.count >= 3, (0..<n).allSatisfy({ same(a[i + $0].word, b[$0].word) }) else { continue }
             let lead = a[..<i].map { $0.word }
             if lead == b.prefix(i).map({ $0.word }) || lead.allSatisfy(fillers.contains) { return next }
+            // the words before are in `next` too, said a little differently ("The agent is stuck on the", "The agents stuck on the board")
+            guard kept(lead, b.map { $0.word }) * 2 < (n >= 2 ? lead.count : 1) else { return next }
+            if !a[i].cap, b[0].cap { return String(was[..<a[i].range.lowerBound]) + b[0].word + String(next[b[0].range.upperBound...]) }
             return String(was[..<a[i].range.lowerBound]) + String(next[b[0].range.lowerBound...])
         }
         return next

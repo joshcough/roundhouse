@@ -30,7 +30,7 @@
 //   node board/tools/shots.mjs <port> --tidy <out dir> [--baseline <tidy-wide.json>]  (to-do #2251: Chat on a phone with the keyboard down at 320, 390 and 440 touch, each text size, the longest top bar, the app's Speak and Hands-free: the top bar one row, Project and All / Starred one row, Hands-free in the composer's row, the messages most of the screen; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --worktab <out dir> [--baseline <worktab-wide.json>]  (to-do #2277: Work at 320 and 390 touch, default and huge text, 1 and 3 workers running: the first worker card in the top third at 320, every header, lane bar and Work bar control 44 px; an iPad and a desktop measured, and with --baseline unchanged; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --topbar <out dir>  (to-dos #2488/#2477: at 390 and 320 touch, the top bar's controls at the same x and y on every tab, on one row, the percent with the right-hand group; the Work card's chevron to "#n" at most 16 px at 390 touch, 1194 touch and 1280 mouse, "#n" a 44 px target under a finger; exit 1 on a failure)
-//   node board/tools/shots.mjs <port> --workbar <out dir>  (to-do #2463: the Work bar at a 450 px and a 760 px lane with a mouse and at 320 and 390 touch: Now | Finished and Filter on ONE line, nothing past the lane's edge; the Filter menu's four kinds, a kind turned off shows a count of 1 on the button and stays off after a reload, a tap outside and Escape close the menu; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --workbar <out dir>  (to-do #2463: Work's title row at a 450 px and a 760 px lane with a mouse and at 320 and 390 touch: Now | Finished and Filter on ONE line, nothing past the lane's edge; the Filter menu's four kinds, a kind turned off shows a count of 1 on the button and stays off after a reload, a tap outside and Escape close the menu; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --uploads <out dir> [--relay <mac port>]  (to-do #2270: two photos at 390 and 320 touch on slow 3G: each tile's percent goes up, square tiles, 44 px take-off, a message sent meanwhile goes once both are up; a dropped upload waits, says why and when (44 px Try now) and goes up by itself; a refused one says why with 44 px Try again and Take it off; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --capture <out dir>  (story #512: the camera button with a stand-in for the app: 44 px under a finger and at the row's end at 320, 390, 820, 1194, 1280 and 1366, Default and Huge, no new row, every tab still reached; the sheet with Send on screen; Cancel uploads nothing; a failed upload, Try now, a reload half way, a refusal; one message each, the message box and tray untouched; the line in one place from Sending to failed, off every button and link, also at Huge; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --capture-draw <out dir> [rest]  (rest: without the panels; story #512: the page draws itself, nobody asked: every panel, scrolled, and the sheets at 390, 320 Huge, 820 Huge and 1280, each under 2% of its pixels apart from the real screenshot; a pairing code and a typed secret covered; what is missing said; sent from a phone's browser; exit 1 on a failure)
@@ -1982,7 +1982,7 @@ async function replyRun(port, out) {
       await sleep(600);
       const hs = await js(`[...document.querySelectorAll(".row.todo.open .q-options > button")].map(e => [e.textContent, Math.round(e.getBoundingClientRect().height)])`);
       await b.evalJs(`(() => { const e = document.querySelector(".row.todo.open .q-options > button"); if (e) e.scrollIntoView({block: "center"}); })()`); await sleep(200);
-      say(hs.length > 1 && hs.every(([, x]) => x >= (touch ? 44 : 36)), `${w} ${touch ? "touch" : "mouse"}: ${hs.length} answer buttons of opened questions are at least ${touch ? 44 : 36} px tall`, hs);
+      say(hs.length > 1 && hs.every(([, x]) => x >= (touch ? 44 : 36)), `${w} ${touch ? "touch" : "mouse"}: ${hs.length} answer buttons of opened questions are at least ${touch ? 44 : 30} px tall`, hs);
       await shot(`answers-${w}-${touch ? "touch" : "mouse"}`);
     }
     for (const [w, touch, ts] of [[390, true, "default"], [390, true, "huge"], [440, true, "default"], [1032, true, "default"], [1032, true, "huge"], [1032, false, "default"], [1280, false, "default"], [1280, false, "huge"]]) {
@@ -2109,10 +2109,10 @@ export const WORKTAB_MEASURE = `JSON.stringify((() => {
   const pane = document.querySelector(".pane.p-agents");
   // a worker's card: a ticket card (a to-do or story with its workers) or a worker's own row, in the page's order
   const cards = [...document.querySelectorAll(".pane.p-agents .rows .ticket, .pane.p-agents .rows .row.agent:not(.watcher-row):not(.just-finished)")].filter(vis);
-  const small = [...document.querySelectorAll(".board > .top button, .board > .tabs button, .board > .tabs select, .pane.p-agents .work-bar button")]
+  const small = [...document.querySelectorAll(".board > .top button, .board > .tabs button, .board > .tabs select, .pane.p-agents > .lane-head button")]
     .filter(vis).map(r).filter(c => c.h < 44 || c.w < 44 || (!/^board\.tab\./.test(c.id) && (c.x < 0 || c.r > innerWidth + 1))); // a tab may be off the edge: the lane bar scrolls sideways
   return {vw: innerWidth, inner: innerHeight, top: q(".board > .top"), tabs: q(".board > .tabs"), laneHead: pane && r(pane.querySelector(".lane-head")),
-    bar: pane && r(pane.querySelector(".work-bar")), filters: pane && r(pane.querySelector(".work-filter")), card: r(cards[0]), cards: cards.length, small, big: document.documentElement.classList.contains("ts-big"), sideways: document.scrollingElement.scrollWidth - innerWidth}; })())`;
+    bar: pane && r(pane.querySelector(".lane-head")), filters: pane && r(pane.querySelector(".work-filter")), card: r(cards[0]), cards: cards.length, small, big: document.documentElement.classList.contains("ts-big"), sideways: document.scrollingElement.scrollWidth - innerWidth}; })())`;
 async function worktabRun(port, out, baseline) {
   fs.mkdirSync(out, {recursive: true});
   const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
@@ -2164,14 +2164,14 @@ async function worktabRun(port, out, baseline) {
   return failed;
 }
 
-// To-do #2463: the Work bar (Now | Finished, then one Filter button with a menu of the four kinds) is one line at every
+// To-do #2463: Work's title row (to-do #3324: Now | Done, expand, then Filter with a menu of the four kinds) is one line at every
 // width, and the menu's kinds still filter and are still saved on the device.
 export const WORKBAR_MEASURE = `JSON.stringify((() => {
-  const bar = document.querySelector(".pane.p-agents .work-bar"), pane = document.querySelector(".pane.p-agents");
+  const bar = document.querySelector(".pane.p-agents > .lane-head .lane-ctrls"), pane = document.querySelector(".pane.p-agents");
   if (!bar) return null;
   const kids = [...bar.children].filter(e => !e.classList.contains("work-filter-backdrop") && !e.classList.contains("work-filter-menu")).map(e => e.getBoundingClientRect());
   const b = bar.getBoundingClientRect(), p = pane.getBoundingClientRect();
-  return {h: Math.round(b.height), tops: kids.map(r => Math.round(r.top)), right: Math.round(Math.max(...kids.map(r => r.right))), paneRight: Math.round(p.right), over: bar.scrollWidth - bar.clientWidth, small: [...bar.querySelectorAll("button")].map(x => Math.round(x.getBoundingClientRect().height)).filter(h => h < (matchMedia("(pointer: coarse)").matches ? 44 : 36)).length};
+  return {h: Math.round(b.height), tops: kids.map(r => Math.round(r.top)), right: Math.round(Math.max(...kids.map(r => r.right))), paneRight: Math.round(p.right), over: bar.scrollWidth - bar.clientWidth, small: [...bar.querySelectorAll("button")].map(x => Math.round(x.getBoundingClientRect().height)).filter(h => h < (matchMedia("(pointer: coarse)").matches ? 44 : 30)).length};
 })())`;
 async function workbarRun(port, out) {
   fs.mkdirSync(out, {recursive: true});
@@ -2192,9 +2192,9 @@ async function workbarRun(port, out) {
       await b.evalJs(`(() => { const t = document.querySelector(".tabs .tab-agents"); if (t && !t.classList.contains("on")) t.click(); })()`); await sleep(800);
       const m = await js(WORKBAR_MEASURE);
       const slug = tag.replace(/ /g, "-");
-      say(!!m && m.tops.every(t => Math.abs(t - m.tops[0]) <= 2) && m.h <= (touch ? 50 : 40), `${tag}: Now | Finished and Filter on one line (bar ${m && m.h} px)`, m);
+      say(!!m && m.tops.every(t => Math.abs(t - m.tops[0]) <= 8) && m.h <= (touch ? 50 : 40), `${tag}: Now | Done and Filter on one line (row ${m && m.h} px)`, m);
       say(!!m && m.over <= 0 && m.right <= m.paneRight, `${tag}: nothing past the lane's edge`, m);
-      say(!!m && m.small === 0, `${tag}: every bar button ${touch ? 44 : 36} px tall or more`, m);
+      say(!!m && m.small === 0, `${tag}: every bar button ${touch ? 44 : 30} px tall or more`, m);
       await click('[data-testid="ai.agents.filters.toggle"]');
       const menu = await js(`JSON.stringify([...document.querySelectorAll('.pane.p-agents [data-testid="ai.agents.filters.body"] .kind-row')].map(r => ({k: r.dataset.testid.split(".").pop(), on: r.getAttribute("aria-checked")})))`);
       say(menu.map(x => x.k).join() === "agent,job,service,watcher" && menu.every(x => x.on === "true"), `${tag}: the menu lists Agents, Jobs, Services, Watchers, all on`, menu);

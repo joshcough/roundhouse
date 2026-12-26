@@ -875,7 +875,7 @@ function outFor(ev, id) {
 const cmdLabel = c => jobLabel(c);
 const cmdOf = c => { const x = jobCommand(c); return x ? {cmd: x} : {}; };
 const oneLine = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, n);
-const taskType = t => { const x = String(t || "").toLowerCase(); return x === "monitor" ? "monitor" : /workflow/.test(x) ? "workflow" : "shell"; };
+const taskType = t => { const x = String(t || "").toLowerCase(); return /^monitor/.test(x) ? "monitor" : /workflow/.test(x) ? "workflow" : "shell"; };
 // a PostToolUse that started background work: {taskId, type, label, out?} or null
 function bgStarted(ev) {
   const tool = ev.tool_name, input = ev.tool_input || {}, raw = ev.tool_response, r = raw && typeof raw === "object" ? raw : {};
@@ -896,6 +896,8 @@ function bgStarted(ev) {
   const system = isSystemJob(input.command, input.description), service = isService(tool, input.command, input.description);
   return {taskId: id, type: tool === "Monitor" ? "monitor" : tool === "Workflow" ? "workflow" : "shell", label, ...(named ? {} : {auto: true}), ...(tool !== "Workflow" ? cmdOf(input.command) : {}), ...(out ? {out} : {}), ...(system ? {system: true} : {}), ...(service ? {service: true} : {})};
 }
+// A page's own listener ("live updates for artifact <link>", listed as monitor_ws): opened by the app, not work anybody started.
+const isListener = t => [t.type, t.kind].some(x => /^monitor_ws$/i.test(String(x || ""))) || (/^monitor/i.test(String(t.type || "")) && !t.command && /^live updates for artifact\b/i.test(String(t.description || "")));
 // Stop / SubagentStop's background_tasks (the whole session's): the tasks other than subagents and the watcher
 function tasksListed(ev) {
   if (!Array.isArray(ev.background_tasks)) return null;
@@ -905,7 +907,7 @@ function tasksListed(ev) {
     const id = String(t.id), status = oneLine(t.status, 20).toLowerCase();
     const o = outFor(ev, id);
     const named = isCommandText(t.description, t.command) ? "" : oneLine(t.description, 80); // a "description" that is the command is none
-    out.push({id, type: taskType(t.type), status, label: named || (taskType(t.type) !== "workflow" ? cmdLabel(t.command) : "") || (taskType(t.type) === "monitor" ? "Monitor" : NO_COMMAND_LABEL), ...(named ? {} : {auto: true}), ...(taskType(t.type) !== "workflow" ? cmdOf(t.command) : {}), ...(o ? {out: o} : {}), ...(isSystemJob(t.command, t.description) ? {system: true} : {}), ...(isService(taskType(t.type) === "monitor" ? "Monitor" : taskType(t.type) === "workflow" ? "Workflow" : "Bash", t.command, t.description) ? {service: true} : {})});
+    out.push({id, type: taskType(t.type), status, label: named || (taskType(t.type) !== "workflow" ? cmdLabel(t.command) : "") || (taskType(t.type) === "monitor" ? "Monitor" : NO_COMMAND_LABEL), ...(named ? {} : {auto: true}), ...(taskType(t.type) !== "workflow" ? cmdOf(t.command) : {}), ...(o ? {out: o} : {}), ...(isListener(t) ? {listener: true} : {}), ...(isSystemJob(t.command, t.description) ? {system: true} : {}), ...(isService(taskType(t.type) === "monitor" ? "Monitor" : taskType(t.type) === "workflow" ? "Workflow" : "Bash", t.command, t.description) ? {service: true} : {})});
     if (out.length >= 50) { out.capped = true; break; }
   }
   if (ev.background_tasks.length > 1000) out.capped = true;

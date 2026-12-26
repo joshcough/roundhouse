@@ -867,7 +867,7 @@ openRowsOf s = case (sheetOf s), s.diff of
   agentRow id a = made id (kindOf a <> " " <> a.label) (agentReply a)
   lane = case _ of
     Todos -> A1007.mapMaybe (\n -> find (\t -> t.id == n) s.todos >>= \t -> todoReply t >>= made (domId ("todo:" <> show n)) ("to-do #" <> show n)) s.openTodos
-    Agents -> A1007.mapMaybe (\i -> find (\a -> a.id == i) s.agents.agents >>= agentRow (domId ("agent:" <> i))) (WorkRows.openIds s.openAgents s.agents.agents)
+    Agents -> A1007.mapMaybe (\i -> find (\a -> a.id == i) s.agents.agents >>= agentRow (domId ("agent:" <> i))) (WorkRows.openIds s.openAgents (workLines s).work s.agents.agents)
     Plan -> catMaybes [ s.planOpen >>= \ref -> made "plan-story" "" (ticketReply "story" ref (maybe "" _.title (find (\x -> x.ref == ref) (maybe [] _.stories s.plan.page))) "" "" "") ]
     Jira -> catMaybes [ s.jiraOpen >>= \k -> made "jira-issue" "" (ticketReply "ticket" k (maybe "" _.summary (find (\r -> r.key == k) (concatMap _.rows s.jira.lists))) "" "" "") ]
     _ -> []
@@ -1227,7 +1227,7 @@ panesView s =
   laneHead p = case paneLane p of
     Nothing -> HH.div [ cls [ "lane-head" ] ] [ HH.h2 [ cls [ "pane-title" ] ] [ HH.text (paneTitle s p) ] ]
     Just l ->
-      HH.div [ cls [ "lane-head", clsIf (elem l graphLanes || l == LChat) "has-mode" ] ]
+      HH.div [ cls [ "lane-head", clsIf (elem l graphLanes || l == LChat || l == LAgents) "has-mode" ] ]
         ( [ HH.div
               ( [ cls [ "lane-line" ] ]
                   <>
@@ -1245,11 +1245,13 @@ panesView s =
               -- #985: List | Graph, ⋯ and × as one group: with no room beside the title they go under it together
               , HH.div [ cls [ "lane-ctrls" ] ]
                   ( modeSwitch l
+                      <> (if l == LAgents then AgentsPanel.headControls (workPhone s) s.watchers (agentsProps s) else [])
                       <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> ", give it its default width, or hide its tab"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
                       <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
                   )
               ]
           ]
+            <> (if l == LAgents then AgentsPanel.filterMenu (workPhone s) s.watchers (agentsProps s) else [])
             <>
               if s.laneMenu == Just l && s.dockMode then [ moveMenu l ]
               else if s.laneMenu == Just l then
@@ -1396,7 +1398,7 @@ drawLane s = body
   where
   inBox = s.dictIn == InBox -- to-do #3292: the app may be listening for the screenshot window instead
   body = case _ of
-    Agents -> AgentsPanel.renderPhone { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu } s.watcherGroupFolds s.watchers (agentsProps s) -- to-do #2269: the phone's layout under 600 px, as the CSS's
+    Agents -> AgentsPanel.renderPhone (workPhone s) s.watcherGroupFolds s.watchers (agentsProps s) -- to-do #2269: the phone's layout under 600 px, as the CSS's
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.renderWithFilters s.todoFiltersOpen (todosProps s)
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
@@ -1615,6 +1617,13 @@ projectEntries s =
     f = projFound s
   in
     Proj.entries f.ctx s.project f.repos
+
+workPhone :: State -> AgentsPanel.Phone
+workPhone s = { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu }
+
+-- | The Work lane's lines as they are drawn now (which agent is on which story, and the background jobs).
+workLines :: State -> WorkRows.NowWork
+workLines s = AgentsPanel.nowLines (agentsProps s)
 
 agentsProps :: State -> AgentsPanel.Props
 agentsProps s = { refs: refsOf s, agents: workRows s.showSystem (projAgents s), work: s.work { reveal = s.work.reveal && not (null (hiddenRows s.work (workRows s.showSystem (projAgents s)))) }, tab: s.agentsTab, finished: if Proj.narrowed s.project then Nothing else finishedOf s, scope: Proj.scopeWords (projCtx s) s.project, counts: if Proj.narrowed s.project then Nothing else s.finishedCounts, olderMore: s.olderMore, now: s.now, dismissed: maybe [] _.dismissedFinished s.bridgeHost, tz: s.tz, filter: if s.tab == Agents then s.filter else "", search: s.finishedSearch, cursor: s.cursor, flash: s.flash, loaded: s.agentsLoaded, open: s.openAgents, images: s.images, changes: s.changes, todos: s.todos, wrongAsk: s.wrongAsk, stopAsk: s.stopAsk, wrongSending: s.wrongSending, resumeSending: s.resumeSending, wrongNote: s.wrongNote, stories: storyTags s.plan.page, storyList: maybe [] _.stories s.plan.page, jira: { host: s.jira.host, rows: concatMap _.rows s.jira.lists }, ask: { now: s.now, asking: s.askSending }, askNote: s.askNote, outputs: s.outputs, diffDrafts: M.fromFoldable (draftCounts "agent" s), changeOne: (changeWordsOf s).one }
@@ -2094,9 +2103,16 @@ handleAction = case _ of
   HideLike l -> do
     s <- H.modify \st -> st { work = st.work { hidden = addHidden l st.work.hidden } }
     liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))
-  ToggleWork k -> H.modify_ \st -> st { openAgents = if isJust (stripPrefix (Pattern "more:") k) then (if elem k st.openAgents then delete k st.openAgents else cons k st.openAgents) else WorkRows.toggleKey k st.openAgents }
+  ToggleWork k
+    | isJust (stripPrefix (Pattern "more:") k) -> H.modify_ \st -> st { openAgents = if elem k st.openAgents then delete k st.openAgents else cons k st.openAgents }
+    | otherwise -> do
+        s <- H.get
+        let works = (workLines s).work
+        H.modify_ _ { openAgents = WorkRows.toggleWork works k s.openAgents, cursor = Just k }
+        loadImages
+        for_ (find (\w -> WorkRows.workKey w == k) works) \w -> liftEffect (revealWorkRow ("ai.agents.ticket." <> w.group <> "." <> w.card.key))
   ExpandWork -> do
-    s <- H.modify \st -> st { openAgents = if WorkRows.isExpanded st.openAgents then [] else WorkRows.expandKeys }
+    s <- H.modify \st -> st { openAgents = WorkRows.toggleExpand st.openAgents }
     liftEffect (scrollTopOf "agents")
     liftEffect (Prefs.set "workExpanded" (if WorkRows.isExpanded s.openAgents then "1" else "0"))
     loadImages
@@ -3089,9 +3105,8 @@ handleAction = case _ of
       when (focused == "ai.todos.finished.undo." <> show id) (liftEffect (refocusTestId (maybe ("ai.todos.done." <> show id) (\n -> "ai.todos.steptick." <> show id <> "." <> show n) h.step)))
       H.modify_ \st -> st { undo = Nothing, holds = filter (\x -> x.id /= id || any (\r -> r.id == id && tabOf r /= x.from) st.todos) st.holds } -- refused: still held
   ToggleAgent id -> do
-    -- a just-failed line on Now opens with the rest there (its key); a Finished card only by its own tap
-    let justFailed st = st.agentsTab /= "finished" && maybe false (\a -> a.show.group == "finished") (find (\a -> a.id == id) st.agents.agents)
-    H.modify_ \st -> st { openAgents = (if justFailed st then WorkRows.toggleKey id else WorkRows.toggleRow st.agents.agents id) st.openAgents, cursor = Just ("agent:" <> id) }
+    -- on Now "Expand all" opens every agent on a line (WorkRows.leadIds); a Finished card only by its own tap
+    H.modify_ \st -> st { openAgents = WorkRows.toggleAgent (if st.agentsTab == "finished" then [] else WorkRows.leadIds (workLines st).work) id st.openAgents, cursor = Just ("agent:" <> id) }
     loadImages
     liftEffect (revealWorkRow ("ai.agents.row." <> id))
   ShowCards -> do -- a chip-like show: Chat comes on screen (the last place when not all fit)
@@ -3763,7 +3778,9 @@ key = case _ of
     s <- H.get
     for_ s.cursor \c -> case stripPrefix (Pattern "todo:") c of
       Just n -> for_ (find (\t -> show t.id == n) s.todos) \t -> handleAction (ToggleTodo t.id) -- its detail holds the waits' links (#1999)
-      Nothing -> for_ (stripPrefix (Pattern "agent:") c) \a -> handleAction (ToggleAgent a)
+      Nothing
+        | isJust (stripPrefix (Pattern "ticket:") c) -> handleAction (ToggleWork c)
+        | otherwise -> for_ (stripPrefix (Pattern "agent:") c) \a -> handleAction (ToggleAgent a)
   ReplyKey -> do -- #2013, reply everywhere: the row under the cursor (a to-do, a Work row or an MR), else Claude's last note
     s <- H.get
     case cursorReply s of
@@ -3775,7 +3792,7 @@ key = case _ of
   Escape -> do
     s <- H.get
     focused <- liftEffect focusedTestId
-    let onRow = stripPrefix (Pattern "ai.agents.open.") focused >>= \i -> if elem i (WorkRows.openIds s.openAgents s.agents.agents) then Just i else Nothing
+    let onRow = stripPrefix (Pattern "ai.agents.open.") focused >>= \i -> if elem i (WorkRows.openIds s.openAgents (workLines s).work s.agents.agents) then Just i else Nothing
     if isJust s.planDrag then handleAction PlanDragCancel -- to-do #2523: the held card goes back
     else if isJust s.picViewer then handleAction PicViewerClose -- to-do #2299: the picture viewer is over everything
     else if captureOpen s then handleAction CaptureCancel -- story #512: its sheet is over everything else
@@ -4860,7 +4877,8 @@ loadImages = do
 
     wanted :: Array Image
     wanted = let w = partition (\i -> elem i.id viewing) onScreen in w.no <> w.yes <> map (\id -> { id, w: 0, h: 0 }) viewing
-    onScreen = (if chatOn s then noteImages s.rows <> sentImages s else []) <> concatMap (\a -> if elem a.id (WorkRows.openIds s.openAgents s.agents.agents) then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
+    openRows = WorkRows.openIds s.openAgents (workLines s).work s.agents.agents -- once, not for each of the agents
+    onScreen = (if chatOn s then noteImages s.rows <> sentImages s else []) <> concatMap (\a -> if elem a.id openRows then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
     plan = imagePlan maxImages (map _.id wanted) s.images
     todo = A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted))
   -- pictures that left the screen (a row closed, Chat hidden, a note out of the window, past the cap) let their bytes go
@@ -5560,14 +5578,15 @@ jumpRow t = do
             s' <- H.modify \st -> st { work = st.work { kindsOff = filter (_ /= kindOf row) st.work.kindsOff } }
             liftEffect (Prefs.set "workKindsOff" (showKinds s'.work.kindsOff))
           -- msg #1840: in Finished (every card folded) it opens the card for this session
-          -- to-do #2269: a jump to a row on no to-do or story opens the phone's Background jobs line (kept)
-          when (row.show.group /= "finished" && ticketIn (jiraKnown s.jira.host s.todos) s.agents.agents s.todos row == Nothing && not s.workBgOpen) do
+          -- to-do #3324: a jump to a background job opens their heading (kept)
+          let inBg = any (\(WorkRows.Line l) -> l.entry.fold.lead.id == a) (workLines s).background
+          when (inBg && not s.workBgOpen) do
             H.modify_ _ { workBgOpen = true }
             liftEffect (Prefs.set "workBgOpen" "1")
           for_ (ticketIn (jiraKnown s.jira.host s.todos) s.agents.agents s.todos row) \tk ->
             when (row.show.group == "finished") (H.modify_ \st -> st { work = st.work { finishedOpen = if elem tk.key st.work.finishedOpen then st.work.finishedOpen else toggleFinishedOpen tk.key st.work.finishedOpen } })
-          -- to-do #3293: a helper's or a background job's line is under the job it belongs to: that one opens
-          when (row.show.group /= "finished") (H.modify_ \st -> st { openAgents = foldl (flip (WorkRows.openRow st.agents.agents)) st.openAgents (WorkRows.parentIds st.agents.agents row) })
+          -- to-do #3324: its story's line opens, and every row above it
+          when (row.show.group /= "finished") (H.modify_ \st -> st { openAgents = WorkRows.revealAgent (workLines st).work st.agents.agents row st.openAgents })
         selectPane Agents
       Nothing
         | Just x <- stripPrefix (Pattern "change:") t -> do

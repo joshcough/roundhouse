@@ -123,11 +123,11 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
   it "the bridge serves the dismissed rows with its host; an older bridge: none" do
     map _.dismissedFinished (parse """{"host": {"id": "github", "label": "GitHub", "dismissedFinished": ["a", "b"]}}""" >>= decodeBridgeHost) `shouldEqual` Just [ "a", "b" ]
     map _.dismissedFinished (parse """{"host": {"id": "github", "label": "GitHub"}}""" >>= decodeBridgeHost) `shouldEqual` Just []
-  it "more than 3 just finished: the newest 3, then how many more with Show Finished (never silently dropped)" do
+  it "more than 3 just finished: the newest 3, then how many more with Show Done (never silently dropped)" do
     let many = rows (map (\i -> stoppedRow ("s" <> show i) (now - Int.toNumber i * minute) "agent") [ 1, 2, 3, 4, 5 ])
     length (justFinished now [] many) `shouldEqual` 5
     let f = htmlFacts (AgentsPanel.render [] (props "now" many))
-    for_ [ "testid=ai.agents.justFinished.s3", "testid=ai.agents.justFinished.more", "text=2 more just finished", "text=Show Finished" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.justFinished.s3", "testid=ai.agents.justFinished.more", "text=2 more just finished", "text=Show Done" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
     elem "testid=ai.agents.justFinished.s4" f `shouldEqual` false
   it "a sentence's short later part (a time) is kept whole" do
     sentenceParts "Done · Yesterday 10:22 AM" `shouldEqual` [ { text: "Done", whole: false }, { text: "Yesterday 10:22 AM", whole: true } ]

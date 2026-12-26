@@ -12,7 +12,7 @@ import Bridge.Types.Todo (Todo, decodeTodo)
 import Bridge.Types.Jira (JiraRow)
 import Component.AgentsHelpers (WorkView, jiraKnown, cardCount, cardExtra, cardState, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, toggleFinishedOpen, ticketIn, ticketLink, ticketName, ticketOf, ticketTitle, tree, treeIds, visibleRows)
 import Component.AgentsPanel as AgentsPanel
-import Component.WorkRows (lineIds)
+import Component.WorkRows (nowWork, workIds)
 import Component.JiraGraph (briefTicket, dropLeadingKey, jiraWork, leadingKey, todoJiraKey)
 import Component.Refs (refCtx)
 import Data.Array (elem, filter, length, mapMaybe)
@@ -174,8 +174,8 @@ foldedSpec = describe "Work › Finished cards start folded (msg #1840)" do
     let
       now = props [ worker, reviewer ]
       f = htmlFacts (AgentsPanel.render [] now)
-    for_ [ "testid=ai.agents.row.w1" ] \x -> has f x `shouldEqual` { x, has: true }
-    AgentsPanel.rowIds (now { open = [ "w1" ], work = work { finishedOpen = [ "todo:41" ] } }) `shouldEqual` map ("agent:" <> _) [ "w1", "r1" ]
+    for_ [ "testid=ai.agents.ticket.working.todo:41" ] \x -> has f x `shouldEqual` { x, has: true }
+    AgentsPanel.rowIds (now { open = [ "ticket:todo:41", "w1" ], work = work { finishedOpen = [ "todo:41" ] } }) `shouldEqual` [ "ticket:todo:41", "agent:w1", "agent:r1" ]
 
 oldSpec :: Spec Unit
 oldSpec = describe "Work by ticket (story #282)" do
@@ -251,29 +251,29 @@ oldSpec = describe "Work by ticket (story #282)" do
       look = ag """{"id": "k1", "label": "Push", "worker": "job", "parent": "w1", "state": "running", "startedAt": 1796985000000, "show": {"group": "look", "kind": "prompt", "tone": "orange", "line": "Waiting at a prompt", "step": false}}"""
       rows = [ loose, worker, reviewer, reviewJob, look ]
       tk = ticketOf rows todos
-    lineIds 1796985720000.0 (\a -> elem a.id ([] :: Array String)) tk rows `shouldEqual` [ "w1", "o1" ]
-    lineIds 1796985720000.0 (\a -> elem a.id [ "w1" ]) tk rows `shouldEqual` [ "w1", "k1", "r1", "o1" ]
-    lineIds 1796985720000.0 (\a -> elem a.id [ "w1", "r1" ]) tk rows `shouldEqual` [ "w1", "k1", "r1", "j1", "o1" ]
+      ids ks = workIds ks (nowWork 1796985720000.0 tk rows [] (const []))
+    ids [] `shouldEqual` [ "ticket:todo:41", "agent:o1" ]
+    ids [ "ticket:todo:41" ] `shouldEqual` [ "ticket:todo:41", "agent:w1", "agent:o1" ]
+    ids [ "ticket:todo:41", "w1" ] `shouldEqual` [ "ticket:todo:41", "agent:w1", "agent:k1", "agent:r1", "agent:o1" ]
+    ids [ "ticket:todo:41", "w1", "r1" ] `shouldEqual` [ "ticket:todo:41", "agent:w1", "agent:k1", "agent:r1", "agent:j1", "agent:o1" ]
     let
       bad = ag """{"id": "j2", "label": "Build", "worker": "job", "parent": "w1", "exit": 1, "state": "running", "startedAt": 1796985000000, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Running", "step": false}}"""
       rows2 = [ worker, reviewer, bad ]
     map cardState (ticketCards (ticketOf rows2 todos) (tree rows2 "working")) `shouldEqual` [ Just { text: "Failed", tone: "red" } ]
-    -- no ticket anywhere, every row open: the order they came in, each job's own under it
-    lineIds 1796985720000.0 (const true) (const Nothing) rows `shouldEqual` [ "o1", "w1", "k1", "r1", "j1" ]
-  it "the panel (to-do #3293): a job alone on its to-do or story is just its line; two or more get one heading line" do
+  it "the panel (to-do #3324): a line a story or to-do, its agents in it once opened; an agent on none is its own line" do
     let
       f = htmlFacts (AgentsPanel.render [] (props [ loose, worker, reviewer, storyWorker ]))
       card = "testid=ai.agents.ticket.working.todo:41"
-    for_ [ "testid=ai.agents.row.w1", "testid=ai.agents.row.s1", "testid=ai.agents.row.o1", "text=1 helper", "text=Build it", "text=Story work" ] \x -> has f x `shouldEqual` { x, has: true }
-    for_ [ card, "testid=ai.agents.row.r1", "text=No to-do or story", "testid=ai.agents.ticket.working.story:acme/app#282", "text=Reply" ] \x -> has f x `shouldEqual` { x, has: false }
+    for_ [ card, card <> ".toggle", "testid=ai.agents.ticket.working.story:acme/app#282", "testid=ai.agents.row.o1", "text=Fix the tick" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.row.w1", "testid=ai.agents.row.s1", "testid=ai.agents.row.r1", "text=No to-do or story", "text=Reply", "text=1 helper" ] \x -> has f x `shouldEqual` { x, has: false }
     let
       second = ag ("""{"id": "w2", "label": "Second one", "worker": "agent", "todos": [41], """ <> running <> "}")
       g = htmlFacts (AgentsPanel.render [] (props [ worker, second, reviewer ]))
-    for_ [ card, card <> ".toggle", "text=#41", "text=Fix the tick", "testid=ai.agents.row.w1", "testid=ai.agents.row.w2" ] \x -> has g x `shouldEqual` { x, has: true }
-    has g (card <> ".reply") `shouldEqual` { x: card <> ".reply", has: false }
-    -- the heading opened: the Reply about the whole and the link to the to-do
+    for_ [ card, "text=2 agents" ] \x -> has g x `shouldEqual` { x, has: true }
+    has g "testid=ai.agents.row.w2" `shouldEqual` { x: "testid=ai.agents.row.w2", has: false }
+    -- opened: who works on it, its agents, the Reply about the whole and the link to the to-do
     let h = htmlFacts (AgentsPanel.render [] ((props [ worker, second ]) { open = [ "ticket:todo:41" ] }))
-    for_ [ card <> ".reply", card <> ".todo.41", "text=#41 Fix the tick" ] \x -> has h x `shouldEqual` { x, has: true }
+    for_ [ "text=To-do #41 · 2 agents are on it", "testid=ai.agents.row.w1", "testid=ai.agents.row.w2", card <> ".reply", card <> ".todo.41", "text=#41 Fix the tick" ] \x -> has h x `shouldEqual` { x, has: true }
   it "Just finished: a row says the ticket it was on" do
     let
       done = ag """{"id": "f1", "label": "Finished worker", "worker": "agent", "todos": [41], "state": "done", "startedAt": 1796984000000, "finishedAt": 1796985600000, "show": {"group": "finished", "kind": "done", "tone": "grey", "line": "Done · {when}", "step": false}}"""
@@ -360,15 +360,15 @@ jiraSpec = describe "Work cards by Jira key (story #359)" do
     (t >>= ticketLink Nothing [] todos) `shouldEqual` Nothing
     (t >>= ticketLink (Just "acme.atlassian.net") [ jRow { url = Just "javascript:alert(1)" } ] todos) `shouldEqual` Just "https://acme.atlassian.net/browse/PROJ-126" -- never a non-http link
     (ticketOf [ worker ] todos worker >>= ticketLink (Just "acme.atlassian.net") [] todos) `shouldEqual` Nothing
-  it "AC2: the panel heads two jobs on one ticket with its key and links to Jira once opened; one alone has the link in its row" do
+  it "AC2: the panel heads two jobs on one ticket with its key and links to Jira once opened; one alone too" do
     let
       card = "testid=ai.agents.ticket.working.jira:PROJ-126"
       f = htmlFacts (AgentsPanel.render [] ((jProps [ jOnTodo, jByBrief, jReviewer, loose ]) { open = [ "ticket:jira:PROJ-126" ] }))
-    for_ [ card, card <> ".toggle", card <> ".link", "href=https://acme.atlassian.net/browse/PROJ-126", "text=PROJ-126", "text=PROJ-126 Fix the cache ↗", card <> ".todo.433" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ card, card <> ".toggle", card <> ".link", "href=https://acme.atlassian.net/browse/PROJ-126", "text=PROJ-126 Fix the cache ↗", card <> ".todo.433" ] \x -> has f x `shouldEqual` { x, has: true }
     for_ [ "testid=ai.agents.ticket.working.todo:433", "text=#0", card <> ".todo.0" ] \x -> has f x `shouldEqual` { x, has: false }
-    let one = htmlFacts (AgentsPanel.render [] ((jProps [ jByBrief ]) { open = [ "wb" ] }))
-    has one "testid=ai.agents.for.wb.link" `shouldEqual` { x: "testid=ai.agents.for.wb.link", has: true }
+    let one = htmlFacts (AgentsPanel.render [] ((jProps [ jByBrief ]) { open = [ "ticket:jira:PROJ-126", "wb" ] }))
+    has one "testid=ai.agents.ticket.working.jira:PROJ-126.link" `shouldEqual` { x: "testid=ai.agents.ticket.working.jira:PROJ-126.link", has: true }
     -- no host anywhere: the key is plain text
-    let g = htmlFacts (AgentsPanel.render [] ((props [ jByBrief ]) { todos = todos, open = [ "wb" ] }))
-    has g "text=PROJ-126" `shouldEqual` { x: "text=PROJ-126", has: true }
-    has g "testid=ai.agents.for.wb.link" `shouldEqual` { x: "testid=ai.agents.for.wb.link", has: false }
+    let g = htmlFacts (AgentsPanel.render [] ((props [ jByBrief ]) { todos = todos, open = [ "ticket:jira:PROJ-126", "wb" ] }))
+    length (filter (\x -> indexOf (Pattern "PROJ-126 · 1 agent is on it") x /= Nothing) g) `shouldEqual` 1
+    has g "testid=ai.agents.ticket.working.jira:PROJ-126.link" `shouldEqual` { x: "testid=ai.agents.ticket.working.jira:PROJ-126.link", has: false }

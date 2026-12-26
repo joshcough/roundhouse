@@ -3616,6 +3616,7 @@ handleAction = case _ of
     was <- H.gets _.pacingFinish
     H.modify_ _ { pacingFinish = d, pacingError = Nothing }
     when (isJust d /= isJust was) (liftEffect (focusById (if isJust d then "plan-finish-time" else "plan-finish-change")))
+  PacingFinishKey wrong e -> when (KE.key e == "Enter" && not wrong) (handleAction PacingFinishSave)
   PacingFinishSave -> do
     s <- H.get
     case s.pacingFinish >>= PlanPopover.finishMs s.tz of

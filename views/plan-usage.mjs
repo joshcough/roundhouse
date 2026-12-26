@@ -47,7 +47,7 @@ export function paceSays({used, leftMs, lenMs, stopAt = 100, spend = false, rese
   const line = u >= 100 ? `Used up; resets in ${spanAbout(resetMs)}`
     : u >= stop ? `New work ${used >= stop ? "paused" : "pauses"} at ${stop}%; resets in ${spanAbout(resetMs)}` // 94.6 shows as 95%, and the pause comes at 95
     : t.tone !== "" ? `${t.ahead} points ahead of the time gone: about ${spanAbout(t.ahead / 100 * lenMs)} early at an even pace`
-    : word === "under pace" ? `${100 - u}% left for the last ${spanAbout(leftMs)}` : "";
+    : word === "under pace" ? `${100 - u}% left for the ${resetMs === leftMs ? "last " + spanAbout(leftMs) : spanAbout(leftMs) + " to your finish time"}` : "";
   return {...t, word, line};
 }
 

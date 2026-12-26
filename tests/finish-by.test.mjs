@@ -49,6 +49,7 @@ test("the words: the day and time in the viewer's zone; a used-up week still nam
   assert.equal(dayClock({ms: NINE, now: NINE - H, tz: 480}), "today 9:00 AM");
   assert.equal(dayClock({ms: NINE + 7 * D, now: NINE, tz: 480}), "Sunday Jan 18, 9:00 AM");
   assert.equal(paceSays({used: 100, lenMs: 7 * D, leftMs: 10 * H, resetMs: 15 * H}).line, "Used up; resets in 15 h");
+  assert.equal(paceSays({used: 65, lenMs: 4 * D, leftMs: 16 * H, resetMs: 21 * H}).line, "35% left for the 16 h to your finish time");
   assert.equal(restartWords({restartedAt: NOW - D, endsAt: NINE, usedNow: 65, now: NOW, tz: 480}), "Reset Friday. 35% to use by Sunday 9 AM.");
 });
 

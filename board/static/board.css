@@ -2805,6 +2805,7 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .plan-finish .plan-pop-warn { color: var(--warn); }
 .plan-finish .plan-pop-bad { color: var(--bad); }
 .plan-finish .plan-pace-actions { flex-wrap: wrap; }
+@media (max-width: 360px) { .plan-finish .plan-pace-actions > button { flex: 1 1 auto; } } /* two rows there: one width */
 .plan-finish .settings-error { margin: 0; font-size: 12px; }
 .plan-finish-day { min-width: 5.2em; }
 .plan-finish .plan-pace-label > .plan-pop-sub { text-wrap: pretty; }

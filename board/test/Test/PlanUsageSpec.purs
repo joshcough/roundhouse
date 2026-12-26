@@ -104,7 +104,7 @@ finishSpec = describe "Finish by in the usage window (to-do #3388)" do
     has "text=Finish by Tuesday 9:00 AM" f `shouldEqual` Just true
     has "text=65% used, 87% would be even · " f `shouldEqual` Just true
     has "text=under pace" f `shouldEqual` Just true
-    has "text=The week itself ends Tuesday 2:00 PM. Even means 100% by your time; new work pauses at 95%." f `shouldEqual` Just true
+    has "text=The week itself ends Tuesday 2:00 PM. An even pace reaches 100% at your time. New work still pauses at 95%." f `shouldEqual` Just true
     has "testid=board.planPopover.finish.clear" f `shouldEqual` Just true
     let p = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: 100, saved: true, limit: 2, rule: "auto", usedNow: Just 65.0, evenNow: Just 87.0, pin: Nothing, restarted: Nothing, weekEnd: Just end, finishBy: Just nine }
     pacingNow 0.0 now p `shouldEqual` "Auto: under pace (65% used, 87% of the time to finish gone) → up to 2 of 3 workers at once"

@@ -218,12 +218,12 @@ popover tz now open pin = case _ of
       [ HH.div [ cls [ "plan-pace-label" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.finish.now" ]
           ( [ HH.span [ cls [ "plan-finish-by" ] ] [ HH.text ("Finish by " <> dayClock tz now at) ] ]
               <> finishPace pc
-              <> [ HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text ("The week itself ends " <> dayClock tz now end <> "." <> (if pc.pauseAt < 100 then " Even means 100% by your time; new work pauses at " <> show pc.pauseAt <> "%." else "")) ] ]
+              <> [ HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text ("The week itself ends " <> dayClock tz now end <> "." <> (if pc.pauseAt < 100 then " An even pace reaches 100% at your time. New work still pauses at " <> show pc.pauseAt <> "%." else "")) ] ]
           )
       ]
     Nothing ->
       [ HH.div [ cls [ "plan-pace-label" ], testId "board.planPopover.finish.now" ]
-          [ HH.span_ [ HH.text "Finish by" ], HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text (dayClock tz now end <> ", when the week ends") ] ]
+          [ HH.span_ [ HH.text "Finish by" ], HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text ((if isJust pin.finish then "Now: " else "") <> dayClock tz now end <> ", when the week ends") ] ]
       ]
   finishPace pc = case pc.usedNow, pc.evenNow of
     Just u, Just e ->
@@ -251,9 +251,9 @@ popover tz now open pin = case _ of
           ]
       , HH.label [ cls [ "plan-pace-row" ], HP.for "plan-finish-time" ]
           [ HH.span [ cls [ "plan-pace-label" ] ] [ HH.text "Time" ]
-          , HH.input [ cls [ "plan-finish-time" ], HP.id "plan-finish-time", HP.type_ HP.InputTime, HP.value d.time, HE.onValueInput \v -> PacingFinishDraft (Just d { time = v }), testId "board.planPopover.finish.time" ]
+          , HH.input [ cls [ "plan-finish-time" ], HP.id "plan-finish-time", HP.type_ HP.InputTime, HP.value d.time, HE.onValueInput \v -> PacingFinishDraft (Just d { time = v }), HE.onKeyDown (PacingFinishKey (isJust problem)), testId "board.planPopover.finish.time" ]
           ]
-      , HH.div [ cls [ "plan-pop-sub" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.finish.note" ] [ HH.text (fromMaybe ("The week's use is paced to " <> maybe "" (dayClock tz now) (finishMs tz d) <> ". After it, the week's end counts again.") problem) ]
+      , HH.div [ cls ([ "plan-pop-sub" ] <> (if isJust problem then [ "plan-pop-warn" ] else [])), HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.finish.note" ] [ HH.text (fromMaybe ("The week's use is paced to " <> maybe "" (dayClock tz now) (finishMs tz d) <> ". After it, the week's end counts again.") problem) ]
       ]
         <> maybe [] (\e -> [ HH.div [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert" ] [ HH.text e ] ]) pin.error
         <>

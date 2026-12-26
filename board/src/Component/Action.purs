@@ -121,6 +121,7 @@ data Action
   | PacingPinDraft (Maybe { count :: Int, hours :: Int }) -- story #505: the pin being set (Nothing: closed)
   | PacingReset Boolean -- "I reset it now" in that popover: the week's use counts from now to its end (false: take it back)
   | PacingFinishDraft (Maybe { day :: Int, time :: String }) -- to-do #3388: "Finish by" in that popover: the day (days since 1970, his zone) and "HH:MM" being picked (Nothing: closed)
+  | PacingFinishKey Boolean KeyboardEvent -- ... a key in its time field: Enter sets it (true: it cannot be set as it stands)
   | PacingFinishSave -- ... the picked time is the one the week's pace runs to
   | PacingFinishClear -- ... back to the week's end
   | PacingPinSave -- story #505: pin the draft's count for its hours

@@ -20,6 +20,8 @@ public enum CaptureWords {
     public static let adding = "Adding to your message\u{2026}"
     public static let added = "Added to your message"
     public static let removed = "Screenshot taken off your message"
+    /// The board's question before words go (to-do #3292).
+    public static let leaving = "Your note is not sent yet. Throw it away with the screenshot?"
     public static let full = "Screenshot not added: your message already has \(ShotText.max) pictures, the most it takes."
     public static let noneAdded = "No picture could be taken. Your message is as it was."
     public static func notAdded(_ why: String) -> String {
@@ -156,6 +158,10 @@ public final class CaptureToChat {
     public private(set) var shot: Shot?
     public private(set) var phase: Phase = .ready
     public var note = ""
+    /// Speak, for the note (to-do #3292): the message box's own code. nil: the app gave `captureSheet` no microphone.
+    public private(set) var speech: DictationBox?
+    /// He closes the sheet with words in it: asked first.
+    public private(set) var leaving = false
     /// The sheet is up: the button is off, and a host can keep its own keys quiet.
     public var isOpen: Bool { shot != nil }
     public var busy: Bool { phase == .uploading || phase == .sending }
@@ -177,7 +183,7 @@ public final class CaptureToChat {
     public func open(_ picture: ScreenPicture?, text: String? = nil) {
         guard shot == nil else { return }
         let (place, from) = origin(picture, text)
-        note = ""; phase = .ready
+        note = ""; phase = .ready; leaving = false
         shot = Shot(picture: picture, place: place, from: from)
     }
 
@@ -257,12 +263,17 @@ public final class CaptureToChat {
     /// Send, and Try again.
     public func send() {
         guard canSend, let s = shot, let picture = s.picture else { return }
-        let words = CaptureWords.message(note: note, from: s.from)
-        phase = s.path == nil ? .uploading : .sending
+        leaving = false
+        let speech = self.speech
+        phase = s.path == nil || speech?.busy == true ? .uploading : .sending
         task = Task { [weak self] in
+            async let every: Void? = speech?.lastWords()   // while the app listens: every word, as the picture goes up
             guard let path = await self?.upload(s, picture) else { return }
+            await every
             guard let self, self.shot?.id == s.id, !Task.isCancelled else { return }
             self.phase = .sending
+            let words = CaptureWords.message(note: self.note, from: s.from)
+            speech?.audio?.dictationEnded(sent: true)
             let why = await self.deliver?(words, path) ?? nil
             guard self.shot?.id == s.id else { return }
             if let why { self.phase = .failed(why); return }
@@ -285,17 +296,36 @@ public final class CaptureToChat {
             shot?.path = path
             return path
         } catch {
-            guard shot?.id == s.id else { return nil }
+            guard shot?.id == s.id, !Task.isCancelled else { return nil }
             phase = .failed((error as? ImagePrep.Failure)?.words ?? (error as? BridgeError)?.words ?? "the picture did not get to the Mac")
             return nil
         }
     }
+
+    /// The app's microphone for the note, once (`captureSheet`).
+    func listen(_ make: () -> DictationBox?) { if speech == nil { speech = make() } }
+
+    /// Cancel: with words in the note it asks first, and nothing is lost to one tap. The microphone goes off (its last words still
+    /// come in), and a send whose message is not on its way yet is taken back.
+    public func askToClose() {
+        guard phase != .sending else { return }
+        guard phase != .sent, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { close(); return }
+        if phase == .uploading { task?.cancel(); task = nil; phase = .ready }
+        if speech?.listening == true { speech?.stop() }
+        leaving = true
+    }
+    public func keepNote() { leaving = false }
 
     /// Cancel, Done, or the time after "Sent": the picture and the note are gone. Not while the message itself is on its way:
     /// what is said about it must be true.
     public func close() {
         guard phase != .sending else { return }
         task?.cancel(); task = nil
-        shot = nil; note = ""; phase = .ready
+        if let speech {
+            let was = speech.busy
+            speech.abandon(boxGone: true)
+            if was { speech.audio?.dictationEnded(sent: false) }
+        }
+        shot = nil; note = ""; phase = .ready; leaving = false
     }
 }

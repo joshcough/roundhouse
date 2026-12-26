@@ -2876,6 +2876,16 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .capture-sheet .sheet-actions .chip { color: var(--text); cursor: pointer; }
 .capture-sheet .sheet-actions .send { font-size: 14px; min-height: 36px; }
 @media (pointer: coarse) { .capture-sheet .sheet-actions .send { min-height: 44px; } }
+/* to-do #3292: Speak in the screenshot window: the message box's button, wide between Cancel and Send, over the thumb */
+.capture-sheet .sheet-actions { gap: 8px; }
+.capture-sheet .sheet-actions .speak { flex: 1 1 auto; max-width: 320px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 0 auto; }
+.capture-sheet .sheet-actions .speak .mic-icon { display: block; flex: none; }
+.capture-sheet .sheet-actions:has(.speak) :is(.chip, .send) { min-height: 44px; }
+.capture-sheet:has(.speak, .capture-leaving) .capture-note { height: min(calc(4lh + 18px), calc(var(--vvh, 100dvh) * .25)); min-height: calc(1lh + 18px); } /* one height whatever he says: Stop and Send never move under his thumb; its newest words stay in view */
+.capture-sheet .dict-note { flex: none; margin: 0; }
+.capture-leaving { flex: none; }
+.capture-leaving .destructive { font: inherit; font-size: 14px; min-height: 36px; }
+@media (pointer: coarse) { .capture-leaving .destructive { min-height: 44px; } }
 /* one width in every state, so it keeps its place from "Sending" to "Sent"; what stops it: Discard and Try now at its two ends */
 /* at the foot of the page, over any sheet; the page, the sheets and the toast end where it begins (--foot, Utils/Quiet.js) */
 .capture-line { position: fixed; z-index: 95; left: 0; right: 0; top: calc(var(--vvt, 0px) + var(--vvh, 100dvh)); transform: translateY(-100%); box-sizing: border-box; min-height: 48px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 12px; padding: 6px 16px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--panel2); border-top: 1px solid var(--grid); color: var(--text); font-size: 13px; line-height: 1.35; }

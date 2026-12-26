@@ -6,7 +6,7 @@ module Component.Action
 import Bridge.Types.Diff (Anchor, DiffTarget)
 import Component.BoardHelpers (Pane)
 import Data.Argonaut.Core (Json)
-import Component.ChatHelpers (Reply)
+import Component.ChatHelpers (DictIn, Reply)
 import Component.Dock (Edge, Target)
 import Component.Lanes (Dir, Lane)
 import Component.TodosHelpers (Src, Tab)
@@ -219,14 +219,17 @@ data Action
   | CaptureAboutOff
   | CaptureKey KeyboardEvent
   | CaptureCancel
+  | CaptureKeep -- to-do #3292: the answers to "Your words are not sent yet": the window stays, or goes with them
+  | CaptureThrow
   | CaptureSend
+  | CaptureSendNow -- CaptureSend, once the app's dictation is over (as SendNow)
   | CaptureRetry
   | CaptureDiscard
   | CaptureChat
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the
   -- | app's dictation), an `nr-native` event from the app, and "Allow or deny in the app" (the app's own sheet)
-  | MicToggle
+  | MicToggle DictIn -- the box its words go into (to-do #3292)
   | NativeEvent Event
   | AppCards
   | HoldLeave String -- to-do #3071: Leave it on a card this device cannot answer (the app puts it away here)

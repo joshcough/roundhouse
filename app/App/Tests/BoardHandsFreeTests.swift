@@ -167,6 +167,18 @@ final class BoardHandsFreeTests: XCTestCase {
         XCTAssertFalse(modes.contains("audio"), "the app never keeps listening or speaking in the background")
     }
 
+    // MARK: offered to nobody until it works (to-do #3256)
+
+    func testHandsFreeIsOfferedOnlyWithTheSwitch() {
+        let d = UserDefaults(suiteName: "hands-free-offer")!
+        defer { d.removePersistentDomain(forName: "hands-free-offer") }
+        XCTAssertFalse(BoardHandsFree.ready)
+        XCTAssertFalse(BoardHandsFree.offered(d), "nobody is offered it")
+        d.set(true, forKey: BoardHandsFree.offerKey)
+        XCTAssertEqual(BoardHandsFree.offered(d), BoardDictation.offered, "the switch brings the offer back")
+        XCTAssertTrue(BoardNative.featuresScript(dictation: true, handsFree: false).contains("handsFree: false"))
+    }
+
     // MARK: AC5: on-device, silent
 
     func testHandsFreeNeverRecordsAClipOrUsesTheMac() async throws {

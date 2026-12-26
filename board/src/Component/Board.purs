@@ -3102,8 +3102,12 @@ handleAction = case _ of
   HandsFreeToggle -> do
     s <- H.get
     if HF.active s.handsFree then handsFree HF.SwitchOff
-    else when (hfCanStart s) do
-      handsFree (HF.SwitchOn { cards: openCards s, holds: openHolds s, newestNoteT: foldl max 0.0 (map rowT s.rows) })
+    else when s.hfOffered do
+      if hfCanStart s then handsFree (HF.SwitchOn { cards: openCards s, holds: openHolds s, newestNoteT: foldl max 0.0 (map rowT s.rows) })
+      -- to-do #3256 UI review: a finger sees no tooltip, so a tap that cannot turn it on says why, in its line, for a few seconds
+      else do
+        now <- liftEffect nowMs
+        H.modify_ _ { handsFree = HF.idle { phase = HF.Stopped (maybe "" _.why (hfRow s)), since = now } }
       unless s.hfTicking do
         H.modify_ _ { hfTicking = true }
         void $ H.fork hfClock
@@ -4213,7 +4217,7 @@ answer c a = do
     liftEffect (Prefs.set "cardTraces" (encodeTraces st'.cardTraces))
     round [ PollStatus, PollThread ]
 
--- | Story #323: the row over the box (none when the app does not offer hands-free), and why the switch cannot come on yet.
+-- | Story #323: the hands-free button and its line (none when the app does not offer it), and why it cannot come on yet.
 hfRow :: State -> Maybe { on :: Boolean, line :: Maybe String, canStart :: Boolean, why :: String }
 hfRow s
   | not s.hfOffered = Nothing
@@ -4222,9 +4226,9 @@ hfRow s
       , line: HF.stateLine s.handsFree
       , canStart: hfCanStart s
       , why:
-          if not s.threadLive then "Waiting for the bridge…"
-          else if s.listening || gettingReady s || s.refining then "Stop dictating first"
-          else if trim s.draft /= "" || not (null s.shots) then "Send or clear your message first"
+          if not s.threadLive then "the bridge has not answered yet"
+          else if s.listening || gettingReady s || s.refining then "stop dictating first"
+          else if trim s.draft /= "" || not (null s.shots) then "send or clear your message first"
           else ""
       }
 

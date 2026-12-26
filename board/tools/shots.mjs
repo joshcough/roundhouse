@@ -2004,7 +2004,7 @@ async function replyRun(port, out) {
 // message scrolls inside a capped box with Send on screen, the keyboard going down lets the box go (the chrome comes
 // back) and one tap brings typing back. An iPad (1194 touch) and a desktop (1280 mouse, and 390 mouse) never change.
 export const KEYBOARD_PHONES = [[390, 740, 400], [440, 850, 488], [320, 490, 250]];
-const HF_SWITCH = `(() => { const e = document.querySelector('[data-testid="ai.chat.handsfree"]'); return e && {disabled: e.disabled || e.getAttribute("aria-disabled") === "true", row: e.closest(".handsfree").textContent}; })()`;
+const HF_SWITCH = `(() => { const e = document.querySelector('[data-testid="ai.chat.handsfree"]'); return e && {disabled: e.disabled || e.getAttribute("aria-disabled") === "true", row: e.getAttribute("aria-label")}; })()`;
 async function keyboardRun(port, out) {
   fs.mkdirSync(out, {recursive: true});
   const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
@@ -2015,7 +2015,7 @@ async function keyboardRun(port, out) {
   const tap = async sel => { const at = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`); if (!at) return false; await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(250); return true; };
   const type = async t => { await b.evalJs(`document.execCommand("insertText", false, ${JSON.stringify(t)})`); await sleep(250); };
   const size = async (width, height, touch) => { await b.send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: touch}); await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1}); await sleep(700); };
-  const STATE = `(() => { const box = document.getElementById("composer"); const h = s => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === "none") return 0; return Math.round(e.getBoundingClientRect().height); }; const send = document.querySelector('[data-testid="ai.chat.send"]').getBoundingClientRect(); const br = box.getBoundingClientRect(); return {inner: innerHeight, typing: document.documentElement.classList.contains("phone-typing"), focus: document.activeElement === box, log: h(".chatlog"), top: h(".board > .top"), tabs: h(".board > .tabs"), laneHead: h(".pane.p-chat .lane-head") || h(".tabs .bar-chat-mode"), hf: h(".handsfree") || h(".compose-row .hf-mini"), boxH: Math.round(br.height), boxOn: br.top >= 0 && br.bottom <= innerHeight + 1, sendOn: send.top >= 0 && send.bottom <= innerHeight + 1 && send.height >= 44, scrolls: box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY === "auto", value: box.value}; })()`;
+  const STATE = `(() => { const box = document.getElementById("composer"); const h = s => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === "none") return 0; return Math.round(e.getBoundingClientRect().height); }; const send = document.querySelector('[data-testid="ai.chat.send"]').getBoundingClientRect(); const br = box.getBoundingClientRect(); return {inner: innerHeight, typing: document.documentElement.classList.contains("phone-typing"), focus: document.activeElement === box, log: h(".chatlog"), top: h(".board > .top"), tabs: h(".board > .tabs"), laneHead: h(".pane.p-chat .lane-head") || h(".tabs .bar-chat-mode"), hf: h(".compose-row .hf-round"), boxH: Math.round(br.height), boxOn: br.top >= 0 && br.bottom <= innerHeight + 1, sendOn: send.top >= 0 && send.bottom <= innerHeight + 1 && send.height >= 44, scrolls: box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY === "auto", value: box.value}; })()`;
   const open = async (w, h, touch) => {
     await size(w, h, touch);
     await b.send("Page.navigate", {url}); await sleep(600);
@@ -2032,7 +2032,7 @@ async function keyboardRun(port, out) {
       const d = await js(STATE);
       say(!d.typing && d.top > 0 && d.tabs > 0 && d.laneHead > 0 && d.hf > 0, `${w}: keyboard down, the header, lane bar, All / Starred and Hands-free show (log ${d.log} of ${d.inner} px)`, d);
       const hf = await js(HF_SWITCH);
-      say(hf && !hf.disabled && !/Waiting/.test(hf.row), `${w}: the bridge has answered, so Hands-free can be switched on`, hf);
+      say(hf && !hf.disabled && !/not answered/.test(hf.row), `${w}: the bridge has answered, so Hands-free can be switched on`, hf);
       await shot(`kb-${w}-1-down.png`);
       await tap("#composer"); await size(w, up, true);
       const u = await js(STATE);
@@ -2071,7 +2071,7 @@ async function keyboardRun(port, out) {
       await open(w, h, touch);
       const before = await js(STATE);
       const hf = await js(HF_SWITCH);
-      say(hf && !hf.disabled && !/Waiting/.test(hf.row), `${what}: Hands-free can be switched on`, hf);
+      say(hf && !hf.disabled && !/not answered/.test(hf.row), `${what}: Hands-free can be switched on`, hf);
       if (w > 500) {
         // the line before Project: as far from the last tab's word as from "Project"
         const g = await js(`(() => { const p = document.querySelector(".proj-pick"), t = [...document.querySelectorAll(".tabs .tab")].pop(), l = p.getBoundingClientRect().left; return {line: getComputedStyle(p).borderLeftWidth, before: Math.round(l - t.getBoundingClientRect().right + parseFloat(getComputedStyle(t).paddingRight)), after: Math.round(p.querySelector(".proj-word").getBoundingClientRect().left - l)}; })()`);
@@ -2297,7 +2297,7 @@ async function topbarRun(port, out) {
 // To-do #2251 (#2244's keyboard-down steps): Chat on a phone with the keyboard down, as the app draws it: the longest
 // top bar (the plan's percent, the connection chip, the Claude menu, the gear, Search), the app's Speak and Hands-free.
 // At 320, 390 and 440 touch and each text size: the top bar is one row, Project and All / Starred share one row, the
-// Hands-free switch sits in the composer's row (no row of its own), every control 44 px and inside the window, and the
+// Hands-free button sits in the composer's row (no row of its own), every control 44 px and inside the window, and the
 // messages get most of the screen. An iPad (1194 touch) and a desktop (1280 mouse) are measured and written to
 // <out>/tidy-wide.json; with --baseline <file> they must match it (the layouts that must not change).
 export const TIDY_PHONES = [[390, 740], [440, 850], [320, 490], [360, 640], [375, 667]];
@@ -2312,7 +2312,7 @@ const tidyStage = (size, quiet) => `(() => { const f = window.fetch.bind(window)
 const TIDY_SPEAK = `(() => { document.documentElement.classList.add("nr-app"); const row = document.querySelector(".compose-row"); if (row && !row.querySelector(".speak")) { const s = document.createElement("button"); s.className = "speak"; s.type = "button"; s.setAttribute("aria-label", "Speak"); s.dataset.testid = "ai.chat.speak"; s.textContent = "Speak"; row.insertBefore(s, row.querySelector(".send")); }
   // on a phone, where the app draws it: the clip, Speak, Hands-free, Send (Halogen's redraws can move a node it did not
   // make); a wide window is left as the baseline was measured
-  if (innerWidth <= 500) [[".attach", 0], [".speak", 1], [".hf-mini", 2], [".send", 3]].forEach(([k, o]) => { const e = row && row.querySelector(k); if (e) e.style.order = String(o); }); })()`;
+  if (innerWidth <= 500) [[".attach", 0], [".speak", 1], [".hf-round", 2], [".send", 3]].forEach(([k, o]) => { const e = row && row.querySelector(k); if (e) e.style.order = String(o); }); })()`;
 export const TIDY_MEASURE = `JSON.stringify((() => {
   const vis = e => !!e && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0;
   const r = e => { if (!vis(e)) return null; const x = e.getBoundingClientRect(); return {id: e.dataset.testid || e.className, x: Math.round(x.left), r: Math.round(x.right), y: Math.round(x.top), h: Math.round(x.height), w: Math.round(x.width), mid: Math.round(x.top + x.height / 2)}; };
@@ -2320,12 +2320,11 @@ export const TIDY_MEASURE = `JSON.stringify((() => {
   const top = document.querySelector(".board > .top");
   const ctl = [...top.children].filter(e => e.matches("button, .brand") && vis(e) && !["absolute", "fixed"].includes(getComputedStyle(e).position)).map(r);
   const tabs = [...document.querySelectorAll(".board > .tabs .tab")].filter(vis).map(r);
-  const hfRow = document.querySelector(".chat .handsfree");
   return {vw: innerWidth, inner: innerHeight, log: q(".chatlog"), top: r(top), ctl, tabs, tabsNav: q(".board > .tabs"), project: q(".board > .tabs .proj-pick"),
     projectSelect: q(".board > .tabs .proj-select"), laneHead: q(".pane.p-chat .lane-head"),
     starAll: [...document.querySelectorAll('[data-testid$="chat.all"]')].filter(vis).map(r)[0] || null,
     starStarred: [...document.querySelectorAll('[data-testid$="chat.starred"]')].filter(vis).map(r)[0] || null,
-    hfRow: r(hfRow), hfMini: q(".compose-row .hf-mini"), composer: q(".chat .composer"), box: q("#composer"), attach: q(".compose-row .attach"),
+    hfLine: q(".composer .hf-line"), hf: q(".compose-row .hf-round"), composer: q(".chat .composer"), box: q("#composer"), attach: q(".compose-row .attach"),
     speak: q(".compose-row .speak"), send: q(".compose-row .send"), sideways: document.scrollingElement.scrollWidth - innerWidth}; })())`;
 async function tidyRun(port, out, baseline) {
   fs.mkdirSync(out, {recursive: true});
@@ -2358,7 +2357,7 @@ async function tidyRun(port, out, baseline) {
       const tag = `${w} touch ${size}`;
       await shot(`tidy-${w}-${size}.png`);
       const mids = m.ctl.map(c => c.mid);
-      console.log(`       ${tag}: log ${m.log && m.log.h} of ${m.inner} px; top ${m.top.h}, tabs ${m.tabsNav && m.tabsNav.h}, lane head ${m.laneHead ? m.laneHead.h : 0}, Hands-free row ${m.hfRow ? m.hfRow.h : 0}, composer ${m.composer && m.composer.h}`);
+      console.log(`       ${tag}: log ${m.log && m.log.h} of ${m.inner} px; top ${m.top.h}, tabs ${m.tabsNav && m.tabsNav.h}, lane head ${m.laneHead ? m.laneHead.h : 0}, Hands-free line ${m.hfLine ? m.hfLine.h : 0}, composer ${m.composer && m.composer.h}`);
       if (w <= 360 && size !== "default") {
         // to-do #2198's call: at 320 and the larger sizes the Claude menu starts a second row, so Search never wraps alone
         const first = Math.min(...mids), search = m.ctl.find(c => c.id === "board.search"), rest = m.ctl.filter(c => c.id !== "board.session");
@@ -2369,7 +2368,7 @@ async function tidyRun(port, out, baseline) {
       const bar = m.tabsNav && m.tabsNav.h, menuOk = !!m.projectSelect && m.projectSelect.w >= 60;
       say(menuOk && bar <= 100, `${tag}: the lane bar is two rows (${bar} px), the Project menu ${m.projectSelect && m.projectSelect.w} px wide`, {bar, select: m.projectSelect});
       say(!!m.project && !!m.starAll && !!m.starStarred && (oneRow || (w <= 360 && size === "huge")) && !m.laneHead && inside(m, [m.project, m.starAll, m.starStarred]) && m.starAll.h >= 44, `${tag}: Project and All / Starred ${oneRow ? "share one row" : "on the lane bar"}, 44 px, inside the window; the lane's own head row steps aside`, {project: m.project, all: m.starAll, starred: m.starStarred, laneHead: m.laneHead});
-      say(!m.hfRow && !!m.hfMini && m.hfMini.h >= 44 && inside(m, [m.hfMini, m.attach, m.speak, m.send]), `${tag}: Hands-free is a 44 px switch in the composer's row, no row of its own`, {row: m.hfRow, mini: m.hfMini});
+      say(!m.hfLine && !!m.hf && m.hf.h >= 44 && m.hf.w >= 44 && inside(m, [m.hf, m.attach, m.speak, m.send]), `${tag}: Hands-free is a 44 px button in the composer's row, no row of its own`, {line: m.hfLine, button: m.hf});
       say(m.sideways <= 0, `${tag}: no sideways scroll`, m.sideways);
       // reported, not checked: at 430-440 wide Chat opens 231 px short of its end on main too (UI review round 1; a follow-up)
       console.log(`       ${tag}: Chat opened ${gapAtOpen} px short of its newest message`);
@@ -2377,27 +2376,27 @@ async function tidyRun(port, out, baseline) {
       const want = w >= 390 ? (size === "huge" ? 0.55 : 0.6) : w > 320 ? (size === "huge" ? 0.4 : 0.5) : ({default: 0.45, large: 0.25, huge: 0.15})[size];
       say(!!m.log && m.log.h >= m.inner * want, `${tag}: the messages get ${m.log && m.log.h} of ${m.inner} px (at least ${Math.round(want * 100)}%)`, m.log);
     }
-    // Hands-free on: its row comes back with what the loop is doing (the state line), the mini switch steps aside
+    // Hands-free on: the same button, and one line of what the loop is doing
     await open(390, 740, true, "default");
-    await b.evalJs(`(() => { const s = document.querySelector(".compose-row .hf-mini") || document.querySelector('[data-testid="ai.chat.handsfree"]'); if (s) s.click(); })()`); await sleep(600);
+    await b.evalJs(`(() => { const s = document.querySelector(".compose-row .hf-round"); if (s) s.click(); })()`); await sleep(600);
     const on = await js(TIDY_MEASURE);
     await shot("tidy-390-handsfree-on.png");
-    say(!!on.hfRow && !on.hfMini, `390 touch, Hands-free on: its row (switch and state) is back, the composer's switch steps aside`, {row: on.hfRow, mini: on.hfMini});
+    say(!!on.hfLine && !!on.hf, `390 touch, Hands-free on: its button and one line of what it is doing`, {line: on.hfLine, button: on.hf});
     // UI review round 1: at 320 Huge the state line beside the switch was a tall column that pushed the box off screen
     await open(320, 490, true, "huge");
-    await b.evalJs(`(() => { const s = document.querySelector(".compose-row .hf-mini"); if (s) s.click(); })()`); await sleep(600);
+    await b.evalJs(`(() => { const s = document.querySelector(".compose-row .hf-round"); if (s) s.click(); })()`); await sleep(600);
     const small = await js(TIDY_MEASURE);
     await shot("tidy-320-huge-handsfree-on.png");
     const onScreen = [small.box, small.send].every(r => r && r.y >= 0 && r.y + r.h <= small.inner + 1);
-    say(!!small.hfRow && onScreen, `320 touch Huge, Hands-free on: its row ${small.hfRow && small.hfRow.h} px, the box and Send still on screen`, {row: small.hfRow, box: small.box, send: small.send});
+    say(!!small.hfLine && onScreen, `320 touch Huge, Hands-free on: its line ${small.hfLine && small.hfLine.h} px, the box and Send still on screen`, {line: small.hfLine, box: small.box, send: small.send});
     const wide = {};
     for (const [w, h, touch, name] of [[1194, 834, true, "ipad"], [1280, 900, false, "desktop"]]) {
       await open(w, h, touch, "default", false); // as the baseline was measured: with the "Claude is not running" notice
       const m = await js(TIDY_MEASURE);
       await shot(`tidy-${name}.png`);
-      wide[name] = {top: m.top, ctl: m.ctl, tabsNav: m.tabsNav, project: m.project, laneHead: m.laneHead, starAll: m.starAll, hfRow: m.hfRow, hfMini: m.hfMini, composer: m.composer, box: m.box, send: m.send, log: m.log};
-      console.log(`       ${name}: top ${m.top.h}, lane head ${m.laneHead && m.laneHead.h}, Hands-free row ${m.hfRow && m.hfRow.h}, composer ${m.composer && m.composer.h}, log ${m.log && m.log.h}`);
-      say(!m.hfMini && !!m.hfRow, `${name}: Hands-free keeps its own row (no switch in the composer's row)`, {row: m.hfRow, mini: m.hfMini});
+      wide[name] = {top: m.top, ctl: m.ctl, tabsNav: m.tabsNav, project: m.project, laneHead: m.laneHead, starAll: m.starAll, hfLine: m.hfLine, hf: m.hf, composer: m.composer, box: m.box, send: m.send, log: m.log};
+      console.log(`       ${name}: top ${m.top.h}, lane head ${m.laneHead && m.laneHead.h}, Hands-free button ${m.hf && m.hf.h}, composer ${m.composer && m.composer.h}, log ${m.log && m.log.h}`);
+      say(!m.hfLine && !!m.hf, `${name}: Hands-free is a button in the composer's row, no row of its own`, {line: m.hfLine, button: m.hf});
     }
     fs.writeFileSync(path.join(out, "tidy-wide.json"), JSON.stringify(wide, null, 1));
     if (baseline) {
@@ -2411,7 +2410,7 @@ async function tidyRun(port, out, baseline) {
   return failed;
 }
 
-  const STATE = `(() => { const box = document.getElementById("composer"); const h = s => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === "none") return 0; return Math.round(e.getBoundingClientRect().height); }; const send = document.querySelector('[data-testid="ai.chat.send"]').getBoundingClientRect(); const br = box.getBoundingClientRect(); return {inner: innerHeight, typing: document.documentElement.classList.contains("phone-typing"), focus: document.activeElement === box, log: h(".chatlog"), top: h(".board > .top"), tabs: h(".board > .tabs"), laneHead: h(".pane.p-chat .lane-head"), hf: h(".handsfree"), boxH: Math.round(br.height), boxOn: br.top >= 0 && br.bottom <= innerHeight + 1, sendOn: send.top >= 0 && send.bottom <= innerHeight + 1 && send.height >= 44, scrolls: box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY === "auto", value: box.value}; })()`;
+  const STATE = `(() => { const box = document.getElementById("composer"); const h = s => { const e = document.querySelector(s); if (!e || getComputedStyle(e).display === "none") return 0; return Math.round(e.getBoundingClientRect().height); }; const send = document.querySelector('[data-testid="ai.chat.send"]').getBoundingClientRect(); const br = box.getBoundingClientRect(); return {inner: innerHeight, typing: document.documentElement.classList.contains("phone-typing"), focus: document.activeElement === box, log: h(".chatlog"), top: h(".board > .top"), tabs: h(".board > .tabs"), laneHead: h(".pane.p-chat .lane-head"), hf: h(".compose-row .hf-round"), boxH: Math.round(br.height), boxOn: br.top >= 0 && br.bottom <= innerHeight + 1, sendOn: send.top >= 0 && send.bottom <= innerHeight + 1 && send.height >= 44, scrolls: box.scrollHeight > box.clientHeight + 1 && getComputedStyle(box).overflowY === "auto", value: box.value}; })()`;
 
 // To-do #2270: pictures from a phone on a slow link. Chat at 390 and 320 touch on a throttled link (slow 3G up, the
 // given latency): two photos attached show how much of each is sent and the percent goes up; their tiles are square and

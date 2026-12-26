@@ -1385,35 +1385,29 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .speak:disabled { color: var(--dim); cursor: default; } /* style guide Disabled: "Wait…" while the microphone comes on (to-do #2728) */
 .speak.on { background: rgba(91, 120, 232, .25); border-color: var(--accent); } /* the .option.on look: accent is a fill, not text */
 .dict-note { margin-top: 4px; }
-/* Story #323: the Hands-free row over the box (the app on an iPhone or iPad). A switch (accent when on, never colour
-   alone: its label and the state line say it), the loop's state in words, and how to end it. 44 px target. */
-.handsfree { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; min-height: 44px; }
-.hf-switch { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 8px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
-@media (hover: hover) { .hf-switch:hover:not(:disabled) { border-color: var(--accent); } }
-.hf-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.hf-switch:disabled { color: var(--dim); cursor: default; }
-.hf-track { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--grid); flex: none; }
-.hf-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: left .15s; }
-.hf-switch.on .hf-track { background: var(--accent); }
-.hf-switch.on .hf-knob { left: 16px; background: #fff; }
-.hf-text { min-width: 0; flex: 1; }
-.hf-state { font-weight: 600; overflow-wrap: anywhere; }
-.handsfree.on .hf-state { color: var(--text); }
-.hf-hint { overflow-wrap: anywhere; }
+/* Story #323, to-do #3256: hands-free is one round button beside Speak (Component.ChatPanel handsFreeButton), drawn only
+   when the app offers it. Off: a sound wave; on: the accent fill and a stop square, never colour alone. 44 px. What the
+   loop is doing is one short line over the box, only while it is on. */
+.hf-round { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--grid); border-radius: 50%; background: var(--panel2); color: var(--text); cursor: pointer; }
+@media (hover: hover) { .hf-round:hover:not(.idle) { border-color: var(--accent); } }
+.hf-round:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hf-round.idle { color: var(--dim); cursor: default; }
+.hf-round.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.hf-line { margin-bottom: 6px; font-weight: 600; overflow-wrap: anywhere; }
 .chat.hf-on .cq { counter-reset: hf-opt; }
 .chat.hf-on .cq .option .opt-label::before { counter-increment: hf-opt; content: counter(hf-opt) ". "; color: var(--accent); font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .hf-knob { transition: none; } }
 /* In the app the composer's buttons are touch targets: at least 44 pt (the style guide) */
 .nr-app .compose-row .attach, .nr-app .compose-row .speak, .nr-app .compose-row .send { min-height: 44px; min-width: 44px; }
+.nr-app .compose-row .speak { min-width: calc(3.1em + 22px); } /* Speak, Wait… and Stop are one width: nothing beside it moves (to-do #3256) */
 /* #39: with Speak beside it the box kept about 115 px in a narrow lane (four lanes on an iPad in landscape, Chat ~340 px).
    Below 470 px of composer the box takes the whole first line and the clip, Speak and Send sit under it (Send at the
    right), words kept. Measured by board/tools/shots.mjs --composer. */
 .composer { container: composer / inline-size; }
 @container composer (max-width: 400px) { .speak.next { padding: 0 10px; } .speak.next .mic-icon { display: none; } } /* to-do #3096: with its icon Speak pushed Send to a line of its own on a phone */
 @container composer (max-width: 469px) {
-  .compose-row:has(.speak) { flex-wrap: wrap; }
-  .compose-row:has(.speak) message-box, .compose-row:has(.speak) textarea { order: -1; flex-basis: 100%; }
-  .compose-row:has(.speak) .send { margin-left: auto; }
+  .compose-row:has(.speak, .hf-round) { flex-wrap: wrap; }
+  .compose-row:has(.speak, .hf-round) message-box, .compose-row:has(.speak, .hf-round) textarea { order: -1; flex-basis: 100%; }
+  .compose-row:has(.speak, .hf-round) .send { margin-left: auto; }
 }
 
 /* References (2026-12-11: "make it a link so that I can click that number 58"): #58 opens its to-do, !69 its MR.
@@ -2624,23 +2618,23 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 /* To-do #2244 ("Chat is almost unusable when the keyboard comes up. I get two rows of text"): typing on a phone.
    Utils/Keyboard.js sets html.phone-typing while the message box has the focus on a touch screen up to 500 px wide.
    The keyboard leaves the board 250 to 490 px, and the header, the lane bar with the Project row, All / Starred and
-   the Hands-free row took all but two lines of it (none at 320 px). They step aside while he types and come back when
+   the hands-free row took all but two lines of it (none at 320 px). They step aside while he types and come back when
    the box lets go (the keyboard's ✓ lets it go). The page is the height the keyboard leaves (--vvh, the visual
    viewport); the clip, the box and Send share one line (Speak steps aside: the keyboard has its own microphone; it
    stays while it listens), and the box grows to about four lines, then scrolls inside. */
 html.phone-typing body { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh); }
 html.phone-typing .board > .top, html.phone-typing .board > .tabs, html.phone-typing .pane.p-chat .lane-head,
-html.phone-typing .chat:not(.hf-on) .handsfree, html.phone-typing .compose-row .speak:not(.on) { display: none; }
+html.phone-typing .compose-row .hf-round:not(.on), html.phone-typing .compose-row .speak:not(.on) { display: none; }
 html.phone-typing .composer { padding: 8px 12px; }
 html.phone-typing .compose-row:not(:has(.speak.on)) { flex-wrap: nowrap; }
 html.phone-typing .compose-row:not(:has(.speak.on)) message-box, html.phone-typing .compose-row:not(:has(.speak.on)) textarea { order: 0; flex-basis: auto; }
 html.phone-typing .compose-row:not(:has(.speak.on)) .send { margin-left: 0; }
 html.phone-typing .compose-row message-box, html.phone-typing .compose-row textarea { max-height: 6.5em; }
 /* To-do #3072 UI review: the same on an iPad on its side (html.kb-up, set by the app): the keyboard leaves a Chat lane
-   about 190 px, and the reply's chip, Hands-free and the box pushed Send under the keyboard. Hands-free steps aside; in
+   about 190 px, and the reply's chip, hands-free and the box pushed Send under the keyboard. Hands-free steps aside; in
    a narrow lane the clip, the box and Send share one line, as on a phone. A wide lane keeps Speak. */
 @media (min-width: 501px) and (max-height: 600px) {
-  html.kb-up .chat:not(.hf-on) .handsfree { display: none; }
+  html.kb-up .compose-row .hf-round:not(.on) { display: none; }
   html.kb-up .composer { padding-top: 8px; padding-bottom: 8px; }
   html.kb-up .compose-row message-box, html.kb-up .compose-row textarea { max-height: 6.5em; }
   @container composer (max-width: 469px) {
@@ -2652,12 +2646,10 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 }
 /* To-do #2251 (#2244: "App is overly cramped on chat screen"): Chat on a phone under a finger with the keyboard down.
    The top bar wrapped (the Claude menu pushed Search to a row of its own), Project and All / Starred took a row each,
-   and Hands-free a row with its explainer, so the messages got about a quarter of the screen. Here: the top bar's
+   and hands-free one more, so the messages got about a quarter of the screen. Here: the top bar's
    chips and gaps are tighter and the icon gives way first (never a control), Project and All / Starred share the lane
-   bar's second row (the lane's own head row then steps aside), and Hands-free is a switch in the composer's row under
-   the box (Component.ChatPanel handsFreeMini); its own row comes back while hands-free is on or says something. An iPad,
-   a desktop and a narrow window with a mouse are unchanged. Measured by board/tools/shots.mjs --tidy. */
-.bar-chat-mode, .compose-row .hf-mini { display: none; }
+   bar's second row (the lane's own head row then steps aside). An iPad, a desktop and a narrow window with a mouse are unchanged. Measured by board/tools/shots.mjs --tidy. */
+.bar-chat-mode { display: none; }
 @media (max-width: 500px) and (hover: none) and (pointer: coarse) {
   .top { gap: 4px; padding-left: 12px; padding-right: 12px; }
   .top .chip { padding-left: 8px; padding-right: 8px; }
@@ -2670,30 +2662,12 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
   .tabs .bar-chat-mode { display: inline-flex; margin-left: auto; flex: none; }
   .board:has(.tabs .bar-chat-mode) .pane.p-chat .lane-head { display: none; }
   .board:has(#composer:focus) .tabs .bar-chat-mode { display: none; }
-  .chat .handsfree:not(.on):not(:has(.hf-state)) { display: none; }
-  /* UI review round 1: at 320 and Huge with hands-free on, its state beside the switch was a 100 px column 214 px tall
-     that pushed the box off the screen: with too little room it goes under the switch, the full width */
-  .chat .handsfree { flex-wrap: wrap; row-gap: 4px; }
-  .chat .handsfree .hf-text { flex: 1 1 12em; }
-  .compose-row .hf-mini { display: inline-flex; padding: 0 10px 0 8px; }
-  .compose-row:has(.hf-mini) { flex-wrap: wrap; }
-  .compose-row:has(.hf-mini) message-box, .compose-row:has(.hf-mini) textarea { order: -1; flex-basis: 100%; }
-  .compose-row:has(.hf-mini) .send { margin-left: auto; }
   .composer { padding-top: 8px; padding-bottom: 8px; }
-  html.phone-typing .compose-row .hf-mini { display: none; }
 }
 @media (max-width: 360px) and (hover: none) and (pointer: coarse) {
   .top { padding-left: 8px; padding-right: 8px; }
   .top .chip { padding-left: 6px; padding-right: 6px; }
   .top .brand-icon { display: none; }
-  /* the clip, Speak, Hands-free and Send share the row under the box: the switch is its word alone (it only turns
-     hands-free on; the row with the switch and its state comes back then) */
-  .compose-row:has(.hf-mini) { gap: 6px; }
-  .compose-row .hf-mini { padding: 0 10px; }
-  .compose-row .hf-mini .hf-track { display: none; }
-  /* UI review round 1: hands-free on, the switch and its state line are the row; how to end it is the switch itself
-     (and the app's own Stop under the page), so the hint steps aside and the box stays on screen at Huge */
-  .chat .handsfree.on .hf-hint { display: none; }
 }
 /* at the larger text sizes up to 389 px (an iPhone SE is 375) there is no room for the word Project beside the menu and
    All / Starred: the menu's own "All projects" says it, and it may shrink, but never under 76 px (confirmation pass: at

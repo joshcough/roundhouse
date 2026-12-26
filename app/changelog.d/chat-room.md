@@ -1,0 +1,3 @@
+- More room for the chat: the "Listening · Stop" bar under the board is gone while the board's own Stop is on the screen, and the empty strip there has no height any more. The bar still comes when that Stop is out of sight, so a running microphone can always be stopped.
+- The Hands-free row is gone until hands-free works on a real iPad.
+- Dictation keeps the word "slash" in an ordinary sentence.

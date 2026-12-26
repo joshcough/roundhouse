@@ -1,5 +1,5 @@
 // To-do #2244 ("Chat is almost unusable when the keyboard comes up. I get two rows of text"): typing on a phone, the
-// header, the lane bar, All / Starred and the Hands-free row step aside, and come back when the box lets go.
+// header, the lane bar, All / Starred and the hands-free button step aside, and come back when the box lets go.
 // board/src/Utils/Keyboard.js (the rule and its listeners, with a fake page here) and the CSS in board/static/board.css.
 // The real-pixel sweep: node board/tools/shots.mjs <port> --keyboard <out dir> (320, 390 and 440 touch, an iPad, a desktop).
 import {test} from "node:test";
@@ -108,7 +108,7 @@ test("#2244: install on a desktop never sets phone-typing", async () => {
 test("#2244: the CSS hides the header, lane bar, All / Starred, Hands-free and Speak while phone-typing, and sizes the page to --vvh", () => {
   const css = read("board/static/board.css").replace(/\/\*[\s\S]*?\*\//g, "");
   const hide = css.match(/([^{}]+)\{\s*display:\s*none;\s*\}/g).filter(r => r.includes("html.phone-typing")).join(" ");
-  for (const sel of ["html.phone-typing .board > .top", "html.phone-typing .board > .tabs", "html.phone-typing .pane.p-chat .lane-head", "html.phone-typing .chat:not(.hf-on) .handsfree", "html.phone-typing .compose-row .speak:not(.on)"])
+  for (const sel of ["html.phone-typing .board > .top", "html.phone-typing .board > .tabs", "html.phone-typing .pane.p-chat .lane-head", "html.phone-typing .compose-row .hf-round:not(.on)", "html.phone-typing .compose-row .speak:not(.on)"])
     assert.ok(hide.includes(sel), `${sel} is hidden while typing`);
   assert.match(css, /html\.phone-typing body\s*\{[^}]*height:\s*var\(--vvh, 100dvh\)/);
   assert.match(css, /html\.phone-typing \.compose-row textarea\s*\{\s*max-height:\s*6\.5em/);

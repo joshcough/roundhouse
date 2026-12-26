@@ -126,6 +126,7 @@ spec = describe "to-do groups (story #358)" do
       f = htmlFacts (TodosPanel.render open)
       typing = htmlFacts (TodosPanel.render (open { stepDrafts = M.singleton "group:1" "" }))
     map (\x -> elem x f) [ "testid=ai.todos.group.pick.1", "text=Tide Pool", "text=Taxes", "text=New group…", "text=Project or group", "text=Tide Pool (from its links)" ] `shouldEqual` [ true, true, true, true, true, true ]
+    map (\x -> elem x f) [ "heading=Projects", "heading=Other groups" ] `shouldEqual` [ true, true ]
     elem "testid=ai.todos.group.input.1" f `shouldEqual` false
     elem "testid=ai.todos.group.input.1" typing `shouldEqual` true
     elem "testid=ai.todos.group.input.3" typing `shouldEqual` false

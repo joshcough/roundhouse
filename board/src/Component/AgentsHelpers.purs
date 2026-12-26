@@ -53,6 +53,7 @@ module Component.AgentsHelpers
   , thousands
   , toggleKind
   , pillKinds
+  , sideKinds
   , migrateWatchersFold
   , parseKinds
   , showKinds
@@ -176,6 +177,11 @@ kinds = [ "agent", "job", "service" ]
 pillKinds :: Array String
 pillKinds = kinds <> [ "watcher" ]
 
+-- | To-do #3380 ("I can't filter out the processes"): the Processes and New versions lines of Now, switched in the same
+-- | menu and kept with the rest. No Work row is of these kinds, and "one always stays shown" is not about them.
+sideKinds :: Array String
+sideKinds = [ "process", "install" ]
+
 kindOf :: Agent -> String
 kindOf a = if a.worker == "workflow" then "job" else a.worker
 
@@ -184,6 +190,8 @@ kindName = case _ of
   "job" -> "Jobs"
   "service" -> "Services"
   "watcher" -> "Watchers"
+  "process" -> "Processes"
+  "install" -> "New versions"
   _ -> "Agents"
 
 -- | A hide rule's key: the label lowercased and trimmed, every run of digits one "#" ("Waiting 30 s" hides
@@ -230,11 +238,11 @@ hiddenRows v = filter (\a -> isHidden v.hidden a && kindOn v a)
 kindCount :: WorkView -> String -> Array Agent -> Int
 kindCount v k rows = length (filter (\a -> kindOf a == k && (v.reveal || not (isHidden v.hidden a))) rows)
 
--- | Msg #1893: what the phone's folded Filters row says is on: the tab, then "all" or the kinds still shown.
+-- | Msg #1893: what the filter button says it does: the tab, then "everything shown" or the kinds it hides.
 filtersSummary :: Boolean -> Array String -> String
 filtersSummary finished off =
   (if finished then "Done" else "Now") <> " · "
-    <> if null off then "everything shown" else "only " <> joinWith ", " (map (toLower <<< kindName) (filter (\k -> not (elem k off)) [ "agent", "job", "service", "watcher" ]))
+    <> if null off then "everything shown" else "hides " <> joinWith ", " (map (toLower <<< kindName) off)
 
 -- | A "Show:" pill as drawn: its name, a number or a few words only when they say something (`n`), a health dot
 -- | (`dot`: ok, late or error) and the tooltip's fact.
@@ -292,21 +300,21 @@ thousands n
       where
       pad s = S.take (3 - S.length s) "00" <> s
 
--- | One chip tapped. Never all off: turning the last one off turns them all back on.
+-- | One chip tapped. Never all four off: turning the last one off turns them all back on; the side lines are his to hide.
 toggleKind :: String -> Array String -> Array String
 toggleKind k off =
   let
     next = if elem k off then filter (_ /= k) off else nub (off <> [ k ])
   in
-    if all (\x -> elem x next) pillKinds then [] else filter (\x -> elem x next) pillKinds
+    keptOff next
 
--- | board.workKindsOff: a comma list of the pills turned off; unknown words dropped, all four read as none.
+-- | The kinds off in their order; all four row and watcher kinds off reads as none of them.
+keptOff :: Array String -> Array String
+keptOff off = (if all (\x -> elem x off) pillKinds then [] else filter (\x -> elem x off) pillKinds) <> filter (\x -> elem x off) sideKinds
+
+-- | board.workKindsOff: a comma list of the kinds turned off; unknown words dropped, all four read as none.
 parseKinds :: String -> Array String
-parseKinds t =
-  let
-    off = filter (\k -> elem k (split (Pattern ",") t)) pillKinds
-  in
-    if length off == length pillKinds then [] else off
+parseKinds t = keptOff (split (Pattern ",") t)
 
 -- | The old Watchers fold (board.watchersFolded, to-do #510) read into the pills once: folded is the Watchers pill off.
 migrateWatchersFold :: Maybe String -> Array String -> Array String

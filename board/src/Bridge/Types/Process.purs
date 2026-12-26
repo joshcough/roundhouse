@@ -24,6 +24,7 @@ type Process =
   , kind :: String -- test | server | simulator
   , state :: String -- running | waiting | left (its test ended, this is what stayed)
   , cmd :: String
+  , name :: String -- a simulator's own name, when that is known
   , place :: Maybe Int
   , askedAt :: Maybe Number
   , startedAt :: Maybe Number
@@ -56,6 +57,7 @@ decodeProcesses j = do
       , kind: strOr "test" o "kind"
       , state: strOr "running" o "state"
       , cmd: strOr "" o "cmd"
+      , name: strOr "" o "name"
       , place: int o "place"
       , askedAt: num o "askedAt"
       , startedAt: num o "startedAt"

@@ -1,7 +1,8 @@
 -- | Times as the apps say them. span / ago / secondsAgo are the shared views/words.mjs (FFI). Pure: the clock and the
 -- | local offset (minutes west of UTC, as JS getTimezoneOffset) come in as arguments.
 module Utils.Time
-  ( span
+  ( local
+  , span
   , ago
   , secondsAgo
   , clock

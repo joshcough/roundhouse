@@ -6,7 +6,7 @@
 //     it finished, so a worker that is resumed keeps them. agents.json is read again just before; each process is stopped
 //     by pid and start time, asked first (TERM), then after 5 s ended (KILL). A waiting one keeps its number in line for the
 //     same command (tools/light.sh). A simulator is shut down, when it is still in the boot that was recorded and no
-//     other job's command names it.
+//     other job's command names it. One that is off already, whoever shut it down, leaves the list.
 //   - a RUNNING job's is never stopped, paused or sent back in line. One with no output and no CPU for 15 minutes is told of
 //     once (QUIET TEST, to the main session; tools/warm-wait.mjs tells its worker at the next check-in).
 //   - what has no record, no known job, or is the main session's own is left alone.
@@ -36,14 +36,21 @@ export function outputAt(pids) {
   return last;
 }
 const simctl = args => spawnSync("xcrun", ["simctl", ...args], {encoding: "utf8", timeout: 60000});
+// What simctl says is on, or null when it gave no answer (then nothing may be concluded from it).
+const bootedNow = sim => { const r = sim(["list", "devices", "booted"]), text = String(r.stdout || ""); return r.status === 0 && text.includes("== Devices ==") ? text : null; };
+// Off for certain: simctl answered, and does not name it.
+const simOff = (r, text) => text !== null && !text.includes(r.udid);
+// A minute: what is younger may just be starting.
+const forget = (file, now) => { try { if (now - mtime(file) <= 60000) return false; fs.unlinkSync(file); return true; } catch { return true; } };
 
 // One pass's measuring: the new seen.json. A record that is over loses its file here (the watcher is what removes them).
-export function measure(dir, {procs, box, now, outAt = outputAt, simUp = simUpDefault}) {
+// booted(): simctl's answer, asked for only when a recorded simulator's boot file still matches (it does after a shutdown too).
+export function measure(dir, {procs, box, now, outAt = outputAt, simUp = simUpDefault, booted = () => null}) {
   const records = recordsRead(dir), was = readJson(path.join(dir, SEEN_FILE)), calls = callsRead(dir), seen = {};
   for (const r of records) {
     const s = was[r.id] || {}, file = path.join(dir, "jobs", r.id), family = r.udid ? [] : familyOf(r, procs, s.kids);
-    if (r.udid ? !simUp(r) : !family.length) {
-      try { if (now - mtime(file) > 60000) fs.unlinkSync(file); else seen[r.id] = s; } catch { /* gone */ } // a minute: it may just be starting
+    if (r.udid ? !simUp(r) || simOff(r, booted()) : !family.length) {
+      if (!forget(file, now)) seen[r.id] = s;
       continue;
     }
     const o = ownerOf(r, {box, calls, records, seen: was}), sure = o.sure === "sure" && !r.agent, cpus = Object.fromEntries(family.map(f => [f.pid + "@" + f.start, procs.get(f.pid).cpu]));
@@ -73,9 +80,12 @@ export async function stopOne(dir, id, deps = {}) {
   const r = recordsRead(dir).find(x => x.id === id), seen = readJson(path.join(dir, SEEN_FILE))[id] || {};
   if (!r) return false;
   if (r.udid) {
-    const sim = deps.simctl || simctl, on = sim(["list", "devices", "booted"]);
-    if (on.status !== 0 || !String(on.stdout).includes(r.udid)) return false;
-    return sim(["shutdown", r.udid]).status === 0;
+    const sim = deps.simctl || simctl, on = deps.booted ? deps.booted() : bootedNow(sim), file = path.join(dir, "jobs", id);
+    if (on === null) return false;
+    if (simOff(r, on)) { forget(file, Date.now()); return false; }
+    if (sim(["shutdown", r.udid]).status !== 0) return false;
+    try { fs.unlinkSync(file); } catch { /* gone */ } // its boot file stays and would keep it in the list
+    return true;
   }
   return await stopFamily(familyOf(r, (deps.ps || psNow)(), seen.kids), deps) > 0;
 }
@@ -87,7 +97,8 @@ export async function processesPass({cfg = {}, dir: state}, deps = {}) {
   const {now = Date.now(), ps = psNow, read = boxRead, simUp = simUpDefault, quietMs = PROCESS_QUIET_MS} = deps, dir = lightDir(state), dry = cfg.dryRun === true;
   if (!fs.existsSync(path.join(dir, "jobs"))) return {rows: [], note: "nothing was started yet"};
   const procs = ps(); if (!procs.size) throw new Error("ps gave no answer");
-  const seen = measure(dir, {procs, box: read(state), now, outAt: deps.outAt, simUp}), save = () => writeJson(path.join(dir, SEEN_FILE), seen);
+  let on; const booted = () => on === undefined ? on = bootedNow(deps.simctl || simctl) : on; // asked at most once a pass
+  const seen = measure(dir, {procs, box: read(state), now, outAt: deps.outAt, simUp, booted}), save = () => writeJson(path.join(dir, SEEN_FILE), seen);
   save();
   const view = () => processesView(dir, {procs, box: read(state), now, quietMs, simUp});
   const v = view(), actions = [], lines = [], line = lineRead(dir, procs);
@@ -101,7 +112,7 @@ export async function processesPass({cfg = {}, dir: state}, deps = {}) {
     if (p.udid && fresh.some(x => x.id !== p.id && x.cmd.includes(p.udid) && !(x.job && x.job.finished))) continue; // another job's test runs in it
     const what = `${short(p)}, left by "${p.job.label}"${p.startedAt ? `, ${mins(now - p.startedAt)} old` : ""}${p.quiet ? `, quiet for ${mins(now - p.quietSince)}` : ""}`;
     if (dry) { actions.push({did: "would stop", text: what}); stopped++; continue; }
-    if (!await stopOne(dir, p.id, deps)) continue; // it ended with the one before it
+    if (!await stopOne(dir, p.id, {...deps, booted})) continue; // it ended with the one before it
     stopped++; actions.push({did: "stopped", text: what});
     const waiting = [...line].filter(([pid, w]) => pid !== p.pid && (!w.lanes || w.lane === (/^small/.test(p.slot) ? "small" : "big"))).length;
     if (p.slot && waiting && !blocked) blocked = {p, waiting};

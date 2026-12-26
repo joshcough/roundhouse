@@ -1,0 +1,3 @@
+- Every drop-down on the board is now the board's own, in the Night Roll look, in place of the browser's: it opens under its button with a tick at what is chosen, stays on the screen, scrolls, has a search when the list is long, and works with the arrow keys and typed letters. There is more room between the words and the arrow, the same everywhere, and a long name is cut with dots.
+- The Screenshot button works while a drop-down is open: one tap takes the picture, with the open menu in it. It works with the header's panels and the Work filter open too.
+- Settings: its title row, with Screenshot and Close, stays at the top while the page scrolls.

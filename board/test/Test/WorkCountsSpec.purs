@@ -41,7 +41,7 @@ props tab cs =
 headFacts :: Boolean -> Array Watcher -> AgentsPanel.Props -> Array String
 headFacts open ws p = htmlFacts (HH.div_ (AgentsPanel.headControls ph ws p <> AgentsPanel.filterMenu ph ws p))
   where
-  ph = { on: false, filtersOpen: open, bgOpen: false, menu: Nothing, procs: Nothing }
+  ph = { on: false, filtersOpen: open, bgOpen: false, menu: Nothing, procs: Nothing, installs: Nothing }
 
 spec :: Spec Unit
 spec = describe "the Work tab's counts" do
@@ -78,7 +78,7 @@ spec = describe "the Work tab's counts" do
   it "to-do #2463: one Filter button at every width: the menu shut until pressed, a red dot with words while a watcher fails" do
     filtersSummary false [] `shouldEqual` "Now · everything shown"
     filtersSummary true [] `shouldEqual` "Done · everything shown"
-    filtersSummary false [ "job", "service" ] `shouldEqual` "Now · only agents, watchers"
+    filtersSummary false [ "job", "service" ] `shouldEqual` "Now · hides jobs, services"
     let shut = headFacts false (watchers "error") (props "now" (counts c0))
     for' [ "testid=ai.agents.bar", "testid=ai.agents.tab.running", "testid=ai.agents.tab.finished", "testid=ai.agents.filters.toggle", "aria-label=Filter, 1 watcher failing", "testid=ai.agents.filters.dot.error" ] \x -> { x, has: elem x shut } `shouldEqual` { x, has: true }
     for' [ "testid=ai.agents.filters.body", "testid=ai.agents.filters.backdrop", "testid=ai.agents.kind.watcher", "testid=ai.agents.filters.hidden", "text=Show:" ] \x -> { x, has: elem x shut } `shouldEqual` { x, has: false }

@@ -39,15 +39,15 @@ export function paceTone({used, gone, stopAt = 100}) {
 }
 const spanAbout = ms => { const h = Math.round(ms / 3600000); return h < 1 ? `${Math.max(1, Math.round(ms / 60000))} min` : h < 24 ? `${h} h` : `${Math.floor(h / 24)} d${h % 24 ? ` ${h % 24} h` : ""}`; };
 /** paceTone for a window, with the line under its bar ("" when there is nothing to say). lenMs: its length; leftMs: until it
- * resets; spend: a spend limit (never "under pace"). An unknown length or a reset that has passed: no colour. */
-export function paceSays({used, leftMs, lenMs, stopAt = 100, spend = false}) {
+ * resets, or until the time it must be used by (then resetMs: until it resets); spend: a spend limit (never "under pace"). An unknown length or a reset that has passed: no colour. */
+export function paceSays({used, leftMs, lenMs, stopAt = 100, spend = false, resetMs = leftMs}) {
   if (!(lenMs > 0) || !(leftMs > 0)) return {tone: "", ahead: 0, word: "on pace", line: ""};
   const t = paceTone({used, gone: (1 - Math.min(leftMs, lenMs) / lenMs) * 100, stopAt}), stop = stopOf(stopAt), u = whole(used);
   const word = spend && t.word === "under pace" ? "on pace" : t.word;
-  const line = u >= 100 ? `Used up; resets in ${spanAbout(leftMs)}`
-    : u >= stop ? `New work ${used >= stop ? "paused" : "pauses"} at ${stop}%; resets in ${spanAbout(leftMs)}` // 94.6 shows as 95%, and the pause comes at 95
+  const line = u >= 100 ? `Used up; resets in ${spanAbout(resetMs)}`
+    : u >= stop ? `New work ${used >= stop ? "paused" : "pauses"} at ${stop}%; resets in ${spanAbout(resetMs)}` // 94.6 shows as 95%, and the pause comes at 95
     : t.tone !== "" ? `${t.ahead} points ahead of the time gone: about ${spanAbout(t.ahead / 100 * lenMs)} early at an even pace`
-    : word === "under pace" ? `${100 - u}% left for the last ${spanAbout(leftMs)}` : "";
+    : word === "under pace" ? `${100 - u}% left for the ${resetMs === leftMs ? "last " + spanAbout(leftMs) : spanAbout(leftMs) + " to your finish time"}` : "";
   return {...t, word, line};
 }
 
@@ -65,12 +65,20 @@ const AUTO_FACT = "From Claude Code's own figures: see Plan usage above.";
 const HEADS = {spent: "Plan used up", ahead: "Using it faster than an even pace", behind: "Using it slower than an even pace", "on track": "On an even pace"};
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const localTime = (ms, tz) => new Date(ms - (tz == null ? new Date(ms).getTimezoneOffset() : tz) * 60000); // read with the UTC getters
+/** "Sunday 9:00 AM", "today 9:00 AM", a week or more off "Sunday Jan 3, 9:00 AM". tz as in restartWords. */
+export function dayClock({ms, now, tz}) {
+  const at = localTime(Math.round(ms / 60000) * 60000, tz), h = at.getUTCHours(), day = d => Math.floor(d.getTime() / 86400000);
+  const off = day(at) - day(localTime(now, tz)), clock = `${h % 12 || 12}:${String(at.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  if (off === 0) return "today " + clock;
+  return WEEKDAYS[at.getUTCDay()] + (off > 6 ? " " + at.toLocaleDateString("en-US", {month: "short", day: "numeric", timeZone: "UTC"}) + ", " : " ") + clock;
+}
 /**
  * After a reset partway through the week: "Reset Friday. 100% to use by Sunday 2 PM." (the bridge and the board).
  * tz: minutes west of UTC (JS getTimezoneOffset); left out: this device's own.
  */
 export function restartWords({restartedAt, endsAt, usedNow, now, tz}) {
-  const local = ms => new Date(ms - (tz == null ? new Date(ms).getTimezoneOffset() : tz) * 60000); // read with the UTC getters
+  const local = ms => localTime(ms, tz);
   const day = ms => Math.floor(local(ms).getTime() / 86400000), at = local(Math.round(endsAt / 60000) * 60000), h = at.getUTCHours(), m = at.getUTCMinutes();
   const clock = `${h % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`;
   const by = day(endsAt) === day(now) ? `${clock} today` : `${WEEKDAYS[at.getUTCDay()]} ${clock}`;
@@ -92,6 +100,7 @@ export function paceWords(p) {
   const setBy = p.by && w ? `, set by the ${windowLabel(p.by).toLowerCase()} limit: ${pct1(w.left)}% left, resets in ${spanText(w.resetsAt - now)}` : "";
   const line = `${HEADS[p.status]}: about ${pct1(p.usedNow)}% used, an even pace is ${pct1(p.evenNow)}% by now. Limit now: ${p.limit === 0 ? "no new workers" + (p.by ? "" : " until the reset") : workers(p.limit) + " at once"}${normally}${setBy}.`;
   if (p.restartedAt && p.endsAt) facts.push(restartWords({restartedAt: p.restartedAt, endsAt: p.endsAt, usedNow: p.usedNow, now}));
+  if (p.finishBy) facts.push(`Counting to ${dayClock({ms: p.finishBy, now})}, the finish time you set, not the week's end.`);
   if (p.source === "auto") return {line, facts: [...facts, AUTO_FACT]}; // Claude Code's figure already holds this Mac's use
   const r = p.reading, since = p.since;
   facts.push(`Your reading: ${pct1(r.used)}% used, entered ${now - r.at < HOUR ? "just now" : daysText(now - r.at) + " ago"}. Resets in ${daysText(r.resetAt - now)}.`);

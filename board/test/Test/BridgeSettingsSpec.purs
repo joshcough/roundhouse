@@ -29,7 +29,7 @@ import Test.Spec.Assertions (fail, shouldEqual)
 import Utils.Json (parse)
 
 view :: Maybe BridgeSettings -> SettingsView
-view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, ownUi: { form: Nothing, deleting: Nothing }, tokens: Nothing, tokensError: Nothing, paceDraft: { used: Nothing, reset: Nothing, error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Advanced, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing }, messageBox: { on: true, works: true } }
+view bridge = { phone: Nothing, phoneQr: Nothing, phoneError: Nothing, open: true, bridge, bridgeError: Nothing, bridgeUrl: Nothing, restarting: false, native: false, now: 0.0, shell: browserShell, profileForm: Nothing, removing: Nothing, watchers: Nothing, watchersError: Nothing, codeHost: Nothing, codeHostError: Nothing, codeHostNote: Nothing, codeHostAsk: Nothing, gitlabHost: gitlabHostIdle, watcher: Nothing, storyRepoDraft: { text: "", error: Nothing }, ownUi: { form: Nothing, deleting: Nothing }, tokens: Nothing, tokensError: Nothing, paceDraft: { used: Nothing, reset: Nothing, error: Nothing }, addons: Nothing, addonsError: Nothing, addonLog: Nothing, addonRemoving: Nothing, tab: Advanced, liveRoad: "", hiddenTabs: [], tabsError: Nothing, shownTabs: [], history: "", transcript: { busy: false, line: "", saved: false, note: Nothing }, messageBox: { on: true, works: true }, installs: Nothing }
 
 sample :: Maybe BridgeSettings
 sample =
@@ -126,6 +126,10 @@ spec = describe "Settings, Bridge (to-do #290)" do
           secondsChoices s `shouldEqual` [ 0, 5, 10, 30, 60 ]
           secondsChoices (s { seconds = 20 }) `shouldEqual` [ 0, 5, 10, 20, 30, 60 ]
           secondsText 0 `shouldEqual` "At once"
+        -- a value set elsewhere: a row of its own in the menu as drawn, and the chosen one (to-do #3383)
+        let other = settingsFacts (sheet (view (Just (b { settings = map (\s -> if s.key == "agentShowAfter" then s { seconds = 20 } else s) b.settings }))))
+        map (\x -> elem x other) [ "text=20 seconds", "value=20" ] `shouldEqual` [ true, true ]
+        map (\x -> elem x f) [ "text=20 seconds", "value=20" ] `shouldEqual` [ false, false ]
       Nothing -> fail "bridgeSettings.json does not decode"
     let w = snd (runMock (world []) (bridgeSettingsSave "agentShowAfter" (fromNumber 0.0)))
     map stringify w.posted `shouldEqual` [ "{\"agentShowAfter\":0}" ]

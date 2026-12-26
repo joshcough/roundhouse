@@ -28,6 +28,7 @@ const TODO_FROM = {"--from-msg": V({arg: "n"}), "--from-agent": V({arg: "agents 
 
 const AGENT_MSG_NEED = "--agent-msg needs --from main|agent and the text: --agent-msg <id> --from main \"text\"";
 const PROGRESS_NEED = "--agent-progress needs whole numbers: --agent-progress <id> <done> <total> \"<last item>\"";
+const INSTALL_NEED = "it needs the app, the device and the version: --install-ask \"Notes\" --device \"Kitchen iPad\" --version 1.4";
 const BEAT_NEED = "--service-beat needs the watcher's id and --label: --service-beat ci-watch --label \"CI failures\" [--every 300] [--error \"gh: HTTP 502\"]";
 const NAMES_NEED = "--changes-names needs --one and --many: --changes-names --one <word> --many <words>";
 
@@ -55,8 +56,14 @@ export const COMMANDS = {
   "--status": {pos: [{name: "text"}], flags: {"--app": V({arg: "id"}), "--msg": V({arg: "n", int: true})}},
   "--status-clear": {pos: [], flags: {"--app": V({arg: "id"}), "--msg": V({arg: "n", int: true})}},
   "--plan-reset": {pos: [], flags: {"--undo": B}}, // the plan's usage was reset partway through the week: count from now to its end
+  "--plan-finish": {pos: [{name: "time"}], flags: {"--clear": B}}, // the week's use must be done by that time (local, 2026-12-27T09:00), before the reset; --clear: the week's end counts again
   "--deploy-in": {pos: [{name: "seconds", type: "int"}], flags: {"--app": V({arg: "id"})}},
   "--deploy-wait": {pos: [], flags: {"--app": V({arg: "id"})}},
+  // when a new version goes on a device (to-do #3300; bridge/installs.mjs, docs/installs.md): an install script asks, then says it is done
+  "--install-ask": {pos: [{name: "app", required: true, need: INSTALL_NEED}], flags: {"--device": V({arg: "name", required: true, need: INSTALL_NEED}), "--version": V({arg: "version", required: true, need: INSTALL_NEED})}},
+  "--install-done": {pos: [{name: "app", required: true, need: INSTALL_NEED}], flags: {"--device": V({arg: "name", required: true, need: INSTALL_NEED}), "--version": V({arg: "version", required: true, need: INSTALL_NEED})}},
+  "--install-go": {pos: [{name: "app"}], flags: {"--device": V({arg: "name"})}},
+  "--installs": {pos: [], flags: {"--json": B}},
   // the Agents panel (agentArgs)
   "--agent-start": {pos: [ID()], flags: {...AGENT_ROW, "--brief": V({arg: "text"}), "--brief-file": V({arg: "path"})}},
   "--agent-msg": {pos: [ID(), {name: "text", required: true, need: AGENT_MSG_NEED}], flags: {"--from": V({arg: "main|agent", required: true, need: AGENT_MSG_NEED})}},

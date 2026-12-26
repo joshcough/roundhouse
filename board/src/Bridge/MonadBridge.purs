@@ -41,6 +41,7 @@ module Bridge.MonadBridge
   , reportWrong
   , stopOrphan
   , stopProcesses
+  , installsPost
   , resumeAgent
   , askRow
   , agentOutput
@@ -79,6 +80,7 @@ import Data.String.Regex (replace) as Re
 import Data.String.Regex.Flags (global) as Re
 import Data.String.Regex.Unsafe (unsafeRegex) as Re
 import Bridge.Types.Status (QuestionCard)
+import Bridge.Types.Installs (Change, encodeChange) as Installs
 import Component.CardsHelpers (answerBody)
 import Control.Monad.Trans.Class (lift)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString)
@@ -242,6 +244,10 @@ reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empt
 -- | the main session to stop it instead (answers {queued}); any other row is refused (409).
 stopOrphan :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 stopOrphan id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.fromFoldable [ Tuple "stop" (fromBoolean true) ]))
+
+-- | POST /v1/installs (to-do #3300): when new versions go on, a pause, or Install on what waits; answers {installs}.
+installsPost :: forall m. MonadBridge m => Installs.Change -> m (Either ApiError Json)
+installsPost = postJson "../v1/installs" <<< Installs.encodeChange
 
 -- | POST /v1/processes/<id>/stop (story #569): Stop on a row of the Processes list, his own tap only. The bridge ends that
 -- | recorded process and what it started (answers {stopped}).

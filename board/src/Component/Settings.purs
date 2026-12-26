@@ -50,9 +50,12 @@ import Prelude
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingGroups, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
+import Component.Menu as Menu
 import Component.WatchersSettings (GitlabHostField, OwnUi, glabWords, hostLogin, watcherNameOn, watchersBody)
 import Web.UIEvent.KeyboardEvent as KE
 import Bridge.Types.CodeHost (CodeHost)
+import Bridge.Types.Installs (Installs)
+import Component.Installs as InstallsView
 import Data.String (Pattern(..), joinWith, split)
 import Data.Foldable (intercalate)
 import Bridge.Types.Addon (AddonsPage)
@@ -128,6 +131,7 @@ type SettingsView =
   , shownTabs :: Array { lane :: Lane, name :: String } -- the tabs on the lane bar now (Hide a tab, here too: a phone draws no ⋯)
   , history :: String -- story #213: how much chat history this device keeps, and the bound ("": not read yet)
   , transcript :: { busy :: Boolean, line :: String, saved :: Boolean, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript
+  , installs :: Maybe { list :: Installs, error :: Maybe String, tz :: Number } -- to-do #3300 (Nothing: an older bridge: no card)
   , messageBox :: { on :: Boolean, works :: Boolean } -- #527: formatting as he types in the message box; whether this page can
   }
 
@@ -180,6 +184,7 @@ sections v =
     -- alone (no shell), or its own Link shell (it pastes the pairing text and has a This Mac); never an app (its
     -- Notifications tab holds its own)
     <> (if not v.shell.app || (v.shell.paste && not v.shell.alone) then [ browserNotifySection ] else [])
+    <> maybe [] (\i -> [ { id: "installs", title: "", body: [ InstallsView.card { now: v.now, tz: i.tz, error: i.error } i.list ] } ]) v.installs -- to-do #3300
     <> [ messageBoxSection v, tabsSection v, historySection v, transcriptSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
@@ -291,7 +296,8 @@ sheetWith :: forall w. Maybe Camera -> SettingsView -> HH.HTML w Action
 sheetWith camera v =
   HH.div [ cls [ "settings" ], testId "board.settings", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-label") "Settings" ]
     [ HH.div [ cls [ "settings-panel" ] ]
-        [ HH.div [ cls [ "settings-head" ], HP.id "settings-top" ]
+        [ HH.div [ HP.id "settings-top" ] [] -- where a page starts: the head under it stays in view (to-do #3383)
+        , HH.div [ cls [ "settings-head" ] ]
             [ HH.h2_ [ HH.text "Settings" ]
             , if unpaired v.shell then HH.text "" else beside camera "settings" $ HH.button [ HP.id "settings-close", cls [ "chip", "settings-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
@@ -870,12 +876,8 @@ bridgeSection v = { id: "bridge", title: "", body }
               -- to-do #517: a few choices, the saved value among them even when it is not one of them
               HH.label [ cls [ "settings-pick" ] ]
                 [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text s.label ]
-                , HH.select
-                    [ HP.disabled (locked b s)
-                    , HE.onValueChange \t -> BridgeSeconds s.key (fromMaybe s.seconds (Int.fromString t))
-                    , testId ("board.bridgeSeconds." <> s.key)
-                    ]
-                    (map (\n -> HH.option [ HP.value (show n), HP.selected (n == s.seconds) ] [ HH.text (secondsText n) ]) (secondsChoices s))
+                , Menu.pick (Menu.saying s.label (show s.seconds) ("board.bridgeSeconds." <> s.key)) { off = locked b s } (\t -> BridgeSeconds s.key (fromMaybe s.seconds (Int.fromString t)))
+                    (map (\n -> Menu.row (show n) (secondsText n)) (secondsChoices s))
                 ]
             _ ->
               HH.div [ cls [ "bridge-row", "bridge-url" ] ]

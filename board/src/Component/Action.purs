@@ -4,6 +4,7 @@ module Component.Action
   ) where
 
 import Bridge.Types.Diff (Anchor, DiffTarget)
+import Bridge.Types.Installs (Change) as Installs
 import Component.BoardHelpers (Pane)
 import Data.Argonaut.Core (Json)
 import Component.ChatHelpers (DictIn, Reply)
@@ -119,6 +120,10 @@ data Action
   | PacingMode String -- story #505: Auto or Manual in that popover's mode switch
   | PacingPinDraft (Maybe { count :: Int, hours :: Int }) -- story #505: the pin being set (Nothing: closed)
   | PacingReset Boolean -- "I reset it now" in that popover: the week's use counts from now to its end (false: take it back)
+  | PacingFinishDraft (Maybe { day :: Int, time :: String }) -- to-do #3388: "Finish by" in that popover: the day (days since 1970, his zone) and "HH:MM" being picked (Nothing: closed)
+  | PacingFinishKey Boolean KeyboardEvent -- ... a key in its time field: Enter sets it (true: it cannot be set as it stands)
+  | PacingFinishSave -- ... the picked time is the one the week's pace runs to
+  | PacingFinishClear -- ... back to the week's end
   | PacingPinSave -- story #505: pin the draft's count for its hours
   | ConnPopover Boolean -- #2010: the connection chip's popover (what Direct or Relay means) opens or closes
   | ConnPopSettings -- its "Connection settings" link: close it, open Settings > Connection
@@ -301,6 +306,7 @@ data Action
   | HideLane Lane
   -- | To-do #1007: "Hide this tab" in a lane's ⋯ (off the lane bar on every device of this bridge) and Settings >
   -- | General > Hidden tabs' Show
+  | InstallsSet Installs.Change -- to-do #3300: when new versions go on, a pause, or Install on what waits
   | HideTab Lane
   | ShowTab Lane
   | LaneMenu Lane

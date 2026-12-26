@@ -13,6 +13,7 @@ import Bridge.Types.PlanUsage (PaceSays, PlanUsage, PlanWindow, dollarsText, lef
 import Bridge.Types.Tokens (Pace, TokenItem, TokenPart, TokenReport, TokenSource, TokenSwitch, TokensPage, moneyFine, moneyText, pctText, tokensText)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.Menu as Menu
 import Component.View (testId)
 import Data.Argonaut.Core (fromBoolean, fromNumber, fromObject)
 import Data.Array (concatMap, drop, filter, length, null, take)
@@ -227,8 +228,8 @@ tokensPage editable now page draft errLine = case page of
         [ if s.kind == "choice" then
             HH.label [ cls [ "settings-pick" ] ]
               [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text s.label ]
-              , HH.select [ HP.disabled (not editable), HE.onValueChange \t -> TokenSwitchSet s.key (fromNumber (fromMaybe s.value (Number.fromString t))), testId ("board.tokenSwitchPick." <> s.key) ]
-                  (map (\c -> HH.option [ HP.value (show c.value), HP.selected (c.value == s.value) ] [ HH.text c.text ]) s.choices)
+              , Menu.pick (Menu.saying s.label (show s.value) ("board.tokenSwitchPick." <> s.key)) { off = not editable } (\t -> TokenSwitchSet s.key (fromNumber (fromMaybe s.value (Number.fromString t))))
+                  (map (\c -> Menu.row (show c.value) c.text) s.choices)
               , HH.span [ cls [ "dim", "bridge-note" ] ] [ HH.text (cuts <> "A limit: " <> s.loses) ]
               ]
           else

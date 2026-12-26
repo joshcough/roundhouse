@@ -208,8 +208,9 @@ let cameraFocus = null;
 export const cameraHidden = on => () => {
   if (on) { const at = document.activeElement; cameraFocus = at && at.matches(".capture-btn") ? at : null; }
   document.documentElement.classList.toggle("capturing", on);
-  if (on || !cameraFocus) return;
+  if (on) return;
   const at = document.activeElement;
-  if ((!at || at === document.body) && cameraFocus.isConnected) cameraFocus.focus({preventScroll: true});
+  if (cameraFocus && (!at || at === document.body) && cameraFocus.isConnected) cameraFocus.focus({preventScroll: true});
   cameraFocus = null;
+  document.dispatchEvent(new Event("nr-pictured")); // an open drop-down was in it, and closes now (Utils/PickMenu.js)
 };

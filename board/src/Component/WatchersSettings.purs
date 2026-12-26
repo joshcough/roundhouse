@@ -44,6 +44,7 @@ import Prelude
 import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, GhLine, IssuesSettings, MinutesSettings, OwnSettings, PlanSettings, ProcessesSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorkSettings, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
+import Component.Menu as Menu
 import Component.View (testId)
 import Component.WatchersHelpers (everyChoices, everyText)
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromNumber, fromObject, fromString)
@@ -404,8 +405,8 @@ watchersBody page err open draft ownUi now = case page of
       choice fid label k v choices txt =
         HH.label [ cls [ "settings-pick" ] ]
           [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text label ]
-          , HH.select [ HP.id fid, HE.onValueChange (OwnFormField k), testId ("board.ownForm." <> k) ]
-              (map (\x -> HH.option [ HP.value (show x), HP.selected (x == v) ] [ HH.text (txt x) ]) (sort (nub (choices <> [ v ]))))
+          , Menu.pick (Menu.saying label (show v) ("board.ownForm." <> k)) { id = fid } (OwnFormField k)
+              (map (\x -> Menu.row (show x) (txt x)) (sort (nub (choices <> [ v ]))))
           ]
     in
       HH.div [ cls [ "own-form" ], testId "board.ownForm", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") (if new then "Add a watcher" else "Edit this watcher") ]
@@ -507,8 +508,8 @@ watchersBody page err open draft ownUi now = case page of
   pick p id k label v choices txt =
     HH.label [ cls [ "settings-pick" ] ]
       [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text label ]
-      , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet id (ciPatch k (fromNumber (maybe v identity (Number.fromString s))))), testId ("board.watcherSet." <> id <> "." <> k) ]
-          (map (\x -> HH.option [ HP.value (show x), HP.selected (x == v) ] [ HH.text (txt x) ]) (sort (nub (choices <> [ v ]))))
+      , Menu.pick (Menu.saying label (show v) ("board.watcherSet." <> id <> "." <> k)) { off = not p.editable } (\s -> WatcherSet id (ciPatch k (fromNumber (maybe v identity (Number.fromString s)))))
+          (map (\x -> Menu.row (show x) (txt x)) (sort (nub (choices <> [ v ]))))
       ]
 
   pct :: Number -> String
@@ -541,8 +542,8 @@ watchersBody page err open draft ownUi now = case page of
               [ HH.div [ cls [ "settings-run" ] ]
                   ( [ HH.label [ cls [ "settings-pick" ] ]
                         [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text (if isJust e.command then "Run every" else "Check every") ]
-                        , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet e.id (ciPatch "everySec" (fromNumber (maybe every identity (Number.fromString s))))), testId ("board.watcherEvery." <> e.id) ]
-                            (map (\s -> HH.option [ HP.value (show s), HP.selected (s == every) ] [ HH.text (everyText s) ]) (nub (choices <> (if elem every choices then [] else [ every ]))))
+                        , Menu.pick (Menu.saying (if isJust e.command then "Run every" else "Check every") (show every) ("board.watcherEvery." <> e.id)) { off = not p.editable } (\s -> WatcherSet e.id (ciPatch "everySec" (fromNumber (maybe every identity (Number.fromString s)))))
+                            (map (\s -> Menu.row (show s) (everyText s)) (sort (nub (choices <> [ every ]))))
                         ]
                     ]
                       <>
@@ -663,10 +664,8 @@ watchersBody page err open draft ownUi now = case page of
               <>
                 [ HH.label [ cls [ "settings-pick" ] ]
                     [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Branches" ]
-                    , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "ci" (ciPatch "branches" (fromString s))), testId "board.watcherBranches" ]
-                        [ HH.option [ HP.value "all", HP.selected (c.branches /= "default") ] [ HH.text "All branches" ]
-                        , HH.option [ HP.value "default", HP.selected (c.branches == "default") ] [ HH.text "Default branch only" ]
-                        ]
+                    , Menu.pick (Menu.saying "Branches" (if c.branches == "default" then "default" else "all") "board.watcherBranches") { off = not p.editable } (\s -> WatcherSet "ci" (ciPatch "branches" (fromString s)))
+                        [ Menu.row "all" "All branches", Menu.row "default" "Default branch only" ]
                     ]
                 ]
           )
@@ -728,10 +727,8 @@ watchersBody page err open draft ownUi now = case page of
       Nothing ->
         HH.label [ cls [ "settings-pick" ] ]
           [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Service" ]
-          , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\s -> WatcherSet "changes" (ciPatch "forge" (fromString s))), testId "board.watcherSet.changes.forge" ]
-              [ HH.option [ HP.value "github", HP.selected (not gitlab) ] [ HH.text "GitHub" ]
-              , HH.option [ HP.value "gitlab", HP.selected gitlab ] [ HH.text "GitLab" ]
-              ]
+          , Menu.pick (Menu.saying "Service" (if gitlab then "gitlab" else "github") "board.watcherSet.changes.forge") { off = not p.editable } (\s -> WatcherSet "changes" (ciPatch "forge" (fromString s)))
+              [ Menu.row "github" "GitHub", Menu.row "gitlab" "GitLab" ]
           ]
     loginLine = case p.glab of
       Nothing | gitlab -> [ fact "board.watcherChangesLogin" ("Uses the Mac's GitLab sign-in" <> (if c.gitlabHost == "" then "" else " on " <> c.gitlabHost) <> " (in a terminal there: glab auth login).") ]
@@ -751,9 +748,9 @@ watchersBody page err open draft ownUi now = case page of
     , card "Order"
         [ HH.label [ cls [ "settings-pick" ] ]
             [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text "Order issue in" ]
-            , HH.select [ HP.disabled (not p.editable), HE.onValueChange (\v -> WatcherSet "stories" (ciPatch "order" (fromString v))), testId "board.watcherSet.stories.order" ]
-                ( [ HH.option [ HP.value "", HP.selected (c.order == "") ] [ HH.text "None yet" ] ]
-                    <> map (\r -> HH.option [ HP.value r, HP.selected (r == c.order) ] [ HH.text r ]) (nub (c.repos <> (if c.order == "" then [] else [ c.order ])))
+            , Menu.pick (Menu.saying "Order issue in" c.order "board.watcherSet.stories.order") { off = not p.editable } (\v -> WatcherSet "stories" (ciPatch "order" (fromString v)))
+                ( [ Menu.row "" "None yet" ]
+                    <> map (\r -> Menu.row r r) (nub (c.repos <> (if c.order == "" then [] else [ c.order ])))
                 )
             ]
         , hint "The order issue is one open issue labelled story-order: its body lists the stories, top first. Ask Claude in chat to make it or to re-rank; pick the repo it lives in here."

@@ -1,0 +1,1 @@
+- Tests: the `--install-*` commands are in the check of what each command sends, and the installs test uses the shared request helper. Main's test runs were red without them.

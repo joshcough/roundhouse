@@ -37,7 +37,7 @@ const work = () => rulesIn(PHONE).filter(r => r.sels.some(scoped));
 
 test("#2277 / #2488: every compact rule sits in the phone-under-a-finger query; the lane bar's leave Chat out, the header's are every tab's", () => {
   const all = [...css.matchAll(/([^{}@]+)\{[^{}]*\}/g)].map(m => m[1]).filter(s => s.includes(WORK));
-  assert.ok(all.length >= 10, "the rules exist");
+  assert.ok(all.length >= 8, "the rules exist");
   const inside = new Set(work().flatMap(r => r.sels));
   for (const s of all.flatMap(x => x.split(",").map(y => y.trim()))) assert.ok(inside.has(s), `only on a phone under a finger: ${s}`);
   for (const r of work()) for (const s of r.sels) assert.ok(scoped(s), `scoped: ${s}`);
@@ -73,15 +73,14 @@ test("#2277 / #2306: the state groups' headings (Working, Paused, Queued) step a
   assert.ok(!w.some(r => r.sels.some(s => /group\.(justFinished|watchers)/.test(s)) && /display:\s*none/.test(r.body)), "no other heading hidden");
 });
 
-test("#2306: the real select keeps the 16 px floor (iOS zooms the page on focus into a smaller one, #410)", () => {
-  assert.ok(/textarea, select, input[^{]*\{\s*font-size:\s*max\(16px, 1em\)\s*!important/.test(css), "the global floor stands");
-  assert.ok(!work().some(r => r.sels.some(s => /proj-select$/.test(s)) && /font-size/.test(r.body)), "no phone rule sets the select's own size");
+test("#2306 / #3383: every text field keeps the 16 px floor (iOS zooms the page on focus into a smaller one, #410)", () => {
+  assert.ok(/textarea, select, input[^{]*\{\s*font-size:\s*max\(16px, 1em\)\s*!important/.test(css), "the global floor stands (a menu's search is under it)");
 });
 
 test("#2306: the question pill drops the rest of its sentence, the Project menu is the tabs' size, the open notice panel does not repeat the pill", () => {
   const w = work();
   assert.ok(has(w, `${TOP} .linkish.cards .q-rest`, /display:\s*none/), "the pill says \"1 question\" only");
-  assert.ok(has(w, `${WORK} > .tabs .proj-face`, /font-size:\s*14px/) && has(w, `${WORK} > .tabs .proj-select`, /opacity:\s*0/), "the Project menu looks the tabs' 14 px: a 14 px face under an invisible select");
+  assert.ok(has(w, `${WORK} > .tabs .proj-select`, /font-size:\s*14px/) && !w.some(r => /opacity:\s*0/.test(r.body) && r.sels.some(s => /proj-/.test(s))), "the Project menu is the tabs' 14 px, and no invisible select lies over it (to-do #3383)");
   assert.ok(has(w, `${TOP} .notices-list .notice-item:first-child .notice-body > span:first-child`, /display:\s*none/), "the panel's first notice does not repeat the pill's words");
 });
 

@@ -30,6 +30,7 @@ import Prelude
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (BlockedWhy, Todo, blockedWhyOf, canTick, handActions, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
 import Component.Markdown as Markdown
+import Component.Menu as Menu
 import Component.Refs (RefCtx, refChips, refsHtml)
 import Component.AgentsHelpers (atText)
 import CSS.Class (cls, clsIf)
@@ -469,13 +470,8 @@ renderWithFilters filtersOpen p =
               ]
           , HH.div [ cls [ "stale-acts" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") ("What to do with #" <> show s.id) ]
               [ HH.button [ cls [ "chip", "stale-act" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> StaleDo t.id s.id "now" "", HP.title "High priority, and Claude is told to start it", testId ("ai.todos.stale.now." <> show s.id) ] [ HH.text "Do it now" ]
-              , HH.select [ cls [ "stale-when" ], HP.disabled busy, HP.attr (HH.AttrName "aria-label") ("Not before, for #" <> show s.id), HE.onValueChange \v -> StaleDo t.id s.id "notbefore" v, testId ("ai.todos.stale.when." <> show s.id) ]
-                  [ HH.option [ HP.value "", HP.selected true ] [ HH.text "Not before…" ]
-                  , HH.option [ HP.value "1d" ] [ HH.text "Tomorrow" ]
-                  , HH.option [ HP.value "3d" ] [ HH.text "In 3 days" ]
-                  , HH.option [ HP.value "1w" ] [ HH.text "In a week" ]
-                  , HH.option [ HP.value "4w" ] [ HH.text "In 4 weeks" ]
-                  ]
+              , Menu.pick (Menu.saying ("When to do #" <> show s.id) "" ("ai.todos.stale.when." <> show s.id)) { face = "Not before…", acts = true, off = busy, look = [ "stale-when" ] } (\v -> StaleDo t.id s.id "notbefore" v)
+                  [ Menu.row "1d" "Tomorrow", Menu.row "3d" "In 3 days", Menu.row "1w" "In a week", Menu.row "4w" "In 4 weeks" ]
               , HH.button [ cls [ "chip", "stale-act", "stale-drop" ], HP.type_ HP.ButtonButton, HP.disabled busy, HE.onClick \_ -> StaleDo t.id s.id "drop" "", HP.title "Delete this row", testId ("ai.todos.stale.drop." <> show s.id) ] [ HH.text "Drop" ]
               ]
           ]
@@ -564,18 +560,13 @@ renderWithFilters filtersOpen p =
       -- in no group: the project its repo, change or words name, if any; not offered when that is where the row is put
       byItself = case _.name <$> find (\x -> x.id == t.id) p.grouping.byLinks of
         Just n | toLower n == toLower cur -> []
-        found -> [ option "" (maybe "No project" (_ <> " (from its links)") found) ]
-      option v words = HH.option [ HP.value v, HP.selected (if typing then v == "@new" else toLower v == toLower cur) ] [ HH.text words ]
-      part label xs = if null xs then [] else [ HH.optgroup [ HP.attr (HH.AttrName "label") label ] (map (\n -> option n n) xs) ]
+        found -> [ Menu.row "" (maybe "No project" (_ <> " (from its links)") found) ]
+      part label = Menu.grouped label <<< map (\n -> Menu.row n n)
+      rows = byItself <> part "Projects" p.grouping.projects <> part "Other groups" p.grouping.groups <> [ Menu.row "@new" "New group…" ]
       menu =
-        HH.select
-          [ cls [ "group-pick" ]
-          , HP.id ("todo-project-" <> show t.id)
-          , HP.disabled busy
-          , HE.onValueChange \v -> if v == "@new" then GroupDraft t.id "" else GroupTodo t.id v
-          , testId ("ai.todos.group.pick." <> show t.id)
-          ]
-          (byItself <> part "Projects" p.grouping.projects <> part "Other groups" p.grouping.groups <> [ option "@new" "New group…" ])
+        Menu.pick (Menu.saying "Project or group" (if typing then "@new" else maybe cur _.v (find (\r -> toLower r.v == toLower cur) rows)) ("ai.todos.group.pick." <> show t.id)) { face = cur, off = busy, look = [ "group-pick" ], id = "todo-project-" <> show t.id }
+          (\v -> if v == "@new" then GroupDraft t.id "" else GroupTodo t.id v)
+          rows
     in
       if t.done then HH.text ""
       else if not (null p.grouping.projects) then

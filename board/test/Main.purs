@@ -28,6 +28,7 @@ import Test.WorkFilterSpec as WorkFilter
 import Test.WorkTicketSpec as WorkTicket
 import Test.CardContractSpec as CardContract
 import Test.WorkPhoneSpec as WorkPhone
+import Test.InstallsSpec as Installs
 import Test.ProcessesSpec as Processes
 import Test.WorkRowsSpec as WorkRows
 import Test.WorkCountsSpec as WorkCounts
@@ -57,6 +58,7 @@ import Test.JobPartsSpec as JobParts
 import Test.TodoTimesSpec as TodoTimes
 import Test.TodoPicturesSpec as TodoPictures
 import Test.PicViewerSpec as PicViewer
+import Test.PickMenuSpec as PickMenu
 import Test.TodoStepsSpec as TodoSteps
 import Test.TodoFinishSpec as TodoFinish
 import Test.TodoTurnSpec as TodoTurn
@@ -145,6 +147,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoTimes.spec
   TodoPictures.spec
   PicViewer.spec
+  PickMenu.spec
   TodoSteps.spec
   TodoFinish.spec
   TodoTurn.spec
@@ -187,6 +190,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   WorkTicket.spec
   CardContract.spec
   WorkPhone.spec
+  Installs.spec
   Processes.spec
   WorkRows.spec
   WorkCounts.spec

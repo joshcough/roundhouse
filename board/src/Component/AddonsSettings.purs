@@ -14,6 +14,7 @@ import Bridge.Types.Addon (Addon, AddonSetting, AddonValue(..), AddonsPage, valu
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.AddonsHelpers (assetLine, badge, buttons, detailLine, installNote, installed, jobLine, jobPct, lastLine, sizeLine, valueText)
+import Component.Menu as Menu
 import Component.View (testId)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject)
 import Data.Array (elem, filter, find, null)
@@ -165,8 +166,8 @@ addonsBody page err logOpen removing = case page of
             v ->
               HH.label [ cls [ "settings-pick" ] ]
                 [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text s.label ]
-                , HH.select [ HP.disabled off, HE.onValueChange (\t -> AddonSet a.id (patch s.key (valueJson (maybe v identity (find (\c -> valueText c == t) (choicesOf s v)))))), testId tid ]
-                    (map (\c -> HH.option [ HP.value (valueText c), HP.selected (c == v) ] [ HH.text (valueText c) ]) (choicesOf s v))
+                , Menu.pick (Menu.saying s.label (valueText v) tid) { off = off } (\t -> AddonSet a.id (patch s.key (valueJson (maybe v identity (find (\c -> valueText c == t) (choicesOf s v))))))
+                    (map (\c -> Menu.row (valueText c) (valueText c)) (choicesOf s v))
                 ]
         , if s.help == "" then HH.text "" else HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text s.help ]
         , if s.locked then HH.div [ cls [ "dim", "bridge-note" ], testId (tid <> ".locked") ] [ HH.text "Set in the bridge's launch agent; change it there." ] else HH.text ""

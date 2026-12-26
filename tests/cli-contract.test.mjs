@@ -19,7 +19,8 @@ const RUN = new URL("./helpers/run-bridge.mjs", import.meta.url).pathname;
 const NO_REQUEST = new Set(["--help", "--serve", "--board", "--feedback", "--feedback-flush", "--worktree-sweep"]);
 
 // One answer for every route, with each field some printer reads, so every command finishes with exit 0.
-const ANSWER = {id: 1, note: 9, app: "chat", to: "work", inSec: 20, deployInMs: 0, todo: {id: 3, title: "T"}, todos: [], agent: {id: "w1", state: "running", messages: [], images: []}, changes: [], lists: []};
+const ANSWER = {id: 1, note: 9, app: "chat", to: "work", inSec: 20, deployInMs: 0, todo: {id: 3, title: "T"}, todos: [], agent: {id: "w1", state: "running", messages: [], images: []}, changes: [], lists: [],
+  go: true, told: [{app: "Notes", device: "Phone", version: "1.4"}], when: "now", pause: null, except: [], ready: []}; // --install-*: exit 0 is "go"
 
 function fakeBridge() {
   const seen = [];
@@ -77,8 +78,14 @@ test("contract: each command in the table sends exactly its request, text before
     ["--status-clear", ["--status-clear", "--msg", "5"], [["POST", "/v1/status", {text: "", msg: 5}]]],
     ["--plan-reset", ["--plan-reset"], [["POST", "/v1/pacing", {reset: true}]]],
     ["--plan-reset", ["--plan-reset", "--undo"], [["POST", "/v1/pacing", {reset: false}]]],
+    ["--plan-finish", ["--plan-finish", "2026-01-11T09:00"], [["POST", "/v1/pacing", {finishBy: new Date(2026, 0, 11, 9).getTime()}]]], // to-do #3388
+    ["--plan-finish", ["--plan-finish", "--clear"], [["POST", "/v1/pacing", {finishBy: null}]]],
     ["--deploy-in", ["--deploy-in", "20", "--app", "chat"], [["POST", "/v1/deploy", {inSec: 20, app: "chat"}]]],
     ["--deploy-wait", ["--deploy-wait", "--app", "chat"], [["GET", "/v1/status?app=chat", null]]],
+    ["--install-ask", ["--install-ask", "--device", "Phone", "Notes", "--version", "1.4"], [["POST", "/v1/installs/ask", {app: "Notes", device: "Phone", version: "1.4"}]]], // to-do #3300
+    ["--install-done", ["--install-done", "Notes", "--device", "Phone", "--version", "1.4"], [["POST", "/v1/installs/done", {app: "Notes", device: "Phone", version: "1.4"}]]],
+    ["--install-go", ["--install-go", "--device", "Phone", "Notes"], [["POST", "/v1/installs/go", {app: "Notes", device: "Phone"}]]],
+    ["--installs", ["--installs"], [["GET", "/v1/installs", null]]],
     ["--agent-start", ["--agent-start", "w1", "--label", "Fix it", "--model", "opus", "--brief", "the brief", "--branch", "b1"], [["POST", "/v1/agents", {id: "w1", event: "start", label: "Fix it", model: "opus", brief: "the brief", branch: "b1"}]]],
     ["--agent-msg", ["--agent-msg", "w1", "--from", "main", "how far?"], [["POST", "/v1/agents", {id: "w1", event: "msg", from: "main", text: "how far?"}]]],
     ["--agent-status", ["--agent-status", "w1", "running tests"], [["POST", "/v1/agents", {id: "w1", event: "status", text: "running tests"}]]],

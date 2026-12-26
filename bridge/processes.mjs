@@ -40,7 +40,7 @@ export function psTable(text) {
   const m = new Map();
   for (const l of String(text || "").split("\n")) {
     const x = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d{4})\s+(?:(\d+)-)?([\d:.]+)(?:\s+(.*))?$/.exec(l);
-    if (!x) continue;
+    if (!x || /^(\[.*\] )?<defunct>$/.test((x[7] || "").trim())) continue; // <defunct>: it has ended, only its parent has not looked
     let cpu = 0; for (const p of x[6].split(":")) cpu = cpu * 60 + (+p || 0);
     m.set(+x[1], {ppid: +x[2], pgid: +x[3], start: startMs(x[4]), cpu: cpu + (+x[5] || 0) * 86400, command: (x[7] || "").trim()});
   }
@@ -174,10 +174,10 @@ export function processesView(dir, {procs, box, now = Date.now(), graceMs = PROC
     const outAt = Math.max(s.outAt || 0, r.log ? mtime(r.log) : 0, r.slot ? mtime(path.join(dir, r.slot, "out")) : 0) || 0;
     const judged = r.kind === "test" && state !== "waiting" && !kid && !WAIT_LOOP.test(r.cmd) && s.cpuAt; // a server or simulator is quiet by nature; a wait is on its own child
     const since = judged ? Math.max(began, s.cpuAt, Math.min(outAt, now)) : 0;
-    const over = r.log ? r : records.find(x => x.id === r.parent && x.log), last = over && !r.udid ? lastOf(over.log) : "";
+    const over = r.log ? r : records.find(x => x.id === r.parent && x.log), last = over && !r.udid ? lastOf(over.log) : "", name = r.udid ? simName(r) : "";
     out.push({id: r.id, known: true, kind: r.kind, state, pid: r.pid || null, cmd: r.cmd, cwd: r.cwd, lane: r.lane, slot: r.slot, ...(w ? {place: w.place, why: w.why} : {}), askedAt: r.asked || null, startedAt: began || null,
       ...(outAt ? {outAt} : {}), ...(last ? {last} : {}), ...(s.cpuAt ? {cpuAt: s.cpuAt, cpuSec: Math.round(s.cpu || 0)} : {}), ...(since ? {quietSince: since, quiet: now - since >= quietMs} : {}), ...(r.parent && records.some(x => x.id === r.parent) ? {parent: r.parent} : {}),
-      ...(r.udid ? {udid: r.udid} : {}), count: family.length, job: o.job, by: o.by, sure: o.sure, ...(o.job && o.job.finished ? {stopAt: o.job.finishedAt + graceMs} : {})});
+      ...(r.udid ? {udid: r.udid, ...(name ? {name} : {})} : {}), count: family.length, job: o.job, by: o.by, sure: o.sure, ...(o.job && o.job.finished ? {stopAt: o.job.finishedAt + graceMs} : {})});
   }
   for (const s of slotsRead(dir)) if (s.pid && !pids.has(s.pid) && procs.has(s.pid) && (!s.start || isSame(procs, s.pid, s.start))) { pids.add(s.pid); out.push({id: s.slot, known: false, kind: "test", state: "running", pid: s.pid, cmd: s.cmd, slot: s.slot, askedAt: null, startedAt: s.at, job: null, by: "", sure: ""}); }
   for (const [pid, w] of line) if (!pids.has(pid)) out.push({id: "line." + pid, known: false, kind: "test", state: "waiting", pid, cmd: w.cmd, lane: w.lane, place: w.place, why: w.why, askedAt: w.asked, startedAt: null, job: null, by: "", sure: ""});
@@ -202,15 +202,19 @@ export function processFacts(view, id) {
   const p = view.processes.find(x => x.id === id); if (!p) return ["not running any more"];
   const ago = t => { const m = Math.max(0, Math.floor((view.at - t) / 60000)); return m < 60 ? m + "m" : Math.floor(m / 60) + "h " + m % 60 + "m"; }, j = p.job;
   const with_ = j && !j.main ? view.processes.filter(x => x !== p && x.job && x.job.id === j.id) : [];
-  return [p.kind + (p.state === "waiting" ? ` waiting in line${p.place ? ", place " + p.place : ""}${p.askedAt ? ", for " + ago(p.askedAt) : ""}` : p.state === "left" ? " left behind by a test that ended" : p.startedAt ? ` running for ${ago(p.startedAt)}` : " running"),
+  return [p.kind + (p.name ? ` "${p.name.replace(/"/g, "'")}"` : "") + (p.state === "waiting" ? ` waiting in line${p.place ? ", place " + p.place : ""}${p.askedAt ? ", for " + ago(p.askedAt) : ""}` : p.state === "left" ? " left behind by a test that ended" : p.startedAt ? ` running for ${ago(p.startedAt)}` : " running"),
     j ? j.main ? "started by the main session" : `job ${j.id} "${j.label.replace(/"/g, "'")}" (${j.finished ? "finished" + (j.finishedAt ? " " + ago(j.finishedAt) + " ago" : "") : j.state || "running"}${p.sure === "likely" ? ", by its folder" : ""})` : "job not known",
     ...(j && j.story ? ["story " + j.story] : []), ...(j && j.todos ? ["to-do " + j.todos.map(n => "#" + n).join(", ")] : []),
     ...(p.quiet ? [`quiet for ${ago(p.quietSince)}`] : []), ...(p.outAt ? [`last output ${ago(p.outAt)} ago`] : []), ...(p.last ? [`its last line "${p.last.replace(/"/g, "'")}"`] : []),
     ...(p.pid ? ["pid " + p.pid] : []), ...(with_.length ? ["also of this job: " + with_.slice(0, 5).map(x => `${x.id} (${x.kind})`).join(", ")] : []), "command: " + p.cmd];
 }
 // The boot time CoreSimulator writes into the simulator's own folder; a shut down one keeps the file, so `boot` alone is
-// not "booted": the watcher asks simctl before it acts.
-export const simUpDefault = r => { const m = /SIMULATOR_BOOT_TIME[\s\S]{0,80}?(\d{6,})/.exec(readText(path.join(process.env.SIM_SILENT_DEVICES || path.join(process.env.HOME || "", "Library/Developer/CoreSimulator/Devices"), r.udid, "data/var/run/launchd_bootstrap.plist"))); return !!(m && r.boot && m[1] === r.boot); };
+// not "booted": the watcher asks simctl once a pass and takes the record of one that is off away (tools/watch-processes.mjs).
+// Here only files are read: GET /v1/processes stays quick.
+const simFile = (r, name) => readText(path.join(process.env.SIM_SILENT_DEVICES || path.join(process.env.HOME || "", "Library/Developer/CoreSimulator/Devices"), r.udid, name));
+export const simUpDefault = r => { const m = /SIMULATOR_BOOT_TIME[\s\S]{0,80}?(\d{6,})/.exec(simFile(r, "data/var/run/launchd_bootstrap.plist")); return !!(m && r.boot && m[1] === r.boot); };
+// The simulator's own name ("iPad Pro 13-inch"); "" when its file does not say.
+const simName = r => { const m = /<key>name<\/key>\s*<string>([^<]{1,200})<\/string>/.exec(simFile(r, "device.plist")); return m ? m[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim().slice(0, 80) : ""; };
 
 // What the cleanup may do with one row of the view: "stop" (its job is finished and its grace time is over), "tell" (a
 // running job's, quiet: never stopped), else "". The main session's, and what nobody knows, is left alone.

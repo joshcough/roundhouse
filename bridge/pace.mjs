@@ -106,8 +106,14 @@ function spent(byHour, from, to) {
   return {tokens, usd};
 }
 
+/** The time the person must be done by, when it counts now: still ahead, before the week's end, and set in this same week
+ *  (finish: {by, weekEnd}, bridge/pacing.mjs). null: the week's own end counts. */
+export const finishEnd = (finish, resetAt, now) => finish && finish.by > now && finish.by < resetAt && Math.abs(finish.weekEnd - resetAt) <= SAME_END_MS ? finish.by : null;
+
 /**
  * The pace now. pace: readPace's; report: the token report (or null); base: the worker limit without pacing; now: ms.
+ * finish: {by, weekEnd} (or null): while it counts (finishEnd), "the week" ends then: even pace is 100% by that time, and
+ * status, limit and words follow; `finishBy` is answered and endsAt is that time. weekEnd: the week's own end, always.
  * auto: bridge/plan-usage.mjs's reading (or null); forced: the coordinator.md line (true/false), null when it has none.
  * Answers {on, set (board|coordinator), source (typed|auto), status, limit, by (the window that lowered it), window
  * ({period, left, resetsAt} of `by`), base, at (now), line, facts[], reading (the typed one), usedNow, evenNow, since,
@@ -118,7 +124,7 @@ export function pacePlan(args) {
   const out = paceNumbers(args);
   return Object.assign(out, paceWords(out));
 }
-function paceNumbers({pace, report = null, base = 3, now, auto = null, forced = null}) {
+function paceNumbers({pace, report = null, base = 3, now, auto = null, forced = null, finish = null}) {
   const typed = pace && pace.reading || null;
   const out = {on: forced == null ? !!(pace && pace.on) : !!forced, set: forced == null ? "board" : "coordinator", source: "typed", status: "off", limit: null, by: null, window: null, base, at: now, line: "", facts: [], reading: typed, usedNow: null, evenNow: null, since: null, resetField: typed ? localField(typed.resetAt) : ""};
   if (!out.on) return out;
@@ -139,12 +145,14 @@ function paceNumbers({pace, report = null, base = 3, now, auto = null, forced = 
   if (!useAuto) { out.reading = r; out.resetField = localField(r.resetAt); } // `reading` stays the typed one: the board's form shows it
   // Claude Code's figure already holds this Mac's use: no token-report projection on top. Read over 30 min ago, it is
   // paced as of its reading (time left from then), so the limit never rises while nothing new is read.
-  const left = useAuto && now - r.at > STILL_MS ? r.resetAt - r.at : r.resetAt - now;
+  const by = finishEnd(finish, r.resetAt, now), end = by || r.resetAt;
+  out.weekEnd = r.resetAt; if (by) out.finishBy = by;
+  const left = useAuto && now - r.at > STILL_MS ? end - r.at : end - now;
   // after a reset partway, the week is only what runs from it to the end (whichever feed noticed it)
   const twin = useAuto ? typed && {end: typed.resetAt, at: typed.restartedAt} : week && {end: week.resetsAt, at: week.restartedAt};
   const restarted = r.restartedAt || (twin && twin.at && Math.abs(twin.end - r.resetAt) <= SAME_END_MS ? twin.at : 0);
-  const span = restarted ? Math.max(HOUR_MS, r.resetAt - restarted) : WEEK_MS, spanStart = restarted ? Math.ceil(restarted / HOUR_MS) * HOUR_MS : r.resetAt - WEEK_MS; // the reset's own hour holds use from before it: left out
-  if (restarted) { out.restartedAt = restarted; out.endsAt = r.resetAt; }
+  const span = restarted ? Math.max(HOUR_MS, end - restarted) : WEEK_MS - (r.resetAt - end), spanStart = restarted ? Math.ceil(restarted / HOUR_MS) * HOUR_MS : r.resetAt - WEEK_MS; // the reset's own hour holds use from before it: left out
+  if (restarted) { out.restartedAt = restarted; out.endsAt = end; }
   const byHour = !useAuto && report && Array.isArray(report.byHour) ? report.byHour : null;
   const since = byHour ? spent(byHour, restarted ? Math.max(r.at, spanStart) : r.at, now) : null;
   const before = byHour ? spent(byHour, spanStart, r.at - HOUR_MS + 1) : null;

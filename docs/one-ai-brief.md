@@ -34,6 +34,7 @@ Injected at session start by `tools/bridge-hook.mjs`. Every app on the bridge ta
   - `[re process 1798-91 "Test on a simulator, for …"]`: a line of Work's Processes list; the indented `process 1798-91 facts` line gives state, job, last output, command (`/v1/processes`). It may have ended since.
   - `[re change shop-api!41 "…"]`: an MRs row (`--change-list`).
 - `REACTION #n [app] ❤️ on note #k: "..."` (#1814): ❤️/👍 go ahead, 👎 don't, ‼️ important, ❓ explain more simply; `un-reacted` takes it back. `--read <n>` it; `--say` only to ❓ and 👎. `❓ on job|agent <id>`: explain that Work row.
+- `INSTALL NOW: <app> <version> on <device>; ...`: run each install script. He says so in chat: `--install-go` first.
 - `WORK CHECK job|agent <id> "<label>": <why> (started by <who>); action: stop it|retry it|answer it`: do the action yourself; another session's: `--say` him whose.
 
 ## Rules that hold in every repo

@@ -24,6 +24,7 @@ import Utils.Keyboard as Keyboard
 import Utils.MessageBox as MessageBox
 import Utils.Meta (metaContent, showFailure)
 import Utils.PasteGuard as PasteGuard
+import Utils.PickMenu as PickMenu
 import Data.Either (either)
 import Effect.Aff (message, runAff_)
 
@@ -42,6 +43,7 @@ main = do
   Keyboard.install -- to-do #2244: typing on a phone, the messages and the box get the screen
   PasteGuard.install -- to-do #3114: a dictation app that presses Command-V again pastes once
   MessageBox.install -- #527: the message box that shows formatting as he types
+  PickMenu.install -- to-do #3383: the board's own drop-down
   runAff_ (either (showFailure <<< message) pure) do
     body <- HA.awaitBody
     if native then void $ runUI (H.hoist runNativeM Board.component) { key: "", token, native } body

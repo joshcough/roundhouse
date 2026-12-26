@@ -67,7 +67,7 @@ bargeOf es = es >>= case _ of
 
 -- | What the line says.
 says :: Model -> Maybe String
-says m = map _.text (lineOf "" m)
+says m = map _.text (lineOf m)
 
 -- | A model in Speaking note 7 (after a send and the answer).
 speakingNote :: Model
@@ -169,7 +169,7 @@ spec = describe "Hands-free (story #323)" do
     it "why it is off stays until he touches the line, or turns it on again (to-do #3255)" do
       let stopped = (step config 1000.0 (Hidden "x") on.model).model
       says stopped `shouldEqual` Just "Hands-free is off: x."
-      (map _.off (lineOf "" stopped)) `shouldEqual` Just true
+      (map _.off (lineOf stopped)) `shouldEqual` Just true
       (run stopped [ at 4000.0 Tick, at 900000.0 Tick, at 900001.0 Tap, at 900002.0 (Stage "hearing") ]).model.phase `shouldEqual` Stopped "x"
       let r = step config 7500.0 Dismiss stopped
       r.model.phase `shouldEqual` Idle
@@ -189,12 +189,8 @@ spec = describe "Hands-free (story #323)" do
       says (stage "hearing" on.model) `shouldEqual` Just "Hearing you"
       says (stage "ending" on.model) `shouldEqual` Just "Sending in a moment…"
       says (step config 2000.0 (Heard "hi") (stage "ending" on.model)).model `shouldEqual` Just "Sending…"
-    it "his words as they come, the newest ones when they are many" do
-      map _.words (lineOf " testing testing " (stage "hearing" on.model)) `shouldEqual` Just "testing testing"
-      let long = "please open the settings page and then show me the list of workers that finished this morning"
-      map _.words (lineOf long (stage "hearing" on.model)) `shouldEqual` Just "…then show me the list of workers that finished this morning"
     it "the bar shows only while the microphone moves it" do
-      let level w = map _.level (lineOf "" (stage w on.model))
+      let level w = map _.level (lineOf (stage w on.model))
       map level [ "permission", "opening", "listening", "hearing", "ending" ] `shouldEqual` map Just [ false, false, true, true, false ]
     it "waiting, reading, interrupted" do
       let waiting = (run on.model [ at 1000.0 (Heard "hi"), at 1500.0 SendOk ]).model

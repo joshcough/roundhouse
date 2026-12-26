@@ -4209,7 +4209,7 @@ hfRow s
   | not s.hfOffered = Nothing
   | otherwise = Just
       { on: HF.active s.handsFree
-      , line: HF.lineOf s.draft s.handsFree
+      , line: HF.lineOf s.handsFree
       , hint: if s.hfUsed then "Touch the screen to end, or say “stop” when it listens." else "Talk, then stop for a moment. It sends by itself and reads the answer aloud."
       , canStart: hfCanStart s
       , why:

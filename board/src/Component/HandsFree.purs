@@ -415,42 +415,33 @@ holdWords h =
   in
     "Claude needs permission. " <> trim what <> ". Allow or deny it on the screen. Hands-free is off."
 
--- | The one line that says what hands-free is doing now (to-do #3255; Nothing: it is off and has nothing to say). `words`:
--- | what he has said so far (the end of it). `level`: the little bar the microphone moves. `off`: it ended, and why; the
--- | line stays until he touches it or turns hands-free on again.
-type Line = { text :: String, words :: String, level :: Boolean, off :: Boolean }
+-- | The one line that says what hands-free is doing now (to-do #3255; Nothing: it is off and has nothing to say). `level`:
+-- | with the little bar the microphone moves. `off`: it ended, and why; the line stays until he touches it or turns
+-- | hands-free on again. His words are in the box right under it as they come.
+type Line = { text :: String, level :: Boolean, off :: Boolean }
 
-lineOf :: String -> Model -> Maybe Line
-lineOf draft m = case m.phase of
+lineOf :: Model -> Maybe Line
+lineOf m = case m.phase of
   Idle -> Nothing
   Stopped "" -> Nothing
-  Stopped why -> Just { text: "Hands-free is off: " <> why <> ".", words: "", level: false, off: true }
+  Stopped why -> Just { text: "Hands-free is off: " <> why <> ".", level: false, off: true }
   Sending -> say "Sending…"
   Speaking -> say case m.reading of
-    Just (QuestionItem _) -> "Reading the question…"
+    Just (QuestionItem _) -> "Reading the question that waits for you…"
     Just (HoldItem _) -> "Reading the permission card. Allow or Deny needs your tap…"
     Just (SayItem t) -> t
     _ -> "Reading the answer…"
   _ -> case m.stage of
     "permission" -> say "Allow the microphone, and it begins…"
     "ending" -> say "Sending in a moment…"
-    "hearing" -> Just { text: "Hearing you", words: tail (trim draft), level: true, off: false }
-    "listening" -> Just { text: listening, words: "", level: true, off: false }
+    "hearing" -> Just { text: "Hearing you", level: true, off: false }
+    "listening" -> Just { text: listening, level: true, off: false }
     _ | m.phase == Listening -> say "Turning the microphone on…"
     _ -> say listening
   where
-  say t = Just { text: t, words: "", level: false, off: false }
+  say t = Just { text: t, level: false, off: false }
   listening = case m.phase of
     Waiting -> "Waiting for Claude…"
     Interrupted -> "Stopped reading. Listening…"
     _ | isJust m.card -> "Listening. Say an option or its number."
     _ -> "Listening. Talk now."
-  -- the newest words, whole ones: a long message does not make the line grow
-  tail t
-    | SCU.length t <= tailMax = t
-    | otherwise =
-        let
-          end = SCU.drop (SCU.length t - tailMax) t
-        in
-          "…" <> maybe end (\i -> SCU.drop (i + 1) end) (SCU.indexOf (Pattern " ") end)
-  tailMax = 60

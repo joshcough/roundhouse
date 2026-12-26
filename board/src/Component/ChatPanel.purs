@@ -159,7 +159,6 @@ handsFreeLine r = case r.line of
       [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state" ]
           [ if l.level then HH.span [ cls [ "hf-level" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "ai.chat.handsfree.level" ] [ HH.span_ [] ] else HH.text ""
           , HH.span [ cls [ "hf-now" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
-          , if l.words == "" then HH.text "" else HH.span [ cls [ "hf-words" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "ai.chat.handsfree.words" ] [ HH.text ("“" <> l.words <> "”") ]
           ]
       , HH.div [ cls [ "hf-hint", "small" ], testId "ai.chat.handsfree.how" ] [ HH.text r.hint ]
       ]

@@ -36,7 +36,8 @@ final class BoardHandsFree {
     @ObservationIgnored private(set) var stage: Stage?
     @ObservationIgnored private var asking: Task<Void, Never>?
     @ObservationIgnored private var beat: Task<Void, Never>?
-    @ObservationIgnored private var lastBar = 0.0, barAt = 0.0
+    @ObservationIgnored private var lastBar = 0.0
+    @ObservationIgnored private var barAt = 0.0
 
     /// The session is open (the native capsule shows while it is).
     private(set) var on = false

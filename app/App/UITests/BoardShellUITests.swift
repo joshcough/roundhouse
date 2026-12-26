@@ -315,7 +315,7 @@ final class BoardShellUITests: XCTestCase {
     /// page's Stop ends it. To-do #3256: with that Stop on the screen the app adds none of its own, and nothing moves: the
     /// board is as high while it listens as before and after, down to the end of the safe area.
     func testSpeakFillsTheBoardsBox() {
-        let app = launch(dictation: ["partials": ["open fred", "open fred works on the iPad"], "every": 0.4, "seconds": 3])
+        let app = launch(dictation: ["partials": ["open get", "open get hub on the iPad"], "every": 0.4, "seconds": 3])
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
         showChat(app)
         let speak = mic(app, "Speak")
@@ -325,7 +325,7 @@ final class BoardShellUITests: XCTestCase {
         shot("board-shell-at-rest")
         speak.tap()
         XCTAssertTrue(mic(app, "Stop").waitForExistence(timeout: 5), "the page's Stop")
-        waitFor("Apple's words, fixed up, in the board's box") { (self.composer(app).value as? String)?.contains("Kubernetes on the iPad") == true }
+        waitFor("Apple's words, fixed up, in the board's box") { (self.composer(app).value as? String)?.contains("GitHub on the iPad") == true }
         shot("board-shell-dictation")
         XCTAssertFalse(app.id("shell.listening").exists, "one Stop is enough")
         XCTAssertEqual(app.id("shell.board").frame, board, "nothing moved when dictation began")
@@ -334,7 +334,7 @@ final class BoardShellUITests: XCTestCase {
         XCTAssertEqual(app.id("shell.board").frame, board, "nor when it ended")
         app.webViews.buttons["Send"].firstMatch.tap()
         waitFor("the dictated words were sent") {
-            self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("Kubernetes") }
+            self.stub.requests(method: "POST", pathPrefix: "/v1/terminal").contains { $0.body.contains("GitHub") }
         }
     }
 

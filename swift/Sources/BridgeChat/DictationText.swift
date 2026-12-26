@@ -104,6 +104,71 @@ public enum DictationText {
         }
         return next
     }
+
+    /// To-do #3330: `next` replaces `was`, both about the same speech, and leaves words out of the middle: the words on both sides
+    /// stand and nothing else is said between them ("when I say sometimes" for "when I say Acme Notes sometimes"). They are put back
+    /// when they are two or more, or any part of one of `names` (the person's own words). What the engine corrects stays
+    /// corrected: a word it changed, a single common word, a run said twice ("the board the board"), an "um".
+    public static func keepingMiddle(of was: String, in next: String, names: [String] = []) -> String {
+        let a = tokens(was), b = tokens(next)
+        guard a.count >= 3, b.count >= 2 else { return next }
+        let x = a.map { $0.word }, y = b.map { $0.word }
+        var out = next
+        for gap in leftOut(x, y).reversed() {   // from the back: the ranges before stay right
+            let lost = gap.words, n = lost.count
+            let twice = lost.upperBound + n <= x.count && Array(x[lost]) == Array(x[lost.upperBound..<lost.upperBound + n])
+            guard !twice, !x[lost].allSatisfy(fillers.contains) else { continue }
+            let named = names.contains { name in
+                let w = words(name)
+                guard !w.isEmpty, w.count <= x.count else { return false }
+                return (max(0, lost.lowerBound - w.count + 1)..<lost.upperBound).contains { $0 + w.count <= x.count && Array(x[$0..<$0 + w.count]) == w }
+            }
+            guard named || (n >= 2 && gap.before >= 2 && gap.after >= 2) else { continue }
+            out.insert(contentsOf: was[a[lost.lowerBound].range.lowerBound..<a[lost.upperBound].range.lowerBound], at: b[gap.at].range.lowerBound)
+        }
+        return out
+    }
+
+    /// The runs of `x` that `y` leaves out with nothing in their place, between words both have: which words, before which word of
+    /// `y` they stood, and how many words agree on each side.
+    private static func leftOut(_ x: [String], _ y: [String]) -> [(words: Range<Int>, at: Int, before: Int, after: Int)] {
+        var head = 0, tail = 0
+        while head < min(x.count, y.count), x[head] == y[head] { head += 1 }
+        while tail < min(x.count, y.count) - head, x[x.count - 1 - tail] == y[y.count - 1 - tail] { tail += 1 }
+        let m = x.count - head - tail, n = y.count - head - tail
+        guard m > 0, m * n <= 250_000 else { return [] }   // every partial result comes through here: a wholly different long text is a revision
+        var pairs = (0..<head).map { ($0, $0) }
+        if n > 0 {
+            var t = [Int32](repeating: 0, count: (m + 1) * (n + 1))
+            for i in stride(from: m - 1, through: 0, by: -1) {
+                for j in stride(from: n - 1, through: 0, by: -1) {
+                    t[i * (n + 1) + j] = x[head + i] == y[head + j] ? t[(i + 1) * (n + 1) + j + 1] + 1 : max(t[(i + 1) * (n + 1) + j], t[i * (n + 1) + j + 1])
+                }
+            }
+            var i = 0, j = 0
+            while i < m, j < n {
+                if x[head + i] == y[head + j] { pairs.append((head + i, head + j)); i += 1; j += 1 }
+                else if t[(i + 1) * (n + 1) + j] >= t[i * (n + 1) + j + 1] { i += 1 } else { j += 1 }
+            }
+        }
+        pairs += (0..<tail).map { (x.count - tail + $0, y.count - tail + $0) }
+        var gaps: [(words: Range<Int>, at: Int, before: Int, after: Int)] = []
+        for k in pairs.indices.dropFirst() where pairs[k].1 == pairs[k - 1].1 + 1 && pairs[k].0 > pairs[k - 1].0 + 1 {
+            var lost = pairs[k - 1].0 + 1..<pairs[k].0, at = pairs[k].1, before = 1, after = 1
+            while k - 1 - before >= 0, pairs[k - 1 - before] == (pairs[k - 1].0 - before, pairs[k - 1].1 - before) { before += 1 }
+            while k + after < pairs.count, pairs[k + after] == (pairs[k].0 + after, pairs[k].1 + after) { after += 1 }
+            // a run said twice may be cut out one word later ("board the" of "the board the board"): the earliest of the same cuts
+            while before > 0, x[lost.lowerBound - 1] == x[lost.upperBound - 1] { lost = lost.lowerBound - 1..<lost.upperBound - 1; at -= 1; before -= 1; after += 1 }
+            gaps.append((lost, at, before, after))
+        }
+        return gaps
+    }
+
+    /// The Mac's words for what the device heard as `heard` (both cleaned up): never without the first, the last or the middle ones.
+    public static func fromMac(_ raw: String, heard: String, extra: [FixUp] = [], defaults: UserDefaults = .standard) -> String {
+        let mac = clean(raw, extra: extra, defaults: defaults)
+        return keepingEnd(of: heard, in: keepingStart(of: heard, in: keepingMiddle(of: heard, in: mac, names: DictationOwnWords.kept(defaults).words)))
+    }
     private static let fillers: Set<String> = ["uh", "um", "er", "ah", "hm", "hmm", "mm"]
 
     /// To-do #3270: `next` replaces `was`, both about the same speech; when `next` only stops earlier (its last three words are in
@@ -201,7 +266,7 @@ public enum DictationText {
     /// Names the recognizer gets wrong, whole words only, any case; dictated text only, never typed text. Kept short so it cannot
     /// rewrite what someone meant. The app's own names come from its host (`ChatHost.dictationFixUps`): this library stays app-neutral.
     public static let fixUps: [FixUp] = [
-        ("get hub", "GitHub"), ("git hub", "GitHub"), ("test flight", "TestFlight"), ("cloud code", "Claude Code"),
+        ("get hub", "GitHub"), ("git hub", "GitHub"), ("jet hub", "GitHub"), ("jit hub", "GitHub"), ("ji hub", "GitHub"), ("test flight", "TestFlight"), ("cloud code", "Claude Code"),
         ("opus five", "Opus 5"),
     ]
 
@@ -270,9 +335,9 @@ public enum DictationText {
     private static let articles: Set<String> = ["the", "a", "this", "that"]
     private static func plain(_ w: Substring) -> String { w.lowercased().replacingOccurrences(of: "’", with: "'") }
 
-    /// The host's fix-ups first, then the stored extras, then the shared ones; "slash" as a word before them all.
+    /// The person's own fix-ups first (`DictationOwnWords`), then the host's, the stored extras, and the shared ones; "slash" as a word before them all.
     public static func fixUp(_ s: String, extra: [FixUp] = [], defaults: UserDefaults = .standard) -> String {
-        (extra.compactMap(cachedRule) + userFixUps(defaults).compactMap(cachedRule) + sharedRules).reduce(slashWord(s)) { t, r in
+        ((DictationOwnWords.kept(defaults).fixUpPairs + extra).compactMap(cachedRule) + userFixUps(defaults).compactMap(cachedRule) + sharedRules).reduce(slashWord(s)) { t, r in
             r.0.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: r.1)
         }
     }
@@ -311,10 +376,15 @@ public enum DictationWords {
     /// Extra words a host can change without code: UserDefaults `dictationWords`.
     public static let userWordsKey = "dictationWords"
 
-    /// The host's words first (what is open now matters most), then the stored extras, then the shared ones; blanks and repeats out, at most `cap`.
+    /// The person's own words first (`DictationOwnWords`), then the host's (what is open now matters most), the stored extras, and the shared ones; blanks and repeats out, at most `cap`.
     public static func list(host: [String], defaults: UserDefaults = .standard) -> [String] {
+        unique(DictationOwnWords.kept(defaults).words + host + (defaults.stringArray(forKey: userWordsKey) ?? []) + shared)
+    }
+
+    /// In order; blanks and repeats (any case) out, at most `cap`.
+    public static func unique(_ words: [String]) -> [String] {
         var seen = Set<String>(), out: [String] = []
-        for w in host + (defaults.stringArray(forKey: userWordsKey) ?? []) + shared {
+        for w in words {
             let t = w.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !t.isEmpty, seen.insert(t.lowercased()).inserted else { continue }
             out.append(t)

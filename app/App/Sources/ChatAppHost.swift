@@ -52,25 +52,18 @@ final class ChatAppHost: ChatHost {
     var tools: [ToolSpec] { [] }
     func run(_ call: ToolCall) async -> ToolResult { .result("error: Roundhouse has no tools") }
 
-    /// The suite's own names, for the recognizer's hint list (#1844); the shared list adds the rest.
+    /// What anybody says to this app, for the recognizer's hint list (#1844); the shared list adds the rest. The person's own names
+    /// are not written here: they come from their Mac (`DictationOwnWords`, to-do #3328).
     func dictationWords() -> [String] {
-        ["Kubernetes", "Blue Moon", "Media Player", "Roundhouse", "NR Chat", "Piano", "Tuner", "Agents panel", "Fable", "Opus", "Sonnet", "worktree", "Game maker",
-         "bar line", "bar lines", "meter", "downbeat", "Final Fantasy", "Waltz", "triangle", "note model",
-         "TestFlight retro", "TestFlight piano", "TestFlight kubernetes"]
+        ["Roundhouse", "Claude", "Claude Code", "Fable", "Opus", "Sonnet", "GitHub", "repo", "pull request", "worktree", "watcher", "worker", "TestFlight", "Agents panel"]
     }
     /// The Mac's Whisper pass on every finished dictation (#1869); Settings › Dictation decides (DictationSetting: "This iPad only" turns it off).
     var dictationUsesMac: Bool { true }
     /// The on-device custom language model trains on these (all of them fixed: Roundhouse has no open song).
     var dictationModelWords: [String] { dictationWords() }
-    /// How the suite's names are said (X-SAMPA); a phoneme the iPad does not support drops that word, never a crash.
-    var dictationPronunciations: [DictationPronunciation] {
-        [DictationPronunciation("Kubernetes", ["f", "r", "E", "t", "w", "3`", "k", "s"]),
-         DictationPronunciation("Blue Moon", ["n", "aI", "t", "r", "oU", "l"])]
-    }
-    /// What the recognizer keeps getting wrong (whole words, dictated text only); more can be stored in UserDefaults `dictationFixUps`.
+    /// What the recognizer keeps getting wrong (whole words, dictated text only); the person's own come from their Mac.
     var dictationFixUps: [DictationText.FixUp] {
-        [("Fred works", "Kubernetes"), ("Fredworks", "Kubernetes"), ("cooper netties", "Kubernetes"), ("blue moan", "Blue Moon"),
-         ("and are chat", "NR Chat"), ("NR chat", "NR Chat"), ("agent's panel", "Agents panel")]
+        [("agent's panel", "Agents panel")]
     }
 
     /// Paste is a plain button in Speak's style (#1451: the system PasteButton showed as an empty box on the iPad). It reads

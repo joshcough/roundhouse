@@ -2,6 +2,7 @@
 // whisper-server, large-v3-turbo + Silero VAD) answers the text (docs/transcribe.md).
 //
 // POST /v1/transcribe            body: one UTF-8 JSON line {words, apple, app, seconds}, "\n", then the audio (m4a or wav)
+// GET  /v1/transcribe/words      the person's own words (words.txt, ownWords below): the app gives them to its live engine too
 // POST /v1/transcribe/<id>/sent  {final, engine: "mac"|"ipad"} — only with BRIDGE_TRANSCRIBE_KEEP: keeps that clip
 //
 // Rules this file keeps:
@@ -74,6 +75,33 @@ export function promptOf(words, extra = [], cap = PROMPT_CAP) {
     seen.add(k); out.push(t); len += add;
   }
   return out.join(", ");
+}
+
+// The person's own words, from <dir>/words.txt: private to this Mac, and the one list behind both the app's live words and
+// Whisper's prompt. One a line, `#` a comment:
+//   Acme Notes                    a word or name to expect
+//   Acme Notes /{ k m i n oU t s/ and how it is said (X-SAMPA, sounds apart), for the app's older engine
+//   ack me notes => Acme Notes    what dictation writes for it, and what is meant (whole words, any case)
+// → {own, words, said: [{word, sounds}], fixUps: [{heard, meant}]}. own false: there is no file, so the app keeps what it has.
+// At most OWN_WORDS_MAX words: a long hint list once made the live words late (#1875).
+export const OWN_WORDS_MAX = 60, OWN_FIXUPS_MAX = 200, OWN_WORD_CHARS = 40;
+export function ownWordsOf(text) {
+  const words = [], said = [], fixUps = [], seen = new Set(), heardSeen = new Set();
+  const tidy = s => s.replace(/[\s,]+/g, " ").trim(), fits = s => s && s.length <= OWN_WORD_CHARS;
+  for (const line of String(text || "").split("\n").map(l => l.trim())) {
+    if (!line || line.startsWith("#")) continue;
+    if (line.includes("=>")) {
+      const [heard, meant, more] = line.split("=>").map(tidy);
+      if (more !== undefined || !fits(heard) || !fits(meant) || heardSeen.has(heard.toLowerCase()) || fixUps.length >= OWN_FIXUPS_MAX) continue;
+      heardSeen.add(heard.toLowerCase()); fixUps.push({heard, meant});
+      continue;
+    }
+    const m = /^(.*\S)\s+\/(.+)\/$/.exec(line), word = tidy(m ? m[1] : line), k = word.toLowerCase();
+    if (!fits(word) || (!seen.has(k) && words.length >= OWN_WORDS_MAX)) continue;
+    if (!seen.has(k)) { seen.add(k); words.push(word); }
+    if (m && !said.some(x => x.word.toLowerCase() === k)) said.push({word, sounds: m[2].trim().split(/\s+/).slice(0, 40)});
+  }
+  return {own: true, words, said, fixUps};
 }
 
 // What Whisper says over silence or noise. Compared after dropping [tags], (tags), punctuation and case.
@@ -245,8 +273,8 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
     return String((j && j.text) || "").replace(/\s+/g, " ").trim();
   }
 
-  function extraWords() {
-    try { return fs.readFileSync(path.join(dir, "words.txt"), "utf8").split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("#")); } catch (err) { return []; }
+  function ownWords() { // read at each use: an edit counts from the next dictation, no restart
+    try { return ownWordsOf(fs.readFileSync(path.join(dir, "words.txt"), "utf8")); } catch (err) { return {own: false, words: [], said: [], fixUps: []}; }
   }
 
   // The core, without HTTP: the bench's --direct mode and the server route both call it. → {status, body}
@@ -264,7 +292,7 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
       writePrivate(input, audio);
       if (ext === "wav") fs.renameSync(input, wav);
       else { await convertToWav(input, wav); fs.chmodSync(wav, 0o600); }
-      const prompt = promptOf(meta.words, extraWords());
+      const prompt = promptOf(meta.words, ownWords().words);
       const e = await ensure();
       const raw = await infer(e, wav, prompt, timeoutMs || timeoutFor(meta.seconds));
       const text = isSilence(raw) ? "" : raw;
@@ -341,10 +369,11 @@ export function createTranscribe({dir, bin, model, vadModel, keep = 0, idleMs = 
   }
   async function route(req, res, url, {json}) {
     const m = url.pathname.match(/^\/v1\/transcribe(?:\/([^/]+)\/(sent))?\/?$/);
-    if (!m) { if (/^\/v1\/transcribe(\/|$)/.test(url.pathname)) { json(res, 404, {error: {message: "not found"}}); return true; } return false; }
+    if (url.pathname !== "/v1/transcribe/words" && !m) { if (/^\/v1\/transcribe(\/|$)/.test(url.pathname)) { json(res, 404, {error: {message: "not found"}}); return true; } return false; }
     if (!String(req.headers["x-nr-app"] || "").trim()) { json(res, 400, {error: {message: "x-nr-app header is required"}}); return true; }
+    if (url.pathname === "/v1/transcribe/words") { if (req.method === "GET") json(res, 200, ownWords()); else json(res, 405, {error: {message: "GET only"}}); return true; }
     if (req.method !== "POST") { json(res, 405, {error: {message: "POST only"}}); return true; }
-    const [, id] = m;
+    const id = m[1];
     if (id) {
       if (!CLIP_RE.test(id)) { json(res, 400, {error: {message: "bad clip id"}}); return true; }
       if (!keepN()) { json(res, 404, {error: {message: "this bridge keeps no clips"}}); return true; }

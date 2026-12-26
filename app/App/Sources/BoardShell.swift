@@ -827,6 +827,7 @@ struct BoardShellView: View {
             }
             micSign.ask = { [weak p] answer in if let p { p.stopSeen(answer) } else { answer(false) } }
             page = p; dictation = d; handsFree = h
+            Task { await d.learnWords() }
             loadedFor = Self.bridgeKey(); p.load()
         }
         .onDisappear { ShellRouter.shared.run = nil; handsFree?.end(why: nil); dictation?.cancel(); micSign.microphone(on: false) }
@@ -843,6 +844,7 @@ struct BoardShellView: View {
             if scenePhase == .active {
                 NativeRelay.shared.road.foreground()   // to-do #2328: on Automatic's relay, try the Mac's address now
                 page?.evaluate(MacShell.refreshScript)
+                if let d = dictation { Task { await d.learnWords() } }
                 // back from iPhone Settings: the board's This device shows the notification permission as it is now
                 if let p = page { Task { @MainActor in _ = await p.runSettings(.hello) } }
             }

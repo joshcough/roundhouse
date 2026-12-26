@@ -204,19 +204,19 @@ final class BoardNativeTests: XCTestCase {
     }
 
     func testSpeakFillsTheBoxThenTheMacsWordsReplaceIt() async throws {
-        stub.setTranscribe(text: "Open Kubernetes on the iPad.", delay: 0.2)
-        let (d, _) = dictation(["open fred", "open fred works on the"], defaults: try defaults())
+        stub.setTranscribe(text: "Open GitHub on the iPad.", delay: 0.2)
+        let (d, _) = dictation(["open get", "open get hub on the"], defaults: try defaults())
         var events: [BoardNative.Event] = []
         d.send = { events.append($0) }
         d.start(draft: "Hi.")
         XCTAssertTrue(d.listening)
         XCTAssertEqual(events.first?.listening, true)
-        await wait("Apple's words, fixed up, onto the base", { self.apply(events, to: "Hi.").contains("Kubernetes on the") }, seconds: 30)
+        await wait("Apple's words, fixed up, onto the base", { self.apply(events, to: "Hi.").contains("GitHub on the") }, seconds: 30)
         d.stop()
         XCTAssertFalse(d.listening)
         // The event, not the clock: the clip reached the Mac, the Mac's text landed, and the refining state was cleared.
         await wait("the clip went to the Mac", { self.stub.requests(method: "POST", pathPrefix: "/v1/transcribe").count == 1 }, seconds: 30)
-        await wait("the Mac's text replaced the dictated part", { self.apply(events, to: "Hi.") == "Hi. Open Kubernetes on the iPad." }, seconds: 30)
+        await wait("the Mac's text replaced the dictated part", { self.apply(events, to: "Hi.") == "Hi. Open GitHub on the iPad." }, seconds: 30)
         await wait("refining cleared", { events.last?.refining == false }, seconds: 30)
         XCTAssertTrue(events.contains { $0.refining }, "refining shown while the Mac works")
         XCTAssertFalse(events.last?.refining ?? true)

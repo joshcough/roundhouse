@@ -174,6 +174,14 @@ public enum TranscribeOutcome: Equatable, Sendable {
         return offered != false
     }
 
+    /// To-do #3328: asks the bridge for the person's own words and keeps them; true when they changed. Quietly nothing when the Mac
+    /// does not answer: the kept ones stay.
+    public func learnWords() async -> Bool {
+        let c = makeClient()
+        guard let got = await DictationRefine.race(DictationRefine.probeSecondsRelay, { try await c.ownWords() }), let words = got else { return false }
+        return words.keep(defaults)
+    }
+
     /// Stop or Send: the clip goes up. Apple's text stays meanwhile; `onText` gets the Mac's when it lands in time.
     public func submit(clip: DictationClip?, apple: String, words: [String], app: String) {
         let gen = generation

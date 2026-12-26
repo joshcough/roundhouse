@@ -48,7 +48,7 @@ It then downloads into `~/.roundhouse-bridge/transcribe/` (folder mode 0700):
 | `ggml-silero-v5.1.2.bin` (huggingface.co/ggml-org/whisper-vad) | 885,098 B | `29940d98…a2cf` |
 
 The `--q5` model's sha256 is not pinned. It is read from the Hugging Face file listing and checked against that.
-The script also creates `words.txt` if it is missing. The bridge finds the engine on the next request (no restart).
+The script also creates an empty `words.txt` if it is missing. The bridge finds the engine on the next request (no restart).
 Without the install, `/v1/jobs` says
 `transcribe: false`, the route answers 503, and apps keep Apple's text.
 
@@ -57,6 +57,39 @@ the real engine is the default:
 - the binary is `whisper-server` on PATH, else `/opt/homebrew/bin` or `/usr/local/bin`;
 - the model is `<dir>/ggml-large-v3-turbo.bin`, or the q5 file if only that one is there;
 - the VAD model is `<dir>/ggml-silero-v5.1.2.bin`.
+
+## Your own words
+
+`<dir>/words.txt` holds the names and words you say that dictation gets wrong. It is one list for both roads: the app's
+live words on the iPhone or iPad, and Whisper on the Mac. It is private: it stays on your Mac and in your own app, and the
+public code ships no person's names. The installer makes an empty one; without it, or with an empty one, everything works.
+
+```
+# a comment
+Acme Notes                       a word or name to expect (at most 60; the first ones count most)
+Acme Notes /{ k m i n oU t s/    how it is said, in X-SAMPA, sounds apart (only the app's older engine uses it)
+ack me notes => Acme Notes       a fix-up: what dictation writes, and what is meant (whole words, any case)
+```
+
+(The text after the words above is an explanation, not part of the format.) Write a fix-up only when the left side can never
+be what you mean: "washer" alone is a real word.
+
+- `GET /v1/transcribe/words` answers `{own, words, said: [{word, sounds}], fixUps: [{heard, meant}]}`, with the bridge's
+  usual token and `x-nr-app`, also through the phone relay and before the engine is installed. `own: false` means there is
+  no file.
+- The app asks when it comes to the front and keeps the last answer for when the Mac is away. A new list counts from the
+  next Speak. An emptied file empties it; a bridge without a file changes nothing.
+- The Mac reads the file at every clip, so an edit there counts at once.
+- Fix-ups run on the live words and on Whisper's text. Whisper's prompt gets the words only.
+- The number is capped because a long hint list once made the live words about 30 seconds late (#1875, the older engine,
+  which still gets none). On the live engine, measured on a one-minute recording at a microphone's
+  pace on a Mac, a word shows a median 0.14 s after it is said with 24 or 44 hints and 0.13 s with 100 (worst 0.29, 0.24
+  and 0.25 s).
+
+**Nothing said is taken away.** The live engine sometimes shows a word and leaves it out of its next guess. When the words
+on both sides stand and nothing else is said there, two or more words, or any part of one of your own, are put back
+(`DictationText.keepingMiddle`). The Mac's text gets the same check against what the device heard. What an engine changes, a
+word said twice and an "um" stay corrected.
 
 ## Wire contract
 
@@ -97,8 +130,8 @@ This tells the bridge which text was actually sent, and only then is the clip ke
 
 ## How it runs
 
-- **Prompt.** The host's words come first, then `<dir>/words.txt`, one per line, with `#` for comments. Setup
-  words like Front Desk, Worker and Tailscale live there, so store binaries never carry them.
+- **Prompt.** The words the app sent come first (your own lead its list), then the words of `<dir>/words.txt`. See
+  "Your own words".
   - The list is deduped ignoring case and joined with ", ".
   - The bridge cuts it to 600 characters, keeping whole words from the front. Whisper itself would keep the end of
     an over-long prompt and drop the host's words.

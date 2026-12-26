@@ -229,7 +229,7 @@ export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String
   BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
 // The app's own native calls (not its board's page) that also go through the phone relay (to-do #305): push
 // registration, so the bridge's APNs pushes reach a phone that cannot reach the bridge (docs/apns.md; APNs is the
-// bridge's outbound call to Apple), and dictation's Whisper pass (the probe, the clip, the "sent" note; docs/transcribe.md).
+// bridge's outbound call to Apple), and dictation's Whisper pass (the probe, the clip, the "sent" note, the person's own words; docs/transcribe.md).
 // Only the paired phone's rpc reaches them with x-nr-board: app (appBoardGate checks x-nr-rpc first): the board's page
 // never does (the app's BoardRelay keeps its own list, and a direct board request with the header is refused as before).
 // The native chat window of the other apps (to-do #349) too: a chat turn (POST
@@ -240,7 +240,7 @@ export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String
 // optional): the writers' list, a job's start, reads, cancel and kept vote, which need only the token on the direct road
 // too; a start's JSON goes in pieces up to the parts' own body cap (bridge/phonerelay.mjs RPC_WRITE_PART_MAX). The relay
 // carries GET, POST and, only here, DELETE.
-export const APP_NATIVE_RELAY_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe",
+export const APP_NATIVE_RELAY_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe", "GET /v1/transcribe/words",
   "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]);
 export const PARTS_JOB_RE = /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}$/; // a Write part job (bridge/addons/write-part/addon.mjs ID_RE)
 export const APP_NATIVE_RELAY_ID_ROUTES = [

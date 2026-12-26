@@ -302,6 +302,13 @@ final class BoardDictation {
         observe()
     }
 
+    /// To-do #3328: the person's own words, from their Mac; asked for when the app comes to the front. The live engine reads what is
+    /// kept at each Speak; the older engine's model is made again only when they changed.
+    func learnWords() async {
+        guard await refiner.learnWords() else { return }
+        engine.prepare(modelWords: host.dictationModelWords, pronunciations: host.dictationPronunciations)
+    }
+
     /// Does the board offer Speak? Always in the app, except a UI-test launch with no scripted engine (no microphone there, C3-5).
     static var offered: Bool { !UITestLaunch.active || ScriptedDictation.fromLaunch() != nil }
 
@@ -476,9 +483,8 @@ final class BoardDictation {
     /// The Mac's words for dictation `gen` replace the dictated part (the page keeps them only while its box is unchanged).
     private func macText(_ gen: Int, _ raw: String) {
         guard open, var p = part else { return }
-        // to-do #2728, #3270: never without the first or the last words Apple's had
-        let heard = heardText()
-        let clean = DictationText.keepingEnd(of: heard, in: DictationText.keepingStart(of: heard, in: DictationText.clean(raw, extra: host.dictationFixUps)))
+        // to-do #2728, #3270, #3330: never without words Apple's had
+        let clean = DictationText.fromMac(raw, heard: heardText(), extra: host.dictationFixUps)
         var e = BoardNative.Event(listening: engine.state == .listening, starting: starting && engine.state != .listening, refining: false, note: note)
         if let d = p.mac(clean, generation: gen, draft: shown), d != shown { e.was = shown; e.text = d; shown = d }
         part = p

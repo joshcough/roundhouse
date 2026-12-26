@@ -1,0 +1,1 @@
+- Work: a story waiting for its test says so in a few words ("2nd in line"), so nothing overlaps on a phone; a helper that finished is no longer listed under Just finished.

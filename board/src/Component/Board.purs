@@ -54,6 +54,7 @@ import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Process (Processes, decodeProcesses)
 import Component.Installs (tabCount) as InstallsView
 import Bridge.Types.Installs (Change(..), Installs, decodeInstalls, told) as Installs
+import Component.ProcessesList (openKey) as ProcessesList
 import Component.ProcessesList (openReplies, processesDue, stopIds, stopKeyOf, stoppedText)
 import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeGhLine, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
@@ -5623,6 +5624,10 @@ jumpRow t = do
               when (not (isLive c)) (H.modify_ _ { showEnded = true })
               unless (Proj.inProject (projCtx s) s.project (Proj.changeProject c)) (H.modify_ _ { project = Proj.AllProjects }) -- story #248: a jump shows the row
             selectPane Changes
+        | Just k <- stripPrefix (Pattern "process:") t -> do -- to-do #3380: a process of a job that just finished: the list opens at it, and is shown again when the filter hid it
+            s' <- H.modify \st -> st { agentsTab = "now", work = st.work { kindsOff = filter (_ /= "process") st.work.kindsOff }, watcherGroupFolds = if elem ProcessesList.openKey st.watcherGroupFolds then st.watcherGroupFolds else toggleGroupFold ProcessesList.openKey st.watcherGroupFolds, openAgents = if elem ("more:process:" <> k) st.openAgents then st.openAgents else cons ("more:process:" <> k) st.openAgents }
+            liftEffect (Prefs.set "workKindsOff" (showKinds s'.work.kindsOff) *> Prefs.set "watcherGroupFolds" (showGroupFolds s'.watcherGroupFolds))
+            selectPane Agents
         | isJust (stripPrefix (Pattern "ask:") t) -> selectPane Chat -- #159: a question or permission card is in the Chat lane
         | isJust (stripPrefix (Pattern "note:") t) -> selectPane Chat -- to-do #212: a to-do's note, in the Chat lane when it is loaded
         | isJust (stripPrefix (Pattern "msg:") t) -> selectPane Chat -- story #212: his starred message

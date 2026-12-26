@@ -2197,7 +2197,7 @@ async function workbarRun(port, out) {
       say(!!m && m.small === 0, `${tag}: every bar button ${touch ? 44 : 30} px tall or more`, m);
       await click('[data-testid="ai.agents.filters.toggle"]');
       const menu = await js(`JSON.stringify([...document.querySelectorAll('.pane.p-agents [data-testid="ai.agents.filters.body"] .kind-row')].map(r => ({k: r.dataset.testid.split(".").pop(), on: r.getAttribute("aria-checked")})))`);
-      say(menu.map(x => x.k).join() === "agent,job,service,watcher" && menu.every(x => x.on === "true"), `${tag}: the menu lists Agents, Jobs, Services, Watchers, all on`, menu);
+      say(menu.map(x => x.k).join() === "agent,job,service,process,install,watcher" && menu.every(x => x.on === "true"), `${tag}: the menu lists Agents, Jobs, Services, Processes, New versions, Watchers, all on`, menu);
       const mr = await js(`JSON.stringify((() => { const r = document.querySelector('[data-testid="ai.agents.filters.body"]').getBoundingClientRect(); return {l: Math.round(r.left), r: Math.round(r.right), vw: innerWidth}; })())`);
       say(mr.l >= 0 && mr.r <= mr.vw, `${tag}: the menu inside the window`, mr);
       const shot = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, `workbar-${slug}-menu.png`), Buffer.from(shot.data, "base64"));
@@ -2886,7 +2886,7 @@ async function captureWebRun(port, out) {
       ["settings", /^Settings, Tokens$/, async () => { await click("board.settingsBtn"); await until(q("board.settingsTab.tokens")); await click("board.settingsTab.tokens"); }, "board.settingsClose"],
       ["search", /^Search$/, () => click("board.search"), "board.searchClose"],
       ["changes", /^Changes of (PR|MR) !41$/, async () => { await b.evalJs(`document.querySelector(".tab-changes:not(.on)")?.click()`); await until(q("ai.changes.diff.shop-api!41")); await click("ai.changes.diff.shop-api!41"); await until(q("board.diff.files")); }, "board.diff.close"],
-      ["watcher", /^Watcher run: /, async () => { await b.evalJs(`document.querySelector(".tab-agents:not(.on)")?.click()`); await until(`document.querySelector('[data-testid^="ai.agents.watcher.open"]')`); await b.evalJs(`document.querySelector('[data-testid^="ai.agents.watcher.open"]').click()`); }, "board.watcherCard.close"],
+      ["watcher", /^Watcher run: /, async () => { await b.evalJs(`document.querySelector(".tab-agents:not(.on)")?.click()`); await until(`document.querySelector('[data-testid="ai.agents.watchers.toggle"]')`); await b.evalJs(`document.querySelector('[data-testid="ai.agents.watchers.toggle"][aria-expanded="false"]')?.click()`); await until(`document.querySelector('[data-testid^="ai.agents.watcher.open"]')`); await b.evalJs(`document.querySelector('[data-testid^="ai.agents.watcher.open"]').click()`); }, "board.watcherCard.close"],
       ["graph", /^Graph of To do$/, async () => { await click("board.lane.todos.graph"); await until(q("ai.todos.graph.wide")); await click("ai.todos.graph.wide"); }, "board.graphSheet.close"],
       ["keys", /^Keys$/, () => click("board.keys"), "board.keysClose"],
     ];

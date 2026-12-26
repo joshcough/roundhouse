@@ -258,6 +258,19 @@ final class DictationWordsTests: XCTestCase {
         XCTAssertEqual(segments, ["I don't wanna buy a pack"])
     }
 
+    /// To-do #3270: the Mac's text stops before the words he saw in the box did: they stay.
+    func testAResultThatLostTheEndKeepsIt() {
+        let k = DictationText.keepingEnd
+        XCTAssertEqual(k("install the latest build on the iPad", "Install the latest build."), "Install the latest build on the iPad")
+        XCTAssertEqual(k("the board is red. Fix it today", "The board is red."), "The board is red. Fix it today")
+        XCTAssertEqual(k("open the cloud code page", "Open the Claude Code page."), "Open the Claude Code page.", "a revision stands")
+        XCTAssertEqual(k("fix it on the board and tell me on the board", "Fix it on the board and tell me on the board."), "Fix it on the board and tell me on the board.")
+        XCTAssertEqual(k("install the latest build um", "Install the latest build."), "Install the latest build.")
+        XCTAssertEqual(k("the mac heard this", "The Mac heard this clearly."), "The Mac heard this clearly.")
+        XCTAssertEqual(k("", "Hello there now."), "Hello there now.")
+        XCTAssertEqual(k("yes please do it", "Yes."), "Yes.", "too short to say where it stopped")
+    }
+
     func testTheLiveTextKeepsWordsNoResultReplaced() {
         var t = DictationLiveText()
         _ = t.take("I do not want it", final: false, start: 0, end: 2)

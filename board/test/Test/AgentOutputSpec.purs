@@ -34,7 +34,7 @@ props agents open outputs =
   { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], jira: { host: Nothing, rows: [] }, askNote: Nothing, outputs, diffDrafts: M.empty, changeOne: "MR" }
 
 facts :: Array Agent -> Array String -> Map String OutputView -> Array String
-facts agents open outputs = htmlFacts (AgentsPanel.render [] (props agents open outputs))
+facts agents open outputs = htmlFacts (AgentsPanel.render [] (props agents (open <> map ("more:" <> _) open) outputs))
 
 has :: Array String -> String -> Boolean
 has f x = elem x f

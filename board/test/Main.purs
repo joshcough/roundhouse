@@ -28,6 +28,7 @@ import Test.WorkFilterSpec as WorkFilter
 import Test.WorkTicketSpec as WorkTicket
 import Test.CardContractSpec as CardContract
 import Test.WorkPhoneSpec as WorkPhone
+import Test.WorkRowsSpec as WorkRows
 import Test.WorkCountsSpec as WorkCounts
 import Test.FinishedSearchSpec as FinishedSearch
 import Test.Batch2Spec as Batch2
@@ -88,6 +89,7 @@ import Test.DataFoldSpec as DataFold
 import Test.DetailsSpec as Details
 import Test.RowActionsSpec as RowActions
 import Test.CaptureSpec as Capture
+import Test.ShotJoinsSpec as ShotJoins
 import Test.ShotsSpec as Shots
 import Test.ChatSteadySpec as ChatSteady
 import Test.UploadSpec as Upload
@@ -184,6 +186,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   WorkTicket.spec
   CardContract.spec
   WorkPhone.spec
+  WorkRows.spec
   WorkCounts.spec
   FinishedSearch.spec
   Reactions.spec
@@ -220,6 +223,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   PlanReply.spec
   Shots.spec
   Capture.spec
+  ShotJoins.spec
   ChatSteady.spec
   Upload.spec
   Links.spec

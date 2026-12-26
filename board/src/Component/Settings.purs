@@ -607,14 +607,15 @@ dictationSection ps =
   where
   -- story #240 review: one outcome left (no Mac option) is the card's main line, in the text colour like Chat history's,
   -- not a dim caption
-  rows = choice <> map (\p -> HH.p [ cls [ "dim", "settings-note", "settings-timing" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ]) timing
+  rows = choice <> map (\p -> HH.p [ cls [ "dim", "settings-note", "settings-timing" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ]) timing <> map prefRow buttons
   choice = case where_ of
     [ p ] | p.kind == "note" -> [ HH.p [ cls [ "settings-fact" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ] ]
     _ -> map prefRow where_
   -- story #281: the app's line about the last dictation (what it measured) is the card's caption, after the choice and
   -- set apart from it by a hairline (UI review: under the last option's grey line it read as part of that option)
   timing = filter (\p -> p.key == "dictationTiming") ps
-  where_ = filter (\p -> p.key /= "dictationTiming") ps
+  where_ = filter (\p -> p.key /= "dictationTiming" && p.kind /= "button") ps
+  buttons = filter (\p -> p.kind == "button") ps
 
 -- | One of this device's rows as the app sends it: a switch with its grey line and the system's status when it has one,
 -- | or a line of words, or one option of a choice (Pref's `kind`).
@@ -622,6 +623,7 @@ prefRow :: forall w. Pref -> HH.HTML w Action
 prefRow p = case p.kind of
   "note" -> HH.p [ cls [ "dim", "settings-note" ], testId ("board.pref." <> p.key) ] [ HH.text p.label ] -- a card's caption (to-do #883)
   "choice" -> prefChoice p
+  "button" -> prefButton p
   _ -> prefSwitch p
 
 -- | One option of a choice (to-do #836: where dictation's voice goes). The whole block, words and all, is the thing to
@@ -634,6 +636,17 @@ prefChoice p =
         , HH.span [ cls [ "bridge-label" ] ] [ HH.text p.label ]
         , if p.help == "" then HH.text "" else HH.span [ cls [ "bridge-choice-note" ], testId ("board.prefHelp." <> p.key) ] [ HH.text p.help ]
         ]
+    ]
+
+-- | To-do #3255: one thing to do (copy hands-free's log), its grey line under the name.
+prefButton :: forall w. Pref -> HH.HTML w Action
+prefButton p =
+  HH.div [ cls [ "bridge-setting", "pref-do" ], testId ("board.pref." <> p.key) ]
+    [ HH.div [ cls [ "pref-do-words" ] ]
+        [ HH.div [ cls [ "bridge-label" ] ] [ HH.text p.label ]
+        , HH.div [ cls [ "dim", "bridge-note" ] ] [ HH.text p.help ]
+        ]
+    , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PrefToggle p.key true, HP.attr (HH.AttrName "aria-label") (p.status <> ": " <> p.label), testId ("board.prefDo." <> p.key) ] [ HH.text p.status ]
     ]
 
 prefSwitch :: forall w. Pref -> HH.HTML w Action

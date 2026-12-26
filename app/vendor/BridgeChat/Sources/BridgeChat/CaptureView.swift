@@ -42,7 +42,7 @@ public struct CaptureButton<Style: ButtonStyle>: View {
                 }
             }
             .buttonStyle(style)
-            .disabled(model.capture.isOpen)
+            .disabled(!model.capture.canTake)
             .help(CaptureWords.button)
             .accessibilityLabel(CaptureWords.button)
             .accessibilityIdentifier(id)
@@ -59,9 +59,13 @@ public extension CaptureButton where Style == CaptureButtonStyle {
 
 public extension View {
     /// The sheet `CaptureButton` opens: once, on the app's root view (and inside a sheet that has a button of its own).
-    /// `openChat` shows the app's chat with Claude; nil: no "Open chat" after a send.
-    func captureSheet(model: AIWindowModel, openChat: (() -> Void)? = nil) -> some View {
+    /// `openChat` shows the app's chat with Claude; nil: no "Open chat" after a send. A screenshot that joined the message he is
+    /// writing has a line here instead, under the content, where the chat is not in front of him.
+    /// `dictation` and `dictationEngine`: what the app gives `AIWindow`, for Speak beside the note (to-do #3292); without both the
+    /// sheet has no Speak.
+    func captureSheet(model: AIWindowModel, dictation: DictationAudio? = nil, dictationEngine: (() -> Dictation)? = nil, openChat: (() -> Void)? = nil) -> some View {
         modifier(CaptureSheetHost(capture: model.capture, openChat: openChat))
+            .onAppear { model.captureListens(dictation, engine: dictationEngine) }
     }
 }
 
@@ -69,8 +73,72 @@ private struct CaptureSheetHost: ViewModifier {
     let capture: CaptureToChat
     let openChat: (() -> Void)?
     func body(content: Content) -> some View {
-        content.sheet(isPresented: Binding(get: { capture.isOpen }, set: { if !$0 { capture.close() } })) {
-            CaptureSheet(capture: capture, openChat: openChat)
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let j = capture.join, j.shown { CaptureJoinLine(capture: capture, join: j, openChat: openChat) }
+            }
+            .onChange(of: capture.join?.phase) { _, now in
+                if case .adding = now { return }   // said once it is there
+                if let j = capture.join { AccessibilityNotification.Announcement(j.words).post() }
+            }
+            .sheet(isPresented: Binding(get: { capture.isOpen }, set: { if !$0 { capture.close() } })) {
+                CaptureSheet(capture: capture, openChat: openChat)
+            }
+    }
+}
+
+/// What became of a screenshot that joins the message: the board's line (Component.Board shotSaidLine).
+struct CaptureJoinLine: View {
+    let capture: CaptureToChat
+    let join: CaptureToChat.Join
+    let openChat: (() -> Void)?
+
+    private var bad: Bool { if case .failed = join.phase { return true }; return false }
+    private var again: Bool { if case .failed(_, again: true) = join.phase { return true }; return false }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Night.grid.frame(height: 1)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { words.fixedSize(); Spacer(minLength: 8); acts }
+                VStack(alignment: .leading, spacing: 8) {
+                    words.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { acts }
+                        VStack(alignment: .trailing, spacing: 8) { acts }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+        }
+        .background(Night.panel.ignoresSafeArea(edges: .bottom))
+        .accessibilityElement(children: .contain).accessibilityIdentifier(BridgeChatID.captureJoined)
+        .bridgeChatTextSize()
+    }
+
+    private var words: some View {
+        HStack(spacing: 8) {
+            if bad { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.bad).accessibilityHidden(true) }
+            else if join.phase == .adding { ProgressView().tint(Night.text) }
+            Text(join.words).font(.body).foregroundStyle(Night.text)
+        }
+    }
+
+    @ViewBuilder private var acts: some View {
+        if again {
+            Button("Discard") { capture.undoJoin() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.captureJoinDrop)
+            Button("Try again") { capture.retryJoin() }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(BridgeChatID.captureJoinAgain)
+        } else {
+            if capture.canUndoJoin {
+                Button("Undo") {
+                    capture.undoJoin()
+                    AccessibilityNotification.Announcement(CaptureWords.removed).post()
+                }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.captureUndo)
+            }
+            if let openChat, !join.seen, join.phase != .adding {
+                Button("Open chat") { openChat() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.captureJoinChat)
+            }
         }
     }
 }
@@ -85,7 +153,10 @@ struct CaptureSheet: View {
     /// The height over the buttons: with the keyboard up the picture gives way, so that the note is whole.
     @State private var room = 600.0
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.scenePhase) private var scenePhase
 
+    private var speech: DictationBox? { capture.speech.flatMap { $0.offered ? $0 : nil } }
+    private var listening: Bool { speech?.listening == true }
     private var shot: CaptureToChat.Shot? { capture.shot ?? kept }
     /// Room for a bigger note under the whole picture.
     private var tall: Bool { room >= 556 && !size.isAccessibilitySize }
@@ -112,11 +183,14 @@ struct CaptureSheet: View {
         .preferredColorScheme(.dark)
         .presentationDetents([.large])
         .presentationBackground(Night.panel)
-        .interactiveDismissDisabled(capture.busy || !capture.note.isEmpty || failed != nil)   // a note is never lost to a swipe
+        .interactiveDismissDisabled(capture.busy || listening || !capture.note.isEmpty || failed != nil)   // a note is never lost to a swipe
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(BridgeChatID.captureSheet)
         .bridgeChatTextSize()
         .onAppear { kept = capture.shot }
+        .onChange(of: speech?.engine.partial) { speech?.show() }
+        .onChange(of: speech?.engine.state) { if !listening { speech?.show() }; NoteSpeaker.shared.dictation(listening: listening) }
+        .onChange(of: scenePhase) { _, p in if p == .background, listening { speech?.stop() } }   // the microphone never runs behind his back
         .onChange(of: capture.phase) { _, p in
             if case .failed(let why) = p { AccessibilityNotification.Announcement(CaptureWords.notSent(why)).post() }
             if p == .sent { AccessibilityNotification.Announcement(CaptureWords.sent).post() }
@@ -139,22 +213,65 @@ struct CaptureSheet: View {
                 Label(CaptureWords.covered, systemImage: "eye.slash").font(.footnote).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier(BridgeChatID.captureCovered)
             }
+            if listening { liveNote } else {
             TextField("", text: Binding(get: { capture.note }, set: { capture.note = $0 }),
-                      prompt: Text(CaptureWords.note).foregroundStyle(Night.dim), axis: .vertical)
+                      prompt: Text(speech?.starting == true ? "Getting the microphone ready\u{2026}" : CaptureWords.note).foregroundStyle(Night.dim), axis: .vertical)
                 .lineLimit((tall ? 4 : 2)...6).font(.body).foregroundStyle(capture.phase == .sent ? Night.dim : Night.text).tint(Night.accentText).focused($noting)
                 .padding(10).frame(minHeight: 44)
                 .background(Night.bg, in: RoundedRectangle(cornerRadius: Night.radius))
                 .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(noting ? Night.accent : Night.grid, lineWidth: 1))
                 .disabled(capture.busy || capture.phase == .sent)
                 .accessibilityLabel(CaptureWords.note).accessibilityIdentifier(BridgeChatID.captureNote)
+            }
         } else {
             Text(CaptureWords.noPicture).font(.body).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true)
         }
     }
 
+    /// While it listens the note is the microphone's: read only, its newest words in view (as AIWindow's liveDraft).
+    private var liveNote: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                Text(capture.note.isEmpty ? "Listening\u{2026} speak now" : capture.note).font(.body)
+                    .foregroundStyle(capture.note.isEmpty ? Night.dim : Night.text).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    .accessibilityIdentifier(BridgeChatID.captureNote)
+                Color.clear.frame(height: 1).id("noteEnd")
+            }
+            .frame(height: tall ? 140 : 88)
+            .background(Night.bg, in: RoundedRectangle(cornerRadius: Night.radius))
+            .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(Night.accent, lineWidth: 1))
+            .onChange(of: capture.note) { proxy.scrollTo("noteEnd", anchor: .bottom) }
+            .onAppear { proxy.scrollTo("noteEnd", anchor: .bottom) }
+        }
+    }
+
+    /// The message box's Speak in this sheet's look; "Wait…" until sound is really kept.
+    private func speakButton(_ s: DictationBox) -> some View {
+        Button { noting = false; s.toggle() } label: {
+            Label(s.listening ? "Stop" : s.starting ? "Wait\u{2026}" : "Speak", systemImage: s.listening ? "mic.fill" : "mic")
+                .lineLimit(1).fixedSize().frame(minWidth: 96, maxWidth: 220)
+        }
+        .buttonStyle(NightButton())
+        .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(s.listening ? Night.accent : .clear, lineWidth: 1))
+        .disabled(s.starting || s.settling || capture.busy)
+        .accessibilityIdentifier(BridgeChatID.captureSpeak)
+    }
+
+    /// Why it does not listen, what may be missing, or that the last words are still being settled.
+    private var speechLine: String? {
+        guard let s = speech, capture.phase != .sent else { return nil }
+        return s.refusal ?? (s.engine.missed.isEmpty ? nil : s.engine.missed) ?? (s.refining || s.engine.finishing ? "refining\u{2026}" : nil)
+    }
+
     private var failed: String? { if case .failed(let why) = capture.phase { return why }; return nil }
 
     @ViewBuilder private var status: some View {
+        if let l = speechLine {
+            Text(l).font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(BridgeChatID.captureSpeakNote)
+        }
+        if capture.leaving {
+            Text(CaptureWords.leaving).font(.body).foregroundStyle(Night.text).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(BridgeChatID.captureLeaving)
+        }
         if let why = failed { line(CaptureWords.notSent(why), "exclamationmark.triangle.fill", Night.bad) }
         else if capture.phase == .sent { line(CaptureWords.sent, "checkmark.circle.fill", Night.ok) }
         else if capture.busy {
@@ -179,9 +296,13 @@ struct CaptureSheet: View {
                 Button("Open chat") { capture.close(); openChat() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.captureOpenChat)
             }
             Button("Done") { capture.close() }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(BridgeChatID.captureDone)
+        } else if capture.leaving {
+            Button("Keep it") { capture.keepNote() }.buttonStyle(NightButton()).keyboardShortcut(.cancelAction).accessibilityIdentifier(BridgeChatID.captureKeep)
+            Button("Throw it away") { capture.close() }.buttonStyle(NightButton(kind: .destructive)).accessibilityIdentifier(BridgeChatID.captureThrow)
         } else {
-            Button("Cancel") { capture.close() }.buttonStyle(NightButton()).disabled(capture.phase == .sending)
+            Button("Cancel") { capture.askToClose() }.buttonStyle(NightButton()).disabled(capture.phase == .sending)
                 .keyboardShortcut(.cancelAction).accessibilityIdentifier(BridgeChatID.captureCancel)
+            if let speech { speakButton(speech) }
             Button(failed == nil ? "Send" : "Try again") { noting = false; capture.send() }.buttonStyle(NightButton(kind: .primary)).disabled(!capture.canSend)
                 .keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier(BridgeChatID.captureSend)
         }

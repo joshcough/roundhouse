@@ -8,6 +8,8 @@ public final class Attachments {
         public let id = UUID()
         public var path: String
         public var thumbnail: Data?
+        /// A screenshot that joined the message (to-do #3266): where it is from, under its thumbnail.
+        public var place: String?
     }
 
     public static let max = ShotText.max
@@ -29,15 +31,17 @@ public final class Attachments {
     }
 
     public var paths: [String] { shots.map(\.path) }
+    /// By path, the "(shot from: …)" words of the screenshots that joined. Kept over `clear`: a message on its way still needs them.
+    public private(set) var from: [String: String] = [:]
     public var room: Int { Swift.max(0, Self.max - shots.count - uploading) }
 
     public func clear() { shots = []; notice = nil }
 
     /// A restored draft: the pictures are already on the Mac, so only their paths come back (no thumbnail).
-    public func restore(_ paths: [String]) { shots = paths.prefix(Self.max).map { Shot(path: $0, thumbnail: nil) } }
+    public func restore(_ paths: [String], from: [String: String]? = nil) { self.from.merge(from ?? [:]) { _, new in new }; shots = paths.prefix(Self.max).map { Shot(path: $0, thumbnail: nil) } }
 
     /// The text Send puts on the wire.
-    public func outgoing(_ text: String) -> String { ShotText.outgoing(text: text, paths: paths) }
+    public func outgoing(_ text: String) -> String { ShotText.outgoing(text: text, paths: paths, from: from) }
 
     /// Prepares and uploads each picture (original bytes: PNG, JPEG, HEIC...). Extra pictures past the room are dropped.
     public func add(_ items: [Data]) async {
@@ -51,12 +55,7 @@ public final class Attachments {
         let client = makeClient()
         for raw in take {
             do {
-                let prep = try await Task.detached { try ImagePrep.prepare(raw) }.value
-                let thumb = await Task.detached { ImagePrep.thumbnail(prep.data) }.value
-                let path = try await client.uploadShot(prep.data, mime: prep.mime)
-                // His copy (#1542): the sent message's thumbnail and full view read it, across relaunches.
-                if let keep { let data = prep.data; await Task.detached { keep.put(ShotText.name(path), data) }.value }
-                shots.append(Shot(path: path, thumbnail: thumb))
+                shots.append(try await upload(raw, client))
             } catch let e as ImagePrep.Failure {
                 notice = "\u{1F4F7} \(e.words)"
             } catch let e as BridgeError {
@@ -67,6 +66,36 @@ public final class Attachments {
             uploading -= 1
         }
     }
+
+    private func upload(_ raw: Data, _ client: BridgeClient) async throws -> Shot {
+        let prep = try await Task.detached { try ImagePrep.prepare(raw) }.value
+        let thumb = await Task.detached { ImagePrep.thumbnail(prep.data) }.value
+        let path = try await client.uploadShot(prep.data, mime: prep.mime)
+        // His copy (#1542): the sent message's thumbnail and full view read it, across relaunches.
+        if let keep { let data = prep.data; await Task.detached { keep.put(ShotText.name(path), data) }.value }
+        return Shot(path: path, thumbnail: thumb)
+    }
+
+    /// The camera button's picture joins the message (to-do #3266). `wanted` is asked once it is on the Mac: false after Undo,
+    /// and nothing is added. Its number here, nil when it was not wanted any more; a failure in words (CaptureToChat's line says it).
+    func join(_ raw: Data, place: String, from words: String, wanted: @MainActor () -> Bool) async -> Result<UUID?, JoinFailure> {
+        guard room > 0 else { return .failure(JoinFailure(words: CaptureWords.full, again: false)) }
+        uploading += 1
+        defer { uploading -= 1 }
+        do {
+            var s = try await upload(raw, makeClient())
+            guard wanted() else { return .success(nil) }
+            s.place = place
+            from[s.path] = words
+            shots.append(s)
+            return .success(s.id)
+        } catch {
+            return .failure(JoinFailure(words: CaptureWords.notAdded((error as? ImagePrep.Failure)?.words ?? (error as? BridgeError)?.words ?? "the picture did not get to the Mac"), again: true))
+        }
+    }
+    struct JoinFailure: Error { let words: String; let again: Bool }
+
+    public func remove(_ id: UUID) { shots.removeAll { $0.id == id } }
 
     /// Files from the Files picker: each opened inside its security scope.
     public func addFiles(_ urls: [URL]) async {

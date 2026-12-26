@@ -11,6 +11,10 @@ module Component.CaptureHelpers
   , lineMs
   , Verdict
   , verdict
+  , joins
+  , placeFrom
+  , Joined
+  , joined
   , Panel
   , panelWords
   , Sheet(..)
@@ -37,6 +41,7 @@ module Component.CaptureHelpers
   , whyWords
   , Cap
   , noteFits
+  , canGo
   , encodeWaiting
   , decodeWaiting
   , tapRefusal
@@ -49,10 +54,10 @@ import Prelude
 
 import Bridge.Api (ApiError, errorText)
 import Component.BoardHelpers (Pane(..))
-import Component.ChatHelpers (Reply, replyBody)
+import Component.ChatHelpers (Reply, maxChars, replyBody)
 import Component.ShotHelpers (Shot, captured, maxShots, shotBadge)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString, stringify)
-import Data.Array (catMaybes, drop, filter, length, take)
+import Data.Array (catMaybes, drop, filter, length, null, take)
 import Data.Int (ceil)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, stripPrefix, stripSuffix, trim)
@@ -108,6 +113,31 @@ verdict v = case v.secret of
       words = if full then "Screenshot not added: Chat has " <> show maxShots <> " already" else "Screenshot is in Chat"
     in
       { take: not full, full, line: if v.chatSeen then Nothing else Just { text: words, go: true } }
+
+-- | To-do #3266, the rule: the camera button's picture joins the message he is writing when there are words or a picture
+-- | in its box (blanks are no words), or the app listens for it (its first words are on their way); else the sheet comes up. leaving: Send was pressed and what is in the box is on its
+-- | way out already; stuck: a problem page is up, where Chat cannot be reached and the tray does not outlive a reload.
+-- | The shared Swift chat has the same rule (AIWindowModel.captureJoins).
+joins :: forall a. { draft :: String, shots :: Array a, listening :: Boolean, leaving :: Boolean, stuck :: Boolean } -> Boolean
+joins b = not b.leaving && not b.stuck && (b.listening || trim b.draft /= "" || not (null b.shots))
+
+-- | The tile's place: the sheet's own "From" words, whole, and in short.
+placeFrom :: Origin -> Place
+placeFrom o = (placeOf { sheet: sheetShort <$> o.sheet, lanes: o.lanes }) { whole = originPlaces o }
+
+-- | What became of one that joins. take: it goes into the tray. text: what is said of it. shown: said on the screen too,
+-- | not only to VoiceOver (with Chat in front of him its tile says it). undo: it can be taken off from where he is.
+type Joined = { take :: Boolean, text :: String, shown :: Boolean, undo :: Boolean }
+
+-- | got: there is a picture; hint: what in it is not as he sees it.
+joined :: { got :: Boolean, room :: Int, hint :: Maybe String, chatSeen :: Boolean } -> Joined
+joined j
+  | not j.got = notTaken "No picture was taken: the board could not draw this screen. Take a screenshot the way you always do and attach it to your message."
+  | j.room <= 0 = notTaken ("Screenshot not added: your message already has " <> show maxShots <> " pictures or files, the most it takes.")
+  | otherwise = { take: true, text: "Added to your message" <> maybe "" (". " <> _) j.hint, shown: not j.chatSeen || isJust j.hint, undo: not j.chatSeen }
+
+notTaken :: String -> Joined
+notTaken text = { take: false, text, shown: true, undo: false }
 
 -- ---------------------------------------------------------------- phase 2: the camera button (Component.Capture)
 
@@ -313,7 +343,11 @@ type Cap =
 -- | How many characters the message is past the limit with this note (0: it fits). The picture's path is not known
 -- | before the upload: 200 characters are kept for it.
 noteFits :: forall r. Int -> { note :: String, from :: String | r } -> Int
-noteFits maxChars c = max 0 (CU.length (captured { note: c.note, from: c.from, path: "" }) + 200 - maxChars)
+noteFits most c = max 0 (CU.length (captured { note: c.note, from: c.from, path: "" }) + 200 - most)
+
+-- | May Send send it: not on its way yet, a picture that can go, a note that fits.
+canGo :: Cap -> Boolean
+canGo c = not (c.going || isJust c.why || isJust c.shot.error || noteFits maxChars c > 0)
 
 -- | What is kept on the device beside the picture's bytes while it is sent (Prefs "capture").
 encodeWaiting :: forall r. { place :: String, from :: String, note :: String, about :: Maybe About | r } -> String

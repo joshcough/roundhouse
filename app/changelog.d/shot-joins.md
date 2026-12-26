@@ -1,0 +1,1 @@
+- The Screenshot button adds its picture to the message you are writing, when there is one, and Send sends both together. With an empty message box the small window comes up as before.

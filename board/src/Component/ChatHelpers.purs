@@ -67,6 +67,7 @@ module Component.ChatHelpers
   , changeReply
   , quoteWho
   , lastNoteReply
+  , DictIn(..)
   , dictatedDraft
   , SendPlan(..)
   , sendPlan
@@ -622,6 +623,12 @@ short t =
     one = trim (S.joinWith " " (S.split (Pattern "\n") (quoteText t)))
   in
     if S.length one > 120 then trim (S.take 119 one) <> "…" else one
+
+-- | To-do #3292: where the words of the app's dictation go: the message box, the screenshot window's note, or nowhere any more
+-- | (that window is gone: a word still on its way is in no other box).
+data DictIn = InBox | InNote | Nowhere
+
+derive instance Eq DictIn
 
 -- | The app's dictation (docs/plans/2026-12-11-native-shell.md, step 4): the box the event writes, or Nothing to leave
 -- | it alone. Only while the box is still exactly the one the app last wrote (`was`): once he typed, his edit wins.

@@ -1,0 +1,1 @@
+- Hands-free: one line always says what it is doing: hearing you (with a bar that only the microphone moves), sending in a moment, waiting for Claude, reading the answer. When it goes off by itself the reason stays until you touch it. The first time it says how to use it.

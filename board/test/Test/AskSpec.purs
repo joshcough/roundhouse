@@ -36,18 +36,18 @@ has f x = elem x f
 
 spec :: Spec Unit
 spec = describe "❓ Ask Claude on a Work row (story #170)" do
-  it "a stuck row shows it closed; another row only once opened" do
+  it "a row shows it once opened, a stuck one too" do
     let
       rows = catMaybes [ row "j1" "look" "", row "j2" "working" "" ]
-      f = htmlFacts (AgentsPanel.render [] (props rows [] [] 0.0))
+      f = htmlFacts (AgentsPanel.render [] (props rows [ "j1" ] [] 0.0))
       g = htmlFacts (AgentsPanel.render [] (props rows [ "j2" ] [] 0.0))
     map (has f) [ "testid=ai.agents.ask.j1", "text=Ask Claude", "testid=ai.agents.ask.j2" ] `shouldEqual` [ true, true, false ]
     has g "testid=ai.agents.ask.j2" `shouldEqual` true
   it "sent: the row says so in plain text (on its way, or asked under 15 minutes ago), and Ask stays as a disabled Asked (to-do #2017); later Ask is back" do
     let
       asked = catMaybes [ row "j1" "look" """, "asked": {"at": 1000000}""" ]
-      at m = htmlFacts (AgentsPanel.render [] (props asked [] [] (1000000.0 + m * 60000.0)))
-      sending = htmlFacts (AgentsPanel.render [] (props (catMaybes [ row "j1" "look" "" ]) [] [ "j1" ] 0.0))
+      at m = htmlFacts (AgentsPanel.render [] (props asked [ "j1" ] [] (1000000.0 + m * 60000.0)))
+      sending = htmlFacts (AgentsPanel.render [] (props (catMaybes [ row "j1" "look" "" ]) [ "j1" ] [ "j1" ] 0.0))
     map (has (at 1.0)) [ "testid=ai.agents.asked.j1", "text=Asked Claude about this job · the answer comes in Chat", "testid=ai.agents.ask.j1", "testid=ai.agents.askSent.j1" ] `shouldEqual` [ true, true, false, true ]
     has sending "testid=ai.agents.asked.j1" `shouldEqual` true
     map (has (at 16.0)) [ "testid=ai.agents.asked.j1", "testid=ai.agents.ask.j1" ] `shouldEqual` [ false, true ]

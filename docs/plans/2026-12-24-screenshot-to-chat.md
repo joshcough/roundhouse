@@ -13,6 +13,15 @@
 - Roundhouse's own icon in the share sheet needs an App ID (and a group) from Apple's site: last phase, parked.
 - Not in it: a drawn copy, cropping or marking up, video, Android, Windows, the retired Mac app.
 
+## Since then: it joins a message he is writing (to-do #3266, 2026-12-26)
+
+- Words or a picture in the message box (blanks are no words): the camera's picture goes into Chat's tray, marked with
+  where it is from, and Send sends all of it as one message. No sheet; the caret and a running dictation are left alone.
+- Chat not in front of him: a line "Added to your message" with Open and Undo. A full message or no picture: said in words.
+- Empty box, a message on its way out, or a problem page: the sheet below, as it was.
+- The rule is `CaptureHelpers.joins`: the page decides for the app and the browser alike (the app only takes the
+  picture). The shared Swift chat has its own draft and the same rule (`AIWindowModel.captureJoins`).
+
 ## What is there today
 
 - The app's 📎 menu already has "Screenshot of this screen" (`BoardShell.openAttachMenu`, `ScreenCapture.capture`). But

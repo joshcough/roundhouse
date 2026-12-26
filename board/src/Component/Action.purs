@@ -6,7 +6,7 @@ module Component.Action
 import Bridge.Types.Diff (Anchor, DiffTarget)
 import Component.BoardHelpers (Pane)
 import Data.Argonaut.Core (Json)
-import Component.ChatHelpers (Reply)
+import Component.ChatHelpers (DictIn, Reply)
 import Component.Dock (Edge, Target)
 import Component.Lanes (Dir, Lane)
 import Component.TodosHelpers (Src, Tab)
@@ -211,6 +211,7 @@ data Action
   -- | Story #512 (Component.Capture): the camera button (its own id: the focus goes back to it); the sheet's note (typed, a key in it), Cancel and Send; the
   -- | status line's Try again (or Try now), Discard and Open Chat
   | CaptureTap String
+  | CaptureUndo { n :: Int, btn :: String } -- to-do #3266: the screenshot that joined the message is taken off again
   | CaptureNote String
   -- | phases 4 and 5: a picture chosen in the sheet, the browser asked again, the row taken off the message
   | CapturePicked Event
@@ -218,14 +219,17 @@ data Action
   | CaptureAboutOff
   | CaptureKey KeyboardEvent
   | CaptureCancel
+  | CaptureKeep -- to-do #3292: the answers to "Your words are not sent yet": the window stays, or goes with them
+  | CaptureThrow
   | CaptureSend
+  | CaptureSendNow -- CaptureSend, once the app's dictation is over (as SendNow)
   | CaptureRetry
   | CaptureDiscard
   | CaptureChat
   | ShowCards
   -- | Steps 3 to 5 (step 4 of docs/plans/2026-12-11-native-shell.md), the app's bundled board only: Speak / Stop (the
   -- | app's dictation), an `nr-native` event from the app, and "Allow or deny in the app" (the app's own sheet)
-  | MicToggle
+  | MicToggle DictIn -- the box its words go into (to-do #3292)
   | NativeEvent Event
   | AppCards
   | HoldLeave String -- to-do #3071: Leave it on a card this device cannot answer (the app puts it away here)
@@ -236,6 +240,7 @@ data Action
   | HandsFreeToggle
   | HandsFreeTouch String
   | HandsFreeTick
+  | HandsFreeDismiss
   -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
   | ReactMenu Int
   | TapAnywhere Event -- to-do #2015: a tap anywhere on the board; outside the open reactions bar it closes it
@@ -339,8 +344,11 @@ data Action
   | RevealHidden Boolean
   -- | Msg #806: an agent's Job rows folded or unfolded under it (its id, how many; board.workJobFolds)
   | FoldJobs String Int
-  -- | Story #282: a ticket card on Work folded or opened (its key, "todo:41" / "story:o/r#282"; board.workTicketFolds)
-  | FoldTicket String
+  -- | To-do #3293: a part of Work's Now list opened or closed: a group's own details ("ticket:<key>") or an opened row's
+  -- | brief and messages ("more:<id>")
+  | ToggleWork String
+  -- | Msg #3089: every row under Now opened, or all of them slim lines again (board.workExpanded, the device's)
+  | ExpandWork
   -- | Msg #1840: a Work › Finished card opened or folded again (its key; open for this session only, not kept)
   | OpenFinished String
   -- | Story #298: a watcher group on Work folded or opened (its id; board.watcherGroupFolds, the device's)

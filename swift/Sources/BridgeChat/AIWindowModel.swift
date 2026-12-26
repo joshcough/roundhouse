@@ -79,6 +79,10 @@ public final class AIWindowModel {
     @ObservationIgnored private var draftTask: Task<Void, Never>?
     @ObservationIgnored private var composingSent = false
     @ObservationIgnored private var composingMic = false
+    /// The message box listens now (AIWindow says so).
+    @ObservationIgnored var dictating = false
+    /// May what he says go to the Mac's Whisper pass? Only where the host asked for it, never for the on-device model's chat (review change 9).
+    var dictationMayUseMac: Bool { host.dictationUsesMac && !onDeviceOnly && !localActive }
     @ObservationIgnored private var composingAt: Date?
 
     public static let tabKey = "aiTab"
@@ -155,12 +159,23 @@ public final class AIWindowModel {
         }
         let a = drafts.load(.ask), t = drafts.load(.terminal)
         askDraft = a.text; termDraft = t.text
-        askShots.restore(a.shots); termShots.restore(t.shots)
+        askShots.restore(a.shots); termShots.restore(t.shots, from: t.from)
 
         capture.deliver = { [weak self] words, path in
             guard let self else { return "the chat is closed" }
             return await self.sendCapture(words, path: path)
         }
+        capture.box = .init(
+            joins: { [weak self] in self?.captureJoins ?? false },
+            seen: { [weak self] in self.map { $0.seeing && $0.tab == .terminal } ?? false },
+            add: { [weak self] data, place, from, wanted in
+                guard let self else { return .success(nil) }
+                let r = await self.termShots.join(data, place: place, from: from, wanted: wanted)
+                self.saveDrafts()
+                return r
+            },
+            remove: { [weak self] id in self?.termShots.remove(id); self?.saveDrafts() },
+            holds: { [weak self] id in self?.termShots.shots.contains { $0.id == id } ?? false })
         monitor.onNotes = { [weak self] in self?.onNotes($0) }
         monitor.onTicks = { [weak self] in self?.terminal.applyTicks($0) }
         monitor.onTick = { [weak self] in
@@ -568,7 +583,7 @@ public final class AIWindowModel {
 
     @discardableResult
     func sendTerminal(_ words: String, shots paths: [String], replyTo: ReplyRef? = nil, clearsShots: Bool = true) async -> Bool {
-        switch await terminal.send(words, shots: paths, replyTo: replyTo) {
+        switch await terminal.send(words, shots: paths, from: termShots.from, replyTo: replyTo) {
         case .sent:
             if clearsShots { termShots.clear() }
             saveDrafts()
@@ -603,7 +618,15 @@ public final class AIWindowModel {
     /// address, a company's key alone, or a model server that is no bridge: no button.
     public var captureOffered: Bool { !host.onDeviceOnly && host.terminalTab && monitor.takesTerminal }
 
-    /// A screenshot from the camera button: always Claude on the Mac, never the Ask chat, the Front Desk or a song's chat,
+    /// To-do #3266, the board's rule (board CaptureHelpers.joins): the camera button's picture joins the message he is writing to
+    /// Claude when there are words or a picture in its box (blanks are no words), or it listens for them; else the sheet comes up. Not while that
+    /// message is on its way out: its pictures are cleared when it is sent.
+    var captureJoins: Bool {
+        takesPictures && !terminal.sending
+            && ((dictating && tab == .terminal) || !termDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !termShots.shots.isEmpty || termShots.uploading > 0)
+    }
+
+    /// A screenshot sent from the camera button's sheet: always Claude on the Mac, never the Ask chat, the Front Desk or a song's chat,
     /// whatever tab is on screen. As `sendFix`: his draft, his reply and his pictures are never touched, and a failure stays
     /// in the capture's sheet, whose Try again is the only resend.
     func sendCapture(_ words: String, path: String) async -> String? {
@@ -613,6 +636,17 @@ public final class AIWindowModel {
             return nil
         case .failed(let w): return w
         }
+    }
+
+    /// Speak for the screenshot sheet's note (`captureSheet`): the message box's code with the note as its box.
+    func captureListens(_ audio: DictationAudio?, engine: (() -> Dictation)?) {
+        capture.listen {
+            let given = DictationBox.source(audio: audio, engine: engine)
+            guard given.audio != nil else { return nil }
+            return DictationBox(engine: given.engine, audio: given.audio, host: host, refiner: refiner, usesMac: { [weak self] in self?.dictationMayUseMac ?? false },
+                                read: { [weak self] in self?.capture.note ?? "" }, write: { [weak self] in self?.capture.note = $0 })
+        }
+        capture.speech?.engine.prepare(modelWords: host.dictationModelWords, pronunciations: host.dictationPronunciations)
     }
 
     func sendDesk(_ words: String, shots paths: [String]) async {
@@ -722,7 +756,8 @@ public final class AIWindowModel {
     public func saveDrafts() {
         draftTask?.cancel()
         drafts.save(.init(text: askDraft, shots: askShots.paths), .ask)
-        drafts.save(.init(text: termDraft, shots: termShots.paths), .terminal)
+        let paths = termShots.paths, from = termShots.from.filter { paths.contains($0.key) }
+        drafts.save(.init(text: termDraft, shots: paths, from: from.isEmpty ? nil : from), .terminal)
     }
 
     private func scheduleDraftSave() {

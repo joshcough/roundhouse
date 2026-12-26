@@ -7,28 +7,41 @@ final class HandsFreeTests: XCTestCase {
     // MARK: end of speech (AC1, AC6)
 
     func testEndsAfterThePause() {
-        var p = PauseDetector(pause: 1.6)
+        var p = PauseDetector(pause: 1.2)
         p.words("deploy", at: 10)
         p.words("deploy the app", at: 11)
-        XCTAssertFalse(p.ended(at: 12.5))
-        XCTAssertTrue(p.ended(at: 12.7))
+        XCTAssertFalse(p.ended(at: 12.1))
+        XCTAssertEqual(p.end(at: 12.25), .quiet)
+        XCTAssertFalse(p.ending(at: 11.5)); XCTAssertTrue(p.ending(at: 11.7), "the screen says that it is about to send")
+    }
+
+    /// To-do #3255: the pause runs from when he said the last word, not from when it was written.
+    func testThePauseRunsFromTheLastWordSaid() {
+        var p = PauseDetector(pause: 1.2)
+        p.words("deploy the app", spokenEnd: 10, at: 10.8)
+        XCTAssertFalse(p.ended(at: 11.19), "the words are still settling")
+        XCTAssertEqual(p.end(at: 11.31), .quiet)
+        p.words("Deploy the app.", at: 11.25)
+        XCTAssertEqual(p.end(at: 11.31), .quiet, "a full stop and a capital are no new word")
+        p.words("deploy the app now", spokenEnd: 99, at: 11.3)
+        XCTAssertEqual(p.end(at: 12.55), .quiet, "a time to come counts as now")
     }
 
     func testVoiceWithoutNewWordsHoldsItOpen() {
-        var p = PauseDetector(pause: 1.6)
+        var p = PauseDetector(pause: 1.2)
         p.words("deploy the", at: 10)
-        p.voiced(at: 11.5)   // still saying a long word the engine has not written yet
-        XCTAssertFalse(p.ended(at: 12.0))
-        XCTAssertTrue(p.ended(at: 13.2))
+        p.voiced(at: 11)   // still saying a long word the engine has not written yet
+        XCTAssertFalse(p.ended(at: 12.1))
+        XCTAssertEqual(p.end(at: 12.25), .quiet)
     }
 
-    /// Code review 9: steady noise over the gate holds it open only `noiseHold` seconds past the last new word.
-    func testSteadyNoiseOnlyHoldsItOpenSoLong() {
-        var p = PauseDetector(pause: 1.6)
+    /// To-do #3255: a room that never gets quiet holds it open only so long after the last word.
+    func testANoisyRoomOnlyHoldsItOpenSoLong() {
+        var p = PauseDetector(pause: 1.2)
         p.words("deploy the app", at: 10)
         for t in stride(from: 10.0, through: 20.0, by: 0.1) { p.voiced(at: t) }
-        XCTAssertFalse(p.ended(at: 13.9))
-        XCTAssertTrue(p.ended(at: 14.2))
+        XCTAssertFalse(p.ended(at: 12.1))
+        XCTAssertEqual(p.end(at: 12.25), .noisyRoom)
     }
 
     func testNoWordsNeverEnds() {
@@ -45,20 +58,39 @@ final class HandsFreeTests: XCTestCase {
     // MARK: barge-in gate (AC3)
 
     func testGateNeedsSustainedVoice() {
-        var g = VoiceGate(thresholdDb: -35, window: 16, need: 12)
-        for _ in 0..<11 { XCTAssertFalse(g.feed(db: -20)) }
-        XCTAssertTrue(g.feed(db: -20), "12 of the last 16 buffers over the level")
-        g.reset()
-        XCTAssertFalse(g.voiced)
+        for secs in [0.1, 0.0213] {   // an iPad's buffers, and the ones asked for
+            var g = VoiceGate(follows: false)
+            var t = 0.0
+            while !g.feed(db: -20, seconds: secs), t < 2 { t += secs }
+            XCTAssertEqual(t + secs, 0.27, accuracy: 0.04, "about a quarter second of voice, whatever the buffer size")
+            t = 0
+            while g.feed(db: -60, seconds: secs), t < 2 { t += secs }
+            XCTAssertLessThan(t, 0.25)
+            g.reset()
+            XCTAssertFalse(g.voiced)
+        }
     }
 
     func testGateIgnoresAClick() {
-        var g = VoiceGate(thresholdDb: -35, window: 16, need: 12)
+        var g = VoiceGate()
         var any = false
-        for i in 0..<64 { any = g.feed(db: i % 8 == 0 ? -5 : -60) || any }   // a loud click every 8 buffers, quiet between
+        for i in 0..<64 { any = g.feed(db: i % 8 == 0 ? -5 : -60, seconds: 0.02) || any }   // a loud click every 8 buffers, quiet between
         XCTAssertFalse(any)
-        for _ in 0..<16 { g.feed(db: -40) }
-        XCTAssertFalse(g.voiced, "under the level is not voice")
+    }
+
+    /// To-do #3255: the level follows the room: a fan is not his voice, and his voice over it is.
+    func testTheGateFollowsTheRoom() {
+        for room in [-70.0, -45, -30, -22] {
+            var g = VoiceGate()
+            for i in 0..<30 { g.feed(db: room + Double(i % 3) - 1, seconds: 0.1) }
+            XCTAssertFalse(g.voiced, "room at \(room)")
+            for _ in 0..<4 { g.feed(db: max(room + 12, -48), seconds: 0.1) }
+            XCTAssertTrue(g.voiced, "a voice in a room at \(room)")
+        }
+        var barge = VoiceGate(follows: false)
+        for _ in 0..<30 { barge.feed(db: -70, seconds: 0.1) }
+        for _ in 0..<4 { barge.feed(db: -45, seconds: 0.1) }
+        XCTAssertFalse(barge.voiced, "what is left of the app's own voice never cuts it off")
     }
 
     func testLevelOfABuffer() {

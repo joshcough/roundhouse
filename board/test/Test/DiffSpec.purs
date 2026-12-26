@@ -43,11 +43,14 @@ agentFactsD :: M.Map String Int -> Array Agent -> Array String -> Array String
 agentFactsD drafts agents open = htmlFacts (AgentsPanel.render [] { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open, images: M.empty, changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], jira: { host: Nothing, rows: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: drafts, changeOne: "MR" })
 
 changes :: Array Change
-changes = fromMaybe [] (parse """{"last": 1, "changes": [
+changes = fromMaybe []
+  ( parse
+      """{"last": 1, "changes": [
   {"id": "o/p#3", "ref": "#3", "repo": "o/p", "title": "Add the form", "state": "open", "source": "form", "target": "main", "role": "mine", "depth": 0},
   {"id": "o/p#4", "ref": "#4", "repo": "o/p", "title": "Merged one", "state": "merged", "source": "old", "target": "main", "role": "mine", "depth": 0},
   {"id": "o/p#5", "ref": "#5", "repo": "o/p", "title": "A fork", "state": "open", "source": "main", "target": "main", "role": "review", "depth": 0},
-  {"id": "o/p#6", "ref": "#6", "repo": "o/p", "title": "No branch", "state": "open", "role": "mine", "depth": 0}]}""" >>= decodeChangesPage <#> _.changes.items)
+  {"id": "o/p#6", "ref": "#6", "repo": "o/p", "title": "No branch", "state": "open", "role": "mine", "depth": 0}]}""" >>= decodeChangesPage <#> _.changes.items
+  )
 
 changeFacts :: Array String
 changeFacts = htmlFacts (ChangesPanel.render { autofix: { top: Nothing, open: false, editable: true, sending: [], error: Nothing }, empty: "none", changes, checkedAt: Nothing, now: 0.0, filter: "", showEnded: true, cursor: Nothing, flash: Nothing, loaded: true, reviewName: Nothing, hidden: { repo: 0, age: 0 }, fixing: Nothing, fixSent: [], fixSending: [], fixError: Nothing, reviewsBy: FO.empty, handledBy: FO.empty, diffDrafts: FO.empty })
@@ -56,14 +59,16 @@ target :: { kind :: String, id :: String, label :: String, ref :: String, repo :
 target = { kind: "agent", id: "a1", label: "Fix the form", ref: "", repo: "p", branch: "form" }
 
 listJson :: String
-listJson = """{"mode": "worktree", "branch": "form", "base": "main", "asOf": 0, "more": 2, "total": {"files": 6, "added": 14, "removed": 3},
+listJson =
+  """{"mode": "worktree", "branch": "form", "base": "main", "asOf": 0, "more": 2, "total": {"files": 6, "added": 14, "removed": 3},
   "files": [{"path": ".env", "status": "added", "hidden": true},
             {"path": "big.txt", "added": 2500, "removed": 0, "binary": false, "status": "added", "tooBig": true},
             {"path": "src/Form.purs", "added": 12, "removed": 3, "binary": false, "status": "changed"},
             {"path": "notes.txt", "added": 2, "removed": 0, "binary": false, "status": "added", "untracked": true}]}"""
 
 fileJson :: String
-fileJson = """{"path": "src/Form.purs", "added": 1, "removed": 1, "binary": false, "status": "changed",
+fileJson =
+  """{"path": "src/Form.purs", "added": 1, "removed": 1, "binary": false, "status": "changed",
   "lines": [{"k": "h", "t": "@@ -2,3 +2,3 @@"}, {"k": "c", "o": 2, "n": 2, "t": "keep"}, {"k": "r", "o": 3, "t": "old line"}, {"k": "a", "n": 3, "t": "new line"}]}"""
 
 sheetWith :: (DiffSheet -> DiffSheet) -> DiffSheet
@@ -94,9 +99,20 @@ spec = describe "Changes on a Work or MRs row (story #322)" do
   it "AC1/AC4: the list says its counts and base; a secret is named, never opened; too big says so with its counts" do
     let f = draw (sheetWith identity) []
     map (has f)
-      [ "text=Changes: ", "text=Fix the form", "text=6 files · +14 −3 · against main · uncommitted work included", "text=Form.purs", "text=src/", "text=+12", "text=−3"
-      , "text=not shown: may hold secrets", "text=too big to show here", "text=+2500", "text=new, not committed", "text=and 2 more files not listed"
-      , "testid=board.diff.file.src/Form.purs", "text=Tap a file to read its changes and comment on a line."
+      [ "text=Changes: "
+      , "text=Fix the form"
+      , "text=6 files · +14 −3 · against main · uncommitted work included"
+      , "text=Form.purs"
+      , "text=src/"
+      , "text=+12"
+      , "text=−3"
+      , "text=not shown: may hold secrets"
+      , "text=too big to show here"
+      , "text=+2500"
+      , "text=new, not committed"
+      , "text=and 2 more files not listed"
+      , "testid=board.diff.file.src/Form.purs"
+      , "text=Tap a file to read its changes and comment on a line."
       ] `shouldEqual` replicate 14 true
     map (\l -> factsLine l) (decodeList listJson) `shouldEqual` [ "6 files · +14 −3 · against main · uncommitted work included" ]
   it "AC2: a file shows its rows with their numbers, its hunk header, and the file's comment button" do
@@ -152,9 +168,10 @@ spec = describe "Changes on a Work or MRs row (story #322)" do
     has (draw (sheetWith _ { editing = Just { anchor: { file: "x", line: Nothing, quote: "" }, text: "typed" } }) cs) "text=Send 3 comments" `shouldEqual` true
     let fileS = _ { file = Just { path: "src/Form.purs", view: maybe Reading Got (parse fileJson >>= decodeDiffFile) } }
     map (has (draw (sheetWith (fileS >>> _ { deleteAsk = Just "src/Form.purs:new:3" })) cs)) [ "text=Delete this comment?", "testid=board.diff.deleteKeep", "testid=board.diff.deleteYes" ] `shouldEqual` [ true, true, true ]
-  it "UI review: a closed Work row with comments waiting shows Changes with their count; hunk heads in words" do
+  it "UI review: a closed Work row with comments waiting says how many; hunk heads in words" do
     let rows = catMaybes [ row "a1" "agent" """, "worktree": "/made/up/wt", "branch": "form"""" ]
-    has (agentFactsD (M.singleton "a1" 2) rows []) "text=Changes · 2" `shouldEqual` true
+    has (agentFactsD (M.singleton "a1" 2) rows []) "text=2 unsent comments" `shouldEqual` true
+    has (agentFactsD (M.singleton "a1" 2) rows [ "a1" ]) "testid=ai.agents.changes.a1" `shouldEqual` true
     chipLabel 0 `shouldEqual` "Changes"
     hunkWords "@@ -1,6 +3,8 @@ fn main" `shouldEqual` "From line 3 · fn main"
     hunkWords "@@ -1 +1 @@" `shouldEqual` "From line 1"

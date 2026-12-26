@@ -13,10 +13,13 @@ import AVFoundation
     func setActive(_ on: Bool) throws
     /// Story #323: hands-free's mode (talk and listen in one session, with echo cancelling). Default: refused.
     func configureHandsFree() throws
+    /// To-do #3255: the same without echo cancelling, when that brings no sound. Default: refused.
+    func configureHandsFreePlain() throws
 }
 
 public extension DictationSessionControl {
     func configureHandsFree() throws { throw DictationError.micBusy }
+    func configureHandsFreePlain() throws { throw DictationError.micBusy }
 }
 
 /// The one owner of a host's dictation audio session (#1880: "session activation failed" on Speak). The category is set only
@@ -27,7 +30,7 @@ public extension DictationSessionControl {
     private static let log = Logger(subsystem: "BridgeChat", category: "dictation")
     private let control: DictationSessionControl
     /// The mode last set (nil: never). Set again only when the next attempt needs another one.
-    public enum Mode: Equatable, Sendable { case record, mixing, handsFree }
+    public enum Mode: Equatable, Sendable { case record, mixing, handsFree, handsFreePlain }
     public private(set) var mode: Mode?
     /// Speak's two modes as before (false: record, true: mixing); nil for never or hands-free's (plan review 7: one owner,
     /// so Speak after hands-free sets its own category again).
@@ -65,17 +68,18 @@ public extension DictationSessionControl {
         throw DictationError.micBusy
     }
 
-    /// Story #323: on for hands-free (play and record, echo cancelled). The category changes only while off; one refusal is
-    /// retried once, then `DictationError.micBusy`.
-    public func activateHandsFree() throws {
+    /// Story #323: on for hands-free (play and record, echo cancelled unless `echo` is false). The category changes only while
+    /// off; one refusal is retried once, then `DictationError.micBusy`.
+    public func activateHandsFree(echo: Bool = true) throws {
         refusals = []
+        let want: Mode = echo ? .handsFree : .handsFreePlain
         for _ in 0..<2 {
             do {
-                if mode != .handsFree {
+                if mode != want {
                     if active { try? control.setActive(false); active = false }
                     mode = nil
-                    try control.configureHandsFree()
-                    mode = .handsFree
+                    if echo { try control.configureHandsFree() } else { try control.configureHandsFreePlain() }
+                    mode = want
                 }
                 try control.setActive(true)
                 active = true
@@ -125,6 +129,9 @@ public extension DictationSessionControl {
     /// turned down. `.voiceChat` asks for Apple's echo cancelling.
     public func configureHandsFree() throws {
         try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .duckOthers])
+    }
+    public func configureHandsFreePlain() throws {
+        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
     }
     public func setActive(_ on: Bool) throws {
         try AVAudioSession.sharedInstance().setActive(on, options: .notifyOthersOnDeactivation)

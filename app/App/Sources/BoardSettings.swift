@@ -40,9 +40,11 @@ enum BoardSettings {
 
     /// Story #281: Dictation's line about the last dictation (a note; nothing to set).
     static let timingKey = "dictationTiming"
+    /// To-do #3255: hands-free's stage log, copied on his tap (a button).
+    static let handsFreeLogKey = "handsFreeLog"
     /// This device's switches the board may set: notifications, and the dictation choice's options (DictationSetting; the
     /// old switch names left with to-do #836, and a pick from the board was dropped here until to-do #1273).
-    static let prefKeys: Set<String> = ["notifications", "agentNotices", LiveActivityHost.onKey, LiveActivityHost.detailsKey, DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey]
+    static let prefKeys: Set<String> = ["notifications", "agentNotices", LiveActivityHost.onKey, LiveActivityHost.detailsKey, DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey, handsFreeLogKey]
 
     /// An address the app can use: http or https with a host.
     static func usableURL(_ s: String) -> Bool {
@@ -127,7 +129,7 @@ enum BoardSettings {
     }
 
     /// One of this device's switches as the board draws it.
-    /// `kind`: "switch"; or, for Dictation's one choice (to-do #836, DictationSetting), "note" (a line of words) and
+    /// `kind`: "switch"; "button" (to-do #3255: `status` is on it, a tap sends its key); or, for Dictation's one choice (to-do #836, DictationSetting), "note" (a line of words) and
     /// "choice" (one option of the run of choices it stands in: exactly one is on, and a tap picks it).
     struct Pref: Equatable {
         let key: String; let label: String; let help: String; let on: Bool; let status: String
@@ -350,6 +352,10 @@ final class BoardSettingsHost {
                                    textSize: BoardSettings.chosenTextSize(defaults))
     }
 
+    /// Puts words on the clipboard, on his tap only (tests swap it: never the real one).
+    var copy: (String) -> Void = { UIPasteboard.general.string = $0 }
+    private var copiedLog = false
+
     /// Does this app dictate? The recognizer says so when it is made (`DictationPrivacy.offered`); a UI test's scripted
     /// engine stands in for it. A unit test sets this.
     var dictationOffered: () -> Bool = { DictationPrivacy.offered || (UITestLaunch.active && BoardDictation.offered) }
@@ -373,6 +379,11 @@ final class BoardSettingsHost {
         if dictationOffered(), let line = DictationTiming.line(defaults) {
             out.append(.init(key: BoardSettings.timingKey, label: line, help: "", on: false, status: "", kind: "note"))
         }
+        if HandsFreeLog.sessions(defaults).isEmpty == false {
+            out.append(.init(key: BoardSettings.handsFreeLogKey, label: "Hands-free log", help: "What the last \(HandsFreeLog.keep) hands-free sessions did: times and numbers, none of your words. Paste it into the chat when hands-free goes wrong.",
+                             on: false, status: copiedLog ? "Copied" : "Copy", kind: "button"))
+        }
+        copiedLog = false
         return out
     }
 
@@ -380,6 +391,7 @@ final class BoardSettingsHost {
         switch key {
         case "notifications": await BridgePush.shared.setNotifications(on: on)
         case "agentNotices": await AgentNotices.shared.setOn(on)
+        case BoardSettings.handsFreeLogKey: if let t = HandsFreeLog.text(defaults) { copy(t); copiedLog = true }
         case LiveActivityHost.onKey, LiveActivityHost.detailsKey: await LiveActivityHost.shared.set(key, on)
         default: DictationSetting.set(key, on, defaults)
         }

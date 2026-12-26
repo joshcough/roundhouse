@@ -6,82 +6,133 @@ import Observation
 // listen, stop words, cards) is the board's pure state machine; here are the pieces a page cannot do, kept pure where
 // they can be so they run in `swift test` with no microphone and no voice.
 
-/// When an utterance is over: with at least one word heard, `pause` seconds after the later of the last change of the
-/// words and the last voiced audio (so a slow word still being said holds it open).
+/// When an utterance is over, judged by the words the recogniser gives (to-do #3255): with at least one word heard, `pause`
+/// seconds after the last word was said, or after his voice when that lasts longer (a slow word still being said). In a
+/// noisy room the voice seems never to end, so nothing holds an utterance open longer than `most` beyond that.
 public struct PauseDetector: Equatable, Sendable {
     /// Seconds of quiet that end an utterance. UserDefaults `handsFreePause` (0.8 to 5) overrides it on a device.
     public var pause: Double
     private var text = ""
-    private var lastChange: Double?
+    private var lastWord: Double?      // when his newest word ended
+    private var lastChange: Double?    // when the words last changed here (they come a moment after he said them)
     private var lastVoiced: Double?
 
     public init(pause: Double = PauseDetector.defaultPause) { self.pause = pause }
 
-    public static let defaultPause = 1.6
+    /// The words themselves come 0.3 to 0.6 s after they are said, so this is about 1.3 to 1.6 s of quiet (tools/hands-free-replay.sh).
+    public static let defaultPause = 1.0
     public static var tuned: Double {
         let v = UserDefaults.standard.double(forKey: "handsFreePause")
         return v >= 0.8 && v <= 5 ? v : defaultPause
     }
+    /// The longest an utterance stays open after its last word, whatever the room sounds like, beyond `pause`.
+    public static let most = 1.0
+    /// Words that changed this recently may still be changing.
+    public static let settle = 0.5
+    /// From this much quiet on the screen says that it is about to send.
+    public static let endingAfter = 0.6
 
-    public mutating func reset() { text = ""; lastChange = nil; lastVoiced = nil }
-    /// The words so far (the whole text, as the engine's partials are).
-    public mutating func words(_ t: String, at now: Double) {
-        if t != text { text = t; lastChange = now }
+    /// Why an utterance ended (the stage log): quiet, or the last word was long ago while the room stayed loud.
+    public enum End: String, Sendable { case quiet, noisyRoom }
+
+    public mutating func reset() { text = ""; lastWord = nil; lastChange = nil; lastVoiced = nil }
+
+    /// The words so far (the whole text, as the engine's partials are). `spokenEnd`: when the newest was said, if the engine
+    /// tells. A full stop or a capital that comes after the pause is no new word.
+    public mutating func words(_ t: String, spokenEnd: Double? = nil, at now: Double) {
+        let n = HandsFreeSpeech.normal(t)
+        guard n != text else { return }
+        text = n
+        lastChange = now
+        lastWord = max(lastWord ?? 0, min(spokenEnd ?? now, now))
     }
     /// A buffer the gate called voice.
     public mutating func voiced(at now: Double) { lastVoiced = now }
 
-    /// Story #323 (code review 9): steady noise (a car, music) keeps the gate open, so the voice only holds an utterance open for
-    /// `noiseHold` more seconds after the last new word.
-    public static let noiseHold = 2.5
-    public func ended(at now: Double) -> Bool {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let c = lastChange else { return false }
-        return now - max(c, lastVoiced ?? 0) >= pause || now - c >= pause + Self.noiseHold
+    public var hasWords: Bool { !text.isEmpty }
+
+    public func end(at now: Double) -> End? {
+        guard hasWords, let w = lastWord, let c = lastChange, now - c >= Self.settle else { return nil }
+        if now - max(w, lastVoiced ?? 0) >= pause { return .quiet }
+        return now - w >= pause + Self.most ? .noisyRoom : nil
+    }
+    public func ended(at now: Double) -> Bool { end(at: now) != nil }
+
+    /// Quiet after words: it is about to be sent.
+    public func ending(at now: Double) -> Bool {
+        guard hasWords, let w = lastWord else { return false }
+        return now - max(w, lastVoiced ?? 0) >= Self.endingAfter
     }
 }
 
-/// Voice or not, from each microphone buffer's level: voiced when `need` of the last `window` buffers are over
-/// `thresholdDb` (about 250 of 340 ms at 1024-frame buffers), so a click or a door is not his voice.
+/// Voice or not, from each microphone buffer's level: voiced when at least `need` of the last `window` seconds were over the
+/// level, so a click or a door is not his voice. Counted in seconds (to-do #3255): an iPad gives 100 ms buffers whatever
+/// size was asked for, and 12 of 16 of those were 1.2 s of shouting, not the 0.25 s meant.
+///
+/// The level follows the room: it is `overRoom` dB over the quietest tenth of the last seconds. A fixed one called a fan or a
+/// car his voice, for ever, and called a soft voice nothing.
 public struct VoiceGate: Equatable, Sendable {
+    /// The level until the room is known, and the lowest one for a barge-in (what is left of the app's own voice is under it).
     public var thresholdDb: Double
-    public let window: Int
-    public let need: Int
-    private var recent: [Bool] = []
+    /// `false`: never under `thresholdDb` (a barge-in).
+    public let follows: Bool
+    public let window: Double
+    public let need: Double
+    private struct Bit: Equatable, Sendable { var db: Double; var on: Bool; var seconds: Double }
+    private var recent: [Bit] = []
+    private var room: [Bit] = []
 
-    public init(thresholdDb: Double = VoiceGate.defaultDb, window: Int = 16, need: Int = 12) {
-        self.thresholdDb = thresholdDb; self.window = window; self.need = need
+    public init(thresholdDb: Double = VoiceGate.defaultDb, follows: Bool = true, window: Double = 0.35, need: Double = 0.24) {
+        self.thresholdDb = thresholdDb; self.follows = follows; self.window = window; self.need = need
     }
 
     public static let defaultDb = -35.0
+    static let overRoom = 9.0, lowest = -52.0, highest = -12.0, roomSeconds = 8.0, roomKnownAfter = 0.5
     /// UserDefaults `handsFreeGateDb` (-60 to -10) overrides the level on a device.
     public static var tunedDb: Double {
         let v = UserDefaults.standard.double(forKey: "handsFreeGateDb")
         return v >= -60 && v <= -10 ? v : defaultDb
     }
 
+    /// Forgets the voice, not the room.
     public mutating func reset() { recent = [] }
+
+    /// How loud the room is with nobody talking (nil: not known yet).
+    public var roomDb: Double? {
+        guard room.reduce(0, { $0 + $1.seconds }) >= Self.roomKnownAfter else { return nil }
+        let s = room.map(\.db).sorted()
+        return s[s.count / 10]
+    }
+    public var level: Double {
+        guard let r = roomDb else { return thresholdDb }
+        let l = min(Self.highest, max(Self.lowest, r + Self.overRoom))
+        return follows ? l : max(thresholdDb, l)
+    }
 
     /// One buffer's level; true while the voice is on.
     @discardableResult
-    public mutating func feed(db: Double) -> Bool {
-        recent.append(db > thresholdDb)
-        if recent.count > window { recent.removeFirst(recent.count - window) }
+    public mutating func feed(db: Double, seconds: Double) -> Bool {
+        guard seconds > 0 else { return voiced }
+        recent.append(Bit(db: db, on: db > level, seconds: seconds))
+        while recent.count > 1, recent.dropFirst().reduce(0, { $0 + $1.seconds }) >= window { recent.removeFirst() }
+        room.append(Bit(db: db, on: false, seconds: seconds))
+        var all = room.reduce(0) { $0 + $1.seconds }
+        while all > Self.roomSeconds, room.count > 1 { all -= room.removeFirst().seconds }
         return voiced
     }
 
-    public var voiced: Bool { recent.filter { $0 }.count >= need }
+    public var voiced: Bool { recent.reduce(0) { $0 + ($1.on ? $1.seconds : 0) } >= need }
 
     /// A buffer's RMS in dBFS (first channel; float samples). Silence is -160.
     public static func level(_ b: AVAudioPCMBuffer) -> Double {
         guard let ch = b.floatChannelData, b.frameLength > 0 else { return -160 }
-        let n = Int(b.frameLength)
-        var sum: Float = 0
-        let p = ch[0]
-        for i in 0..<n { sum += p[i] * p[i] }
-        return level(rms: Double((sum / Float(n)).squareRoot()))
+        return level(rms: Double(MonoMic.rms(ch[0], Int(b.frameLength), b.stride)))
     }
 
     public static func level(rms: Double) -> Double { rms > 0 ? max(-160, 20 * log10(rms)) : -160 }
+
+    /// For the little bar on the screen: 0 (silence) to 1 (loud).
+    public static func bar(_ db: Double) -> Double { min(1, max(0, (db + 60) / 45)) }
 }
 
 /// Buffers held while no recogniser takes them (the recogniser starts a moment after it is asked for: the permission

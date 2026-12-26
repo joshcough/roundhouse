@@ -11,6 +11,7 @@ import Component.Action (Action)
 import Bridge.Types.Watcher (decodeBridgeHost)
 import Component.AgentsHelpers (WorkView, chevText, endedText, finishedRows, sentenceParts, finishedLine, groupOf, groups, jobStatus, justFinished, line, searchHint, stepParts)
 import Component.AgentsPanel as AgentsPanel
+import Component.WorkRows (expandKeys)
 import Component.Refs (refCtx)
 import Data.Array (elem, filter, length, mapMaybe, zip)
 import Data.Argonaut.Core (Json, toArray, toObject, toNumber, toString, stringify)
@@ -134,42 +135,37 @@ spec = describe "Work panel tidy-ups (to-do #932)" do
     case stoppedRow "s1" (now - 2.0 * minute) "agent" of
       Just a -> textsUnderImpl "ai.agents.finishedAt.s1" (AgentsPanel.render [] (props "finished" [ a ])) `shouldEqual` [ "Stopped", " · ", "10:40 AM" ]
       Nothing -> fail "the row does not decode"
-  it "the model and its ▾ are one piece; a step's times are their own unbreakable parts" do
-    textsUnderImpl "ai.agents.modelChev.w1" (AgentsPanel.render [] (props "now" (rows [ workingRow ]))) `shouldEqual` [ "claude-opus-5-5", "Details ▾" ]
-  it "to-do #980: a Work row's opener ends in a word, not a bare ▾ (Details ▾ closed, Details ▴ open)" do
+  it "to-do #980: a Finished row's opener ends in a word, not a bare ▾; a step's times are their own unbreakable parts" do
     chevText false `shouldEqual` "Details ▾"
     chevText true `shouldEqual` "Details ▴"
     case workingRow of
       Just a -> stepParts 0.0 now a "uploading build 41" `shouldEqual` { text: "uploading build 41", times: [ "set 10:41 AM", "just now" ] }
       Nothing -> fail "the row does not decode"
-    textsUnderImpl "ai.agents.step.w1" (AgentsPanel.render [] (props "now" (rows [ workingRow ]))) `shouldEqual` [ "uploading build 41", " · ", "set 10:41 AM", " · ", "just now" ]
-  it "to-do #1003: a Work row's buttons end its status line (the right column), never a line of their own; started is on that line" do
+    textsUnderImpl "ai.agents.step.w1" (AgentsPanel.render [] ((props "now" (rows [ workingRow ])) { open = [ "w1" ] })) `shouldEqual` [ "uploading build 41", " · ", "set 10:41 AM", " · ", "just now" ]
+  it "to-do #3293: an opened row has its buttons first, then its status line with when it started and the model" do
     let
       stopRow = agent """{"id": "w1", "label": "Piano store build", "model": "claude-opus-5-5", "state": "running", "worker": "agent", "startedAt": 1796985000000, "status": "uploading build 41", "stepAt": 1796985700000, "actions": ["pause", "stop"], "show": {"group": "working", "kind": "working", "tone": "green", "line": "Working", "step": true}}"""
       stepsRow = agent """{"id": "s1", "label": "Code host", "model": "opus", "state": "running", "worker": "agent", "startedAt": 1796985000000, "actions": ["pause", "stop"], "steps": [{"text": "a", "done": true}, {"text": "b", "done": false}, {"text": "c", "done": false}], "show": {"group": "working", "kind": "working", "tone": "green", "line": "Step 2 of 3", "step": false, "bar": {"done": 1, "total": 3, "open": false}}}"""
       lookRow = agent """{"id": "k1", "label": "Board row actions", "model": "opus", "state": "running", "worker": "agent", "startedAt": 1796985000000, "actions": ["pause", "stop"], "show": {"group": "look", "kind": "refused", "tone": "orange", "line": "Refused: Bash: git push", "step": false}}"""
-      html = AgentsPanel.render [] (props "now" (rows [ stopRow, stepsRow, lookRow, pausedRow, queuedRow ]))
+      html = AgentsPanel.render [] ((props "now" (rows [ stopRow, stepsRow, lookRow, pausedRow, queuedRow ])) { open = expandKeys })
       under id = textsUnderImpl id html
       f = htmlFacts html
-    -- one status line: the sentence, the step, when it started, its buttons with its last word (the walk lists a shared
-    -- separator node once)
-    under "ai.agents.status.w1" `shouldEqual` [ "Working", " · ", "uploading build 41", " · ", "set 10:41 AM", " · ", "just now", "started ", "10:30 ", "AM", "Stop", "Reply" ]
-    -- to-do #1957: each row ends with its Reply (drawn on a touch screen only, where the floating "↩" is not)
-    under "ai.agents.buttons.w1" `shouldEqual` [ "Stop", "Reply" ]
-    under "ai.agents.buttons.p1" `shouldEqual` [ "Resume", "Stop", "Reply" ]
-    under "ai.agents.buttons.k1" `shouldEqual` [ "Stop", "Ask Claude", "Reply" ]
-    under "ai.agents.status.q1" `shouldEqual` [ "Waiting its turn", " · ", "added ", "10:30 ", "AM", "Reply" ]
-    -- a running row is three lines: its head, the status line, the progress bar
-    for_ [ "testid=ai.agents.status.s1", "testid=ai.agents.progress.s1", "testid=ai.agents.buttons.s1" ] \x -> { x, has: elem x f } `shouldEqual` { x, has: true }
-    -- each button once, inside its status line (no second, separate line of them)
+    -- (the walk lists a shared separator node once)
+    under "ai.agents.status.w1" `shouldEqual` [ "Working", " · ", "uploading build 41", " · ", "set 10:41 AM", " · ", "just now", "started 10:30 AM", "claude-opus-5-5" ]
+    under "ai.agents.buttons.w1" `shouldEqual` [ "Stop", "Reply", "Ask Claude" ]
+    under "ai.agents.buttons.p1" `shouldEqual` [ "Resume", "Stop", "Reply", "Ask Claude" ]
+    under "ai.agents.buttons.k1" `shouldEqual` [ "Stop", "Reply", "Ask Claude" ]
+    -- its line: how far, and the bar
+    under "ai.agents.steps-of.s1" `shouldEqual` [ "1 of 3" ]
+    -- each button once
     length (filter (_ == "testid=ai.agents.stop.w1") f) `shouldEqual` 1
   it "to-do #1003: an opened row's Hide rows like this and This is wrong end its details' first heading line" do
     case workingRow of
       Just a -> do
         let
-          html = AgentsPanel.render [] ((props "now" [ a { brief = "Do it." } ]) { open = [ "w1" ] })
+          html = AgentsPanel.render [] ((props "now" [ a { brief = "Do it." } ]) { open = [ "w1", "more:w1" ] })
         textsUnderImpl "ai.agents.detailsActions.w1" html `shouldEqual` [ "This is wrong" ]
-        textsUnderImpl "ai.agents.buttons.w1" html `shouldEqual` [ "Ask Claude", "Reply" ]
+        textsUnderImpl "ai.agents.buttons.w1" html `shouldEqual` [ "Reply", "Ask Claude" ]
       Nothing -> fail "the row does not decode"
   it "the Finished search box's words fit a phone; what it searches is in its hover" do
     (S.length searchHint.placeholder <= 22) `shouldEqual` true

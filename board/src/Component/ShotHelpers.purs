@@ -12,6 +12,7 @@ module Component.ShotHelpers
   , FileRef
   , picture
   , screenshot
+  , joining
   , trayPictures
   , trayId
   , trayLabel
@@ -20,6 +21,7 @@ module Component.ShotHelpers
   , shotLine
   , outgoing
   , outgoingAll
+  , outgoingShots
   , captured
   , shotFromOf
   , shotPlace
@@ -51,7 +53,7 @@ module Component.ShotHelpers
 
 import Prelude
 
-import Data.Array (catMaybes, filter, head, length, mapMaybe, null)
+import Data.Array (catMaybes, filter, head, length, mapMaybe, nub, null)
 import Data.Array (index, mapWithIndex, take, takeWhile) as A
 import Data.Int (ceil, floor, round) as I
 import Data.Int (pow, toNumber)
@@ -102,16 +104,23 @@ type Shot =
   -- | story #512: a screenshot the app took by itself says where it is from, and stays on this device until Send
   , from :: Maybe { short :: String, whole :: String }
   , held :: Boolean
+  -- | to-do #3266: the camera button's, joined to the message: the inside of its own "(shot from: …)" line
+  , place :: Maybe String
   }
 
 -- | A picture in the tray (as before story #277).
 picture :: Int -> String -> Shot
-picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing, sent: -1.0, tries: 0, retryAt: 0.0, why: "", again: true, full: "", from: Nothing, held: false }
+picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: Nothing, sent: -1.0, tries: 0, retryAt: 0.0, why: "", again: true, full: "", from: Nothing, held: false, place: Nothing }
 
 -- | Story #512: a screenshot the app took when he pressed the device's screenshot buttons. He may have wanted it only in
 -- | Photos, so nothing of it leaves the device before he presses Send (release).
 screenshot :: Int -> String -> { short :: String, whole :: String } -> Shot
 screenshot n url from = (picture n url) { from = Just from, held = true }
+
+-- | To-do #3266: the camera button's, while words or a picture were in the message box: it joins them. He asked for it to
+-- | go to Claude, so it goes up at once like a picture he picked. place: CaptureHelpers.shotFrom.
+joining :: Int -> String -> { short :: String, whole :: String } -> String -> Shot
+joining n url from place = (picture n url) { from = Just from, place = Just place }
 
 -- | To-do #3253: the tray's pictures as the full-screen viewer opens them (files are not pictures): a name of its own
 -- | for each, and the best copy at hand (the tile's own is small; `full` once it is made ready).
@@ -146,27 +155,49 @@ outgoing text paths = outgoingAll text paths []
 -- | His words, each picture's line, then each file's line (the bridge's own, as it answered the upload); words-less:
 -- | "(screenshot only)" for pictures alone, "(file only)" when a file is in it.
 outgoingAll :: String -> Array String -> Array String -> String
-outgoingAll text paths lines
-  | null paths && null lines = text
-  | otherwise = (if text /= "" then text else if null lines then "(screenshot only)" else "(file only)") <> foldMap (\p -> "\n" <> shotLine p) paths <> foldMap (\l -> "\n" <> l) lines
+outgoingAll text paths = outgoingLines text (map shotLine paths)
+
+outgoingLines :: String -> Array String -> Array String -> String
+outgoingLines text pics lines
+  | null pics && null lines = text
+  | otherwise = (if text /= "" then text else if null lines then "(screenshot only)" else "(file only)") <> foldMap (\l -> "\n" <> l) (pics <> lines)
+
+-- | The tray's message: a screenshot that joined it says where it is from, right over its own picture's line.
+outgoingShots :: String -> Array Shot -> String
+outgoingShots text shots = outgoingLines text (mapMaybe pic shots) (fileLines shots)
+  where
+  pic s = if isJust s.file then Nothing else s.path <#> \p -> maybe "" (\f -> fromLine f <> "\n") s.place <> shotLine p
+
+fromLine :: String -> String
+fromLine f = "(shot from: " <> f <> ")"
 
 -- | Story #512: one screenshot sent from another screen (Component.Capture): his note, where it is from
 -- | (CaptureHelpers.shotFrom), then the picture's line.
 captured :: { note :: String, from :: String, path :: String } -> String
-captured c = (if S.trim c.note == "" then "(screenshot only)" else S.trim c.note) <> "\n(shot from: " <> c.from <> ")\n" <> shotLine c.path
+captured c = (if S.trim c.note == "" then "(screenshot only)" else S.trim c.note) <> "\n" <> fromLine c.from <> "\n" <> shotLine c.path
 
 -- | The "(shot from: …)" line, only right over a picture's line (words he typed that look like it stay his words). The
 -- | same pattern in BridgeChat ShotText and bridge/shot-lines.mjs (tests/fixtures/parity/shots.json).
 fromRe :: Maybe Regex
 fromRe = hush (regex "\\n\\(shot from: ([^)\\n]*)\\)(?=\\n\\(screenshot: [^)\\n]*\\))" noFlags)
 
--- | Where a message's screenshot is from, the whole of it ("Work, Now; 390 by 844").
+-- | The same, every one of them: several screenshots can have joined one message (to-do #3266).
+fromAllRe :: Maybe Regex
+fromAllRe = hush (regex "\\n\\(shot from: ([^)\\n]*)\\)(?=\\n\\(screenshot: [^)\\n]*\\))" global)
+
+-- | Where a message's screenshot is from, the whole of it ("Work, Now; 390 by 844"); the first one's when it has several.
 shotFromOf :: String -> Maybe String
 shotFromOf s = fromRe >>= \re -> match re s >>= \g -> join (NEA.index g 1)
 
--- | The place alone, for the caption under the picture ("Work, Now").
+-- | The place alone, for the caption under the picture ("Work, Now"); several: each once ("Work, Now and Plan").
 shotPlace :: String -> Maybe String
-shotPlace s = shotFromOf s <#> \f -> maybe f (\i -> S.take i f) (S.indexOf (S.Pattern "; ") f)
+shotPlace s = case nub (map place (mapMaybe from lines)) of
+  [] -> Nothing
+  ps -> Just (joinWith " and " ps)
+  where
+  lines = maybe [] NEA.toArray (fromAllRe >>= \re -> match re s)
+  from l = l >>= \x -> shotFromOf (x <> "\n(screenshot: )")
+  place f = maybe f (\i -> S.take i f) (S.indexOf (S.Pattern "; ") f)
 
 -- | The uploaded files' lines, in tray order.
 fileLines :: Array Shot -> Array String
@@ -236,7 +267,7 @@ shotWords s =
     if not hit then s
     else
       let
-        noFrom = maybe s (\re -> replace re "" s) fromRe
+        noFrom = maybe s (\re -> replace re "" s) fromAllRe
         noShots = maybe noFrom (\re -> replace re "" noFrom) lineRe
         head = S.trim (maybe noShots (\re -> replace re "" noShots) fileLineRe)
       in
@@ -347,7 +378,7 @@ canSendWith :: { draft :: String, sending :: Boolean, shots :: Array Shot, maxCh
 canSendWith c =
   not c.sending && not (uploading c.shots) && null (filter (\s -> isJust s.error && isNothing s.file) c.shots)
     && (S.trim c.draft /= "" || not (null (ready c.shots)) || not (null (fileLines c.shots)))
-    && CU.length (outgoingAll (S.trim c.draft) (ready c.shots) (fileLines c.shots)) <= c.maxChars -- UTF-16 units, as the bridge counts (to-do #195)
+    && CU.length (outgoingShots (S.trim c.draft) c.shots) <= c.maxChars -- UTF-16 units, as the bridge counts (to-do #195)
 
 -- | The note when he gave more than fit (kept: how many did).
 tooMany :: Int -> String

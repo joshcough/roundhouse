@@ -363,7 +363,7 @@ render p =
         [ case sh.file of
             Just f -> fileChip f.name (sizeText f.size)
             -- to-do #3253: a tap opens it full screen, the tray's other pictures a swipe away
-            Nothing -> HH.button [ cls [ "shot-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ViewImage (map _.pic tray) (fromMaybe 0 (Data.Array.findIndex (\t -> t.n == sh.n) tray)), HP.title "Open full screen", HP.attr (HH.AttrName "aria-label") (trayLabel sh <> ": open full screen"), testId ("ai.chat.shot." <> show sh.n <> ".open") ]
+            Nothing -> HH.button [ cls [ "shot-open" ], HP.id ("shot-open-" <> show sh.n), HP.type_ HP.ButtonButton, HE.onClick \_ -> ViewImage (map _.pic tray) (fromMaybe 0 (Data.Array.findIndex (\t -> t.n == sh.n) tray)), HP.title "Open full screen", HP.attr (HH.AttrName "aria-label") (trayLabel sh <> ": open full screen"), testId ("ai.chat.shot." <> show sh.n <> ".open") ]
               [ HH.img [ HP.src sh.url, HP.alt (trayLabel sh) ] ]
         , HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title ("Take this " <> what <> " off"), HP.attr (HH.AttrName "aria-label") ("Take this " <> what <> " off"), testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.span [ cls [ "shot-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ] ]
         , if badge == "" then HH.text ""

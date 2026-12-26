@@ -66,7 +66,7 @@ try {
     if (!phone) say(await js(`document.getElementById("composer").contains(document.activeElement) || document.activeElement.id === "composer"`), `${T}: the focus stays in the box`, await js("document.activeElement.className"));
     if (!phone) await b.send("Input.insertText", {text: "cut "}); await sleep(250);
     say(await draft() === words, `${T}: the caret stayed where it was`, await draft());
-    say(await js(`!${q("board.shotSaid")} && ${q("board.shotHeard")}.textContent === "Added to your message"`), `${T}: Chat in front: no line, VoiceOver hears it`);
+    say(await js(`!${q("board.shotSaid")} && ${q("board.shotHeard")}.textContent === "Added to your message" && ${q("board.capture")}.title === "Add a screenshot to your message"`), `${T}: Chat in front: no line, VoiceOver hears it`);
     say((await tiles())[0]?.match(phone ? /Chat/ : /\d lanes/), `${T}: the tile says where it is from`, await tiles());
     await png(`${T}-chat-tile`);
     // Chat not in front (another tab; where Chat is always beside it, Settings over it): the line, Undo, Open
@@ -84,8 +84,18 @@ try {
     await back(); say((await tiles()).length === 1 && await draft() === words, `${T}: Undo took off that tile alone`, await tiles());
     await away(); await press(cam, v.touch); await until(q("board.shotSaid.go")); await sleep(300);
     await press("board.shotSaid.go", v.touch); await sleep(500);
+    say(await js(`document.activeElement.matches(".shot-tray .shot:last-child .shot-open")`), `${T}: and the focus is on the picture`, await js("document.activeElement.className"));
     say(await tile(2) && await js(`!!document.getElementById("composer").getClientRects().length`), `${T}: a tap on the line opens Chat`, await tiles());
     await png(`${T}-two-tiles`);
+    // the keyboard: the camera keeps the focus; the line stays while the focus is in it, and goes once Chat is in front
+    await away(); await b.evalJs(`document.getElementById("${btn}").focus()`);
+    for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", {type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined});
+    await until(q("board.shotSaid.undo")); await sleep(300);
+    say(await js(`document.activeElement.id === "${btn}"`), `${T}: Enter on the camera: the focus stays on it`, await js("document.activeElement.outerHTML.slice(0, 80)"));
+    if (T === "mouse") { await b.evalJs(`${q("board.shotSaid.undo")}.focus()`); await sleep(8500); say(await js(`document.activeElement === ${q("board.shotSaid.undo")}`), `${T}: the line waits while the focus is in it`); }
+    await back(); await sleep(200);
+    say(await js(`!${q("board.shotSaid")}`), `${T}: back in Chat by himself: the line is gone`);
+    await tile(3); await b.evalJs(`document.querySelector(".shot-tray .shot:last-child .shot-remove").click()`); await tile(2);
     await b.evalJs(`${q("ai.chat.shots")}.querySelector(".shot-open").click()`);
     say(await until(q("board.picViewer.img"), 2000), `${T}: the tile opens full screen`);
     await b.evalJs(`${q("board.picViewer.close")}.click()`); await sleep(200);

@@ -27,8 +27,9 @@ import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
 import Web.Event.Event (EventType(..))
 
--- | why: it can take no picture now (CaptureHelpers.tapRefusal). No Camera at all: nothing here takes or sends one.
-type Camera = { why :: Maybe String }
+-- | why: it can take no picture now (CaptureHelpers.tapRefusal); joins: its picture goes into the message he is writing
+-- | (CaptureHelpers.joins). No Camera at all: nothing here takes or sends one.
+type Camera = { why :: Maybe String, joins :: Boolean }
 
 -- | The tab row's.
 barButton :: forall w. Camera -> HH.HTML w Action
@@ -43,7 +44,7 @@ beside camera place close = case camera of
 -- | A camera in a viewfinder's corners. While a capture is open or on its way it is shown disabled, and says why. place:
 -- | the sheet it is in ("" for the tab row): several can be on the page at once, one over the other.
 button :: forall w. String -> Camera -> HH.HTML w Action
-button place { why } =
+button place { why, joins } =
   HH.button
     [ HP.id btnId, cls [ "capture-btn" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HE.onClick \_ -> CaptureTap btnId, HP.disabled (isJust why), testId ("board.capture" <> (if place == "" then "" else "." <> place)), HP.title words, HP.attr (HH.AttrName "aria-label") words ]
     [ SE.svg [ SA.viewBox 0.0 0.0 24.0 24.0, SA.width 24.0, SA.height 24.0, HP.attr (HH.AttrName "aria-hidden") "true" ]
@@ -55,7 +56,7 @@ button place { why } =
     ]
   where
   btnId = "capture-btn" <> (if place == "" then "" else "-" <> place)
-  words = fromMaybe "Send a screenshot to Claude" why
+  words = fromMaybe (if joins then "Add a screenshot to your message" else "Send a screenshot to Claude") why
   stroke d = SE.path [ HP.attr (HH.AttrName "d") d, SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.5, HP.attr (HH.AttrName "stroke-linecap") "round", HP.attr (HH.AttrName "stroke-linejoin") "round" ]
 
 -- | The capture's name among the board's pictures (the full-screen viewer).

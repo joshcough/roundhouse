@@ -20,6 +20,10 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--status-clear [--app <id>] [--msg <n>]`
 - `--deploy-in [<seconds>] [--app <id>]`
 - `--deploy-wait [--app <id>]`
+- `--install-ask <app> --device <name> --version <version>`
+- `--install-done <app> --device <name> --version <version>`
+- `--install-go [<app>] [--device <name>]`
+- `--installs [--json]`
 
 ## The Agents panel
 

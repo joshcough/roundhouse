@@ -25,7 +25,7 @@ rows :: Array Agent
 rows = [ job "b1" "stalled", job "b2" "waiting", job "b3" "working", worker, storyWorker ]
 
 phone :: AgentsPanel.Phone
-phone = { on: true, filtersOpen: false, bgOpen: false, menu: Nothing, procs: Nothing }
+phone = { on: true, filtersOpen: false, bgOpen: false, menu: Nothing, procs: Nothing, installs: Nothing }
 
 at :: Array String -> String -> Int
 at f x = fromMaybe (-1) (elemIndex x f)

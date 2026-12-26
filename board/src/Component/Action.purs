@@ -4,6 +4,7 @@ module Component.Action
   ) where
 
 import Bridge.Types.Diff (Anchor, DiffTarget)
+import Bridge.Types.Installs (Change) as Installs
 import Component.BoardHelpers (Pane)
 import Data.Argonaut.Core (Json)
 import Component.ChatHelpers (DictIn, Reply)
@@ -301,6 +302,7 @@ data Action
   | HideLane Lane
   -- | To-do #1007: "Hide this tab" in a lane's ⋯ (off the lane bar on every device of this bridge) and Settings >
   -- | General > Hidden tabs' Show
+  | InstallsSet Installs.Change -- to-do #3300: when new versions go on, a pause, or Install on what waits
   | HideTab Lane
   | ShowTab Lane
   | LaneMenu Lane

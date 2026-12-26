@@ -26,7 +26,7 @@ import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
-import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, stopProcesses, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, stopProcesses, installsPost, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.Capture as CaptureView
 import Component.CaptureHelpers as Capture
 import Component.Speak (Speak)
@@ -52,6 +52,8 @@ import Bridge.Types.Change (Change, decodeChangesPage, isLive)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Process (Processes, decodeProcesses)
+import Component.Installs (tabCount) as InstallsView
+import Bridge.Types.Installs (Change(..), Installs, decodeInstalls, told) as Installs
 import Component.ProcessesList (openReplies, processesDue, stopIds, stopKeyOf, stoppedText)
 import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeGhLine, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
@@ -486,6 +488,8 @@ type State =
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
   , processes :: Maybe Processes -- story #569: GET /v1/processes, the Work view's Processes list (Nothing: an older bridge)
   , processesAt :: Maybe Number
+  , installs :: Maybe Installs.Installs -- to-do #3300: with GET /v1/watchers (Nothing: an older bridge)
+  , installsError :: Maybe String
   , bridgeHost :: Maybe BridgeHost -- to-do #974: the code host, from the same answer (lane names, the Plan lane)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
@@ -769,6 +773,8 @@ initialState i =
   , watchersAt: Nothing
   , processes: Nothing
   , processesAt: Nothing
+  , installs: Nothing
+  , installsError: Nothing
   , watcherPage: Nothing
   , watcherError: Nothing
   , codeHostError: Nothing
@@ -1131,7 +1137,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, ownUi: { form: s.ownForm, deleting: s.ownDeleting }, addons: s.addonsPage, addonsError: s.addonsError, tokens: map (\t -> t { plan = map (_ { pacing = s.status >>= _.plan >>= _.pacing }) t.plan }) s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript, messageBox: { on: s.richBox, works: s.richWorks } }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, ownUi: { form: s.ownForm, deleting: s.ownDeleting }, addons: s.addonsPage, addonsError: s.addonsError, tokens: map (\t -> t { plan = map (_ { pacing = s.status >>= _.plan >>= _.pacing }) t.plan }) s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript, messageBox: { on: s.richBox, works: s.richWorks }, installs: map { list: _, error: s.installsError, tz: s.tz } s.installs }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1164,7 +1170,11 @@ laneBar s =
         _ -> SelectPane p
     in
       HH.button [ cls [ "tab", clsIf on "on", clsIf (p == s.tab) "sel", "tab-" <> paneSlug p ], HP.id ("lanetab-" <> paneSlug p), HP.type_ HP.ButtonButton, HE.onClick \_ -> tap, testId ("board.tab." <> paneSlug p), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false") ]
-        ([ HH.text (paneTitle s p) ] <> (if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else []) <> reviewsBadge p)
+        ([ HH.text (paneTitle s p) ] <> (if p == Chat && not on && n > 0 then [ HH.span [ cls [ "badge" ], testId "board.tab.chat.count" ] [ HH.text (show n) ] ] else []) <> reviewsBadge p <> installsBadge p)
+  -- to-do #3300: how many new versions wait for his Install (Show me a button), in the guide's gold
+  installsBadge p = case p, maybe 0 (InstallsView.tabCount s.now) s.installs of
+    Agents, k | k > 0 -> let words = show k <> (if k == 1 then " new version" else " new versions") <> " ready to install" in [ HH.span [ cls [ "badge" ], testId "board.tab.work.installs", HP.attr (HH.AttrName "role") "img", HP.title words, HP.attr (HH.AttrName "aria-label") words ] [ HH.text (show k) ] ]
+    _, _ -> []
   -- story #178: the PRs/MRs chip's red count of open Reviews to-dos (new comments on his changes), on screen or not; the
   -- bridge counts them (todos counts.reviews). Red, not the guide's gold badge: the story asks for red; a number and words.
   reviewsBadge p = case p, TH.reviewsBadge (projCounts s) of
@@ -1626,7 +1636,7 @@ projectEntries s =
     Proj.entries f.ctx s.project f.repos
 
 workPhone :: State -> AgentsPanel.Phone
-workPhone s = { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu, procs: s.processes }
+workPhone s = { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu, procs: s.processes, installs: map { list: _, error: s.installsError } s.installs }
 
 -- | The Work lane's lines as they are drawn now (which agent is on which story, and the background jobs).
 workLines :: State -> WorkRows.NowWork
@@ -2072,6 +2082,15 @@ handleAction = case _ of
     H.modify_ \st -> let dm = dockModeFor (Just st.dockMode) (toNumber w) in st { width = toNumber w, dockMode = dm, cap = if dm then 5 else 1 }
     laidOut s0
   HideLane l -> hideLane l
+  InstallsSet c -> do -- to-do #3300: drawn from the bridge's answer; Install shows as asked for at once
+    was <- H.gets _.installs
+    H.modify_ \st -> st { installsError = Nothing, installs = case c of
+      Installs.InstallThese ids -> map (Installs.told st.now ids) st.installs
+      _ -> st.installs }
+    r <- installsPost c
+    case r of
+      Right j -> H.modify_ \st -> st { installs = Installs.decodeInstalls j <|> st.installs }
+      Left e -> H.modify_ _ { installs = was, installsError = Just (errorText e) }
   HideTab l -> do
     s <- H.get
     when (canHideTab (lanesHere s) l) (setTabsOff (hideTab (lanesHere s) l (tabsOff s)))
@@ -3322,7 +3341,7 @@ handleAction = case _ of
   WatchersLoad -> do
     r <- getJson "../v1/watchers?settings=1"
     case r <#> decodeWatchersPage of
-      Right (Just p) -> H.modify_ _ { watcherPage = Just p, watchers = p.watchers } *> applyHost (either (const Nothing) decodeBridgeHost r)
+      Right (Just p) -> H.modify_ _ { watcherPage = Just p, watchers = p.watchers, installs = either (const Nothing) Installs.decodeInstalls r } *> applyHost (either (const Nothing) decodeBridgeHost r)
       Right Nothing -> H.modify_ _ { watcherError = Just "the bridge's watchers were not understood" }
       Left Missing -> H.modify_ _ { watcherPage = Nothing } -- an older bridge: no Watchers settings
       Left e -> H.modify_ _ { watcherError = Just (errorText e) }
@@ -5837,7 +5856,7 @@ roundOnce s0 polls = do
       pure true
     PollWatchers -> do -- to-do #480: a nicety; it never counts as a failed round (an older bridge has no such route)
       r <- getJson "../v1/watchers"
-      H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r }
+      H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r, installs = either (const st.installs) Installs.decodeInstalls r }
       applyHost (either (const Nothing) decodeBridgeHost r)
       -- to-do #1011: an open Settings > Watchers read before a pass ended reads again, so it shows the result
       behind <- H.gets \st -> st.settingsOpen && maybe false (\p -> pageBehind p.watchers st.watchers) st.watcherPage
@@ -5930,7 +5949,7 @@ hydrate = do
   for_ (O.lookup "agents" o) (applyAgents true)
   for_ (O.lookup "todos" o) applyTodos
   for_ (O.lookup "changes" o) applyChanges
-  for_ (O.lookup "watchers" o) \j -> H.modify_ _ { watchers = decodeWatchers j } *> applyHost (decodeBridgeHost j)
+  for_ (O.lookup "watchers" o) \j -> H.modify_ _ { watchers = decodeWatchers j, installs = Installs.decodeInstalls j } *> applyHost (decodeBridgeHost j)
   for_ (O.lookup "graph" o) \j -> H.modify_ _ { graph = decodeGraph j }
   for_ (O.lookup "stories" o >>= decodeStoriesPage) \page -> H.modify_ \st -> keepProjects $ st { plan = (applyStories 0.0 page st.plan) { at = 0.0 } }
   for_ (O.lookup "jira" o >>= decodeJiraPage) \page -> H.modify_ \st -> st { jira = (applyPage 0.0 page st.jira) { at = 0.0 } }

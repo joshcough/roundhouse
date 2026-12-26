@@ -39,6 +39,7 @@ export const RULES = Object.freeze({
   "notices": ["person"],           // GET /v1/board/notices: only his board or his app takes (and acks) notices
   "agent-stop": ["person"],        // POST /v1/agents/:id/wrong {stop: true} on an agent row (story #151): only his tap asks the main session to stop one
   "dismiss-finished": ["person"],  // POST /v1/board/dismissed (to-do #1039): sending a Just finished row away on every board of this bridge
+  "installs": ["person"],          // POST /v1/installs (to-do #3300): when new versions go on his devices, a pause, and Install on one that waits; Claude passes on what he said in the chat with --install-go
   "tabs": ["person"],              // POST /v1/board/tabs (to-do #1007): hiding or showing a lane's tab on every board of this bridge
   "chat-seen": ["person"],         // POST /v1/board/seen (to-do #2424): the board saw the chat, so the icon's unread badge drops on every device
   "star": ["person"],              // POST /v1/board/star (story #212): starring or unstarring a chat message on every board of this bridge

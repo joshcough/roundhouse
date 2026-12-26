@@ -93,6 +93,7 @@ public final class BoardRelay: Sendable {
         "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
         "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/processes", "GET /v1/addons", "GET /v1/tokens",
         "GET /v1/board/search", // story #326: search everything
+        "POST /v1/installs", // to-do #3300: when new versions go on, and Install
         "POST /v1/board/tabs", "POST /v1/board/dismissed", "POST /v1/board/seen", // to-do #2424: the chat seen (the icon's unread badge)
         "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message; the Starred list
         "GET /v1/board/transcript", // story #152: Save transcript

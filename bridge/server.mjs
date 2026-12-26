@@ -426,6 +426,7 @@ import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, stories
 import {workCheckApply, workCheckLine, workCheckEnd} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
+import {installsLoad, installsSave, holdRead, holdEnd, installAsk, installDone, installTell, installGo, installsDue, installsChange, installsView, installLine, askText as installAskText, installsText, INSTALLS_BODY_MAX, WAIT_EXIT} from "./installs.mjs"; // to-do #3300
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
 import {chatReadLoad, chatReadChange, chatReadSave, chatUnread, CHAT_READ_BODY_MAX} from "./chatread.mjs";
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
@@ -1431,6 +1432,25 @@ export function main(argv, profile) {
       .catch(err => { console.error("plan reset: " + err.message); process.exit(1); });
     return;
   }
+  if (is("--install-ask") || is("--install-done") || is("--install-go") || is("--installs")) { // when a new version goes on a device (to-do #3300, bridge/installs.mjs)
+    const what = is("--install-ask") ? "ask" : is("--install-done") ? "done" : is("--install-go") ? "go" : "", when = t => new Date(t).toLocaleString("en-US", {weekday: "short", hour: "numeric", minute: "2-digit"});
+    const body = {app: P.pos.app || "", ...(has("--device") ? {device: flag("--device", "")} : {}), ...(has("--version") ? {version: flag("--version", "")} : {})};
+    fetch(base() + "/v1/installs" + (what ? "/" + what : ""), {method: what ? "POST" : "GET", headers: authHeaders(), signal: AbortSignal.timeout(20000), ...(what ? {body: JSON.stringify(body)} : {})})
+      .then(async r => {
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 400) { console.error(j.error && j.error.message || "HTTP 400"); process.exit(2); }
+        if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status);
+        if (what === "ask") { console.log(installAskText(j, when)); process.exit(j.go ? 0 : WAIT_EXIT); }
+        if (what === "done") { console.log("noted: " + j.app + " " + j.version + " is on " + j.device); process.exit(0); }
+        if (what === "go") { console.log(j.told.length ? "may go on now: " + j.told.map(x => `${x.app} ${x.version} on ${x.device}`).join("; ") + ". Run each one's install script." : "nothing waits by that name. Run the install script first (it asks, and is put on the list), then this again."); process.exit(j.told.length ? 0 : 1); }
+        console.log(has("--json") ? JSON.stringify(j, null, 1) : installsText(j, when)); process.exit(0);
+      })
+      .catch(err => { // a bridge that is down (or older) never stops an install
+        if (what === "ask") { console.log("go: the bridge did not answer (" + err.message + ")"); process.exit(0); }
+        console.error("could not reach the bridge's installs: " + err.message); process.exit(what === "done" ? 0 : 1);
+      });
+    return;
+  }
   if (is("--deploy-in")) { // an install's heads-up: post it to the running bridge and exit, mirroring --status (--app names the app being installed)
     const inSec = +String(P.pos.seconds == null ? "15" : P.pos.seconds).replace(/^#/, "");
     fetchOnce(base() + "/v1/deploy", {method: "POST", headers: authHeaders(), body: JSON.stringify({inSec, ...(has("--app") ? {app: flag("--app", "")} : {})})})
@@ -2050,6 +2070,18 @@ let deployUntil = 0;
 // this bridge, and a guitar install must not count down in another app. Set by
 // the countdown's own POST ({app}); null (a POST without one) = every app.
 let deployApp = null;
+// When a new version goes on a device (to-do #3300, bridge/installs.mjs). installsRun: one read, change and save of the
+// list (synchronous, so no two requests cross), then the line to the main session for what nothing holds back any more:
+// after every change, and twice a minute, since a pause ends by itself.
+function installsRun(fn = () => null) {
+  const st = installsLoad(STATE_DIR), was = JSON.stringify(st), now = Date.now(), r = fn(st, holdRead(STATE_DIR, now), now);
+  if (r && r.endHold) holdEnd(STATE_DIR);
+  const due = installsDue(st, holdRead(STATE_DIR, now), now);
+  if (JSON.stringify(st) !== was) installsSave(STATE_DIR, st);
+  if (due.length) { terminalAdd(installLine(due, "due"), null, DEFAULT_APP, null, {kind: "installs"}); console.log(`installs: ${due.length} may go on now`); }
+  return r;
+}
+const installsNow = () => { const now = Date.now(); return installsView(installsLoad(STATE_DIR), holdRead(STATE_DIR, now), now); };
 // a hold blocks --deploy-wait regardless of deployUntil, until released or
 // 60 minutes pass (then GET /v1/status reports it released on its own).
 let deployHold = false;
@@ -2876,6 +2908,7 @@ try { watchers.start(); } catch (err) { console.error("watchers: " + err.message
 try { ownWatchers.start(); } catch (err) { console.error("own watchers: " + err.message); }
 setTimeout(() => { try { if (codeHostLoad(STATE_DIR).host === "gitlab") glabInfo(watchersConfigLoad(STATE_DIR, watchersCtx()).changes.gitlabHost || ""); } catch { /* the board asks again */ } }, 0); // to-do #1069: the watchers' host, found once at start
 setInterval(() => { try { watchers.tick(); } catch (err) { console.error("watchers: " + err.message); } try { ownWatchers.tick(); } catch (err) { console.error("own watchers: " + err.message); } }, envMs("BRIDGE_WATCHERS_TICK_MS", 10000)).unref();
+setInterval(() => { try { installsRun(); } catch (err) { console.error("installs: " + err.message); } }, envMs("BRIDGE_INSTALLS_TICK_MS", 30000)).unref(); // to-do #3300: a pause that ended
 process.once("exit", () => { watchers.stop(); ownWatchers.stop(); }); // a pass running when the bridge stops goes with it (its process group)
 // The Settings part's GitHub line: who `gh` is signed in as and the owners that login can see (cached 10 minutes; at
 // most 10 s each; the token never leaves gh). BRIDGE_WATCHERS_GH replaces gh (tests: a missing or fake one).
@@ -5489,12 +5522,12 @@ const server = http.createServer(async (req, res) => {
       // Plan lane shows only where the Stories watcher works (lanes: what the host can fill)
       const hostNow = codeHostLoad(STATE_DIR).host;
       // to-do #1007: the tabs he hid ride along (hiddenTabs), so every board on this bridge leaves them out
-      if (url.searchParams.get("settings") !== "1") return json(res, 200, {...v, host: {id: hostNow, label: codeHostLabel(hostNow), plan: watcherOnHost("stories", hostNow), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}});
+      if (url.searchParams.get("settings") !== "1") return json(res, 200, {...v, installs: installsNow(), host: {id: hostNow, label: codeHostLabel(hostNow), plan: watcherOnHost("stories", hostNow), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}});
       // Settings > Watchers: each watcher's settings (no secrets) and the gh line; changed from the Mac's board only
       const ch = codeHostLoad(STATE_DIR);
       // story #175: the code host rides on this page (both boards read it; only the Mac's board may change it: POST /v1/code-host)
       // story #432: your own watchers' commands in full on the Mac's board only; ownSwitch: this caller may switch one on or off
-      return json(res, 200, {...v, settings: withOwnLast(watcherSettingsView(cfg, ch.host, {hide: !req.board})), ownSwitch: !!req.board || !localCallerError(req) || allows("own-watcher-switch", actor(req)), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
+      return json(res, 200, {...v, installs: installsNow(), settings: withOwnLast(watcherSettingsView(cfg, ch.host, {hide: !req.board})), ownSwitch: !!req.board || !localCallerError(req) || allows("own-watcher-switch", actor(req)), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
     }
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
     const why = localCallerError(req);
@@ -5955,6 +5988,23 @@ const server = http.createServer(async (req, res) => {
       console.log(`report: agent ${a.id} hand-back sent back to it to fix (${handbackDenies.get(a.id)} of ${HANDBACK_GATE_MAX}): ${fixes.map(f => f.split(":")[0]).join("; ")}`);
       return json(res, 200, {deny: handbackGateText(fixes)});
     } catch (err) { return json(res, 200, {error: String(err.message).slice(0, 200)}); } // never in the way of a hand-back
+  }
+  const installsAct = /^\/v1\/installs(?:\/(ask|done|go))?$/.exec(url.pathname);
+  if (installsAct) { // to-do #3300 (bridge/installs.mjs): GET the choice and what waits (the boards read it on GET /v1/watchers); POST: his own tap, {when} | {app, device, when} | {pauseUntil} | {install: [ids]}; /ask, /done and /go are a program's on this Mac
+    if (req.method === "GET" && !installsAct[1]) return json(res, 200, installsNow());
+    if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
+    if (installsAct[1]) { const why = localCallerError(req); if (why) return json(res, why[0], {error: {message: why[1]}}); }
+    else if (!allows("installs", actor(req))) { console.log(`installs refused (403): not his tap (${actor(req)})`); return personRefused(res, "when new versions go on is the user's own tap on the board or in a paired app, never the CLI (what they said in the chat: --install-go)"); }
+    else if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, INSTALLS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    try {
+      if (installsAct[1] === "ask") { const r = installsRun((st, hold, now) => installAsk(st, b, hold, now)); console.log(`install ask: ${b.app} on ${b.device}: ${r.go ? "go" : "wait"} (${r.why})`); return json(res, 200, r); }
+      if (installsAct[1] === "done") { installsRun((st, hold, now) => installDone(st, b, now)); return json(res, 200, {app: b.app, device: b.device, version: b.version}); }
+      if (installsAct[1] === "go") return json(res, 200, {told: installsRun((st, hold, now) => installGo(st, b, now))});
+      if (b && "install" in b) { const rows = installsRun((st, hold, now) => installTell(st, b.install, now)); terminalAdd(installLine(rows, "tap"), null, boardAppFor(req), null, {kind: "installs"}); console.log(`installs: ${rows.length} asked for on the board`); }
+      else installsRun((st, hold, now) => installsChange(st, b, now));
+      return json(res, 200, {installs: installsNow()});
+    } catch (err) { return json(res, err.code || 500, {error: {message: err.message}}); }
   }
   if (url.pathname === "/v1/merge-queue" || url.pathname === "/v1/merge-queue/signoff") { // the merge queue (to-do #1042, bridge/mergequeue.mjs): GET the entries; POST only from a process on this Mac
     if (req.method === "GET" && url.pathname === "/v1/merge-queue") return json(res, 200, mergeQueueLoad(STATE_DIR));

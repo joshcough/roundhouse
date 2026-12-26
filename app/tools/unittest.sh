@@ -17,7 +17,8 @@ trap '../tools/bridgechat-sync.sh --release' EXIT   # a test or build run leaves
 [ -f Sources/Secrets.swift ] || printf 'enum Secrets {\n    static let bridgeURL: String? = nil\n}\n' > Sources/Secrets.swift
 xcodegen generate >/dev/null
 # The simulator boots while the app builds (to-do #363: a cold boot took 3 minutes on a CI runner, before the build began).
-xcrun simctl bootstatus "$SIM" -b >/dev/null 2>&1 & booting=$!
+# Volume 0 goes into its data before the boot (to-do #3278); not on CI, as in silent-sim.sh.
+{ [ -n "${CI:-}" ] || ../../tools/sim-silent.sh boot "$SIM" || true; xcrun simctl bootstatus "$SIM" -b; } >/dev/null 2>&1 & booting=$!
 # Exit status (code review of #2006: this used to be 0 whatever happened): non-zero when the build fails, a test fails,
 # or no test ran (a misspelt class). The full logs stay in $DD.
 mkdir -p "$DD"; LOGS="$(cd "$DD" && pwd)"

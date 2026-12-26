@@ -7,7 +7,7 @@
 set -eo pipefail
 cd "$(dirname "$0")/../App"
 source ../tools/pick-sim.sh
-xcrun simctl boot "$SIM" 2>/dev/null || true
+../../tools/sim-silent.sh boot "$SIM"   # volume 0 before the boot begins
 xcrun simctl bootstatus "$SIM" -b >/dev/null
 ../../tools/sim-silent.sh now "$SIM"
 store="$(xcrun simctl get_app_container "$SIM" com.apple.DocumentsApp groups | awk -F'\t' '$1 == "group.com.apple.FileProvider.LocalStorage" {print $2}')"

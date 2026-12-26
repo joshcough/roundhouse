@@ -2,17 +2,21 @@
 # tools/sim-silent.sh — no iOS simulator makes sound on this Mac (to-do #845). One file, no dependencies beyond Xcode's
 # command line tools; other repos copy it as it is.
 #   sim-silent.sh run -- <command...>   run the command (a test run that boots or uses simulators) with a watch beside
-#                                       it: every SIM_SILENT_EVERY seconds (default 2) each booted simulator is set to
-#                                       volume 0. Exit: the command's own status; 70 when a simulator could not be
-#                                       silenced (it is shut down at once) or its volume came back during the run.
+#                                       it: every SIM_SILENT_EVERY seconds (default 2) each of ITS simulators is set to
+#                                       volume 0. Exit: the command's own status; 70 when one of them could not be
+#                                       silenced (it is shut down at once), its volume came back during the run, or the
+#                                       watch did not live to the end. Its simulators: every udid in the command's words
+#                                       or in $SIM, and every one the command creates, boots or launches in through
+#                                       `xcrun simctl`. All others: see "Whose simulator" below.
 #                                       The command's own `xcrun simctl boot` (and `bootstatus -b`) returns only once
 #                                       that simulator is at volume 0, and its `simctl launch` and `openurl` wait for
 #                                       the 0 too (see gate below). Simulators it creates or boots get the lock below.
 #   sim-silent.sh boot <udid> [<simctl boot options>]
-#                                       boot this simulator, set volume 0 and return when it took; nothing else may
-#                                       launch in it before that. Exit 1 (and shut down) when it did not.
-#   sim-silent.sh now [<udid>...]       set volume 0 on these booted simulators (default: every booted one) and check
-#                                       it took. Exit 1 when one is not silent: that simulator is shut down, so nothing
+#                                       lock volume 0 in its data, boot it, and return when it is at volume 0; nothing
+#                                       else may launch in it before that. Exit 1 (and shut down) when it is not. Boot
+#                                       with this, not with a bare `simctl boot`: a fresh device then never has its 60.
+#   sim-silent.sh now [<udid>...]       set volume 0 on these booted simulators (default: every booted one, by the rule
+#                                       under "Whose simulator" below) and check it took. Exit 1 when one is not silent: that simulator is shut down, so nothing
 #                                       can play through it. Run this right after a boot, before anything launches.
 #   sim-silent.sh delete <udid>...      delete these simulators and their disk space: shut down, take the lock below off,
 #                                       `simctl delete`, then look that neither the simulator's folder nor a Deleting-
@@ -45,10 +49,18 @@
 #     after one day, to-do #3116). `delete` makes the folder writable first, when the simulator is down and plays nothing.
 #   - the file outlives a shutdown: until it is rewritten, a 0 in it is the last boot's, not this one's. A file that is
 #     not locked and is older than the boot therefore counts as no volume yet.
+# Whose simulator (to-do #3278: a run once shut down another run's simulator, still booting, in the middle of its test):
+#   - `run`, `boot` and `now <udid>` put a claim on their simulators: a file <udid>.<pid> in SIM_SILENT_WATCHES. It counts
+#     while that process lives and keeps touching it, so the claim of one that died or hangs counts for nothing.
+#   - one's own simulator is kept at volume 0, and shut down when it does not get there.
+#   - one that somebody else's live claim is on is left alone: its own watch does the same for it.
+#   - one that nobody watches: every watch, and `now` without a udid, posts the 0 to it, and shuts it down when it is still
+#     not silent SIM_SILENT_GRACE seconds after its boot (shared_rule; the same rule for everyone).
 # Nothing here plays a sound or touches the Mac's own volume or output device.
 #   SIM_SILENT_EVERY    seconds between the watch's passes (default 2)
-#   SIM_SILENT_WAIT     seconds `now` waits for a simulator's settings to show volume 0 (default 20), counted from when
-#                       the simulator can take the post (below)
+#   SIM_SILENT_WAIT     seconds the 0 is posted again and again (every 2 s) until the settings show it (default 60),
+#                       counted from when the simulator takes the post (below). At most 20 for one that was silent and
+#                       whose boot is over: something may be playing in it.
 #   SIM_SILENT_READY    seconds `now` first waits for a booting simulator to take the post at all (default 120): a
 #                       freshly created device's first boot on a busy Mac can still be bringing up its launchd jobs
 #                       and audio bridge after `simctl bootstatus -b` returns, so a 0 posted then is lost or the
@@ -61,25 +73,35 @@
 #                       (to-do #1744: a Roundhouse UI test booted an iPhone while another app's run's watch was up; nothing
 #                       was launched on it yet, but the run failed as "came back"). A boot that has not finished within
 #                       SIM_SILENT_READY seconds of the watch first seeing the simulator counts as finished then.
+#   SIM_SILENT_GRACE    how old the boot of a simulator that nobody watches must be before it is shut down for not being
+#                       silent (default 180)
+#   SIM_SILENT_CALL     seconds one simctl call may take (default 30); it is ended then and tried again
+#   SIM_SILENT_WATCHES  the folder with the claims (default: sim-silent-watches in the user's temporary folder)
 #   SIM_SILENT_GONE     seconds `delete` waits for the folders to be gone (default 60)
 #   SIM_SILENT_TEMP     where simctl puts what it is deleting (default: the user's temporary folder, whatever TMPDIR says)
 #   SIM_SILENT_DEVICES  the simulators' folder (default ~/Library/Developer/CoreSimulator/Devices)
-# Inside `run` the command sees SIM_SILENT=1.
+# Inside `run` the command sees SIM_SILENT=1, and SIM_SILENT_OWN: the folder with a file per simulator of this run.
 set -u
 EVERY="${SIM_SILENT_EVERY:-2}"
-WAIT="${SIM_SILENT_WAIT:-20}"
+WAIT="${SIM_SILENT_WAIT:-60}"
 READY="${SIM_SILENT_READY:-120}"
 BOOT="${SIM_SILENT_BOOT:-30}"
 GONE="${SIM_SILENT_GONE:-60}"
+GRACE="${SIM_SILENT_GRACE:-180}"
+CALL="${SIM_SILENT_CALL:-30}"
 TEMP="${SIM_SILENT_TEMP:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo "${TMPDIR:-/tmp}")}"; TEMP="${TEMP%/}"
+WATCHES="${SIM_SILENT_WATCHES:-$TEMP/sim-silent-watches}"
 DEVICES="${SIM_SILENT_DEVICES:-$HOME/Library/Developer/CoreSimulator/Devices}"
 NOTE=com.apple.springboard.volumestate
 say() { echo "sim-silent: $*" >&2; }
+now_s() { date +%s; }
+# simctl, ended after SIM_SILENT_CALL seconds: a simulator that hangs must not hang the watch.
+sim() { /usr/bin/perl -e 'alarm shift; exec @ARGV or exit 127' "$CALL" xcrun simctl "$@"; }
 
 # The booted simulators; 1 when simctl gives no answer (that is not "none is booted").
 booted() {
   local out
-  out="$(xcrun simctl list devices booted 2>/dev/null)" || return 1
+  out="$(sim list devices booted 2>/dev/null)" || return 1
   echo "$out" | grep -F '(Booted)' | grep -oE '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}' || true
 }
 # Which boot of the simulator this is: the boot time CoreSimulator writes for every boot; empty when it is not there.
@@ -129,64 +151,147 @@ lock() {
   say "simulator $1: could not lock its volume; it is only set after each boot"
 }
 is_booted() { booted | grep -q "$1"; }
+# Surely not running: simctl answers, and does not list it as booted or on its way up or down. Only then may the lock be
+# written ahead of a boot: in a running simulator it would only look like a 0.
+is_down() {
+  local out
+  out="$(sim list devices 2>/dev/null)" && [ -n "$out" ] || return 1
+  case "$(echo "$out" | grep -iF "$1")" in *"(Booted)"*|*"(Booting)"*|*"(Shutting Down)"*) return 1 ;; esac
+}
 LAST_ERR=""
 post_zero() {
-  local out
-  out="$(xcrun simctl spawn "$1" notifyutil -s "$NOTE" 0 2>&1)" || { LAST_ERR="set: $out"; return 1; }
-  out="$(xcrun simctl spawn "$1" notifyutil -p "$NOTE" 2>&1)" || { LAST_ERR="post: $out"; return 1; }
+  local out rc=0
+  out="$(sim spawn "$1" notifyutil -s "$NOTE" 0 2>&1)" || { rc=$?; LAST_ERR="set: ${out:-simctl ended with $rc, 142 is no answer in ${CALL}s}"; return 1; }
+  out="$(sim spawn "$1" notifyutil -p "$NOTE" 2>&1)" || { rc=$?; LAST_ERR="post: ${out:-simctl ended with $rc, 142 is no answer in ${CALL}s}"; return 1; }
   LAST_ERR=""
 }
-# Ready to take the post: notifyutil runs inside it and the audio bridge has written its settings file. Posts 0 while it
-# waits (an early 0 that lands is fine). 1 when it is never ready within SIM_SILENT_READY seconds.
-ready() {
-  local u="$1" t=0
-  while [ "$t" -lt "$READY" ]; do
-    if post_zero "$u" && [ -n "$(volume "$u")" ]; then
-      [ "$t" -gt 0 ] && say "simulator $u took the post after ${t}s"
-      return 0
-    fi
-    sleep 2; t=$((t + 2))
-  done
-  return 1
-}
-# Set volume 0 and wait until the settings file shows it. 1 when it never does.
+# Post 0 until the settings file shows it. A post early in a boot is lost (the audio bridge does not listen yet, or
+# SpringBoard publishes its 60 after ours), so it is posted again every 2 s. $2 = a shorter limit than the two defaults.
+# 0: silent. 1: the time is up, CAUSE says why. 2: it is not running any more, so there is nothing to silence.
+CAUSE=""
 silence() {
-  local u="$1" tries=$((WAIT * 2)) i=0
-  ready "$u" || { say "simulator $u never took the post in ${READY}s${LAST_ERR:+ ($LAST_ERR)}"; return 1; }
-  while [ "$i" -lt "$tries" ]; do
-    # Post again every 2 s: early in a boot the bridge may not be listening yet, and SpringBoard may publish after us.
-    if [ $((i % 4)) -eq 0 ]; then post_zero "$u" || true; fi
-    sleep 0.5
-    [ "$(volume "$u")" = 0 ] && return 0
-    i=$((i + 1))
+  local u="$1" ready="${2:-$READY}" wait="${2:-$WAIT}" start taken="" posts=0 i t
+  CAUSE=""; start="$(now_s)"
+  if locked "$u"; then post_zero "$u" || true; return 0; fi   # its audio read 0 from the first moment; the post is extra
+  while :; do
+    if post_zero "$u"; then
+      posts=$((posts + 1))
+      if [ -z "$taken" ] && [ -n "$(volume "$u")" ]; then
+        taken="$(now_s)"; [ $((taken - start)) -lt 2 ] || say "simulator $u took the post after $((taken - start))s"
+      fi
+    elif is_down "$u"; then return 2; fi
+    for i in 1 2 3 4; do sleep 0.5; [ "$(volume "$u")" != 0 ] || return 0; done
+    t="$(now_s)"
+    if [ -n "$taken" ]; then
+      [ $((t - taken)) -lt "$wait" ] || { CAUSE="0 was posted $posts times in $((t - start))s and its sound service did not take it over"; return 1; }
+    elif [ $((t - start)) -ge "$ready" ]; then
+      CAUSE="it never took the post in ${ready}s${LAST_ERR:+ ($LAST_ERR)}"; return 1
+    fi
   done
-  return 1
 }
-# Could not be silenced: shut it down, so nothing can play through it.
+# Could not be silenced: shut it down, so nothing can play through it, and lock the 0 for its next boot.
 refuse() {
-  say "simulator $1 is NOT silent (volume '$(volume "$1")'${LAST_ERR:+; last post: $LAST_ERR}); shutting it down"
-  xcrun simctl shutdown "$1" >/dev/null 2>&1 || true
+  local i
+  say "simulator $1 is NOT silent (volume '$(volume "$1")'): $CAUSE; shutting it down"
+  for i in 1 2 3; do
+    sim shutdown "$1" >/dev/null 2>&1 || true
+    if is_down "$1"; then lock "$1" 2>/dev/null; return 0; fi
+    sleep 1
+  done
+  say "simulator $1 does NOT shut down: it is still booted and not silent"
 }
 
+# Claims (see "Whose simulator" above). born: a process id may be used again, its start time then differs.
+born() { TZ=UTC LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null; }
+upper() { printf '%s' "$1" | tr a-f A-F; }
+claim() {   # $1 = simulator, $2 = the process that watches it. Also the touch that keeps a claim fresh.
+  local f="$WATCHES/$1.$2"
+  if [ -s "$f" ]; then touch "$f"; return; fi
+  mkdir -p "$WATCHES" && born "$2" > "$WATCHES/.new.$1.$2" && mv -f "$WATCHES/.new.$1.$2" "$f"
+}
+unclaim() { rm -f "$WATCHES"/*."$1"; }   # every claim of process $1
+watched_elsewhere() {   # $1 = simulator, $2 = the process that asks: does another live process watch it?
+  local f pid
+  for f in "$WATCHES/$1".*; do
+    [ -e "$f" ] || continue
+    pid="${f##*.}"; [ "$pid" != "$2" ] || continue
+    if [ ! -s "$f" ] || [ "$(born "$pid")" != "$(cat "$f" 2>/dev/null)" ]; then rm -f "$f"; continue; fi
+    [ $(($(now_s) - $(/usr/bin/stat -f %m "$f" 2>/dev/null || echo 0))) -gt $((READY + WAIT + 2 * CALL + 60)) ] || return 0
+  done
+  return 1
+}
+# Inside a run: this simulator is the run's. Its watch keeps it from the next pass on; the claim is there at once.
+own() {
+  [ -n "${SIM_SILENT_OWN:-}" ] && [ -d "$SIM_SILENT_OWN" ] || return 0
+  : > "$SIM_SILENT_OWN/$1"
+  [ ! -s "$SIM_SILENT_OWN/../watch" ] || claim "$1" "$(cat "$SIM_SILENT_OWN/../watch")"
+}
+is_own() { [ -n "${SIM_SILENT_OWN:-}" ] && [ -e "$SIM_SILENT_OWN/$1" ]; }
+# The one rule for a simulator the caller does not own. $1 = it, $2 = a file that holds since when the caller finds it not
+# silent, $3 = the caller's process. 0: silent. 1: not yet, still in its grace time (0 was posted). 2: shut down.
+# 3: somebody else's live watch has it, nothing was done.
+shared_rule() {
+  local u="$1" loud="$2" t id since CALL=5   # short calls: the caller's own simulators wait meanwhile
+  [ "$(volume "$u")" != 0 ] || { rm -f "$loud"; return 0; }
+  if watched_elsewhere "$u" "$3"; then rm -f "$loud"; return 3; fi
+  [ -s "$loud" ] || now_s > "$loud"
+  post_zero "$u" || true; sleep 0.5
+  [ "$(volume "$u")" != 0 ] || { rm -f "$loud"; return 0; }
+  t="$(now_s)"; since="$(cat "$loud")"; id="$(boot_id "$u")"
+  # Not at the first look either: one whose volume came back long after its boot gets a few posts too.
+  [ $((t - ${id:-$since})) -ge "$GRACE" ] && [ $((t - since)) -ge $((WAIT < 20 ? WAIT : 20)) ] || return 1
+  ! watched_elsewhere "$u" "$3" || return 3
+  is_booted "$u" || return 1
+  CAUSE="nobody watches it and it is not silent $((t - ${id:-$since}))s after its boot"; CALL="${SIM_SILENT_CALL:-30}"
+  refuse "$u"; rm -f "$loud"; return 2
+}
+
+now_one() {   # the caller's own simulator
+  local rc=0
+  claim "$1" $$; own "$1"
+  silence "$1" || rc=$?
+  case "$rc" in
+    0) lock "$1"; say "simulator $1 is silent (volume 0)" ;;
+    2) say "simulator $1 is not booted" ;;
+    *) refuse "$1" ;;
+  esac
+  unclaim $$
+  return "$rc"
+}
+now_other() {   # one that was booted already and that nobody named
+  local rc loud="$WATCHES/.loud.$1.$$" end told=""
+  mkdir -p "$WATCHES"; end=$(($(now_s) + READY + WAIT))
+  while :; do
+    rc=0; shared_rule "$1" "$loud" $$ || rc=$?
+    case "$rc" in
+      0) say "simulator $1 is silent (volume 0)"; return 0 ;;
+      2) return 1 ;;
+      3) [ "$(now_s)" -lt "$end" ] || { say "simulator $1 is not silent yet; its own watch has it"; return 1; } ;;
+    esac
+    if is_down "$1"; then rm -f "$loud"; say "simulator $1 is not booted any more"; return 0; fi
+    [ -n "$told" ] || { told=1; say "simulator $1 is not silent yet; waiting"; }
+    sleep 1
+  done
+}
 cmd_now() {
-  local list u bad=0 n=0
-  if [ $# -gt 0 ]; then list="$*"; else list="$(booted)" || { say "simctl does not list the simulators"; return 1; }; fi
+  local list u bad=0 n=0 named=$#
+  if [ $# -gt 0 ]; then list="$(upper "$*")"; else list="$(booted)" || { say "simctl does not list the simulators"; return 1; }; fi
   for u in $list; do
     n=$((n + 1))
-    if silence "$u"; then
-      [ $# -gt 0 ] && lock "$u"   # one that was named is the caller's own; the others are only set to 0
-      say "simulator $u is silent (volume 0)"
-    else refuse "$u"; bad=1; fi
+    if [ "$named" -gt 0 ] || is_own "$u"; then now_one "$u" || bad=1; else now_other "$u" || bad=1; fi
   done
   [ "$n" -gt 0 ] || say "no booted simulator"
   return "$bad"
 }
 
 cmd_boot() {
+  local u
   [ $# -gt 0 ] || { echo "usage: sim-silent.sh boot <udid> [<simctl boot options>]" >&2; exit 2; }
-  is_booted "$1" || lock "$1"
-  xcrun simctl boot "$@" || is_booted "$1" || { say "simulator $1 did not boot"; return 1; }
-  cmd_now "$1"
+  u="$(upper "$1")"; shift
+  claim "$u" $$; own "$u"
+  ! is_down "$u" || lock "$u"
+  is_booted "$u" || xcrun simctl boot "$u" "$@" || is_booted "$u" || { unclaim $$; say "simulator $u did not boot"; return 1; }
+  cmd_now "$u"
 }
 
 cmd_check() {
@@ -237,13 +342,13 @@ cmd_delete() {
   [ $# -gt 0 ] || { echo "usage: sim-silent.sh delete <udid>..." >&2; exit 2; }
   for u in "$@"; do is_udid "$u" || { echo "sim-silent.sh delete: '$u' is not a simulator's udid; nothing was deleted" >&2; exit 2; }; done
   # In capitals, as simctl lists them: a booted simulator must be seen as one.
-  for u in "$@"; do delete_one "$(printf '%s' "$u" | tr a-f A-F)" || bad=1; done
+  for u in "$@"; do delete_one "$(upper "$u")" || bad=1; done
   return "$bad"
 }
 
 # Forget what the watch knew of a simulator's earlier boot. up/<udid> is named by the watch's count of its boots, so an
 # old boot's waiter that returns late says nothing about the new boot.
-forget() { rm -f "$1/found/$2" "$1/seen/$2" "$1/boot/$2"; echo x >> "$1/nth/$2"; }
+forget() { rm -f "$1/found/$2" "$1/seen/$2" "$1/boot/$2" "$1/loud/$2"; echo x >> "$1/nth/$2"; }
 up_file() { echo "$1/up/$2.$(cat "$1/nth/$2" 2>/dev/null | wc -l | tr -d ' ')"; }
 # When a simulator's boot counts as finished, for the watch: the time `simctl bootstatus` returned for it (up_file,
 # written by a waiter started the first time the watch sees it), or SIM_SILENT_READY seconds after that first sighting
@@ -256,7 +361,8 @@ boot_done_at() {
   [ -n "$found" ] && [ $(($(date +%s) - found)) -ge "$READY" ] && echo $((found + READY))
   return 0
 }
-# The watch: one pass over the booted simulators. $1 = the folder with its notes (found/<udid> holds the time the watch
+# The watch: one pass over the booted simulators, the run's own first, then shared_rule for the others. $2 = the process
+# that watches. $1 = the folder with its notes (own/<udid>: a simulator of this run; loud/<udid>: shared_rule's; found/<udid> holds the time the watch
 # first saw this boot of it, boot/<udid> which boot that is, up/<udid>.<n> when the boot finished, seen/<udid> when it was
 # first silent, nth/<udid> a line per earlier boot; silenced, passes, failed, back, waiters).
 # A simulator that is no longer booted, or has another boot time than before, is forgotten: its next boot starts anew.
@@ -264,12 +370,15 @@ boot_done_at() {
 # finished booting and been silent, is its boot (SpringBoard publishes its volume late in the boot, perhaps after our
 # first 0) and is only set to 0 again; later it counts as "came back" and fails the run.
 watch_pass() {
-  local dir="$1" u v now first fin list id up
+  local dir="$1" me="$2" u v now first fin list id up rc limit others=""
+  for u in $(ls "$dir/own"); do claim "$u" "$me"; done
   list="$(booted)" || return 0   # no answer: this pass checked nothing, and nobody was shut down
   for u in $(ls "$dir/found"); do
     case "$list" in *"$u"*) ;; *) forget "$dir" "$u" ;; esac
   done
   for u in $list; do
+    [ -e "$dir/own/$u" ] || { others="$others $u"; continue; }
+    claim "$u" "$me"
     v="$(volume "$u")"   # before the boot time: a boot that lands in between is then seen as one
     id="$(boot_id "$u")"
     if [ -e "$dir/found/$u" ] && [ -n "$id" ] && [ "$id" != "$(cat "$dir/boot/$u" 2>/dev/null)" ]; then
@@ -288,19 +397,46 @@ watch_pass() {
       ( xcrun simctl bootstatus "$u" >/dev/null 2>&1 & echo "$!" >> "$dir/waiters"; wait "$!"; date +%s > "$up" ) >/dev/null 2>&1 &
     fi
     if [ "$v" != 0 ]; then
+      limit=""
       fin="$(boot_done_at "$dir" "$u")"
       if [ -e "$dir/seen/$u" ] && [ -n "$fin" ]; then
         now="$(date +%s)"; first="$(cat "$dir/seen/$u")"
         [ "$fin" -gt "$first" ] && first="$fin"
+        limit=$((WAIT < 20 ? WAIT : 20))
         if [ $((now - first)) -gt "$BOOT" ]; then echo "$u $v" >> "$dir/back"; say "simulator $u: volume came back ($v); setting 0 again"; fi
       elif [ -e "$dir/seen/$u" ]; then
         say "simulator $u is still booting: its boot set volume $v; setting 0 again"
       fi
-      if ! silence "$u"; then echo "$u" >> "$dir/failed"; refuse "$u"; continue; fi
+      rc=0; silence "$u" $limit || rc=$?
+      [ "$rc" -ne 2 ] || continue   # shut down or deleted meanwhile: the next pass forgets it
+      if [ "$rc" -ne 0 ]; then echo "$u" >> "$dir/failed"; refuse "$u"; continue; fi
     fi
     [ -e "$dir/seen/$u" ] || { date +%s > "$dir/seen/$u"; echo "$u" >> "$dir/silenced"; }
   done
+  for u in $others; do shared_rule "$u" "$dir/loud/$u" "$me" || true; done
   echo x >> "$dir/passes"
+}
+# The watch process. When the run itself was killed outright, it goes on while the run's command lives, then clears up.
+watch_loop() {
+  local dir="$1" nap="" me
+  me="$(exec sh -c 'echo "$PPID"')"; echo "$me" > "$dir/watch"
+  trap '[ -n "$nap" ] && kill "$nap" 2>/dev/null; unclaim "$me"; exit 0' TERM INT
+  while :; do
+    watch_pass "$dir" "$me"
+    if ! kill -0 $$ 2>/dev/null && ! kill -0 "$(cat "$dir/child")" 2>/dev/null; then unclaim "$me"; rm -rf "$dir"; exit 0; fi
+    sleep "$EVERY" >/dev/null 2>&1 & nap=$!; wait "$nap"
+  done
+}
+# Keeps a watch alive: one that dies is replaced at once.
+keep_watch() {
+  local dir="$1" w="" rc
+  trap 'kill -TERM "$w" 2>/dev/null; wait "$w" 2>/dev/null; exit 0' TERM INT
+  while :; do
+    watch_loop "$dir" & w=$!
+    rc=0; wait "$w" 2>/dev/null || rc=$?
+    [ "$rc" -ne 0 ] || exit 0
+    say "the watch died ($rc); starting a new one"; sleep 0.2
+  done
 }
 
 # The `xcrun` the command of a run finds first on its PATH: a boot returns only when the simulator is at volume 0, and a
@@ -315,6 +451,7 @@ gate() {
       boot) how=after ;;
       bootstatus) case " $* " in *" -b "*) how=after ;; esac ;;
       launch|openurl) how=before ;;
+      install|spawn) is_udid "${3:-}" && own "$(upper "$3")" ;;
       delete) # full udids only; "all", "unavailable" and names stay simctl's own business
         [ $# -lt 3 ] || [ -n "${SIM_SILENT_DELETING:-}" ] || how=delete
         for a in "${@:3}"; do is_udid "$a" || how=""; done ;;
@@ -325,18 +462,18 @@ gate() {
   if [ "$how" = create ]; then
     a="$("$real" "$@")"; rc=$?
     [ -z "$a" ] || echo "$a"
-    [ "$rc" -ne 0 ] || lock "$a"
+    [ "$rc" -ne 0 ] || { own "$a"; lock "$a"; }
     return "$rc"
   fi
   for a in "${@:3}"; do case "$a" in -*) ;; *) u="$a"; break ;; esac; done
-  if is_udid "$u"; then set -- "$u" "$@"; else set -- "" "$@"; fi
+  if is_udid "$u"; then u="$(upper "$u")"; own "$u"; set -- "$u" "$@"; else set -- "" "$@"; fi
   u="$1"; shift   # empty for a name or "booted": every booted simulator is checked then
   if [ "$how" = before ]; then
     [ -z "$u" ] || is_booted "$u" || exec "$real" "$@"   # not booted: simctl says so itself
     if [ -z "$u" ] || [ "$(volume "$u")" != 0 ]; then cmd_now ${u:+"$u"} || { say "not launched: a simulator is not silent"; return 70; }; fi
     exec "$real" "$@"
   fi
-  [ -z "$u" ] || is_booted "$u" || lock "$u"
+  [ -z "$u" ] || ! is_down "$u" || lock "$u"
   rc=0; "$real" "$@" || rc=$?
   [ "$rc" -ne 0 ] && [ -n "$u" ] && ! is_booted "$u" && return "$rc"   # it did not boot: nothing to silence
   cmd_now ${u:+"$u"} || return 70
@@ -346,27 +483,32 @@ gate() {
 cmd_run() {
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || { echo "usage: sim-silent.sh run -- <command...>" >&2; exit 2; }
-  local dir; dir="$(mktemp -d "${TMPDIR:-/tmp}/sim-silent.XXXXXX")"
-  mkdir "$dir/seen" "$dir/found" "$dir/up" "$dir/boot" "$dir/nth" "$dir/bin"; : > "$dir/silenced"; : > "$dir/passes"; : > "$dir/failed"; : > "$dir/back"; : > "$dir/waiters"
-  ( nap=""; trap '[ -n "$nap" ] && kill "$nap" 2>/dev/null; exit 0' TERM INT
-    while :; do watch_pass "$dir"; sleep "$EVERY" >/dev/null 2>&1 & nap=$!; wait "$nap"; done ) &
+  local dir u; dir="$(mktemp -d "${TMPDIR:-/tmp}/sim-silent.XXXXXX")"
+  mkdir "$dir/seen" "$dir/found" "$dir/up" "$dir/boot" "$dir/nth" "$dir/bin" "$dir/own" "$dir/loud"; : > "$dir/silenced"; : > "$dir/passes"; : > "$dir/failed"; : > "$dir/back"; : > "$dir/waiters"
+  export SIM_SILENT_OWN="$dir/own"
+  for u in $(echo "$* ${SIM:-}" | grep -oE '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}'); do own "$(upper "$u")"; done
+  echo $$ > "$dir/child"   # until the command has started
+  keep_watch "$dir" &
   local watch=$!
   local self; self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
   printf '#!/bin/bash\nexec /bin/bash %q gate %q "$@"\n' "$self" "$(command -v xcrun)" > "$dir/bin/xcrun"; chmod +x "$dir/bin/xcrun"
   SIM_SILENT=1 PATH="$dir/bin:$PATH" "$@" &
-  local child=$!
+  local child=$!; echo "$child" > "$dir/child"
   trap 'kill -TERM "$child" 2>/dev/null' INT TERM HUP
   local rc=0; wait "$child" || rc=$?
   # A signal ends `wait` early with the command still going: wait for it for real.
   while kill -0 "$child" 2>/dev/null; do wait "$child" || rc=$?; done
   trap - INT TERM HUP
-  kill -TERM "$watch" 2>/dev/null; wait "$watch" 2>/dev/null
-  watch_pass "$dir"   # the last word: what is still booted is silent now
+  local dead=0; kill -TERM "$watch" 2>/dev/null || dead=1
+  wait "$watch" 2>/dev/null
+  if [ "$dead" -eq 1 ]; then u="$(cat "$dir/watch")"; [ "$(ps -o ppid= -p "$u" 2>/dev/null | tr -d ' ')" != 1 ] || kill -TERM "$u" 2>/dev/null; fi
+  watch_pass "$dir" $$; unclaim $$   # the last word: what is still booted is silent now
   local passes seen failed back
   passes="$(wc -l < "$dir/passes" | tr -d ' ')"; seen="$(sort -u "$dir/silenced" | wc -l | tr -d ' ')"
   failed="$(sort -u "$dir/failed" | wc -l | tr -d ' ')"; back="$(wc -l < "$dir/back" | tr -d ' ')"
   local w; for w in $(cat "$dir/waiters"); do kill "$w" 2>/dev/null; done   # bootstatus waiters still going
   rm -rf "$dir"
+  if [ "$dead" -eq 1 ]; then say "NOT SURE: the watch was killed before the command ended"; exit 70; fi
   if [ "$failed" -gt 0 ] || [ "$back" -gt 0 ]; then
     say "NOT SILENT: $failed simulator(s) could not be set to volume 0 (shut down), volume came back $back time(s); $passes checks"
     exit 70

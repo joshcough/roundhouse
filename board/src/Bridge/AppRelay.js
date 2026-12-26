@@ -13,8 +13,8 @@
 //
 // A chat turn (POST /v1/chat/completions) carries no stream through the relay: the bridge answers 202 {job} at once,
 // and the job is read every jobPollMs until it ends. relayFetch replays those reads as the OpenAI SSE stream the
-// direct road would have sent (text deltas, the newest note as a "using …" reasoning line, tool calls, [DONE]), so a
-// caller's streaming loop runs unchanged; with stream false it answers the finished completion as JSON.
+// direct road would have sent (text deltas, the newest note as a "using …" reasoning line, the pieces of a tool call still
+// being written, tool calls, [DONE]), so a caller's streaming loop runs unchanged; with stream false it answers the finished completion as JSON.
 import {routeOk, QUERY_RE, RPC_UPLOAD_MAX} from "./Link.js";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -91,7 +91,9 @@ async function bodyBytes(b) {
   return enc.encode(String(b));
 }
 
-// A job read (GET /v1/jobs/:id, server.mjs jobView) as {status, text, note, error, content, calls}; null: not JSON.
+// A job read (GET /v1/jobs/:id, server.mjs jobView) as {status, text, note, error, content, calls,
+// growing}; null: not JSON. growing: the calls still being written, each {index, id, name, arguments: all so far} (an older
+// bridge sends none).
 export function jobRead(text) {
   let j; try { j = JSON.parse(text); } catch (_) { return null; }
   if (!j || typeof j !== "object") return null;
@@ -103,8 +105,10 @@ export function jobRead(text) {
     const args = typeof f.arguments === "string" ? f.arguments : f.arguments != null ? JSON.stringify(f.arguments) : "{}";
     return typeof f.name === "string" ? {id: (c && typeof c.id === "string" && c.id) || "call_" + i, name: f.name, arguments: args} : null;
   }).filter(Boolean);
+  const growing = (j.status === "running" && Array.isArray(j.growing) ? j.growing : []).map((g, i) => g && typeof g.arguments === "string"
+    ? {index: Number.isInteger(g.index) ? g.index : i, id: typeof g.id === "string" ? g.id : "", name: typeof g.name === "string" ? g.name : "", arguments: g.arguments} : null).filter(Boolean);
   const error = typeof j.error === "string" ? j.error : j.error && typeof j.error.message === "string" ? j.error.message : "error";
-  return {status: String(j.status || ""), text: typeof j.text === "string" ? j.text : "", note, error, content: typeof r.content === "string" ? r.content : null, calls};
+  return {status: String(j.status || ""), text: typeof j.text === "string" ? j.text : "", note, error, content: typeof r.content === "string" ? r.content : null, calls, growing};
 }
 const sse = o => "data: " + JSON.stringify(o) + "\n\n";
 const delta = d => sse({choices: [{index: 0, delta: d}]});
@@ -141,6 +145,7 @@ export function relayFetch(link, {base, app = "chat", jobPollMs = 1500, jobMisse
   }
   function chatStream(job, appId, signal) {
     let shown = "", note = "";
+    const grown = new Map(); // a call still being written: its text already handed on, by index
     const out = (ctl, s) => ctl.enqueue(enc.encode(s));
     const stream = new ReadableStream({
       async start(ctl) {
@@ -148,6 +153,12 @@ export function relayFetch(link, {base, app = "chat", jobPollMs = 1500, jobMisse
           const last = await follow(job, appId, signal, r => {
             if (r.note && r.note !== note) { note = r.note; out(ctl, delta({reasoning_content: "using " + r.note + "…"})); }
             if (r.status === "running" && r.text.startsWith(shown) && r.text.length > shown.length) { out(ctl, delta({content: r.text.slice(shown.length)})); shown = r.text; }
+            for (const g of r.growing) {
+              const had = grown.get(g.index) || "";
+              if (g.arguments.length <= had.length || !g.arguments.startsWith(had)) continue;
+              grown.set(g.index, g.arguments);
+              out(ctl, delta({tool_call_piece: {...g, arguments: g.arguments.slice(had.length)}}));
+            }
           });
           if (last.status === "error") out(ctl, sse({error: {message: last.error}}));
           else {

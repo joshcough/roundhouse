@@ -1,0 +1,2 @@
+- An emoji, an accented or a non-Latin letter no longer turns into "�" when its bytes arrive in two pieces: messages sent to the bridge, Claude's answers and errors, watchers, add-ons and the tools (`bridge/whole-text.mjs`; a test refuses new code in `bridge/` and `tools/` that would bring it back).
+- A web app on the relay sees a tool call while it is still being written (`delta.tool_call_piece`), as it does on the direct road. With an older bridge nothing changes.

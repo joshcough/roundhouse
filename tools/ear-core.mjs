@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {PEER_NO_AUTHORITY} from "../bridge/peer.mjs";
 import {repeatLine, deviceLine, tapRow} from "../bridge/repeat.mjs";
+import {onText} from "../bridge/whole-text.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "./apps.mjs";
 
 export const AI_APPS = process.env.BRIDGE_AI_APPS || DEFAULT_APPS; // the hook's own set of apps (BRIDGE_AI_APPS overrides): one cursor, term-seen-ai
@@ -170,8 +171,8 @@ export function watchLines(d, curText, {hold = false} = {}) {
 if (process.argv[1] && import.meta.url === new URL("file://" + path.resolve(process.argv[1])).href && process.argv[2] === "--format") {
   // node ear-core.mjs --format <cursor file> [--hold]   (JSON on stdin; exit 1 and print nothing when there is nothing new;
   // with --hold, rows that do not wake print only "::HOLD::<last>": the watcher polls on from there, the file unchanged)
-  let raw = ""; process.stdin.setEncoding("utf8");
-  process.stdin.on("data", c => { raw += c; });
+  let raw = "";
+  onText(process.stdin, s => { raw += s; });
   process.stdin.on("end", () => {
     // exit 4: not JSON at all (a proxy's error page while a VPN reconnects): the watcher counts it as "the bridge did not
     // answer" and backs off (story #362), never as "nothing new"

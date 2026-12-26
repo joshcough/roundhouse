@@ -21,7 +21,7 @@ const flag = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : nul
 
 async function main() {
   let raw = "";
-  for await (const chunk of process.stdin) { raw += chunk; if (raw.length > MAX_IN) return; }
+  for await (const chunk of process.stdin.setEncoding("utf8")) { raw += chunk; if (raw.length > MAX_IN) return; }
   let j; try { j = JSON.parse(raw); } catch { return; }
   const now = Date.now(), next = fromStatusLine(j, now);
   let reading = next || {windows: {}};

@@ -139,6 +139,28 @@ test("relayFetch: a chat turn is started with its song and job, then its job's r
   assert.ok(link.sent.slice(1).every(s => s.fields && !s.fields.job), "only the turn names its job");
 });
 
+test("relayFetch: a call still being written comes in pieces, as on the direct road; an older bridge's stream is as before", async () => {
+  const deltas = async reads => {
+    const f = A.relayFetch(fakeLink(reads), {base: BASE, jobPollMs: 1});
+    return events(await (await f(BASE + A.CHAT_PATH, {method: "POST", headers: {"x-nr-job": "j"}, body: "{}"})).text()).filter(e => e.choices).map(e => e.choices[0].delta);
+  };
+  const run = (growing, text = "On it.") => ({status: "running", text, ...(growing ? {growing} : {})});
+  const g = (index, args, name = "drafts") => ({index, id: "c" + index, name, arguments: args});
+  const all = '{"n":"é🐙中"}', done = {status: "done", text: "On it.", result: {tool_calls: [0, 1].map(i => ({id: "c" + i, type: "function", function: {name: "drafts", arguments: i ? "{}" : all}}))}};
+  const got = await deltas([run(null), run([g(0, "")]), run([g(0, '{"n":"é')]), run([g(0, '{"n":"é')]), run([g(0, '{"n":"é🐙'), g(1, "{")]), run([g(0, all), g(1, "{}")]), done]);
+  const pieces = got.map(d => d.tool_call_piece).filter(Boolean), piece = (index, args) => ({index, id: "c" + index, name: "drafts", arguments: args});
+  assert.deepEqual(pieces, [piece(0, '{"n":"é'), piece(0, "🐙"), piece(1, "{"), piece(0, '中"}'), piece(1, "}")]);
+  assert.equal(got[0].content, "On it.", "the words before the call come first");
+  // without the pieces: exactly what the same job gives from a bridge that does not send `growing`
+  assert.deepEqual(got.filter(d => !d.tool_call_piece), await deltas([run(null), run(null), done]));
+  // a list that is not one, or a call that started over, adds nothing and breaks nothing
+  const odd = await deltas([run("x"), run([null, 7, {arguments: 5}, g(0, "ab")]), run([g(0, "xyz")]), done]);
+  assert.deepEqual(odd.map(d => d.tool_call_piece).filter(Boolean), [piece(0, "ab")]);
+  // words and a call first seen in one read: the words first, as they were written
+  const both = await deltas([run([g(0, "{")]), done]);
+  assert.deepEqual([both[0], both[1]], [{content: "On it."}, {tool_call_piece: piece(0, "{")}]);
+});
+
 test("relayFetch: a job that fails says so in the stream; a job the bridge lost, or a relay gone quiet, breaks the stream", async () => {
   const f1 = A.relayFetch(fakeLink([{status: "error", error: "the model server is down"}]), {base: BASE, jobPollMs: 1});
   const ev = events(await (await f1(BASE + A.CHAT_PATH, {method: "POST", body: "{}", headers: {"x-nr-job": "j1"}})).text());

@@ -136,14 +136,14 @@ export const prepImageImpl = road => file => (onError, onSuccess) => {
   return (cancelError, onCancelerError, onCancelerSuccess) => { alive = false; onCancelerSuccess(); };
 };
 
-// To-do #2270 UI review 2: the tray tile draws a 160 px copy, never a 2000 px picture squeezed into 72 px.
+// To-do #2270 UI review 2: the tray tile draws a 320 px copy, never a 2000 px picture squeezed into 96 px.
 export const thumbUrlImpl = bytes => type => (onError, onSuccess) => {
   const blob = new Blob([bytes], {type});
   const plain = () => onSuccess(URL.createObjectURL(blob));
   (async () => {
     try {
       const bmp = await createImageBitmap(blob);
-      const k = Math.min(1, 160 / Math.max(bmp.width, bmp.height));
+      const k = Math.min(1, 320 / Math.max(bmp.width, bmp.height));
       const c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
       c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);

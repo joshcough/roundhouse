@@ -28,7 +28,7 @@ public struct PhoneApprovalsView: View {
             if let code = link.pairingCode {
                 Section("Pairing") {
                     Text("Type this code into the dialog on your Mac:").font(.callout)
-                    Text(code).font(.system(.largeTitle, design: .monospaced)).accessibilityIdentifier("phone.code")
+                    Text(code).font(.system(.largeTitle, design: .monospaced)).captureSecret().accessibilityIdentifier("phone.code")
                     Text("This screen updates when the Mac confirms.").font(.footnote).foregroundStyle(.secondary)
                     Button("Cancel and scan again") { link.cancelPairing() }.accessibilityIdentifier("phone.cancelPairing")
                 }

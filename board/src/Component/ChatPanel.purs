@@ -41,7 +41,7 @@ import Component.Outbox (pictureFailed)
 import Component.Notices (sign)
 import Component.Unread as Unread
 import Component.VoiceReply (micIcon, replyIcon, voiceBtn)
-import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayTroubles)
+import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayLabel, trayPictures, trayTroubles)
 import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
 import Web.Event.Event (EventType(..))
@@ -53,7 +53,7 @@ import Utils.Refs as R
 import Data.Tuple (Tuple(..))
 import Component.ChatHelpers (Reply, sameReply, Item(..), LocalTrace, Piece(..), agentWords, pillWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
-import Component.View (button, domId, picture, testId)
+import Component.View (button, domId, pictures, testId)
 import Component.ImagesHelpers (sizedImage)
 import Data.Array (elem, filter, index, mapWithIndex, null)
 import Data.Array as Data.Array
@@ -380,6 +380,7 @@ render p =
   -- to-do #2728: "Wait…" until the app really keeps the sound: a word said before that is lost
   speakWord = if p.listening then "Stop" else if p.starting then "Wait…" else "Speak"
   hint = if p.listening then "Listening… speak now" else if p.starting then "Getting the microphone ready…" else "Message Claude"
+  tray = trayPictures p.shots
   hasFailedPic = Data.Array.any (\t -> t.key == "failed") troubles
   heldByPic = p.sendError == Just pictureFailed
   -- a picture in the tray: a square preview, its 44 px take-off, and while it is not up a few words and a bar of how
@@ -394,7 +395,9 @@ render p =
       HH.div [ cls [ "shot", clsIf (isJust sh.file) "file", clsIf (isJust sh.error) "failed", clsIf (sh.retryAt > 0.0) "waiting", clsIf (isJust sh.from) "from" ], testId ("ai.chat.shot." <> show sh.n) ]
         [ case sh.file of
             Just f -> fileChip f.name (sizeText f.size)
-            Nothing -> HH.img [ HP.src sh.url, HP.alt (maybe "Picture to send" (\f -> "Screenshot of " <> f.whole <> ", to send") sh.from) ]
+            -- to-do #3253: a tap opens it full screen, the tray's other pictures a swipe away
+            Nothing -> HH.button [ cls [ "shot-open" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ViewImage (map _.pic tray) (fromMaybe 0 (Data.Array.findIndex (\t -> t.n == sh.n) tray)), HP.title "Open full screen", HP.attr (HH.AttrName "aria-label") (trayLabel sh <> ": open full screen"), testId ("ai.chat.shot." <> show sh.n <> ".open") ]
+              [ HH.img [ HP.src sh.url, HP.alt (trayLabel sh) ] ]
         , HH.button [ cls [ "shot-remove" ], HP.type_ HP.ButtonButton, HP.disabled p.sending, HE.onClick \_ -> RemoveShot sh.n, HP.title ("Take this " <> what <> " off"), HP.attr (HH.AttrName "aria-label") ("Take this " <> what <> " off"), testId ("ai.chat.shot." <> show sh.n <> ".remove") ] [ HH.span [ cls [ "shot-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ] ]
         , if badge == "" then HH.text ""
           else HH.span [ cls [ "shot-state" ], testId ("ai.chat.shot." <> show sh.n <> ".state"), HP.attr (HH.AttrName "role") "status" ]
@@ -542,7 +545,7 @@ render p =
           Nothing -> HH.text ""
       , if o.words == "" then HH.text "" else HH.div [ cls [ "text" ] ] [ HH.text o.words ]
       -- to-do #2291: his pictures in the box the sent message gives them (the same size), so the swap to it grows nothing
-      , if null o.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.pending." <> show o.key <> ".pics") ] (map (picture p.images "Your picture") o.shots)
+      , pictures ("ai.chat.pending." <> show o.key <> ".pics") p.images "Your picture" o.shots
       , fromCaption ("ai.chat.pending." <> show o.key) o.shotFrom
       , let rest = o.pics - Data.Array.length o.shots in if rest > 0 then HH.div [ cls [ "dim", "small" ] ] [ HH.text (show rest <> (if rest == 1 then " attachment" else " attachments")) ] else HH.text ""
       , HH.div [ cls [ "meta", "pending-line" ], HP.attr (HH.AttrName "role") "status", testId ("ai.chat.pending." <> show o.key <> ".line") ] [ HH.text o.line ]
@@ -614,7 +617,7 @@ itemView c = case c.it of
                 Words w -> map piece (pieces w)
                 Data d -> [ Markdown.dataBlock d ]
             )
-        , if null x.shots then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.msg." <> show x.id <> ".pics") ] (map (picture c.images "Your picture") x.shots)
+        , pictures ("ai.chat.msg." <> show x.id <> ".pics") c.images "Your picture" x.shots
         , fromCaption ("ai.chat.msg." <> show x.id) x.shotFrom
         , if null x.files then HH.text "" else HH.div [ cls [ "files" ], testId ("ai.chat.msg." <> show x.id <> ".files") ] (map (\(f :: FileRef) -> HH.div [ cls [ "file-sent" ], HP.title f.path ] [ fileChip f.name f.size ]) x.files)
         , HH.div [ cls [ "meta" ] ]
@@ -650,7 +653,7 @@ itemView c = case c.it of
           -- to-do #2015: in the bridge's away note ("#12 is saved…") a `#n` is his message: it links there, not to a to-do
           , if not (null c.qs) && trim words.shown == "" then HH.text "" else Markdown.renderRefs (if null c.qs && isAwayNote x.text then msgRefs c.refs else c.refs) words.shown
           , if null c.qs then HH.text "" else HH.div [ cls [ "note-qs" ] ] (map (noteQ nid) c.qs)
-          , if null x.images then HH.text "" else HH.div [ cls [ "pics" ], testId ("ai.chat.images." <> show x.id) ] (map (picture c.images "Picture from Claude") x.images)
+          , pictures ("ai.chat.images." <> show x.id) c.images "Picture from Claude" x.images
           , if words.details == "" then HH.text "" else Markdown.detailsFold (nid <> ".details") [ Markdown.renderRefs c.refs words.details ]
           , HH.div [ cls [ "meta" ] ]
               [ case x.reaction of

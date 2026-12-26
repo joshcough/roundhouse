@@ -40,7 +40,7 @@ import Component.JobPartsView (jobPartsList)
 import Component.RowActions (todoBar)
 import Component.RowActions as RowActions
 import Component.TodosHelpers (Grouping, groupKeyOf, groupsBy, SrcFilter, noFilter, Tab(..), changeLink, chipsOf, runOfText, isIdle, tabOf, detailLines, withoutTitle, fileName, kindName, passes, rowCount, rowsOf, srcId, srcName, srcSummary, srcs, tabId, tabName, tabs, tagClass, tagOf, isJira, statusChip, toneClass, questionTimes, optionsClickable, unseenIds, catchUpWhy, optionLabel, isRecommended, recommendedChip, tabCaption, ownerOf, moveText, followUpLine, TodoGroup, groupNames)
-import Component.View (button, domId, empty, picture, testId)
+import Component.View (button, domId, empty, pictures, testId)
 import Data.Array (all, any, range, catMaybes, concatMap, elem, filter, find, findMap, length, mapWithIndex, null, sortWith)
 import Data.Map (Map)
 import Data.Map as M
@@ -606,7 +606,7 @@ renderWithFilters filtersOpen p =
         , HH.div [ cls [ "detail-none" ] ] $ [ laterButton t ] <> repeatButtons t -- to-do #2474: its Reply is in the head
         , groupField t
         ]
-          <> (if null t.images then [] else [ HH.div [ cls [ "pics" ], testId ("ai.todos.images." <> show t.id) ] (map (picture p.images ("Picture for to-do #" <> show t.id)) t.images) ])
+          <> (if null t.images then [] else [ pictures ("ai.todos.images." <> show t.id) p.images ("Picture for to-do #" <> show t.id) t.images ])
           <> catMaybes
             [ t.repeat <#> \rp -> fact "Repeats" "repeat" [ HH.text (rp.text <> (if rp.paused then " · paused" else maybe "" (\n -> " · next " <> stamp p.tz p.now n) rp.next <> (if isNothing rp.next then maybe " · due now" (\d -> " · due since " <> stamp p.tz p.now d) rp.due else "")) <> " · " <> show rp.runs <> (if rp.runs == 1 then " run done" else " runs done")) ] -- story #324
             , Just (fact (if t.source == "review" then "Posted" else "Made") "kind" [ HH.text ((if t.source == "review" then "" else kindName t <> " · ") <> (if t.created > 0.0 then stamp p.tz p.now t.created <> " (" <> ago (p.now - t.created) <> ")" else "at an unknown time")) ]) -- to-do #1037: no "Kind" label or 24 h clock; a comment says only when it was posted

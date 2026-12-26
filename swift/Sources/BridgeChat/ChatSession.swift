@@ -103,6 +103,9 @@ public protocol ChatHost: AnyObject {
     /// a key of its own (`<session key>-ask-<id>`), forgotten after it. The messages stay in the chat file either way.
     /// Default false: the chat so far goes with each message.
     var asksAlone: Bool { get }
+    /// What the screen is called now, in the app's own words ("Song editor, bar 12"): where a screenshot sent with the camera
+    /// button (`CaptureButton`) says it is from. nil (default), or an empty answer: the app's name.
+    var captureFrom: (() -> String)? { get }
 }
 
 public extension ChatHost {
@@ -139,6 +142,7 @@ public extension ChatHost {
     var serverSettings: (() -> Void)? { nil }
     var showsAttach: Bool { true }
     var asksAlone: Bool { false }
+    var captureFrom: (() -> String)? { nil }
 }
 
 public enum AITab: String, Sendable, Equatable { case ask, terminal }

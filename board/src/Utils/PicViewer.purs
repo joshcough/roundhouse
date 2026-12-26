@@ -2,6 +2,7 @@
 module Utils.PicViewer
   ( install
   , opened
+  , moved
   , closed
   , save
   , saveNote
@@ -15,7 +16,9 @@ import Effect.Aff (Aff)
 import Effect.Aff.Compat (EffectFnAff, fromEffectFnAff)
 
 foreign import install :: Effect Unit
-foreign import opened :: Effect Unit
+-- | The viewer opened on this picture of its set, and moved on to that one (to-do #3253).
+foreign import opened :: Int -> Effect Unit
+foreign import moved :: Int -> Effect Unit
 foreign import closed :: Effect Unit
 foreign import saveImpl :: String -> String -> EffectFnAff String
 

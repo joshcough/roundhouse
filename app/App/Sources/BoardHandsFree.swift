@@ -75,10 +75,10 @@ final class BoardHandsFree {
         ]
     }
 
-    /// To-do #3256: the one switch of the offer. Off, the page draws no button, no words and no room for hands-free. On since
-    /// it hears on an iPad (to-do #3255). One device can differ: UserDefaults `handsFreeOffered` (or the launch argument
-    /// `-handsFreeOffered NO`).
-    static let ready = true
+    /// To-do #3256: the one switch of the offer. Off, the page draws no button, no words and no room for hands-free. Off
+    /// until a real iPad has heard, sent and read with to-do #3255's repair. One device can differ: UserDefaults
+    /// `handsFreeOffered` (or the launch argument `-handsFreeOffered YES`).
+    static let ready = false
     static let offerKey = "handsFreeOffered"
 
     /// Offered (once ready) on an iPhone or iPad whose app dictates; never on a Mac (no switch there in this story).

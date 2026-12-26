@@ -258,13 +258,14 @@ final class BoardHandsFreeTests: XCTestCase {
         XCTAssertEqual(after?.status, "Copied"); XCTAssertEqual(later?.status, "Copy")
     }
 
-    // MARK: offered since it hears on an iPad (to-do #3255), by one switch (#3256)
+    // MARK: offered by one switch (to-do #3256), and one device can differ
 
     func testHandsFreeIsOfferedByOneSwitch() {
         let d = UserDefaults(suiteName: "hands-free-offer")!
         defer { d.removePersistentDomain(forName: "hands-free-offer") }
-        XCTAssertTrue(BoardHandsFree.ready)
-        XCTAssertEqual(BoardHandsFree.offered(d), BoardDictation.offered)
+        XCTAssertEqual(BoardHandsFree.offered(d), BoardHandsFree.ready && BoardDictation.offered)
+        d.set(true, forKey: BoardHandsFree.offerKey)
+        XCTAssertEqual(BoardHandsFree.offered(d), BoardDictation.offered, "one device can have it")
         d.set(false, forKey: BoardHandsFree.offerKey)
         XCTAssertFalse(BoardHandsFree.offered(d), "one device can be without it")
         XCTAssertTrue(BoardNative.featuresScript(dictation: true, handsFree: false).contains("handsFree: false"))

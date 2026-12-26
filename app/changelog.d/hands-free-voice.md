@@ -1,4 +1,4 @@
-- Hands-free hears you on an iPad. With Apple's echo cancelling on, the iPad's microphone has several channels, and the sound reached speech recognition as silence, so nothing was ever heard or sent. The same goes for Speak with a microphone of three or more channels.
+- Hands-free (still offered to nobody, until a real iPad has shown it) hears you on an iPad. With Apple's echo cancelling on, the iPad's microphone has several channels, and the sound reached speech recognition as silence, so nothing was ever heard or sent. The same goes for Speak with a microphone of three or more channels.
 - Hands-free: when echo cancelling brings no sound within a second and a half, the microphone opens again without it (then your voice cannot interrupt a reading). When no sound comes at all, hands-free ends and says so.
 - Hands-free sends about a second and a half after your last word, and in a loud room at most three seconds after it.
 - Hands-free asks for the microphone first. iOS's question used to end it the moment it began.

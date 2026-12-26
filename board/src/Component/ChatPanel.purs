@@ -360,7 +360,7 @@ render p =
   -- to-do #2728: "Wait…" until the app really keeps the sound: a word said before that is lost
   dictating = p.listening && not (maybe false _.on p.handsFree) -- hands-free listens with the same events
   speakWord = if dictating then "Stop" else if p.starting then "Wait…" else "Speak"
-  hint = if p.listening then "Listening… speak now" else if p.starting then "Getting the microphone ready…" else "Message Claude"
+  hint = if dictating then "Listening… speak now" else if p.starting then "Getting the microphone ready…" else "Message Claude"
   tray = trayPictures p.shots
   hasFailedPic = Data.Array.any (\t -> t.key == "failed") troubles
   heldByPic = p.sendError == Just pictureFailed

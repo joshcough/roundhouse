@@ -222,3 +222,61 @@ writes them here from its Catch up list; edit or remove an entry freely.
 - Link back: to-do #2160 (the To-do tab's Catch up)
 
 <!-- decision 2026-12-22 #2160 -->
+
+## 2026-12-24
+
+### Decide whether to sell in China (James recommends skipping for now)
+
+- Worth knowing: your to-do, done by Claude
+- Why: James's 8 Dec email says all 4 apps are blocked in China mainland. Selling there needs an ICP filing number (through a paid agent such as AppInChina), a Security Assessment, and an AI-Generated Content declaration; Apple's deadline for the last two is 31 Jan 2027. James recommends skipping China until the apps earn, then getting a quote from a filing agent. You agreed ('Agreed on skipping China fo
+- Link back: to-do #265 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-24 #265 -->
+
+### Tell the owner: Try one test to tell Superwhisper from the board
+
+- Worth knowing: your to-do, done by Claude
+- Why: Proof: Could not reproduce in 45 minutes. Setup: headless Brave (board/tools/shots.mjs launch) against throwaway bridges on ports 24611 and 24612, with the board build the owner was served at 9:32 (home-bridge commit b74022ca, which is main + live-dictation #288). files-from-chat #287 was not in that deploy, and pair-polish-sheet #285 and compact-why #290 are on main. Runs, all with 0 lost: real Cmd+V 
+- Link back: to-do #1449 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-24 #1449 -->
+
+### Try recording with the microphone in NR Web Dev on the iPad
+
+- Worth knowing: your to-do, done by Claude
+- Why: Mic recording in the iPad app is proved only by tests; one real take is the device proof
+- Link back: to-do #2274 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-24 #2274 -->
+
+### Press the free usage reset on claude.ai (Dec 25, between 2:30 and 3:59 PM)
+
+- Worth knowing: your to-do, done by Claude
+- Why: Claude's holiday gift: a free usage reset that expires Dec 25, 3:59 PM GMT+8; worth most when pressed late, after using lots of usage
+- Link back: to-do #2501 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-24 #2501 -->
+
+### Send one screenshot of the Trends page in App Store Connect, set to the last 30 days
+
+- Worth knowing: your to-do, done by Claude
+- Why: It shows how many people see each app and how many buy. Without it, any plan for getting the apps noticed is guesswork.
+- Link back: to-do #2628 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-24 #2628 -->
+
+### Check that your Apple account is in the small business program (3 minutes)
+
+- Worth knowing: your to-do, done by Claude
+- Why: In it, Apple keeps 15% of each sale instead of 30%. It's free to join.
+- Link back: to-do #2656 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-24 #2656 -->
+
+### Install the free video tool: paste one line in Terminal
+
+- Worth knowing: your to-do, done by Claude
+- Why: I need it to cut and join your how-to videos, starting January 10. It's free.
+- Link back: to-do #2664 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-24 #2664 -->

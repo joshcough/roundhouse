@@ -31,7 +31,7 @@ agent id state extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll 
 
 props :: Array Agent -> AgentsPanel.Props
 props agents =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], jira: { host: Nothing, rows: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: M.empty, changeOne: "MR" }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [ "w1", "w2" ], images: M.empty, changes: [], todos: [], wrongAsk: Nothing, stopAsk: Nothing, wrongSending: [], resumeSending: [], wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], jira: { host: Nothing, rows: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: M.empty, changeOne: "MR" }
 
 -- the bridge's one away sentence (bridge/server.mjs awayText), the instant answer and the alarm alike
 away :: String
@@ -46,8 +46,6 @@ spec = describe "phone nits (#1957, #2015)" do
     it "has a Reply button with its word among its buttons, on a row with Stop and on one with none" do
       map (\x -> elem x f) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.sideReply.w2", "text=Reply", "testid=ai.agents.stop.w1" ]
         `shouldEqual` [ true, true, true, true ]
-    it "keeps the hover circle for a mouse (CSS draws one or the other by the pointer)" do
-      elem "testid=ai.agents.reply.w1" f `shouldEqual` true
     it "a kind in the Filter menu that is on carries a mark; one that is off has none" do
       let m = htmlFacts (AgentsPanel.renderWithFilters true [] [] (props rows))
       map (\x -> elem x m) [ "testid=ai.agents.kind.agent.mark", "testid=ai.agents.kind.job.mark" ] `shouldEqual` [ true, false ]

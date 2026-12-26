@@ -1,0 +1,2 @@
+- Work: every running job is one slim line: its name, how far it is, how many helpers it has and for how long it runs, so five to nine jobs fit on one screen. A tap opens it in place, with Stop, Reply, the microphone, its steps, its last commit and its helpers. A job that is quiet, stuck, failed or waiting for you says so on its line and comes first.
+- Work: a button beside Filter opens every running job at once and closes them again (Expand all, Collapse all). The board remembers it on that device.

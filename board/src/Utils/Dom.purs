@@ -21,6 +21,8 @@ module Utils.Dom
   , pointerOrFocusIn
   , focusedTestId
   , refocusTestId
+  , focusTestId
+  , revealWorkRow
   , boxToEnd
   , sheetOpened
   , trapTab
@@ -90,6 +92,8 @@ foreign import pointerOrFocusIn :: String -> Effect Boolean
 -- | The control the keyboard's focus is on, by its test id ("" for none); and the focus put back on one when a redraw dropped it.
 foreign import focusedTestId :: Effect String
 foreign import refocusTestId :: String -> Effect Unit
+foreign import focusTestId :: String -> Effect Unit
+foreign import revealWorkRow :: String -> Effect Unit
 foreign import boxToEnd :: String -> Effect Unit
 -- | The profile sheet opened: remember what had the focus, give it back when the sheet is gone.
 foreign import sheetOpened :: Effect Unit

@@ -28,6 +28,7 @@ import Test.WorkFilterSpec as WorkFilter
 import Test.WorkTicketSpec as WorkTicket
 import Test.CardContractSpec as CardContract
 import Test.WorkPhoneSpec as WorkPhone
+import Test.WorkRowsSpec as WorkRows
 import Test.WorkCountsSpec as WorkCounts
 import Test.FinishedSearchSpec as FinishedSearch
 import Test.Batch2Spec as Batch2
@@ -185,6 +186,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   WorkTicket.spec
   CardContract.spec
   WorkPhone.spec
+  WorkRows.spec
   WorkCounts.spec
   FinishedSearch.spec
   Reactions.spec

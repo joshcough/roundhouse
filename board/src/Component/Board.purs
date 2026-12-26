@@ -100,7 +100,8 @@ import Bridge.Types.Thread (Star, Thread, ThreadRow, decodeStars, decodeThread, 
 import Bridge.Types.Todo (Product, Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketFolded, ticketIn, jiraKnown, toggleJobsFold, toggleKind, toggleTicketFold, toggleFinishedOpen, workRows)
+import Component.WorkRows as WorkRows
+import Component.AgentsHelpers (WorkView, addHidden, finishedRows, hiddenRows, isHidden, kept, kindOf, merge, migrateWatchersFold, parseHidden, parseJobFolds, parseKinds, removeHidden, showHidden, showJobFolds, showKinds, ticketIn, jiraKnown, toggleJobsFold, toggleKind, toggleFinishedOpen, workRows)
 import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, questionsParts, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab, tabsOffOf, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
@@ -172,7 +173,7 @@ import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
 import Utils.CardDrag as CardDrag
-import Utils.Dom (pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, refocusTestId, touchKeyboard, fingerTyping, isTyping, watchTyping, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, focusTestId, revealWorkRow, refocusTestId, touchKeyboard, fingerTyping, isTyping, watchTyping, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.MessageBox as MessageBox
@@ -861,7 +862,7 @@ openRowsOf s = case (sheetOf s), s.diff of
   agentRow id a = made id (kindOf a <> " " <> a.label) (agentReply a)
   lane = case _ of
     Todos -> A1007.mapMaybe (\n -> find (\t -> t.id == n) s.todos >>= \t -> todoReply t >>= made (domId ("todo:" <> show n)) ("to-do #" <> show n)) s.openTodos
-    Agents -> A1007.mapMaybe (\i -> find (\a -> a.id == i) s.agents.agents >>= agentRow (domId ("agent:" <> i))) s.openAgents
+    Agents -> A1007.mapMaybe (\i -> find (\a -> a.id == i) s.agents.agents >>= agentRow (domId ("agent:" <> i))) (WorkRows.openIds s.openAgents s.agents.agents)
     Plan -> catMaybes [ s.planOpen >>= \ref -> made "plan-story" "" (ticketReply "story" ref (maybe "" _.title (find (\x -> x.ref == ref) (maybe [] _.stories s.plan.page))) "" "" "") ]
     Jira -> catMaybes [ s.jiraOpen >>= \k -> made "jira-issue" "" (ticketReply "ticket" k (maybe "" _.summary (find (\r -> r.key == k) (concatMap _.rows s.jira.lists))) "" "" "") ]
     _ -> []
@@ -990,7 +991,7 @@ compactButton s = case s.status >>= _.compact of
     let
       tip = if c.ready then "Compact Claude now: types /compact into its tmux window" else "Can't compact yet: " <> SessionMenu.whyText "compact" c.why
     in
-      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -}, HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
+      HH.button [ cls [ "chip", "compact-btn", if c.ready then "ready" else "waiting" ], HP.id "session-btn" {- the menu's chip's id: only one of the two is drawn, and the focus comes back to it -} , HP.type_ HP.ButtonButton, HE.onClick \_ -> CompactSession, HP.title tip, HP.attr (HH.AttrName "aria-disabled") (if c.ready then "false" else "true"), HP.attr (HH.AttrName "aria-label") tip, testId "board.compact" ] [ HH.text "Compact" ]
 
 -- | Compact's answer in the status line for 20 s after a press (no standing line, #1559); a refusal stays until it is closed.
 compactWords :: forall w. State -> HH.HTML w Action
@@ -1079,7 +1080,7 @@ header s =
         -- #2057: the percent alone at every width; the popover has the period, the reset and the rest. Near or over
         -- the limit, the notices' sign comes with the colour (review: never colour alone): a triangle when over
         -- pace, a circle with "!" when far over
-        ( (if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ] )
+        ((if c.tone == "" then [] else [ Notices.sign (if c.tone == "bad" then "error" else "warning") ]) <> [ HH.text c.text ])
   -- msg #750: the dot with how this device reaches the bridge, beside the gear (one row on a phone); a tap opens
   -- Settings on its Connection tab
   connRoad = liveRoad (map (\r -> { road: r.road, host: r.host }) s.road) (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
@@ -1239,8 +1240,8 @@ panesView s =
               -- #985: List | Graph, ⋯ and × as one group: with no room beside the title they go under it together
               , HH.div [ cls [ "lane-ctrls" ] ]
                   ( modeSwitch l
-                  <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> ", give it its default width, or hide its tab"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
-                  <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
+                      <> [ HH.button [ cls [ "lane-btn", clsIf (s.laneMenu == Just l) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> LaneMenu l, HP.id (domIdLaneMenu l), testId ("board.lane." <> laneSlug l <> ".menu"), HP.title ("Move " <> laneTitle s l <> ", give it its default width, or hide its tab"), HP.attr (HH.AttrName "aria-expanded") (if s.laneMenu == Just l then "true" else "false") ] [ HH.text "⋯" ] ]
+                      <> (if shown > 1 && s.cap > 1 then [ HH.button [ cls [ "lane-btn", "lane-x" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HideLane l, testId ("board.lane." <> laneSlug l <> ".hide"), HP.title ("Hide " <> laneTitle s l <> " (its chip brings it back)") ] [ HH.text "×" ] ] else [])
                   )
               ]
           ]
@@ -1655,9 +1656,33 @@ replyRowsOf :: State -> ReplyRows
 replyRowsOf s = { todos: s.todos, agents: s.agents.agents, changes: s.changes, one: if isJust s.bridgeHost then (changeWordsOf s).one else maybe "Change" _.one s.changesNames }
 
 changesProps :: State -> ChangesPanel.Props
-changesProps s = { empty: noChangesText s, changes: projChanges s, checkedAt: s.checkedAt, now: s.now, filter: if s.tab == Changes then s.filter else "", showEnded: s.showEnded, cursor: s.cursor, flash: s.flash, loaded: s.changesLoaded, reviewName: s.changesReview, hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden, fixing: s.fixing, fixSent: s.fixSent, fixSending: s.fixSending, fixError: s.fixError, autofix: { top: s.autofix.top, open: s.autofix.open, editable: not s.native, sending: s.autofix.sending, error: s.autofix.error }, reviewsBy: maybe O.empty _.reviewsBy s.todoCounts, handledBy: foldl (\m t -> case t.change of
-    Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
-    _ -> m) O.empty s.todos, diffDrafts: O.fromFoldable (draftCounts "change" s) }
+changesProps s =
+  { empty: noChangesText s
+  , changes: projChanges s
+  , checkedAt: s.checkedAt
+  , now: s.now
+  , filter: if s.tab == Changes then s.filter else ""
+  , showEnded: s.showEnded
+  , cursor: s.cursor
+  , flash: s.flash
+  , loaded: s.changesLoaded
+  , reviewName: s.changesReview
+  , hidden: if Proj.narrowed s.project then { repo: 0, age: 0 } else s.changesHidden
+  , fixing: s.fixing
+  , fixSent: s.fixSent
+  , fixSending: s.fixSending
+  , fixError: s.fixError
+  , autofix: { top: s.autofix.top, open: s.autofix.open, editable: not s.native, sending: s.autofix.sending, error: s.autofix.error }
+  , reviewsBy: maybe O.empty _.reviewsBy s.todoCounts
+  , handledBy: foldl
+      ( \m t -> case t.change of
+          Just ch | t.source == "review" && t.done -> O.alter (\n -> Just (fromMaybe 0 n + 1)) ch m
+          _ -> m
+      )
+      O.empty
+      s.todos
+  , diffDrafts: O.fromFoldable (draftCounts "change" s)
+  }
 
 -- | The permission / plan cards still open (decided here: gone at once, like an answered question card).
 openHolds :: State -> Array Hold
@@ -1784,7 +1809,7 @@ handleAction = case _ of
     kindsOff <- liftEffect (Prefs.get "workKindsOff")
     hiddenLabels <- liftEffect (Prefs.get "workHidden")
     jobFolds <- liftEffect (Prefs.get "workJobFolds")
-    ticketFolds <- liftEffect (Prefs.get "workTicketFolds") -- story #282: the ticket cards he folded ("-key") or opened ("+key")
+    expanded <- liftEffect (Prefs.get "workExpanded") -- msg #3089: the Work tab as he left it, slim or expanded
     bgOpen <- liftEffect (Prefs.get "workBgOpen")
     todoFilters <- liftEffect (Prefs.get "todoFiltersOpen")
     groupFolds <- liftEffect (Prefs.get "watcherGroupFolds") -- story #298: the watcher groups folded on this device
@@ -1833,9 +1858,10 @@ handleAction = case _ of
       , showEnded = se == Just "1"
       , showSystem = sysJobs == Just "1"
       , workBgOpen = bgOpen == Just "1"
+      , openAgents = if expanded == Just "1" then WorkRows.expandKeys else []
       , todoFiltersOpen = todoFilters == Just "1"
       , watcherGroupFolds = parseGroupFolds (fromMaybe "" groupFolds)
-      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: parseJobFolds (fromMaybe "" ticketFolds), finishedOpen: [] }
+      , work = { kindsOff: kindsOff0, hidden: parseHidden (fromMaybe "" hiddenLabels), reveal: false, jobFolds: parseJobFolds (fromMaybe "" jobFolds), ticketFolds: [], finishedOpen: [] }
       , openTodos = catMaybes (map Int.fromString (split (Pattern ",") (fromMaybe "" ot)))
       , draft = fromMaybe "" draft
       , richBox = maybe richDefault (_ == "on") richBox -- his own choice, once made, always wins
@@ -2062,9 +2088,12 @@ handleAction = case _ of
   HideLike l -> do
     s <- H.modify \st -> st { work = st.work { hidden = addHidden l st.work.hidden } }
     liftEffect (Prefs.set "workHidden" (showHidden s.work.hidden))
-  FoldTicket k -> do
-    s <- H.modify \st -> st { work = st.work { ticketFolds = toggleTicketFold k st.work } }
-    liftEffect (Prefs.set "workTicketFolds" (showJobFolds s.work.ticketFolds))
+  ToggleWork k -> H.modify_ \st -> st { openAgents = if isJust (stripPrefix (Pattern "more:") k) then (if elem k st.openAgents then delete k st.openAgents else cons k st.openAgents) else WorkRows.toggleKey k st.openAgents }
+  ExpandWork -> do
+    s <- H.modify \st -> st { openAgents = if WorkRows.isExpanded st.openAgents then [] else WorkRows.expandKeys }
+    liftEffect (scrollTopOf "agents")
+    liftEffect (Prefs.set "workExpanded" (if WorkRows.isExpanded s.openAgents then "1" else "0"))
+    loadImages
   OpenFinished k -> H.modify_ \st -> st { work = st.work { finishedOpen = toggleFinishedOpen k st.work.finishedOpen } }
   FoldWatcherGroup g -> do
     s <- H.modify \st -> st { watcherGroupFolds = toggleGroupFold g st.watcherGroupFolds }
@@ -2238,9 +2267,12 @@ handleAction = case _ of
     let fromTag = isJust x && s.tab /= Plan -- a story tag on a Work or To do row
     when (isJust x && isNothing s.planOpen) (liftEffect (keepLanePlace "plan")) -- Back returns to this place (to-do #2494)
     -- a jump from one story's page to another keeps where it came from, for Back
-    H.modify_ _ { planOpen = x, planTrail = case s.planOpen, x of
-      Just o, Just n | not fromTag && o /= n -> s.planTrail <> [ o ]
-      _, _ -> [] }
+    H.modify_ _
+      { planOpen = x
+      , planTrail = case s.planOpen, x of
+          Just o, Just n | not fromTag && o /= n -> s.planTrail <> [ o ]
+          _, _ -> []
+      }
     when fromTag (selectPane Plan)
     planShown
   PlanBack -> do
@@ -2876,8 +2908,15 @@ handleAction = case _ of
             H.modify_ _ { fixError = Just { id, text: errorText e } }
             when (e == StaleKey) staleKey
       H.modify_ \st -> st { fixSending = filter (_ /= id) st.fixSending }
-  StopAsk id -> H.modify_ \st -> if elem id st.wrongSending then st else st { stopAsk = Just id, wrongAsk = Nothing, wrongNote = Nothing }
-  StopCancel -> H.modify_ _ { stopAsk = Nothing }
+  StopAsk id -> do
+    H.modify_ \st -> if elem id st.wrongSending then st else st { stopAsk = Just id, wrongAsk = Nothing, wrongNote = Nothing }
+    -- (UI review) the question in view, the focus on its Cancel; Cancel hands it back to Stop
+    liftEffect (focusTestId ("ai.agents.stop.cancel." <> id))
+    liftEffect (revealWorkRow ("ai.agents.stop.ask." <> id))
+  StopCancel -> do
+    s <- H.get
+    H.modify_ _ { stopAsk = Nothing }
+    for_ s.stopAsk \id -> liftEffect (focusTestId ("ai.agents.stop." <> id))
   StopSend id -> do -- once, and only after "Stop it": the question closes and the row is marked before the POST leaves
     s <- H.get
     when (s.stopAsk == Just id && not (elem id s.wrongSending)) do
@@ -2943,11 +2982,14 @@ handleAction = case _ of
       H.modify_ \st -> st { diff = map (\x -> if diffKey x.target == diffKey d.target && map _.path x.file == Just path then x { file = Just { path, view: v } } else x) st.diff }
       liftEffect (scrollTopSel ".diff-sheet .sheet-body")
   DiffBack -> H.modify_ \st -> let k = keepDiffBox st in k { diff = map (_ { file = Nothing, editing = Nothing }) k.diff }
-  DiffEdit a -> (*>) (H.modify_ \st ->
-    let
-      k = if map (anchorKey <<< _.anchor) (st.diff >>= _.editing) == Just (anchorKey a) then st else keepDiffBox st -- a tap on another line keeps what was typed in the open box
-    in
-      k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false, deleteAsk = Nothing }) k.diff }) (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
+  DiffEdit a -> (*>)
+    ( H.modify_ \st ->
+        let
+          k = if map (anchorKey <<< _.anchor) (st.diff >>= _.editing) == Just (anchorKey a) then st else keepDiffBox st -- a tap on another line keeps what was typed in the open box
+        in
+          k { diff = map (\d -> d { editing = Just { anchor: a, text: maybe "" _.text (commentFor (anchorKey a) (diffComments k d.target)) }, discardAsk = false, deleteAsk = Nothing }) k.diff }
+    )
+    (liftEffect (focusById "diff-input")) -- the box takes the focus (iOS ignores autofocus on an inserted field)
   DiffEditInput t -> H.modify_ \st -> st { diff = map (\d -> d { editing = map (_ { text = t }) d.editing }) st.diff }
   DiffEditCancel -> H.modify_ \st -> st { diff = map (_ { editing = Nothing }) st.diff }
   DiffEditSave -> do
@@ -3045,8 +3087,11 @@ handleAction = case _ of
       when (focused == "ai.todos.finished.undo." <> show id) (liftEffect (refocusTestId (maybe ("ai.todos.done." <> show id) (\n -> "ai.todos.steptick." <> show id <> "." <> show n) h.step)))
       H.modify_ \st -> st { undo = Nothing, holds = filter (\x -> x.id /= id || any (\r -> r.id == id && tabOf r /= x.from) st.todos) st.holds } -- refused: still held
   ToggleAgent id -> do
-    H.modify_ \st -> st { openAgents = if elem id st.openAgents then delete id st.openAgents else cons id st.openAgents, cursor = Just ("agent:" <> id) }
+    -- a just-failed line on Now opens with the rest there (its key); a Finished card only by its own tap
+    let justFailed st = st.agentsTab /= "finished" && maybe false (\a -> a.show.group == "finished") (find (\a -> a.id == id) st.agents.agents)
+    H.modify_ \st -> st { openAgents = (if justFailed st then WorkRows.toggleKey id else WorkRows.toggleRow st.agents.agents id) st.openAgents, cursor = Just ("agent:" <> id) }
     loadImages
+    liftEffect (revealWorkRow ("ai.agents.row." <> id))
   ShowCards -> do -- a chip-like show: Chat comes on screen (the last place when not all fit)
     H.modify_ closePopovers -- to-do #2198 (UI review): an open popover does not stay over the chat
     showChat
@@ -3370,11 +3415,13 @@ handleAction = case _ of
       r <- getJson ("../v1/watchers/" <> c0.id)
       H.modify_ \st -> st
         { watcherCard = map
-            ( \c -> if c.id /= c0.id then c else case r <#> decodeWatcherCard of
-                Right (Just card) -> c { card = Just card, error = Nothing, loadedAt = st.now }
-                Right Nothing -> c { error = Just "the bridge's answer was not understood", loadedAt = st.now }
-                Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet", loadedAt = st.now }
-                Left e -> c { error = Just (errorText e), loadedAt = st.now }
+            ( \c ->
+                if c.id /= c0.id then c
+                else case r <#> decodeWatcherCard of
+                  Right (Just card) -> c { card = Just card, error = Nothing, loadedAt = st.now }
+                  Right Nothing -> c { error = Just "the bridge's answer was not understood", loadedAt = st.now }
+                  Left Missing -> c { error = Just "this bridge is older: it keeps no history for its watchers yet", loadedAt = st.now }
+                  Left e -> c { error = Just (errorText e), loadedAt = st.now }
             )
             st.watcherCard
         , watchers = case r <#> decodeWatcherCard of
@@ -3498,9 +3545,13 @@ handleAction = case _ of
     H.modify_ (setP (map step) <<< _ { pacingError = Nothing })
     r <- pacingPost key n
     case r of
-      Right j -> H.modify_ (setP (\p -> case decodePacing j of
-        Just v -> Just v
-        Nothing -> p))
+      Right j -> H.modify_
+        ( setP
+            ( \p -> case decodePacing j of
+                Just v -> Just v
+                Nothing -> p
+            )
+        )
       Left e -> do
         H.modify_ (setP (const before) <<< _ { pacingError = Just (errorText e) })
         when (e == StaleKey) staleKey
@@ -3550,16 +3601,16 @@ handleAction = case _ of
     H.modify_ _ { sessionMenu = false, sessionAsk = Nothing }
     liftEffect (focusById "session-btn")
   SessionConfirm k -> do
-   asked <- H.gets _.sessionAskAt
-   tapped <- liftEffect nowMs
-   when (tapped - asked >= 500.0) do -- sooner is the second half of a double tap: the question stays
-    H.modify_ _ { sessionMenu = false, sessionAsk = Nothing, sessionRefused = Nothing }
-    liftEffect (focusById "session-btn")
-    r <- resetSession k
-    case r of
-      Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
-      Left e -> H.modify_ _ { sessionRefused = Just (SessionMenu.refusedText k (errorText e)) }
-        *> liftEffect (focusById "board.sessionRefused.close")
+    asked <- H.gets _.sessionAskAt
+    tapped <- liftEffect nowMs
+    when (tapped - asked >= 500.0) do -- sooner is the second half of a double tap: the question stays
+      H.modify_ _ { sessionMenu = false, sessionAsk = Nothing, sessionRefused = Nothing }
+      liftEffect (focusById "session-btn")
+      r <- resetSession k
+      case r of
+        Right _ -> H.modify_ \st -> st { compactNote = Just { text: if k == "restart" then "Restarting Claude..." else "Clearing Claude's conversation...", at: st.now } } -- at once; the bridge's after words take over, then the result (UI review 3)
+        Left e -> H.modify_ _ { sessionRefused = Just (SessionMenu.refusedText k (errorText e)) }
+          *> liftEffect (focusById "board.sessionRefused.close")
   SessionRefusedClose -> do -- the refusal, or the "did not come back" line
     H.modify_ \st -> if isJust st.sessionRefused then st { sessionRefused = Nothing } else st { sessionAfterSeen = maybe st.sessionAfterSeen _.at (st.status >>= _.session >>= _.after) }
     liftEffect (focusById "session-btn")
@@ -3718,6 +3769,8 @@ key = case _ of
     for_ (s.cursor >>= stripPrefix (Pattern "todo:")) \n -> for_ (find (\t -> show t.id == n) s.todos) \t -> if s.todoTab /= CatchUp then tick t.id (not t.done) else when (tabOf t == CatchUp) (handleAction (SeenTodo t.id)) -- a row already marked seen has left the tab: x again does nothing (never an un-tick)
   Escape -> do
     s <- H.get
+    focused <- liftEffect focusedTestId
+    let onRow = stripPrefix (Pattern "ai.agents.open.") focused >>= \i -> if elem i (WorkRows.openIds s.openAgents s.agents.agents) then Just i else Nothing
     if isJust s.planDrag then handleAction PlanDragCancel -- to-do #2523: the held card goes back
     else if isJust s.picViewer then handleAction PicViewerClose -- to-do #2299: the picture viewer is over everything
     else if captureOpen s then handleAction CaptureCancel -- story #512: its sheet is over everything else
@@ -3744,6 +3797,9 @@ key = case _ of
     else if s.keysOpen && isNothing s.dockDrag then do -- to-do #2198: the Keys sheet closes, the focus back on "?" (escape blurs)
       H.modify_ _ { keysOpen = false }
       liftEffect (focusById "keys-btn")
+    -- to-do #3293 (UI review): the Stop question closes, then the opened row whose line has the focus, which stays there
+    else if isJust s.stopAsk && isJust (stripPrefix (Pattern "ai.agents.stop.") focused) then handleAction StopCancel
+    else if isJust onRow && not s.workFiltersOpen && isNothing s.laneMenu then for_ onRow (handleAction <<< ToggleAgent)
     else escape s
   Search -> handleAction SearchOpen -- story #326
   Filter -> do
@@ -3931,7 +3987,8 @@ moveLater ids park batch = do
   s0 <- H.get
   let rows = filter (\t -> elem t.id ids && not (elem t.id s0.ticking) && not t.done && elem (if park then "later" else "back") (handActions t)) s0.todos
   let sent = map _.id rows
-  if null rows then pure { moved: [], err: Nothing } else do
+  if null rows then pure { moved: [], err: Nothing }
+  else do
     let
       home row = maybe (if row.kind == "for-claude" then "forClaude" else "forYou") (\l -> if l.for == "claude" then "forClaude" else "forYou") row.later
       moved t =
@@ -3942,11 +3999,15 @@ moveLater ids park batch = do
     r0 <- if batch then laterTodos sent park else laterTodo (fromMaybe 0 (head sent)) park
     -- an older bridge or an unpaired app has no batch route: one action a row; the rows refused are put back, the first refusal said
     res <- case r0 of
-      Left e | batch && routeClosed e -> foldM (\acc id -> do
-        x <- laterTodo id park
-        pure case x of
-          Right _ -> acc { moved = acc.moved <> [ id ] }
-          Left err -> acc { err = if isJust acc.err then acc.err else Just err }) { moved: [], err: Nothing } sent
+      Left e | batch && routeClosed e -> foldM
+        ( \acc id -> do
+            x <- laterTodo id park
+            pure case x of
+              Right _ -> acc { moved = acc.moved <> [ id ] }
+              Left err -> acc { err = if isJust acc.err then acc.err else Just err }
+        )
+        { moved: [], err: Nothing }
+        sent
       Right j | batch -> pure { moved: movedIds j, err: Nothing } -- the bridge skips a row that cannot move: that one goes back
       Right _ -> pure { moved: sent, err: Nothing }
       Left e -> pure { moved: [], err: Just e }
@@ -4251,7 +4312,9 @@ hfRow s
 -- | and the box is empty (no words, no pictures): what he typed is never sent or read over.
 hfCanStart :: State -> Boolean
 hfCanStart s = s.hfOffered && s.threadLive && trim s.draft == "" && null s.shots && null s.outbox
-  && not s.listening && not (gettingReady s) && not s.refining   -- code review 6: not while a plain Speak runs
+  && not s.listening
+  && not (gettingReady s)
+  && not s.refining -- code review 6: not while a plain Speak runs
 
 -- | Story #323: one input to the hands-free loop, then its effects, each turned into what exists: the app's `nrNative`
 -- | messages, Send (its result read back from the state: SendNow returns nothing), a question card's answer by the tap's
@@ -4266,10 +4329,16 @@ handsFree input = do
     HF.Listen -> liftEffect (Native.post (handsFreeMessage "listen"))
     HF.Quiet -> liftEffect (Native.post (handsFreeMessage "quiet"))
     HF.End -> do
-      liftEffect (Native.post (handsFreeEnd (case r.model.phase of
-        HF.Stopped "" -> "he turned it off"
-        HF.Stopped why -> why
-        _ -> "")))
+      liftEffect
+        ( Native.post
+            ( handsFreeEnd
+                ( case r.model.phase of
+                    HF.Stopped "" -> "he turned it off"
+                    HF.Stopped why -> why
+                    _ -> ""
+                )
+            )
+        )
       -- to-do #3096: its microphone is off from here (the app says so a moment later): a tap on a Reply's microphone, which
       -- ends hands-free as it lands, starts Speak instead of waiting for words from the one just ended
       H.modify_ _ { listening = false, starting = false, refining = false, micPending = Nothing }
@@ -4441,27 +4510,27 @@ addPictureFrom from = void <<< addPictureAs (\n url -> maybe (picture n url) (sc
 -- | Into the tray as this tile; its number there.
 addPictureAs :: forall o m. MonadAff m => MonadBridge m => (Int -> String -> Shot) -> File -> H.HalogenM State Action () o m Int
 addPictureAs tile f = do
-    url <- liftEffect (Pictures.objectUrl f)
-    st <- H.modify \st -> st { shotN = st.shotN + 1 }
-    let n = st.shotN
-    H.modify_ \x -> x { shots = x.shots <> [ tile n url ] }
-    void $ H.fork $ whenM (awaitTurn n) do
-      -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
-      prep <- liftAff (attempt (Pictures.prepImage st.native f))
-      case prep of
-        Left err -> setShot n _ { error = Just (message err), again = false }
-        Right p -> do
-          small <- liftAff (Pictures.thumbUrl p.bytes p.mime)
-          here <- inTray n
-          case here of
-            Nothing -> dropImageUrl small
-            Just _ -> do
-              -- to-do #3253: the viewer opens it whole from the tray, before (or without) its upload
-              full <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
-              setShot n _ { url = small, full = full }
-              dropImageUrl url
-              whenM (awaitSend n) (uploadPicture n p)
-    pure n
+  url <- liftEffect (Pictures.objectUrl f)
+  st <- H.modify \st -> st { shotN = st.shotN + 1 }
+  let n = st.shotN
+  H.modify_ \x -> x { shots = x.shots <> [ tile n url ] }
+  void $ H.fork $ whenM (awaitTurn n) do
+    -- to-do #2270: in the app or on a relay profile (every 1.8 KB a relay message) a picture goes smaller
+    prep <- liftAff (attempt (Pictures.prepImage st.native f))
+    case prep of
+      Left err -> setShot n _ { error = Just (message err), again = false }
+      Right p -> do
+        small <- liftAff (Pictures.thumbUrl p.bytes p.mime)
+        here <- inTray n
+        case here of
+          Nothing -> dropImageUrl small
+          Just _ -> do
+            -- to-do #3253: the viewer opens it whole from the tray, before (or without) its upload
+            full <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
+            setShot n _ { url = small, full = full }
+            dropImageUrl url
+            whenM (awaitSend n) (uploadPicture n p)
+  pure n
 
 -- | A picture made ready goes up, wherever it is held (Chat's tray or the capture), until it is up or let go.
 uploadPicture :: forall o m. MonadAff m => MonadBridge m => Int -> Pictures.Prepared -> H.HalogenM State Action () o m Unit
@@ -4548,7 +4617,7 @@ captureQueue n = do
       now <- liftEffect nowMs
       let
         key = s.outboxKey + 1
-        o = { key, text: captured { note: c.note, from: c.from, path }, words: trim c.note, pics: 1, reply: _.reply <$> c.about, answers: c.about >>= \a -> if a.question then Just false else Nothing {- a screenshot is never an answer -}, chip: _.chip <$> c.about, qid: Nothing, capture: true, at: now, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
+        o = { key, text: captured { note: c.note, from: c.from, path }, words: trim c.note, pics: 1, reply: _.reply <$> c.about, answers: c.about >>= \a -> if a.question then Just false else Nothing {- a screenshot is never an answer -} , chip: _.chip <$> c.about, qid: Nothing, capture: true, at: now, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
         pic = if c.shot.full == "" then Nothing else shotName path
       st' <- H.modify \st -> st { capture = Nothing, outbox = st.outbox <> [ o ], outboxKey = key, images = maybe st.images (\k -> M.insert k c.shot.full st.images) pic, sentPics = maybe st.sentPics (\k -> M.insert key [ k ] st.sentPics) pic }
       saveOutbox st' -- first the queue, then what was kept: closing between the two never loses it
@@ -4774,9 +4843,10 @@ loadImages = do
   let
     -- to-do #3253: the pictures open full screen come last (the newest are kept), so none of them is let go meanwhile
     viewing = maybe [] (map _.id <<< _.set) s.picViewer
+
     wanted :: Array Image
     wanted = let w = partition (\i -> elem i.id viewing) onScreen in w.no <> w.yes <> map (\id -> { id, w: 0, h: 0 }) viewing
-    onScreen = (if chatOn s then noteImages s.rows <> sentImages s else []) <> concatMap (\a -> if elem a.id s.openAgents then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
+    onScreen = (if chatOn s then noteImages s.rows <> sentImages s else []) <> concatMap (\a -> if elem a.id (WorkRows.openIds s.openAgents s.agents.agents) then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
     plan = imagePlan maxImages (map _.id wanted) s.images
     todo = A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted))
   -- pictures that left the screen (a row closed, Chat hidden, a note out of the window, past the cap) let their bytes go
@@ -5281,7 +5351,8 @@ toBottom = do
   s <- H.get
   let un = unreadNow s
   d <- go
-  d' <- if d > 2.0 && not (null un) && Unread.startLine un s.unreadLines /= s.unreadLines then do
+  d' <-
+    if d > 2.0 && not (null un) && Unread.startLine un s.unreadLines /= s.unreadLines then do
       H.modify_ \st -> st { unreadLines = Unread.startLine un st.unreadLines }
       go
     else pure d
@@ -5404,17 +5475,15 @@ jumpRow t = do
           when (not (kept row) && elem (kindOf row) s.work.kindsOff) do
             s' <- H.modify \st -> st { work = st.work { kindsOff = filter (_ /= kindOf row) st.work.kindsOff } }
             liftEffect (Prefs.set "workKindsOff" (showKinds s'.work.kindsOff))
-          -- story #282: a jump to a row inside a folded ticket card opens that card (kept)
           -- msg #1840: in Finished (every card folded) it opens the card for this session
           -- to-do #2269: a jump to a row on no to-do or story opens the phone's Background jobs line (kept)
           when (row.show.group /= "finished" && ticketIn (jiraKnown s.jira.host s.todos) s.agents.agents s.todos row == Nothing && not s.workBgOpen) do
             H.modify_ _ { workBgOpen = true }
             liftEffect (Prefs.set "workBgOpen" "1")
           for_ (ticketIn (jiraKnown s.jira.host s.todos) s.agents.agents s.todos row) \tk ->
-            if row.show.group == "finished" then H.modify_ \st -> st { work = st.work { finishedOpen = if elem tk.key st.work.finishedOpen then st.work.finishedOpen else toggleFinishedOpen tk.key st.work.finishedOpen } }
-            else when (ticketFolded s.work tk.key) do
-              s' <- H.modify \st -> st { work = st.work { ticketFolds = toggleTicketFold tk.key st.work } }
-              liftEffect (Prefs.set "workTicketFolds" (showJobFolds s'.work.ticketFolds))
+            when (row.show.group == "finished") (H.modify_ \st -> st { work = st.work { finishedOpen = if elem tk.key st.work.finishedOpen then st.work.finishedOpen else toggleFinishedOpen tk.key st.work.finishedOpen } })
+          -- to-do #3293: a helper's or a background job's line is under the job it belongs to: that one opens
+          when (row.show.group /= "finished") (H.modify_ \st -> st { openAgents = foldl (flip (WorkRows.openRow st.agents.agents)) st.openAgents (WorkRows.parentIds st.agents.agents row) })
         selectPane Agents
       Nothing
         | Just x <- stripPrefix (Pattern "change:") t -> do
@@ -5462,9 +5531,13 @@ pacingSend body = do
   r <- pacingPostBody body
   case r of
     Right j -> do
-      H.modify_ (setP (\p -> case decodePacing j of
-        Just v -> Just v
-        Nothing -> p))
+      H.modify_
+        ( setP
+            ( \p -> case decodePacing j of
+                Just v -> Just v
+                Nothing -> p
+            )
+        )
       pure true
     Left e -> do
       H.modify_ _ { pacingError = Just (errorText e) }

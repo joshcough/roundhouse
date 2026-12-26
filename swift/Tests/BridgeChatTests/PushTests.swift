@@ -6,6 +6,7 @@ import UserNotifications
 import BridgeChatTestSupport
 
 @MainActor private final class FakeSystem: PushSystem {
+        var badgeNow: Int? { nil }
     var auth: PushAuth = .notDetermined, grants = true, requests = 0, registers = 0
     var badges: [Int] = [], notices: [(title: String, body: String, userInfo: [String: String])] = []
     func authorization() async -> PushAuth { auth }

@@ -118,8 +118,8 @@ async function main() {
           await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x: img.cx, y: img.cy}]});
           for (let d = 30; d <= 600; d += 30) { await b.send("Input.dispatchTouchEvent", {type: "touchMove", touchPoints: [{x: img.cx, y: img.cy - d}]}); await sleep(16); }
           await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); await sleep(200);
-          const edge = await ev(`(() => { const i = document.querySelector('[data-testid="board.picViewer.img"]').getBoundingClientRect(), s = document.querySelector('[data-testid="board.picViewer.stage"]').getBoundingClientRect(); return i.height <= s.height + 1 ? Math.abs((i.top + i.bottom) / 2 - (s.top + s.bottom) / 2) < 6 : i.bottom >= s.bottom - 1; })()`);
-          check(edge, `${tag} ${who}: a pan stops at the picture's edge (no black past it)`);
+          const low = await rect('[data-testid="board.picViewer.img"]'); // to-do #3412: its edge stops where it stood on the whole picture
+          check(Math.abs(low.y + low.h - img.y - img.h) < 2, `${tag} ${who}: a pan stops at the picture's own edge`);
           await sleep(400);
         }
         if (who === "claude") await shot(`${tag}-${who}-zoomed`);

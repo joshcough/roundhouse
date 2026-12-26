@@ -48,3 +48,34 @@ export function chatUnread(notes, app, mark, appOf = a => a) {
   for (const x of notes || []) if (x && appOf(x.app) === app && !x.routine && +x.t > mark) n++;
   return n;
 }
+
+// ---- the trace (to-do #3415): what the read mark and the icon's number did, one log line each, so "the number is wrong"
+// is answered from facts. Note numbers, a device's kind and counts only: never a message's words, never a device's name.
+const when = at => new Date(at).toISOString();
+const upTo = (notes, app, t, appOf) => { let n = null; for (const x of notes || []) if (x && appOf(x.app) === app && +x.t <= t && (!n || +x.t >= +n.t)) n = x; return n ? "#" + n.id : "none"; };
+
+// The mark moved from `was` to `mark` by `who` ("iPad", "Web").
+export const readLine = ({at, app, who, notes, was, mark, appOf = a => a}) =>
+  `chat read [${app}] ${when(at)} by ${who || "unknown"}: note ${upTo(notes, app, was, appOf)} -> ${upTo(notes, app, mark, appOf)}, unread ${chatUnread(notes, app, was, appOf)} -> ${chatUnread(notes, app, mark, appOf)}`;
+
+// What the app says once a visit with its status read (?icon=<the number its icon showed as it came up>&set=<the last
+// number it put there itself>): → {icon, set} (set null: it never set one), or null when it says nothing or nonsense.
+export function iconSaid(q) {
+  const n = k => { const v = q.get(k); return v !== null && /^\d{1,5}$/.test(v) ? +v : null; };
+  const icon = n("icon");
+  return icon === null ? null : {icon, set: n("set")};
+}
+export const iconLine = ({at, app, who, icon, set, unread}) =>
+  `icon [${app}] ${when(at)} ${who || "unknown"}: showed ${icon} as the app came up, the app itself last set ${set === null ? "nothing" : set}, unread now ${unread}` + (set !== null && icon !== set ? " (NOT the app's number: something else set it)" : "");
+
+// The number each device was last told: say(device, n) → a line when it changed, else "".
+export function toldTrace(max = 50) {
+  const last = new Map();
+  return (key, {at, app, who, unread}) => {
+    const was = last.get(key);
+    if (was === unread) return "";
+    last.delete(key); last.set(key, unread);
+    if (last.size > max) last.delete(last.keys().next().value);
+    return `icon [${app}] ${when(at)} ${who || "unknown"}: told ${unread} unread` + (was === undefined ? "" : ` (was ${was})`);
+  };
+}

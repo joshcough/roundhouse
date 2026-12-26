@@ -428,7 +428,7 @@ import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {installsLoad, installsSave, holdRead, holdEnd, installAsk, installDone, installTell, installGo, installsDue, installsChange, installsView, installLine, askText as installAskText, installsText, INSTALLS_BODY_MAX, WAIT_EXIT} from "./installs.mjs"; // to-do #3300
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
-import {chatReadLoad, chatReadChange, chatReadSave, chatUnread, CHAT_READ_BODY_MAX} from "./chatread.mjs";
+import {chatReadLoad, chatReadChange, chatReadSave, chatUnread, readLine, iconSaid, iconLine, toldTrace, CHAT_READ_BODY_MAX} from "./chatread.mjs";
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
 import {createArchive, threadPage, CACHE_ALL_FILES} from "./history.mjs"; // story #213: older chat pages from the archive
 import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript.mjs"; // story #152: Save transcript
@@ -3794,6 +3794,18 @@ function badgeTodos() {
 // push carries it (each device its app's number) and GET /v1/status answers it, so the apps set the same number on each
 // poll. A count only; no side effects.
 function pushBadge(app = BOARD_APP) { const a = appIdOf(app); return chatUnread(inboxAll().notes, a, chatReadLoad(STATE_DIR, a), appIdOf); }
+// To-do #3415: the trace of the icon's number on his own devices (not the web board): what a device is told when that
+// changes, and what the app found on its icon as it came up.
+const iconTold = toldTrace();
+function iconTrace(req, url, app, unread) {
+  if (actor(req) !== "person") return;
+  const by = messageOrigin(req);
+  if (!by || (by.road !== "app" && by.road !== "relay")) return;
+  const said = iconSaid(url.searchParams), at = Date.now(), who = by.label;
+  if (said) console.log(iconLine({at, app, who, ...said, unread}));
+  const line = iconTold(`${by.road} ${by.label} ${by.name || ""} ${app}`, {at, app, who, unread});
+  if (line) console.log(line);
+}
 // The Lock Screen's numbers (story #325, bridge/activity.mjs): workers running, cards waiting, ready for-you to-dos and
 // the names line. GET /v1/status carries them as `activity`; every ACTIVITY_TICK_MS they go to the devices that asked for
 // a Live Activity or the widget (apns.notifyActivity: quiet when nothing changed). The worker rows are read again only
@@ -5475,7 +5487,11 @@ const server = http.createServer(async (req, res) => {
     let t; try { t = chatReadChange(b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     const app = boardAppFor(req), was = chatReadLoad(STATE_DIR, app);
     let mark; try { mark = chatReadSave(STATE_DIR, app, t); } catch (err) { return json(res, 500, {error: {message: err.message}}); }
-    if (mark !== was) badgeChanged();
+    if (mark !== was) {
+      const by = messageOrigin(req);
+      console.log(readLine({at: Date.now(), app, who: by && by.label, notes: inboxAll().notes, was, mark, appOf: appIdOf})); // to-do #3415: the trace
+      badgeChanged();
+    }
     return json(res, 200, {seen: mark, badge: pushBadge(app)});
   }
   if (url.pathname === "/v1/board/star" && req.method === "POST") { // story #212: star or unstar one message of the board's thread {kind: msg|note, id, on}: his own tap only; kept in <state>/board-stars.json
@@ -6585,8 +6601,9 @@ const server = http.createServer(async (req, res) => {
       const app = boardish(req) ? boardAppFor(req) : appIdOf(appOrCliDefault(url.searchParams.get("app"))), box = statusAll(app); // the board's app is the server's choice (review S8)
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null;
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge: pushBadge(app), activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null, badge = pushBadge(app);
+      iconTrace(req, url, app, badge);
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge, activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi
         ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});

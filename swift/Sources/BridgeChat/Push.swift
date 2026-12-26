@@ -23,6 +23,13 @@ public enum PushStatus: Equatable, Sendable {
     }
 }
 
+/// What the app found on its icon as it came up, and the last number it put there itself (nil: never). Different: something
+/// else set it (to-do #3415).
+public struct IconFound: Equatable, Sendable {
+    public var showed: Int, lastSet: Int?
+    var query: String { "&icon=\(max(0, showed))" + (lastSet.map { "&set=\($0)" } ?? "") }
+}
+
 /// The system half of push, so tests need no notification centre.
 @MainActor public protocol PushSystem: AnyObject {
     func authorization() async -> PushAuth
@@ -30,6 +37,8 @@ public enum PushStatus: Equatable, Sendable {
     func registerForRemoteNotifications()
     /// The app icon's number (0 clears it). `failed`: iOS did not take it (its reason).
     func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void)
+    /// The number the icon shows now, whoever set it; nil: not known here.
+    var badgeNow: Int? { get }
     /// A local notification (the "Couldn't send" fallback of a notification's Allow / Deny).
     func notify(title: String, body: String, userInfo: [String: String])
 }
@@ -130,6 +139,8 @@ public struct PushOpenCard: Equatable, Sendable {
             Task { @MainActor in failed(why) }
         }
     }
+    // the one way iOS has to read the number (setBadgeCount only writes it)
+    var badgeNow: Int? { UIApplication.shared.applicationIconBadgeNumber }
     func notify(title: String, body: String, userInfo: [String: String]) {
         let c = UNMutableNotificationContent()
         c.title = title; c.body = body; c.userInfo = userInfo; c.sound = .default
@@ -142,6 +153,7 @@ public struct PushOpenCard: Equatable, Sendable {
     func requestAuthorization() async -> Bool { false }
     func registerForRemoteNotifications() {}
     func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) {}
+    var badgeNow: Int? { nil }
     func notify(title: String, body: String, userInfo: [String: String]) {}
 }
 #endif
@@ -185,6 +197,21 @@ public struct PushOpenCard: Equatable, Sendable {
     var decideRetryDelay: TimeInterval = 1
     private static let log = Logger(subsystem: "BridgeChat", category: "icon-number")
     private var badgeShown: Int?
+    /// Kept across launches (to-do #3415): the last number this app put on the icon, and when a bridge last said it.
+    static let badgeSetKey = "bridgePushBadgeSet", badgeSaidAtKey = "bridgePushBadgeSaidAt"
+    /// A number no bridge has confirmed for this long is taken off.
+    static let badgeOld: TimeInterval = 6 * 3600
+    /// What was on the icon as this visit began, until a bridge has been told.
+    private(set) var iconFound: IconFound?
+    private var iconLooked = false
+    func iconFoundSaid() { iconFound = nil }
+    /// Once a visit, before this visit's first number goes on the icon.
+    func lookAtIcon() {
+        guard enabled, !iconLooked else { return }
+        iconLooked = true
+        iconFound = system.badgeNow.map { IconFound(showed: $0, lastSet: defaults.object(forKey: Self.badgeSetKey) as? Int) }
+    }
+    var clock: () -> Date = Date.init
     /// Why iOS last refused the number, so a refusal at every poll is one line in the log.
     private var badgeRefused: String?
     /// A bridge said its number during this visit (from the app coming up to the app leaving).
@@ -345,12 +372,15 @@ public struct PushOpenCard: Equatable, Sendable {
     func setBadge(_ n: Int) {
         guard enabled else { return }
         badgeKnown = true
+        defaults.set(clock().timeIntervalSince1970, forKey: Self.badgeSaidAtKey)
         show(n)
     }
 
     private func show(_ n: Int) {
         guard enabled, n != badgeShown else { return }
+        lookAtIcon()
         badgeShown = n
+        defaults.set(n, forKey: Self.badgeSetKey)
         system.setBadge(n) { [weak self] why in
             guard let self else { return }
             if badgeShown == n { badgeShown = nil }
@@ -384,7 +414,34 @@ public struct PushOpenCard: Equatable, Sendable {
     }
 
     /// The app is coming up: a new visit.
-    func arrived() { visit += 1; badgeKnown = false }
+    func arrived() {
+        visit += 1; badgeKnown = false
+        iconLooked = false; iconFound = nil
+    }
+
+    /// To-do #3415: iOS woke the app for a moment while it is closed (BGAppRefreshTask; no Apple push key needed): the
+    /// number is asked for again. Whatever is on the icon is replaced, also a number this app never put there. No answer:
+    /// it stays while a bridge confirmed it in the last hours, else it is taken off. Returns whether a bridge answered.
+    @discardableResult
+    public func refreshIcon() async -> Bool {
+        guard enabled else { return false }
+        let mine = visit
+        if let c = liveConfig?() ?? pushConfig() {
+            let asked = badgeAsk, who = liveProfile
+            iconLooked = false; lookAtIcon()
+            let icon = iconFound
+            iconFoundSaid()
+            let s = try? await BridgeClient(config: c, transport: transportFactory()).status(timeout: 15, icon: icon)
+            guard mine == visit else { return false }   // he opened it meanwhile: that visit's own reads say the number
+            if let s, who == liveProfile, asked == badgeAsk { badgeMayBeStale(); statusSaid(s, asked: asked); return true }
+        }
+        let said = defaults.double(forKey: Self.badgeSaidAtKey)
+        if !Task.isCancelled, clock().timeIntervalSince1970 - said > Self.badgeOld {
+            Self.log.notice("no bridge confirmed the icon's number for hours: cleared")
+            badgeMayBeStale(); show(0)
+        }
+        return false
+    }
 
     /// He leaves the app: its number as it is now. The page tells the bridge what he read as it goes, so this asks a moment
     /// after. When no bridge said a number in the whole visit, an old one does not stay.
@@ -433,7 +490,7 @@ public struct PushOpenCard: Equatable, Sendable {
     }
 
     func enableForTest() { enabled = true }
-    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false }
+    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false; iconFound = nil; iconLooked = false; clock = Date.init }
 
     /// App delegate: `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
     public nonisolated static func didRegister(deviceToken: Data) {

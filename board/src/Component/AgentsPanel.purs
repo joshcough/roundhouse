@@ -45,7 +45,7 @@ import Component.RowActions as RowActions
 import Component.VoiceReply (voiceRow)
 import Component.JobPartsView (jobPartsLine, jobPartsList)
 import Component.AgentsHelpers (Card, Cause, Entry, Ticket, backgroundCard, backgroundLine, phoneCards, isHelper, partCards, cardCount, cardEntries, cardExtra, cardState, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, workIds, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, nowParts, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
-import Component.View (button, domId, empty, picture, testId)
+import Component.View (button, domId, empty, pictures, testId)
 import Data.Array (any, catMaybes, concatMap, elem, filter, length, mapWithIndex, null)
 import Data.Int (floor, round)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
@@ -907,7 +907,7 @@ renderOpen ph folds ws p =
           <> case a.report of
             Just r -> [ section (if a.sentBack /= Nothing && not (isFinished a) then "Report before it was sent back" else "Report"), HH.div [ cls [ "report" ], testId ("ai.agents.report." <> a.id) ] [ Markdown.renderRefs p.refs r ] ]
             Nothing -> []
-          <> (if null a.images then [] else [ section "Pictures", HH.div [ cls [ "pics" ], testId ("ai.agents.images." <> a.id) ] (map (picture p.images ("Picture from " <> a.label)) a.images) ])
+          <> (if null a.images then [] else [ section "Pictures", pictures ("ai.agents.images." <> a.id) p.images ("Picture from " <> a.label) a.images ])
           <> (if a.brief == "" && null a.messages && a.report == Nothing && null a.images && null (where_ a) && not (isJob a) && not a.output then [ HH.p [ cls [ "dim" ] ] [ HH.text "No brief, messages or report yet." ] ] else [])
       )
   -- a hidden row, shown for now: its rule can go

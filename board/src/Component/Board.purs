@@ -29,7 +29,7 @@ import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, o
 import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.Capture as CaptureView
 import Component.CaptureHelpers as Capture
-import Component.ShotHelpers (Shot, captured, dropNote, dropSplit, fileLines, fileMax, folderUnread, going, myTurn, outgoingAll, picture, ready, release, screenshot, retryWait, room, shotName, shotPlace, tooMany)
+import Component.ShotHelpers (Shot, captured, dropNote, dropSplit, fileLines, fileMax, folderUnread, going, myTurn, outgoingAll, picture, ready, release, screenshot, retryWait, room, shotName, shotPlace, tooMany, trayId, trayPictures)
 import Utils.Pictures as Pictures
 import Utils.PicCache as PicCache
 import Utils.Quiet (dockLine, placeQuiet)
@@ -138,7 +138,7 @@ import Component.Unread as Unread
 import Component.SettingsTab as SettingsTab
 import Component.Notices as Notices
 import Bridge.Types.Notice (Notice)
-import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldM, foldl, head, index, init, last, length, mapMaybe, mapWithIndex, nub, nubByEq, null, take, takeEnd, uncons, zip)
+import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldM, foldl, head, index, init, last, length, mapMaybe, mapWithIndex, nub, nubByEq, null, partition, take, takeEnd, uncons, zip)
 import Utils.Json (field, obj)
 import Utils.Json as J
 import Data.String.CodeUnits as SCU
@@ -806,9 +806,9 @@ draw s =
         <> maybeOr [] (\c -> if c.going then [] else [ CaptureView.sheet { real: Capture.realOffered s.captureWay (secretOf s) } c ]) s.capture -- story #512
     )
 
--- | The board's pictures, the open capture among them (the full-screen viewer opens it from its sheet).
+-- | The board's pictures, the open capture and the message box's own among them (the full-screen viewer opens them too).
 picturesOf :: State -> M.Map String String
-picturesOf s = maybe s.images (\c -> M.insert CaptureView.pictureId c.shot.url s.images) s.capture
+picturesOf s = foldl (\m t -> M.insert t.pic.id t.url m) (maybe s.images (\c -> M.insert CaptureView.pictureId c.shot.url s.images) s.capture) (trayPictures s.shots)
 
 -- | Story #512: the status line about a screenshot sent from another screen.
 captureLineOf :: State -> Maybe Capture.SendLine
@@ -2554,7 +2554,9 @@ handleAction = case _ of
         -- to-do #2291: his pictures' own bytes become the pictures of the message: the Sending bubble draws them in
         -- the box the sent one has (nothing grows when it lands), and the sent one draws them without a fetch
         let sent = A1007.mapMaybe (\sh -> if isJust sh.file || sh.full == "" then Nothing else (\name -> Tuple name sh.full) <$> (sh.path >>= shotName)) mine
-        st' <- H.modify \st -> st { outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", sendError = Nothing, sendWhenUp = false, atBottom = true, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
+        -- to-do #3253: one open full screen while it waited stays open, under its new name
+        let renamed v = v { set = map (\p -> fromMaybe p (find (\sh -> trayId sh.n == p.id && sh.full /= "") mine >>= _.path >>= shotName <#> \name -> p { id = name })) v.set }
+        st' <- H.modify \st -> st { picViewer = map renamed st.picViewer, outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", sendError = Nothing, sendWhenUp = false, atBottom = true, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
         liftEffect (Prefs.set "draft" "")
         saveOutbox st'
         jumpEnd
@@ -3575,9 +3577,15 @@ handleAction = case _ of
   HoldDecide id allow -> do
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
-  ViewImage id label -> do -- to-do #2299: full screen over the chat; the focus on its Close
-    H.modify_ _ { picViewer = Just { id, label, saving: false, note: Nothing } }
-    liftEffect PicViewer.opened
+  ViewImage set at -> do -- to-do #2299: full screen over the chat; the focus on its Close
+    H.modify_ _ { picViewer = Just { set, at, saving: false, note: Nothing } }
+    liftEffect (PicViewer.opened at)
+    when (length set > 1) loadImages -- to-do #3253: the others of its message too, though the chat had let them go
+  PicViewerStep d -> do -- to-do #3253: a swipe, an arrow key or a side button
+    s <- H.get
+    for_ s.picViewer \v -> when (isJust (index v.set (v.at + d))) do
+      H.modify_ _ { picViewer = Just v { at = v.at + d, saving = false, note = Nothing } }
+      liftEffect (PicViewer.moved (v.at + d))
   PicViewerClose -> do
     open <- H.gets (isJust <<< _.picViewer)
     when open do
@@ -3585,10 +3593,10 @@ handleAction = case _ of
       liftEffect PicViewer.closed
   PicViewerSave -> do
     s <- H.get
-    for_ s.picViewer \v -> for_ (M.lookup v.id (picturesOf s)) \url -> unless (v.saving || url == "" || url == imageLoading) do
+    for_ s.picViewer \v -> for_ (PicViewerView.shown v) \pic -> for_ (M.lookup pic.id (picturesOf s)) \url -> unless (v.saving || url == "" || url == imageLoading) do
       H.modify_ _ { picViewer = Just v { saving = true, note = Nothing } }
-      how <- liftAff (PicViewer.save url v.id)
-      H.modify_ \st -> st { picViewer = map (\w -> if w.id == v.id then w { saving = false, note = PicViewer.saveNote how } else w) st.picViewer }
+      how <- liftAff (PicViewer.save url pic.id)
+      H.modify_ \st -> st { picViewer = map (\w -> if PicViewerView.shown w == Just pic then w { saving = false, note = PicViewer.saveNote how } else w) st.picViewer }
   KeyDown e -> do
     st0 <- H.get
     trapped <-
@@ -3602,6 +3610,11 @@ handleAction = case _ of
       else pure false
     let heldPress = KE.repeat e && KE.key e == "Enter" && (target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName) == Just "BUTTON" -- UI review: a held Enter presses a button once, never again on the one the focus moved to (Undo, the next row's Bring back)
     when heldPress (liftEffect (preventDefault (KE.toEvent e)))
+    -- to-do #3253: the picture viewer's next and previous (a browser's own Cmd or Alt with an arrow stays the browser's)
+    let step = if isNothing st0.picViewer || KE.ctrlKey e || KE.metaKey e || KE.altKey e || KE.shiftKey e then Nothing else if KE.key e == "ArrowRight" then Just 1 else if KE.key e == "ArrowLeft" then Just (-1) else Nothing
+    for_ step \d -> do
+      liftEffect (preventDefault (KE.toEvent e))
+      handleAction (PicViewerStep d)
     unless (trapped || heldPress) do
       let tagOf = target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName
       let inText = elem tagOf [ Just "INPUT", Just "TEXTAREA", Just "SELECT", Just "MESSAGE-BOX" ] -- #527: the box that shows formatting is a text box too
@@ -4387,7 +4400,9 @@ addPictureFrom from f = do
           case here of
             Nothing -> dropImageUrl small
             Just _ -> do
-              setShot n _ { url = small }
+              -- to-do #3253: the viewer opens it whole from the tray, before (or without) its upload
+              full <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
+              setShot n _ { url = small, full = full }
               dropImageUrl url
               whenM (awaitSend n) (uploadPicture n p)
 
@@ -4400,7 +4415,9 @@ uploadPicture n p = do
   for_ (up >>= _.path >>= shotName) \name -> do
     keepShotSize name sz
     -- to-do #2291: its own bytes draw the sent message at once (never fetched back) and are kept on the device
-    full <- liftEffect (Pictures.bytesUrl p.bytes p.mime)
+    full <- case up of
+      Just sh | sh.full /= "" -> pure sh.full
+      _ -> liftEffect (Pictures.bytesUrl p.bytes p.mime)
     setShot n _ { full = full }
     bridge <- liftEffect Kept.bridge
     liftEffect (PicCache.put bridge name full)
@@ -4667,8 +4684,11 @@ loadImages = do
   s <- H.get
   bridge <- liftEffect Kept.bridge
   let
+    -- to-do #3253: the pictures open full screen come last (the newest are kept), so none of them is let go meanwhile
+    viewing = maybe [] (map _.id <<< _.set) s.picViewer
     wanted :: Array Image
-    wanted = (if chatOn s then noteImages s.rows <> sentImages s else []) <> concatMap (\a -> if elem a.id s.openAgents then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
+    wanted = let w = partition (\i -> elem i.id viewing) onScreen in w.no <> w.yes <> map (\id -> { id, w: 0, h: 0 }) viewing
+    onScreen = (if chatOn s then noteImages s.rows <> sentImages s else []) <> concatMap (\a -> if elem a.id s.openAgents then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
     plan = imagePlan maxImages (map _.id wanted) s.images
     todo = A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted))
   -- pictures that left the screen (a row closed, Chat hidden, a note out of the window, past the cap) let their bytes go

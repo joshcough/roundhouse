@@ -202,8 +202,10 @@ data Action
   -- | Settings' tabs (to-do #761): pick one (kept on this device); open Settings on one (the header's connection chip)
   | SettingsTabPick SettingsTab.Tab
   | SettingsShow SettingsTab.Tab
-  -- | To-do #2299: a picture opened full screen (its id, the words that name it), the viewer's Close and Save
-  | ViewImage String String
+  -- | To-do #2299: a picture opened full screen: the pictures it is shown with (their ids, the words that name them) and
+  -- | which one (to-do #3253); the viewer's next or previous one (1 or -1), Close and Save
+  | ViewImage (Array { id :: String, label :: String }) Int
+  | PicViewerStep Int
   | PicViewerClose
   | PicViewerSave
   -- | Story #512 (Component.Capture): the camera button (its own id: the focus goes back to it); the sheet's note (typed, a key in it), Cancel and Send; the

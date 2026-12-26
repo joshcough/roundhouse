@@ -818,15 +818,28 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .pic img { display: block; max-width: 220px; max-height: 160px; } /* to-do #2271: drawn at its width and height attributes (ImagesHelpers.picBox), so its room is kept before it loads */
 /* to-do #2299: a tapped picture full screen over everything (fixed: the chat behind keeps its place). Pinch, double-tap,
    pan and swipe down are Utils/PicViewer.js's, so the stage takes every touch itself (no page zoom, no scroll behind). */
-.pic-viewer { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgb(5 7 14 / var(--pic-viewer-fade, 1)); overscroll-behavior: contain; }
+.pic-viewer { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgb(5 7 14 / var(--pic-viewer-fade, 1)); overscroll-behavior: contain; touch-action: none; }
 .pic-viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
   padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
 .pic-viewer-bar .chip, .pic-viewer-bar .send { font-size: 15px; border-radius: 10px; min-height: 44px; min-width: 76px; padding: 0 16px; cursor: pointer; color: var(--text); }
 .pic-viewer-bar .send { color: #fff; }
 .pic-viewer-bar .send:disabled { color: var(--dim); }
+/* to-do #3253: the pictures of one message side by side; Utils/PicViewer.js says where the strip stands (--at: which one,
+   --drag: how far a finger pulled it). "2 of 4" in the middle of the bar, whatever is beside it. */
+.pic-viewer:focus { outline: none; }
+.pic-viewer-bar { position: relative; }
+.pic-viewer-count { position: absolute; left: 50%; transform: translateX(-50%); font-size: 15px; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pic-viewer-track { position: absolute; inset: 0; display: flex; gap: 24px; transform: translateX(calc(var(--at, 0) * (-100% - 24px) + var(--drag, 0px))); }
+.pic-viewer-slide { flex: 0 0 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) { .pic-viewer-track.sliding { transition: transform .26s cubic-bezier(.2, .8, .3, 1); } }
+.pic-viewer-side { position: absolute; z-index: 1; top: calc(50% - 22px); width: 44px; height: 44px; padding: 0; border-radius: 22px; display: flex; align-items: center; justify-content: center; background: var(--panel2); border: 1px solid var(--grid); color: var(--text); cursor: pointer; }
+.pic-viewer-prev { left: max(12px, env(safe-area-inset-left)); }
+.pic-viewer-next { right: max(12px, env(safe-area-inset-right)); }
+/* no mouse or trackpad here: the finger swipes over the whole picture; a screen reader or a keyboard still has them */
+@media not all and (any-pointer: fine) { .pic-viewer-side:not(:focus-visible) { width: 1px; height: 1px; border: 0; overflow: hidden; clip-path: inset(50%); } }
 /* UI review: the note floats over the stage under Save, so the picture never moves or shrinks when it shows */
 .pic-viewer-note { position: absolute; z-index: 1; top: calc(max(8px, env(safe-area-inset-top)) + 52px); right: max(12px, env(safe-area-inset-right)); margin: 0; max-width: min(40ch, calc(100% - 24px)); box-sizing: border-box; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 6px 10px; }
-.pic-viewer-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+.pic-viewer-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
   margin: 0 max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); } /* a margin, not padding: the stage is the box a pan stops at */
 .pic-viewer-img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; -webkit-user-drag: none; -webkit-touch-callout: none; cursor: zoom-in; }
 .pic-viewer-img.zoomed { cursor: grab; }
@@ -1299,7 +1312,10 @@ body > .board { flex: 1 1 auto; height: auto; min-height: 0; }
 .shot-tray { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; padding-top: 10px; max-height: 30vh; max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; } /* story #277 review: a full tray scrolls on its own, so the box and Send stay on screen; the top padding keeps the take-off's 44 px target inside it */
 .shot { position: relative; border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; background: var(--bg); line-height: 0; }
 /* to-do #2270: a square tile, so a tall photo is never a narrow strip with its words crammed in it */
-.shot img { display: block; width: 72px; height: 72px; object-fit: cover; }
+/* to-do #3253 (UI review): 96 px, so the 44 px take-off in its corner leaves the tile's middle to opening the picture */
+.shot img { display: block; width: 96px; height: 96px; object-fit: cover; }
+.shot-open { display: block; padding: 0; margin: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; }
+.shot-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .shot.failed, .shot.waiting { border-color: var(--warn); }
 /* the take-off is a real 44 px button over the tile's corner; the drawn circle sits in its top right */
 .shot-remove { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: flex-start; justify-content: flex-end; }
@@ -1308,9 +1324,9 @@ body > .board { flex: 1 1 auto; height: auto; min-height: 0; }
 /* while it is not up: a few words (42%, Waiting, Failed) and a bar of how much is sent, along the tile's foot */
 .shot-state { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.2; padding: 3px 4px 4px; text-align: center; font-variant-numeric: tabular-nums; }
 /* story #512: where a screenshot is from, under its picture; how much is sent stays on the picture */
-.shot.from { width: 72px; }
+.shot.from { width: 96px; }
 .shot-from { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; padding: 3px 4px 4px; color: var(--dim); font-size: 12px; line-height: 1.2; text-align: center; }
-.shot.from .shot-state { top: 72px; bottom: auto; transform: translateY(-100%); }
+.shot.from .shot-state { top: 96px; bottom: auto; transform: translateY(-100%); }
 .shot-words { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot-bar { display: block; width: 100%; height: 4px; margin-top: 3px; border: 0; border-radius: 2px; background: rgba(255, 255, 255, 0.25); overflow: hidden; -webkit-appearance: none; appearance: none; }
 .shot-bar::-webkit-progress-bar { background: rgba(255, 255, 255, 0.25); border-radius: 2px; }

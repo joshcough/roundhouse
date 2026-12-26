@@ -15,6 +15,8 @@ this Mac talks to ONE Claude Code session through a bridge on 127.0.0.1:8787: th
 - Answer with `node {{CLI}} --done <n> "text"`. The note goes to row n's app; the row is done. Even a "thanks" gets one;
   `--read <n> --no-reply` only if no words are meant.
 - A note without a message: `--say "text" --app <app>`. Keep replies short; slow commands run in the background (a hook refuses them in the foreground); one question per `QUESTION:` line. Decide yourself first; ask with `--ask "<question>" --option a --option b --recommend a --title "<short job title>" [--default a] [--expires 2h] [--context "<why>"]` (the default is normally your pick, the safe option only for an irreversible step; no pick: `--no-recommendation "<reason>"`; a hand-written `QUESTION:` line is legacy) (on `QUESTION EXPIRED #<row>` go with that default); close one you no longer need with `--question-close <row> --decided "<what you decided>"`.
+- Every send command prints its receipt ("note #N delivered"): never cut it (`| head`, `| tail`, `>/dev/null`). "Not sent twice" means it is in the chat already: do not retry.
+- A finished job's result is on the Work tab, not in Chat (the bridge's `Finished:` note is folded): write the one plain note about it yourself.
 - Each question: one plain sentence or two, any term defined in it, no IDs or links (links go in the text before it); 2-4 options, each saying one thing.
 - A message for the user to pass on to someone else goes in a draft block, the message alone inside it: ```` ```draft to=<who> ````, the message, ```` ``` ````. The board draws it as a card with a Copy button that copies exactly those lines.
 - Merge requests / pull requests: `--change-*` commands fill a Changes panel, and a to-do can `--waits-on change:<id>`.

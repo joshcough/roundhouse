@@ -880,7 +880,10 @@ renderOpen ph folds ws p =
     let
       acts = hideLike a <> wrongChip a
       -- the first heading line carries the details' own buttons; with no heading at all, "This row" heads them
-      firstHead0 = if not (null a.steps) then "Steps" else if a.brief /= "" then "Brief" else if not (null a.messages) then "Messages" else if a.report /= Nothing then "Report" else if not (null a.images) then "Pictures" else ""
+      -- to-do #3267: a finished row's result comes first (one sent back is running again: that result is the old run's)
+      result = if isFinished a then a.result else Nothing
+      resultPart k v = if v == "" then [] else [ HH.div [ cls [ "result-part" ] ] [ HH.div [ cls [ "k" ] ] [ HH.text k ], Markdown.renderRefs p.refs v ] ]
+      firstHead0 = if result /= Nothing then "Result" else if not (null a.steps) then "Steps" else if a.brief /= "" then "Brief" else if not (null a.messages) then "Messages" else if a.report /= Nothing then "Report" else if not (null a.images) then "Pictures" else ""
       firstHead = if firstHead0 == "" then "This row" else firstHead0
       section t =
         if t == firstHead && not (null acts) then HH.div [ cls [ "section-line" ] ] [ HH.div [ cls [ "section" ] ] [ HH.text t ], HH.span [ cls [ "details-actions" ], testId ("ai.agents.detailsActions." <> a.id) ] acts ]
@@ -890,6 +893,7 @@ renderOpen ph folds ws p =
       ( (if hasChanges a then [ HH.div [ cls [ "chips", "diff-chips" ] ] (changesChip a false) ] else [])
           <> where_ a
           <> (if firstHead0 == "" && not (null acts) then [ section "This row" ] else [])
+          <> maybe [] (\r -> [ section "Result", HH.div [ cls [ "result" ], testId ("ai.agents.result." <> a.id) ] (resultPart "What changed" r.summary <> resultPart "Proved by" r.proof <> resultPart "Left to do" r.notDone <> resultPart "Question" r.question) ]) result
           <> (if null a.steps then [] else [ section "Steps", HH.ol [ cls [ "agent-steps" ], testId ("ai.agents.steps." <> a.id) ] (mapWithIndex (stepItem a) a.steps) ])
           <> (case A.last a.pastRuns of
                 Just r | a.sentBack /= Nothing, not (null r.steps) -> [ section "Before it was sent back", HH.ol [ cls [ "agent-steps", "past-steps" ], testId ("ai.agents.pastSteps." <> a.id) ] (map pastItem r.steps) ]

@@ -1,0 +1,3 @@
+- A simulator that was shut down leaves the Processes list within about a minute, whoever shut it down. Before, it stayed there as "running" until the next restart of that simulator (to-do #3411). Stop takes it off at once.
+- Processes: a simulator on its own is called by its own name and says which agent uses it, not the title of the story.
+- A process that has ended but whose parent has not noticed no longer counts as running.

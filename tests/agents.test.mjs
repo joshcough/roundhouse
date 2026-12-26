@@ -476,9 +476,10 @@ test("bridge: a card with an agent_id shows on that agent's row (Waiting for you
   assert.equal((await rowOf(B, "ag-card")).ask.id, "ask-aaaaaaaa2", "the blocked card is still open");
 
   await autoRow(B, "ag-exp");
-  await postLocal(B, "/v1/asks", card("ask-aaaaaaaa4", {agent_id: "ag-exp", expiresAt: Date.now() + 150}));
+  const expiresAt = Date.now() + 3000;                                                     // 150 ms was over before a loaded runner had read the row
+  await postLocal(B, "/v1/asks", card("ask-aaaaaaaa4", {agent_id: "ag-exp", expiresAt}));
   assert.equal((await rowOf(B, "ag-exp")).show.kind, "card");
-  await new Promise(r => setTimeout(r, 400));
+  await new Promise(r => setTimeout(r, expiresAt + 250 - Date.now()));
   await fetch(B.base + "/v1/asks");                                                       // the sweep
   assert.deepEqual([(await rowOf(B, "ag-exp")).ask, (await rowOf(B, "ag-exp")).show.kind], [undefined, "working"], "expired");
   assert.equal((await postLocal(B, "/v1/asks", card("ask-aaaaaaaa5", {agent_id: "no-such-agent"}))).status, 200, "a card for an unknown agent is still a card");

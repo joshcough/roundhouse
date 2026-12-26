@@ -28,6 +28,7 @@
 //      the repo's default branch, whose red state is filed whenever it is seen. Branches the live merger tracks (in live,
 //      or pulled for a red check and watched) are left to tools/live-merge.mjs, those in the merge queue to
 //      tools/merge-queue.mjs: each reruns a red check once and files its own row; "branches": "default" watches the default branch only.
+//      A push run that is green only because it let main's known fault through (tools/known-red.mjs) ticks nothing.
 //      A red key whose branch no longer shows in the runs is checked (once an hour) and dropped when the branch is gone.
 //   4. The whole set goes to the bridge each pass with `--todo-sync-file` (source ci, ext
 //      ci:github:<repo>:<workflow id>:<branch>; 50 repos a file): one For Claude row per red key, "CI failed: <repo>
@@ -310,6 +311,11 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
     return Object.values(state.red).some(k => k.repo.toLowerCase() === low) || !!state.billing[x.repo];
   }
 
+  // Did this green push run let a known fault through? Its artifact says so. No answer from gh: the row stays until a pass that gets one.
+  const knownRed = (repo, r) => {
+    const a = run(gh, ["api", `repos/${repo}/actions/runs/${r.databaseId}/artifacts?per_page=100`, "--jq", ".artifacts[].name"]);
+    return !a.ok || /^known-red-/m.test(a.out);
+  };
   // One repo's runs → its keys moved (red added or updated, green removed). Answers what it did.
   function readRepo(cfg, state, x, now, merger, res) {
     const repo = x.repo, rs = state.repos[repo] = state.repos[repo] || {};
@@ -377,7 +383,11 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
         break;
       }
       if (!decided || decided === "hold") continue;
-      if (decided.green) { drop("green again"); continue; }
+      if (decided.green) {
+        // green only because main's own fault was let through (tools/known-red.mjs, to-do #3272): the to-do stays open
+        if (state.red[ext] && decided.green.event === "push" && knownRed(repo, decided.green)) continue;
+        drop("green again"); continue;
+      }
       if (decided.keep) continue;
       const r = decided.red, row = ciRow(repo, r, decided.f, cfg);
       res.filed.push(`${repo} ${r.workflowName} ${r.headBranch} ${r.databaseId}: ${state.red[ext] ? "updated" : "filed"}`);

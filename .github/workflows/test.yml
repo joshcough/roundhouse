@@ -18,14 +18,17 @@ on:
   workflow_dispatch:
 concurrency:
   group: "tests-${{ github.ref }}"
-  # a newer push cancels an older run on a PR branch, never on main: every merge to main gets its whole run
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A newer push cancels the older run, on main too (to-do #3272): the newer run tests everything the older one would have,
+  # and rebuilds the built files from the newest main, so of several merges in a row only the last one can go red and mail.
+  cancel-in-progress: true
 jobs:
   test:
     # npm test's files split 3 ways, 4 files at a time per runner: they mostly wait on timers and child processes.
     strategy: { fail-fast: false, matrix: { shard: [1, 2, 3] } }
+    # A fault main already has does not turn every other run red as well (each red run mails its owner): tools/known-red.mjs.
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions: { contents: read, actions: read }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,7 +42,24 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 install -y -qq zsh
           fi
       # Run with an empty env, an empty HOME and only the system folders on PATH (tools/test-clean-home.sh): no test may lean on a per-user install.
-      - run: tools/test-clean-home.sh --test-concurrency=4 --test-shard=${{ matrix.shard }}/3
+      - id: suite
+        env:
+          GH_TOKEN: ${{ github.token }}   # read only, for known-red.mjs; the tests run with an empty env
+        run: |
+          status=0
+          tools/test-clean-home.sh --test-concurrency=4 --test-shard=${{ matrix.shard }}/3 \
+            --test-reporter=tap --test-reporter-destination=stdout \
+            --test-reporter=./tools/known-red.mjs --test-reporter-destination="$RUNNER_TEMP/failed.ndjson" || status=$?
+          node tools/known-red.mjs --status "$status" --failed "$RUNNER_TEMP/failed.ndjson" --out "$RUNNER_TEMP/red-tests.json"
+      # What failed on main, for the runs after this one. The name known-red says "let through": tools/ci-watch.mjs keeps its to-do.
+      - if: ${{ !cancelled() && github.event_name == 'push' && steps.suite.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.suite.outputs.known == 'true' && 'known-red' || 'red-tests' }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/red-tests.json
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
   install:
     needs: changes
     if: needs.changes.outputs.install == 'true'

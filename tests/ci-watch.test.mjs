@@ -38,6 +38,7 @@ const runsPath = a[0] === "api" ? a.find(x => x.startsWith("repos/") && x.includ
 const R = a.includes("-R") ? a[a.indexOf("-R") + 1] : runsPath ? runsPath.split("/").slice(1, 3).join("/") : "";
 if (a[0] === "repo" && a[1] === "list") { console.log(JSON.stringify((w.repos[a[2]] || []).map(n => typeof n === "string" ? {nameWithOwner: n} : n))); process.exit(0); }
 if (a[0] === "api" && /check-runs/.test(a[1])) { console.log(JSON.stringify(w.annotations[a[1].split("/")[4]] || [])); process.exit(0); }
+if (a[0] === "api" && /artifacts/.test(a[1])) { for (const n of (w.artifacts || {})[a[1].split("/")[5]] || []) console.log(n); process.exit(0); }
 if (a[0] === "api" && /branches/.test(a[1])) { const [, o, r, , b] = a[1].split("/"); if (w.gone.includes(o + "/" + r + ":" + decodeURIComponent(b))) { console.error("gh: Branch not found (HTTP 404)"); process.exit(1); } console.log(decodeURIComponent(b)); process.exit(0); }
 if (w.fail.includes(R)) { console.error("HTTP 502"); process.exit(1); }
 if (runsPath) { // REST runs, with an ETag; If-None-Match equal to it → 304 (gh exits 1, the head on stdout)
@@ -125,6 +126,19 @@ test("a repeat: the same run again sends the same row (the bridge changes nothin
   const g = r.w.pass(CFG, s, {now: T0 + 17 * MIN});
   assert.deepEqual(r.lastSync(), {source: "ci", repos: ["o/r"], rows: []}, "green: the repo listed with no row, so the bridge ticks it");
   assert.deepEqual(g.green, ["o/r tests feature-x: green again"]);
+});
+
+test("a push run green only because main's known fault was let through (tools/known-red.mjs) keeps the to-do; a clean one ticks it", t => {
+  const on = o => ({event: "push", headBranch: "main", ...o});
+  const r = rig(t, {runs: {"o/r": [runOf(301, on({}))]}, jobs: {301: JOBS}, logs: {301: LOG}});
+  const s = started();
+  r.w.pass(CFG, s, {now: T0 + 2 * MIN});
+  assert.equal(r.lastSync().rows.length, 1);
+  r.setWorld({runs: {"o/r": [runOf(302, on({conclusion: "success", updatedAt: iso(T0 + 10 * MIN)}))]}, artifacts: {302: ["red-tests-1", "known-red-2"]}});
+  assert.deepEqual(r.w.pass(CFG, s, {now: T0 + 12 * MIN}).green, []);
+  assert.equal(r.lastSync().rows.length, 1, "the fault is still there");
+  r.setWorld({runs: {"o/r": [runOf(303, on({conclusion: "success", updatedAt: iso(T0 + 20 * MIN)}))]}, artifacts: {303: ["red-tests-1"]}});
+  assert.deepEqual(r.w.pass(CFG, s, {now: T0 + 22 * MIN}).green, ["o/r tests main: green again"]);
 });
 
 test("cancelled, skipped, still running and runner-shortage runs decide nothing: the run before them does; a re-run going holds the key", t => {

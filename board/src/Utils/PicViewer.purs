@@ -4,6 +4,7 @@ module Utils.PicViewer
   , opened
   , moved
   , closed
+  , key
   , save
   , saveNote
   ) where
@@ -20,6 +21,8 @@ foreign import install :: Effect Unit
 foreign import opened :: Int -> Effect Unit
 foreign import moved :: Int -> Effect Unit
 foreign import closed :: Effect Unit
+-- | To-do #3412: a key (+ - 0, an arrow) given to the picture: true when it zoomed or moved it.
+foreign import key :: String -> Effect Boolean
 foreign import saveImpl :: String -> String -> EffectFnAff String
 
 -- | The picture behind `url` (an object URL the board made) handed over under its own name (`id`): "shared",

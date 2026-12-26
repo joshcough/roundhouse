@@ -7,19 +7,55 @@
 // To-do #3253: the pictures of one message lie side by side on `.pic-viewer-track`, which stands at `--at` (which one is
 // shown) and `--drag` (how far a finger has pulled it): a sideways swipe pulls it along, and let go it moves on to the
 // next picture or springs back. One picture alone has no sideways swipe at all.
-const STAGE = ".pic-viewer-stage";
-const MAX = 5, DOUBLE = 2.5, SWIPE = 110;
+// To-do #3412: made for looking at one part of a big picture, then another. What lies under the fingers stays under them;
+// two fingers carry the picture as they pinch; on a trackpad a pinch zooms (Chrome: ctrl + wheel, Safari: its gesture
+// events) and two fingers sliding move the zoomed picture; the buttons (.pic-viewer-zoom) and the keys + - 0 and arrows
+// do the same. A zoomed picture never goes on to the next one or closes under a finger: whole first, then swipe.
+const VIEWER = ".pic-viewer", STAGE = ".pic-viewer-stage";
+const LEAST_MAX = 5, DOT = 8, DOUBLE = 2.5, STEP = 1.6, SWIPE = 110;
 const GAP = 24;      // between two pictures on the track (board.css .pic-viewer-track)
 const SLIDE_MS = 260; // board.css .pic-viewer-track.sliding
 
 // Pure: what one touch does, decided once, as soon as it has moved 8 px, and kept until the finger lifts (a slanted swipe
 // never does two things): "page" (sideways, to the next picture or the one before), "close" (down), "pan" (a zoomed
-// picture), or "" while it is too short to tell. A zoomed picture pages only when it already stood at that edge.
-export const way = ({dx, dy, many, zoomed, atLeft, atRight}) => {
+// picture, always), or "" while it is too short to tell.
+export const way = ({dx, dy, many, zoomed}) => {
   if (Math.hypot(dx, dy) <= 8) return "";
-  const sideways = many && Math.abs(dx) > Math.abs(dy);
-  if (zoomed) return sideways && (dx < 0 ? atRight : atLeft) ? "page" : "pan";
-  return sideways ? "page" : "close";
+  if (zoomed) return "pan";
+  return many && Math.abs(dx) > Math.abs(dy) ? "page" : "close";
+};
+// ---- Pure: the zoom's arithmetic. A view {s, x, y}: s times the whole picture, its middle x, y px from the stage's middle.
+// A box {w, h, nw}: the whole picture as it is fitted to the stage, and how many dots it is wide. Points are px from the
+// stage's middle.
+// The largest zoom: one dot of the picture DOT px wide (a sprite on a big sheet fills the screen), never under 5 times.
+export const largest = ({w, nw}) => Math.max(LEAST_MAX, w > 0 ? DOT * nw / w : 0);
+// How far a zoomed picture goes: until its edge stands where it stood on the whole picture. Just enough to bring any part in
+// without more dark than there was, and the one rule under which zooming in never has to let go of the point under the
+// fingers (that point lies on the picture, so its edges only ever move outwards from it).
+const held = ({s, x, y}, {w, h}) => {
+  const mx = w * (s - 1) / 2, my = h * (s - 1) / 2;
+  return {s, x: Math.max(-mx, Math.min(mx, x)) + 0, y: Math.max(-my, Math.min(my, y)) + 0};
+};
+export const panned = (v, dx, dy, box) => held({s: v.s, x: v.x + dx, y: v.y + dy}, box);
+// k times larger, the picture's point that lay under `from` brought under `to` (two fingers' middle, before and now)
+export const pinched = (v, from, to, k, box) => {
+  const s = Math.max(1, Math.min(largest(box), v.s * k)), r = s / v.s;
+  return held({s, x: to.x - (from.x - v.x) * r, y: to.y - (from.y - v.y) * r}, box);
+};
+// A pinch ends at s, having begun at s0: does he mean the whole picture? On the way out a little above it is the same to the
+// eye, but would not turn to the next picture (UI review); on the way in only a brush of the fingers is.
+export const wholeEnough = (s, s0) => s < (s < s0 ? 1.35 : 1.1);
+// Is it drawn (pixel art, a screen) or a photo? In a drawing most dots are the very colour of the dot beside them; in a
+// photo hardly any are (measured: sheets and screens 0.8 and up, a map of single dots 0.4, photos and JPEGs under 0.3).
+// data: RGBA rows of `w` dots.
+export const drawn = (data, w) => {
+  let same = 0, all = 0;
+  for (let i = 4; i < data.length; i += 4) {
+    if ((i / 4) % w === 0) continue;
+    all++;
+    if (data[i] === data[i - 4] && data[i + 1] === data[i - 3] && data[i + 2] === data[i - 2]) same++;
+  }
+  return all > 0 && same / all > 0.35;
 };
 // Pure: the picture a sideways swipe lands on. offset: where the track is, px from its rest; dx: how far the finger went;
 // v: its speed at the end, px a ms; w: a picture's width. A flick, or more than a third of the way, moves on by one.
@@ -43,31 +79,85 @@ const stateOf = img => {
   if (!v || v.src !== img.currentSrc + "|" + img.getAttribute("src")) { v = {src: img.currentSrc + "|" + img.getAttribute("src"), s: 1, x: 0, y: 0}; st.set(img, v); }
   return v;
 };
-// a zoomed picture pans only as far as it is bigger than the stage (UI review: never black past its edge)
-const clamp = (img, v) => {
-  if (v.s <= 1) { v.s = 1; v.x = 0; v.y = 0; return; }
-  const stage = img.closest(STAGE), sw = stage ? stage.clientWidth : img.offsetWidth, sh = stage ? stage.clientHeight : img.offsetHeight;
-  const w = Math.max(0, (img.offsetWidth * v.s - sw) / 2), h = Math.max(0, (img.offsetHeight * v.s - sh) / 2);
-  v.x = Math.max(-w, Math.min(w, v.x)); v.y = Math.max(-h, Math.min(h, v.y));
+const boxOf = img => ({w: img.offsetWidth, h: img.offsetHeight, nw: img.naturalWidth});
+// a place on the screen, from the stage's middle (the stage never moves, whatever the picture is doing)
+const fromMiddle = (stage, cx, cy) => { const r = stage.getBoundingClientRect(); return {x: cx - r.left - r.width / 2, y: cy - r.top - r.height / 2}; };
+const curImg = root => (root || document).querySelector(".pic-viewer-slide.cur .pic-viewer-img");
+// The rule for an enlarged picture: a drawn one has hard dots, a photo is smoothed. Looked at once, in five small patches.
+const kinds = new WeakMap();
+const isDrawn = img => {
+  const src = img.getAttribute("src"), had = kinds.get(img);
+  if (had && had.src === src) return had.drawn;
+  let is = false;
+  try {
+    const n = 48, c = document.createElement("canvas"), W = img.naturalWidth, H = img.naturalHeight;
+    c.width = n; c.height = n * 5;
+    const x = c.getContext("2d");
+    [[.5, .5], [.25, .25], [.75, .25], [.25, .75], [.75, .75]].forEach(([fx, fy], i) => {
+      const w = Math.min(n, W), h = Math.min(n, H);
+      x.drawImage(img, Math.round((W - w) * fx), Math.round((H - h) * fy), w, h, 0, i * n, w, h);
+    });
+    is = drawn(x.getImageData(0, 0, Math.min(n, W), n * 5).data, Math.min(n, W));
+  } catch (_) { /* not readable: smooth */ }
+  kinds.set(img, {src, drawn: is});
+  return is;
 };
 const draw = (img, v, dy = 0, animate = false) => {
+  const box = boxOf(img);
   img.style.transition = animate ? "transform .18s ease-out" : "none";
   img.style.transform = `translate(${v.x}px, ${v.y + dy}px) scale(${v.s})`;
   img.classList.toggle("zoomed", v.s > 1); // the cursor says a double-click zooms out and a drag pans
-  const stage = img.closest(STAGE), back = stage && stage.closest(".pic-viewer");
+  img.classList.toggle("dots", v.s > 1 && box.w * v.s * (globalThis.devicePixelRatio || 1) > box.nw && isDrawn(img)); // past its own size on this screen
+  const back = img.closest(VIEWER);
   if (back) back.style.setProperty("--pic-viewer-fade", String(Math.max(0.35, 1 - Math.abs(dy) / 400)));
+  tellButtons(img, v);
 };
-// zoom to `s` keeping the point (cx, cy) (client px) where it is
-const zoomAt = (img, v, s, cx, cy) => {
-  const r = img.getBoundingClientRect(), ox = cx - (r.left + r.width / 2), oy = cy - (r.top + r.height / 2);
-  const k = s / v.s;
-  v.x = v.x - ox * (k - 1); v.y = v.y - oy * (k - 1); v.s = s;
-  clamp(img, v);
+// minus and Whole picture are grey while it is whole, plus at the largest (aria-disabled: the focus stays where it is)
+const tellButtons = (img, v) => {
+  const off = {out: v.s <= 1, whole: v.s <= 1, in: v.s >= largest(boxOf(img)) - 0.001};
+  for (const b of document.querySelectorAll("[data-pic-zoom]")) b.setAttribute("aria-disabled", String(!!off[b.dataset.picZoom]));
 };
-// the edges of the picture a zoomed one is panned to (one that is no wider than the stage is at both)
-const edges = (img, v) => {
-  const half = Math.max(0, (img.offsetWidth * v.s - img.closest(STAGE).clientWidth) / 2);
-  return {atLeft: v.x >= half - 1, atRight: v.x <= 1 - half};
+const set = (img, next, animate = false) => { const v = stateOf(img); v.s = next.s; v.x = next.x; v.y = next.y; v.w = img.offsetWidth; draw(img, v, 0, animate); };
+const WHOLE = {s: 1, x: 0, y: 0};
+// what the buttons and the keys do: in, out (about the middle of what he sees), whole
+const act = what => {
+  const img = curImg();
+  if (!img) return;
+  glideStop();
+  const v = stateOf(img), mid = {x: 0, y: 0};
+  let next = what === "whole" ? WHOLE : pinched(v, mid, mid, what === "in" ? STEP : 1 / STEP, boxOf(img));
+  if (next.s < 1.05) next = WHOLE;
+  set(img, next, true);
+  const said = document.querySelector(".pic-viewer-zoom-said"); // for a screen reader
+  if (said) said.textContent = next.s > 1 ? "Zoomed " + Math.round(next.s * 10) / 10 + " times" : "Whole picture";
+};
+// A key in the viewer: true when it was used here. An arrow moves the zoomed picture (a fifth of the screen); on the whole
+// one it is not ours, and the board goes to the next picture.
+export const key = k => () => {
+  const what = {"+": "in", "=": "in", "-": "out", "_": "out", "0": "whole"}[k];
+  if (what) { act(what); return true; }
+  const to = {ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[k], img = to && curImg();
+  if (!img || stateOf(img).s <= 1) return false;
+  const stage = img.closest(STAGE);
+  glideStop();
+  set(img, panned(stateOf(img), to[0] * stage.clientWidth / 5, to[1] * stage.clientHeight / 5, boxOf(img)), true);
+  return true;
+};
+// A finger that lets go while it still moves: the picture runs on a little and slows down (vx, vy: px a ms).
+let gliding = 0;
+const glideStop = () => { if (gliding) cancelAnimationFrame(gliding); gliding = 0; };
+const glide = (img, vx, vy) => {
+  glideStop();
+  if (Math.hypot(vx, vy) < 0.1 || globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let last = performance.now();
+  const step = now => {
+    const dt = Math.min(40, Math.max(0, now - last)); last = now;
+    if (!img.isConnected) { gliding = 0; return; }
+    set(img, panned(stateOf(img), vx * dt, vy * dt, boxOf(img)));
+    const slow = Math.exp(-dt / 160); vx *= slow; vy *= slow;
+    gliding = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+  };
+  gliding = requestAnimationFrame(step);
 };
 
 const trackOf = stage => stage && stage.querySelector(".pic-viewer-track");
@@ -84,7 +174,7 @@ const put = (track, at, drag, slide) => {
 // a picture left behind zoomed is whole again when he comes back; the ones beside this one are decoded ahead
 const tidy = track => {
   for (const img of track.querySelectorAll(".pic-viewer-slide:not(.cur) .pic-viewer-img")) {
-    if (st.has(img)) { st.delete(img); img.style.transition = "none"; img.style.transform = ""; img.classList.remove("zoomed"); }
+    if (st.has(img)) { st.delete(img); img.style.transition = "none"; img.style.transform = ""; img.classList.remove("zoomed", "dots"); }
     if (img.decode) img.decode().catch(() => {});
   }
 };
@@ -96,7 +186,15 @@ export const install = () => {
   installed = true;
   const pts = new Map();
   let g = null, lastTap = null;
-  const imgIn = t => { const s = t && t.closest && t.closest(STAGE); return s ? {stage: s, img: s.querySelector(".pic-viewer-slide.cur .pic-viewer-img")} : null; };
+  const imgIn = (t, where = STAGE) => { const s = t && t.closest && t.closest(where); return s ? {stage: s.closest(VIEWER).querySelector(STAGE), img: curImg(s)} : null; };
+  // two fingers: from here on the picture follows both (again whenever one comes or goes)
+  const pair = stage => { const [a, b] = [...pts.values()]; return {mid: fromMiddle(stage, (a.x + b.x) / 2, (a.y + b.y) / 2), d: Math.hypot(a.x - b.x, a.y - b.y) || 1}; };
+  const pinch = h => {
+    const v = stateOf(h.img);
+    // caught in the middle of a double tap's zoom: from where it is seen
+    if (h.img.getAnimations && h.img.getAnimations().length) { const m = new DOMMatrix(getComputedStyle(h.img).transform); set(h.img, {s: m.a, x: m.e, y: m.f}); }
+    return {stage: h.stage, img: h.img, pinch: true, v0: {...v}, from: pair(h.stage), moved: true};
+  };
   // a new touch: the track stands still where it is, also halfway through a slide (drag0)
   const start = (h, e) => {
     const track = trackOf(h.stage), at = atOf(track), n = track.children.length;
@@ -107,27 +205,28 @@ export const install = () => {
       put(track, at, drag0, false);
       tidy(track);
     }
-    return {stage: h.stage, img: h.img, track, at, n, drag0, mode: "", pinch: false, moved: false, x0: e.clientX, y0: e.clientY, trail: [{t: e.timeStamp, x: e.clientX}], onImg: !!h.img && e.target === h.img};
+    return {stage: h.stage, img: h.img, track, at, n, drag0, mode: "", pinch: false, moved: false, x0: e.clientX, y0: e.clientY, trail: [{t: e.timeStamp, x: e.clientX, y: e.clientY}], onImg: !!h.img && e.target === h.img};
   };
   const rest = c => { if (c.track && (c.drag0 || c.mode === "page")) { put(c.track, c.at, 0, true); c.drag0 = 0; } };
+  const trailed = (c, e) => { c.trail.push({t: e.timeStamp, x: e.clientX, y: e.clientY}); if (c.trail.length > 40) c.trail.shift(); };
   // the finger's speed over its last 100 ms (0 when it stood still before it lifted), px a ms
-  const speed = (c, e) => {
+  const speed = (c, e, axis = "x") => {
     const from = c.trail.find(p => e.timeStamp - p.t <= 100), last = c.trail[c.trail.length - 1];
-    return from && last.t > from.t && e.timeStamp - last.t < 60 ? (last.x - from.x) / (last.t - from.t) : 0;
+    return from && last.t > from.t && e.timeStamp - last.t < 60 ? (last[axis] - from[axis]) / (last.t - from.t) : 0;
   };
   document.addEventListener("pointerdown", e => {
-    const h = imgIn(e.target);
+    const h = imgIn(e.target, VIEWER), onStage = !!imgIn(e.target);
     if (!h) return;
-    pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
-    try { h.stage.setPointerCapture(e.pointerId); } catch (_) { /* fine */ }
-    const v = h.img && stateOf(h.img);
-    if (pts.size === 1) {
-      g = start(h, e);
-      if (v) { g.vx0 = v.x; g.vy0 = v.y; }
-    } else if (pts.size === 2 && v) {
+    if (e.isPrimary) { pts.clear(); g = null; } // the first finger: one whose lift was never told is not a second one
+    if (!onStage && pts.size === 0 && e.pointerType === "mouse") return;
+    glideStop();
+    pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); // a finger of a pinch may stand beside the picture, on the bar too
+    if (onStage) try { h.stage.setPointerCapture(e.pointerId); } catch (_) { /* fine */ }
+    if (pts.size === 1) { if (onStage) g = start(h, e); }
+    else if (pts.size === 2 && h.img) {
       if (g) rest(g);
-      const [a, b] = [...pts.values()];
-      g = {stage: h.stage, img: h.img, pinch: true, d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: v.s, moved: true};
+      lastTap = null;
+      g = pinch(h);
     }
   });
   document.addEventListener("pointermove", e => {
@@ -135,27 +234,32 @@ export const install = () => {
     pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
     const v = g.img && stateOf(g.img);
     if (g.pinch && pts.size >= 2) {
-      const [a, b] = [...pts.values()];
-      const s = Math.max(1, Math.min(MAX, g.s0 * Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
-      zoomAt(g.img, v, s, (a.x + b.x) / 2, (a.y + b.y) / 2);
-      draw(g.img, v);
+      const now = pair(g.stage);
+      set(g.img, pinched(g.v0, g.from.mid, now.mid, now.d / g.from.d, boxOf(g.img)));
     } else if (!g.pinch) {
       const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
       if (!g.mode) {
-        g.mode = way({dx, dy, many: g.n > 1, zoomed: !!v && v.s > 1, ...(v ? edges(g.img, v) : {})});
+        g.mode = way({dx, dy, many: g.n > 1, zoomed: !!v && v.s > 1});
         if (!g.mode) return;
         g.moved = true;
-        if (g.mode === "page") lastTap = null; else rest(g);
+        lastTap = null;
+        if (g.mode !== "page") rest(g);
+        if (g.mode === "pan") { g.px = e.clientX; g.py = e.clientY; g.lx = dx; g.ly = dy; } // from here: no jump over the first 8 px
       }
       if (g.mode === "page") {
-        g.trail.push({t: e.timeStamp, x: e.clientX});
-        if (g.trail.length > 40) g.trail.shift();
+        trailed(g, e);
         put(g.track, g.at, give(g.drag0 + dx, g.stage.clientWidth, g.at, g.n), false);
         return;
       }
       if (!v) return;
-      if (g.mode === "pan") { v.x = g.vx0 + dx; v.y = g.vy0 + dy; clamp(g.img, v); draw(g.img, v); }
-      else { g.swipe = dy; draw(g.img, v, Math.max(0, dy)); }
+      if (g.mode === "pan") {
+        trailed(g, e);
+        // (those first 8 px come back over the next few, so the dot he took is under his finger again)
+        const mx = e.clientX - g.px, my = e.clientY - g.py, part = Math.min(1, Math.hypot(mx, my) / 24), lx = (g.lx || 0) * part, ly = (g.ly || 0) * part;
+        g.lx = (g.lx || 0) - lx; g.ly = (g.ly || 0) - ly;
+        set(g.img, panned(v, mx + lx, my + ly, boxOf(g.img)));
+        g.px = e.clientX; g.py = e.clientY;
+      } else if (g.mode === "close") { g.swipe = dy; draw(g.img, v, Math.max(0, dy)); }
     }
   });
   const up = e => {
@@ -163,10 +267,10 @@ export const install = () => {
     pts.delete(e.pointerId);
     if (!g) return;
     const cur = g;
-    // a second finger that only brushed the picture leaves it whole, not a hair bigger (UI review)
-    if (cur.pinch && cur.img) { const v = stateOf(cur.img); if (v.s > 1 && v.s < 1.1) { v.s = 1; clamp(cur.img, v); draw(cur.img, v, 0, true); } }
-    if (pts.size > 0) { // one finger of a pinch lifted: the other pans from here
-      if (cur.pinch && cur.img) { const [p] = [...pts.values()], v = stateOf(cur.img); g = {stage: cur.stage, img: cur.img, pinch: false, mode: v.s > 1 ? "pan" : "close", x0: p.x, y0: p.y, vx0: v.x, vy0: v.y, moved: true}; }
+    if (cur.pinch && pts.size >= 2) { g = pinch(cur); return; } // one of three lifted
+    if (cur.pinch) settle(cur.img, cur.v0.s);
+    if (pts.size > 0) { // one finger of a pinch lifted: the other pans from here, or does nothing more to a whole picture
+      if (cur.pinch) { const [p] = [...pts.values()]; g = {stage: cur.stage, img: cur.img, pinch: false, mode: stateOf(cur.img).s > 1 ? "pan" : "none", x0: p.x, y0: p.y, px: p.x, py: p.y, trail: [], after: true, moved: true}; }
       return;
     }
     g = null;
@@ -180,8 +284,13 @@ export const install = () => {
     if (!cur.moved) rest(cur); // a tap that stopped a slide lets it end
     if (!cur.img) { if (!cur.moved && e.type === "pointerup") closeViewer(); return; }
     const v = stateOf(cur.img);
-    if (!cur.pinch && cur.moved && v.s <= 1) {
-      if ((cur.swipe || 0) > SWIPE) { closeViewer(); return; }
+    if (cur.mode === "pan") {
+      // (after a pinch the last finger lifts a moment later: that is no throw)
+      if (e.type === "pointerup" && e.pointerType !== "mouse" && !(cur.after && Math.hypot(e.clientX - cur.x0, e.clientY - cur.y0) < 24)) glide(cur.img, speed(cur, e), speed(cur, e, "y"));
+      return;
+    }
+    if (cur.mode === "close" && v.s <= 1) {
+      if (e.type === "pointerup" && (cur.swipe || 0) > SWIPE) { closeViewer(); return; }
       draw(cur.img, v, 0, true); return;
     }
     if (cur.moved || e.type !== "pointerup") return;
@@ -189,8 +298,8 @@ export const install = () => {
     const now = Date.now();
     if (lastTap && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
       lastTap = null;
-      if (v.s > 1) { v.s = 1; v.x = 0; v.y = 0; } else zoomAt(cur.img, v, DOUBLE, e.clientX, e.clientY);
-      draw(cur.img, v, 0, true);
+      const p = fromMiddle(cur.stage, e.clientX, e.clientY);
+      set(cur.img, v.s > 1 ? WHOLE : pinched(v, p, p, DOUBLE, boxOf(cur.img)), true);
       return;
     }
     lastTap = {t: now, x: e.clientX, y: e.clientY};
@@ -198,22 +307,51 @@ export const install = () => {
   };
   document.addEventListener("pointerup", up);
   document.addEventListener("pointercancel", up);
-  // a trackpad pinch (ctrl + wheel) zooms; any other wheel over the viewer stays there (the chat behind never scrolls)
+  const settle = (img, s0) => { const v = stateOf(img); if (v.s > 1 && wholeEnough(v.s, s0)) set(img, WHOLE, true); };
+  const zoomBy = (h, k, cx, cy) => { const p = fromMiddle(h.stage, cx, cy); glideStop(); set(h.img, pinched(stateOf(h.img), p, p, k, boxOf(h.img))); };
+  // a trackpad pinch in Chrome (ctrl + wheel) zooms at the pointer; two fingers sliding (or a wheel) move the zoomed picture;
+  // over the whole one they stay here (the chat behind never scrolls)
+  let still = null; // (such a pinch has no end of its own: it is over when it has been still for a moment)
+  const settleSoon = (img, out) => { clearTimeout(still); if (out) still = setTimeout(() => { if (img.isConnected && pts.size === 0) settle(img, Infinity); }, 250); };
   document.addEventListener("wheel", e => {
-    const h = imgIn(e.target);
+    const h = imgIn(e.target, VIEWER);
     if (!h) return;
     e.preventDefault();
-    if (!h.img || !e.ctrlKey) return;
-    const v = stateOf(h.img);
-    zoomAt(h.img, v, Math.max(1, Math.min(MAX, v.s * Math.exp(Math.max(-0.25, Math.min(0.25, -e.deltaY / 100))))), e.clientX, e.clientY); // a step at most 1.28x (UI review)
-    draw(h.img, v);
+    if (!h.img) return;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? h.stage.clientHeight : 1;
+    if (e.ctrlKey) zoomBy(h, Math.exp(Math.max(-0.25, Math.min(0.25, -e.deltaY * unit / 100))), e.clientX, e.clientY), settleSoon(h.img, e.deltaY > 0); // a step at most 1.28x (UI review)
+    else if (stateOf(h.img).s > 1) { glideStop(); set(h.img, panned(stateOf(h.img), -e.deltaX * unit, -e.deltaY * unit, boxOf(h.img))); }
   }, {passive: false});
+  // a trackpad pinch in Safari: its own events (scale: since the pinch began). An iPad sends them too, beside the fingers
+  // themselves: there they are only kept from zooming the page
+  let was = 1, s0 = 1;
+  for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, e => {
+    const h = imgIn(e.target, VIEWER);
+    if (!h) return;
+    e.preventDefault();
+    if (type === "gesturestart") { was = 1; s0 = h.img ? stateOf(h.img).s : 1; }
+    if (!h.img || pts.size > 0 || !(e.scale > 0)) return;
+    if (type === "gesturechange") { zoomBy(h, e.scale / was, e.clientX, e.clientY); was = e.scale; }
+    if (type === "gestureend") settle(h.img, s0);
+  }, {passive: false});
+  document.addEventListener("click", e => {
+    const b = e.target && e.target.closest && e.target.closest("[data-pic-zoom]");
+    if (b && b.getAttribute("aria-disabled") !== "true") act(b.dataset.picZoom);
+  });
+  // the window turned or changed its size: the same part stays in view
+  globalThis.addEventListener("resize", () => {
+    const img = curImg();
+    if (!img || !st.has(img)) return;
+    const v = stateOf(img), k = v.w > 0 ? img.offsetWidth / v.w : 1;
+    glideStop();
+    set(img, held({s: Math.min(v.s, largest(boxOf(img))), x: v.x * k, y: v.y * k}, boxOf(img)));
+  });
 };
 
 // The focus: Close on open (a keyboard and VoiceOver land in the viewer), and back where it was on close.
 // at: which picture it opens on (the track stands there at once).
 let before = null;
-const stand = (at, slide) => { const t = trackOf(document.querySelector(STAGE)); if (t) { put(t, at, 0, slide); if (!slide) tidy(t); } };
+const stand = (at, slide) => { glideStop(); const img = curImg(); if (img) tellButtons(img, stateOf(img)); const t = trackOf(document.querySelector(STAGE)); if (t) { put(t, at, 0, slide); if (!slide) tidy(t); } };
 export const opened = at => () => {
   stand(at, false);
   try { before = document.activeElement; } catch (_) { before = null; }

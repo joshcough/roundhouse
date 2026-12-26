@@ -202,7 +202,7 @@ refuse() {
 }
 
 # Claims (see "Whose simulator" above). born: a process id may be used again, its start time then differs.
-born() { ps -o lstart= -p "$1" 2>/dev/null; }
+born() { TZ=UTC LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null; }
 upper() { printf '%s' "$1" | tr a-f A-F; }
 claim() {   # $1 = simulator, $2 = the process that watches it. Also the touch that keeps a claim fresh.
   local f="$WATCHES/$1.$2"
@@ -215,7 +215,7 @@ watched_elsewhere() {   # $1 = simulator, $2 = the process that asks: does anoth
   for f in "$WATCHES/$1".*; do
     [ -e "$f" ] || continue
     pid="${f##*.}"; [ "$pid" != "$2" ] || continue
-    if [ "$(born "$pid")" != "$(cat "$f" 2>/dev/null)" ]; then rm -f "$f"; continue; fi
+    if [ ! -s "$f" ] || [ "$(born "$pid")" != "$(cat "$f" 2>/dev/null)" ]; then rm -f "$f"; continue; fi
     [ $(($(now_s) - $(/usr/bin/stat -f %m "$f" 2>/dev/null || echo 0))) -gt $((READY + WAIT + 2 * CALL + 60)) ] || return 0
   done
   return 1

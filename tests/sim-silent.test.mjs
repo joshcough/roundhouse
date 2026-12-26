@@ -429,7 +429,7 @@ for (const [what, pid, age] of [["whose watch died", 999999, 0], ["whose watch h
   test(`sim-silent run: another's simulator ${what} is shut down once its grace time is over, and the run goes on`, {skip}, () => {
     const m = mac({booted: [A, B], stuck: [B]}), dir = join(m.dir, "watches"), t = Date.now() / 1000 - age; bootedNow(m, B);
     if (pid) {
-      mkdirSync(dir); writeFileSync(join(dir, `${B}.${pid}`), spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {encoding: "utf8"}).stdout || "long ago\n");
+      mkdirSync(dir); writeFileSync(join(dir, `${B}.${pid}`), spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {encoding: "utf8", env: {...process.env, TZ: "UTC", LC_ALL: "C"}}).stdout || "long ago\n");
       utimesSync(join(dir, `${B}.${pid}`), t, t);
     }
     const r = m.runEnv({SIM_SILENT_GRACE: "4"}, "run", "--", "sleep", "9");

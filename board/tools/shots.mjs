@@ -2071,7 +2071,11 @@ async function keyboardRun(port, out) {
       const before = await js(STATE);
       const hf = await js(HF_SWITCH);
       say(hf && !hf.disabled && !/Waiting/.test(hf.row), `${what}: Hands-free can be switched on`, hf);
-      if (w > 500) { const gap = await js(`Math.round(document.querySelector(".proj-pick").getBoundingClientRect().left - [...document.querySelectorAll(".tabs .tab")].pop().getBoundingClientRect().right)`); say(gap >= 20, `${what}: Project stands ${gap} px from the last tab`, gap); }
+      if (w > 500) {
+        // the line before Project: as far from the last tab's word as from "Project"
+        const g = await js(`(() => { const p = document.querySelector(".proj-pick"), t = [...document.querySelectorAll(".tabs .tab")].pop(), l = p.getBoundingClientRect().left; return {line: getComputedStyle(p).borderLeftWidth, before: Math.round(l - t.getBoundingClientRect().right + parseFloat(getComputedStyle(t).paddingRight)), after: Math.round(p.querySelector(".proj-word").getBoundingClientRect().left - l)}; })()`);
+        say(g.line === "1px" && g.before >= 18 && Math.abs(g.before - g.after) <= 2, `${what}: the line stands ${g.before} px after the last tab's word and ${g.after} px before Project`, g);
+      }
       await shot(`kb-${w}-bar.png`);
       await b.evalJs(`document.getElementById("composer").focus()`); await sleep(400);
       const f = await js(STATE);

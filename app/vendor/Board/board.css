@@ -2798,6 +2798,19 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .plan-pace-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .plan-pace-val { min-width: 48px; text-align: center; font-size: calc(15px * var(--ts, 1)); color: var(--text); font-variant-numeric: tabular-nums; }
 .plan-pace-now { font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: var(--text); }
+/* to-do #3388: "Finish by", first in the usage window: the time, Change, and the day and time being picked */
+.plan-finish { display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--grid); padding-bottom: 12px; }
+.plan-finish .chip:not(.plan-pace-btn) { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); color: var(--text); flex: none; }
+.plan-finish-by { font-size: calc(15px * var(--ts, 1)); font-weight: 600; }
+.plan-finish .plan-pop-warn { color: var(--warn); }
+.plan-finish .plan-pop-bad { color: var(--bad); }
+.plan-finish .plan-pace-actions { flex-wrap: wrap; }
+.plan-finish .settings-error { margin: 0; font-size: calc(12px * var(--ts, 1)); }
+.plan-finish-day { min-width: 5.2em; }
+.plan-finish .plan-pace-label > .plan-pop-sub { text-wrap: pretty; }
+[data-testid="board.planPopover.finish.day"] .plan-pop-sub { white-space: nowrap; }
+.plan-finish-time { box-sizing: border-box; min-height: 44px; min-width: 9em; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; font-size: calc(15px * var(--ts, 1)); color-scheme: dark; }
+.plan-finish-time:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* a usage reset partway through the week: its one line with Undo, or the button that says it */
 .plan-pace-reset { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .plan-pace-reset .chip { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); color: var(--text); flex: none; }
@@ -3002,7 +3015,7 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 .p-agents > .lane-head .chip.work-expand, .p-agents > .lane-head .chip.work-filter { margin: 0; padding: 0; min-width: 36px; min-height: 30px; justify-content: center; position: relative; }
 .p-agents > .lane-head .work-seg .subtab { min-height: 30px; }
 .p-agents > .lane-head .chip.work-filter .filters-hidden, .p-agents > .lane-head .chip.work-filter .watcher-dot { position: absolute; top: -4px; right: -4px; margin: 0; }
-.p-agents > .lane-head .chip.work-filter .watcher-dot { top: 3px; right: 3px; }
+.p-agents > .lane-head .chip.work-filter .watcher-dot { top: 3px; right: 3px; } .p-agents > .lane-head .chip.work-filter .filters-hidden + .watcher-dot { top: auto; bottom: 3px; } /* clear of the number */
 .chip.work-expand:disabled { color: var(--dim); border-color: transparent; background: none; cursor: default; } .chip.work-expand:disabled .expand-icon { opacity: .45; }
 .needs-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .p-agents > .lane-head:has(.work-filter-menu) { z-index: 8; }
@@ -3031,8 +3044,17 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 .story-parts li { display: flex; gap: 8px; } .story-parts li.done { color: var(--dim); }
 .story-parts .mark { flex: none; width: 1.1em; text-align: center; color: var(--dim); } .story-parts li.done .mark { color: var(--ok); }
 /* story #569, to-do #3347: the Processes list, drawn as the background jobs: what runs, then for which story, which gives the room */
-.process-red { color: var(--bad); font-weight: 600; } .process-orange { color: var(--warn); font-weight: 600; }
-[data-testid="ai.agents.processes.line"] > span { white-space: nowrap; } /* a heading that wraps does so between two counts */
+.side-red { color: var(--bad); font-weight: 600; } .side-orange { color: var(--warn); font-weight: 600; }
+.side-part { white-space: nowrap; } /* a line that wraps does so between two counts */
+/* to-do #3380: the side topics (processes, new versions, background jobs, watchers): shut lines one under the other, no gaps between */
+.side-lines { margin-top: 14px; } .side-lines:empty { display: none; }
+.side-lines > .bg-jobs { margin-top: 0; } .side-lines > .bg-jobs.open { padding-bottom: 10px; }
+.side-lines > .process-said { padding: 8px 2px; }
+.side-lines .watcher-group, .side-lines .watcher-row { margin-left: 10px; } .side-lines .watcher-group-name { font-size: calc(14px * var(--ts, 1)); } /* inside Watchers, not beside it */
+.process-none.row.slim { background: none; border-style: dashed; } .process-none .slim-btn { cursor: default; } .process-none .slim-name { color: var(--dim); font-weight: 400; }
+.jf-still { display: flex; clear: both; align-items: center; gap: 6px; min-height: 36px; margin: 0 0 -8px; padding: 0; background: none; border: 0; font: inherit; font-size: calc(13px * var(--ts, 1)); color: var(--text); cursor: pointer; } .jf-still.left { color: var(--bad); font-weight: 600; } .jf-still:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+@media (pointer: coarse) { .jf-still { min-height: 44px; } }
+.jf-text .ticket-tag { margin-left: 4px; }
 .process-hint, .process-said { font-size: calc(13px * var(--ts, 1)); padding: 0 2px; }
 .process > .slim-btn > .slim-name { flex: 0 1 auto; } .process > .slim-btn > .slim-facts { flex: 1 1 0; min-width: 0; }
 .process .slim-owner { flex: 1 1 0; } .process .slim-alert { flex: none; }
@@ -3041,10 +3063,7 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 @container work-rows (max-width: 480px) { .process .slim-alert { order: 0; } .process .slim-owner { order: 4; } }
 /* to-do #3300: the new versions that wait, one line under the stories; opened, by device with Install */
 .installs:not(.quiet) .bg-jobs-toggle .bg-jobs-chev { color: var(--accent); }
-.installs .bg-jobs-toggle { flex-wrap: nowrap; }
-.installs.quiet .bg-jobs-name { font-weight: 500; color: #929CC2; }
-.installs-head { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; padding: 4px 0; }
-.installs-note, .installs-version, .installs-since, .installs-hint, .installs-line { color: #929CC2; } /* the lifted dim: these small words are the facts */
+.installs-version, .installs-since, .installs-hint, .installs-line { color: #929CC2; } /* the lifted dim: these small words are the facts */
 .installs-hint { margin: 2px 2px 0; font-size: calc(13px * var(--ts, 1)); }
 .installs-device { margin: 6px 2px 0; font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: #929CC2; overflow-wrap: anywhere; }
 .installs-row { display: flex; align-items: center; gap: 4px 12px; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 6px 12px; min-height: 44px; box-sizing: border-box; }

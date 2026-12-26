@@ -53,6 +53,8 @@ import Bridge.Types.Watcher (WatchersPage)
 import Component.WatchersSettings (GitlabHostField, OwnUi, glabWords, hostLogin, watcherNameOn, watchersBody)
 import Web.UIEvent.KeyboardEvent as KE
 import Bridge.Types.CodeHost (CodeHost)
+import Bridge.Types.Installs (Installs)
+import Component.Installs as InstallsView
 import Data.String (Pattern(..), joinWith, split)
 import Data.Foldable (intercalate)
 import Bridge.Types.Addon (AddonsPage)
@@ -128,6 +130,7 @@ type SettingsView =
   , shownTabs :: Array { lane :: Lane, name :: String } -- the tabs on the lane bar now (Hide a tab, here too: a phone draws no ⋯)
   , history :: String -- story #213: how much chat history this device keeps, and the bound ("": not read yet)
   , transcript :: { busy :: Boolean, line :: String, saved :: Boolean, note :: Maybe { text :: String, warn :: Boolean } } -- story #152: Save transcript
+  , installs :: Maybe { list :: Installs, error :: Maybe String, tz :: Number } -- to-do #3300 (Nothing: an older bridge: no card)
   , messageBox :: { on :: Boolean, works :: Boolean } -- #527: formatting as he types in the message box; whether this page can
   }
 
@@ -180,6 +183,7 @@ sections v =
     -- alone (no shell), or its own Link shell (it pastes the pairing text and has a This Mac); never an app (its
     -- Notifications tab holds its own)
     <> (if not v.shell.app || (v.shell.paste && not v.shell.alone) then [ browserNotifySection ] else [])
+    <> maybe [] (\i -> [ { id: "installs", title: "", body: [ InstallsView.card { now: v.now, tz: i.tz, error: i.error } i.list ] } ]) v.installs -- to-do #3300
     <> [ messageBoxSection v, tabsSection v, historySection v, transcriptSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]

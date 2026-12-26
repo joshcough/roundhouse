@@ -100,6 +100,8 @@ The app on an iPhone and an iPad, in its demo mode (Settings, Connection, **Try 
   phone app (behind Face ID).
 - **Watchers.** Small scheduled checks on the Mac, with no AI, that turn CI failures, issues, pull requests, a full
   disk or merged worktrees into To do rows ([docs/setup.md](docs/setup.md#watchers)).
+- **New versions when you want them**: right away, with a button, or only when you say so
+  ([docs/installs.md](docs/installs.md)).
 - **Add-ons.** Optional features in their own folders, installed from Settings: dictation on the Mac is the first
   ([docs/add-ons.md](docs/add-ons.md)).
 - **Compact.** With tmux, a Compact button in the header (or a Settings switch for when all work is finished) tells

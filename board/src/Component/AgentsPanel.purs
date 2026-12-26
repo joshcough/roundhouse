@@ -31,6 +31,8 @@ import Bridge.Types.Jira (JiraRow)
 import Bridge.Types.Process (Processes)
 import Bridge.Types.Watcher (Watcher)
 import Component.ProcessesList as ProcessesList
+import Bridge.Types.Installs (Installs)
+import Component.Installs as InstallsView
 import Component.SettingsTab as SettingsTab
 import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
@@ -268,7 +270,7 @@ renderWith = renderWithFilters false
 -- | Msg #1893: the same, with the phone's Filters row open or folded (board.workFiltersOpen, the device's). Only a narrow
 -- | screen folds it (CSS, under 600 px); a wide one always draws the pills.
 renderWithFilters :: forall w. Boolean -> Array String -> Array Watcher -> Props -> HH.HTML w Action
-renderWithFilters fo = renderPhone { on: false, filtersOpen: fo, bgOpen: false, menu: Nothing, procs: Nothing }
+renderWithFilters fo = renderPhone { on: false, filtersOpen: fo, bgOpen: false, menu: Nothing, procs: Nothing, installs: Nothing }
 
 -- | To-do #2269 ("buttons taking up so much space ... layout of the imessage app is what im hoping for"): how the Work
 -- | tab draws on a phone (`on`: the window 600 px or narrower; an iPad and a desktop keep the wide layout). On a phone
@@ -276,7 +278,7 @@ renderWithFilters fo = renderPhone { on: false, filtersOpen: fo, bgOpen: false, 
 -- | board.workBgOpen, the device's); a card's and a row's buttons sit behind one ⋯ each (`menu`: the open one, "ticket:<key>"
 -- | or "agent:<id>"), so the title gets the width. A row that needs him, or one he opened, keeps its buttons in view.
 -- | `procs`: the Processes list (story #569, GET /v1/processes; Nothing: an older bridge), apart from Props as the watchers are.
-type Phone = { on :: Boolean, filtersOpen :: Boolean, bgOpen :: Boolean, menu :: Maybe String, procs :: Maybe Processes }
+type Phone = { on :: Boolean, filtersOpen :: Boolean, bgOpen :: Boolean, menu :: Maybe String, procs :: Maybe Processes, installs :: Maybe { list :: Installs, error :: Maybe String } }
 
 renderPhone :: forall w. Phone -> Array String -> Array Watcher -> Props -> HH.HTML w Action
 renderPhone ph folds ws p0 = renderOpen ph folds ws (searchOpen p0)
@@ -422,11 +424,13 @@ renderOpen ph folds ws p =
     let
       rows = shown p (nowRows (vis p))
     in
-      if null rows && null wRows && null (endedNow p) && null works && null procRows then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." <> filterWhy else "Loading…")
+      if null rows && null wRows && null (endedNow p) && null works && null procRows && null installRows then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." <> filterWhy else "Loading…")
       -- story #248: a project with no work says so above the watchers (they are every project's)
-      else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> group (Tuple "failed" "") <> concatMap group groups <> backgroundJobs <> endedGroup <> procRows <> wRows)
+      else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> group (Tuple "failed" "") <> concatMap group groups <> backgroundJobs <> endedGroup <> installRows <> procRows <> wRows)
   -- story #569: what runs on the Mac for these jobs; always after them, also when something hangs (chat, 2026-12-26: the stories come first; its story's line says it too)
   procRows = maybe [] (ProcessesList.section { now: p.now, phone: ph.on, folds, open: p.open, filter: p.filter, stopAsk: p.stopAsk, sending: p.wrongSending, note: p.wrongNote, stories: p.storyList, todos: p.todos }) ph.procs
+  -- to-do #3300: the new versions that wait, one line, always under the stories; not while the filter has words
+  installRows = if p.filter /= "" then [] else maybe [] (\i -> InstallsView.section { now: p.now, tz: p.tz, folds, error: i.error } i.list) ph.installs
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
   ended = filter (\a -> a.show.kind /= "failed") (endedNow p)
   -- to-do #3293: one that just failed is news: its line is above the running ones, until he dismisses it (WorkRows.nowWork)

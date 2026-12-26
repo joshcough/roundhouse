@@ -45,7 +45,7 @@ function walk(dir, root) {
 
 // ---- 4. the reference page ----
 const GROUPS = [
-  ["Notes and answers", ["--say", "--done", "--ask", "--react", "--read", "--forward", "--peer-send", "--status", "--status-clear", "--deploy-in", "--deploy-wait"]],
+  ["Notes and answers", ["--say", "--done", "--ask", "--react", "--read", "--forward", "--peer-send", "--status", "--status-clear", "--deploy-in", "--deploy-wait", "--install-ask", "--install-done", "--install-go", "--installs"]],
   ["The Agents panel", c => c.startsWith("--agent-")],
   ["The To-do panel", c => c.startsWith("--todo-") || c.startsWith("--question-")],
   ["The Changes panel", c => c.startsWith("--change")],

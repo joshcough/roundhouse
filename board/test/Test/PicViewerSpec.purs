@@ -9,7 +9,7 @@ import Component.ImagesHelpers (imageLoading)
 import Component.PicViewer as PicViewer
 import Component.ShotHelpers (picture, screenshot, trayPictures) as Shots
 import Component.View (pictures)
-import Data.Array (elem)
+import Data.Array (elem, filter, length)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
 import Data.Tuple (Tuple(..))
@@ -65,6 +65,15 @@ spec = describe "the picture viewer (to-do #2299)" do
     drawn (at 0) `shouldEqual` [ true, true, false, false ]
     sides (at 0) `shouldEqual` [ false, true ]
     sides (at 3) `shouldEqual` [ true, false ]
+  it "Zoom out, Zoom in and Whole picture, named; whole at first, so only Zoom in can do something; none without a picture (to-do #3412)" do
+    let
+      f = htmlFacts (PicViewer.render (M.singleton "img_abc123" "blob:pic-1") v)
+      zooms g = map (\id -> elem ("testid=board.picViewer.zoom." <> id) g) [ "out", "in", "whole" ]
+    zooms f `shouldEqual` [ true, true, true ]
+    map (\words -> elem ("aria-label=" <> words) f) [ "Zoom out", "Zoom in", "Whole picture" ] `shouldEqual` [ true, true, true ]
+    length (filter (_ == "aria-disabled=true") f) `shouldEqual` 2
+    length (filter (_ == "aria-disabled=false") f) `shouldEqual` 1
+    zooms (htmlFacts (PicViewer.render (M.singleton "img_abc123" imageLoading) v)) `shouldEqual` [ false, false, false ]
   it "the message box's pictures are one set too: files left out, the whole picture once it is made ready" do
     let
       a = (Shots.picture 1 "blob:small-1") { full = "blob:whole-1" }

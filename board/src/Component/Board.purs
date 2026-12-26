@@ -3769,7 +3769,10 @@ handleAction = case _ of
     let heldPress = KE.repeat e && KE.key e == "Enter" && (target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName) == Just "BUTTON" -- UI review: a held Enter presses a button once, never again on the one the focus moved to (Undo, the next row's Bring back)
     when heldPress (liftEffect (preventDefault (KE.toEvent e)))
     -- to-do #3253: the picture viewer's next and previous (a browser's own Cmd or Alt with an arrow stays the browser's)
-    let step = if isNothing st0.picViewer || KE.ctrlKey e || KE.metaKey e || KE.altKey e || KE.shiftKey e then Nothing else if KE.key e == "ArrowRight" then Just 1 else if KE.key e == "ArrowLeft" then Just (-1) else Nothing
+    -- to-do #3412: + - 0 zoom it, and the arrows move a zoomed one (Shift may be down for the +)
+    looked <- if isNothing st0.picViewer || KE.ctrlKey e || KE.metaKey e || KE.altKey e then pure false else liftEffect (PicViewer.key (KE.key e))
+    when looked (liftEffect (preventDefault (KE.toEvent e)))
+    let step = if looked || isNothing st0.picViewer || KE.ctrlKey e || KE.metaKey e || KE.altKey e || KE.shiftKey e then Nothing else if KE.key e == "ArrowRight" then Just 1 else if KE.key e == "ArrowLeft" then Just (-1) else Nothing
     for_ step \d -> do
       liftEffect (preventDefault (KE.toEvent e))
       handleAction (PicViewerStep d)

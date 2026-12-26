@@ -46,8 +46,6 @@ module Component.AgentsHelpers
   , visibleRows
   , hiddenRows
   , kindCount
-  , NowPart
-  , nowParts
   , Pill
   , kindPill
   , finishedLine
@@ -95,10 +93,6 @@ module Component.AgentsHelpers
   , storyTicket
   , Card
   , ticketCards
-  , backgroundCard
-  , phoneCards
-  , BackgroundLine
-  , backgroundLine
   , partCards
   , finishedCards
   , cardRows
@@ -163,7 +157,7 @@ groupOf a
 -- | The Work lane's rows: system jobs (the Roundhouse's own plumbing) only when "Show system jobs" is on, so the
 -- | counts leave them out too.
 workRows :: Boolean -> Array Agent -> Array Agent
-workRows showSystem = if showSystem then identity else filter (not <<< _.system)
+workRows showSystem = filter (\a -> not a.listener && (showSystem || not a.system))
 
 -- | What the Work lane shows (2026-12-11, "I should be able to hide services"; designed by Fable): the kinds turned
 -- | off (board.workKindsOff; none: all shown), the hidden labels (board.workHidden: "Hide rows like this", keyed by
@@ -236,24 +230,10 @@ hiddenRows v = filter (\a -> isHidden v.hidden a && kindOn v a)
 kindCount :: WorkView -> String -> Array Agent -> Int
 kindCount v k rows = length (filter (\a -> kindOf a == k && (v.reveal || not (isHidden v.hidden a))) rows)
 
--- | The Now tab's headline after "Now" (docs/plans/2026-12-15-lanes-and-counts.md, part 2), from the bridge's counts:
--- | "4 agents", then "1 needs you" (tone "orange": the part his eye should land on) and "2 queued", each absent at 0;
--- | "idle" when nothing is live. Jobs are never counted here: they sit under their agent.
-type NowPart = { key :: String, text :: String, tone :: String }
-
-nowParts :: NowCounts -> Array NowPart
-nowParts c =
-  let
-    ps = (if c.agents > 0 then [ { key: "agents", text: show c.agents <> (if c.agents == 1 then " agent" else " agents"), tone: "" } ] else [])
-      <> (if c.needsYou > 0 then [ { key: "needsYou", text: show c.needsYou <> (if c.needsYou == 1 then " needs you" else " need you"), tone: "orange" } ] else [])
-      <> (if c.queued > 0 then [ { key: "queued", text: show c.queued <> " queued", tone: "" } ] else [])
-  in
-    if null ps then [ { key: "idle", text: "idle", tone: "" } ] else ps
-
 -- | Msg #1893: what the phone's folded Filters row says is on: the tab, then "all" or the kinds still shown.
 filtersSummary :: Boolean -> Array String -> String
 filtersSummary finished off =
-  (if finished then "Finished" else "Now") <> " · "
+  (if finished then "Done" else "Now") <> " · "
     <> if null off then "everything shown" else "only " <> joinWith ", " (map (toLower <<< kindName) (filter (\k -> not (elem k off)) [ "agent", "job", "service", "watcher" ]))
 
 -- | A "Show:" pill as drawn: its name, a number or a few words only when they say something (`n`), a health dot
@@ -408,7 +388,7 @@ jobAbout rows a = case by <> waits of
   by = case startedBy rows a of
     ByAgent x -> [ "Started by " <> x.label ]
     ByGoneAgent -> [ "Started by an agent no longer listed" ]
-    ByMain -> [ "Started by the main session" ]
+    ByMain -> [ "Started by Claude" ]
     BySession -> [ "Started by another session" ]
     ByNobody -> []
   waits = case a.wait of
@@ -473,7 +453,7 @@ spans now a = replaceAll (Pattern "{state}") (Replacement (span (now - fromMaybe
 -- | The same kind in words, for the stroke icon's name (a glyph alone says nothing to a screen reader).
 iconLabel :: String -> String
 iconLabel = case _ of
-  "stalled" -> "Stalled"
+  "stalled" -> "Stuck"
   "orphaned" -> "Orphaned"
   "card" -> "Needs you"
   "prompt" -> "Waiting at a prompt"
@@ -934,34 +914,6 @@ ticketCards tk es = A.sortWith urgency (otherLast (cardsBy tk (const "") es))
   -- the UI review: the rows with no ticket come after the cards, unless one of them needs him
   otherLast cs = filter (not <<< plainOther) cs <> filter plainOther cs
   plainOther c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
-
--- | To-do #2269 ("I have to scroll down to see any wip"): on a phone the rows on no to-do or story (the coordinator's
--- | waits and installs) are one folded "Background jobs" line. A card on no ticket holding a row that needs him is
--- | never folded away (it stays first, as ticketCards puts it).
-backgroundCard :: Card -> Boolean
-backgroundCard c = c.ticket == Nothing && not (any (\e -> e.fold.lead.show.group == "look") c.entries)
-
--- | To-do #2269: a phone's cards in a Now group: the work on to-dos, stories and tickets first, the background card
--- | last, so the running workers are on the first screen. A wider screen keeps ticketCards' order.
-phoneCards :: Array Card -> Array Card
-phoneCards cs = filter (not <<< backgroundCard) cs <> filter backgroundCard cs
-
--- | The folded background line: its name, how many rows it holds, and what is wrong in it ("1 stuck · 1 failed"), so
--- | a fold never hides trouble silently.
-type BackgroundLine = { name :: String, n :: Int, alert :: Maybe String }
-
-backgroundLine :: Card -> BackgroundLine
-backgroundLine c =
-  let
-    rs = cardRows c
-    stuck = length (filter (\a -> a.show.kind == "stalled") rs)
-    bad = length (filter (\a -> a.show.kind /= "stalled" && failedJob a) rs)
-    parts = (if stuck > 0 then [ show stuck <> " stuck" ] else []) <> (if bad > 0 then [ show bad <> " failed" ] else [])
-  in
-    { name: if all isJob rs then "Background jobs" else "No to-do or story"
-    , n: length rs
-    , alert: if null parts then Nothing else Just (joinWith " · " parts)
-    }
 
 -- | Story #460 (AC2): a to-do whose parts are under way (views/parts.mjs jobPartsWorking) is a card under Working even
 -- | while no agent runs on it (between parts), so it never leaves and comes back. Its key is the one its agents' card

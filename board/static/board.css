@@ -241,29 +241,23 @@ a { color: var(--accent); }
 .subtab.kind-you { border-color: color-mix(in srgb, var(--kind-you) 45%, var(--grid)); } .subtab.kind-claude { border-color: color-mix(in srgb, var(--kind-claude) 45%, var(--grid)); } .subtab.kind-open { border-color: color-mix(in srgb, var(--kind-open) 40%, var(--grid)); }
 .subtab.on.kind-you { border-color: var(--kind-you); } .subtab.on.kind-claude { border-color: var(--kind-claude); } .subtab.on.kind-open { border-color: var(--kind-open); }
 /* To-do #2463 ("i just dont like it"): the Work bar is ONE line at every width: Now | Finished as one segmented
-   control (the chosen half filled, bold and marked), then one Filter button at the right whose menu holds the four
+   control (the chosen half filled), then one Filter button at the right whose menu holds the four
    kinds (Agents / Jobs / Services / Watchers), each a checkbox with its number and health dot. The button says how many
    kinds are hidden, and the words and dot of a down service or a failing watcher. Nothing wraps: the Now half gives way
    (its words cut with an ellipsis, the whole sentence in its title) before the bar takes a second line. */
-.work-bar { position: relative; display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; flex-wrap: nowrap; min-width: 0; }
-.work-seg { display: inline-flex; min-width: 0; flex: 0 1 auto; border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; background: var(--panel); }
-.work-seg .subtab { border: 0; border-radius: 0; background: none; margin: -1px 0; min-height: 36px; padding: 0 12px; white-space: nowrap; color: var(--dim); }
-.work-seg .subtab + .subtab { border-left: 1px solid var(--grid); }
-.work-seg .subtab.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--gold); } /* which half is shown: the fill, bold words and the gold underline of a chosen tab (style guide), never a colour alone */
+/* the look of Chat's All | Starred and the other lanes' switches (.mode-switch) */
+.work-seg { display: inline-flex; min-width: 0; flex: 0 1 auto; border: 1px solid var(--grid); border-radius: 6px; overflow: hidden; }
+.work-seg .subtab { border: 0; border-radius: 0; background: none; min-height: 30px; padding: 0 12px; white-space: nowrap; color: var(--dim); font-size: 12px; }
+.work-seg .subtab.on { background: var(--panel2); color: var(--text); }
 .work-seg .now-tab { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .work-seg .seg-finished { flex: none; }
-.subtab.now-tab .now-part { white-space: nowrap; }
-.subtab .now-part.tone-orange { color: var(--warn); font-weight: 600; }
 .chip.work-filter { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap; }
 .chip.work-filter .filters-icon { color: var(--dim); flex: none; }
 .chip.work-filter.narrowed { border-color: var(--accent); }
 .chip.work-filter.narrowed .filters-icon { color: var(--accent); }
 .chip.work-filter.open { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); }
-.chip.work-filter .filters-hidden { min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; } /* how many kinds are hidden: a filled count, hard to miss */
-@media (max-width: 600px) { .chip.work-filter { padding: 0 12px; min-width: 44px; justify-content: center; } .chip.work-filter .filters-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } } /* a phone: the funnel alone (its word kept for a screen reader), so Now's words keep their room */
-.chip.work-filter .n-error { color: var(--bad); } .chip.work-filter .n-late { color: var(--warn); }
+.chip.work-filter .filters-hidden { min-width: 1.5em; height: 1.5em; box-sizing: border-box; padding: 0 .4em; border-radius: .75em; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.5em; text-align: center; font-variant-numeric: tabular-nums; } /* how many kinds are hidden: a filled count, hard to miss */
 .work-filter-backdrop { position: fixed; inset: 0; z-index: 7; background: transparent; } /* a press outside the menu closes it and goes no further */
-@media (max-width: 600px) { .panel-body > .work-bar { margin-top: 0; } .panel-body:has(> .work-bar) > .rows > .group:first-child { margin-top: 2px; } } /* a phone: the list right under the bar */
 .work-filter-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 8; min-width: 240px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; padding: 4px; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
 .work-filter-head { font-size: 12px; padding: 6px 10px 4px; }
 .work-filter-foot { font-size: 12px; padding: 4px 10px 6px; }
@@ -569,7 +563,7 @@ button.chip { cursor: pointer; }
 .status-text .row-side { float: right; max-width: 60%; margin-left: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 /* a narrow Work lane (a phone, four lanes on an iPad; the review of to-do #1003): the words take the whole width and the
    buttons follow them at the end of the line, with its last word (.end), so they never wrap onto a line alone */
-.panel-body:has(> .work-bar) > .rows { container: work-rows / inline-size; }
+.p-agents .panel-body > .rows { container: work-rows / inline-size; }
 @container work-rows (max-width: 17em) { .status-text .end2 { white-space: normal; } } /* too narrow for a whole time and two buttons: the last word alone stays with them */
 @container work-rows (max-width: 420px) {
   .status-text .nb { white-space: normal; }
@@ -2724,14 +2718,13 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .row.agent.phone-row > .row-head { flex-wrap: nowrap; align-items: center; }
 .row.agent.phone-row > .row-head > .row-btn { min-width: 0; }
 .row.agent.phone-row:not(.open) .status-line > .status-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; } /* a closed row: its title, one line of status, its bar (the UI review: 3 agents and the jobs line on a short phone) */
-.bg-jobs { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.bg-jobs { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 .bg-jobs-toggle { width: 100%; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; background: none; border: 0; border-top: 1px solid var(--grid); padding: 0 2px; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .bg-jobs-toggle:disabled { cursor: default; }
 .bg-jobs-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .bg-jobs-chev { flex: none; color: var(--dim); }
 .bg-jobs-name { font-weight: 600; }
 .bg-jobs-n { color: var(--dim); font-variant-numeric: tabular-nums; }
-.bg-jobs-alert { display: inline-flex; align-items: center; gap: 6px; color: var(--bad); font-weight: 600; }
 .row.agent.phone-row:not(.open) > .row-head .title { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* the UI review: on a phone an agent under its card is a list line, not a card in a card; its ⋯ on the card's ⋯'s edge */
 .ticket > .row.agent.phone-row, .ticket > .ticket-helper > .row.agent.phone-row { background: none; border: 0; border-top: 1px solid var(--grid); border-radius: 0; padding: 4px 0 2px; }
@@ -2795,9 +2788,8 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick.on::after { content: ""; position: absolute; inset: 6px 4px 6px 0; border: 1px solid var(--accent); border-radius: 10px; pointer-events: none; }
   /* the Work bar says "Now · ..." just above, so the state groups' own headings (Working, Paused, Queued) step
      aside together (Just finished and Watchers keep theirs); to-do #2306 */
-  .pane.p-agents .panel-body > .work-bar { margin-bottom: 2px; }
   .pane.p-agents .rows > [data-testid="ai.agents.group.working"], .pane.p-agents .rows > [data-testid="ai.agents.group.paused"], .pane.p-agents .rows > [data-testid="ai.agents.group.idle"] { display: none; }
-  .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.working"] + *, .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.paused"] + *, .pane.p-agents .panel-body:has(> .work-bar) > .rows > [data-testid="ai.agents.group.idle"] + * { margin-top: 4px; }
+  .pane.p-agents .panel-body > .rows > [data-testid="ai.agents.group.working"] + *, .pane.p-agents .panel-body > .rows > [data-testid="ai.agents.group.paused"] + *, .pane.p-agents .panel-body > .rows > [data-testid="ai.agents.group.idle"] + * { margin-top: 4px; }
   /* to-do #2306: the question pill says "1 question" (the rest of its sentence does not fit at 320 px); a tap still goes to Chat */
   .board > .top .linkish.cards .q-rest { display: none; }
   /* to-do #2306: the open notice panel does not repeat what the pill says: the pill shows its whole sentence while the
@@ -2955,7 +2947,7 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 @media (pointer: coarse) { .close-pair .capture-btn { min-height: 44px; } }
 
 /* To-do #3293 ("when we have four different or five different things running I can't see them all"): Work's Now list, one
-   slim line a running job, the whole line its 44 px target; the rest is under it once it is opened. The count, the bar and
+   slim line a story (to-do #3324), the whole line its 44 px target; the rest is under it once it is opened. The count, the bar and
    the time are columns of their own at the right, so nothing beside them moves when a step ticks or a helper comes; the
    name gives the room. */
 .row.slim { padding: 0; }
@@ -2963,7 +2955,7 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 .slim-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .slim-btn > .icon { flex: none; display: inline-flex; }
 .slim-name { flex: 1 1 0; min-width: 0; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.slim.open > .slim-btn > .slim-name, .wgroup.open > .wgroup-head > .slim-name { white-space: normal; overflow-wrap: anywhere; } /* opened: the whole name */
+.slim.open > .slim-btn > .slim-name { white-space: normal; overflow-wrap: anywhere; } /* opened: the whole name */
 .slim-tag { font-size: 12px; font-weight: 400; color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 5px; margin-right: 8px; }
 .slim-facts { flex: none; display: flex; align-items: center; gap: 0 10px; font-size: 13px; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .slim-steps { min-width: 3.4em; text-align: right; color: var(--text); }
@@ -2978,15 +2970,6 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 .row.slim.alert-red { border-color: color-mix(in srgb, var(--bad) 60%, var(--grid)); background: color-mix(in srgb, var(--bad) 9%, var(--panel)); }
 .row.slim.alert-orange { border-color: color-mix(in srgb, var(--warn) 55%, var(--grid)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
 .row.slim.cur { border-color: var(--accent); }
-/* a to-do or story with two or more jobs: one heading line, its jobs under it behind a bar at the left */
-.wgroup { display: flex; flex-direction: column; gap: 4px; }
-.wgroup > .row.slim { margin-left: 12px; position: relative; }
-.wgroup > .row.slim::before { content: ""; position: absolute; left: -10px; top: -5px; bottom: -1px; width: 2px; background: var(--grid); }
-.wgroup-head { font-size: 13px; padding-left: 2px; }
-.wgroup-ref { flex: none; font-weight: 600; color: var(--dim); }
-.wgroup-parts { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wgroup-dots { flex: none; width: 14px; text-align: center; font-weight: 700; }
-.wgroup > .slim-open { padding-left: 14px; }
 @media (hover: hover) { .slim-btn:hover > .slim-name, .slim-btn:hover > .bg-jobs-chev { color: #fff; } }
 /* opened, in place: the buttons first, under the finger that opened it */
 .slim-open { padding: 2px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -3014,24 +2997,56 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
   .slim .pbar { order: 2; width: 36px; } .slim-alert { order: 3; } .slim-helpers { order: 4; } .slim-age { order: 5; margin-left: auto; min-width: 0; }
   .slim-helpers { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .slim-facts { min-width: 0; gap: 0 8px; }
-  .wgroup > .row.slim { margin-left: 8px; } .wgroup > .row.slim::before { left: -7px; }
 }
 @media (pointer: coarse) {
   .slim-acts > .chip, .slim-more, .slim-open .links .chip, .slim-open .links .openmr { min-height: 44px; }
   .slim-open .links .chip, .slim-open .links .openmr { display: inline-flex; align-items: center; }
 }
 @container work-rows (max-width: 340px) { .slim[class*="alert-"] > .slim-btn .pbar { display: none; } } /* the narrowest lane: what is wrong needs the bar's room; the count stays */
-/* msg #3089: Expand all / Collapse all beside Filter. In a narrow bar its sign stands alone, then Filter's too (each keeps
-   its name for a screen reader), so "Now · 4 agents" keeps the room */
-.work-bar { container: work-bar / inline-size; }
-/* UI review: pinned while the list scrolls, so Collapse all is never a scroll away; the lane's title row scrolls off in its place */
-.pane.p-agents > .lane-head { position: relative; }
-.pane.p-agents .panel-body > .work-bar { position: sticky; top: 0; z-index: 5; margin: 2px -16px 6px; padding: 4px 16px; background: var(--bg); }
-.work-bar.menu-open { z-index: 8; pointer-events: none; } .work-bar.menu-open > :is(.work-filter, .work-filter-menu) { pointer-events: auto; } /* a press on the rest of the bar is a press outside the menu: it closes it and goes no further */
 .chip.work-expand { margin-left: auto; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; min-width: 44px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap; }
 .chip.work-expand .expand-icon { flex: none; color: var(--dim); }
-.chip.work-expand + .chip.work-filter { margin-left: 0; }
 @media (pointer: coarse) { .chip.work-expand { min-height: 44px; } }
-@container work-bar (max-width: 500px) { .chip.work-expand { padding: 0; } .chip.work-expand .expand-name { display: none; } }
-@container work-bar (max-width: 620px) { .ts-big .chip.work-expand { padding: 0; } .ts-big .chip.work-expand .expand-name { display: none; } }
-@container work-bar (max-width: 460px) { .chip.work-filter { min-width: 44px; justify-content: center; } .chip.work-filter .filters-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+
+/* To-do #3324: Work's Now | Done, expand and filter in its title row, as Chat's All | Starred. What gives way, in order, as
+   the lane narrows: the word WORK (the tab over it says it), the room inside the two halves, then × (a tap on the tab
+   hides the lane too); never another control, a word or a second line. On a phone the row has no word, menu or close at all (one lane at a time). */
+.p-agents > .lane-head > .lane-line { flex-wrap: nowrap; font-size: calc(14px * var(--ts, 1)); container: work-head / inline-size; } /* not the head: a size container would hold the filter's fixed backdrop in */
+.p-agents > .lane-head .lane-ctrls { min-width: 0; gap: 6px; }
+.p-agents > .lane-head .pane-title { flex: 1 1 0; min-width: 0; text-overflow: clip; }
+.p-agents > .lane-head .work-seg .subtab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.p-agents > .lane-head .chip.work-expand, .p-agents > .lane-head .chip.work-filter { margin: 0; padding: 0; min-width: 36px; min-height: 30px; justify-content: center; position: relative; }
+.p-agents > .lane-head .work-seg .subtab { min-height: 30px; }
+.p-agents > .lane-head .chip.work-filter .filters-hidden, .p-agents > .lane-head .chip.work-filter .watcher-dot { position: absolute; top: -4px; right: -4px; margin: 0; }
+.p-agents > .lane-head .chip.work-filter .watcher-dot { top: 3px; right: 3px; }
+.chip.work-expand:disabled { color: var(--dim); border-color: transparent; background: none; cursor: default; } .chip.work-expand:disabled .expand-icon { opacity: .45; }
+.needs-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.p-agents > .lane-head:has(.work-filter-menu) { z-index: 8; }
+.p-agents > .lane-head .work-filter-backdrop { z-index: 1; }
+.p-agents > .lane-head .work-filter-menu { top: calc(100% + 2px); right: 0; z-index: 2; }
+.p-agents > .lane-head:has(.work-filter-menu) .chip.work-filter { z-index: 2; }
+@media (pointer: coarse) {
+  .p-agents > .lane-head .chip.work-expand, .p-agents > .lane-head .chip.work-filter { min-width: 44px; min-height: 44px; }
+  .p-agents > .lane-head .work-seg .subtab { min-height: 44px; min-width: 44px; }
+  .p-agents > .lane-head .lane-ctrls { gap: 4px; }
+}
+@container work-head (max-width: 400px) { .p-agents > .lane-head .pane-title { display: none; } .p-agents > .lane-head .lane-ctrls { flex: 1; } .p-agents > .lane-head .work-seg { margin-right: auto; } }
+@container work-head (max-width: 320px) { .p-agents > .lane-head .work-seg .subtab { padding: 0 7px; gap: 4px; } .p-agents > .lane-head .lane-ctrls { gap: 2px; } }
+@container work-head (max-width: 275px) { .p-agents > .lane-head .work-seg .subtab { padding: 0 6px; gap: 3px; } .p-agents > .lane-head .lane-ctrls { gap: 1px; } }
+@container work-head (max-width: 15.5em) { .p-agents > .lane-head .lane-x { display: none; } }
+.cap1 .p-agents > .lane-head .lane-ctrls { flex: 1; } .cap1 .p-agents > .lane-head .work-seg { margin-right: auto; } /* a phone: the halves at the left, the signs at the right, whatever its width */
+.cap1 .p-agents > .lane-head .lane-line { padding: 0; } .cap1 .p-agents > .lane-head .work-seg .subtab { padding: 0 16px; }
+/* an opened story: what it is, its agents, then what the whole of it still needs */
+.slim-what { font-size: 13px; }
+.slim-doing { font-size: 14px; }
+.slim-head { margin: 6px 0 -4px; font-size: 13px; font-weight: 600; color: var(--text); }
+.slim-owner { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.work > .slim-open > .slim-kids > .row.slim { background: var(--panel2); }
+.slim-kids .slim-kids > .row.slim { background: var(--panel); }
+.story-parts { list-style: none; margin: 4px 0 0; padding: 0; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+.story-parts li { display: flex; gap: 8px; } .story-parts li.done { color: var(--dim); }
+.story-parts .mark { flex: none; width: 1.1em; text-align: center; color: var(--dim); } .story-parts li.done .mark { color: var(--ok); }
+/* the background jobs: a quiet heading like the groups', their lines under it */
+.bg-jobs-hint { font-size: 12px; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Huge text in the narrowest lane: the bar gives its room to the words (the count says the same) */
+@container work-rows (max-width: 15em) { .slim > .slim-btn .pbar { display: none; } .row.slim > .slim-btn > .slim-facts { grid-column: 1 / -1; } .slim-facts > .slim-steps, .slim-facts > .slim-age, .slim-facts > .slim-alert { flex: none; } }
+@container work-rows (max-width: 480px) { .bg-jobs-hint { display: none; } }

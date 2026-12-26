@@ -117,7 +117,7 @@ spec = describe "Work lane filters" do
         ]
       about id = mapMaybe (\a -> if a.id == id then jobAbout pr a else Nothing) pr
     about "c1" `shouldEqual` [ "Started by Fix the relay · waiting on GitHub checks for PR #45" ]
-    about "c2" `shouldEqual` [ "Started by the main session · waiting on GitHub checks for PR #45" ]
+    about "c2" `shouldEqual` [ "Started by Claude · waiting on GitHub checks for PR #45" ]
     about "c3" `shouldEqual` [ "Waiting on GitHub checks for PR #45" ]
     about "c4" `shouldEqual` [ "Started by an agent no longer listed" ]
     about "c5" `shouldEqual` []

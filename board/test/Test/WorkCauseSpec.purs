@@ -9,6 +9,7 @@ import Bridge.Types.Agent (Agent, decodeAgent)
 import Component.AgentsHelpers (cardCause, cardState, commitLine, ticketCards, ticketOf, tree)
 import Component.AgentsPanel (replyToCard)
 import Component.AgentsPanel as AgentsPanel
+import Component.WorkRows (expandKeys)
 import Component.ChatHelpers (agentReply, cardReply, replyBody, replyChip)
 import Data.Argonaut.Core (stringify)
 import Data.Foldable (for_)
@@ -98,15 +99,15 @@ spec = describe "Work card cause (issue #435)" do
   it "the panel: the job's line says its background job is stuck; quiet under a working agent is no news" do
     let
       f = htmlFacts (AgentsPanel.render [] ((props [ agent "w1" "waiting" "grey", quietJob "j1" "w1" "job" "" ]) { now = now }))
-    for_ [ "testid=ai.agents.alert.w1", "text=Job: stuck 22m" ] \x -> has f x `shouldEqual` { x, has: true }
+    for_ [ "testid=ai.agents.ticket.working.todo:41.alert", "text=Job: stuck 22m" ] \x -> has f x `shouldEqual` { x, has: true }
     let g = htmlFacts (AgentsPanel.render [] ((props [ agent "w1" "working" "green", quietJob "j1" "w1" "job" "" ]) { now = now }))
-    has g "testid=ai.agents.alert.w1" `shouldEqual` { x: "testid=ai.agents.alert.w1", has: false }
+    has g "testid=ai.agents.ticket.working.todo:41.alert" `shouldEqual` { x: "testid=ai.agents.ticket.working.todo:41.alert", has: false }
   it "a stuck card comes first in its group, and a stuck agent's opened status line starts with the same word" do
     let
       rows = [ agent "w1" "working" "green", (agent "w2" "stalled" "grey") ]
       tk a = if a.id == "w2" then Just { key: "todo:50", kind: "todo", ref: "#50", num: 50, todos: [ 50 ] } else ticketOf rows todos a
     map (map _.key <<< _.ticket) (ticketCards tk (tree rows "working")) `shouldEqual` [ Just "todo:50", Just "todo:41" ]
-    let f = htmlFacts (AgentsPanel.render [] ((props [ agent "w2" "stalled" "grey" ]) { now = now, open = [ "w2" ] }))
+    let f = htmlFacts (AgentsPanel.render [] ((props [ agent "w2" "stalled" "grey" ]) { now = now, open = expandKeys }))
     for_ [ "testid=ai.agents.stuck.w2", "text=Stuck" ] \x -> has f x `shouldEqual` { x, has: true }
   it "an agent's newest commit, and how long ago" do
     let a = ag """{"id": "w1", "label": "x", "worker": "agent", "state": "running", "startedAt": 1796980000000, "commit": {"at": 1796985480000, "sha": "abc1234", "subject": "Board: card cause"}, "show": {"group": "working", "kind": "working", "tone": "green", "line": "Working", "step": true}}"""

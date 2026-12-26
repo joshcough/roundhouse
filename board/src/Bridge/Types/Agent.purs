@@ -58,6 +58,8 @@ type Agent =
   -- | A job that runs the Roundhouse's own plumbing (the changes poll, the watcher, the bridge CLI): the Work lane
   -- | hides it unless "Show system jobs" is on. "service" (worker): a job meant to run until stopped.
   , system :: Boolean
+  -- | A page's own live updates (the bridge's `listener`), not work anybody started: never drawn, whatever is shown.
+  , listener :: Boolean
   -- | Why the bridge ended it when the row did not finish by itself ("process gone", "session closed", "output says
   -- | killed", "closed by the user": docs/plans/2026-12-11-work-reconcile.md); the line in `show` already carries it.
   , ended :: Maybe String
@@ -209,6 +211,7 @@ decodeAgent j = do
     , output: fromMaybe false (bool o "output")
     , exit: int o "exit"
     , system: fromMaybe false (bool o "system")
+    , listener: boolOr false o "listener"
     , ended: str o "ended"
     , parent: str o "parent"
     , by: case str o "by" of

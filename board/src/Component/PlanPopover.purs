@@ -13,24 +13,30 @@ module Component.PlanPopover
   , pinHours
   , hoursText
   , PacingIn
+  , FinishDraft
+  , finishShown
+  , finishStart
+  , finishMs
+  , finishProblem
   ) where
 
 import Prelude
 
-import Bridge.Types.PlanUsage (Pacing, PlanUsage, dollarsOf, nbLabel, paceTone, resetText, restartWords, usedPct, windowLenMs, windowPace, windowReset)
+import Bridge.Types.PlanUsage (Pacing, PlanUsage, countsTo, dayClock, dollarsOf, nbLabel, paceTone, resetText, restartWords, usedPct, windowLenMs, windowPace, windowReset)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
 import Data.Array (any, elemIndex, filter, find, index, sortWith)
 import Data.Foldable (maximum)
-import Data.Int (round, toNumber)
+import Data.Int (fromString, round, toNumber)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.String (Pattern(..), split)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
-import Utils.Time (ago)
+import Utils.Time (ago, local, monthDay)
 
 type PlanRow = { key :: String, name :: String, used :: Number, pct :: String, elapsed :: Maybe Number, resets :: String, extra :: String, tone :: String, word :: String, line :: String }
 
@@ -60,7 +66,7 @@ rows tz now p = map row (sortWith rank p.windows)
       }
   -- how much of the window's time has gone (0..1); a spend limit with no known period has no tick
   elapsed w = case windowLenMs w of
-    Just len -> Just (max 0.0 (min 1.0 (1.0 - (w.resetsAt - now) / len)))
+    Just len -> let to = countsTo now p.pacing w in Just (max 0.0 (min 1.0 (1.0 - (to - now) / (len - (w.resetsAt - to)))))
     Nothing -> Nothing
 
 -- | To-do #2198: the popover's key, only for what its bars show: the blue fill (used), the tick (some window has a time), amber (some window
@@ -90,7 +96,44 @@ updatedText now p =
 -- | to-do #2489: the bridge refuses an unpaired one, and its refusal shows as the error) and
 -- | the bridge's refusal of the last step.
 -- | Story #505: draft: the pin being set (its count and hours), Nothing while closed.
-type PacingIn = { editable :: Boolean, error :: Maybe String, draft :: Maybe { count :: Int, hours :: Int } }
+type PacingIn = { editable :: Boolean, error :: Maybe String, draft :: Maybe { count :: Int, hours :: Int }, finish :: Maybe FinishDraft }
+
+-- | To-do #3388: the finish time being picked: the day (days since 1970 in his zone) and the time field's own "HH:MM"
+-- | ("" while it is half typed).
+type FinishDraft = { day :: Int, time :: String }
+
+-- | Is "Finish by" in the window: a paced bridge with a week to finish (none on an older bridge).
+finishShown :: Pacing -> Boolean
+finishShown p = p.mode /= "off" && isJust p.weekEnd
+
+-- | Where the picker starts: the time already set, else 9:00 AM on the day the week ends, else an hour before the end
+-- | (the end a minute off, when even that has passed).
+finishStart :: Number -> Number -> Number -> Maybe Number -> FinishDraft
+finishStart tz now weekEnd set = case set of
+  Just at -> draftOf at
+  Nothing | ok nine -> { day: end.day, time: "09:00" }
+  Nothing -> draftOf (if weekEnd - 3600000.0 > now then weekEnd - 3600000.0 else weekEnd - 60000.0)
+  where
+  end = local tz weekEnd
+  nine = fromMaybe 0.0 (finishMs tz { day: end.day, time: "09:00" })
+  ok at = at > now && at < weekEnd
+  draftOf at = let l = local tz at in { day: l.day, time: two l.hours <> ":" <> two l.minutes }
+  two n = (if n < 10 then "0" else "") <> show n
+
+-- | The picked day and time as ms; Nothing while the time is not whole.
+finishMs :: Number -> FinishDraft -> Maybe Number
+finishMs tz d = case map fromString (split (Pattern ":") d.time) of
+  [ Just h, Just m ] -> Just ((toNumber (d.day * 24 + h) * 60.0 + toNumber m + tz) * 60000.0)
+  _ -> Nothing
+
+-- | Why the picked time cannot be set; Nothing when it can.
+finishProblem :: Number -> Number -> Number -> FinishDraft -> Maybe String
+finishProblem tz now weekEnd d = case finishMs tz d of
+  Nothing -> Just "Pick a time."
+  Just at
+    | at <= now -> Just "That time has passed. Pick a later one."
+    | at >= weekEnd -> Just ("Pick a time before the week ends, " <> dayClock tz now weekEnd <> ".")
+    | otherwise -> Nothing
 
 -- | The lengths a pin can run, in hours (the bridge takes up to a week).
 pinHours :: Array Int
@@ -138,14 +181,15 @@ pacingLine tz now p = case p.rule of
   weekTail = case p.usedNow, p.evenNow of
     Just u, Just e -> " (" <> show (round u) <> "% used, " <> show (round e) <> gone
     _, _ -> ""
-  gone = if isJust p.restarted then "% of the time since the reset gone)" else "% of the week gone)"
+  gone = if isJust p.finishBy then "% of the time to finish gone)" else if isJust p.restarted then "% of the time since the reset gone)" else "% of the week gone)"
 
 popover :: forall w. Number -> Number -> Boolean -> PacingIn -> Maybe PlanUsage -> HH.HTML w Action
 popover tz now open pin = case _ of
   Just p | open ->
     HH.div
       [ cls [ "plan-pop" ], HP.id "plan-popover", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Plan usage", testId "board.planPopover" ]
-      ( map line (rows tz now p)
+      ( maybe [] finishView p.pacing
+          <> map line (rows tz now p)
           <> legendView (legend (rows tz now p))
           <> pacingView p.pacing
           <> [ HH.div [ cls [ "plan-pop-foot" ] ]
@@ -156,6 +200,71 @@ popover tz now open pin = case _ of
       )
   _ -> HH.text ""
   where
+  -- to-do #3388: "Finish by", first in the window: the time the week's pace runs to, his own or the week's end. Set, it
+  -- says where the use stands against it, and the real reset stays as the smaller line
+  finishView pc = case pc.weekEnd of
+    Just end | finishShown pc ->
+      [ HH.div [ cls [ "plan-finish" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Finish by", testId "board.planPopover.finish" ]
+          ( case pin.finish of
+              Just d | pin.editable -> finishHead pc end <> finishPick end d
+              _ | isJust pc.finishBy -> finishHead pc end <>
+                [ HH.div [ cls [ "plan-pace-actions" ] ] [ finishBtn "clear" "Back to the week's end" PacingFinishClear, change pc end ] ]
+              _ -> [ HH.div [ cls [ "plan-pace-row" ] ] (finishHead pc end <> [ change pc end ]) ]
+          )
+      ]
+    _ -> []
+  finishHead pc end = case pc.finishBy of
+    Just at ->
+      [ HH.div [ cls [ "plan-pace-label" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.finish.now" ]
+          ( [ HH.span [ cls [ "plan-finish-by" ] ] [ HH.text ("Finish by " <> dayClock tz now at) ] ]
+              <> finishPace pc
+              <> [ HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text ("The week itself ends " <> dayClock tz now end <> "." <> (if pc.pauseAt < 100 then " Even means 100% by your time; new work pauses at " <> show pc.pauseAt <> "%." else "")) ] ]
+          )
+      ]
+    Nothing ->
+      [ HH.div [ cls [ "plan-pace-label" ], testId "board.planPopover.finish.now" ]
+          [ HH.span_ [ HH.text "Finish by" ], HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text (dayClock tz now end <> ", when the week ends") ] ]
+      ]
+  finishPace pc = case pc.usedNow, pc.evenNow of
+    Just u, Just e ->
+      let
+        t = paceTone u e
+      in
+        [ HH.span_ [ HH.text (show (round u) <> "% used, " <> show (round e) <> "% would be even · "), HH.span [ cls [ if t.tone == "" then "" else "plan-pop-" <> t.tone ] ] [ HH.text (if round u >= 100 then "used up" else t.word) ] ] ]
+    _, _ -> []
+  change pc end =
+    HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.id "plan-finish-change", HP.disabled (not pin.editable), HP.attr (HH.AttrName "aria-label") "Change the finish time", HE.onClick \_ -> PacingFinishDraft (Just (finishStart tz now end pc.finishBy)), testId "board.planPopover.finish.change" ] [ HH.text "Change" ]
+  finishBtn key word act = HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.disabled (not pin.editable), HE.onClick \_ -> act, testId ("board.planPopover.finish." <> key) ] [ HH.text word ]
+  finishPick end d =
+    let
+      problem = finishProblem tz now end d
+      noon = (toNumber d.day * 1440.0 + 720.0 + tz) * 60000.0
+      dayWord = if d.day == (local tz now).day then "Today" else fromMaybe "" (index weekdays ((d.day + 4) `mod` 7))
+    in
+      [ HH.div [ cls [ "plan-pace-row" ], testId "board.planPopover.finish.day" ]
+          [ HH.div [ cls [ "plan-pace-label" ] ] [ HH.span [ HP.id "pace-finishDay-label" ] [ HH.text "Day" ], HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text (monthDay tz noon) ] ]
+          , HH.div [ cls [ "plan-pace-step" ] ]
+              [ dayBtn "\x2212" "Earlier day" (d.day - 1) (d.day > (local tz now).day)
+              , HH.span [ cls [ "plan-pace-val", "plan-finish-day" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.finish.day.value" ] [ HH.text dayWord ]
+              , dayBtn "+" "Later day" (d.day + 1) (d.day < (local tz (end - 1.0)).day)
+              ]
+          ]
+      , HH.label [ cls [ "plan-pace-row" ], HP.for "plan-finish-time" ]
+          [ HH.span [ cls [ "plan-pace-label" ] ] [ HH.text "Time" ]
+          , HH.input [ cls [ "plan-finish-time" ], HP.id "plan-finish-time", HP.type_ HP.InputTime, HP.value d.time, HE.onValueInput \v -> PacingFinishDraft (Just d { time = v }), testId "board.planPopover.finish.time" ]
+          ]
+      , HH.div [ cls [ "plan-pop-sub" ], HP.attr (HH.AttrName "aria-live") "polite", testId "board.planPopover.finish.note" ] [ HH.text (fromMaybe ("The week's use is paced to " <> maybe "" (dayClock tz now) (finishMs tz d) <> ". After it, the week's end counts again.") problem) ]
+      ]
+        <> maybe [] (\e -> [ HH.div [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert" ] [ HH.text e ] ]) pin.error
+        <>
+          [ HH.div [ cls [ "plan-pace-actions" ] ]
+              [ finishBtn "cancel" "Cancel" (PacingFinishDraft Nothing)
+              , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (isJust problem), HE.onClick \_ -> PacingFinishSave, testId "board.planPopover.finish.save" ] [ HH.text "Set finish time" ]
+              ]
+          ]
+    where
+    dayBtn glyph word day ok = HH.button [ cls [ "chip", "plan-pace-btn" ], HP.type_ HP.ButtonButton, HP.disabled (not ok), HP.attr (HH.AttrName "aria-label") word, HE.onClick \_ -> PacingFinishDraft (Just d { day = day }), testId ("board.planPopover.finish.day." <> (if glyph == "+" then "more" else "less")) ] [ HH.text glyph ]
+  weekdays = [ "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" ]
   -- to-do #1952, story #505: the mode switch (Auto, Manual, Pin), the one line of why, then the mode's own steppers and
   -- the pause; live on the app's board too (to-do #2489: the bridge takes it from a paired device)
   pacingView = case _ of
@@ -169,7 +278,7 @@ popover tz now open pin = case _ of
               <> [ modes pc ]
               <> body pc
               <> (if pin.editable then [] else [ HH.div [ cls [ "plan-pop-sub" ], testId "board.planPopover.pacingReadOnly" ] [ HH.text "To change these, open this board on the Mac." ] ])
-              <> maybe [] (\e -> [ HH.div [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.planPopover.pacingError" ] [ HH.text e ] ]) pin.error
+              <> maybe [] (\e -> [ HH.div [ cls [ "settings-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.planPopover.pacingError" ] [ HH.text e ] ]) (if isJust pin.finish then Nothing else pin.error)
           )
       ]
   nowLine pc =

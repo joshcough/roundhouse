@@ -78,6 +78,8 @@ test("contract: each command in the table sends exactly its request, text before
     ["--status-clear", ["--status-clear", "--msg", "5"], [["POST", "/v1/status", {text: "", msg: 5}]]],
     ["--plan-reset", ["--plan-reset"], [["POST", "/v1/pacing", {reset: true}]]],
     ["--plan-reset", ["--plan-reset", "--undo"], [["POST", "/v1/pacing", {reset: false}]]],
+    ["--plan-finish", ["--plan-finish", "2026-01-11T09:00"], [["POST", "/v1/pacing", {finishBy: new Date(2026, 0, 11, 9).getTime()}]]], // to-do #3388
+    ["--plan-finish", ["--plan-finish", "--clear"], [["POST", "/v1/pacing", {finishBy: null}]]],
     ["--deploy-in", ["--deploy-in", "20", "--app", "chat"], [["POST", "/v1/deploy", {inSec: 20, app: "chat"}]]],
     ["--deploy-wait", ["--deploy-wait", "--app", "chat"], [["GET", "/v1/status?app=chat", null]]],
     ["--install-ask", ["--install-ask", "--device", "Phone", "Notes", "--version", "1.4"], [["POST", "/v1/installs/ask", {app: "Notes", device: "Phone", version: "1.4"}]]], // to-do #3300

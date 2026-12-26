@@ -10,6 +10,9 @@
 // A bridge that has not opted in (no pacing.json and no `- pause new work at:` line in coordinator.md, such as the work
 // bridge, #2162) is "off": never limited, the coordinator's count as before. A saved file, or the coordinator's pause
 // line, opts in; a PR #498 file (no `mode`) reads as auto, with `max` the coordinator's `workers` line until he sets one.
+// finishBy (ms, optional; to-do #3388): "I must be done by then", before the week's own end. While it counts, the week's
+// pace runs to it instead (pace.mjs pacePlan: even pace is 100% by then, whatever pauseAt is). finishWeek: the week's end
+// when it was set; past its time, or in another week, the bridge drops both by itself (finishOver).
 // Pure but for readPacing / writePacing.
 import fs from "node:fs";
 import path from "node:path";
@@ -27,9 +30,14 @@ export const AUTO_HYSTERESIS = 0.15;
 // the pause in steps of 5.
 export const PACING_RANGE = {onPace: [1, 9], ahead: [0, 9], pauseAt: [50, PAUSE_NEVER], max: [1, 9], pinCount: [0, 9]};
 const NUM_KEYS = ["max", "onPace", "ahead", "pauseAt"];
-const KEYS = ["mode", ...NUM_KEYS, "pin"];
+const KEYS = ["mode", ...NUM_KEYS, "pin", "finishBy"];
+const SAME_WEEK_MS = 10 * 60000; // two week ends this close are the same week's (the end jitters a little)
 
 const okInt = (k, v) => Number.isInteger(v) && v >= PACING_RANGE[k][0] && v <= PACING_RANGE[k][1];
+const okTime = v => typeof v === "number" && Number.isFinite(v) && v > 0;
+const finishOf = r => okTime(r.finishBy) && okTime(r.finishWeek) && r.finishBy < r.finishWeek ? {finishBy: r.finishBy, finishWeek: r.finishWeek} : {};
+/** Is the saved finish time over: its time came, or the week is another one (weekEnd: the end now, null when not known)? */
+export const finishOver = (r, weekEnd, now) => !!r.finishBy && (r.finishBy <= now || (weekEnd != null && Math.abs(weekEnd - r.finishWeek) > SAME_WEEK_MS));
 const okPin = p => !!p && typeof p === "object" && okInt("pinCount", p.count) && typeof p.until === "number" && Number.isFinite(p.until) && p.until > 0;
 
 /**
@@ -47,11 +55,11 @@ export function readPacing(stateDir, base = 1, pause = null) {
   let mode = PACING_MODES.includes(j.mode) ? j.mode : "auto";
   if (mode === "pin" && !pin) mode = "auto";
   const pick = k => okInt(k, j[k]) ? j[k] : def[k];
-  return {mode, max: pick("max"), onPace: pick("onPace"), ahead: pick("ahead"), pauseAt: pick("pauseAt"), pin: mode === "pin" ? pin : null, saved: true};
+  return {mode, max: pick("max"), onPace: pick("onPace"), ahead: pick("ahead"), pauseAt: pick("pauseAt"), pin: mode === "pin" ? pin : null, saved: true, ...finishOf(j)};
 }
 export function writePacing(stateDir, r) {
   fs.mkdirSync(stateDir, {recursive: true});
-  const out = {mode: PACING_MODES.includes(r.mode) ? r.mode : "auto", max: r.max, onPace: r.onPace, ahead: r.ahead, pauseAt: r.pauseAt, ...(r.mode === "pin" && r.pin ? {pin: {count: r.pin.count, until: r.pin.until}} : {})};
+  const out = {mode: PACING_MODES.includes(r.mode) ? r.mode : "auto", max: r.max, onPace: r.onPace, ahead: r.ahead, pauseAt: r.pauseAt, ...(r.mode === "pin" && r.pin ? {pin: {count: r.pin.count, until: r.pin.until}} : {}), ...finishOf(r)};
   const file = path.join(stateDir, PACING_FILE), tmp = file + "." + process.pid + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(out) + "\n", {mode: 0o600});
   fs.renameSync(tmp, file);
@@ -61,11 +69,12 @@ export function writePacing(stateDir, r) {
  * A change from the board: any of {mode ("auto" | "manual"), max, onPace, ahead, pauseAt} and {pin: {count, until}}
  * (a pin sets mode pin; mode auto or manual ends one). Answers {pacing} or {error, status}. Each is its own: changing
  * one value never moves another (UI review on #498: a silent second change confused). An "off" bridge needs a mode
- * first: a count alone would opt it in without saying so.
+ * first: a count alone would opt it in without saying so. {finishBy: ms} (before weekEnd, the week's own end) or
+ * {finishBy: null}: the week's end counts again.
  */
-export function pacingChange(cur, body, now = Date.now()) {
-  if (!body || typeof body !== "object" || Array.isArray(body) || !Object.keys(body).length) return {error: "A change is any of mode, max, onPace, ahead, pauseAt, pin.", status: 400};
-  for (const k of Object.keys(body)) if (!KEYS.includes(k)) return {error: "Pacing takes only mode, max, onPace, ahead, pauseAt and pin: " + String(k).slice(0, 40), status: 400};
+export function pacingChange(cur, body, now = Date.now(), weekEnd = null) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || !Object.keys(body).length) return {error: "A change is any of mode, max, onPace, ahead, pauseAt, pin, finishBy.", status: 400};
+  for (const k of Object.keys(body)) if (!KEYS.includes(k)) return {error: "Pacing takes only mode, max, onPace, ahead, pauseAt, pin and finishBy: " + String(k).slice(0, 40), status: 400};
   for (const k of NUM_KEYS) if (k in body && !okInt(k, body[k])) return {error: `${k} must be a whole number from ${PACING_RANGE[k][0]} to ${PACING_RANGE[k][1]}.`, status: 400};
   if ("mode" in body && !["auto", "manual"].includes(body.mode)) return {error: "Mode is auto or manual (a pin is set with pin).", status: 400};
   if ("mode" in body && "pin" in body) return {error: "Send a mode or a pin, not both.", status: 400};
@@ -75,11 +84,21 @@ export function pacingChange(cur, body, now = Date.now()) {
     if (typeof p.until !== "number" || !Number.isFinite(p.until) || p.until <= now) return {error: "A pin needs a time still ahead.", status: 400};
     if (p.until > now + PIN_MAX_MS) return {error: "A pin lasts at most a week.", status: 400};
   }
+  if ("finishBy" in body && body.finishBy !== null) {
+    if (!okTime(body.finishBy)) return {error: "A finish time is a time, or null for the week's end.", status: 400};
+    if (weekEnd == null) return {error: "There is no weekly figure yet, so no week to finish.", status: 409};
+    if (body.finishBy <= now) return {error: "That time has passed: pick one still ahead.", status: 400};
+    if (body.finishBy >= weekEnd) return {error: "Pick a time before the week ends.", status: 400};
+  }
   if (cur.mode === "off" && !("mode" in body) && !("pin" in body)) return {error: "Pick Auto or Manual first: this bridge is not paced yet.", status: 400};
-  const next = {mode: cur.mode === "off" ? "auto" : cur.mode, max: cur.max, onPace: cur.onPace, ahead: cur.ahead, pauseAt: cur.pauseAt, pin: cur.pin || null};
+  const next = {mode: cur.mode === "off" ? "auto" : cur.mode, max: cur.max, onPace: cur.onPace, ahead: cur.ahead, pauseAt: cur.pauseAt, pin: cur.pin || null, ...finishOf(cur)};
   for (const k of NUM_KEYS) if (k in body) next[k] = body[k];
   if ("mode" in body) { next.mode = body.mode; next.pin = null; }
   if ("pin" in body) { next.mode = "pin"; next.pin = {count: body.pin.count, until: body.pin.until}; }
+  if ("finishBy" in body) {
+    delete next.finishBy; delete next.finishWeek;
+    if (body.finishBy !== null) Object.assign(next, {finishBy: body.finishBy, finishWeek: weekEnd});
+  }
   return {pacing: next};
 }
 

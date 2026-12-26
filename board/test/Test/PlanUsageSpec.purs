@@ -8,7 +8,7 @@ import Prelude
 
 import Bridge.Types.PlanUsage (decodePacing, decodePlanUsage, dollarsOf, paceTone, planChip, windowPace)
 import Component.Board (header, initialState)
-import Component.PlanPopover (hoursText, pacingNow, pauseText, popover, rows, updatedText)
+import Component.PlanPopover (finishMs, finishProblem, finishStart, hoursText, pacingNow, pauseText, popover, rows, updatedText)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (elemIndex, filter, length, mapMaybe)
 import Data.Either (hush)
@@ -49,6 +49,7 @@ spec = do
   mainSpec
   pacingSpec
   toneSpec
+  finishSpec
 
 -- to-do #3110: the one colour rule, as the bridge reads it (the shared tests/fixtures/pace-tone.json)
 toneSpec :: Spec Unit
@@ -63,7 +64,7 @@ toneSpec = describe "The usage colour rule on the board (to-do #3110)" do
         stop = round <$> num c "stopAt"
         name = show (n "used") <> " " <> show (n "gone") <> " " <> show stop
         want = fromMaybe "?" (str c "tone")
-        pacing = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: fromMaybe 100 stop, saved: true, limit: 2, rule: "auto", usedNow: Nothing, evenNow: Nothing, pin: Nothing, restarted: Nothing }
+        pacing = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: fromMaybe 100 stop, saved: true, limit: 2, rule: "auto", usedNow: Nothing, evenNow: Nothing, pin: Nothing, restarted: Nothing, weekEnd: Nothing, finishBy: Nothing }
         win key len restartedAt = { key, label: key, used: n "used", left: 0.0, resetsAt: now + (1.0 - n "gone" / 100.0) * len, at: now, usedUsd: Nothing, limitUsd: Nothing, period: Nothing, restartedAt }
         day = 86400000.0
         week = win "seven_day" (7.0 * day) Nothing
@@ -78,10 +79,50 @@ toneSpec = describe "The usage colour rule on the board (to-do #3110)" do
         (name /\ (paceTone (n "used") (n "gone")).tone) `shouldEqual` (name /\ want)
         (name /\ toneOf (win "five_hour" (5.0 * 3600000.0) Nothing)) `shouldEqual` (name /\ want)
   it "over pace, the pacing line's word and the row's line are drawn in the bar's colour; on pace they are plain" do
-    let shown used = map (\p -> htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))) (parse ("{\"windows\":[{\"key\":\"seven_day\",\"used\":" <> used <> ",\"resetsAt\":" <> show (now + 3.5 * 86400000.0) <> "}],\"pacing\":{\"mode\":\"auto\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":1,\"rule\":\"auto\",\"usedNow\":" <> used <> ",\"evenNow\":50}}") >>= decodePlanUsage)
+    let shown used = map (\p -> htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing, finish: Nothing } (Just p))) (parse ("{\"windows\":[{\"key\":\"seven_day\",\"used\":" <> used <> ",\"resetsAt\":" <> show (now + 3.5 * 86400000.0) <> "}],\"pacing\":{\"mode\":\"auto\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":1,\"rule\":\"auto\",\"usedNow\":" <> used <> ",\"evenNow\":50}}") >>= decodePlanUsage)
     (elem "text=over pace" <$> shown "63") `shouldEqual` Just true
     (elem "text=13 points ahead of the time gone: about 22 h early at an even pace" <$> shown "63") `shouldEqual` Just true
     (elem "text=Auto: on pace (55% used, 50% of the week gone) → up to 1 of 3 workers at once" <$> shown "55") `shouldEqual` Just true
+
+-- to-do #3388: a finish time before the reset. now is Monday 12:00 UTC; the week ends Tuesday 2:00 PM UTC
+finishSpec :: Spec Unit
+finishSpec = describe "Finish by in the usage window (to-do #3388)" do
+  let
+    end = now + 26.0 * 3600000.0
+    nine = now + 21.0 * 3600000.0
+    win pin more = map (\p -> htmlFacts (popover 0.0 now true pin (Just p))) (parse ("{\"windows\":[{\"key\":\"seven_day\",\"used\":65,\"resetsAt\":" <> show end <> "}],\"pacing\":{\"mode\":\"manual\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":1,\"rule\":\"on pace\",\"usedNow\":65,\"evenNow\":87" <> more <> "}}") >>= decodePlanUsage)
+    closed = { editable: true, error: Nothing, draft: Nothing, finish: Nothing }
+    has x = map (elem x)
+  it "not set: the week's end is the time that counts, with Change; an older bridge (no weekEnd) shows nothing" do
+    let f = win closed (",\"weekEnd\":" <> show end)
+    has "text=Tuesday 2:00 PM, when the week ends" f `shouldEqual` Just true
+    has "testid=board.planPopover.finish.change" f `shouldEqual` Just true
+    has "testid=board.planPopover.finish.clear" f `shouldEqual` Just false
+    has "testid=board.planPopover.finish" (win closed "") `shouldEqual` Just false
+  it "set: it says so first, with where the use stands, the real reset smaller, and the way back; the row and the chip count to it" do
+    let f = win closed (",\"weekEnd\":" <> show end <> ",\"finishBy\":" <> show nine)
+    has "text=Finish by Tuesday 9:00 AM" f `shouldEqual` Just true
+    has "text=65% used, 87% would be even · " f `shouldEqual` Just true
+    has "text=under pace" f `shouldEqual` Just true
+    has "text=The week itself ends Tuesday 2:00 PM. Even means 100% by your time; new work pauses at 95%." f `shouldEqual` Just true
+    has "testid=board.planPopover.finish.clear" f `shouldEqual` Just true
+    let p = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: 100, saved: true, limit: 2, rule: "auto", usedNow: Just 65.0, evenNow: Just 87.0, pin: Nothing, restarted: Nothing, weekEnd: Just end, finishBy: Just nine }
+    pacingNow 0.0 now p `shouldEqual` "Auto: under pace (65% used, 87% of the time to finish gone) → up to 2 of 3 workers at once"
+    let week = { key: "seven_day", label: "This week", used: 65.0, left: 35.0, resetsAt: end, at: now, usedUsd: Nothing, limitUsd: Nothing, period: Nothing, restartedAt: Just (now - 21.0 * 3600000.0) }
+    (windowPace now (Just p) week).word `shouldEqual` "over pace"
+    map _.elapsed (rows 0.0 now { windows: [ week ], at: Nothing, old: false, limit: Nothing, base: Nothing, pacing: Just p }) `shouldEqual` [ Just 0.5 ]
+    map _.tip (planChip 0.0 now { windows: [ week ], at: Nothing, old: false, limit: Nothing, base: Nothing, pacing: Just p }) `shouldEqual` Just "65% of this week's plan used, resets Tuesday 2:00 PM. Finish by Tuesday 9:00 AM. Over pace."
+  it "the picker starts at 9:00 AM on the week's last day, reads the viewer's zone, and takes only a time still ahead and before the reset" do
+    let d = finishStart 480.0 now (end + 480.0 * 60000.0) Nothing
+    d.time `shouldEqual` "09:00"
+    finishMs 480.0 d `shouldEqual` Just (nine + 480.0 * 60000.0)
+    (finishStart 0.0 now (now + 3.0 * 3600000.0) Nothing).time `shouldEqual` "14:00"
+    finishStart 0.0 now end (Just nine) `shouldEqual` finishStart 0.0 now end Nothing
+    let at t = finishProblem 0.0 now end { day: (finishStart 0.0 now end Nothing).day, time: t }
+    at "13:59" `shouldEqual` Nothing
+    at "14:00" `shouldEqual` Just "Pick a time before the week ends, Tuesday 2:00 PM."
+    at "" `shouldEqual` Just "Pick a time."
+    finishProblem 0.0 now end { day: (finishStart 0.0 now end Nothing).day - 1, time: "11:00" } `shouldEqual` Just "That time has passed. Pick a later one."
 
 -- to-do #1952: the plan with the bridge's pacing rules (plan.pacing on GET /v1/status)
 pacedJson :: String -> String
@@ -110,7 +151,7 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
     elem "testid=board.planPopover.pacing.max" f `shouldEqual` false
     elem "testid=board.planPopover.pacingReadOnly" f `shouldEqual` false
   it "the one line of why (story #505): auto with the week, manual, pinned, paused, off" do
-    let p = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: 95, saved: true, limit: 2, rule: "auto", usedNow: Just 38.2, evenNow: Just 51.6, pin: Nothing, restarted: Nothing }
+    let p = { mode: "auto", max: 3, onPace: 2, ahead: 1, pauseAt: 95, saved: true, limit: 2, rule: "auto", usedNow: Just 38.2, evenNow: Just 51.6, pin: Nothing, restarted: Nothing, weekEnd: Nothing, finishBy: Nothing }
     pacingNow 0.0 now p `shouldEqual` "Auto: under pace (38% used, 52% of the week gone) → up to 2 of 3 workers at once"
     pacingNow 0.0 now (p { usedNow = Just 52.0 }) `shouldEqual` "Auto: on pace (52% used, 52% of the week gone) → up to 2 of 3 workers at once"
     pacingNow 0.0 now (p { usedNow = Just 70.0, limit = 1 }) `shouldEqual` "Auto: over pace (70% used, 52% of the week gone) → up to 1 of 3 workers at once"
@@ -130,14 +171,14 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
   it "the mode switch (story #505): Auto shows Most workers and the pause; off shows only the switch; a pin draft shows its count, length and Pin" do
     case parse (pacedJson "{\"mode\":\"auto\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"saved\":true,\"limit\":2,\"rule\":\"auto\",\"usedNow\":38,\"evenNow\":52}") >>= decodePlanUsage of
       Just p -> do
-        let f = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))
+        let f = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing, finish: Nothing } (Just p))
         elem "text=Auto: under pace (38% used, 52% of the week gone) → up to 2 of 3 workers at once" f `shouldEqual` true
         elem "testid=board.planPopover.pacing.max" f `shouldEqual` true
         elem "text=Most workers" f `shouldEqual` true
         elem "testid=board.planPopover.pacing.pauseAt" f `shouldEqual` true
         elem "testid=board.planPopover.pacing.onPace" f `shouldEqual` false
         elem "aria-pressed=true" f `shouldEqual` true
-        let d = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Just { count: 2, hours: 4 } } (Just p))
+        let d = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Just { count: 2, hours: 4 }, finish: Nothing } (Just p))
         elem "testid=board.planPopover.pacing.pinCount" d `shouldEqual` true
         elem "text=4 hours" d `shouldEqual` true
         elem "text=Pin 2 workers" d `shouldEqual` true
@@ -145,18 +186,18 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
         elem "testid=board.planPopover.pacing.max" d `shouldEqual` false
         elem "testid=board.planPopover.pacing.pinNotYet" d `shouldEqual` true
         elem "text=Not pinned yet: pick how many and how long, then Pin." d `shouldEqual` true
-        elem "text=Pause new workers" (htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Just { count: 0, hours: 4 } } (Just p))) `shouldEqual` true
+        elem "text=Pause new workers" (htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Just { count: 0, hours: 4 }, finish: Nothing } (Just p))) `shouldEqual` true
       Nothing -> true `shouldEqual` false
     case parse (pacedJson "{\"mode\":\"off\",\"max\":3,\"onPace\":3,\"ahead\":3,\"pauseAt\":100,\"saved\":false,\"limit\":3,\"rule\":\"off\"}") >>= decodePlanUsage of
       Just p -> do
-        let f = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))
+        let f = htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing, finish: Nothing } (Just p))
         elem "testid=board.planPopover.pacing.offHint" f `shouldEqual` true
         elem "testid=board.planPopover.pacing.pauseAt" f `shouldEqual` false
         elem "aria-pressed=true" f `shouldEqual` false
       Nothing -> true `shouldEqual` false
   it "a reset partway through the week: its one line, Undo while only marked by hand; from half used, the button that says it" do
     let
-      shown extra = map (\p -> htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing } (Just p))) (parse (pacedJson ("{\"mode\":\"auto\",\"max\":4,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":2,\"rule\":\"auto\"," <> extra <> "}")) >>= decodePlanUsage)
+      shown extra = map (\p -> htmlFacts (popover 0.0 now true { editable: true, error: Nothing, draft: Nothing, finish: Nothing } (Just p))) (parse (pacedJson ("{\"mode\":\"auto\",\"max\":4,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":2,\"rule\":\"auto\"," <> extra <> "}")) >>= decodePlanUsage)
       reset = "\"usedNow\":10,\"evenNow\":12,\"restartedAt\":" <> show now <> ",\"endsAt\":" <> show (now + 86400000.0)
       has t = map (elem t)
     has "testid=board.planPopover.pacing.restarted" (shown reset) `shouldEqual` Just true
@@ -168,7 +209,7 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
   it "read-only on the app's board, and the bridge's refusal shown as an alert" do
     case parse (pacedJson "{\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"limit\":1,\"rule\":\"on pace\"}") >>= decodePlanUsage of
       Just p -> do
-        let f = htmlFacts (popover 0.0 now true { editable: false, error: Just "Ahead of pace can't allow more workers than on pace.", draft: Nothing } (Just p))
+        let f = htmlFacts (popover 0.0 now true { editable: false, error: Just "Ahead of pace can't allow more workers than on pace.", draft: Nothing, finish: Nothing } (Just p))
         elem "testid=board.planPopover.pacingReadOnly" f `shouldEqual` true
         elem "testid=board.planPopover.pacingError" f `shouldEqual` true
         elem "role=alert" f `shouldEqual` true
@@ -241,7 +282,7 @@ chipSpec = describe "The plan chip in the header (msg #1848)" do
   it "the title spells it out" do
     case parse (chipJson 10.0 1798361200000.0 12.0) >>= decodePlanUsage >>= planChip 0.0 now of
       Just c -> do
-        c.tip `shouldEqual` "10% of this week's plan used, resets Dec 27 8:46 AM. 5-hour window: 12% used, resets in 2h 00m"
+        c.tip `shouldEqual` "10% of this week's plan used, resets Sunday 8:47 AM. 5-hour window: 12% used, resets in 2h 00m"
         c.tone `shouldEqual` ""
       Nothing -> false `shouldEqual` true
   it "warn when over pace; bad when far over" do

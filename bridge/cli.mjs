@@ -56,6 +56,7 @@ export const COMMANDS = {
   "--status": {pos: [{name: "text"}], flags: {"--app": V({arg: "id"}), "--msg": V({arg: "n", int: true})}},
   "--status-clear": {pos: [], flags: {"--app": V({arg: "id"}), "--msg": V({arg: "n", int: true})}},
   "--plan-reset": {pos: [], flags: {"--undo": B}}, // the plan's usage was reset partway through the week: count from now to its end
+  "--plan-finish": {pos: [{name: "time"}], flags: {"--clear": B}}, // the week's use must be done by that time (local, 2026-12-27T09:00), before the reset; --clear: the week's end counts again
   "--deploy-in": {pos: [{name: "seconds", type: "int"}], flags: {"--app": V({arg: "id"})}},
   "--deploy-wait": {pos: [], flags: {"--app": V({arg: "id"})}},
   // when a new version goes on a device (to-do #3300; bridge/installs.mjs, docs/installs.md): an install script asks, then says it is done

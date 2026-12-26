@@ -41,7 +41,7 @@ enum BoardNative {
     }
 
     /// Story #323: what the page's hands-free loop asks of the app. `speak`'s `bargeIn` false: his voice may not cut it off.
-    enum HandsFreeAction: Equatable { case listen, quiet, end, speak(id: String, text: String, bargeIn: Bool) }
+    enum HandsFreeAction: Equatable { case listen, quiet, end, endBecause(String), speak(id: String, text: String, bargeIn: Bool) }
     static let maxSpeak = 8000
 
     /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}`, `{v: 1, op: "cards"}`, `{v: 1, op: "attach"}` or `{v: 1, op: "capture"}`;
@@ -60,7 +60,9 @@ enum BoardNative {
             switch o["action"] as? String {
             case "listen": return .handsFree(.listen)
             case "quiet": return .handsFree(.quiet)
-            case "end": return .handsFree(.end)
+            case "end":   // to-do #3255: the page's reason, for the stage log
+                let why = o["why"] as? String ?? ""
+                return .handsFree(why.isEmpty ? .end : .endBecause(String(why.prefix(120))))
             case "speak":
                 guard let id = o["id"] as? String, (1...64).contains(id.count), let text = o["text"] as? String, text.count <= maxSpeak else { return nil }
                 let b = o["bargeIn"] as? NSNumber
@@ -126,6 +128,12 @@ enum BoardNative {
         let json = String(decoding: data, as: UTF8.self)
             .replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029")
         return "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: \(json)}));"
+    }
+
+    /// To-do #3255: how loud the microphone is now, 0 to 1. Not a `handsfree` event: only the little bar moves (Bridge/Native.js),
+    /// the board draws nothing again.
+    static func handsFreeLevelScript(_ v: Double) -> String {
+        "window.dispatchEvent(new CustomEvent(\"nr-handsfree-level\", {detail: \(String(format: "%.2f", min(1, max(0, v))))}));"
     }
 
     /// Story #152: the most a shared transcript may be (the bridge sends at most about 1 MB of words a save).

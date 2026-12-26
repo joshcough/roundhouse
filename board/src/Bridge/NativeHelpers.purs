@@ -33,6 +33,7 @@ module Bridge.NativeHelpers
   , HandsFreeEvent(..)
   , decodeHandsFreeEvent
   , handsFreeMessage
+  , handsFreeEnd
   , handsFreeSpeak
   ) where
 
@@ -237,13 +238,14 @@ decodeCaptureEvent j = do
 -- | Story #323: what the app says about hands-free, `{kind: "handsfree", event, text?, id?, why?}`. `Heard`: an
 -- | utterance ended at a pause (its cleaned words); `Silence`: the engine ended with nothing heard; `Spoke`: a reading
 -- | finished by itself; `BargeIn`: his voice cut a reading off (the app already stopped it and listens); `Ended`: the app
--- | ended the session itself (background, a sheet, an interruption, a refusal), with why.
-data HandsFreeEvent = HFListening | HFHeard String | HFSilence | HFSpoke String | HFBargeIn | HFEnded String
+-- | ended the session itself (background, a sheet, an interruption, a refusal), with why. `Stage` (to-do #3255): what its
+-- | microphone does now (Component.HandsFree.lineOf).
+data HandsFreeEvent = HFStage String | HFHeard String | HFSilence | HFSpoke String | HFBargeIn | HFEnded String
 
 derive instance Eq HandsFreeEvent
 instance Show HandsFreeEvent where
   show = case _ of
-    HFListening -> "listening"
+    HFStage s -> "stage " <> s
     HFHeard t -> "heard " <> show t
     HFSilence -> "silence"
     HFSpoke id -> "spoke " <> id
@@ -256,7 +258,7 @@ decodeHandsFreeEvent j = do
   k <- str o "kind"
   if k /= "handsfree" then Nothing
   else case str o "event" of
-    Just "listening" -> Just HFListening
+    Just "stage" -> Just (HFStage (strOr "" o "text"))
     Just "heard" -> Just (HFHeard (strOr "" o "text"))
     Just "silence" -> Just HFSilence
     Just "spoke" -> HFSpoke <$> str o "id"
@@ -268,6 +270,10 @@ decodeHandsFreeEvent j = do
 -- | quiet (neither: the microphone only to its voice gate), or ends the session (everything off).
 handsFreeMessage :: String -> Json
 handsFreeMessage action = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "handsfree"), Tuple "action" (fromString action) ])
+
+-- | The end, with the page's own reason for the app's stage log (to-do #3255; never his words: the reasons are ours).
+handsFreeEnd :: String -> Json
+handsFreeEnd why = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "handsfree"), Tuple "action" (fromString "end"), Tuple "why" (fromString (take 120 why)) ])
 
 -- | {v: 1, op: "handsfree", action: "speak", id, text, bargeIn}: read `text` aloud (the app turns Markdown into words and
 -- | cuts a long note); `bargeIn` false: his voice may not cut it off (a card's reading is its own options).

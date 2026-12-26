@@ -35,6 +35,7 @@ import Data.Set as Set
 import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.HandsFree as HF
 import Bridge.NativeHelpers (CardsEvent, maxDraft)
 import Component.Outbox (pictureFailed)
 import Component.Notices (sign)
@@ -140,10 +141,31 @@ type Props =
   , handsFree :: Maybe HandsFreeRow
   }
 
-type HandsFreeRow = { on :: Boolean, line :: Maybe String, canStart :: Boolean, why :: String }
+type HandsFreeRow = { on :: Boolean, line :: Maybe HF.Line, hint :: String, canStart :: Boolean, why :: String }
 
--- | Story #323: the Hands-free row over the box. Off: a switch and what it does. On: the switch, what the loop is doing
--- | now in words (never colour alone), and how to end it. Just after it ends, why (for a few seconds).
+-- | To-do #3255: the one line that says what hands-free is doing now, in words, with a small bar that only the microphone
+-- | moves, and under it how to use it (or, once he knows, how to end it). When it ended by itself the line is the reason: a
+-- | button, which stays until he touches it.
+handsFreeLine :: forall m. HandsFreeRow -> H.ComponentHTML Action () m
+handsFreeLine r = case r.line of
+  Nothing -> HH.text ""
+  Just l | l.off ->
+    HH.button [ cls [ "hf-off" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HandsFreeDismiss, HP.title "Put this line away", testId "ai.chat.handsfree.state" ]
+      [ HH.span [ HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
+      , HH.span [ cls [ "hf-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ]
+      ]
+  Just l ->
+    HH.div [ cls [ "hf-say" ] ]
+      [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state" ]
+          [ if l.level then HH.span [ cls [ "hf-level" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "ai.chat.handsfree.level" ] [ HH.span_ [] ] else HH.text ""
+          , HH.span [ cls [ "hf-now" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
+          , if l.words == "" then HH.text "" else HH.span [ cls [ "hf-words" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "ai.chat.handsfree.words" ] [ HH.text ("“" <> l.words <> "”") ]
+          ]
+      , HH.div [ cls [ "hf-hint", "small" ], testId "ai.chat.handsfree.how" ] [ HH.text r.hint ]
+      ]
+
+-- | Story #323: the Hands-free row over the box: the switch, and beside it what it is doing (`handsFreeLine`), or, off and
+-- | quiet, what it is for or why it cannot come on yet.
 handsFreeRow :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
 handsFreeRow = case _ of
   Nothing -> HH.text ""
@@ -164,17 +186,10 @@ handsFreeRow = case _ of
           , HH.span [ cls [ "hf-label" ] ] [ HH.text "Hands-free" ]
           ]
       , HH.div [ cls [ "hf-text" ] ]
-          ( case r.line of
-              Just l | r.on ->
-                [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ]
-                , HH.div [ cls [ "hf-hint", "small" ] ] [ HH.text "Say “stop” or touch the screen to end. Buttons still work." ]
-                ]
-              Just l -> [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ] ]
-              Nothing ->
-                [ HH.div [ cls [ "hf-hint", "dim", "small" ], testId "ai.chat.handsfree.hint" ]
-                    [ HH.text (if r.canStart then "Talk, and hear Claude's answers, without tapping" else r.why) ]
-                ]
-          )
+          [ if isJust r.line then handsFreeLine r
+            else HH.div [ cls [ "hf-hint", "dim", "small" ], testId "ai.chat.handsfree.hint" ]
+              [ HH.text (if r.canStart then "Talk, and hear Claude's answers, without tapping" else r.why) ]
+          ]
       ]
 
 -- | To-do #2251: the same switch in the composer's row, off and with nothing to say. Only a phone under a finger shows it

@@ -21,9 +21,13 @@ final class BoardHandsFreeTests: XCTestCase {
         h.inFront = { inFront }
         h.keepAwake = { [weak self] in self?.awake.append($0) }
         h.send = { [weak self] in self?.sent.append($0) }
+        h.log = HandsFreeLog(defaults: Self.scratch)
         sent = []; awake = []
         return (h, engine, audio)
     }
+
+    static let scratch = UserDefaults(suiteName: "hands-free-tests")!
+    override func setUp() { Self.scratch.removePersistentDomain(forName: "hands-free-tests") }
 
     private func wait(_ what: String, seconds: Double = 5, _ ok: @escaping () -> Bool) async {
         let until = Date().addingTimeInterval(seconds)
@@ -31,7 +35,11 @@ final class BoardHandsFreeTests: XCTestCase {
         XCTAssertTrue(ok(), what)
     }
 
-    private func events() -> [String] {
+    /// What the page was told it is doing (to-do #3255), and everything else.
+    private func stages() -> [String] { all().filter { $0.hasPrefix("stage ") }.map { String($0.dropFirst(6)) } }
+    private func events() -> [String] { all().filter { !$0.hasPrefix("stage ") } }
+    private func logged() -> [String] { HandsFreeLog.sessions(Self.scratch).last?.lines.map(\.what) ?? [] }
+    private func all() -> [String] {
         sent.compactMap { js in
             guard let a = js.range(of: "{detail: "), let b = js.range(of: "}));", options: .backwards) else { return nil }
             let json = String(js[a.upperBound..<b.lowerBound])
@@ -136,10 +144,10 @@ final class BoardHandsFreeTests: XCTestCase {
         let (h, _, _) = make([])
         h.handle(.listen)
         h.end(why: "")
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertTrue(sent[0].contains(#""event":"ended""#) && sent[0].contains(#""why":"""#))
+        XCTAssertEqual(events().count, 1)
+        XCTAssertTrue(sent.last!.contains(#""event":"ended""#) && sent.last!.contains(#""why":"""#))
         h.end(why: "again")
-        XCTAssertEqual(sent.count, 1, "an ended session says it once")
+        XCTAssertEqual(events().count, 1, "an ended session says it once")
     }
 
     /// Code review 3: with hands-free off, a sheet or an audio interruption leaves a plain Speak alone.
@@ -165,6 +173,89 @@ final class BoardHandsFreeTests: XCTestCase {
     func testNoAudioBackgroundMode() {
         let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
         XCTAssertFalse(modes.contains("audio"), "the app never keeps listening or speaking in the background")
+    }
+
+    // MARK: to-do #3255: at every moment the page knows what it is doing, and one try leaves a log
+
+    func testEachStageIsToldOnceAndTheLogHasNoWords() async throws {
+        let (h, _, _) = make([["", "", "", "", "deploy", "deploy the zebra"]])
+        h.handle(.listen)
+        await wait("heard", seconds: 6) { self.events().contains { $0.hasPrefix("heard") } }
+        XCTAssertEqual(stages(), ["opening", "listening", "hearing", "ending"])
+        h.handle(.endBecause("you said stop"))
+        XCTAssertFalse(h.on)
+        XCTAssertEqual(logged().first, "on"); XCTAssertEqual(logged().last, "off: you said stop")
+        XCTAssertTrue(logged().contains { $0.hasPrefix("sentence over: quiet after the last word, 3 words") }, "\(logged())")
+        XCTAssertFalse(logged().contains { $0.lowercased().contains("zebra") }, "never what he said")
+    }
+
+    func testTheMicrophonesQuestionComesFirstAndDoesNotEndIt() async throws {
+        let (h, engine, audio) = make([["hello"]])
+        var answer: CheckedContinuation<Bool, Never>?
+        var allowed: Bool?
+        h.micAllowed = { allowed }
+        h.askMic = { await withCheckedContinuation { answer = $0 } }
+        h.handle(.listen)
+        await wait("asked") { answer != nil }
+        XCTAssertEqual(stages(), ["permission"]); XCTAssertFalse(audio.opened)
+        h.scene(.inactive)   // the question itself makes the scene inactive
+        XCTAssertEqual(events(), [])
+        allowed = true; answer?.resume(returning: true)
+        await wait("listens once allowed") { engine.state == .listening }
+        XCTAssertTrue(audio.opened)
+        h.end(why: nil)
+    }
+
+    func testARefusedMicrophoneSaysWhereToTurnItOn() {
+        let (h, _, audio) = make([["hello"]])
+        h.micAllowed = { false }
+        h.handle(.listen)
+        XCTAssertFalse(audio.opened); XCTAssertFalse(h.on)
+        XCTAssertEqual(events(), ["ended " + BoardHandsFree.micOff])
+        XCTAssertEqual(logged().last, "off: " + BoardHandsFree.micOff)
+    }
+
+    func testAMicrophoneWithNoSoundEndsItAndSaysSo() async throws {
+        let (h, engine, audio) = make([[]])
+        audio.hearing = false
+        h.handle(.listen)
+        await wait("listening") { engine.state == .listening }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(stages(), ["opening"], "never Listening while nothing comes in")
+        audio.onDead?(HandsFreeAudio.noSound)
+        XCTAssertEqual(events(), ["ended " + HandsFreeAudio.noSound]); XCTAssertFalse(h.on)
+    }
+
+    func testTheBarMovesOnlyWithTheMicrophone() async throws {
+        let (h, _, audio) = make([[]])
+        h.handle(.listen)
+        XCTAssertFalse(sent.contains { $0.contains("nr-handsfree-level") })
+        audio.onLevel?(-15, 0.1)
+        XCTAssertEqual(sent.filter { $0.contains("nr-handsfree-level") }, ["window.dispatchEvent(new CustomEvent(\"nr-handsfree-level\", {detail: 1.00}));"])
+        h.handle(.speak(id: "n1", text: "Hi.", bargeIn: true))
+        audio.onLevel?(-60, 0.1)
+        XCTAssertEqual(sent.filter { $0.contains("nr-handsfree-level") }.count, 1, "the voice that reads does not move it")
+        XCTAssertTrue(audio.reading, "the microphone is not opened again under the voice")
+        h.end(why: nil)
+    }
+
+    func testThePagesReasonForTheEndReachesTheLog() {
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "handsfree", "action": "end", "why": "you said stop"] as [String: Any]), .handsFree(.endBecause("you said stop")))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "handsfree", "action": "end"] as [String: Any]), .handsFree(.end))
+    }
+
+    func testSettingsCopiesTheLogOnATapOnly() async {
+        let l = HandsFreeLog(defaults: Self.scratch); l.begin(about: "test"); l.end("x")
+        let host = BoardSettingsHost(defaults: Self.scratch)
+        var copied: [String] = []
+        host.copy = { copied.append($0) }
+        func row() async -> BoardSettings.Pref? { await host.prefs().first { $0.key == BoardSettings.handsFreeLogKey } }
+        let before = await row()
+        XCTAssertEqual(before?.kind, "button"); XCTAssertEqual(before?.status, "Copy"); XCTAssertTrue(copied.isEmpty)
+        await host.setPref(BoardSettings.handsFreeLogKey, true)
+        XCTAssertEqual(copied.count, 1); XCTAssertTrue(copied[0].contains("off: x"))
+        let after = await row(), later = await row()
+        XCTAssertEqual(after?.status, "Copied"); XCTAssertEqual(later?.status, "Copy")
     }
 
     // MARK: AC5: on-device, silent

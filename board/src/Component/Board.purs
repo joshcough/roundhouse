@@ -21,7 +21,7 @@ import Control.Alt ((<|>))
 
 import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (CardsEvent, HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, noCards, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
+import Bridge.NativeHelpers (CardsEvent, HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, noCards, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeEnd, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
@@ -434,6 +434,7 @@ type State =
   , handsFree :: HF.Model
   , hfOffered :: Boolean
   , hfTicking :: Boolean
+  , hfUsed :: Boolean -- to-do #3255: a spoken message went once on this device, so how to use it is known
   , threadLive :: Boolean
   , served :: String -- #2019: the board build the bridge serves now (the thread poll's build)
   , newBuild :: Boolean -- it differs from this page's: the reload bar is up
@@ -711,6 +712,7 @@ initialState i =
   , handsFree: HF.idle
   , hfOffered: false
   , hfTicking: false
+  , hfUsed: false
   , threadLive: false
   , served: ""
   , newBuild: false
@@ -1850,6 +1852,9 @@ handleAction = case _ of
     when f.handsFree do
       touches <- liftEffect HS.create
       void $ H.subscribe touches.emitter
+      liftEffect Native.watchHandsFreeLevel
+      used <- liftEffect (Prefs.get "hfUsed")
+      H.modify_ _ { hfUsed = isJust used }
       liftEffect (watchTouches (HS.notify touches.listener <<< HandsFreeTouch))
     savedSize <- liftEffect (Prefs.get TextSize.prefKey) -- to-do #760: Main applied it; Settings shows it pressed
     H.modify_ \st -> st { shell = st.shell { textSize = savedSize >>= TextSize.fromKey } }
@@ -3068,7 +3073,7 @@ handleAction = case _ of
     HFSpoke id -> HF.Spoke id
     HFBargeIn -> HF.BargeIn
     HFEnded why -> HF.NativeEnded why
-    HFListening -> HF.Tick
+    HFStage w -> HF.Stage w
   NativeEvent e -> for_ (decodeNativeEvent (Native.eventDetail e)) \d -> do
     s <- H.get
     -- story #281: one state change (one redraw) per event, the app's words with it
@@ -3095,6 +3100,7 @@ handleAction = case _ of
       "switch" -> pure unit -- the switch's own click turns it off
       "key" -> handsFree HF.Key
       _ -> handsFree HF.Tap
+  HandsFreeDismiss -> handsFree HF.Dismiss
   HandsFreeTick -> do
     s <- H.get
     -- Chat off the screen, Settings or Starred over it: as if the app had left
@@ -4185,12 +4191,13 @@ answer c a = do
     round [ PollStatus, PollThread ]
 
 -- | Story #323: the row over the box (none when the app does not offer hands-free), and why the switch cannot come on yet.
-hfRow :: State -> Maybe { on :: Boolean, line :: Maybe String, canStart :: Boolean, why :: String }
+hfRow :: State -> Maybe { on :: Boolean, line :: Maybe HF.Line, hint :: String, canStart :: Boolean, why :: String }
 hfRow s
   | not s.hfOffered = Nothing
   | otherwise = Just
       { on: HF.active s.handsFree
-      , line: HF.stateLine s.handsFree
+      , line: HF.lineOf s.draft s.handsFree
+      , hint: if s.hfUsed then "Touch the screen to end, or say “stop” when it listens." else "Talk, then stop for a moment. It sends by itself and reads the answer aloud."
       , canStart: hfCanStart s
       , why:
           if not s.threadLive then "Waiting for the bridge…"
@@ -4218,7 +4225,10 @@ handsFree input = do
     HF.Listen -> liftEffect (Native.post (handsFreeMessage "listen"))
     HF.Quiet -> liftEffect (Native.post (handsFreeMessage "quiet"))
     HF.End -> do
-      liftEffect (Native.post (handsFreeMessage "end"))
+      liftEffect (Native.post (handsFreeEnd (case r.model.phase of
+        HF.Stopped "" -> "he turned it off"
+        HF.Stopped why -> why
+        _ -> "")))
       -- to-do #3096: its microphone is off from here (the app says so a moment later): a tap on a Reply's microphone, which
       -- ends hands-free as it lands, starts Speak instead of waiting for words from the one just ended
       H.modify_ _ { listening = false, starting = false, refining = false, micPending = Nothing }
@@ -4234,6 +4244,9 @@ handsFree input = do
         Just e -> HF.SendFailed e
         Nothing | trim st.draft == t -> HF.SendFailed "the message could not go"
         Nothing -> HF.SendOk
+      unless (st.hfUsed || isJust st.sendError) do
+        H.modify_ _ { hfUsed = true }
+        liftEffect (Prefs.set "hfUsed" "1")
     HF.AnswerCard a -> do
       answer a.card (M.singleton 0 [ a.label ])
       st <- H.get
@@ -4247,7 +4260,7 @@ hfClock = do
   liftAff (delay (Milliseconds 250.0))
   handleAction HandsFreeTick
   s <- H.get
-  if s.handsFree.phase == HF.Idle then H.modify_ _ { hfTicking = false } else hfClock
+  if HF.active s.handsFree then hfClock else H.modify_ _ { hfTicking = false }
 
 -- | Allow / Deny a permission or blocked card (--mac-confirm); once at a time per card. The bridge answers an Allow only
 -- | after its own Mac dialog closes. Decided (either way, or elsewhere first: 409) hides it; a refusal says why.

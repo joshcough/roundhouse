@@ -27,12 +27,24 @@ final class BoardHandsFree {
     /// Seconds of no words after which a listen ends as silence (the page listens again).
     @ObservationIgnored var silenceAfter = 30.0
 
+    /// To-do #3255: may the app use the microphone, and the question to him (tests answer both).
+    @ObservationIgnored var micAllowed: () -> Bool? = { BoardHandsFree.silent ? true : BoardHandsFree.microphone() }
+    @ObservationIgnored var askMic: () async -> Bool = { await AVAudioApplication.requestRecordPermission() }
+    /// What happened, step by step, without a word he said (Settings > Dictation copies it).
+    @ObservationIgnored var log = HandsFreeLog()
+    /// What the page was last told it is doing (`Stage`).
+    @ObservationIgnored private(set) var stage: Stage?
+    @ObservationIgnored private var asking: Task<Void, Never>?
+    @ObservationIgnored private var beat: Task<Void, Never>?
+    @ObservationIgnored private var lastBar = 0.0, barAt = 0.0
+
     /// The session is open (the native capsule shows while it is).
     private(set) var on = false
     private(set) var phase: Phase = .off
 
     @ObservationIgnored private var pause = PauseDetector(pause: PauseDetector.tuned)
     @ObservationIgnored private var gate = VoiceGate(thresholdDb: VoiceGate.tunedDb)
+    @ObservationIgnored private var bargeGate = VoiceGate(thresholdDb: VoiceGate.tunedDb, follows: false)
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var listenAt = 0.0
     @ObservationIgnored private var sawListening = false
@@ -41,7 +53,9 @@ final class BoardHandsFree {
 
     init(dictation: BoardDictation, audio: HandsFreeAudioSource, voice: HandsFreeVoice) {
         self.dictation = dictation; self.audio = audio; self.voice = voice
-        audio.onLevel = { [weak self] db in self?.level(db) }
+        audio.onLevel = { [weak self] db, seconds in self?.level(db, seconds) }
+        audio.onNote = { [weak self] in self?.log.add($0) }
+        audio.onDead = { [weak self] why in self?.end(why: why) }
         voice.onFakeBargeIn = { [weak self] in self?.bargeIn() }
         let c = NotificationCenter.default
         let why = "the audio was interrupted"
@@ -81,9 +95,44 @@ final class BoardHandsFree {
 
     static func make(dictation: BoardDictation) -> BoardHandsFree {
         let silent = Self.silent
-        let audio: HandsFreeAudioSource = silent ? SilentHandsFreeAudio() : HandsFreeAudio()
+        let audio: HandsFreeAudioSource = silent ? SilentHandsFreeAudio()
+            : HandsFreeAudio(rig: HandsFreeRig(), wantsEcho: { UserDefaults.standard.object(forKey: "handsFreeBargeIn") as? Bool ?? true })
         let voice = HandsFreeVoice(silent: silent, fake: FakeSpeech.fromLaunch() ?? FakeSpeech()) { SystemSpeech(appSession: true) }
         return BoardHandsFree(dictation: dictation, audio: audio, voice: voice)
+    }
+
+    static func microphone() -> Bool? {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: return true
+        case .denied: return false
+        default: return nil
+        }
+    }
+    static let micOff = "the microphone is off for Roundhouse. Turn it on in the Settings app"
+
+    // MARK: what it is doing (to-do #3255)
+
+    /// What the page's line says while the app listens (Component.HandsFree.stateLine).
+    enum Stage: String { case permission, opening, listening, hearing, ending }
+
+    private func tell(_ s: Stage) {
+        guard s != stage else { return }
+        stage = s
+        log.add("stage \(s.rawValue)")
+        send(BoardNative.handsFreeScript("stage", text: s.rawValue))
+    }
+
+    /// The little bar beside the line: only what the microphone gives moves it. Ten times a second at most.
+    private func bar(_ db: Double) {
+        let v = (VoiceGate.bar(db) * 20).rounded() / 20, t = now()
+        guard v != lastBar, t - barAt >= 0.09 else { return }
+        lastBar = v; barAt = t
+        send(BoardNative.handsFreeLevelScript(v))
+    }
+
+    private static var about: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?", b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "Roundhouse \(v) (\(b)), \(UIDevice.current.systemName) \(UIDevice.current.systemVersion), \(UIDevice.current.model)"
     }
 
     // MARK: the page's asks
@@ -94,24 +143,79 @@ final class BoardHandsFree {
         case .speak(let id, let text, let barge): speak(id: id, text: text, bargeIn: barge)
         case .quiet: quiet()
         case .end: end(why: nil)
+        case .endBecause(let why): log.end(why); end(why: nil)
         }
     }
+
+    /// To-do #3255: the microphone's permission comes first, by itself: iOS's question makes the scene inactive, which ended
+    /// hands-free the moment it began. False: not now; `then` runs once he allowed it.
+    private func permitted(_ then: @escaping @MainActor () -> Void) -> Bool {
+        if asking != nil { return false }
+        switch micAllowed() {
+        case true?: return true
+        case false?:
+            begin(); end(why: Self.micOff, always: true)
+            return false
+        default:
+            begin()
+            tell(.permission)
+            asking = Task { [weak self] in
+                guard let self else { return }
+                let ok = await self.askMic()
+                guard !Task.isCancelled else { return }
+                self.log.add("microphone \(ok ? "allowed" : "refused")")
+                for _ in 0..<20 where !self.inFront() { try? await Task.sleep(nanoseconds: 100_000_000) }   // the question's own way out
+                guard !Task.isCancelled else { return }
+                self.asking = nil
+                if ok { then() } else { self.end(why: Self.micOff, always: true) }
+            }
+            return false
+        }
+    }
+
+    private func begin() { if !log.open { log.begin(about: Self.about) } }
 
     /// Code review 2: a refusal on the first ask is still told to the page (it already shows Listening).
     private func open() -> Bool {
         guard inFront() else { end(why: "the app is not in front", always: true); return false }
         if on { return true }
+        begin()
+        stage = nil
+        tell(.opening)
         dictation.cancel()   // code review 6: a plain Speak still running gives up the microphone first
         do { try audio.open() } catch {
-            end(why: DictationError.words(for: error), always: true); return false
+            end(why: Self.startWords(error), always: true); return false
         }
         on = true
         keepAwake(true)
+        beat = Task { [weak self] in   // the stage log: is sound coming, how loud, and what the engine does
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self, !Task.isCancelled, self.on else { return }
+                self.log.add(self.audio.report() + ", room \(self.gate.roomDb.map { String(Int($0)) } ?? "?") dB, voice over \(Int(self.gate.level)) dB, engine \(self.engineWord), words \(self.wordCount)")
+            }
+        }
         return true
     }
 
+    private var wordCount: Int { dictation.engine.partial.split(separator: " ").count }
+    private var engineWord: String {
+        switch dictation.engine.state {
+        case .idle: return dictation.engine.starting ? "starting" : "off"
+        case .listening: return "listening"
+        case .denied: return "refused"
+        case .unavailable: return "not available"
+        case .failed: return "failed"
+        }
+    }
+    /// Why it could not open, in words of its own (dictation's say "tap Speak again").
+    static func startWords(_ e: Error) -> String {
+        if case DictationError.noMicrophone? = e as? DictationError { return "there is no microphone to listen with" }
+        return "the microphone is busy. Close other apps that use it, then try again"
+    }
+
     func listen() {
-        guard open() else { return }
+        guard permitted({ [weak self] in self?.listen() }), open() else { return }
         voice.stop()
         // code review 14: after a reading ended by itself the hold runs from the voice's end (his first words); otherwise it is stale
         if phase != .listening && !heldFromVoiceEnd { audio.clearHeld() }
@@ -120,20 +224,25 @@ final class BoardHandsFree {
     }
 
     func speak(id: String, text: String, bargeIn: Bool) {
-        guard open() else { return }
+        guard permitted({ [weak self] in self?.speak(id: id, text: text, bargeIn: bargeIn) }), open() else { return }
         stopRecognition()
-        gate.reset()
+        gate.reset(); bargeGate.reset()
         let barge = bargeIn && (audio.echoCancelled || Self.silent)
         let words = HandsFreeSpeech.words(text)
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {   // code review 7: nothing to say (only code or a picture)
             voice.stop(); phase = .quiet; send(BoardNative.handsFreeScript("spoke", id: id)); return
         }
         phase = .speaking(id: id, bargeIn: barge)
+        audio.reading = true
+        stage = nil
+        log.add("reading, \(barge ? "his voice may interrupt" : "no interrupting")")
         voice.speak(id: id, text: words) { [weak self] in
             guard let self, self.phase == .speaking(id: id, bargeIn: barge) else { return }
             self.audio.clearHeld()   // the voice's own tail
             self.heldFromVoiceEnd = true
             self.phase = .quiet
+            self.audio.reading = false
+            self.log.add("read to the end")
             self.send(BoardNative.handsFreeScript("spoke", id: id))
         }
     }
@@ -141,6 +250,8 @@ final class BoardHandsFree {
     func quiet() {
         stopRecognition()
         voice.stop()
+        audio.reading = false
+        stage = nil
         if on { phase = .quiet }
     }
 
@@ -148,7 +259,11 @@ final class BoardHandsFree {
     /// Code review 3: when it is already off nothing is touched (a sheet or a route change must not cancel a plain Speak);
     /// `always` tells the page even then (a refused first ask).
     func end(why: String?, always: Bool = false) {
-        let was = on || phase != .off
+        let was = on || phase != .off || asking != nil
+        asking?.cancel(); asking = nil
+        beat?.cancel(); beat = nil
+        if let why { log.end(why) } else { log.end("the page ended it") }
+        stage = nil; lastBar = 0
         guard was else {
             if always, let why { send(BoardNative.handsFreeScript("ended", why: why)) }
             return
@@ -166,10 +281,10 @@ final class BoardHandsFree {
     /// The scene changed: background always ends it; inactive ends it while it listens or speaks, but not while a start
     /// waits on the permission alert (that alert makes the scene inactive).
     func scene(_ phase: ScenePhase) {
-        guard on else { return }
+        guard on || asking != nil else { return }
         switch phase {
         case .background: end(why: "the app left the screen")
-        case .inactive where !dictation.isStarting: end(why: "the app left the screen")
+        case .inactive where !dictation.isStarting && asking == nil: end(why: "the app left the screen")
         default: break
         }
     }
@@ -180,6 +295,9 @@ final class BoardHandsFree {
         if dictation.engine.state == .listening { dictation.cancel() }
         pause = PauseDetector(pause: PauseDetector.tuned)
         gate.reset()
+        audio.reading = false
+        stage = nil
+        tell(audio.hearing ? .listening : .opening)   // already open: what he says now is held for the recogniser
         listenAt = now()
         sawListening = false
         phase = .listening
@@ -203,18 +321,25 @@ final class BoardHandsFree {
     private func check() {
         let e = dictation.engine, t = now()
         switch e.state {
-        case .denied, .unavailable, .failed:
-            end(why: Self.refusal(e.state)); return
-        case .listening: sawListening = true
+        case .denied, .unavailable: end(why: Self.refusal(e.state)); return
+        case .failed: end(why: audio.hearing ? Self.refusal(e.state) : HandsFreeAudio.noSound); return
+        case .listening:
+            if !sawListening { sawListening = true; log.add("the recogniser listens (\(String(format: "%.1f", t - listenAt)) s)") }
         case .idle:
             // the engine stopped by itself (its own quiet limit): what it heard is the utterance, or it was silence
-            if sawListening { utteranceEnded(); return }
+            if sawListening { utteranceEnded("the recogniser stopped"); return }
         }
-        pause.words(e.partial, at: t)
-        if pause.ended(at: t) { utteranceEnded(); return }
+        pause.words(e.partial, spokenEnd: e.heard?.spokenEnd, at: t)
+        if let end = pause.end(at: t) { utteranceEnded(end == .quiet ? "quiet after the last word" : "long after the last word in a loud room"); return }
+        if sawListening, audio.hearing {
+            if pause.ending(at: t) { tell(.ending) }
+            else if gate.voiced || pause.hasWords { tell(.hearing) }
+            else { tell(.listening) }
+        }
         if e.partial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, t - listenAt >= silenceAfter {
             stopRecognition()
             phase = .quiet
+            log.add("no words in \(Int(silenceAfter)) s: listens again")
             send(BoardNative.handsFreeScript("silence"))
         }
     }
@@ -223,15 +348,19 @@ final class BoardHandsFree {
         switch s {
         case .denied: return "Speech recognition is off. Turn it on in Settings"
         case .unavailable: return "Speech recognition is not available right now"
+        case .failed(DictationError.busyWords): return "the microphone is busy. Close other apps that use it, then try again"
         case .failed(let m): return m.hasSuffix(".") ? String(m.dropLast()) : m
         default: return ""
         }
     }
 
     /// The pause came: the recogniser gets its last words (finish), then the cleaned words go to the page.
-    private func utteranceEnded() {
+    private func utteranceEnded(_ why: String) {
         watch?.cancel(); watch = nil
         phase = .finishing
+        log.add("sentence over: \(why), \(wordCount) words")
+        if pause.hasWords { tell(.ending) }
+        let from = now()
         dictation.stop()
         Task { [weak self] in
             guard let self else { return }
@@ -247,18 +376,23 @@ final class BoardHandsFree {
             let words = self.dictation.heardText()
             self.dictation.cancel()
             self.phase = .quiet
+            self.stage = nil
+            self.log.add(words.isEmpty ? "nothing to send" : "to the page after \(String(format: "%.1f", self.now() - from)) s")
             self.send(BoardNative.handsFreeScript(words.isEmpty ? "silence" : "heard", text: words.isEmpty ? nil : words))
         }
     }
 
     /// A buffer's level (main actor): while listening it holds an utterance open; while a reading that allows it plays,
     /// sustained voice is a barge-in.
-    private func level(_ db: Double) {
-        let voiced = gate.feed(db: db)
+    private func level(_ db: Double, _ seconds: Double) {
+        guard on else { return }
         switch phase {
-        case .listening where voiced: pause.voiced(at: now())
-        case .speaking(_, true) where voiced: bargeIn()
-        default: break
+        case .speaking(_, let barge):   // the room is learnt while nobody reads
+            if bargeGate.feed(db: db, seconds: seconds), barge { bargeIn() }
+        default:
+            let voiced = gate.feed(db: db, seconds: seconds)
+            if voiced, phase == .listening { pause.voiced(at: now()) }
+            bar(db)
         }
     }
 
@@ -266,6 +400,7 @@ final class BoardHandsFree {
     private func bargeIn() {
         guard case .speaking(_, true) = phase else { return }
         voice.stop()
+        log.add("his voice cut the reading off")
         audio.keepHeld(seconds: 0.6)
         startRecognition()
         send(BoardNative.handsFreeScript("bargeIn"))

@@ -7,6 +7,7 @@ module Bridge.Native
   , shellAvailable
   , markApp
   , showVoiceReply
+  , watchHandsFreeLevel
   , guardMs
   , shotGuardMs
   , getJsonWith
@@ -46,6 +47,8 @@ foreign import base64Of :: ArrayBuffer -> String
 foreign import blobUrlImpl :: String -> String -> Effect String
 foreign import featuresImpl :: Effect { dictation :: Boolean, attach :: Boolean, handsFree :: Boolean, capture :: Boolean }
 foreign import postImpl :: Json -> Effect Unit
+-- | To-do #3255: the app's microphone level moves the bar beside hands-free's line.
+foreign import watchHandsFreeLevel :: Effect Unit
 -- | An `nr-native` event's detail (JSON null when it has none).
 foreign import eventDetail :: Event -> Json
 

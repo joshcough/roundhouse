@@ -117,6 +117,21 @@ export const postImpl = m => () => {
   if (!h) return;
   try { h.postMessage(m); } catch (_) { /* the app went away: nothing to do */ }
 };
+// To-do #3255: the little bar beside hands-free's line. The app says how loud the microphone is (`nr-handsfree-level`, 0 to 1,
+// up to ten times a second); only the bar moves, the board draws nothing again. No word from the app for half a second:
+// nothing is coming in, and the bar is empty.
+let levelOn = false, levelGone = null;
+export const watchHandsFreeLevel = () => {
+  if (levelOn || typeof document === "undefined") return;
+  levelOn = true;
+  const show = v => { try { document.documentElement.style.setProperty("--hf-level", String(v)); } catch (_) { /* the page went */ } };
+  globalThis.addEventListener("nr-handsfree-level", e => {
+    const v = Number(e && e.detail);
+    show(Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+    clearTimeout(levelGone);
+    levelGone = setTimeout(() => show(0), 500);
+  });
+};
 // An `nr-native` event's detail (null when it has none).
 export const eventDetail = e => {
   try { const d = e && e.detail; return (d && typeof d === "object") ? d : null; } catch (_) { return null; }

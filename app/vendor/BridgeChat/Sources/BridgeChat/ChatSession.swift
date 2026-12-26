@@ -91,6 +91,9 @@ public protocol ChatHost: AnyObject {
     /// when connected, the Ask chat sends to the company; the empty Ask chat offers the sheet. Default false: the chat never
     /// sends to a company, key or not.
     var offersConnect: Bool { get }
+    /// Opens the app's page "Who should answer you?" (`AccountsView`). With it, "Connect your AI…" in the chat opens that page
+    /// and not the sheet for a key alone. Default nil: the sheet.
+    var openAccounts: (() -> Void)? { get }
     /// The note when no key is connected and there is no address, in the app's own words; nil: `AIConnect.noKeyWords`.
     var connectWords: String? { get }
     /// Opens the app's own server settings (the Connect sheet's "Other server" row). nil: the AI window's own settings,
@@ -138,6 +141,7 @@ public extension ChatHost {
     var offersHideChat: Bool { false }
     var offersWebBoard: Bool { false }
     var offersConnect: Bool { false }
+    var openAccounts: (() -> Void)? { nil }
     var connectWords: String? { nil }
     var serverSettings: (() -> Void)? { nil }
     var showsAttach: Bool { true }

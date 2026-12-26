@@ -196,6 +196,9 @@ enum LocalStream {
 /// Apple's on-device model (Foundation Models, iPadOS 26). On an OS or SDK without it: unavailable, with the reason.
 public enum SystemLocalModel {
     public static func backend() -> LocalBackend {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["NR_DEMO_DEVICE_AI"] == "no" { return UnavailableBackend(reason: "This iPad can't run Apple Intelligence.") }
+        #endif
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) { return FoundationModelsBackend() }
         #endif
@@ -252,11 +255,11 @@ struct FoundationModelsBackend: LocalBackend {
                     switch e {
                     case .exceededContextWindowSize: cont.yield(.error("That was too long for the on-device model. Try a shorter question."))
                     case .guardrailViolation, .refusal: cont.yield(.error("The on-device model declined that question."))
-                    default: cont.yield(.error("The on-device model could not answer (\(e.localizedDescription))."))
+                    default: cont.yield(.error("The AI built into this device could not answer. Try again, or choose another one in Settings."))
                     }
                     cont.finish()
                 } catch {
-                    cont.yield(.error("The on-device model could not answer (\(error.localizedDescription))."))
+                    cont.yield(.error("The AI built into this device could not answer. Try again, or choose another one in Settings."))
                     cont.finish()
                 }
             }

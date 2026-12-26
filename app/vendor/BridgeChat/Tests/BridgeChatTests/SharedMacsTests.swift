@@ -133,8 +133,8 @@ final class SharedMacsTests: XCTestCase {
         XCTAssertEqual(three.profiles.active.token, "c"); XCTAssertEqual(try records().macs[0].token, Secret("c"))
     }
 
-    func testNoAddressIsNeverSharedAndNoPairingWhileTheSwitchIsOff() throws {
-        XCTAssertFalse(SharedMacs.sharesRelayPairing)
+    func testAnAppWithoutPairingSharesNoneAndNeverAnEmptyMac() throws {
+        XCTAssertTrue(SharedMacs.sharesRelayPairing, "proved on a device: an app that has no pairing says so itself")
         let one = app("One"); one.pairing.saved = stored(1); one.defaults.set(true, forKey: "boardViaRelay"); one.launch()
         XCTAssertEqual(try records().macs, [], "through the relay only")
         let two = app("Two", at: "http://desk:8788"); two.pairing.saved = stored(2); two.launch()
@@ -153,6 +153,39 @@ final class SharedMacsTests: XCTestCase {
         XCTAssertEqual(two.profiles.active.pairing, stored(1)); XCTAssertEqual(two.pairing.saved, stored(1)); XCTAssertEqual(two.profiles.active.mode, .relay)
         later(); try two.profiles.link.adopt(stored(2)); two.macs.join(); one.macs.join()
         XCTAssertEqual(one.pairing.saved, stored(2)); XCTAssertEqual(one.profiles.profiles.count, 1)
+    }
+
+    /// Every case that was simple while pairings stayed home.
+    func testPairingsMeetWithoutCostingAnyAppItsWayToTheMac() async throws {
+        // both paired by themselves with the same Mac: each keeps its own until the next scan, which is everybody's
+        let one = app("One", at: "http://desk:8788"), two = app("Two", at: "http://desk:8788")
+        for (a, tag) in [(one, UInt8(1)), (two, 2)] { a.withPairing = true; a.pairing.saved = stored(tag); a.launch() }
+        one.macs.join(); two.macs.join(); two.launch()
+        XCTAssertEqual([one, two].map(\.pairing.saved), [stored(1), stored(2)]); XCTAssertEqual(try records().macs.count, 1)
+        later(); try two.profiles.link.adopt(stored(3))
+        await settle()   // a scan goes out by itself
+        one.macs.join()
+        XCTAssertEqual(one.pairing.saved, stored(3)); XCTAssertEqual(one.reloads, 1)
+
+        // "Forget this Mac" in the pairing sheet: the address stays, the pairing goes for all, and nobody brings it back
+        later(); one.profiles.link.forget()
+        await settle()
+        two.macs.join(); one.macs.join(); two.macs.join()
+        XCTAssertNil(two.pairing.saved); XCTAssertEqual(two.profiles.active.url, "http://desk:8788"); XCTAssertNil(try records().macs[0].pairing)
+    }
+
+    func testAPairingFromBeforeTheyWereSharedGoesOutAndAnAppWithoutPairingLeavesItAlone() throws {
+        let one = app("One", at: "http://desk:8788"); one.pairing.saved = stored(1); one.launch()   // the version before: the record has none
+        XCTAssertNil(try records().macs[0].pairing)
+        let shop = app("Shop").launch()
+        later(); shop.profiles.update(shop.profiles.activeID, name: nil, url: "http://desk2:8788", token: nil); shop.macs.join()   // and it changed meanwhile
+        later(); one.withPairing = true; one.launch()
+        XCTAssertEqual(one.pairing.saved, stored(1), "the update costs nobody the pairing"); XCTAssertEqual(one.profiles.active.url, "http://desk2:8788")
+        XCTAssertNotNil(try records().macs[0].pairing)
+        later(); shop.profiles.update(shop.profiles.activeID, name: nil, url: nil, token: "n"); shop.macs.join(); one.macs.join()
+        XCTAssertNil(shop.profiles.active.pairing); XCTAssertEqual(one.pairing.saved, stored(1)); XCTAssertEqual(one.profiles.active.token, "n")
+        let two = app("Two"); two.withPairing = true; two.launch()
+        XCTAssertEqual(two.pairing.saved, stored(1))
     }
 
     func testAnotherAppWritingInBetweenLosesNothing() throws {

@@ -291,18 +291,18 @@ struct AIWindowContent: View {
             if !web && !model.onDeviceOnly && (tab == .ask || (model.singleAI && model.localOffered)) {
                 Menu {
                     if model.host.offersConnect, let p = AIConnect.saved {   // the pasted key (F3: picking anything else below stops using it, the key stays)
-                        Button { AIConnect.setInUse(true) } label: { Label("\(p.name) (your key)", systemImage: model.connectActive ? "checkmark" : "") }
+                        Button { AIConnect.pick(.key) } label: { Label("\(p.name) (your key)", systemImage: AIConnect.companyConnected != nil ? "checkmark" : "") }
                     }
                     if model.singleAI && model.localOffered {
-                        Button { modelName = BridgeConfig.defaultModel; if model.host.offersConnect { AIConnect.setInUse(false) } } label: { Label("Claude on the Mac", systemImage: model.connectActive || shownModel == BridgeConfig.onDeviceModel ? "" : "checkmark") }
+                        Button { modelName = BridgeConfig.defaultModel; if model.host.offersConnect { AIConnect.pick(.mac) } } label: { Label("Claude on the Mac", systemImage: model.connectActive || shownModel == BridgeConfig.onDeviceModel ? "" : "checkmark") }
                     } else {
                         ForEach(BridgeConfig.models, id: \.self) { m in
-                            Button { modelName = m; if model.host.offersConnect { AIConnect.setInUse(false) } } label: { Label(m.replacingOccurrences(of: "claude-code-", with: ""), systemImage: !model.connectActive && shownModel == m ? "checkmark" : "") }
+                            Button { modelName = m; if model.host.offersConnect { AIConnect.pick(.mac) } } label: { Label(m.replacingOccurrences(of: "claude-code-", with: ""), systemImage: !model.connectActive && shownModel == m ? "checkmark" : "") }
                         }
                     }
                     if let local = model.host.localBackend {
                         let why: String? = { if case .unavailable(let w) = local.availability { return w }; return nil }()
-                        Button { modelName = BridgeConfig.onDeviceModel; if model.host.offersConnect { AIConnect.setInUse(false) } } label: {
+                        Button { modelName = BridgeConfig.onDeviceModel; if model.host.offersConnect { AIConnect.pick(.device) } } label: {
                             Label("On this iPad" + (why.map { " \u{2014} \($0)" } ?? ""), systemImage: !model.connectActive && shownModel == BridgeConfig.onDeviceModel ? "checkmark" : "")
                         }
                         .disabled(why != nil)
@@ -469,7 +469,7 @@ struct AIWindowContent: View {
 
     /// The way into "Connect your AI": the style guide's Secondary, wraps at any text size.
     private func connectButton(_ title: String, symbol: String, id: String) -> some View {
-        Button { showConnect = true } label: {
+        Button { if let open = model.host.openAccounts { open() } else { showConnect = true } } label: {
             Label(title, systemImage: symbol).scaledFont(size: 17, weight: .semibold)
                 .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         }

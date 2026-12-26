@@ -94,6 +94,39 @@ public struct MacSet: Codable, Equatable, Sendable {
     mutating func dropOldMarkers(now: Date) { forgotten = forgotten.filter { now.timeIntervalSince($0.value) < Self.markerLife } }
 }
 
+/// An AI server of the person's own that is not a Mac of theirs (LM Studio, Ollama): its address and the model it runs.
+public struct ServerAccount: Codable, Equatable, Sendable {
+    public var name: String
+    public var address: String
+    /// Empty: it asks for none.
+    public var password: Secret
+    public var model: String
+    public var addedIn: String
+    public var added: Date
+    public init(name: String, address: String, password: Secret = Secret(""), model: String, addedIn: String, added: Date = Date()) {
+        self.name = name; self.address = address; self.password = password; self.model = model; self.addedIn = addedIn; self.added = added
+    }
+}
+
+/// Who answers in the apps.
+public enum Answerer: String, Codable, CaseIterable, Sendable {
+    /// The Claude on the person's Mac.
+    case mac
+    /// The AI server of their own (`ServerAccount`).
+    case server
+    /// The model built into the device.
+    case device
+    /// An AI company, with their own key (`AIAccount`).
+    case key
+}
+
+/// The shared choice. `who` is text, so a choice a newer app made does not make the item unreadable here.
+struct AnswerChoice: Codable, Equatable {
+    var who: String
+    var chosenIn: String
+    var chosen: Date
+}
+
 /// What the app calls itself: this library names no app and no company.
 public struct AppWords: Equatable, Sendable {
     /// This app's name ("Added in …", "Used by …").

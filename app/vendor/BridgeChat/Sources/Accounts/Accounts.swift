@@ -18,6 +18,13 @@ public final class Accounts {
     public private(set) var ai: AIAccount?
     public private(set) var github: GitHubAccount?
     public private(set) var macs = MacSet()
+    /// The person's other AI server, beside the Macs.
+    public private(set) var server: ServerAccount?
+    /// Who answers in every app that has no choice of its own; nil: nobody chose yet (or a newer app chose something unknown here).
+    public private(set) var sharedAnswerer: Answerer?
+    /// "Different in this app": the shared choice does not count here, `ownAnswerer` does.
+    public private(set) var answersDifferently = false
+    public private(set) var ownAnswerer: Answerer?
     /// The apps that have used the shared place, by the names they gave.
     public private(set) var usedBy: [String] = []
     public private(set) var state: State = .ready
@@ -44,6 +51,8 @@ public final class Accounts {
         self.store = store; self.words = words; self.defaults = defaults; self.notice = notice
         if let k = store as? KeychainAccountsStore, k.group == nil { privateWhy = "This build names no shared place." }
         switchedOff = Set(AccountSlot.allCases.filter { defaults.object(forKey: Self.useKey($0)) as? Bool == false })
+        answersDifferently = defaults.bool(forKey: Self.differentKey)
+        ownAnswerer = defaults.string(forKey: Self.ownKey).flatMap(Answerer.init(rawValue:))
         reload()
         notice?.listen { [weak self] in self?.reload(); self?.onHeard?() }
     }
@@ -56,6 +65,43 @@ public final class Accounts {
     public func setUse(_ slot: AccountSlot, _ on: Bool) {
         if on { switchedOff.remove(slot) } else { switchedOff.insert(slot) }
         defaults.set(on, forKey: Self.useKey(slot))
+    }
+
+    // MARK: who answers
+
+    private static let differentKey = "accounts.answers.different", ownKey = "accounts.answers.own"
+    /// Who the person wants to answer in this app.
+    public var answerer: Answerer? { answersDifferently ? ownAnswerer : sharedAnswerer }
+    /// The person's choice: for every app, or for this one alone when it answers differently.
+    public func choose(_ who: Answerer) throws {
+        if answersDifferently { setOwn(who); return }
+        try save(.answers, AnswerChoice(who: who.rawValue, chosenIn: words.app, chosen: Date()))
+        sharedAnswerer = who
+    }
+    /// The switch "Different in this app". On: this app goes on with `who` whatever the others choose. Off: it follows them again.
+    public func answerDifferently(_ on: Bool, with who: Answerer? = nil) {
+        answersDifferently = on
+        if on { defaults.set(true, forKey: Self.differentKey); setOwn(who ?? ownAnswerer ?? sharedAnswerer) }
+        else { defaults.removeObject(forKey: Self.differentKey); setOwn(nil) }
+    }
+    private func setOwn(_ who: Answerer?) {
+        ownAnswerer = who
+        if let who { defaults.set(who.rawValue, forKey: Self.ownKey) } else { defaults.removeObject(forKey: Self.ownKey) }
+    }
+    /// What this app did before the apps shared a choice: it becomes everybody's when nobody has chosen yet. Throws when the
+    /// shared one cannot be read now, so it is never written over. Returns whether there was a choice already.
+    func offerAnswerer(_ who: Answerer?) throws -> Bool {
+        if try load(.answers, AnswerChoice.self) != nil { return true }
+        if let who { try save(.answers, AnswerChoice(who: who.rawValue, chosenIn: words.app, chosen: Date())); sharedAnswerer = who }
+        return false
+    }
+    /// The first meeting of this app's own ways with the shared choice, once: `who` answers here now. Another shared choice
+    /// leaves this app as it is, answering differently. Nothing happens while the shared place cannot be read.
+    public func meetAnswerer(_ who: Answerer?) {
+        let met = "accounts.answers.met" + (isPrivate ? ".private" : "")
+        guard !defaults.bool(forKey: met), let there = try? offerAnswerer(who) else { return }
+        if there, let who, who != sharedAnswerer { answerDifferently(true, with: who) }
+        defaults.set(true, forKey: met)
     }
 
     // MARK: reading
@@ -74,6 +120,8 @@ public final class Accounts {
         take(.ai, AIAccount.self) { if ai != $0 { ai = $0 } }
         take(.github, GitHubAccount.self) { if github != $0 { github = $0 } }
         take(.macs, MacSet.self) { let m = $0 ?? MacSet(); if macs != m { macs = m } }
+        take(.server, ServerAccount.self) { if server != $0 { server = $0 } }
+        take(.answers, AnswerChoice.self) { let w = $0.flatMap { Answerer(rawValue: $0.who) }; if sharedAnswerer != w { sharedAnswerer = w } }
         take(.apps, [String].self) { let a = $0 ?? []; if usedBy != a { usedBy = a } }
         if !locked, !unreadable.contains(.apps), !usedBy.contains(words.app) {
             let all = usedBy + [words.app]
@@ -120,6 +168,12 @@ public final class Accounts {
     public func removeAI() throws { try clear(.ai); ai = nil; settleOld(.ai) }
     func putAI(_ a: AIAccount) throws { try save(.ai, a); ai = a }
 
+    /// The AI server of the person's own, in every app. It takes the place of the one there.
+    public func saveServer(_ a: ServerAccount) throws { try save(.server, a); server = a }
+    public func removeServer() throws { try clear(.server); server = nil }
+
+    /// A token the person made at GitHub and pasted in this app.
+    public func savePastedGitHub(_ token: Secret) throws { try putGitHub(GitHubAccount(login: "", kind: .pasted, token: token)); settleOld(.github) }
     func putGitHub(_ a: GitHubAccount) throws { try save(.github, a); github = a }
     /// Takes GitHub out of every app. GitHub itself still lists the sign-in until the person revokes it there.
     public func signOutGitHub() throws { try clear(.github); github = nil; settleOld(.github) }
@@ -150,6 +204,8 @@ public final class Accounts {
         func attemptEach(_ f: () throws -> Void) { do { try f() } catch { first = first ?? error } }
         attemptEach(removeAI)
         attemptEach(signOutGitHub)
+        attemptEach(removeServer)
+        attemptEach { try clear(.answers); sharedAnswerer = nil }
         attemptEach {
             do { try changeMacs { set in for m in set.macs { set.forget(m.id) } } }
             catch AccountsError.unreadable { try clear(.macs); macs = MacSet() }
@@ -172,7 +228,7 @@ public final class Accounts {
         case .privateOnly(let why): return "Shared place: not used. " + why
         case .lockedForNow: return "Shared place: not readable now"
         case .ready:
-            let n = (ai == nil ? 0 : 1) + (github == nil ? 0 : 1) + macs.macs.count
+            let n = (ai == nil ? 0 : 1) + (github == nil ? 0 : 1) + (server == nil ? 0 : 1) + macs.macs.count
             return "Shared place: ready, \(n) account\(n == 1 ? "" : "s")" + (unreadable.isEmpty ? "" : ", \(unreadable.count) not readable by this version")
         }
     }

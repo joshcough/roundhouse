@@ -11,6 +11,10 @@ module Component.CaptureHelpers
   , lineMs
   , Verdict
   , verdict
+  , joins
+  , placeFrom
+  , Joined
+  , joined
   , Panel
   , panelWords
   , Sheet(..)
@@ -52,7 +56,7 @@ import Component.BoardHelpers (Pane(..))
 import Component.ChatHelpers (Reply, replyBody)
 import Component.ShotHelpers (Shot, captured, maxShots, shotBadge)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString, stringify)
-import Data.Array (catMaybes, drop, filter, length, take)
+import Data.Array (catMaybes, drop, filter, length, null, take)
 import Data.Int (ceil)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, stripPrefix, stripSuffix, trim)
@@ -108,6 +112,31 @@ verdict v = case v.secret of
       words = if full then "Screenshot not added: Chat has " <> show maxShots <> " already" else "Screenshot is in Chat"
     in
       { take: not full, full, line: if v.chatSeen then Nothing else Just { text: words, go: true } }
+
+-- | To-do #3266, the rule: the camera button's picture joins the message he is writing when there are words or a picture
+-- | in its box (blanks are no words); else the sheet comes up. leaving: Send was pressed and what is in the box is on its
+-- | way out already; stuck: a problem page is up, where Chat cannot be reached and the tray does not outlive a reload.
+-- | The shared Swift chat has the same rule (AIWindowModel.captureJoins).
+joins :: forall a. { draft :: String, shots :: Array a, leaving :: Boolean, stuck :: Boolean } -> Boolean
+joins b = not b.leaving && not b.stuck && (trim b.draft /= "" || not (null b.shots))
+
+-- | The tile's place: the sheet's own "From" words, whole, and in short.
+placeFrom :: Origin -> Place
+placeFrom o = (placeOf { sheet: sheetShort <$> o.sheet, lanes: o.lanes }) { whole = originPlaces o }
+
+-- | What became of one that joins. take: it goes into the tray. text: what is said of it. shown: said on the screen too,
+-- | not only to VoiceOver (with Chat in front of him its tile says it). undo: it can be taken off from where he is.
+type Joined = { take :: Boolean, text :: String, shown :: Boolean, undo :: Boolean }
+
+-- | got: there is a picture; hint: what in it is not as he sees it.
+joined :: { got :: Boolean, room :: Int, hint :: Maybe String, chatSeen :: Boolean } -> Joined
+joined j
+  | not j.got = notTaken "No picture was taken: the board could not draw this screen. Take a screenshot the way you always do and attach it to your message."
+  | j.room <= 0 = notTaken ("Screenshot not added: your message already has " <> show maxShots <> " pictures or files, the most it takes.")
+  | otherwise = { take: true, text: "Added to your message" <> maybe "" (". " <> _) j.hint, shown: not j.chatSeen || isJust j.hint, undo: not j.chatSeen }
+
+notTaken :: String -> Joined
+notTaken text = { take: false, text, shown: true, undo: false }
 
 -- ---------------------------------------------------------------- phase 2: the camera button (Component.Capture)
 

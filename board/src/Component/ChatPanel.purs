@@ -40,7 +40,7 @@ import Component.Outbox (pictureFailed)
 import Component.Notices (sign)
 import Component.Unread as Unread
 import Component.VoiceReply (micIcon, replyIcon, voiceBtn)
-import Component.ShotHelpers (FileRef, Shot, fileLines, fileType, outgoingAll, ready, room, shotBadge, shotTrouble, sizeText, trayLabel, trayPictures, trayTroubles)
+import Component.ShotHelpers (FileRef, Shot, fileType, outgoingShots, room, shotBadge, shotTrouble, sizeText, trayLabel, trayPictures, trayTroubles)
 import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
 import Web.Event.Event (EventType(..))
@@ -350,7 +350,7 @@ render p =
               [ HH.text (if p.dictNote /= "" then p.dictNote else "refining…") ]
           else HH.text ""
         , let
-            n = length (outgoingAll (trim p.draft) (ready p.shots) (fileLines p.shots)) -- what Send measures: the words and the pictures' and files' lines
+            n = length (outgoingShots (trim p.draft) p.shots) -- what Send measures: the words and the pictures' and files' lines
           in
             if n > maxChars - 2000 then HH.div [ cls [ "count", clsIf (n > maxChars) "over" ] ] [ HH.text (show n <> " / " <> show maxChars) ] else HH.text ""
         ]

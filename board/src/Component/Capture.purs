@@ -45,7 +45,7 @@ beside camera place close = case camera of
 button :: forall w. String -> Camera -> HH.HTML w Action
 button place { why } =
   HH.button
-    [ HP.id btnId, cls [ "capture-btn" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CaptureTap btnId, HP.disabled (isJust why), testId ("board.capture" <> (if place == "" then "" else "." <> place)), HP.title words, HP.attr (HH.AttrName "aria-label") words ]
+    [ HP.id btnId, cls [ "capture-btn" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HE.onClick \_ -> CaptureTap btnId, HP.disabled (isJust why), testId ("board.capture" <> (if place == "" then "" else "." <> place)), HP.title words, HP.attr (HH.AttrName "aria-label") words ]
     [ SE.svg [ SA.viewBox 0.0 0.0 24.0 24.0, SA.width 24.0, SA.height 24.0, HP.attr (HH.AttrName "aria-hidden") "true" ]
         [ stroke "M3 7.5V5a2 2 0 0 1 2-2h2.5M16.5 3H19a2 2 0 0 1 2 2v2.5M21 16.5V19a2 2 0 0 1-2 2h-2.5M7.5 21H5a2 2 0 0 1-2-2v-2.5"
         , stroke "M7 9.8h1.9l1-1.6h4.2l1 1.6H17a1 1 0 0 1 1 1v4.4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4.4a1 1 0 0 1 1-1z"

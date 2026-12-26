@@ -1,0 +1,2 @@
+- The Screenshot button joins the message you are writing: with words or a picture already in the message box, the screenshot becomes a small picture there, marked with where it is from, and Send sends everything as one message. No window comes up, and typing or dictation goes on. From another tab a line says "Added to your message", with Open and Undo. With an empty box the small window comes up as before.
+- The shared chat package for the other apps does the same with its own message box. A picture that could not be added is kept, with Try again.

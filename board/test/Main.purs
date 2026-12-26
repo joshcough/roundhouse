@@ -88,6 +88,7 @@ import Test.DataFoldSpec as DataFold
 import Test.DetailsSpec as Details
 import Test.RowActionsSpec as RowActions
 import Test.CaptureSpec as Capture
+import Test.ShotJoinsSpec as ShotJoins
 import Test.ShotsSpec as Shots
 import Test.ChatSteadySpec as ChatSteady
 import Test.UploadSpec as Upload
@@ -220,6 +221,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   PlanReply.spec
   Shots.spec
   Capture.spec
+  ShotJoins.spec
   ChatSteady.spec
   Upload.spec
   Links.spec

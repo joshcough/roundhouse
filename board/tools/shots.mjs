@@ -2664,7 +2664,7 @@ async function captureRun(port, out) {
     fresh = false; // from here on what the page keeps stays over a reload
     await open(390, 844, true); mode = "go";
     await tab("chat");
-    await b.evalJs(`(() => { const c = document.getElementById("composer"); c.focus(); document.execCommand("insertText", false, "half typed"); c.blur(); })()`); await sleep(400);
+    // the message box is empty: with words in it the screenshot joins them and there is no sheet (shot-joins.mjs, to-do #3266)
     await tab("agents");
     const W1 = "the chip is cut off " + Date.now();
     await take(); await note(W1); await click("board.capture.send");
@@ -2675,7 +2675,7 @@ async function captureRun(port, out) {
     say(rows.length === 1 && /\n\(shot from: Work, Now; 390 by 844\)\n\(screenshot: \/.*\.jpg\)$/.test(rows[0].text) && !rows[0].replyTo, "one message with the note, the place and the picture", rows);
     await click("board.captureLine.act"); await sleep(1200);
     const chat = await js(`(() => { const m = [...document.querySelectorAll(".bubble.mine:not(.pending)")].pop(); return {draft: localStorage.getItem("board.draft"), tray: document.querySelectorAll(".shot-tray .shot").length, text: m.innerText, pics: m.querySelectorAll(".pic img").length}; })()`);
-    say(chat.draft === "half typed" && chat.tray === 0, "the half-typed message and the tray are as they were", chat);
+    say(!chat.draft && chat.tray === 0, "the message box and the tray are as they were", chat);
     say(chat.pics === 1 && chat.text.includes("From Work, Now") && !chat.text.includes("shot from"), "Chat shows the picture and From Work, Now", chat);
     await png("capture-chat-390.png");
 
@@ -2703,7 +2703,7 @@ async function captureRun(port, out) {
     await take(); await note(W3); await click("board.capture.send");
     say(await until(`/^Screenshot not sent, but kept: /.test((${q("board.captureLine.text")} || {}).innerText || "")`), "the bridge says no: the line keeps it", await line());
     await png("capture-refused-390.png");
-    say(await js(`localStorage.getItem("board.draft") === "half typed"`), "and its words never go into the message box");
+    say(await js(`!localStorage.getItem("board.draft")`), "and its words never go into the message box");
     mode = "go"; await click("board.captureLine.act");
     say(await until(`/^Sent to Claude/.test((${q("board.captureLine.text")} || {}).innerText || "")`), "Try again sends it", await line());
     rows = await sent(W3); say(rows.length === 1, "once", rows);

@@ -58,6 +58,7 @@ import Test.JobPartsSpec as JobParts
 import Test.TodoTimesSpec as TodoTimes
 import Test.TodoPicturesSpec as TodoPictures
 import Test.PicViewerSpec as PicViewer
+import Test.PickMenuSpec as PickMenu
 import Test.TodoStepsSpec as TodoSteps
 import Test.TodoFinishSpec as TodoFinish
 import Test.TodoTurnSpec as TodoTurn
@@ -146,6 +147,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   TodoTimes.spec
   TodoPictures.spec
   PicViewer.spec
+  PickMenu.spec
   TodoSteps.spec
   TodoFinish.spec
   TodoTurn.spec

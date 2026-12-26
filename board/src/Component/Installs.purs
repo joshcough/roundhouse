@@ -18,6 +18,7 @@ import Prelude
 import Bridge.Types.Installs (Change(..), Installs, Ready, When(..), allWhen, whenKey)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.Menu as Menu
 import Component.SideLine as SideLine
 import Component.View (testId)
 import Data.Array (all, concatMap, elem, filter, find, length, nub, nubByEq, null, sortWith)
@@ -209,8 +210,6 @@ card v i =
     in
       HH.label [ cls [ "settings-pick" ] ]
         [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text (x.app <> " on " <> x.device) ]
-        , HH.select [ HE.onValueChange \k -> InstallsSet (ChooseFor x (find (\w -> whenKey w == k) allWhen)), testId ("board.installs.for." <> x.app <> "." <> x.device) ]
-            ( [ HH.option [ HP.value "", HP.selected (now' == Nothing) ] [ HH.text "As chosen above" ] ]
-                <> map (\w -> HH.option [ HP.value (whenKey w), HP.selected (now' == Just w) ] [ HH.text (label w) ]) allWhen
-            )
+        , Menu.pick (Menu.saying (x.app <> " on " <> x.device) (maybe "" whenKey now') ("board.installs.for." <> x.app <> "." <> x.device)) (\k -> InstallsSet (ChooseFor x (find (\w -> whenKey w == k) allWhen)))
+            ([ Menu.row "" "As chosen above" ] <> map (\w -> Menu.row (whenKey w) (label w)) allWhen)
         ]

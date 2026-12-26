@@ -32,7 +32,10 @@ public struct CaptureButton<Style: ButtonStyle>: View {
     public var body: some View {
         #if canImport(UIKit)
         if model.captureOffered {
-            Button { model.capture.take(text: size) } label: {
+            Button {
+                // a moment for the button to come up again: the picture is the screen as it was, without a pressed button
+                Task { try? await Task.sleep(for: .milliseconds(120)); model.capture.take(text: size) }
+            } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "camera.viewfinder")
                     if says { Text(CaptureWords.short).lineLimit(1).fixedSize() }
@@ -81,8 +84,11 @@ struct CaptureSheet: View {
     @FocusState private var noting: Bool
     /// The height over the buttons: with the keyboard up the picture gives way, so that the note is whole.
     @State private var room = 600.0
+    @Environment(\.dynamicTypeSize) private var size
 
     private var shot: CaptureToChat.Shot? { capture.shot ?? kept }
+    /// Room for a bigger note under the whole picture.
+    private var tall: Bool { room >= 556 && !size.isAccessibilitySize }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -135,7 +141,7 @@ struct CaptureSheet: View {
             }
             TextField("", text: Binding(get: { capture.note }, set: { capture.note = $0 }),
                       prompt: Text(CaptureWords.note).foregroundStyle(Night.dim), axis: .vertical)
-                .lineLimit(2...6).font(.body).foregroundStyle(Night.text).tint(Night.accentText).focused($noting)
+                .lineLimit((tall ? 4 : 2)...6).font(.body).foregroundStyle(capture.phase == .sent ? Night.dim : Night.text).tint(Night.accentText).focused($noting)
                 .padding(10).frame(minHeight: 44)
                 .background(Night.bg, in: RoundedRectangle(cornerRadius: Night.radius))
                 .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(noting ? Night.accent : Night.grid, lineWidth: 1))

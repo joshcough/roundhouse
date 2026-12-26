@@ -18,7 +18,10 @@ public enum CaptureWords {
     public static let covered = "A password or code on the screen is covered in this picture."
     public static let noPicture = "No picture could be taken. Close this and tap Screenshot again."
     public static func from(_ place: String) -> String { "From: " + place }
-    public static func notSent(_ why: String) -> String { "Not sent: " + why }
+    /// It always goes to his Mac, so an "AI server" that is away is called that here.
+    public static func notSent(_ why: String) -> String {
+        "Not sent: " + (why == BridgeError.unreachable.words ? "your Mac is not answering. Is it on?" : why)
+    }
 
     /// The most characters inside a "(shot from: …)" line: the board's `fromMax`.
     public static let fromMax = 200

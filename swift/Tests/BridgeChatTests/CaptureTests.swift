@@ -99,6 +99,7 @@ final class CaptureTests: XCTestCase {
         m.capture.send(); await settled(m.capture)
         guard case .failed(let why) = m.capture.phase else { return XCTFail("\(m.capture.phase)") }
         XCTAssertEqual(why, BridgeError.unreachable.words)
+        XCTAssertEqual(CaptureWords.notSent(why), "Not sent: your Mac is not answering. Is it on?")
         XCTAssertEqual(m.capture.note, "look"); XCTAssertNotNil(m.capture.shot?.picture); XCTAssertTrue(m.capture.canSend)
         XCTAssertEqual(m.draft, "mine"); XCTAssertNil(m.waiting, "nothing waits in the box to be sent later")
         try stub.goOnline()

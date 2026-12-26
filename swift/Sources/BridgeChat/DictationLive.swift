@@ -55,6 +55,7 @@ public struct DictationLiveText: Equatable, Sendable {
             }
             volatile = Self.join(x.text, volatile)
         }
+        early = nil   // a final about later sound: the ones before it stand
         let was = volatile, wasEnd = volatileEnd
         volatile = ""; volatileEnd = nil
         done = Self.join(done, Self.settled(text, was: was))

@@ -245,6 +245,8 @@ final class DictationWordsTests: XCTestCase {
         XCTAssertEqual(k("I don't", "Don't buy it"), "I don't buy it")
         XCTAssertEqual(k("The agent is stuck on the", "The agents stuck on the board"), "The agents stuck on the board", "the start is there, said differently: nothing doubles")
         XCTAssertEqual(k("That is fine I like that", "That's fine, I like that."), "That's fine, I like that.")
+        XCTAssertEqual(k("I don't wanna buy a pack I think", "Wanna buy a pack I think"), "I don't wanna buy a pack I think", "a second I later on is not the lost one")
+        XCTAssertEqual(k("I wanna buy a pack and I think", "Wanna buy a pack and I think"), "I wanna buy a pack and I think")
         XCTAssertEqual(k("You want that", "That you want"), "That you want")
         XCTAssertEqual(k("I want the board", "I want the blue board"), "I want the blue board", "a revision stands")
         XCTAssertEqual(k("The bored is wrong", "The board is wrong"), "The board is wrong")

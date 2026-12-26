@@ -287,22 +287,6 @@ a { color: var(--accent); }
 @keyframes watcher-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .watcher-running .watcher-dot { animation: none; } }
 .watcher-row .row-btn { cursor: pointer; }
-/* story #569: the Processes list. Whose job it is comes first, then what runs for it; its state at the right, wrapping under the job on a narrow lane */
-.process-line { font-size: calc(13px * var(--ts, 1)); font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--dim); } .process-line.trouble { color: var(--bad); font-weight: 600; } .process-line.trouble.quiet { color: var(--warn); }
-.process-main { display: flex; align-items: center; gap: 10px; }
-.process-main > .watcher-dot { align-self: flex-start; margin-top: .5em; width: 9px; height: 9px; }
-.process-text { flex: 1 1 auto; min-width: 0; }
-.process-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
-.process-about { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
-.process-ref { font-weight: 400; font-size: calc(13px * var(--ts, 1)); color: var(--dim); }
-.process-status { white-space: nowrap; font-size: calc(13px * var(--ts, 1)); color: var(--dim); }
-.process-cmd, .process-note { font-size: calc(13px * var(--ts, 1)); color: var(--dim); overflow-wrap: anywhere; }
-.process-cmd { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.chip.process-stop { flex: none; min-height: 36px; padding: 0 14px; font-size: calc(13px * var(--ts, 1)); border-radius: 10px; } .row.process-row { padding-top: 6px; padding-bottom: 6px; } @media (pointer: coarse), (max-width: 1023px) { .chip.process-stop { min-height: 44px; min-width: 60px; } }
-.process-ok .watcher-dot { background: var(--ok); }
-.process-warn .watcher-dot { background: var(--warn); } .process-warn .process-status { color: var(--warn); font-weight: 600; }
-.process-bad .watcher-dot { background: var(--bad); } .process-bad .process-status { color: var(--bad); font-weight: 600; }
-.process-bad .process-note, .process-warn .process-note { color: var(--text); }
 .watcher-row.watcher-error .jobstatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .row .src-tag.worker-watcher .src-kind { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--grid)); }
 /* the watchers' dot: red when one is failing, amber when one is late, green when fine */
@@ -454,7 +438,7 @@ ol.agent-steps li.now .now-tag { color: var(--dim); font-weight: 400; }
 .row.todo .wait-why.warn, .row.todo .wait-why .warn, .row.todo .wait-why .warn .why-link { color: var(--warn); }
 .row-head > .why-full { flex: 1 0 100%; order: 0; padding: 2px 0 4px 34px; font-size: calc(14px * var(--ts, 1)); color: var(--text); }
 .group .group-note { font-weight: 400; text-transform: none; letter-spacing: normal; color: var(--dim); }
-.row.todo { scroll-margin-top: 64px; } /* a jump to a row lands with its title clear of the lane's sticky bar */
+.row.todo, .row.agent { scroll-margin-top: 72px; } /* a jump to a row lands with its title clear of the lane's sticky bar */
 .row.todo .row-meta .chip.unblocks { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.todo .why-full .why-line { padding: 1px 0; overflow-wrap: anywhere; }
 .row.todo .why-link { color: var(--text); font: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
@@ -3046,6 +3030,15 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 .story-parts { list-style: none; margin: 4px 0 0; padding: 0; font-size: calc(14px * var(--ts, 1)); display: flex; flex-direction: column; gap: 6px; }
 .story-parts li { display: flex; gap: 8px; } .story-parts li.done { color: var(--dim); }
 .story-parts .mark { flex: none; width: 1.1em; text-align: center; color: var(--dim); } .story-parts li.done .mark { color: var(--ok); }
+/* story #569, to-do #3347: the Processes list, drawn as the background jobs: what runs, then for which story, which gives the room */
+.process-red { color: var(--bad); font-weight: 600; } .process-orange { color: var(--warn); font-weight: 600; }
+[data-testid="ai.agents.processes.line"] > span { white-space: nowrap; } /* a heading that wraps does so between two counts */
+.process-hint, .process-said { font-size: calc(13px * var(--ts, 1)); padding: 0 2px; }
+.process > .slim-btn > .slim-name { flex: 0 1 auto; } .process > .slim-btn > .slim-facts { flex: 1 1 0; min-width: 0; }
+.process .slim-owner { flex: 1 1 0; } .process .slim-alert { flex: none; }
+.process-cmd { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.process .links .fact { gap: 0 8px; } .process .links .fact .k { flex-basis: 100%; } .process .links .fact + .fact { margin-top: 6px; } /* every fact under its word: none beside it */
+@container work-rows (max-width: 480px) { .process .slim-alert { order: 0; } .process .slim-owner { order: 4; } }
 /* the background jobs: a quiet heading like the groups', their lines under it */
 .bg-jobs-hint { font-size: calc(12px * var(--ts, 1)); color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Huge text in the narrowest lane: the bar gives its room to the words (the count says the same) */

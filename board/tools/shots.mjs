@@ -2471,7 +2471,7 @@ async function uploadsRun(port, out, mac = 0) {
       for (let i = 0; i < 600; i++) {
         const t = await tiles();
         t.forEach((x, k) => { const m = /^(\d+)%$/.exec(x.words); if (m && seen[k]) seen[k].push(+m[1]); });
-        if (!mid && t.some(x => /^([1-9]\d?)%$/.test(x.words) && +x.words.slice(0, -1) >= 5)) { mid = true; await shot(`up-${w}-1-progress.png`); say(t.every(x => x.w >= 70 && x.w <= 76 && x.h >= 70 && x.h <= 76), `${w}: each tile is square (${t.map(x => x.w + "x" + x.h).join(", ")})`, t); say(t.every(x => x.xw >= 44 && x.xh >= 44 && x.xIn), `${w}: each take-off is a real 44 px button inside its tile`, t); say(t.every(x => !x.clipped), `${w}: the tile's words fit (${t.map(x => x.words).join(", ")})`, t); }
+        if (!mid && t.some(x => /^([1-9]\d?)%$/.test(x.words) && +x.words.slice(0, -1) >= 5)) { mid = true; await shot(`up-${w}-1-progress.png`); say(t.every(x => x.w >= 94 && x.w <= 100 && x.h >= 94 && x.h <= 100), `${w}: each tile is square (${t.map(x => x.w + "x" + x.h).join(", ")})`, t); say(t.every(x => x.xw >= 44 && x.xh >= 44 && x.xIn), `${w}: each take-off is a real 44 px button inside its tile`, t); say(t.every(x => !x.clipped), `${w}: the tile's words fit (${t.map(x => x.words).join(", ")})`, t); }
         if (mid && !asked && seen.every(s => s.length)) {
           asked = true;
           // 2. Send while they go: the message waits for them

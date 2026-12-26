@@ -88,6 +88,20 @@ export const pointerOrFocusIn = sel => () => {
 // The control the keyboard is on (its test id, "" for none), and the focus put back on one after a redraw took it away
 // (a button disabled while its tick is on its way loses the focus to the page).
 export const focusedTestId = () => { try { const a = document.activeElement; return (a && a.matches(":focus-visible") && a.dataset && a.dataset.testid) || ""; } catch (_) { return ""; } };
+// To-do #3293 (UI review): the focus put on a control a tap just drew (its ring only where the browser shows one: a keyboard).
+export const focusTestId = id => () => { try { const el = document.querySelector('[data-testid="' + CSS.escape(id) + '"]'); if (el) el.focus({preventScroll: true}); } catch (_) {} };
+// An opened Work row (or the question in it) scrolled into view by the least scroll, never its top above the lane's
+// pinned bar; one that is closed, or is all in view, moves nothing.
+export const revealWorkRow = id => () => {
+  try {
+    const el = document.querySelector('[data-testid="' + CSS.escape(id) + '"]');
+    if (!el || (el.classList.contains("slim") && !el.classList.contains("open"))) return;
+    const lane = el.closest(".pane"); if (!lane) return;
+    const r = el.getBoundingClientRect(), l = lane.getBoundingClientRect(), bar = lane.querySelector(".work-bar");
+    const by = Math.min(r.bottom + 12 - Math.min(l.bottom, innerHeight), r.top - l.top - (bar ? bar.offsetHeight : 0) - 6);
+    if (by > 0) lane.scrollTop += by;
+  } catch (_) {}
+};
 export const refocusTestId = id => () => {
   try {
     const a = document.activeElement;

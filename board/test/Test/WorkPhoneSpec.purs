@@ -9,7 +9,7 @@ import Prelude
 import Bridge.Types.Agent (Agent)
 import Component.AgentsHelpers (backgroundCard, backgroundLine, phoneCards, ticketCards, ticketOf, tree)
 import Component.AgentsPanel as AgentsPanel
-import Data.Array (elem, elemIndex, filter, length)
+import Data.Array (elem, elemIndex, filter)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -64,23 +64,17 @@ spec = describe "Work on a phone (to-do #2269)" do
     map (\x -> at o x > at o "testid=ai.agents.bg.working") [ "testid=ai.agents.row.b1", "testid=ai.agents.row.b2", "testid=ai.agents.row.b3" ] `shouldEqual` [ true, true, true ]
     -- the panel's filter has words: the line is open, so a match is never folded away
     elem "testid=ai.agents.row.b2" (htmlFacts (AgentsPanel.renderPhone phone [] [] ((props rows) { filter = "Wait" }))) `shouldEqual` true
-  it "a wide screen is unchanged: no folded line, no ⋯, the rows' buttons in view" do
+  it "a wide screen is unchanged: no folded line, the stuck card first" do
     let
       f = htmlFacts (AgentsPanel.renderWithFilters false [] [] (props rows))
     elem "testid=ai.agents.bg.working" f `shouldEqual` false
     (at f "testid=ai.agents.row.b1" < at f "testid=ai.agents.row.w1") `shouldEqual` true
-    length (filter (\x -> x == "testid=ai.agents.more.w1" || x == "testid=ai.agents.ticket.working.todo:41.more") f) `shouldEqual` 0
-    map (\x -> elem x f) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.ticket.working.todo:41.reply", "testid=ai.agents.ticket.working.todo:41.open" ] `shouldEqual` [ true, true, true ]
-  it "on a phone a row's buttons sit behind its ⋯, one open at a time; a card's one button, Reply, is on its head (to-do #2663)" do
+    -- to-do #3293: at any width a running job is its line, its buttons in it once it is opened
+    let o = htmlFacts (AgentsPanel.renderWithFilters false [] [] ((props rows) { open = [ "w1" ] }))
+    map (\x -> { shut: elem x f, open: elem x o }) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.for.w1.todo.41" ] `shouldEqual` [ { shut: false, open: true }, { shut: false, open: true } ]
+  it "on a phone a running job is the same line: no ⋯, its buttons in it once it is opened; an agent on no to-do is never folded away" do
     let
-      shut = htmlFacts (AgentsPanel.renderPhone phone [] [] (props rows))
-      rowOpen = htmlFacts (AgentsPanel.renderPhone phone { menu = Just "agent:w1" } [] [] (props rows))
-      ids = [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.ticket.working.todo:41.reply", "testid=ai.agents.ticket.working.todo:41.open" ]
-    map (\x -> elem x shut) [ "testid=ai.agents.more.w1", "testid=ai.agents.ticket.working.todo:41.more" ] `shouldEqual` [ true, false ]
-    map (\x -> elem x shut) ids `shouldEqual` [ false, true, true ] -- to-do #2307: the card's #41 link is always in view
-    map (\x -> elem x rowOpen) ([ "testid=ai.agents.menu.w1" ] <> ids) `shouldEqual` [ true, true, true, true ]
-    elem "text=Reply" shut `shouldEqual` true
-  it "an opened row keeps its ⋯ on a phone" do
-    let
-      f = htmlFacts (AgentsPanel.renderPhone phone [] [] ((props rows) { open = [ "w1" ] }))
-    map (\x -> elem x f) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.more.w1" ] `shouldEqual` [ false, true ]
+      shut = htmlFacts (AgentsPanel.renderPhone phone [] [] (props (rows <> [ loose ])))
+      open = htmlFacts (AgentsPanel.renderPhone phone [] [] ((props rows) { open = [ "w1" ] }))
+    map (\x -> elem x shut) [ "testid=ai.agents.row.w1", "testid=ai.agents.row.o1", "text=(3)", "testid=ai.agents.more.w1", "testid=ai.agents.sideReply.w1" ] `shouldEqual` [ true, true, true, false, false ]
+    map (\x -> elem x open) [ "testid=ai.agents.sideReply.w1", "testid=ai.agents.sideReply.w1.voice", "testid=ai.agents.more.w1" ] `shouldEqual` [ true, true, false ]

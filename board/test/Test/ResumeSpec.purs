@@ -35,7 +35,7 @@ paused id extra = parse ("""{"id": """ <> show id <> """, "label": "Scroll fix",
 
 props :: Array Agent -> Maybe String -> Array String -> AgentsPanel.Props
 props agents stopAsk resumeSending =
-  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [], images: M.empty, changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending, wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], jira: { host: Nothing, rows: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: M.empty, changeOne: "MR" }
+  { refs: refCtx false [] false [], agents, work, tab: "now", finished: Nothing, scope: Nothing, counts: Nothing, olderMore: false, now: 0.0, dismissed: [], tz: 0.0, filter: "", search: "", cursor: Nothing, flash: Nothing, loaded: true, open: [ "w1", "w2", "w3" ], images: M.empty, changes: [], todos: [], wrongAsk: Nothing, stopAsk, wrongSending: [], resumeSending, wrongNote: Nothing, stories: M.empty, ask: { now: 0.0, asking: [] }, storyList: [], jira: { host: Nothing, rows: [] }, askNote: Nothing, outputs: M.empty, diffDrafts: M.empty, changeOne: "MR" }
 
 classes :: String -> HH.HTML Unit Action -> Array String
 classes id h = split (Pattern " ") (classOfImpl id h)
@@ -48,7 +48,7 @@ spec = describe "Resume on a paused agent row, a red Stop it, one time format (t
       lapsed = """, "actions": ["resume", "stop"], "request": {"action": "resume", "lapsed": true, "line": "Resume request not answered in 10 min · tap Resume to ask again"}"""
     map (map resumable) [ paused "w1" """, "actions": ["resume", "stop"]""", paused "w1" """, "actions": ["stop"]""", paused "w1" "", paused "a/b" """, "actions": ["resume"]""", paused "w1" open, paused "w1" lapsed ]
       `shouldEqual` [ Just true, Just false, Just false, Just false, Just false, Just true ]
-  it "the closed paused row shows Resume beside Stop; while it sends or waits it reads Resuming... and cannot be tapped again" do
+  it "the opened paused row shows Resume beside Stop; while it sends or waits it reads Resuming... and cannot be tapped again" do
     let
       rows = catMaybes [ paused "w1" """, "actions": ["resume", "stop"]""", paused "w2" """, "actions": ["resume", "stop"], "request": {"action": "resume", "lapsed": false, "line": "Resume requested · waiting for Claude"}""" ]
       f = htmlFacts (AgentsPanel.render [] (props rows Nothing []))

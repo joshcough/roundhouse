@@ -46,14 +46,13 @@ spec = describe "A sent-back worker's card says which step it is on (issue #434)
   it "the sent-back line names when and why; none when it was never sent back" do
     map (sentBackLine 0.0 0.0) (catMaybes [ row "w1" "running" (steps <> sentBack), row "w2" "running" steps ])
       `shouldEqual` [ Just "Sent back by Claude 12:00 AM: CI failed on the lint step: fix it.", Nothing ]
-  it "the card draws the line closed, and opened the ring on the step it is on and the earlier run's steps apart" do
+  it "the opened row draws the line, the ring on the step it is on and the earlier run's steps apart" do
     let
       rows = catMaybes [ row "w1" "running" (steps <> sentBack) ]
-      closed = htmlFacts (AgentsPanel.render [] (props rows []))
-      opened = htmlFacts (AgentsPanel.render [] (props rows [ "w1" ]))
+      opened = htmlFacts (AgentsPanel.render [] (props rows [ "w1", "more:w1" ]))
       texts f = catMaybes (map (stripPrefix (Pattern "text=")) f)
-    elem "testid=ai.agents.sentBack.w1" closed `shouldEqual` true
-    elem "Sent back by Claude 12:00 AM: CI failed on the lint step: fix it." (texts closed) `shouldEqual` true
+    elem "testid=ai.agents.sentBack.w1" opened `shouldEqual` true
+    elem "Sent back by Claude 12:00 AM: CI failed on the lint step: fix it." (texts opened) `shouldEqual` true
     map (\x -> elem x opened) [ "testid=ai.agents.stepNow.w1", "testid=ai.agents.pastSteps.w1", "text=Before it was sent back", "text= · in progress", "text= · not finished", "text=Report before it was sent back" ]
       `shouldEqual` [ true, true, true, true, true, true ]
     filter (_ == "testid=ai.agents.stepNow.w1") opened `shouldEqual` [ "testid=ai.agents.stepNow.w1" ]

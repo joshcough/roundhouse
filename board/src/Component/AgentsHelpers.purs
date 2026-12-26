@@ -109,12 +109,10 @@ module Component.AgentsHelpers
   , commitLine
   , cardExtra
   , ticketFolded
-  , toggleTicketFold
   , finishedFolds
   , toggleFinishedOpen
   , cardEntries
   , isHelper
-  , workIds
   , finishedIds
   ) where
 
@@ -171,7 +169,7 @@ workRows showSystem = if showSystem then identity else filter (not <<< _.system)
 -- | off (board.workKindsOff; none: all shown), the hidden labels (board.workHidden: "Hide rows like this", keyed by
 -- | hideKey) and whether the hidden rows are shown for now (not kept).
 -- | `jobFolds` (msg #806, board.workJobFolds): the agents whose Job rows he folded ("-id") or unfolded ("+id") by hand.
--- | `ticketFolds` (story #282, board.workTicketFolds): the ticket cards he folded ("-key"); a card is open by default.
+-- | `ticketFolds` (story #282): Finished's cards as folds (finishedFolds makes them; never kept).
 -- | `finishedOpen` (msg #1840): the Finished cards he opened this session (not kept); a Finished card starts folded.
 type WorkView = { kindsOff :: Array String, hidden :: Array String, reveal :: Boolean, jobFolds :: Array String, ticketFolds :: Array String, finishedOpen :: Array String }
 
@@ -1100,7 +1098,7 @@ cardExtra c = case c.ticket of
       else if t.kind == "todo" then Just ("+ " <> list)
       else Just ((if length nums == 1 then "To-do " else "To-dos ") <> list)
 
--- | board.workTicketFolds (the same "+key" / "-key" lines as workJobFolds): a card is open unless he folded it.
+-- | Is a Finished card folded (`ticketFolds`: finishedFolds'). To-do #3293: a group under Now never folds.
 ticketFolded :: WorkView -> String -> Boolean
 ticketFolded v k = elem ("-" <> k) v.ticketFolds || (elem "*" v.ticketFolds && not (elem ("+" <> k) v.ticketFolds))
 
@@ -1112,9 +1110,6 @@ finishedFolds v = v { ticketFolds = [ "*" ] <> map ("+" <> _) v.finishedOpen }
 toggleFinishedOpen :: String -> Array String -> Array String
 toggleFinishedOpen k ks = if elem k ks then filter (_ /= k) ks else takeEnd 200 (snoc ks k)
 
-toggleTicketFold :: String -> WorkView -> Array String
-toggleTicketFold k v = takeEnd 200 (filter (\x -> x /= "+" <> k && x /= "-" <> k) v.ticketFolds <> (if ticketFolded v k then [] else [ "-" <> k ]))
-
 -- | A card's entries as drawn: all of them, or while folded only the loud ones (they never hide).
 cardEntries :: WorkView -> Card -> Array Entry
 cardEntries v c = case c.ticket of
@@ -1125,11 +1120,6 @@ cardEntries v c = case c.ticket of
   -- whose own jobs hold one (jobsFold's loud rows)
   noisy a = kept a || failedJob a
   loud e = any noisy ([ e.fold.lead ] <> e.fold.same) || not (null (jobsFold e.kids).loud)
-
--- | The row ids of a Now list in screen order with its ticket cards (the cursor walks them): a folded card's agents are
--- | left out, as a folded agent's quiet jobs are.
-workIds :: WorkView -> (Agent -> Maybe Ticket) -> Array Agent -> Array String
-workIds v tk rows = concatMap (\(Tuple g _) -> cardIds v (ticketCards tk (tree rows g))) groups
 
 -- | The row ids of Finished in screen order (finishedCards), the same way.
 finishedIds :: WorkView -> (Agent -> Maybe Ticket) -> Array Agent -> Array String

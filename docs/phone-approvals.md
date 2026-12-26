@@ -108,6 +108,7 @@ polled: a message reaches the other end as soon as it is posted. The phone sends
 the board is on its screen); while it watches, the bridge reads the board's paths itself every 2 s, on the Mac, and when
 any changed it sends one `changed {paths}` (at most one every 5 s). The phone answers the board's reads from its copy
 until `changed` names that path, or the phone sends something itself, so a board that is open but quiet costs nothing.
+Two apps on one pairing each have a watch of their own (the pairing and the app name it), so both hear what changed.
 If a socket cannot be opened (ntfy.sh, or a relay deployed before this), both ends poll as before: the bridge every
 second while the phone is active (every 6 s on ntfy.sh), else every 5 s (15 s on ntfy.sh).
 

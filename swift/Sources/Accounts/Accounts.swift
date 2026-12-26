@@ -33,6 +33,8 @@ public final class Accounts {
     @ObservationIgnored var old = OldItems()
     @ObservationIgnored private var privateWhy: String?
     private var switchedOff: Set<AccountSlot> = []
+    /// Runs after a `reload()` that came by itself: this app came to the front, or another app changed something.
+    @ObservationIgnored public var onHeard: (@MainActor () -> Void)?
 
     /// `defaults` keeps this app's switches and what has been moved in: never an account.
     public convenience init(store: AccountsStore, words: AppWords, defaults: UserDefaults = .standard) {
@@ -43,7 +45,7 @@ public final class Accounts {
         if let k = store as? KeychainAccountsStore, k.group == nil { privateWhy = "This build names no shared place." }
         switchedOff = Set(AccountSlot.allCases.filter { defaults.object(forKey: Self.useKey($0)) as? Bool == false })
         reload()
-        notice?.listen { [weak self] in self?.reload() }
+        notice?.listen { [weak self] in self?.reload(); self?.onHeard?() }
     }
 
     // MARK: this app's switches

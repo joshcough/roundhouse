@@ -161,6 +161,25 @@ public final class BridgeProfiles: ObservableObject {
     /// After a switch, with the profile just left (story #325: the app tells that bridge to stop pushing the Live Activity).
     public var onSwitch: ((_ left: BridgeProfile) -> Void)?
 
+    /// The list was changed in this app, and which profile was deleted when one was (SharedMacs). nil: nobody shares it.
+    var onEdit: ((_ deleted: UUID?) -> Void)?
+
+    /// What came from the person's other apps (SharedMacs). The live profile stays the live one; its new address, token or
+    /// pairing go where the app reads them. Never told to `onEdit`.
+    func take(_ edit: (inout BridgeProfileList) -> Void) {
+        let was = active
+        var next = list
+        edit(&next)
+        next.active = was.id
+        guard next != list, let p = next.profiles.first(where: { $0.id == was.id }) else { return }
+        list = next
+        if p.url != was.url { set(Self.urlKey, p.url) }
+        if p.token != was.token { set(Self.tokenKey, p.token) }
+        if p.pairing != was.pairing { do { try link.adopt(p.pairing) } catch { self.error = "The pairing for \(p.name) could not be read: pair again." } }
+        save()
+        if (p.url, p.token) != (was.url, was.token) { NativeRelay.shared.road.addressChanged() }
+    }
+
     public var profiles: [BridgeProfile] { list.profiles }
     public var activeID: UUID { list.active }
     public var active: BridgeProfile { list.profiles.first { $0.id == list.active } ?? list.profiles[0] }
@@ -303,7 +322,7 @@ public final class BridgeProfiles: ObservableObject {
     /// Deletes a profile that is not live (switch first); its pairing keys go with it.
     public func remove(_ id: UUID) {
         guard id != list.active else { return }
-        list.profiles.removeAll { $0.id == id }; persist()
+        list.profiles.removeAll { $0.id == id }; persist(deleted: id)
     }
 
     /// The board's Edit (to-do #352): a new name, and for a direct profile a new address and token (nil keeps each).
@@ -328,16 +347,17 @@ public final class BridgeProfiles: ObservableObject {
         return false
     }
 
-    func uniqueName(_ name: String, fallback: String, except: UUID? = nil) -> String {
+    func uniqueName(_ name: String, fallback: String, except: UUID? = nil, among: [BridgeProfile]? = nil) -> String {
         let base = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let taken = Set(list.profiles.filter { $0.id != except }.map { $0.name.lowercased() })
+        let taken = Set((among ?? list.profiles).filter { $0.id != except }.map { $0.name.lowercased() })
         var n = base, k = 2
         while taken.contains(n.lowercased()) { n = "\(base) \(k)"; k += 1 }
         return n
     }
 
     private func set(_ key: String, _ v: String) { if v.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(v, forKey: key) } }
-    private func persist() {
+    private func persist(deleted: UUID? = nil) { save(); onEdit?(deleted) }
+    private func save() {
         do { try store.save(list); error = nil } catch { self.error = "Profiles not saved to the Keychain (\((error as NSError).code)): they last until the app quits." }
     }
 }

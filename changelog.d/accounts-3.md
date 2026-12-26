@@ -1,0 +1,2 @@
+- Swift: `SharedMacs` joins an app's list of Macs with the ones all the apps of a team share (`Accounts`): a Mac added, edited or deleted in one app is so in the others, with its notifications off where it came from another app, and the Mac an app is talking to stays until its next start. The relay pairing is not shared yet (`SharedMacs.sharesRelayPairing`), so a Mac without an address stays with its own app. No app uses it yet.
+- Two apps of one device on the same pairing both hear at once what changed on the board: the bridge keeps one watch per app, not one per device.

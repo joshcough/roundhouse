@@ -390,7 +390,7 @@ import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} fr
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, deviceKindOf, DEVICE_KIND_HEADER, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
-import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch, lanUrls} from "./phonerelay.mjs";
+import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch, watchBook, lanUrls} from "./phonerelay.mjs";
 import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
 import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
@@ -3386,7 +3386,7 @@ function phoneForgetNow(id, who) {
   const names = PHONE.forget(id);
   if (!names.length) return;
   for (const [aid, x] of phoneSent) { x.phs.delete(id); if (!x.phs.size) phoneSent.delete(aid); }
-  const w = pushWatches.get(id); if (w) { w.stop(); pushWatches.delete(id); }
+  pushWatches.forget(id);
   asksLog({ev: "device-forgotten", who, device: names.join(", ")});
   console.log(`phone relay: forgot ${names.map(n => '"' + n + '"').join(", ")} (from the ${who}); ${PHONE.devices().length} paired`);
 }
@@ -3402,26 +3402,19 @@ if (RPC_SECRET) PHONE.on("admin", async (b, env, dev) => { // signed by the appr
 });
 // The phone's board watches instead of polling (bridge/phonerelay.mjs changeWatch): while it does, this bridge reads the
 // board's paths itself every 2 s and sends one `changed` when any moved. BRIDGE_PHONE_PUSH_MS: tests only.
-// Each device watches on its own (to-do #341): one changeWatch per device pid, with that device's app, sending to it alone.
-const pushWatches = new Map(); // pid → {w, app}
-function pushWatchFor(pid, app) {
-  const had = pushWatches.get(pid);
-  if (had && had.app === app) return had.w;
-  if (had) had.w.stop();
-  const w = changeWatch({checkMs: +process.env.BRIDGE_PHONE_PUSH_MS || undefined, minMs: process.env.BRIDGE_PHONE_PUSH_MS ? 0 : undefined, log: m => console.log(m),
-    read: p => rpcLoopback({method: "GET", path: p, app, body: null}).then(r => r.status === 200 ? r.buf : null),
-    send: b => PHONE.send("changed", b, pid)});
-  pushWatches.set(pid, {w, app});
-  return w;
-}
+// Each device watches on its own (to-do #341), and each app on it (watchBook): one changeWatch per device pid and app,
+// sending to that device alone. Two apps on one pairing both hear a `changed`; each asks again only for what it holds.
+const pushWatches = watchBook((pid, app) => changeWatch({checkMs: +process.env.BRIDGE_PHONE_PUSH_MS || undefined, minMs: process.env.BRIDGE_PHONE_PUSH_MS ? 0 : undefined, log: m => console.log(m),
+  read: p => rpcLoopback({method: "GET", path: p, app, body: null}).then(r => r.status === 200 ? r.buf : null),
+  send: b => PHONE.send("changed", b, pid)}));
 // Just started: whatever the phones hold may be old and nothing is watched yet. One `changed` ["*"] to each says so (a
 // phone drops its copies and watches again).
 if (RPC_SECRET) setTimeout(() => { for (const d of PHONE.devices()) if (rpcVia(d)) PHONE.send("changed", {paths: ["*"]}, d.id).catch(err => console.log("phone relay: changed not sent: " + err.message)); }, 1000).unref();
 if (RPC_SECRET) PHONE.on("watch", (b, env, dev) => {
   if (!rpcVia(dev)) return;
-  const app = appBoardAppOf(b && b.app);
+  const app = appBoardAppOf(b && b.app || "chat"); // an app that names none is the plain chat, as everywhere
   if (app.error) return void console.log("phone relay: watch refused: " + app.error);
-  return pushWatchFor(dev.pid, app.app).watch();
+  return pushWatches.watch(dev.pid, app.app);
 });
 
 // The Agents panel's "Waiting for your OK" (#1702): the row of the agent that asked carries its open card (a permission

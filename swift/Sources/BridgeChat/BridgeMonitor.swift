@@ -40,6 +40,9 @@ public final class BridgeMonitor {
     }
 
     public private(set) var caps = Caps()
+    /// The server at this address is a bridge that takes messages for Claude: it said so, or it has been one before and is
+    /// only out of reach now.
+    public private(set) var takesTerminal = false
     public private(set) var now: StatusNow?
     public private(set) var recent: [StatusNow] = []
     public private(set) var quota: Quota?
@@ -203,6 +206,8 @@ public final class BridgeMonitor {
         defer { onTick?() }
         guard statusNo == nil, halt == nil else { return }
         let url = c.config.baseURL.absoluteString
+        let seen = !c.config.noBridge && defaults.string(forKey: Self.bridgeSeenKey) == url
+        if takesTerminal != seen, !(seen && caps.bridge) { takesTerminal = seen }   // before the answer: a slow or absent Mac hides nothing
         tickSeq += 1
         let seq = tickSeq
         let asked = BridgePush.shared.badgeAsk, who = BridgePush.shared.liveProfile
@@ -213,6 +218,7 @@ public final class BridgeMonitor {
             // at once (to-do #3120): what follows asks iOS and the bridge more, and a short visit ends before that
             if who == BridgePush.shared.liveProfile { BridgePush.shared.statusSaid(s, asked: asked) }
             caps = Caps(bridge: true, terminal: s.terminal, terminalLive: s.terminalLive, desk: s.desk, deskLive: s.deskLive, sessions: s.sessions, appBoard: s.appBoard ?? false)
+            takesTerminal = s.terminal
             now = s.now; recent = s.recent; quota = s.quota
             aiLive = s.aiLive; aiState = s.aiState; aiText = s.aiText; aiSeenAt = s.aiSeenAt
             applyDeploy(s)
@@ -228,6 +234,7 @@ public final class BridgeMonitor {
             guard seq > tickTaken else { return }
             tickTaken = seq
             statusNo = url
+            takesTerminal = false
             caps = Caps(); now = nil; recent = []; quota = nil; aiLive = nil; aiState = nil; aiText = nil; aiSeenAt = nil; asks = []; questions = []; deployUntil = nil; deployHeld = false
             setOffline(false)
         } catch BridgeError.http(401, _) {

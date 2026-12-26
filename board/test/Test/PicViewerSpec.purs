@@ -7,17 +7,19 @@ import Prelude
 
 import Component.ImagesHelpers (imageLoading)
 import Component.PicViewer as PicViewer
-import Component.View (picture)
+import Component.ShotHelpers (picture, screenshot, trayPictures) as Shots
+import Component.View (pictures)
 import Data.Array (elem)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
+import Data.Tuple (Tuple(..))
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Test.TodoPicturesSpec (htmlFacts)
 
 spec :: Spec Unit
 spec = describe "the picture viewer (to-do #2299)" do
-  let v = { id: "img_abc123", label: "Picture from Claude", saving: false, note: Nothing }
+  let v = { set: [ { id: "img_abc123", label: "Picture from Claude" } ], at: 0, saving: false, note: Nothing }
   it "open: a dialog with the picture, Close and Save" do
     let f = htmlFacts (PicViewer.render (M.singleton "img_abc123" "blob:pic-1") v)
     elem "testid=board.picViewer" f `shouldEqual` true
@@ -42,6 +44,31 @@ spec = describe "the picture viewer (to-do #2299)" do
     elem "text=Picture not available" gone `shouldEqual` true
     elem "testid=board.picViewer.save" gone `shouldEqual` false
   it "in the chat a fetched picture is a button that opens it (the same in every lane)" do
-    let f = htmlFacts (picture (M.singleton "img_abc123" "blob:pic-1") "Picture from Claude" { id: "img_abc123", w: 640, h: 480 })
+    let f = htmlFacts (pictures "ai.chat.images.1" (M.singleton "img_abc123" "blob:pic-1") "Picture from Claude" [ { id: "img_abc123", w: 640, h: 480 } ])
     elem "testid=ai.image.img_abc123" f `shouldEqual` true
     elem "src=blob:pic-1" f `shouldEqual` true
+  it "one picture alone: no count, no side buttons, nothing said (to-do #3253)" do
+    let f = htmlFacts (PicViewer.render (M.singleton "img_abc123" "blob:pic-1") v)
+    map (\id -> elem ("testid=board.picViewer." <> id) f) [ "count", "prev", "next", "said" ] `shouldEqual` [ false, false, false, false ]
+    elem "aria-label=Picture from Claude" f `shouldEqual` true
+  it "four: 2 of 4 said and shown, both side buttons, the picture and its neighbours drawn and no more" do
+    let
+      four = map (\n -> { id: "img_" <> show n, label: "Picture " <> show n }) [ 1, 2, 3, 4 ]
+      urls = M.fromFoldable (map (\n -> Tuple ("img_" <> show n) ("blob:" <> show n)) [ 1, 2, 3, 4 ])
+      at i = htmlFacts (PicViewer.render urls v { set = four, at = i })
+      drawn f = map (\n -> elem ("src=blob:" <> show n) f) [ 1, 2, 3, 4 ]
+      sides f = map (\id -> elem ("testid=board.picViewer." <> id) f) [ "prev", "next" ]
+    elem "text=2 of 4" (at 1) `shouldEqual` true
+    elem "text=Picture 2 of 4: Picture 2" (at 1) `shouldEqual` true
+    drawn (at 1) `shouldEqual` [ true, true, true, false ]
+    sides (at 1) `shouldEqual` [ true, true ]
+    drawn (at 0) `shouldEqual` [ true, true, false, false ]
+    sides (at 0) `shouldEqual` [ false, true ]
+    sides (at 3) `shouldEqual` [ true, false ]
+  it "the message box's pictures are one set too: files left out, the whole picture once it is made ready" do
+    let
+      a = (Shots.picture 1 "blob:small-1") { full = "blob:whole-1" }
+      file = (Shots.picture 2 "") { file = Just { name: "notes.txt", size: 10.0 } }
+      b = Shots.screenshot 3 "blob:small-3" { short: "Tuner", whole: "Tuner, iPad" }
+    map (\t -> { n: t.n, label: t.pic.label, url: t.url }) (Shots.trayPictures [ a, file, b ]) `shouldEqual`
+      [ { n: 1, label: "Picture to send", url: "blob:whole-1" }, { n: 3, label: "Screenshot of Tuner, iPad, to send", url: "blob:small-3" } ]

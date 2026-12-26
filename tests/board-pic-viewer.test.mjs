@@ -59,3 +59,44 @@ test("nothing to save: a picture the page does not hold, or a download that thro
   assert.equal(await V.save("blob:gone", "img_abc123", env(new Blob([PNG], {type: "image/png"})).e), "failed");
   assert.equal(await V.save("blob:pic", "img_abc123", env(new Blob([PNG], {type: "image/png"}), {download: () => { throw new Error("no"); }}).e), "failed");
 });
+
+// ---- to-do #3253: swiping between the pictures of one message
+test("which way a touch goes is decided once: sideways pages, down closes, a zoomed picture pans until its edge", () => {
+  const way = o => V.way({dx: 0, dy: 0, many: true, zoomed: false, atLeft: false, atRight: false, ...o});
+  for (const [o, want] of [
+    [{dx: 5, dy: 5}, ""], // too short to tell
+    [{dx: -20, dy: 3}, "page"], [{dx: 20, dy: -3}, "page"],
+    [{dx: 3, dy: 20}, "close"], [{dx: 3, dy: -20}, "close"],
+    [{dx: -20, dy: 15}, "page"], [{dx: -15, dy: 20}, "close"], [{dx: 10, dy: 10}, "close"], // slanted: the longer way, once
+    [{dx: -20, dy: 3, many: false}, "close"], // one picture alone: as before, no sideways swipe
+    [{dx: -20, dy: 3, zoomed: true}, "pan"], [{dx: 3, dy: 30, zoomed: true}, "pan"],
+    [{dx: -20, dy: 3, zoomed: true, atRight: true}, "page"], [{dx: 20, dy: 3, zoomed: true, atRight: true}, "pan"],
+    [{dx: 20, dy: 3, zoomed: true, atLeft: true}, "page"], [{dx: 3, dy: 20, zoomed: true, atLeft: true, atRight: true}, "pan"],
+    [{dx: -20, dy: 3, zoomed: true, atRight: true, many: false}, "pan"],
+  ]) assert.equal(way(o), want, JSON.stringify(o));
+});
+
+test("where a swipe lands: past a third or with a flick one on, else back; never past the ends, never two", () => {
+  const land = o => { const dx = o.dx ?? o.offset; return V.landing({offset: dx, v: 0, w: 390, at: 1, n: 4, ...o, dx}); };
+  for (const [o, want] of [
+    [{dx: -100}, 1], [{dx: -140}, 2], [{dx: 140}, 0], [{dx: -380}, 2],
+    [{dx: -40, v: -0.8}, 2], [{dx: 40, v: 0.8}, 0], // a flick
+    [{dx: -10, v: -0.8}, 1], // a twitch is no flick
+    [{dx: -200, v: 0.8}, 1], // pulled far, then flicked back: he changed his mind
+    [{dx: -300, at: 3}, 3], [{dx: 300, at: 0}, 0], [{dx: -60, v: -2, at: 3}, 3], // the ends
+    [{offset: 60, dx: -40, v: -0.8}, 2], // a second flick while the last slide still runs
+    [{offset: 20, dx: 0}, 1], // a tap that stopped a slide
+  ]) assert.equal(land(o), want, JSON.stringify(o));
+});
+
+test("the strip follows the finger, and gives only a little past the first and the last picture", () => {
+  assert.equal(V.give(-120, 390, 1, 4), -120);
+  assert.equal(V.give(120, 390, 1, 4), 120);
+  assert.equal(V.give(-120, 390, 0, 4), -120);
+  for (const [off, at] of [[200, 0], [-200, 3]]) {
+    const g = V.give(off, 390, at, 4);
+    assert.equal(Math.sign(g), Math.sign(off));
+    assert.ok(Math.abs(g) > 20 && Math.abs(g) < 80, String(g));
+  }
+  assert.ok(Math.abs(V.give(-5000, 390, 3, 4)) < 195);
+});

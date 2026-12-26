@@ -35,6 +35,7 @@
 //   node board/tools/shots.mjs <port> --capture <out dir>  (story #512: the camera button with a stand-in for the app: 44 px under a finger and at the row's end at 320, 390, 820, 1194, 1280 and 1366, Default and Huge, no new row, every tab still reached; the sheet with Send on screen; Cancel uploads nothing; a failed upload, Try now, a reload half way, a refusal; one message each, the message box and tray untouched; the line in one place from Sending to failed, off every button and link, also at Huge; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --capture-draw <out dir> [rest]  (rest: without the panels; story #512: the page draws itself, nobody asked: every panel, scrolled, and the sheets at 390, 320 Huge, 820 Huge and 1280, each under 2% of its pixels apart from the real screenshot; a pairing code and a typed secret covered; what is missing said; sent from a phone's browser; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --capture-web <out dir>  (story #512, phases 4 and 5: the browser's own picture, asked for from the sheet: the browser captures its own tab: one frame, stopped at once, as big as the screen, under 2% of its pixels apart from the real screenshot; no; another window; no capture at all; a chosen picture; the open row; the button on each sheet and the problem page at 390, 820, 1366 and 1280, and each one's line; exit 1 on a failure)
+//   node board/tools/shots.mjs <port> --swipe <out dir>  (to-do #3253: a note with four pictures of different shapes, full screen, at 390x844, 834x1194 and 1194x834 with real touches and 1280 with a mouse: there and back, a short pull springs back, a flick, the ends, slanted, zoomed and its edge, swipe down and Close, the side buttons and arrow keys, reduced motion, the message box's pictures, one picture alone as before; the chat behind never moves; exit 1 on a failure)
 //   node board/tools/shots.mjs <port> --check  (the lanes on the real page: routes, the lanes' graph mode, a narrow window; exit 1 on a failure)
 // Each state is a board.lanes value put in the throwaway profile's localStorage before the load. Prints, per picture,
 // the lanes on screen with their measured left edges and widths, so a sweep can be checked without opening every file.
@@ -2473,7 +2474,7 @@ async function uploadsRun(port, out, mac = 0) {
       for (let i = 0; i < 600; i++) {
         const t = await tiles();
         t.forEach((x, k) => { const m = /^(\d+)%$/.exec(x.words); if (m && seen[k]) seen[k].push(+m[1]); });
-        if (!mid && t.some(x => /^([1-9]\d?)%$/.test(x.words) && +x.words.slice(0, -1) >= 5)) { mid = true; await shot(`up-${w}-1-progress.png`); say(t.every(x => x.w >= 70 && x.w <= 76 && x.h >= 70 && x.h <= 76), `${w}: each tile is square (${t.map(x => x.w + "x" + x.h).join(", ")})`, t); say(t.every(x => x.xw >= 44 && x.xh >= 44 && x.xIn), `${w}: each take-off is a real 44 px button inside its tile`, t); say(t.every(x => !x.clipped), `${w}: the tile's words fit (${t.map(x => x.words).join(", ")})`, t); }
+        if (!mid && t.some(x => /^([1-9]\d?)%$/.test(x.words) && +x.words.slice(0, -1) >= 5)) { mid = true; await shot(`up-${w}-1-progress.png`); say(t.every(x => x.w >= 94 && x.w <= 100 && x.h >= 94 && x.h <= 100), `${w}: each tile is square (${t.map(x => x.w + "x" + x.h).join(", ")})`, t); say(t.every(x => x.xw >= 44 && x.xh >= 44 && x.xIn), `${w}: each take-off is a real 44 px button inside its tile`, t); say(t.every(x => !x.clipped), `${w}: the tile's words fit (${t.map(x => x.words).join(", ")})`, t); }
         if (mid && !asked && seen.every(s => s.length)) {
           asked = true;
           // 2. Send while they go: the message waits for them
@@ -3028,6 +3029,139 @@ async function captureDrawRun(port, out, rest = false) {
   return failed;
 }
 
+// To-do #3253: four made-up pictures of different shapes (wide, tall, square, small), each with its number on it.
+const SWIPE_PICTURE = `(n, w, h, hue) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
+  const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, "hsl(" + hue + ",45%,62%)"); s.addColorStop(1, "hsl(" + (hue + 40) + ",50%,30%)"); g.fillStyle = s; g.fillRect(0, 0, w, h);
+  g.fillStyle = "hsl(" + (hue + 160) + ",60%,82%)"; g.beginPath(); g.arc(w * 0.72, h * 0.28, Math.min(w, h) * 0.12, 0, 7); g.fill();
+  for (let k = 0; k < 3; k++) { g.fillStyle = "hsl(" + (hue + 60) + ",35%," + (34 - k * 9) + "%)"; g.beginPath(); g.moveTo(0, h); for (let i = 0; i <= 8; i++) g.lineTo(w * i / 8, h * (0.55 + k * 0.13) + (i % 2 ? -1 : 1) * h * (0.09 - k * 0.02)); g.lineTo(w, h); g.fill(); }
+  g.fillStyle = "#fff"; g.font = "bold " + Math.round(Math.min(w, h) * 0.3) + "px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(n), w / 2, h / 2);
+  return c.toDataURL("image/png").split(",")[1]; }`;
+async function swipeRun(port, out) {
+  fs.mkdirSync(out, {recursive: true});
+  const b = await launch(); const url = `http://127.0.0.1:${port}/board/#/chat`;
+  let failed = 0;
+  const say = (ok, what, got) => { if (!ok) failed++; console.log(`${ok ? "ok    " : "FAILED"} ${what}${ok ? "" : ": " + JSON.stringify(got)}`); };
+  const png = async name => { const r = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, name), Buffer.from(r.data, "base64")); };
+  const js = async e => { const r = await b.evalJs(`JSON.stringify(${e})`); return r === undefined ? null : JSON.parse(r); };
+  const q = id => `document.querySelector('[data-testid="${id}"]')`;
+  const until = async (e, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await b.evalJs(`!!(${e})`)) return true; return false; };
+  // the notes: seven of words, one with four pictures, one with one
+  await b.send("Page.navigate", {url: "about:blank"});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nr-swipe-"));
+  const files = [];
+  for (const [i, [w, h, hue]] of [[1600, 900, 200], [900, 1700, 20], [1200, 1200, 270], [320, 240, 130]].entries()) { const f = path.join(dir, `p${i + 1}.png`); fs.writeFileSync(f, Buffer.from(await b.evalJs(`(${SWIPE_PICTURE})(${i + 1}, ${w}, ${h}, ${hue})`), "base64")); files.push(f); }
+  const RUN = new URL("../../tests/helpers/run-bridge.mjs", import.meta.url).pathname;
+  const note = (words, ...pics) => { const r = spawnSync(process.execPath, [RUN, "--say", words, "--app", "chat", ...pics.flatMap(p => ["--image", p]), "--port", String(port)], {encoding: "utf8", cwd: os.tmpdir()}); if (r.status !== 0) throw new Error(r.stderr + r.stdout); };
+  for (let i = 1; i <= 7; i++) note(`Line ${i} of the morning: nothing waits on you.`);
+  note("One picture alone.", files[2]);
+  note("Here are the four screens you asked for.", ...files);
+  // where the viewer is: the count, which picture is in the middle of the screen, its zoom, the strip's place
+  const SEE = `(() => { const v = ${q("board.picViewer")}; if (!v) return null; const s = ${q("board.picViewer.stage")}.getBoundingClientRect(), mid = s.left + s.width / 2;
+    const imgs = [...v.querySelectorAll(".pic-viewer-slide")].map((e, i) => { const r = e.getBoundingClientRect(); return {i: i + 1, off: Math.round(r.left - s.left), img: !!e.querySelector("img"), cur: e.classList.contains("cur")}; });
+    const cur = v.querySelector(".pic-viewer-slide.cur img"), t = cur && cur.style.transform || "", k = /scale\\(([\\d.]+)\\)/.exec(t), at = imgs.find(x => Math.abs(x.off) < 2);
+    return {count: (${q("board.picViewer.count")} || {}).textContent || "", said: (${q("board.picViewer.said")} || {}).textContent || "", at: at ? at.i : 0, cur: (imgs.find(x => x.cur) || {}).i, off: (imgs.find(x => x.cur) || {}).off, drawn: imgs.filter(x => x.img).map(x => x.i), zoom: k ? +k[1] : 1, t, top: cur ? Math.round(cur.getBoundingClientRect().top) : 0, prev: !!${q("board.picViewer.prev")}, next: !!${q("board.picViewer.next")}, focus: document.activeElement ? document.activeElement.id : ""}; })()`;
+  const see = () => js(SEE);
+  const BEHIND = `(() => { const l = ${q("ai.chat.log")}; return {page: [scrollX, scrollY], log: Math.round(l.scrollTop), panes: [...document.querySelectorAll(".pane, .chatlog-notes .bubble")].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })}; })()`;
+  const touch = (type, pts) => b.send("Input.dispatchTouchEvent", {type, touchPoints: pts});
+  // one finger from (x, y) by (dx, dy) in `ms`, lifted at once or held still first; stop: leave it down
+  const swipe = async (x, y, dx, dy, {ms = 240, hold = 150, stop = false} = {}) => {
+    await touch("touchStart", [{x, y}]);
+    const n = Math.max(3, Math.round(ms / 16));
+    for (let i = 1; i <= n; i++) { await touch("touchMove", [{x: x + dx * i / n, y: y + dy * i / n}]); await sleep(ms / n); }
+    if (stop) return;
+    if (hold) await sleep(hold);
+    await touch("touchEnd", []);
+  };
+  const tap = async (x, y) => { await touch("touchStart", [{x, y}]); await sleep(30); await touch("touchEnd", []); };
+  const twice = async (x, y) => { await tap(x, y); await sleep(70); await tap(x, y); await sleep(350); };
+  const press = async (key, code) => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", {type, key, code: key, windowsVirtualKeyCode: code}); };
+  const click = async (x, y) => { await b.send("Input.dispatchMouseEvent", {type: "mouseMoved", x, y}); for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", {type, x, y, button: "left", clickCount: 1}); };
+  const mid = e => js(`(() => { const r = ${e}.getBoundingClientRect(); return {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height)}; })()`);
+  const FOUR = `[...document.querySelectorAll('[data-testid^="ai.chat.images."]')].filter(e => e.children.length === 4).pop()`, ONE = `[...document.querySelectorAll('[data-testid^="ai.chat.images."]')].filter(e => e.children.length === 1).pop()`;
+  const load = async (w, h, finger) => {
+    await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: finger ? 2 : 1, mobile: finger});
+    await b.send("Emulation.setTouchEmulationEnabled", {enabled: finger, maxTouchPoints: finger ? 5 : 1});
+    await b.send("Page.navigate", {url: "about:blank"}); await b.send("Page.navigate", {url});
+    await until(`document.querySelector(".tabs")`, 10000);
+    if (await js(`innerWidth < 700`)) await b.evalJs(`(() => { const t = ${q("board.tab.chat")}; if (t && !t.classList.contains("sel")) t.click(); })()`);
+    await until(`(() => { const f = ${FOUR}, o = ${ONE}; return f && o && [...f.querySelectorAll("img"), ...o.querySelectorAll("img")].filter(i => i.complete && i.naturalWidth).length === 5; })()`, 15000);
+    for (let was = "", same = 0; same < 6;) { await sleep(300); const now = JSON.stringify(await js(BEHIND)); same = now === was ? same + 1 : 0; was = now; } // the chat has settled at its end after the load
+  };
+  const open = async (n, set = FOUR) => { await b.evalJs(`(() => { const p = ${set}.children[${n - 1}]; p.focus({preventScroll: true}); p.click(); })()`); await until(q("board.picViewer")); await sleep(150); };
+  const is = (s, n) => !!s && s.count === `${n} of 4` && s.at === n && s.cur === n && s.zoom === 1;
+  try {
+    for (const [w, h] of [[390, 844], [834, 1194], [1194, 834]]) {
+      const t = `${w}x${h}`; await load(w, h, true);
+      const cx = w / 2, cy = Math.round(h / 2); let s;
+      const behind = JSON.stringify(await js(BEHIND)); await open(1); s = await see();
+      say(is(s, 1) && s.drawn.join() === "1,2" && s.said === "Picture 1 of 4: Picture from Claude" && s.focus === "pic-viewer-close", `${t}: a tap opens the first: "1 of 4", its neighbour drawn ahead, the focus on Close`, s);
+      await swipe(cx + 100, cy, -Math.round(w * 0.45), 6, {stop: true}); s = await see();
+      say(s.off < -w * 0.4 && s.cur === 1, `${t}: the picture follows the finger, its neighbour beside it`, s); await png(`swipe-${w}-mid.png`);
+      await sleep(120); await touch("touchEnd", []); await sleep(420); s = await see();
+      say(is(s, 2), `${t}: let go past a third, it moves on: "2 of 4"`, s); await png(`swipe-${w}-rest.png`);
+      await swipe(cx + 40, cy, -Math.round(w * 0.2), 4); await sleep(420); s = await see(); say(is(s, 2), `${t}: a short slow pull springs back`, s);
+      await swipe(cx + 40, cy, -70, 4, {ms: 60, hold: 0}); await sleep(420); s = await see(); say(is(s, 3), `${t}: a short flick moves on`, s);
+      await swipe(cx + 40, cy, -70, 4, {ms: 60, hold: 0}); await sleep(420); s = await see(); say(is(s, 4) && s.drawn.join() === "3,4", `${t}: and on to the last`, s);
+      await swipe(cx + 100, cy, -Math.round(w * 0.45), 0, {stop: true}); s = await see(); const gave = s.off; await touch("touchEnd", []); await sleep(420); s = await see();
+      say(gave < -10 && gave > -w * 0.25 && is(s, 4), `${t}: past the last it gives ${-gave} px and returns`, {gave, s});
+      for (const n of [3, 2, 1]) { await swipe(cx - 60, cy, Math.round(w * 0.4), -5, {hold: 0}); await sleep(420); s = await see(); say(is(s, n), `${t}: back to ${n}`, s); }
+      await swipe(cx - 100, cy, Math.round(w * 0.45), 0, {stop: true}); const g1 = (await see()).off; await touch("touchEnd", []); await sleep(420); s = await see(); say(g1 > 10 && g1 < w * 0.25 && is(s, 1), `${t}: before the first it gives ${g1} px and returns`, {g1, s});
+      // two flicks in a row, the second while the first still slides
+      await swipe(cx + 40, cy, -80, 0, {ms: 60, hold: 0}); await sleep(60); await swipe(cx + 40, cy, -80, 0, {ms: 60, hold: 0}); await sleep(450); s = await see(); say(is(s, 3), `${t}: two quick flicks go two on`, s);
+      await swipe(cx - 40, cy, 80, 0, {ms: 60, hold: 0}); await sleep(420);
+      // slanted: sideways first never closes, however far down it then goes; down first never pages
+      s = await see(); const top = s.top; await touch("touchStart", [{x: cx, y: cy}]); for (let i = 1; i <= 12; i++) { await touch("touchMove", [{x: cx - i * 8, y: cy + (i < 3 ? i * 3 : i * 20)}]); await sleep(16); }
+      s = await see(); say(s.top === top && s.off < -60, `${t}: a slanted swipe that began sideways only pages`, s); await sleep(120); await touch("touchEnd", []); await sleep(420); s = await see(); say(!!s, `${t}: and does not close`, s);
+      if (!is(s, 2)) { await swipe(cx - 40, cy, 80, 0, {ms: 60, hold: 0}); await sleep(420); }
+      await touch("touchStart", [{x: cx, y: cy}]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [{x: cx - (i < 3 ? 2 : i * 10), y: cy + i * 10}]); await sleep(16); }
+      s = await see(); say(s.off === 0 && s.top > top + 60, `${t}: one that began downwards only pulls it down`, s); await touch("touchEnd", []); await sleep(300); s = await see(); say(is(s, 2) && s.top === top, `${t}: not far enough down, it returns`, s);
+      // zoomed: a drag pans; at the edge the same drag stops; a further swipe goes on; the picture left is whole again
+      await twice(cx, cy); s = await see(); say(s.zoom === 2.5, `${t}: a double tap zooms`, s);
+      const wide = await js(`(() => { const i = document.querySelector(".pic-viewer-slide.cur img"); return i.offsetWidth * 2.5 > ${q("board.picViewer.stage")}.clientWidth + 90; })()`);
+      if (wide) { await swipe(cx, cy, -40, 0, {hold: 0, ms: 60}); await sleep(300); const z = await see(); say(z.cur === 2 && z.off === 0 && z.t !== s.t, `${t}: zoomed, a sideways flick pans it and goes nowhere`, z); }
+      for (let k = 0; k < 6 && (await see()).cur === 2; k++) { const before = (await see()).t; await swipe(cx + w * 0.3, cy, -Math.round(w * 0.6), 0, {hold: 120}); await sleep(420); const now = await see(); if (now.cur === 2 && now.t === before) break; if (now.cur === 3) say(k > 0 || !wide, `${t}: zoomed: the edge first, then on (swipe ${k + 1})`, now); }
+      s = await see(); say(is(s, 3), `${t}: from the zoomed picture's edge a further swipe goes on, and the next opens whole`, s);
+      await swipe(cx - 60, cy, Math.round(w * 0.45), 0); await sleep(450); s = await see(); say(is(s, 2), `${t}: the picture left zoomed is whole again`, s);
+      await swipe(cx + 60, cy, -100, 0, {stop: true}); await touch("touchStart", [{x: cx - 40, y: cy}, {x: cx + 60, y: cy + 60}]); await sleep(30); await touch("touchMove", [{x: cx - 42, y: cy}, {x: cx + 62, y: cy + 61}]); await sleep(30); await touch("touchEnd", []); await sleep(450); s = await see(); say(is(s, 2), `${t}: a second finger halfway: the same picture, whole`, s);
+      const after = await js(BEHIND); say(JSON.stringify(after) === behind, `${t}: the chat and the panels behind never moved`, {before: JSON.parse(behind), after});
+      const sides = await js(`["prev", "next"].map(d => { const r = document.querySelector('[data-testid="board.picViewer.' + d + '"]').getBoundingClientRect(); return Math.round(r.width); })`); say(sides.every(x => x <= 1), `${t}: no side buttons over the picture under a finger`, sides);
+      await swipe(cx, cy - 60, 4, 220); say(await until(`!${q("board.picViewer")}`, 1500), `${t}: a swipe down closes it`); await sleep(200);
+      await open(3); s = await see(); say(is(s, 3) && s.drawn.join() === "2,3,4", `${t}: a tap on the third opens at "3 of 4"`, s);
+      const c = await mid(q("board.picViewer.close")); await tap(c.x, c.y); await until(`!${q("board.picViewer")}`, 1500); say(await js(`document.activeElement === ${FOUR}.children[2]`), `${t}: Close gives the focus back to the picture`);
+      // one picture alone: as before
+      await open(1, ONE); s = await see(); await png(`one-${w}.png`); say(s.count === "" && s.said === "" && !s.prev && !s.next, `${t}: one alone has no count and no side buttons`, s);
+      await swipe(cx + 80, cy, -Math.round(w * 0.4), 0, {stop: true}); s = await see(); say(s.off === 0 && /translate\(0px, 0px\)/.test(s.t || "translate(0px, 0px)"), `${t}: and does not move sideways`, s); await touch("touchEnd", []); await sleep(250);
+      await swipe(cx, cy - 60, 0, 220); say(await until(`!${q("board.picViewer")}`, 1500), `${t}: a swipe down closes it`); await sleep(200);
+    }
+    // the message box's own pictures, on the phone
+    await load(390, 844, true);
+    const doc = await b.send("DOM.getDocument", {depth: -1}), inp = await b.send("DOM.querySelector", {nodeId: doc.root.nodeId, selector: '[data-testid="ai.chat.attach"] input[type="file"]'});
+    await b.send("DOM.setFileInputFiles", {nodeId: inp.nodeId, files: files.slice(0, 2)});
+    await until(`document.querySelectorAll(".shot-tray .shot-open img").length === 2`); await sleep(1200);
+    const tile = await mid(`document.querySelectorAll(".shot-tray .shot-open")[1]`); await png("tray-tiles-390.png"); await tap(tile.x, tile.y); // its very middle: never the take-off
+    await until(q("board.picViewer.img")); await sleep(200);
+    let s = await see(); const size = await js(`(() => { const i = ${q("board.picViewer.img")}; return [i.naturalWidth, i.naturalHeight]; })()`); await png("tray-390.png");
+    say(s.count === "2 of 2" && s.said === "Picture 2 of 2: Picture to send" && size.join() === "900,1700", "the message box's pictures: a tap on the second: 2 of 2, whole and not the small copy", {s, size});
+    await swipe(130, 420, 180, 0); await sleep(420); s = await see(); say(s.count === "1 of 2" && s.at === 1, "and a swipe goes back to the first", s);
+    await b.evalJs(`${q("board.picViewer.close")}.click()`); await b.evalJs(`[...document.querySelectorAll(".shot-remove")].forEach(x => x.click())`);
+    // a mouse and a keyboard
+    await load(1280, 800, false); await open(1); s = await see();
+    const next = await mid(q("board.picViewer.next")); say(is(s, 1) && !s.prev && s.next && next.w === 44 && next.h === 44, "1280: a 44 px button at the right, none at the left on the first", {s, next});
+    await click(next.x, next.y); await sleep(420); s = await see(); say(is(s, 2) && s.prev && s.next, "1280: a click moves on", s); await png("swipe-1280.png");
+    await press("ArrowRight", 39); await sleep(420); s = await see(); say(is(s, 3), "1280: the right arrow moves on", s);
+    await b.evalJs(`${q("board.picViewer.next")}.focus()`); await press("Enter", 13); await b.evalJs(`document.activeElement.id === "pic-viewer-next" && ${q("board.picViewer.next")} && ${q("board.picViewer.next")}.click()`); await sleep(420); s = await see(); say(is(s, 4) && !s.next && s.focus === "pic-viewer", "1280: on the last the right button is gone and the focus is on the viewer itself", s);
+    await press("Enter", 13); await sleep(300); s = await see(); say(is(s, 4), "1280: one Enter more does nothing", s);
+    await press("ArrowRight", 39); await sleep(300); s = await see(); say(is(s, 4), "1280: the right arrow at the last does nothing", s);
+    await press("ArrowLeft", 37); await sleep(420); s = await see(); say(is(s, 3), "1280: the left arrow goes back", s);
+    await b.send("Input.dispatchMouseEvent", {type: "mousePressed", x: 800, y: 420, button: "left", clickCount: 1}); for (let i = 1; i <= 12; i++) { await b.send("Input.dispatchMouseEvent", {type: "mouseMoved", x: 800 - i * 45, y: 420, button: "left", buttons: 1}); await sleep(16); } await sleep(120); await b.send("Input.dispatchMouseEvent", {type: "mouseReleased", x: 260, y: 420, button: "left", clickCount: 1}); await sleep(420); s = await see(); say(is(s, 4), "1280: a drag with the mouse moves on too", s);
+    await b.send("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]}); await press("ArrowLeft", 37); s = await see(); say(is(s, 3), "1280: reduced motion: the next picture is there at once, no slide", s);
+    await press("Escape", 27); say(await until(`!${q("board.picViewer")}`, 1500), "1280: Escape closes it");
+    const bad = b.events.filter(e => e.method === "Runtime.exceptionThrown" || (e.method === "Log.entryAdded" && /Content Security/.test(e.params.entry.text))); say(bad.length === 0, "no error in the page", bad.slice(0, 2));
+  } finally { await b.close(); fs.rmSync(dir, {recursive: true, force: true}); }
+  console.log(failed ? `${failed} FAILED` : "all ok");
+  return failed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
   const port = +process.argv[2];
   if (!port || port === 8787) { console.error("shots.mjs needs a throwaway bridge's port (never 8787)"); process.exit(1); }
@@ -3035,6 +3169,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   else if (process.argv[3] === "--keys") process.exit(await keysRun(port) ? 1 : 0);
   else if (process.argv[3] === "--tabs") process.exit(await tabsRun(port) ? 1 : 0);
   else if (process.argv[3] === "--transcript") process.exit(await transcriptRun(port, process.argv[4] || "shots") ? 1 : 0);
+  else if (process.argv[3] === "--swipe") process.exit(await swipeRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--check") process.exit(await check(port) ? 1 : 0);
   else if (process.argv[3] === "--stack") process.exit(await stackRun(port, process.argv[4] || "shots") ? 1 : 0);
   else if (process.argv[3] === "--narrow") process.exit(await narrowRun(port, process.argv[4] || "shots") ? 1 : 0);

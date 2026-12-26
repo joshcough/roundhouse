@@ -12,11 +12,13 @@ import Component.CaptureHelpers (Cap, Got(..), LineAct(..), OpenRow, Origin, Pan
 import Component.ChatHelpers (Reply, replyBody, replyChip)
 import Component.Outbox (SendCheck(..), sendCheck)
 import Component.ShotHelpers (captured, going, maxShots, myTurn, picture, release, room, screenshot, shotBadge, shotFromOf, shotPaths, shotPlace, shotTrouble, shotWords)
-import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toObject, toString)
+import Data.Argonaut.Core (Json, jsonNull, stringify, toArray, toNumber, toObject, toString)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (mapMaybe, range, replicate)
+import Data.Array as A
 import Data.Either (either)
 import Data.Foldable (for_)
+import Data.Int (fromNumber)
 import Data.Maybe (Maybe(..), fromMaybe, isNothing)
 import Data.String (Pattern(..), contains, joinWith, length)
 import Effect.Class (liftEffect)
@@ -162,6 +164,18 @@ spec = describe "a screenshot from any screen (story #512)" do
       cases = fromMaybe [] (toObject (j f) >>= O.lookup "words" >>= toArray) # mapMaybe \c -> { input: _, expected: _ } <$> field "input" c <*> field "board" c
     (cases /= []) `shouldEqual` true
     map (shotWords <<< _.input) cases `shouldEqual` map _.expected cases
+
+  it "the apps' camera button writes the same line and message (the parity fixture; BridgeChat CaptureTests reads the same)" do
+    f <- liftEffect (readTextFile UTF8 "../tests/fixtures/parity/shots.json")
+    let
+      str' k = O.lookup k >=> toString
+      int' k = O.lookup k >=> toNumber >=> fromNumber
+      list k = fromMaybe [] (toObject (j f) >>= O.lookup k >>= toArray) # mapMaybe toObject
+      lines = list "shotFrom" # mapMaybe \c -> { place: _, w: _, h: _, text: str' "text" c, expected: _ } <$> str' "place" c <*> int' "w" c <*> int' "h" c <*> str' "expected" c
+      sent = list "captured" # mapMaybe \c -> { shot: _, expected: _ } <$> ({ note: _, from: _, path: _ } <$> str' "note" c <*> str' "from" c <*> str' "path" c) <*> str' "expected" c
+    (A.length lines > 3 && A.length sent > 1) `shouldEqual` true
+    map (\c -> shotFrom work { lanes = [ c.place ], w = c.w, h = c.h, text = c.text }) lines `shouldEqual` map _.expected lines
+    map (captured <<< _.shot) sent `shouldEqual` map _.expected sent
 
   it "the note counts its place's and picture's lines against the message limit" do
     noteFits 1000 { note: "look", from: "Work" } `shouldEqual` 0

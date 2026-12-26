@@ -25,11 +25,55 @@ public struct DictationLiveText: Equatable, Sendable {
     public private(set) var volatile = ""
     public init() {}
 
-    /// One result; returns everything heard so far.
-    public mutating func take(_ text: String, final: Bool) -> String {
-        if final { done = Self.join(done, text); volatile = "" } else { volatile = text }
+    /// Where the volatile words end in the sound (seconds), when the engine said so.
+    private var volatileEnd: Double?
+    /// Words settled only because later sound was heard: their own final result may still come, and replaces them.
+    private var early: (before: String, text: String, end: Double)?
+
+    /// One result; returns everything heard so far. `start` and `end`: the stretch of sound it is about.
+    ///
+    /// To-do #2728: words on the screen go only when a result about the SAME sound replaces them. A volatile result about later
+    /// sound leaves the earlier words; a final one that stops short leaves the words after it; a final one with no words, or
+    /// with only the end of what is shown ("wanna buy a pack" for "I don't wanna buy a pack"), does not take the start away.
+    public mutating func take(_ text: String, final: Bool, start: Double? = nil, end: Double? = nil) -> String {
+        if let s = start, let e = volatileEnd, !volatile.isEmpty, s >= e - 0.05 {
+            let mine = (before: done, text: volatile, end: e)
+            settle()
+            early = mine
+        }
+        guard final else {
+            volatile = text
+            if text.contains(where: { !$0.isWhitespace }) { volatileEnd = end } else { volatileEnd = nil }
+            return shown
+        }
+        if let x = early, let s = start, s < x.end - 0.05 {
+            early = nil
+            done = x.before
+            if let end, end <= x.end + 0.3 {   // about those words alone: the ones being said now stay
+                done = Self.join(done, Self.settled(text, was: x.text))
+                return shown
+            }
+            volatile = Self.join(x.text, volatile)
+        }
+        early = nil   // a final about later sound: the ones before it stand
+        let was = volatile, wasEnd = volatileEnd
+        volatile = ""; volatileEnd = nil
+        done = Self.join(done, Self.settled(text, was: was))
+        if let end, let wasEnd, end < wasEnd - 0.3, let rest = DictationText.rest(of: was, after: text) { volatile = rest; volatileEnd = wasEnd }
         return shown
     }
+
+    /// The words being said stay as they are: the engine that would have settled them is gone.
+    public mutating func settle() {
+        done = Self.join(done, volatile)
+        volatile = ""; volatileEnd = nil; early = nil
+    }
+
+    private static func settled(_ text: String, was: String) -> String {
+        text.contains(where: { $0.isLetter || $0.isNumber }) ? DictationText.keepingStart(of: was, in: text) : was.isEmpty ? text : was
+    }
+
+    public static func == (a: Self, b: Self) -> Bool { a.done == b.done && a.volatile == b.volatile }
 
     public var shown: String { Self.join(done, volatile) }
 

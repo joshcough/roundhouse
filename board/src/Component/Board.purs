@@ -781,7 +781,7 @@ render = HH.memoized sameFields draw <<< keepProjects <<< undrawn
 -- | To-do #3125: the fields that only say when to ask the bridge again are no part of what is drawn: a step that changes
 -- | nothing else draws nothing. (Blanked here, so a drawing that starts to read one shows it at once, never late.)
 undrawn :: State -> State
-undrawn = _ { lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, threadLive = false, backAt = 0.0, qPickAt = 0.0 }
+undrawn = _ { lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, backAt = 0.0, qPickAt = 0.0 }
 
 draw :: forall m. State -> H.ComponentHTML Action () m
 draw s =

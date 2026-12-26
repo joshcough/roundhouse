@@ -2003,6 +2003,7 @@ async function replyRun(port, out) {
 // message scrolls inside a capped box with Send on screen, the keyboard going down lets the box go (the chrome comes
 // back) and one tap brings typing back. An iPad (1194 touch) and a desktop (1280 mouse, and 390 mouse) never change.
 export const KEYBOARD_PHONES = [[390, 740, 400], [440, 850, 488], [320, 490, 250]];
+const HF_SWITCH = `(() => { const e = document.querySelector('[data-testid="ai.chat.handsfree"]'); return e && {disabled: e.disabled || e.getAttribute("aria-disabled") === "true", row: e.closest(".handsfree").textContent}; })()`;
 async function keyboardRun(port, out) {
   fs.mkdirSync(out, {recursive: true});
   const b = await launch(); const url = `http://127.0.0.1:${port}/board/`;
@@ -2029,6 +2030,8 @@ async function keyboardRun(port, out) {
       await open(w, down, true);
       const d = await js(STATE);
       say(!d.typing && d.top > 0 && d.tabs > 0 && d.laneHead > 0 && d.hf > 0, `${w}: keyboard down, the header, lane bar, All / Starred and Hands-free show (log ${d.log} of ${d.inner} px)`, d);
+      const hf = await js(HF_SWITCH);
+      say(hf && !hf.disabled && !/Waiting/.test(hf.row), `${w}: the bridge has answered, so Hands-free can be switched on`, hf);
       await shot(`kb-${w}-1-down.png`);
       await tap("#composer"); await size(w, up, true);
       const u = await js(STATE);
@@ -2066,6 +2069,10 @@ async function keyboardRun(port, out) {
     for (const [w, h, touch, what] of [[1194, 834, true, "an iPad (1194 touch)"], [1280, 900, false, "a desktop (1280 mouse)"], [390, 740, false, "a narrow desktop window (390 mouse)"]]) {
       await open(w, h, touch);
       const before = await js(STATE);
+      const hf = await js(HF_SWITCH);
+      say(hf && !hf.disabled && !/Waiting/.test(hf.row), `${what}: Hands-free can be switched on`, hf);
+      if (w > 500) { const gap = await js(`Math.round(document.querySelector(".proj-pick").getBoundingClientRect().left - [...document.querySelectorAll(".tabs .tab")].pop().getBoundingClientRect().right)`); say(gap >= 20, `${what}: Project stands ${gap} px from the last tab`, gap); }
+      await shot(`kb-${w}-bar.png`);
       await b.evalJs(`document.getElementById("composer").focus()`); await sleep(400);
       const f = await js(STATE);
       say(!f.typing && f.hf === before.hf && (w <= 500 || (f.top === before.top && f.tabs === before.tabs)), `${what}: the box focused is not phone typing (the narrow window keeps its own #2010 steps; header ${f.top} px, lane bar ${f.tabs} px)`, {before, f});

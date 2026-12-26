@@ -1,5 +1,6 @@
-import Foundation
 import Accounts
+import Combine
+import Foundation
 
 /// Joins this app's list of Macs (BridgeProfiles) with the Macs all the apps of the team share (Accounts), so a Mac
 /// connected in one app is there in the others. The list stays the app's own: which Mac is live, the road to it, its
@@ -10,15 +11,19 @@ import Accounts
 ///
 /// - Out: a Mac added or edited here becomes or updates a shared record. A profile with no address is never shared.
 /// - In: a record this app lacks becomes a profile with its notifications off; one that changed after this app's copy
-///   updates that profile's address and token. Its name and road stay.
+///   updates that profile's address, token and pairing. Its name and road stay.
 /// - Forget: a Mac deleted in one app leaves the others too; the one an app is talking to stays until its next start.
 /// - The first time an app joins, nothing tells whether its token for a Mac or the shared one is newer. Both stay as they
-///   are, so no app loses a token that works; from then on the change made last wins.
+///   are, so no app loses a token that works; from then on the change made last wins. Two pairings are treated the same:
+///   each app keeps the one it has until the next scan.
+/// - The pairing (the way through the relay) goes along: every app signs with the same keys, so the Mac sees one device, and
+///   a new scan in one app replaces it for all. A Mac that is reached only through the relay is shared by its pairing alone.
 @MainActor
 public final class SharedMacs {
-    /// Whether records carry the relay pairing and its keys too. Turn it on once a device has shown that a key made in one
-    /// app signs in another. Off: a Mac without an address (the relay only) is never shared, and each app pairs by itself.
-    nonisolated public static let sharesRelayPairing = false
+    /// Whether records carry the relay pairing and its keys too. On since a real device showed (2026-12-26) that a key made in
+    /// the Secure Enclave by one app of the team signs in another, with and without Face ID. An app that has no pairing at all
+    /// says no for itself (`withPairing`): then a Mac without an address is nothing to it, and it leaves the pairings alone.
+    nonisolated public static let sharesRelayPairing = true
 
     /// The live profile's address, token or pairing changed, or another profile became live: the app reloads its page.
     public var onLiveChanged: (() -> Void)?
@@ -41,6 +46,8 @@ public final class SharedMacs {
             var changed: Date
             /// Linked while they differed, and nobody can say which is newer.
             var apart = false
+            /// The record had a pairing then. nil in a book from before the pairing was shared.
+            var paired: Bool?
         }
         struct Edit: Codable, Equatable { var at: Date; var renamed = false }
         var links: [UUID: Link] = [:]
@@ -53,13 +60,15 @@ public final class SharedMacs {
     /// The profiles as they were after the last joining; nil: not joined since this start.
     private var seen: [UUID: BridgeProfile]?
     private var started = false, joining = false, queued = false
+    private var pairingWatch: AnyCancellable?
 
     /// `builtInMac`: this build has an address of its own for the profile without one, so that profile is a Mac too and the
     /// app never leaves it by itself.
-    public convenience init(accounts: Accounts, profiles: BridgeProfiles, builtInMac: Bool = false) {
-        self.init(accounts: accounts, profiles: profiles, builtInMac: builtInMac, withPairing: Self.sharesRelayPairing)
+    /// `withPairing`: false in an app that never goes through the relay.
+    public convenience init(accounts: Accounts, profiles: BridgeProfiles, builtInMac: Bool = false, withPairing: Bool = SharedMacs.sharesRelayPairing) {
+        self.init(accounts: accounts, profiles: profiles, builtInMac: builtInMac, withPairing: withPairing, now: Date.init)
     }
-    init(accounts: Accounts, profiles: BridgeProfiles, builtInMac: Bool = false, withPairing: Bool, now: @escaping () -> Date = Date.init) {
+    init(accounts: Accounts, profiles: BridgeProfiles, builtInMac: Bool = false, withPairing: Bool, now: @escaping () -> Date) {
         self.accounts = accounts; self.profiles = profiles; self.builtInMac = builtInMac; self.withPairing = withPairing; self.now = now
         defaults = profiles.defaults
         book = defaults.data(forKey: Self.bookKey).flatMap { try? JSONDecoder().decode(Book.self, from: $0) } ?? Book()
@@ -70,6 +79,9 @@ public final class SharedMacs {
         started = true
         profiles.onEdit = { [weak self] in self?.edited(deleted: $0) }
         accounts.onHeard = { [weak self] in self?.join() }
+        // a scan (or "Forget this Mac") changes the pairing without touching the list: it goes to the others at once, because
+        // the Mac drops the old pairing the moment it takes the new one
+        if withPairing { pairingWatch = profiles.link.$paired.dropFirst().removeDuplicates().sink { [weak self] _ in self?.edited(deleted: nil) } }
         accounts.reload()
         join(starting: true)
     }
@@ -172,7 +184,7 @@ public final class SharedMacs {
                     var r = MacRecord(id: known, name: p.name, address: "", token: Secret(""))
                     write(p, to: &r, at: at)
                     set.macs.append(r)
-                    pass.links[p.id] = Book.Link(record: r.id, changed: at)
+                    pass.links[p.id] = link(r)
                 }
             }
             if let l = pass.links[p.id] { taken.insert(l.record) }
@@ -181,30 +193,38 @@ public final class SharedMacs {
         return pass
     }
 
+    private func link(_ r: MacRecord, apart: Bool = false) -> Book.Link { Book.Link(record: r.id, changed: r.changed, apart: apart, paired: pairing(r) != nil) }
+
     /// One profile and its record: whichever changed last goes to the other side.
     private func meet(_ p: BridgeProfile, _ r: inout MacRecord, at t: Date, _ pass: inout Pass) -> Book.Link {
         let edit = book.edits[p.id]
         if let edit, edit.at > r.changed {
             if edit.renamed { r.name = p.name }
             if sharable(p), !same(p, r) { write(p, to: &r, at: edit.at) }
-            return Book.Link(record: r.id, changed: r.changed)
+            return link(r)
         }
-        let link = book.links[p.id]
-        if same(p, r) || !usable(r) { return Book.Link(record: r.id, changed: r.changed) }
-        if let link, r.changed <= link.changed {
-            if link.apart || !sharable(p) { return link }
-            write(p, to: &r, at: max(t, r.changed.addingTimeInterval(0.001)))   // edited while no joining was running
-            return Book.Link(record: r.id, changed: r.changed)
+        let known = book.links[p.id], newer = max(t, r.changed.addingTimeInterval(0.001))
+        if same(p, r) || !usable(r) { return link(r) }
+        if let known, r.changed <= known.changed {
+            if known.apart || !sharable(p) { return known }
+            write(p, to: &r, at: newer)   // edited while no joining was running
+            return link(r)
         }
-        if link == nil, sharable(p) {   // the first time these two meet
+        if known == nil, sharable(p) {   // the first time these two meet
             if r.token.reveal().isEmpty, !p.token.isEmpty {
-                write(p, to: &r, at: max(t, r.changed.addingTimeInterval(0.001)))
-                return Book.Link(record: r.id, changed: r.changed)
+                let theirs = r.pairing
+                write(p, to: &r, at: newer)
+                if withPairing, r.pairing == nil { r.pairing = theirs }
+                if !same(p, r) { pass.update.append((p.id, r)) }
+                return link(r)
             }
-            if !p.token.isEmpty, p.token != r.token.reveal() { return Book.Link(record: r.id, changed: r.changed, apart: true) }
+            if !p.token.isEmpty, p.token != r.token.reveal() { return link(r, apart: true) }
+            if let a = p.pairing, let b = pairing(r), a != b { return link(r, apart: true) }   // both work: the next scan decides
         }
+        // The record is newer. It has no pairing because nobody put one there yet (not because one was taken out): this app's goes along.
+        if withPairing, let mine = p.pairing, pairing(r) == nil, known?.paired != true { r.pairing = try? JSONEncoder().encode(mine); r.changed = newer }
         pass.update.append((p.id, r))
-        return Book.Link(record: r.id, changed: r.changed)
+        return link(r)
     }
 
     private func apply(_ pass: Pass, starting: Bool) {
@@ -217,7 +237,8 @@ public final class SharedMacs {
                 guard let i = l.profiles.firstIndex(where: { $0.id == u.profile }) else { continue }
                 let r = u.record, was = l.profiles[i]
                 l.profiles[i].url = r.address; l.profiles[i].token = r.token.reveal()
-                if let s = pairing(r) { l.profiles[i].pairing = s }
+                // none in the record: taken out in another app. The Mac's way through the relay is gone for all, so this app's goes too.
+                if withPairing { l.profiles[i].pairing = pairing(r) }
                 // an address the app found by itself stays one it may look for again (BridgeProfiles.learnAddress)
                 if was.url == was.lan, DirectRediscovery.lanLiteral(r.address) { l.profiles[i].lan = r.address }
             }
@@ -225,7 +246,7 @@ public final class SharedMacs {
                 var p = BridgeProfile(name: profiles.uniqueName(r.name, fallback: "Mac", among: l.profiles), url: r.address, token: r.token.reveal(), pairing: pairing(r), push: false)
                 p.viaRelay = p.url.isEmpty
                 l.profiles.append(p)
-                links[p.id] = Book.Link(record: r.id, changed: r.changed)
+                links[p.id] = link(r)
                 added.append((p.id, r.changed))
             }
         }

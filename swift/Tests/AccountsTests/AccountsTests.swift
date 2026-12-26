@@ -283,7 +283,7 @@ final class AccountsTests: XCTestCase {
         XCTAssertEqual(a.moveIn(OldItems(oldAI("k").places + [.macs("list") { [mac("http://desk")] }])).lines.map(\.outcome), [.notNow, .notNow])
         XCTAssertThrowsError(try a.changeMacs { $0.macs = [] }) { XCTAssertEqual($0 as? AccountsError, .unreadable(.macs)); XCTAssertFalse("\($0) \($0.localizedDescription)".contains("secret")) }
         for slot in AccountSlot.allCases { XCTAssertEqual(try store.read(slot), newer) }
-        try a.saveAI(key("k")); XCTAssertEqual(a.unreadable, [.github, .macs, .apps])
+        try a.saveAI(key("k")); XCTAssertEqual(a.unreadable, [.github, .macs, .apps, .server, .answers])
         try a.signOutEverything(); XCTAssertNil(try store.read(.github))
     }
 

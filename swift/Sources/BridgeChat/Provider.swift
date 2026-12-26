@@ -18,6 +18,14 @@ public struct AIProvider: Sendable, Equatable, Identifiable {
     let prefer: [String]
     let avoid: String
 
+    static let ownServerId = "own-server"
+    /// The person's own AI server (LM Studio, Ollama), spoken to like a company: straight from the device, in the OpenAI wire,
+    /// with none of the bridge's headers. It is in no list of companies.
+    public static func ownServer(name: String, address: URL) -> AIProvider {
+        AIProvider(id: ownServerId, name: name, url: address.absoluteString, hosts: [], wire: .openai, keyPage: address, pricePage: address, keyHint: "", prefer: [], avoid: "")
+    }
+    public var isOwnServer: Bool { id == Self.ownServerId }
+
     public static let anthropic = AIProvider(id: "anthropic", name: "Anthropic", url: "https://api.anthropic.com", hosts: ["api.anthropic.com"], wire: .anthropic,
         keyPage: URL(string: "https://console.anthropic.com/settings/keys")!, pricePage: URL(string: "https://www.anthropic.com/pricing#api")!, keyHint: "sk-ant-\u{2026}",
         prefer: ["^claude-sonnet-", "^claude-opus-", "^claude-haiku-"], avoid: "")
@@ -63,6 +71,13 @@ public struct AIProvider: Sendable, Equatable, Identifiable {
 
     /// One line per failure, the next step in the same line. `status` 0 = no answer at all.
     public func words(status: Int, message: String?) -> String {
+        if isOwnServer {
+            switch status {
+            case 401, 403: return "\(name) wants a password. Set it in Settings, where you chose it."
+            case 404: return "\(name) does not have that model now. Pick one it has in Settings, where you chose it."
+            default: return "\(name) answered \(status)" + (message.map { ": \($0)" } ?? ".")
+            }
+        }
         switch status {
         case 401, 403: return "\(name) refused that key. Check it was pasted whole, or make a new one."
         case 402: return "\(name) says the account has no credit left. Add some on their site, then tap Test and save again."

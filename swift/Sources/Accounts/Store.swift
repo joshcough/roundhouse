@@ -2,7 +2,8 @@ import Foundation
 import Security
 
 /// One item per slot, so two apps changing two different accounts never touch each other's.
-public enum AccountSlot: String, CaseIterable, Codable, Sendable { case ai, github, macs, apps }
+/// `server`: an AI server of the person's own beside the Macs; `answers`: which of them all answers.
+public enum AccountSlot: String, CaseIterable, Codable, Sendable { case ai, github, macs, apps, server, answers }
 
 public protocol AccountsStore: Sendable {
     /// nil: nothing there. A thing that is there and cannot be read now throws: never take that for "nothing".
@@ -72,7 +73,7 @@ public final class KeychainAccountsStore: AccountsStore {
     public convenience init(group: String) { self.init(group: group, keychain: SystemKeychain()) }
     init(group: String, keychain: Keychain) { self.group = group; service = Self.sharedService; self.keychain = keychain }
 
-    /// The same four items kept in this app's own part of the keychain, for a build that has no shared place. Another
+    /// The same items kept in this app's own part of the keychain, for a build that has no shared place. Another
     /// service name, so they are never taken for the shared ones.
     private init(privateTo keychain: Keychain) { group = nil; service = Self.privateService; self.keychain = keychain }
     static func privateToApp(keychain: Keychain = SystemKeychain()) -> KeychainAccountsStore { KeychainAccountsStore(privateTo: keychain) }
@@ -116,10 +117,10 @@ public final class KeychainAccountsStore: AccountsStore {
     static func protection(_ slot: AccountSlot, _ data: Data) -> CFString {
         struct Kind: Decodable { let kind: GitHubAccount.Kind }
         switch slot {
-        case .ai: return kSecAttrAccessibleAfterFirstUnlock
+        case .ai, .server: return kSecAttrAccessibleAfterFirstUnlock
         case .github: return (try? JSONDecoder().decode(Kind.self, from: data))?.kind == .pasted ? kSecAttrAccessibleAfterFirstUnlock : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         case .macs: return kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        case .apps: return kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        case .apps, .answers: return kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         }
     }
 

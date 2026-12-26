@@ -243,6 +243,8 @@ public struct BridgeConfig: Sendable, Equatable {
     /// The AI company this config talks to with a pasted key ("anthropic", …; `AIConnect.config`); nil = the bridge or a
     /// server of the person's own. Only AIConnect sets it: `fromDefaults` (the bridge's own keys) never does.
     public var providerId: String?
+    /// The person's own AI server (`AIProvider.ownServer`), beside the Mac: only AIConnect sets it.
+    public var ownServer: AIProvider?
     /// How hard Claude thinks before it answers, on the bridge only (its request field `effort`); nil: Claude Code's own setting.
     /// Never sent to an AI company. A bridge from before the field takes no notice of it.
     public enum Effort: String, Sendable, CaseIterable { case low, medium, high }
@@ -251,7 +253,7 @@ public struct BridgeConfig: Sendable, Equatable {
         self.baseURL = baseURL; self.token = token; self.model = model; self.sessionKey = sessionKey; self.providerId = providerId
     }
     /// The AI company of a pasted key (the direct road: BridgeClient never takes the relay for it); nil for the bridge.
-    public var provider: AIProvider? { AIProvider.byId(providerId) }
+    public var provider: AIProvider? { ownServer ?? AIProvider.byId(providerId) }
     /// No address at all: neither typed nor built in (`noBridgeHost`).
     public var noBridge: Bool { baseURL.host == Self.noBridgeHost }
 
@@ -296,6 +298,13 @@ public enum BridgeError: Error, Sendable, Equatable {
     /// never shown for 401/403 (it can echo part of the key).
     public func words(for p: AIProvider?) -> String {
         guard let p else { return words }
+        if p.isOwnServer {
+            switch self {
+            case .unreachable: return "\(p.name) does not answer. Is it open on your computer, with its server on, and is this device on the same Wi-Fi?"
+            case .timeout: return "\(p.name) did not answer in time. A large model can take a minute to start: try again."
+            default: break
+            }
+        }
         switch self {
         case .unreachable: return "\(p.name) could not be reached. Is this device online?"
         case .timeout: return "\(p.name) did not answer in time. Try again."

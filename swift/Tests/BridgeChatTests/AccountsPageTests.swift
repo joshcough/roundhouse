@@ -1,0 +1,196 @@
+import XCTest
+@testable import Accounts
+@testable import BridgeChat
+
+/// "Who should answer you?": the shared choice and the page's model. A made-up Mac and a made-up LM Studio; no key is real.
+@MainActor
+final class AccountsPageTests: XCTestCase {
+    private var shared: MemoryAccountsStore!, net: Desk!, suites: [String] = [], apps: [App] = []
+
+    override func setUp() { shared = MemoryAccountsStore(); net = Desk(); suites = []; apps = [] }
+    override func tearDown() {
+        for s in suites { UserDefaults().removePersistentDomain(forName: s) }
+        AIConnect.sharedKey = nil; AIConnect.server = nil; AIConnect.picked = nil; AIConnect.defaults = .standard; AIConnect.keyStore = KeychainAIKeyStore()
+    }
+
+    /// One app of the team. AIConnect belongs to the app in front (`front`).
+    @MainActor private final class App {
+        let accounts: Accounts, defaults: UserDefaults, profiles: BridgeProfiles, answers: SharedAnswers, link: PhoneLink, key = MemoryAIKeyStore()
+        var page: AccountsModel!, device = false, forgotten: [String] = []
+        init(_ name: String, _ suite: String, _ store: AccountsStore, _ net: ChatTransport, mac: String?, builtIn: Bool, simple: Bool) {
+            let d = UserDefaults(suiteName: suite)!
+            if let mac { d.set(mac, forKey: "bridgeURL") }
+            link = PhoneLink(store: MemoryPhoneLinkStore(nil))
+            let l = BridgeProfiles(store: Lists(), defaults: d, link: link), a = Accounts(store: store, words: AppWords(app: name, suite: "Test"), defaults: d)
+            defaults = d; profiles = l; accounts = a
+            var device: () -> Bool = { false }
+            answers = SharedAnswers(accounts: a, defaults: d, hasMac: { builtIn || l.profiles.contains { !$0.url.isEmpty || $0.pairing != nil } }, deviceAnswers: { device() })
+            device = { [unowned self] in self.device }
+            var h = AccountsHost(answers: answers, profiles: l, link: link, macConfig: { .fromDefaults(sessionKey: "k", defaultURL: builtIn ? "http://built:8788" : nil, defaults: d) },
+                                 deviceTrouble: { [unowned self] in self.device ? nil : "no" }, serves: { "It answers. \($0.rawValue)" })
+            h.builtInMac = builtIn; h.simple = simple; h.forgot = { [unowned self] in forgotten.append($0.name) }
+            page = AccountsModel(h, transport: net)
+        }
+        func front() { AIConnect.defaults = defaults; AIConnect.keyStore = key; AIConnect.sharedKey = nil; AIConnect.server = nil; accounts.reload(); answers.start() }
+    }
+    private func app(_ name: String, mac: String? = nil, builtIn: Bool = false, simple: Bool = false, device: Bool = false) -> App {
+        let s = "accounts-page-\(UUID().uuidString)"; suites.append(s)
+        let a = App(name, s, shared, net, mac: mac, builtIn: builtIn, simple: simple)
+        a.device = device; apps.append(a); a.front()
+        return a
+    }
+    private func settle() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(nanoseconds: 30_000_000) }
+
+    func testAMacThatAlwaysAnsweredIsSaidToAnswerAndNothingElseIsAsked() async {
+        let a = app("One", mac: "http://desk:8788")
+        a.page.check(); await settle()
+        XCTAssertEqual(a.page.who, .mac); XCTAssertEqual(a.page.title, "Claude on your Mac answers here"); XCTAssertEqual(a.page.health, .answers)
+        XCTAssertEqual(a.page.order.main.first, .mac); XCTAssertEqual(a.page.order.other, [.key], "a key comes last")
+        XCTAssertEqual(a.accounts.sharedAnswerer, .mac)
+        net.down = true; a.page.check(); await settle()
+        XCTAssertEqual(a.page.title, "Your Mac does not answer right now")
+        guard case .silent(let w) = a.page.health else { return XCTFail() }
+        XCTAssertTrue(w.hasPrefix("Nothing is lost"))
+        let b = app("Dev", builtIn: true)   // the address built into a build: it answers, and it is named as what it is
+        XCTAssertEqual(b.page.who, .mac); XCTAssertEqual(b.page.contents, ["Your Mac, built into this version of the app. It is not shared."])
+        b.page.forget(b.profiles.active); XCTAssertEqual(b.page.who, .mac)
+    }
+
+    func testAPersonWithoutAMacGetsTheEasiestWayFirst() {
+        let a = app("One", device: true)
+        XCTAssertNil(a.page.who); XCTAssertEqual(a.page.title, "Who should answer you?"); XCTAssertEqual(a.page.order.main, [.device, .key])
+        a.page.tap(.device)
+        XCTAssertEqual(a.page.who, .device); XCTAssertEqual(a.defaults.string(forKey: "aiModel"), BridgeConfig.onDeviceModel)
+        XCTAssertEqual(app("Two").page.order.main, [.key], "a device without an AI of its own never offers one")
+    }
+
+    func testAnAIServerIsChosenOnceForAllAndIsNeverAMac() async {
+        let one = app("One", mac: "http://desk:8788")
+        await one.page.connect(address: "192.168.1.20", password: "")
+        XCTAssertEqual(one.page.who, .server); XCTAssertEqual(one.page.title, "LM Studio on your computer answers here"); XCTAssertNil(one.page.trouble)
+        XCTAssertEqual(one.accounts.server?.address, "http://192.168.1.20:1234"); XCTAssertEqual(one.accounts.server?.model, "small-model", "never the one for embedding")
+        XCTAssertEqual(one.page.macs.map(\.url), ["http://desk:8788"])
+        let two = app("Two", mac: "http://office:8788")
+        XCTAssertTrue(two.accounts.answersDifferently, "an app that already had its Mac keeps it at the first meeting"); XCTAssertEqual(two.page.who, .mac)
+        two.page.setDifferent(false)
+        XCTAssertEqual(two.page.who, .server)
+        XCTAssertEqual(app("Three").page.who, .server, "a new app has it at once")
+        // only here
+        two.front(); two.page.setDifferent(true); two.page.tap(.mac)
+        XCTAssertEqual(two.page.who, .mac); XCTAssertEqual(two.accounts.sharedAnswerer, .server)
+        two.page.setDifferent(false); two.page.tap(.mac)
+        one.front(); XCTAssertEqual(one.page.who, .mac, "chosen in one app, so in the others")
+        one.page.pickModel("big-model"); one.page.tap(.server); one.page.forgetServer()
+        XCTAssertEqual(one.page.who, .mac, "without the server the Mac goes on")
+        await one.page.connect(address: "http://half:1234", password: "")
+        XCTAssertEqual(one.accounts.server?.model, "talks", "a model that refuses a test question is passed over")
+    }
+
+    func testTheServerGetsNoneOfTheBridgesHeadersAndNoRelay() throws {
+        let u = URL(string: "http://192.168.1.20:1234")!
+        AIConnect.defaults = UserDefaults(suiteName: "accounts-page-h")!; suites.append("accounts-page-h")
+        AIConnect.server = .init(provider: OwnServer.provider(u), password: "pw-made-up", model: "small-model"); AIConnect.useServer()
+        var base = BridgeConfig(baseURL: URL(string: "http://desk:8788")!, token: "mac-token", sessionKey: "song"); base.appId = "x"
+        let c = try XCTUnwrap(AIConnect.config(base)), r = BridgeClient(config: c).request("POST", "/v1/chat/completions", body: Data())
+        XCTAssertEqual(r.url?.absoluteString, "http://192.168.1.20:1234/v1/chat/completions"); XCTAssertEqual(c.model, "small-model")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer pw-made-up")
+        XCTAssertEqual((r.allHTTPHeaderFields ?? [:]).keys.filter { $0.lowercased().hasPrefix("x-") }, [])
+        XCTAssertTrue(AIConnect.consented(try XCTUnwrap(AIConnect.connected)), "it is their own computer: no company to agree to")
+        AIConnect.setInUse(false); XCTAssertNil(AIConnect.config(base))
+    }
+
+    func testWhatIsTypedIsTakenForWhatItIs() async {
+        let a = app("One")
+        a.page.tap(.mac); XCTAssertEqual(a.page.settingUp, .mac)
+        await a.page.connect(address: "http://192.168.1.20:1234/v1/", password: "")
+        XCTAssertEqual(a.page.who, .server, "an AI server typed as a Mac"); XCTAssertEqual(a.page.macs.count, 0)
+        await a.page.connect(address: "http://desk:8788", password: "t")
+        XCTAssertEqual(a.page.who, .mac, "a Mac typed as an AI server"); XCTAssertEqual(a.profiles.active.token, "t"); XCTAssertEqual(a.profiles.profiles.count, 1, "the empty entry is gone")
+        for (typed, say) in [("", "Type the address"), ("http://ai.example.com:1234", "https://"), ("nobody.local", "Nothing answers at nobody.local"), ("http://locked:1234", "password"), ("http://empty:1234", "no model that can talk"), ("http://mute:1234", "none of its models answered")] {
+            await a.page.connect(address: typed, password: "")
+            XCTAssertTrue(a.page.trouble?.contains(say) == true, "\(typed): \(a.page.trouble ?? "nothing said")")
+            XCTAssertEqual(a.page.who, .mac)
+        }
+        XCTAssertTrue(a.page.asksPassword, "the box for the password opened by itself")
+        a.page.adding = true
+        await a.page.connect(address: "nobody.local", password: "")
+        XCTAssertTrue(a.page.trouble?.contains("Is Roundhouse running on that Mac") == true, "a Mac is asked for in a Mac's words")
+        a.page.adding = false
+        XCTAssertNil(a.page.trouble)
+        XCTAssertEqual(OwnServer.addresses("https://ai.example.com/v1").map(\.absoluteString), ["https://ai.example.com"])
+    }
+
+    func testAShopBuildHasOneBoxForAComputer() async {
+        let a = app("Shop", mac: "http://192.168.1.20:1234", simple: true)   // typed before this version
+        XCTAssertEqual(a.page.who, .mac); XCTAssertEqual(a.page.title, "The AI on your computer answers here"); XCTAssertEqual(a.page.order.main, [.server])
+        await a.page.connect(address: "192.168.1.20", password: "")
+        XCTAssertEqual(a.page.who, .server); XCTAssertEqual(a.page.macs, []); XCTAssertEqual(a.forgotten.count, 1)
+    }
+
+    func testAKeyIsTheSharedOneAndLeavesEverywhere() throws {
+        let one = app("One", mac: "http://desk:8788")
+        try AIConnect.save(.openai, key: "sk-made-up-1", model: "m1")
+        XCTAssertEqual(one.page.who, .key); XCTAssertNil(one.key.get(), "it is kept in the shared place alone")
+        let two = app("Two")
+        XCTAssertEqual(two.page.who, .key); XCTAssertEqual(AIConnect.saved, .openai); XCTAssertNil(AIConnect.model)
+        XCTAssertEqual(two.page.afterwards(without: .key), ""); one.front(); XCTAssertEqual(one.page.afterwards(without: .key), " Your Mac answers then."); two.front()
+        XCTAssertFalse(AIConnect.consented(.openai), "each app asks once before it sends")
+        try AIConnect.save(.anthropic, key: "sk-made-up-2", model: "m2")
+        one.front()
+        XCTAssertEqual(AIConnect.saved, .anthropic); XCTAssertNil(AIConnect.model, "the other company's model is not kept")
+        two.front(); two.page.removeKey(); XCTAssertNil(two.page.who)
+        one.front(); XCTAssertEqual(one.page.who, .mac); XCTAssertNil(AIConnect.saved)
+        for a in [one, two] { XCTAssertFalse("\(a.defaults.dictionaryRepresentation())".contains("made-up")) }
+    }
+
+    func testAScanThatIsGivenUpAndAForgottenMac() async {
+        let a = app("One", mac: "http://desk:8788"), live = a.profiles.activeID
+        a.page.scanStarts(); XCTAssertNotEqual(a.profiles.activeID, live)
+        a.page.scanEnded()
+        XCTAssertEqual(a.profiles.activeID, live, "looking at the camera costs nobody their Mac"); XCTAssertEqual(a.profiles.profiles.count, 1); XCTAssertEqual(a.page.who, .mac)
+        a.page.forget(a.profiles.active)
+        XCTAssertNil(a.page.who); XCTAssertEqual(a.page.macs, []); XCTAssertEqual(a.page.contents, []); XCTAssertEqual(a.forgotten.count, 1)
+    }
+
+    func testSignOutOfEverything() async {
+        let a = app("One", mac: "http://desk:8788")
+        await a.page.connect(address: "192.168.1.20", password: "")
+        XCTAssertEqual(a.page.contents.count, 2)
+        a.page.signOutEverything()
+        XCTAssertNil(a.page.who); XCTAssertEqual(a.page.contents, []); XCTAssertNil(a.accounts.server); XCTAssertNil(a.accounts.answerer)
+    }
+}
+
+private final class Lists: BridgeProfileStore {
+    var saved: BridgeProfileList?
+    func load() -> BridgeProfileList? { saved }
+    func save(_ l: BridgeProfileList) throws { saved = l }
+}
+
+/// The network at home: a Mac's bridge on port 8788, an LM Studio at 192.168.1.20:1234, one that wants a password, one with
+/// no model. Everything else does not answer.
+private final class Desk: ChatTransport, @unchecked Sendable {
+    var down = false
+    func send(_ req: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
+        let u = req.url!, at = "\(u.host ?? ""):\(u.port ?? 80)"
+        func models(_ ids: [String]) -> (Int, String) { (200, #"{"data":[\#(ids.map { #"{"id":"\#($0)"}"# }.joined(separator: ","))]}"#) }
+        var a: (Int, String)
+        if u.path.hasSuffix("/chat/completions") {
+            let body = String(decoding: req.httpBody ?? Data(), as: UTF8.self)
+            if at == "mute:1234" || body.contains("refuses") { a = (400, #"{"error":{"message":"does not support chat"}}"#) }
+            else { a = (200, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}") }
+            return (a.0, AsyncThrowingStream { $0.yield(a.1); $0.yield(""); $0.yield("data: [DONE]"); $0.yield(""); $0.finish() })
+        }
+        switch at {
+        case _ where down: throw URLError(.cannotConnectToHost)
+        case "desk:8788", "office:8788", "built:8788": a = models(["claude-code-sonnet", "claude-code-opus"])
+        case "192.168.1.20:1234": a = models(["text-embed-1", "small-model", "big-model"].sorted())
+        case "locked:1234": a = (401, "{}")
+        case "empty:1234": a = models(["nomic-embed-text"])
+        case "mute:1234": a = models(["m1"])
+        case "half:1234": a = models(["refuses", "talks"].reversed())
+        default: throw URLError(.cannotConnectToHost)
+        }
+        return (a.0, AsyncThrowingStream { $0.yield(a.1); $0.finish() })
+    }
+}

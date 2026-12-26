@@ -3,6 +3,8 @@
 -- | to-do and for how long; a tap opens it: what that is, how it stands, whose it is, the command, the last line of its
 -- | output, Reply and Stop. Several things of one job (a test, its simulator, its wait) are one line. Red is only for what
 -- | outlived its job, orange only for what went quiet.
+-- | To-do #3380: the list is one shut line under the stories (Component.SideLine) that holds all of them; an opened story
+-- | (or an agent on none) lists its own (`within`); a job that just finished counts what still runs of it (`stillOf`).
 module Component.ProcessesList
   ( Line
   , processLines
@@ -19,11 +21,15 @@ module Component.ProcessesList
   , stopKeyOf
   , stopIds
   , openKey
-  , shutKey
   , stoppedText
   , processesDue
   , View
   , section
+  , within
+  , ofWork
+  , stillOf
+  , summary
+  , leftOver
   ) where
 
 import Prelude
@@ -35,6 +41,8 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.ChatHelpers (Reply)
 import Component.Icons (foldChev, kindIcon)
+import Component.SideLine (Part)
+import Component.SideLine as SideLine
 import Component.View (domId, testId)
 import Component.VoiceReply (voiceRow)
 import Control.Alt ((<|>))
@@ -288,6 +296,36 @@ headline cleans now ls = catMaybes [ count [ "red" ] "left over" "red", count [ 
   where
   count ts w tone = let n = length (filter (\l -> elem (toneOf cleans now l) ts) ls) in if n == 0 then Nothing else Just { text: show n <> " " <> w, tone }
 
+-- | The shut line's words: how many lines it holds and what is wrong with any; `all`: how every one of them stands,
+-- | once it is open. `told`: the jobs with a line of their own on screen, which says itself that a test of theirs is quiet, so a
+-- | trouble is said once, where he acts on it.
+summary :: Number -> Array String -> Processes -> { n :: Int, wrong :: Array Part, all :: String }
+summary now told ps =
+  { n: length ls
+  , wrong: filter (\x -> x.tone /= "") (headline ps.cleans now (filter (not <<< onStory) ls))
+  , all: joinWith ", " (map _.text (headline ps.cleans now ls))
+  }
+  where
+  ls = processLines ps
+  onStory l = toneOf ps.cleans now l == "orange" && maybe false (\j -> elem j.id told) l.lead.job
+
+leftOver :: Number -> Processes -> Int
+leftOver now ps = length (filter (\l -> toneOf ps.cleans now l == "red") (processLines ps))
+
+-- | Is a line of this piece of work: one of its agents, helpers or background jobs started it, or its job was on the same
+-- | story or to-do (an agent that has finished has no row in it any more; what it left running does).
+ofWork :: { ids :: Array String, story :: Maybe String, todos :: Array Int } -> Line -> Boolean
+ofWork x l = case l.lead.job of
+  Just j | not j.main -> elem j.id x.ids || (isJust x.story && map toLower j.story == map toLower x.story) || maybe false (\n -> elem n x.todos) j.todo
+  _ -> false
+
+-- | What a finished job left behind: still running in the time it gets, or left over after it.
+stillOf :: Number -> Maybe Processes -> String -> { still :: Int, left :: Int }
+stillOf now ps id = { still: length mine - left, left }
+  where
+  mine = maybe [] (filter (maybe false (\j -> j.id == id && j.finished) <<< _.job) <<< shown) ps
+  left = length (filter (overdue (maybe false _.cleans ps) now) mine)
+
 -- | On a job's own line, in few words (a phone's line has room for no more): a test of it went quiet ("Test quiet 19m"),
 -- | else its test waits in line ("2nd in line"), the one furthest ahead. `spoken` is the whole sentence.
 lineFor :: Number -> Maybe Processes -> String -> Maybe { text :: String, spoken :: String, tone :: String }
@@ -306,14 +344,24 @@ replyFor w l = { kind: "process", id: 0, ref: l.lead.id, snippet: lineTitle l <>
 
 -- | The opened lines, for a picture or a message about what is on screen: the row's element and its Reply.
 openReplies :: { stories :: Array Story, todos :: Array Todo } -> Array String -> Maybe Processes -> Array { id :: String, reply :: Reply }
-openReplies w open ps = map (\l -> { id: rowId l, reply: replyFor w l }) (filter (\l -> elem (openOf l) open) (maybe [] processLines ps))
+openReplies w open ps = mapMaybe one open
+  where
+  one k = do
+    key <- stripPrefix (Pattern "more:process:") k
+    l <- lineOf ps key
+    pure { id: rowId key, reply: replyFor w l }
 
-rowId :: Line -> String
-rowId l = domId ("process:" <> l.key)
+rowId :: String -> String
+rowId key = domId ("process:" <> key)
+
+-- | A line drawn in its story is a row of its own, opened and asked about apart from the one in the list: its key ends in
+-- | the story's ("job:b1@ticket:story:me/repo#5").
+keyIn :: String -> Line -> String
+keyIn place l = l.key <> (if place == "" then "" else "@" <> place)
 
 -- | A line in the Work tab's one open Stop question (State.stopAsk), beside the rows' ids.
-stopKey :: Line -> String
-stopKey l = "process:" <> l.key
+stopKey :: String -> String
+stopKey key = "process:" <> key
 
 stopKeyOf :: String -> Maybe String
 stopKeyOf = stripPrefix (Pattern "process:")
@@ -323,7 +371,7 @@ stopIds :: Maybe Processes -> String -> Array String
 stopIds ps key = maybe [] (map _.id <<< filter _.known <<< _.all) (lineOf ps key)
 
 lineOf :: Maybe Processes -> String -> Maybe Line
-lineOf ps key = find (\l -> l.key == key) (maybe [] processLines ps)
+lineOf ps key = find (\l -> Just l.key == head (split (Pattern "@") key)) (maybe [] processLines ps)
 
 -- | What came of a Stop, by name: its line is gone by then.
 stoppedText :: { stories :: Array Story, todos :: Array Todo } -> Maybe Processes -> String -> String
@@ -333,86 +381,94 @@ stoppedText w ps key = maybe "Stopped." (\l -> "Stopped: " <> (replyFor w l).sni
 processesDue :: Maybe Number -> Number -> Boolean
 processesDue at now = maybe true (\t -> now - t >= 15000.0) at
 
--- | Beside the watcher groups' folds (a device's). The list is folded on a phone until he opens it (openKey) and open on
--- | anything wider until he folds it (shutKey), so turning the phone changes neither.
+-- | Beside the watcher groups' folds (a device's): the list is one line until he opens it, at every width.
 openKey :: String
 openKey = "processes-open"
 
-shutKey :: String
-shutKey = "processes-shut"
+openOf :: String -> String
+openOf key = "more:process:" <> key
 
-openOf :: Line -> String
-openOf l = "more:process:" <> l.key
+type View = { now :: Number, told :: Array String, folds :: Array String, open :: Array String, filter :: String, stopAsk :: Maybe String, sending :: Array String, note :: Maybe { id :: String, text :: String }, stories :: Array Story, todos :: Array Todo }
 
-type View = { now :: Number, phone :: Boolean, folds :: Array String, open :: Array String, filter :: String, stopAsk :: Maybe String, sending :: Array String, note :: Maybe { id :: String, text :: String }, stories :: Array Story, todos :: Array Todo }
-
--- | Drawn as Background jobs is: a quiet heading that folds, its lines under it. Folded, a line that needs a look shows
--- | all the same; while the panel's filter has words every match does.
+-- | The list: one line under the stories that says how many there are and what is wrong; opened, all of them, each with
+-- | the work it is for. While the panel's filter has words it is open and lists what matches.
 section :: forall w. View -> Processes -> Array (HH.HTML w Action)
 section v ps =
   if null all || (searching && null rows) then said
   else
     [ HH.div [ cls [ "bg-jobs", clsIf open "open" ], testId "ai.agents.processes", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Processes" ]
-        ( [ HH.button
-              [ cls [ "bg-jobs-toggle" ]
-              , HP.type_ HP.ButtonButton
-              , HE.onClick \_ -> FoldWatcherGroup (if v.phone then openKey else shutKey)
-              , HP.attr (HH.AttrName "aria-expanded") (if open then "true" else "false")
-              , HP.disabled searching
-              , HP.title (if searching then "Open while the filter has words" else if open then "Fold these into one line" else "Show the tests, builds and waits that run on the Mac")
-              , testId "ai.agents.processes.toggle"
-              ]
-              ( (if searching then [] else [ foldChev (not open) ])
-                  <>
-                    [ HH.span [ cls [ "bg-jobs-name" ] ] [ HH.text "Processes" ]
-                    , HH.span [ cls [ "bg-jobs-n" ], testId "ai.agents.processes.line" ] (commas (map (\x -> HH.span [ cls [ if x.tone == "" then "" else "process-" <> x.tone ] ] [ HH.text x.text ]) (headline ps.cleans v.now all)))
-                    ]
-              )
-          ]
+        ( [ SideLine.line { id: "ai.agents.processes", name: "Processes", n: Just sum.n, parts: sum.wrong, hint: "tests, builds and scripts on the Mac", open, searching, act: FoldWatcherGroup openKey } ]
             <> said
-            <> [ HH.div [ cls [ "process-hint", "dim" ] ] [ HH.text "Tests, builds and waits on the Mac for the work above." ] ]
-            <> map row (if open then rows else filter loud rows)
+            <> (if open then [ HH.div [ cls [ "process-hint", "dim" ] ] [ HH.text (sum.all <> ". Tests, builds and scripts on the Mac, each with the work it is for.") ] ] <> map (row v ps "" true) rows else [])
         )
     ]
   where
   all = processLines ps
+  sum = summary v.now v.told ps
   searching = v.filter /= ""
   rows = filter match all
-  open = searching || (if v.phone then elem openKey v.folds else not (elem shutKey v.folds))
-  loud l = elem (toneOf ps.cleans v.now l) [ "red", "orange" ]
+  open = searching || elem openKey v.folds
   w = { stories: v.stories, todos: v.todos }
   match l = v.filter == "" || contains (Pattern (toLower v.filter)) (toLower (joinWith " " ([ (replyFor w l).snippet, maybe "" _.label l.lead.job ] <> map _.cmd l.all)))
-  commas = case _ of
-    [] -> []
-    xs -> concatMap (\x -> [ x, HH.text ", " ]) (take (length xs - 1) xs) <> drop (length xs - 1) xs
   -- what came of a Stop: its line is gone by then, so it is said under the heading
-  said = case v.note of
-    Just n | isJust (stopKeyOf n.id) -> [ HH.div [ cls [ "process-said", "dim" ], HP.attr (HH.AttrName "role") "status", testId "ai.agents.processes.note" ] [ HH.text n.text ] ]
-    _ -> []
-  row l =
+  said = noteAt v (\k -> not (contains (Pattern "@") k))
+
+noteAt :: forall w. View -> (String -> Boolean) -> Array (HH.HTML w Action)
+noteAt v here = case v.note of
+  Just n | maybe false here (stopKeyOf n.id) -> [ HH.div [ cls [ "process-said", "dim" ], HP.attr (HH.AttrName "role") "status", testId "ai.agents.processes.note" ] [ HH.text n.text ] ]
+  _ -> []
+
+-- | An opened story's (`place`: its key) own processes, drawn as in the list; `named`: several agents are on it, so each
+-- | line says whose it is. With none the heading stays over one quiet line of a row's height: a test that starts or ends
+-- | moves nothing under his finger.
+within :: forall w. View -> Processes -> { place :: String, named :: Boolean } -> (Line -> Boolean) -> Array (HH.HTML w Action)
+within v ps x mine =
+  [ HH.h4 [ cls [ "slim-head" ] ] [ HH.text "Processes" ] ]
+    <> noteAt v (\k -> drop 1 (split (Pattern "@") k) == [ x.place ])
+    <>
+      [ HH.div [ cls [ "slim-kids" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Its processes", testId ("ai.agents.processes.of." <> x.place) ]
+          ( case filter mine (processLines ps) of
+              [] ->
+                [ HH.div [ cls [ "row", "agent", "slim", "process-none" ], testId ("ai.agents.processes.none." <> x.place) ]
+                    [ HH.div [ cls [ "slim-btn" ] ] [ HH.span [ cls [ "slim-name" ] ] [ HH.text "None now" ], HH.span [ cls [ "slim-facts" ] ] [ HH.text "No test or build runs for it" ] ] ]
+                ]
+              ls -> map (row v ps x.place x.named) ls
+          )
+      ]
+
+row :: forall w. View -> Processes -> String -> Boolean -> Line -> HH.HTML w Action
+row v ps place named = closedOrOpen
+  where
+  w = { stories: v.stories, todos: v.todos }
+  closedOrOpen l =
     let
+      key = keyIn place l
       title = lineTitle l
-      name = (jobName w l).name
+      -- in the list: the work it is for; in a story that several agents are on: which of them
+      whose
+        | place == "" = forWhat (jobName w l).name
+        | named = maybe "" (\j -> "for " <> j.label) l.lead.job
+        | otherwise = ""
       alert = lineAlert ps.cleans v.now l
-      isOpen = elem (openOf l) v.open
-      tid = "ai.agents.process." <> l.key
+      isOpen = elem (openOf key) v.open
+      tid = "ai.agents.process." <> key
       tone = toneOf ps.cleans v.now l
     in
-      HH.div [ cls [ "row", "agent", "slim", "process", clsIf isOpen "open", maybe "" (\a -> "alert-" <> a.tone) alert ], HP.id (rowId l), testId tid ]
+      HH.div [ cls [ "row", "agent", "slim", "process", clsIf isOpen "open", maybe "" (\a -> "alert-" <> a.tone) alert ], HP.id (rowId key), testId tid ]
         ( [ HH.button
               [ cls [ "slim-btn" ]
               , HP.type_ HP.ButtonButton
-              , HE.onClick \_ -> ToggleWork (openOf l)
+              , HE.onClick \_ -> ToggleWork (openOf key)
               , HP.attr (HH.AttrName "aria-expanded") (if isOpen then "true" else "false")
-              , HP.attr (HH.AttrName "aria-label") (joinWith ", " (filter (_ /= "") [ title, forWhat name, maybe "" _.text alert, (if tone == "wait" then "waiting " else "running ") <> age v.now l ]))
-              , HP.title (title <> ", " <> forWhat name)
+              , HP.attr (HH.AttrName "aria-label") (joinWith ", " (filter (_ /= "") [ title, whose, maybe "" _.text alert, (if tone == "wait" then "waiting " else "running ") <> age v.now l ]))
+              , HP.title (joinWith ", " (filter (_ /= "") [ title, whose ]))
               , testId (tid <> ".toggle")
               ]
               [ kindIcon (maybe (if tone == "wait" then "grey" else "green") _.tone alert) (if tone == "orange" then "quiet" else if tone == "red" then "orphaned" else if tone == "wait" then "waiting" else "working")
               , HH.span [ cls [ "slim-name" ], testId (tid <> ".title") ] [ HH.text title ]
               , HH.span [ cls [ "slim-facts" ] ]
                   ( maybe [] (\a -> [ HH.span [ cls [ "slim-alert", "tone-" <> a.tone ], testId (tid <> ".alert") ] [ HH.text a.text ] ]) alert
-                      <> [ HH.span [ cls [ "slim-owner" ], testId (tid <> ".for") ] [ HH.text (forWhat name) ], HH.span [ cls [ "slim-age" ], testId (tid <> ".age") ] [ HH.text (age v.now l) ] ]
+                      <> [ HH.span [ cls [ "slim-owner" ], testId (tid <> ".for") ] [ HH.text whose ], HH.span [ cls [ "slim-age" ], testId (tid <> ".age") ] [ HH.text (age v.now l) ] ]
                   )
               , foldChev (not isOpen)
               ]
@@ -420,7 +476,7 @@ section v ps =
         )
   opened tid l =
     let
-      key = stopKey l
+      key = stopKey (keyIn place l)
       known = filter _.known l.all
       asking = v.stopAsk == Just key
       busy = elem key v.sending
@@ -462,7 +518,7 @@ section v ps =
                         Nothing -> [ fact "For" [ HH.text "It is not known which work started it." ] ]
                         Just x | x.main -> [ fact "For" [ HH.text "Claude itself, not one of the agents above" ] ]
                         Just x -> catMaybes
-                          [ if j.ref == "" then Nothing
+                          [ if j.ref == "" || contains (Pattern "@ticket:") tid then Nothing -- in its story: said above it
                             else Just (fact (if isJust x.story then "Story" else "To-do") [ jump (tid <> ".open") (maybe (Jump ("todo:" <> maybe "" show x.todo)) (PlanOpen <<< Just) x.story) (S.drop (S.length (if isJust x.story then "Story " else "To-do ")) j.ref <> " " <> j.name) ])
                           , Just (fact "Agent" [ jump (tid <> ".agent") (Jump ("agent:" <> x.id)) x.label, HH.span [ cls [ "dim" ] ] [ HH.text (if x.finished then "finished" else "at work") ], if l.lead.sure == "likely" then HH.span [ cls [ "dim" ] ] [ HH.text "(probably: it runs in that agent's folder)" ] else HH.text "" ])
                           ]

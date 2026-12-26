@@ -20,13 +20,77 @@ final class BoardShellTests: XCTestCase {
     // MARK: The strip under the board while typing (to-do #2251)
 
     /// On an iPhone with the keyboard up the strip (Via relay and the other chips) steps aside; the Hands-free or
-    /// Listening sign stays (the microphone is never on without a native Stop); an iPad, and the keyboard down, keep all.
+    /// Listening sign stays while it is needed (MicSign); an iPad, and the keyboard down, keep all.
     func testTheStripStepsAsideWhileAPhoneTypes() {
         XCTAssertEqual(BoardShellView.strip(keyboardUp: true, phone: true, stopSign: false), .nothing)
         XCTAssertEqual(BoardShellView.strip(keyboardUp: true, phone: true, stopSign: true), .stopSignOnly)
         XCTAssertEqual(BoardShellView.strip(keyboardUp: false, phone: true, stopSign: false), .all)
         XCTAssertEqual(BoardShellView.strip(keyboardUp: true, phone: false, stopSign: false), .all, "an iPad keeps its strip")
         XCTAssertEqual(BoardShellView.strip(keyboardUp: false, phone: false, stopSign: true), .all)
+    }
+
+    // MARK: The native Stop only while the page's own cannot be seen (to-do #3256)
+
+    private func sign(_ answer: @escaping () -> Bool?) -> (sign: MicSign, at: (Double) -> Void) {
+        let s = MicSign()
+        var t = 100.0
+        s.now = { t }
+        s.ask = { a in if let yes = answer() { a(yes) } }   // nil: the page never answers
+        s.microphone(on: true)
+        return (s, { t = 100 + $0; s.tick() })
+    }
+
+    func testNoNativeStopWhileThePagesIsOnTheScreen() {
+        let (s, at) = sign { true }
+        for t in stride(from: 0.0, through: 30, by: 0.5) { at(t); XCTAssertFalse(s.shows, "\(t) s") }
+        s.microphone(on: false)
+        XCTAssertFalse(s.shows)
+    }
+
+    /// The page draws its Stop a moment after the microphone comes on: nothing may flash. Gone from the screen, the native
+    /// one comes; back on it, it goes at once; the microphone off, it goes.
+    func testTheNativeStopComesWhenThePagesIsGoneAndGoesWhenItIsBack() {
+        var seen = false
+        let (s, at) = sign { seen }
+        at(0); at(0.5); XCTAssertFalse(s.shows, "not before the page had time to draw it")
+        seen = true; at(0.7); seen = false
+        at(1.2); XCTAssertFalse(s.shows)
+        at(1.7); XCTAssertTrue(s.shows, "Chat left the screen")
+        seen = true; at(2.2); XCTAssertFalse(s.shows, "Chat is back")
+        seen = false; at(4); XCTAssertTrue(s.shows)
+        s.microphone(on: false); XCTAssertFalse(s.shows, "the microphone is off")
+    }
+
+    func testAPageThatDoesNotAnswerGetsTheNativeStop() {
+        var answers = true
+        let (s, at) = sign { answers ? true : nil }
+        at(0); answers = false
+        at(0.5); at(2); XCTAssertFalse(s.shows, "a busy page answers late: nothing moves for that")
+        at(3.1); XCTAssertTrue(s.shows, "stuck")
+    }
+
+    /// An answer to an ask of the dictation before says nothing of this one.
+    func testALateAnswerOfTheDictationBeforeCountsForNothing() {
+        let s = MicSign()
+        var t = 0.0, late: [@MainActor (Bool) -> Void] = []
+        s.now = { t }; s.ask = { late.append($0) }
+        s.microphone(on: true); s.tick()
+        s.microphone(on: false); s.microphone(on: true)
+        t = 3; s.tick()
+        late[0](false)
+        XCTAssertFalse(s.shows)
+        t = 6; s.tick(); XCTAssertTrue(s.shows, "this one's own silence")
+    }
+
+    /// The page in a real WebKit: its Stop on the screen is seen, covered it is not, and a page without the script says no.
+    func testThePageSaysWhetherItsStopIsSeen() async throws {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        func seen() async throws -> Bool { try await web.evaluateJavaScript(BoardShellPage.stopSeenScript) as? Bool ?? false }
+        let none = try await seen()
+        XCTAssertFalse(none, "an older page")
+        _ = try await web.evaluateJavaScript("window.nrStopSeen = () => true; 0")
+        let yes = try await seen()
+        XCTAssertTrue(yes)
     }
 
     /// The keyboard is up when its end frame covers at least 120 pt of the screen: not a hardware keyboard's bar, not a

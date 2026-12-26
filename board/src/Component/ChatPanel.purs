@@ -135,69 +135,48 @@ type Props =
   , stars :: Array Star
   , starsLoaded :: Boolean
   , starring :: Array String
-  -- | Story #323: the Hands-free row, when the app offers it: on or off, its state line, and whether it may come on now
-  -- | (Nothing: no row)
+  -- | Story #323: hands-free, when the app offers it: on or off, its state line, and whether it may come on now
+  -- | (Nothing: no button, no words, no room)
   , handsFree :: Maybe HandsFreeRow
   }
 
 type HandsFreeRow = { on :: Boolean, line :: Maybe String, canStart :: Boolean, why :: String }
 
--- | Story #323: the Hands-free row over the box. Off: a switch and what it does. On: the switch, what the loop is doing
--- | now in words (never colour alone), and how to end it. Just after it ends, why (for a few seconds).
-handsFreeRow :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
-handsFreeRow = case _ of
+-- | Story #323, to-do #3256: hands-free is one round button beside Speak, with no row of its own (the row took 52 px of
+-- | the chat). Off: a sound wave in a circle. On: filled, with a stop square in it. Why it cannot come on yet is its title
+-- | and its spoken name. `data-mic-stop`: while it is on it is the page's Stop (Bridge/Native.js stopSeen).
+handsFreeButton :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
+handsFreeButton = case _ of
   Nothing -> HH.text ""
   Just r ->
-    HH.div [ cls [ "handsfree", clsIf r.on "on" ], testId "ai.chat.handsfree.row" ]
-      [ HH.button
-          [ cls [ "hf-switch", clsIf r.on "on" ]
-          , HP.type_ HP.ButtonButton
-          , HE.onClick \_ -> HandsFreeToggle
-          , HP.disabled (not r.on && not r.canStart)
-          , HP.attr (HH.AttrName "role") "switch"
-          , HP.attr (HH.AttrName "aria-checked") (if r.on then "true" else "false")
-          , HP.attr (HH.AttrName "data-hf-switch") "1"
-          , HP.title (if r.on then "Turn hands-free off" else if r.canStart then "Talk to Claude and hear the answers, without tapping" else r.why)
-          , testId "ai.chat.handsfree"
-          ]
-          [ HH.span [ cls [ "hf-track" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.span [ cls [ "hf-knob" ] ] [] ]
-          , HH.span [ cls [ "hf-label" ] ] [ HH.text "Hands-free" ]
-          ]
-      , HH.div [ cls [ "hf-text" ] ]
-          ( case r.line of
-              Just l | r.on ->
-                [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ]
-                , HH.div [ cls [ "hf-hint", "small" ] ] [ HH.text "Say “stop” or touch the screen to end. Buttons still work." ]
-                ]
-              Just l -> [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ] ]
-              Nothing ->
-                [ HH.div [ cls [ "hf-hint", "dim", "small" ], testId "ai.chat.handsfree.hint" ]
-                    [ HH.text (if r.canStart then "Talk, and hear Claude's answers, without tapping" else r.why) ]
-                ]
-          )
-      ]
-
--- | To-do #2251: the same switch in the composer's row, off and with nothing to say. Only a phone under a finger shows it
--- | (board.css), and the row over the box steps aside there, so the messages get its room; the row comes back while
--- | hands-free is on or has a state line. Why it cannot come on yet is its title and its spoken name.
-handsFreeMini :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
-handsFreeMini = case _ of
-  Just r | not r.on && isNothing r.line ->
     HH.button
-      [ cls [ "hf-switch", "hf-mini" ]
+      [ cls [ "hf-round", clsIf r.on "on" ]
       , HP.type_ HP.ButtonButton
       , HE.onClick \_ -> HandsFreeToggle
-      , HP.disabled (not r.canStart)
+      , HP.disabled (not r.on && not r.canStart)
       , HP.attr (HH.AttrName "role") "switch"
-      , HP.attr (HH.AttrName "aria-checked") "false"
-      , HP.attr (HH.AttrName "aria-label") (if r.canStart || r.why == "" then "Hands-free" else "Hands-free: " <> r.why)
-      , HP.title (if r.canStart then "Talk to Claude and hear the answers, without tapping" else r.why)
-      , testId "ai.chat.handsfree.mini"
+      , HP.attr (HH.AttrName "aria-checked") (if r.on then "true" else "false")
+      , HP.attr (HH.AttrName "aria-label") (if r.on || r.canStart || r.why == "" then "Hands-free" else "Hands-free: " <> r.why)
+      , HP.attr (HH.AttrName "data-hf-switch") "1"
+      , HP.attr (HH.AttrName "data-mic-stop") (if r.on then "1" else "0")
+      , HP.title (if r.on then "Turn hands-free off" else if r.canStart then "Hands-free: talk to Claude and hear the answers, without tapping" else r.why)
+      , testId "ai.chat.handsfree"
       ]
-      [ HH.span [ cls [ "hf-track" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.span [ cls [ "hf-knob" ] ] [] ]
-      , HH.span [ cls [ "hf-label" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Hands-free" ]
-      ]
-  _ -> HH.text ""
+      [ handsFreeIcon r.on ]
+
+-- | What the loop is doing now, in words, in one short line over the box: only while it is on, and for a few seconds why
+-- | it ended. Nothing else is said of it.
+handsFreeLine :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
+handsFreeLine r = case r >>= _.line of
+  Just l -> HH.div [ cls [ "hf-line" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ]
+  Nothing -> HH.text ""
+
+handsFreeIcon :: forall w i. Boolean -> HH.HTML w i
+handsFreeIcon on =
+  SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 20.0, SA.height 20.0, SA.classes [ HH.ClassName "hf-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+    [ if on then SE.path [ HP.attr (HH.AttrName "d") "M5 4h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", HP.attr (HH.AttrName "fill") "currentColor" ]
+      else SE.path [ HP.attr (HH.AttrName "d") "M2 6.5v3M5 4v8M8 1.75v12.5M11 4v8M14 6.5v3", HP.attr (HH.AttrName "fill") "none", HP.attr (HH.AttrName "stroke") "currentColor", HP.attr (HH.AttrName "stroke-width") "1.5", HP.attr (HH.AttrName "stroke-linecap") "round" ]
+    ]
 
 render :: forall m. Props -> H.ComponentHTML Action () m
 render p | p.starredOpen = starredView p
@@ -231,7 +210,7 @@ render p =
     -- what he was reading); the button is 44 px tall for a finger, its face smaller
     , if p.newPill then pillRow "new-pill" "ai.chat.new" (pillWords p.newCount) else if p.backPill then pillRow "back-pill" "ai.chat.back" "Back to the newest" else HH.text ""
     , HH.div [ cls [ "composer" ] ]
-        [ handsFreeRow p.handsFree
+        [ handsFreeLine p.handsFree
         -- to-do #2291: a send held by a picture that failed is said on that picture's own line under the tray, with
         -- its 44 px Try again (the line over the box said "Press Try again" far from any button, or with none)
         , case p.sendError of
@@ -290,7 +269,7 @@ render p =
                     , testId "ai.chat.attach.input"
                     ]
                 ]
-            , if p.speak && not hfOn then   -- story #323 UI review 7: hands-free has its own switch and Stop
+            , if p.speak && not hfOn then   -- story #323 UI review 7: hands-free has its own button, which is its Stop
                 HH.button
                   -- to-do #3072: after a Reply, with nothing written yet, Speak is the next thing to tap
                   [ cls [ "speak", clsIf p.listening "on", clsIf (isJust p.about && not p.listening && not p.starting && trim p.draft == "" && null p.shots) "next" ]
@@ -300,10 +279,12 @@ render p =
                   , HP.title (if p.listening then "Stop dictation" else if p.starting then "The microphone is coming on" else "Dictate a message")
                   , HP.attr (HH.AttrName "aria-label") speakWord -- the name is the word shown
                   , HP.attr (HH.AttrName "aria-pressed") (if p.listening then "true" else "false")
+                  , HP.attr (HH.AttrName "data-mic-stop") (if p.listening then "1" else "0") -- to-do #3256: the page's Stop (Bridge/Native.js stopSeen)
                   , testId "ai.chat.speak"
                   ]
                   [ micIcon, HH.text speakWord ]
               else HH.text ""
+            , handsFreeButton p.handsFree
             -- #527: the box that shows formatting (Utils.MessageBox) answers to the same properties and events; off (or on
             -- a page that cannot run it), the plain text box below, as it always was
             , if p.rich then HH.element (HH.ElemName "message-box")
@@ -337,7 +318,6 @@ render p =
                 , testId "ai.chat.composer"
                 , HP.attr (HH.AttrName "aria-label") "Message"
                 ]
-            , handsFreeMini p.handsFree
             -- #1999 (chat #1947): grey only with nothing to send; a message on its way never holds it (the queue takes it)
             -- #2005: an empty box draws Send as disabled (the style guide's look) but a tap still answers, with why in words
             -- over the box (Board: Empty sets the line), never a dead grey button with only a hover title

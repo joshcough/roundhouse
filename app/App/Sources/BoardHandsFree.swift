@@ -10,7 +10,7 @@ import BridgeChat
 /// audio), the end of an utterance (`PauseDetector`), the voice (`HandsFreeVoice`), barge-in (`VoiceGate`), and the
 /// session's lifecycle. It never listens or speaks unless the app is in front, keeps the screen awake only while it is
 /// on, and ends by itself (telling the page why) when the app leaves the screen, a sheet opens, the audio is
-/// interrupted, or the capsule's Stop is pressed. It has no way to decide an Allow / Deny card.
+/// interrupted, or the capsule's Stop is pressed. Not offered to anybody for now (`offered`). It has no way to decide an Allow / Deny card.
 @MainActor @Observable
 final class BoardHandsFree {
     enum Phase: Equatable { case off, quiet, listening, finishing, speaking(id: String, bargeIn: Bool) }
@@ -27,7 +27,7 @@ final class BoardHandsFree {
     /// Seconds of no words after which a listen ends as silence (the page listens again).
     @ObservationIgnored var silenceAfter = 30.0
 
-    /// The session is open (the native capsule shows while it is).
+    /// The session is open (the native capsule shows when the page's own Stop cannot be seen: MicSign).
     private(set) var on = false
     private(set) var phase: Phase = .off
 
@@ -60,8 +60,15 @@ final class BoardHandsFree {
         ]
     }
 
-    /// Offered on an iPhone or iPad whose app dictates; never on a Mac (no switch there in this story).
-    static var offered: Bool {
+    /// To-do #3256: hands-free does not work on a real iPad yet, so nobody is offered it: the page then draws no button, no
+    /// words and no room for it. This is the one switch. Whoever repairs it sets `ready` to true, or tries it first on one
+    /// device: UserDefaults `handsFreeOffered` (a launch argument, `-handsFreeOffered YES`, works too).
+    static let ready = false
+    static let offerKey = "handsFreeOffered"
+
+    /// Offered (once ready) on an iPhone or iPad whose app dictates; never on a Mac (no switch there in this story).
+    static func offered(_ d: UserDefaults = .standard) -> Bool {
+        guard ready || d.bool(forKey: offerKey) else { return false }
         #if targetEnvironment(macCatalyst)
         return false
         #else

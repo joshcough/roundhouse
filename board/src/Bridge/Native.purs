@@ -6,6 +6,7 @@ module Bridge.Native
   , inApp
   , shellAvailable
   , markApp
+  , installStopSeen
   , showVoiceReply
   , guardMs
   , shotGuardMs
@@ -39,6 +40,8 @@ foreign import availableImpl :: Effect Boolean
 foreign import inAppImpl :: Effect Boolean
 foreign import shellImpl :: Effect Boolean
 foreign import markApp :: Effect Unit
+-- | To-do #3256: `nrStopSeen()`, which the app asks while its microphone is on: can he see and press the page's Stop?
+foreign import installStopSeen :: Effect Unit
 foreign import showVoiceReply :: Effect Unit
 foreign import callImpl :: Number -> Wire -> EffectFnAff NativeReply
 foreign import callUpImpl :: Number -> (Number -> Effect Unit) -> Wire -> EffectFnAff NativeReply

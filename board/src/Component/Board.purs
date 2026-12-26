@@ -4184,7 +4184,7 @@ answer c a = do
     liftEffect (Prefs.set "cardTraces" (encodeTraces st'.cardTraces))
     round [ PollStatus, PollThread ]
 
--- | Story #323: the row over the box (none when the app does not offer hands-free), and why the switch cannot come on yet.
+-- | Story #323: the hands-free button and its line (none when the app does not offer it), and why it cannot come on yet.
 hfRow :: State -> Maybe { on :: Boolean, line :: Maybe String, canStart :: Boolean, why :: String }
 hfRow s
   | not s.hfOffered = Nothing

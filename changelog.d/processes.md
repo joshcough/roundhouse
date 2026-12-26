@@ -1,0 +1,4 @@
+- Work has a Processes list: every test, build, server and simulator our scripts started, whose job it is, whether that job is finished, how long it runs and its place in line, with Stop. What hangs or was left over stands on top.
+- New watcher, Process cleanup (Settings > Watchers): stops what a finished job left running, 5 minutes after it finished. A test of a job still at work is never stopped; when it is silent for 15 minutes Claude is told.
+- A test that waits in line keeps its place when it is killed, when the Mac is low on memory and after a restart, for 12 hours.
+- A job in Work says when its test waits in line: its place and for how long.

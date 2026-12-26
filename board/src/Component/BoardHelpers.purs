@@ -119,7 +119,7 @@ parseRoute = case _ of
   "graph" -> Just { pane: Todos, graph: true }
   s -> (\p -> { pane: p, graph: false }) <$> parsePane s
 
-data Poll = PollAgents | PollAgentsAll | PollTodos | PollStatus | PollThread | PollChanges | PollGraph | PollJira | PollStories | PollWatchers
+data Poll = PollAgents | PollAgentsAll | PollTodos | PollStatus | PollThread | PollChanges | PollGraph | PollJira | PollStories | PollWatchers | PollProcesses
 
 derive instance Eq Poll
 derive instance Generic Poll _

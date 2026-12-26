@@ -14,10 +14,19 @@
 # or run-docker, `docker run`, `docker compose up`, or ending in `run`) gets a warning and runs without a slot.
 #
 # The line: jobs are served in the order they came, each lane its own line (<lock folder>/queue, one ticket per waiting
-# job). A job waits as long as it takes; a waiter that died loses its place.
+# job). A job waits as long as it takes, and its number in line is the time it FIRST asked, whatever happens after that:
+#   - it gives way (CPU, memory), any number of times: its ticket stays where it is
+#   - it is stopped, or killed outright (low memory, a restart of the Mac or of whoever started it): the same command from
+#     the same folder gets the number back when it asks again, for 12 hours (queue/place.<command>.<number>). Its ticket
+#     names that place, so the next job that finds the waiter dead keeps the number for it
+#   - a ps that gives no answer (a Mac short of memory) never counts as "that waiter is gone"
 #   A caller with its own time limit (a tool call that is cut off after 10 minutes) sets LIGHT_WAIT_SECS below that limit,
-#   for example LIGHT_WAIT_SECS=540, gets exit 75 ("not run"), and calls again: the same command from the same folder
-#   within 10 minutes keeps its place. Meanwhile nobody waits for it. In the background: set nothing.
+#   for example LIGHT_WAIT_SECS=540, gets exit 75 ("not run"), and calls again in the same words from the same folder:
+#   it has its place again. Meanwhile nobody waits for it. In the background: set nothing.
+# The records (bridge/processes.mjs reads them): <lock folder>/jobs/<number>-<pid>, one per job that waits or runs, and per
+# server started without a slot: its pid with its start time, process group, folder, command, when it asked and began, and
+# whose it is (ROUNDHOUSE_AGENT_ID, the session, the processes that called it, the record it runs under). The cleanup
+# watcher (tools/watch-processes.mjs) removes the record of a job that is over.
 #   LIGHT_WAIT_SECS     optional: give up waiting after this long, exit 75, the command never ran (default: no limit)
 #   LIGHT_MAX           heavy jobs at once (default 2)
 #   LIGHT_SMALL_MAX     a second lane (to-do #2729): this many jobs that build no app and start no simulator run beside
@@ -88,14 +97,38 @@ looks_like_server() {
   for w in "${words[@]:1}"; do case "$w" in serve|start|up|run-docker) return 0 ;; esac; done
   [ "${words[${#words[@]}-1]}" = run ]
 }
-if [ "${LIGHT_NOT_SERVER:-}" != 1 ] && looks_like_server "$@"; then
-  echo "light.sh: this looks like a server or something that runs until stopped, so it takes no slot (do not wrap those in light.sh): $*" >&2
-  exec nice -n "$NICE" "$@"
-fi
-
 if [ -n "${LIGHT_DIR:-}" ]; then DIR="$LIGHT_DIR"
 elif [ -n "${NR_HOOK_STATE:-}" ] && [ -d "$NR_HOOK_STATE" ]; then DIR="$NR_HOOK_STATE/light"
 else DIR="/tmp/light-$(id -u)"; fi
+
+# ---- the record of this job (see the head). Written whole, then moved into place; never a reason not to run.
+RID="" CAME="" SIZE="" CHAIN=""
+JOB=$(printf '%s' "$*" | tr '\n\t' '  ' | cut -c1-300)
+callers() {   # the processes that called this one, nearest first: "chain=<pid> <command>"
+  ps -A -ww -o pid= -o ppid= -o command= 2>/dev/null | awk -v p="$PPID" '
+    { pid = $1; up[pid] = $2; sub(/^ *[0-9]+ +[0-9]+ +/, ""); say[pid] = substr($0, 1, 20000) }
+    END { while (p > 1 && (p in up) && n++ < 20) { print "chain=" p " " say[p]; p = up[p] } }'
+}
+record() {   # $1 = waiting, running or server; $2 = its slot
+  mkdir -p "$DIR/jobs" 2>/dev/null || return 0
+  [ -n "$CHAIN" ] || CHAIN=$(callers)
+  { printf 'state=%s\npid=%s\nstart=%s\npgid=%s\nasked=%s\nlane=%s\nslot=%s\ncwd=%s\ncmd=%s\nagent=%s\nsession=%s\nparent=%s\n' "$1" $$ "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p $$ 2>/dev/null)" \
+      "$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')" "$CAME" "$SIZE" "${2:-}" "${PWD//$'\n'/ }" "$JOB" "${ROUNDHOUSE_AGENT_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" "${ROUNDHOUSE_JOB_ID:-}"
+    [ "$1" = waiting ] || printf 'began=%s\n' "$(date +%s)"
+    printf '%s\n' "$CHAIN"; } > "$DIR/jobs/.new.$$" 2>/dev/null && mv -f "$DIR/jobs/.new.$$" "$DIR/jobs/$RID" 2>/dev/null
+  return 0
+}
+now_us() {   # the time in microseconds; the shell's own clock when perl cannot start
+  local t; t=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1e6' 2>/dev/null)
+  while case "$t" in ""|*[!0-9]*) true ;; *) false ;; esac; do t=$(date +%s 2>/dev/null) && [ -n "$t" ] && t="${t}000000" || sleep 1; done
+  printf '%s' "$t"
+}
+
+if [ "$1" != --status ] && [ "${LIGHT_NOT_SERVER:-}" != 1 ] && looks_like_server "$@"; then
+  echo "light.sh: this looks like a server or something that runs until stopped, so it takes no slot (do not wrap those in light.sh): $*" >&2
+  umask 077; CAME=$(now_us); RID="$CAME-$$"; record server; export ROUNDHOUSE_JOB_ID="$RID"
+  exec nice -n "$NICE" "$@"
+fi
 
 if [ "$1" = --status ]; then
   exec perl - "$DIR" "${LIGHT_SAMPLE_SECS:-3}" "${LIGHT_FROZEN_SECS:-600}" <<'STATUS'
@@ -288,28 +321,54 @@ holders() {
 }
 
 # ---- the line: queue/<microseconds of arrival>-<big|small>-<pid>, the job's command inside
-JOB=$(printf '%s' "$*" | tr '\n\t' '  ' | cut -c1-300)
-KEPT="$Q/kept.$(printf '%s\0' "$PWD" "$@" | cksum | tr ' ' '.')"   # the place this command had when it gave up
-CAME=""
-if [ -n "$(find "$KEPT" -mmin -10 2>/dev/null)" ] && mv "$KEPT" "$KEPT.$$" 2>/dev/null; then CAME=$(cat "$KEPT.$$"); rm -f "$KEPT.$$"; fi
-case "$CAME" in ""|*[!0-9]*) CAME=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1e6') ;; esac
-find "$Q" -name 'kept.*' -mmin +10 -delete 2>/dev/null
-TICKET="$Q/$CAME-$SIZE-$$"
-NOTE=""
-ticket() { printf '%s\n%s\n' "$JOB" "$NOTE" > "$Q/.new.$$" && mv -f "$Q/.new.$$" "$TICKET"; }   # the job, then why it waits, for --status
-ticket
-leave() { rm -f "$TICKET"; echo "$CAME" > "$KEPT"; }   # not run: the same command called again soon keeps its place
+KEY=$(printf '%s\0' "$PWD" "$@" | cksum | tr ' ' '.')   # what is asked: this command from this folder
+# The number this command had when it last left the line without running: the oldest one, when it asked more than once.
+# A waiter that was killed and that nobody has looked at since still has its ticket there: ahead turns it into a place.
+gone() {   # $1 = a ticket, $2 = its pid, $3 = its start time. Only when that is sure: ps may have no answer.
+  local is
+  kill -0 "$2" 2>/dev/null || return 0
+  if [ -n "$3" ] && read -r is <<< "$(started "$2")" && [ -n "$is" ]; then [ "$is" != "$3" ]; return; fi
+  is=$(ps -o command= -p "$2" 2>/dev/null)
+  case "$is" in ""|*light.sh*) return 1 ;; esac
+}
+sweep() {   # $1 = a ticket: gone from the line when its waiter is; its number is kept for the same command
+  local t="$1" key="" was="" name came
+  { read -r _; read -r _; read -r key; read -r was; } < "$t" 2>/dev/null
+  name="${t##*/}"; came="${name%%-*}"
+  gone "$t" "${t##*-}" "$was" || return 1
+  if [ -n "$key" ]; then mv -f "$t" "$Q/place.$key.$came" 2>/dev/null && touch "$Q/place.$key.$came"; else rm -f "$t"; fi
+  return 0
+}
+for t in "$Q"/*-*-*; do [ -f "$t" ] && sweep "$t"; done
+find "$Q" -name 'place.*' -mmin +720 -delete 2>/dev/null; find "$Q" -name 'kept.*' -mmin +10 -delete 2>/dev/null
+find "$DIR/jobs" -type f -mtime +7 -delete 2>/dev/null
+NOTE="" TICKET="" ME=$(started $$)
+ticket() { printf '%s\n%s\n%s\n%s\n' "$JOB" "$NOTE" "$KEY" "$ME" > "$Q/.new.$$" && mv -f "$Q/.new.$$" "$TICKET"; }   # the job, why it waits (for --status), its place's name, its start time
+leave() {   # not run: the same command called again keeps its place
+  [ -n "$TICKET" ] || return 0
+  printf '%s\n\n%s\n' "$JOB" "$KEY" > "$Q/place.$KEY.$CAME"; rm -f "$TICKET" "$DIR/jobs/$RID"
+}
 trap 'leave; exit 143' TERM; trap 'leave; exit 130' INT; trap 'leave; exit 129' HUP
-ahead() {   # how many wait before me in my line; a waiter that is gone loses its place. $1 = stop counting there
-  local t pid n=0
+# The place becomes the ticket in one step, so a kill at any moment leaves one of the two.
+for t in "$Q/place.$KEY".* "$Q/kept.$KEY"; do   # kept.*: an older light.sh's way to write the same
+  [ -f "$t" ] || continue
+  case "$t" in */kept.*) read -r CAME < "$t" ;; *) CAME="${t##*.}" ;; esac
+  case "$CAME" in ""|*[!0-9]*) CAME=""; continue ;; esac
+  TICKET="$Q/$CAME-$SIZE-$$"
+  mv "$t" "$TICKET" 2>/dev/null && break
+  CAME="" TICKET=""
+done
+[ -n "$CAME" ] || CAME=$(now_us)
+TICKET="$Q/$CAME-$SIZE-$$"; RID="$CAME-$$"
+ticket
+CHAIN=$(callers); ( umask 077; record waiting )
+ahead() {   # how many wait before me in my line. $1 = stop counting there
+  local t n=0
   for t in "$Q"/*-$LINE-*; do
     [ -f "$t" ] || continue
     [[ "$t" < "$TICKET" ]] || break
-    pid="${t##*-}"
-    if kill -0 "$pid" 2>/dev/null; then
-      case "$(ps -o command= -p "$pid" 2>/dev/null)" in *light.sh*) n=$((n + 1)); [ "$n" -ge "$1" ] && break; continue ;; esac
-    fi
-    rm -f "$t"
+    sweep "$t" && continue
+    n=$((n + 1)); [ "$n" -ge "$1" ] && break
   done
   echo "$n"
 }
@@ -363,6 +422,7 @@ while :; do
 done
 SLOT="$DIR/$NAME.$i"
 rm -f "$TICKET"; trap - TERM INT HUP
+( umask 077; record running "$SLOT" ); export ROUNDHOUSE_JOB_ID="$RID"
 if [ "$state" = alone ]; then echo "light.sh: still short of $BUSY after $((before + SECONDS))s ($WHY), but no other $KIND job runs; going on alone" >&2
 elif [ "$braked" = 1 ]; then echo "light.sh: the machine is free again after ${SECONDS}s; going on" >&2; fi
 [ -n "$said" ] && echo "light.sh: got ${SLOT##*/} after ${SECONDS}s" >&2

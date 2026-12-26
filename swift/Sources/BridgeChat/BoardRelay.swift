@@ -91,7 +91,7 @@ public final class BoardRelay: Sendable {
     /// trailing slash, another case or a line break matches nothing.
     static let routes: Set<String> = [
         "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
-        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+        "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/processes", "GET /v1/addons", "GET /v1/tokens",
         "GET /v1/board/search", // story #326: search everything
         "POST /v1/board/tabs", "POST /v1/board/dismissed", "POST /v1/board/seen", // to-do #2424: the chat seen (the icon's unread badge)
         "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message; the Starred list
@@ -112,6 +112,7 @@ public final class BoardRelay: Sendable {
         ("POST", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/wrong\z"#),
         ("POST", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/react\z"#),
         ("GET", #"\A/v1/agents/([A-Za-z0-9_.:-]{1,64})/output\z"#), // story #306: Show output on an agent row
+        ("POST", #"\A/v1/processes/[A-Za-z0-9_.-]{1,100}/stop\z"#), // story #569: Stop on a row of the Processes list
         ("GET", #"\A/v1/watchers/[a-z0-9][a-z0-9_-]{0,39}\z"#),
         ("POST", #"\A/v1/watchers/own-[a-z0-9][a-z0-9-]{0,35}\z"#), // story #432: your own watcher on or off (the bridge takes only {on} from the app)
         ("GET", #"\A/v1/shots/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z(-[1-9][0-9]?)?\.(png|jpg)\z"#),

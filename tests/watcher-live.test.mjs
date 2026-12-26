@@ -76,7 +76,7 @@ test("redact: a cut tail starts at a line, so half a secret is never left to sli
 });
 
 // ---------------------------------------------------------------- the scheduler: live, kept, time limit
-function world(t, cfg = {ci: {on: true, owners: ["me"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}, work: {on: false}, merge: {on: false}, decisions: {on: false}, plan: {on: false}}) {
+function world(t, cfg = {ci: {on: true, owners: ["me"]}, minutes: {on: false}, disk: {on: false}, worktrees: {on: false}, processes: {on: false}, work: {on: false}, merge: {on: false}, decisions: {on: false}, plan: {on: false}}) {
   const dir = tempDir(t, "nr-live-");
   writeFileSync(path.join(dir, "watchers.json"), JSON.stringify(cfg));
   let clock = T; const kids = [], kills = [], timers = [];
@@ -184,7 +184,7 @@ test("bridge: the sheet serves the running pass live (elapsed, limit, output wit
   writeFileSync(path.join(tools, "ci-watch.mjs"), SLOW_CI);
   const dir = tempDir(t, "nr-livebridge-"), port = testPort(), st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
-  writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, work: {on: false}, merge: {on: false}, decisions: {on: false}, plan: {on: false}, ci: {on: true, owners: ["me"]}}));
+  writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, processes: {on: false}, work: {on: false}, merge: {on: false}, decisions: {on: false}, plan: {on: false}, ci: {on: true, owners: ["me"]}}));
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools, BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh"), WATCH_TEST_TOKEN: "s3cret-value-from-env"}, stdio: ["ignore", "pipe", "pipe"]});
   stopFirst(t, child);

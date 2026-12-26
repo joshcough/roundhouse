@@ -41,7 +41,7 @@ module Component.WatchersSettings
 
 import Prelude
 
-import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, GhLine, IssuesSettings, MinutesSettings, OwnSettings, PlanSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorkSettings, WorktreesSettings)
+import Bridge.Types.Watcher (ChangesSettings, CiSettings, DiskSettings, GhLine, IssuesSettings, MinutesSettings, OwnSettings, PlanSettings, ProcessesSettings, RelaySettings, StoriesSettings, Watcher, WatchersPage, WorkSettings, WorktreesSettings)
 import CSS.Class (cls)
 import Component.Action (Action(..))
 import Component.View (testId)
@@ -143,6 +143,7 @@ watcherName = case _ of
   "relay" -> "Relay usage"
   "disk" -> "Disk space"
   "worktrees" -> "Worktree cleanup"
+  "processes" -> "Process cleanup"
   "work" -> "Work check"
   "plan" -> "Plan usage"
   other -> other
@@ -212,6 +213,7 @@ purpose host = case _ of
   "relay" -> "Warns when the relay nears its free daily limit"
   "disk" -> "Warns when the Mac's disk is nearly full"
   "worktrees" -> "Removes merged git worktrees from the Mac"
+  "processes" -> "Stops tests that a finished job left running"
   "work" -> "Tells Claude about stuck rows in Work"
   "plan" -> "Keeps the plan usage at the top fresh"
   _ -> ""
@@ -234,6 +236,7 @@ entries p = catMaybes
   , p.relay <#> \c -> entry "relay" c.on Nothing
   , p.disk <#> \c -> entry "disk" c.on Nothing
   , p.worktrees <#> \c -> entry "worktrees" c.on Nothing
+  , p.processes <#> \c -> entry "processes" c.on Nothing
   , p.work <#> \c -> entry "work" c.on Nothing
   , p.plan <#> \c -> entry "plan" c.on Nothing
   ]
@@ -471,6 +474,7 @@ watchersBody page err open draft ownUi now = case page of
       "relay" -> maybe [] (relayPage p e) p.relay
       "disk" -> maybe [] (diskPage p e) p.disk
       "worktrees" -> maybe [] (worktreesPage p e) p.worktrees
+      "processes" -> maybe [] (processesPage p e) p.processes
       "work" -> maybe [] (workPage p e) p.work
       "plan" -> maybe [] (planPage p e) p.plan
       _ -> maybe [] (ownPage p e) (find (\o -> o.id == e.id) p.own)
@@ -849,6 +853,18 @@ watchersBody page err open draft ownUi now = case page of
     [ about "Adds a to-do for you when the relay passes the limit below of today's free requests (100,000 a day). It clears itself when the day resets, at 00:00 UTC."
     , top p e c.everySec "Check now" []
     , card "Options" [ pick p "relay" "threshold" "Warn at" c.threshold [ 50.0, 60.0, 70.0, 80.0, 90.0, 95.0 ] pct ]
+    ]
+
+  -- story #569: the cleanup of what a finished job left running
+  processesPage :: WatchersPage -> Entry -> ProcessesSettings -> Array (HH.HTML w Action)
+  processesPage p e c =
+    [ about "Stops tests, builds and simulators that a finished job left running, 5 minutes after it finished. The Processes list in Work shows what runs, and for which job."
+    , card "Safety"
+        [ switch p "board.watcherDryRun.processes" "processes" "dryRun" "Only report, don't stop" c.dryRun
+        , hint (if c.dryRun then "Each check says what it would stop, and stops nothing." else "Off: each check stops the leftovers it finds.")
+        , HH.p [ cls [ "settings-fact" ] ] [ HH.text "A test of a job still at work is never stopped, and never loses its place in line. One with no output and no CPU for 15 minutes is reported to Claude. What was started by hand, or by a job that is not known, is left alone." ]
+        ]
+    , top p e c.everySec (if c.dryRun then "Check now" else "Stop leftovers now") []
     ]
 
   workPage :: WatchersPage -> Entry -> WorkSettings -> Array (HH.HTML w Action)

@@ -40,6 +40,7 @@ module Bridge.MonadBridge
   , resetSession
   , reportWrong
   , stopOrphan
+  , stopProcess
   , resumeAgent
   , askRow
   , agentOutput
@@ -240,6 +241,11 @@ reportWrong id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject O.empt
 -- | the main session to stop it instead (answers {queued}); any other row is refused (409).
 stopOrphan :: forall m. MonadBridge m => String -> m (Either ApiError Json)
 stopOrphan id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.fromFoldable [ Tuple "stop" (fromBoolean true) ]))
+
+-- | POST /v1/processes/<id>/stop (story #569): Stop on a row of the Processes list, his own tap only. The bridge ends that
+-- | recorded process and what it started (answers {stopped}).
+stopProcess :: forall m. MonadBridge m => String -> m (Either ApiError Json)
+stopProcess id = postJson ("../v1/processes/" <> id <> "/stop") (fromObject O.empty)
 
 -- | POST /v1/agents/<id>/wrong {resume: true} (to-do #925): Resume on a paused agent row, the same guarded path as Stop
 -- | (his own tap only). The bridge asks the main session to resume it (answers {queued}); any other row is refused (409).

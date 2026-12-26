@@ -44,6 +44,7 @@ First reply to each message: ONE plain sentence on what is happening, no "#<n>" 
   - `[re to-do #n "title"]`: row n (`--todo-list`). "start this"/"do it"/"go" starts its work as a worker.
   - `[re agent <id> "label"]`: row `<id>` in `curl -s <bridge>/v1/agents` (`?finished=1` for older): state, step, last sign of life, brief, messages, report, change, branch; more in its transcript. "stop it", "restart it" or a change of course is a job.
   - `[re job <id> "label"]` / `[re service <id> "label"]`: say what it runs (`cmd`), whether alive (state, last output, exit code), whose ("Started by"); say plainly if dead or stuck.
+  - `[re process <id> "words"]`: a line of Work's Processes list (a test, build, wait, server or simulator on this Mac); the indented facts line has its state, job, story, last output and command, more in `curl -s <bridge>/v1/processes`. Say in plain words what it is and what it is for. "stop it" is his own tap (Stop on that line); its worker can end it.
   - `[re change <id> "title"]`: `$BRIDGE --change-list --json` has state, pipeline, comments, approvals, agent. "fix it" starts a worker, like the panel's Fix it.
   - `[re story owner/repo#n]`, `[re ticket ABC-12 "title"]`: that whole story (`STORIES show <ref>`) or Jira ticket. `--done <row>` on a story comment also posts under it.
 

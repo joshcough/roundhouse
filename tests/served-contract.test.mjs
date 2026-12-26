@@ -120,7 +120,7 @@ test("every AI state is served with its words, and every route that serves aiSta
 
 test("every stored quote names who it quotes; a change uses the coordinator's word", () => {
   const c = servedContract();
-  assert.deepEqual(c.replies.expect, ["You", "Claude", "To-do #3", "To do", "Agent", "Job", "Service", "MR !69", "Story o/r#14", "Ticket ABC-12"]);
+  assert.deepEqual(c.replies.expect, ["You", "Claude", "To-do #3", "To do", "Agent", "Job", "Service", "MR !69", "Process", "Story o/r#14", "Ticket ABC-12"]);
   const src = fs.readFileSync(new URL("../bridge/server.mjs", import.meta.url), "utf8");
   assert.match(src, /return \{\.\.\.x, who: replyWho\(x, names\)\};/);
 });

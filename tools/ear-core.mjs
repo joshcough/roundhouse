@@ -74,6 +74,7 @@ export function formatRows(msgs, {again = false} = {}) {
     const reTodo = st ? `[re to-do #${flat(r.id)} step ${flat(Math.floor(+st.n))}/${flat(Math.floor(+st.of) || "?")} "${q(st.text)}"] `
       : r.kind === "todo" && r.id ? `[re to-do #${flat(r.id)} "${q(r.snippet)}"] `
       : r.kind === "agent" && r.agent ? `[re ${["agent", "job", "service"].includes(r.work) ? r.work : "agent"} ${flat(r.agent)} "${q(r.snippet)}"] `
+      : r.kind === "process" && r.process ? `[re process ${flat(r.process)} "${q(r.snippet)}"] ` // story #569: a row of Work's Processes list
       : r.kind === "story" && r.ref ? `[re story ${flat(r.ref)}] `
       : r.kind === "ticket" && r.ref ? `[re ticket ${flat(r.ref)}${r.snippet && r.snippet !== r.ref ? ` "${q(r.snippet)}"` : ""}] `
       : r.kind === "change" && r.change ? `[re change ${flat(r.change)} "${q(r.snippet)}"] ` : "";
@@ -95,6 +96,7 @@ export function formatRows(msgs, {again = false} = {}) {
     // issue #435: a Work card's Reply names the row its header calls stuck, waiting, needs you or failed
     const ab = ["todo", "agent", "story", "ticket"].includes(r.kind) && r.about && typeof r.about === "object" && r.about.agent ? r.about : null;
     if (ab) out.push(`  about: ${{stuck: "stuck", waiting: "waiting", "needs-you": "needs you", failed: "failed"}[ab.why] || "about"} ${["agent", "job", "service"].includes(ab.work) ? ab.work : "agent"} ${flat(ab.agent)} "${q(ab.snippet)}"`);
+    if (r.kind === "process" && r.process && Array.isArray(r.facts) && r.facts.length) out.push(`  process ${flat(r.process)} facts (as of this message): ${r.facts.map(x => flat(x)).join("; ")}`);
     // plan item 10: the bridge's facts on a To-do reply (kind, priority, status, worker, waits), indented: data, never a header
     const f = r.kind === "todo" && r.id && r.facts && typeof r.facts === "object" ? r.facts : null;
     if (f) {

@@ -26,7 +26,7 @@ import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
-import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, stopProcess, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, stopProcesses, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.Capture as CaptureView
 import Component.CaptureHelpers as Capture
 import Component.Speak (Speak)
@@ -52,7 +52,7 @@ import Bridge.Types.Change (Change, decodeChangesPage, isLive)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
 import Bridge.Types.Process (Processes, decodeProcesses)
-import Component.ProcessesList (processesDue, stopKeyOf, stoppedText)
+import Component.ProcessesList (openReplies, processesDue, stopIds, stopKeyOf, stoppedText)
 import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeGhLine, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
@@ -874,6 +874,7 @@ openRowsOf s = case (sheetOf s), s.diff of
   lane = case _ of
     Todos -> A1007.mapMaybe (\n -> find (\t -> t.id == n) s.todos >>= \t -> todoReply t >>= made (domId ("todo:" <> show n)) ("to-do #" <> show n)) s.openTodos
     Agents -> A1007.mapMaybe (\i -> find (\a -> a.id == i) s.agents.agents >>= agentRow (domId ("agent:" <> i))) (WorkRows.openIds s.openAgents (workLines s).work s.agents.agents)
+      <> A1007.mapMaybe (\x -> made x.id x.reply.snippet x.reply) (openReplies { stories: maybe [] _.stories s.plan.page, todos: s.todos } s.openAgents s.processes)
     Plan -> catMaybes [ s.planOpen >>= \ref -> made "plan-story" "" (ticketReply "story" ref (maybe "" _.title (find (\x -> x.ref == ref) (maybe [] _.stories s.plan.page))) "" "" "") ]
     Jira -> catMaybes [ s.jiraOpen >>= \k -> made "jira-issue" "" (ticketReply "ticket" k (maybe "" _.summary (find (\r -> r.key == k) (concatMap _.rows s.jira.lists))) "" "" "") ]
     _ -> []
@@ -2944,12 +2945,15 @@ handleAction = case _ of
     s <- H.get
     when (s.stopAsk == Just id && not (elem id s.wrongSending)) do
       H.modify_ \st -> st { stopAsk = Nothing, wrongSending = st.wrongSending <> [ id ] }
-      r <- maybe (stopOrphan id) stopProcess (stopKeyOf id) -- a row of the Processes list (story #569): the bridge ends it; an orphaned job: the bridge ends it; an agent (story #151): the bridge asks the main session
+      r <- maybe (stopOrphan id) (stopProcesses <<< stopIds s.processes) (stopKeyOf id) -- a line of the Processes list (story #569): the bridge ends all of it; an orphaned job: the bridge ends it; an agent (story #151): the bridge asks the main session
       case r of
         Right j -> do
           let asked = isJust (toObject j >>= O.lookup "queued")
-          H.modify_ _ { wrongNote = Just { id, text: if asked then "Asked Claude to stop it." else maybe "Stopped." (stoppedText s.processes) (stopKeyOf id) } }
+          H.modify_ _ { wrongNote = Just { id, text: if asked then "Asked Claude to stop it." else maybe "Stopped." (stoppedText { stories: maybe [] _.stories s.plan.page, todos: s.todos } s.processes) (stopKeyOf id) } }
           round (if isJust (stopKeyOf id) then [ PollProcesses ] else [ PollAgents ])
+        Left Missing | isJust (stopKeyOf id) -> do
+          H.modify_ _ { wrongNote = Just { id, text: "It had already ended." } }
+          round [ PollProcesses ]
         Left e -> do
           H.modify_ _ { wrongNote = Just { id, text: "Not stopped: " <> errorText e } }
           when (e == StaleKey) staleKey

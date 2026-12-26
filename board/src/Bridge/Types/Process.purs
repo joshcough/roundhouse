@@ -27,6 +27,9 @@ type Process =
   , place :: Maybe Int
   , askedAt :: Maybe Number
   , startedAt :: Maybe Number
+  , outAt :: Maybe Number -- its output last grew
+  , cpuAt :: Maybe Number -- it last used the processor, as the cleanup watcher measures it
+  , last :: String -- the last line of its output, when that is known
   , quietSince :: Maybe Number
   , quiet :: Boolean
   , parent :: Maybe String
@@ -56,6 +59,9 @@ decodeProcesses j = do
       , place: int o "place"
       , askedAt: num o "askedAt"
       , startedAt: num o "startedAt"
+      , outAt: num o "outAt"
+      , cpuAt: num o "cpuAt"
+      , last: strOr "" o "last"
       , quietSince: num o "quietSince"
       , quiet: boolOr false o "quiet"
       , parent: str o "parent"

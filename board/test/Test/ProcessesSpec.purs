@@ -1,16 +1,22 @@
--- | Story #569: the Processes list on the Work tab, from the bridge's plain records: what hangs or was left over is said
--- | first, whose job it is and whether that job is finished, the place in line, Stop with its question, and a job's own
--- | line that says its test waits.
+-- | Story #569, to-do #3347: the Processes list on the Work tab, from the bridge's plain records: one slim line a job, in
+-- | plain words; red only for what outlived its job, orange only for what is quiet; Reply and Stop on the opened line; and
+-- | a job's own line that says its test waits.
 module Test.ProcessesSpec where
 
 import Prelude
 
 import Bridge.Types.Process (Processes, decodeProcesses)
-import Component.ProcessesList (View, bit, headline, lineFor, section, shownProcesses, stoppedText, trouble)
+import Bridge.Types.Story (Story)
+import Bridge.Types.Todo (Todo)
+import Component.ChatHelpers (replyBody, replyChip)
+import Component.ProcessesList (Line, View, headline, jobName, lineFor, lineTitle, openKey, openReplies, processLines, replyFor, section, sentence, shutKey, stopIds, stopKey, stoppedText, toneOf)
+import Data.Argonaut.Core (stringify)
 import Data.Argonaut.Parser (jsonParser)
-import Data.Array (elem, null, take)
+import Data.Array (elem, find, mapMaybe, null)
 import Data.Either (hush)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.String (Pattern(..), contains)
+import Data.Foldable (any)
 import Halogen.HTML as HH
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -22,60 +28,107 @@ now = 1798260000000.0
 read :: String -> Processes
 read s = fromMaybe { at: 0.0, cleans: false, list: [] } (hush (jsonParser s) >>= decodeProcesses)
 
--- a finished job's hung test under its runner, a running job's quiet one, a calm one, two in line, one with no record
+-- a1: finished 23 minutes ago, its test is still there under its runner; a2: finished 3 minutes ago; b1: a UI test with its
+-- simulator and its wait; b2: a quiet test (its wait is not); b3: two in line; the main session's script; one with no record
 some :: Processes
 some = read
   """{"at": 1798260000000, "cleans": true, "processes": [
-  {"id": "w1", "known": true, "kind": "test", "state": "running", "cmd": "light.sh node walk.mjs", "startedAt": 1798255020000, "job": {"id": "a1", "label": "Pictures", "finished": true, "finishedAt": 1798259760000}, "sure": "sure"},
-  {"id": "calm", "known": true, "kind": "test", "state": "running", "cmd": "node --test /x/y/tests/a.test.mjs", "startedAt": 1798259760000, "job": {"id": "b2", "label": "Chat box", "todos": [7], "finished": false}, "by": "worktree", "sure": "likely"},
-  {"id": "wait2", "known": true, "kind": "test", "state": "waiting", "cmd": "npm test", "place": 2, "askedAt": 1798259880000, "job": {"main": true}, "sure": "sure"},
-  {"id": "wait1", "known": true, "kind": "test", "state": "waiting", "cmd": "npm run build", "place": 1, "askedAt": 1798259640000, "job": {"id": "b2", "label": "Chat box", "finished": false}, "sure": "sure"},
-  {"id": "quiet", "known": true, "kind": "test", "state": "running", "cmd": "sleep 1", "startedAt": 1798258800000, "quietSince": 1798258980000, "quiet": true, "job": {"id": "c3", "label": "Search", "story": "me/repo#5", "finished": false}, "sure": "sure"},
-  {"id": "hung", "known": true, "kind": "test", "state": "running", "cmd": "node /r/wt/x/walk.mjs", "parent": "w1", "slot": "small.1", "startedAt": 1798255020000, "quietSince": 1798255080000, "quiet": true, "job": {"id": "a1", "label": "Pictures", "finished": true, "finishedAt": 1798259760000}, "sure": "sure", "stopAt": 1798260060000},
-  {"id": "slot.1", "known": false, "kind": "test", "state": "running", "cmd": "make x", "startedAt": 1798259940000, "job": null}]}"""
+  {"id": "w1", "known": true, "kind": "test", "state": "running", "cmd": "light.sh node --test x.test.mjs", "startedAt": 1798255020000, "job": {"id": "a1", "label": "Pictures", "finished": true, "finishedAt": 1798258620000}, "stopAt": 1798258920000},
+  {"id": "hung", "known": true, "kind": "test", "state": "running", "cmd": "node --test /r/x.test.mjs", "parent": "w1", "startedAt": 1798255020000, "quietSince": 1798255080000, "quiet": true, "job": {"id": "a1", "label": "Pictures", "finished": true, "finishedAt": 1798258620000}, "stopAt": 1798258920000},
+  {"id": "soon", "known": true, "kind": "test", "state": "running", "cmd": "npm run build", "startedAt": 1798259400000, "job": {"id": "a2", "label": "Icons", "finished": true, "finishedAt": 1798259820000}, "stopAt": 1798260120000},
+  {"id": "ui", "known": true, "kind": "test", "state": "running", "cmd": "/r/tools/test.sh one Export", "startedAt": 1798257780000, "cpuAt": 1798259970000, "last": "Test started", "job": {"id": "b1", "label": "Export builder", "story": "me/repo#5"}},
+  {"id": "sim-1", "known": true, "kind": "simulator", "state": "running", "cmd": "simulator 1", "parent": "ui", "startedAt": 1798257900000, "job": {"id": "b1", "label": "Export builder", "story": "me/repo#5"}},
+  {"id": "wait", "known": true, "kind": "test", "state": "running", "cmd": "/r/tools/waitui.sh", "quiet": true, "quietSince": 1798257900000, "startedAt": 1798257770000, "job": {"id": "b1", "label": "Export builder", "story": "me/repo#5"}},
+  {"id": "quiet", "known": true, "kind": "test", "state": "running", "cmd": "npm test", "startedAt": 1798258800000, "quietSince": 1798258980000, "quiet": true, "job": {"id": "b2", "label": "Search", "todos": [7]}},
+  {"id": "line2", "known": true, "kind": "test", "state": "waiting", "cmd": "npm run build", "place": 2, "askedAt": 1798259880000, "job": {"id": "b3", "label": "Chat box"}},
+  {"id": "line1", "known": true, "kind": "test", "state": "waiting", "cmd": "npm test", "place": 1, "askedAt": 1798259640000, "job": {"id": "b3", "label": "Chat box"}},
+  {"id": "main", "known": true, "kind": "test", "state": "running", "cmd": "zsh /tmp/tidy.sh", "startedAt": 1798259940000, "job": {"main": true}},
+  {"id": "slot.1", "known": false, "kind": "test", "state": "running", "cmd": "sh -c until grep -q \"BUILD\" b.output && x", "startedAt": 1798259940000, "job": null}]}"""
+
+world :: { stories :: Array Story, todos :: Array Todo }
+world = { stories: [], todos: [] }
 
 view :: View
-view = { now, more: false, filter: "", stopAsk: Nothing, sending: [], note: Nothing }
+view = { now, phone: false, folds: [], open: [], filter: "", stopAsk: Nothing, sending: [], note: Nothing, stories: [], todos: [] }
 
 facts :: View -> Processes -> Array String
 facts v ps = htmlFacts (HH.div_ (section v ps))
 
+says :: String -> Array String -> Boolean
+says w = any (contains (Pattern w))
+
+lines :: Array Line
+lines = processLines some
+
+line :: String -> (Line -> String) -> String
+line k f = maybe "no line" f (find (\l -> l.key == k) lines)
+
 spec :: Spec Unit
 spec = describe "Processes on the Work tab (story #569)" do
-  it "what was left over first, then the quiet one, the running ones and the line in order; a runner is not said twice" do
-    map _.id (shownProcesses some) `shouldEqual` [ "hung", "quiet", "calm", "slot.1", "wait1", "wait2" ]
-    trouble (shownProcesses some) `shouldEqual` true
-    headline (shownProcesses some) `shouldEqual` "1 left over · 1 quiet"
-  it "says when nothing hangs, and when nothing runs" do
-    let calm = some { list = [ { id: "a", known: true, kind: "test", state: "running", cmd: "x", place: Nothing, askedAt: Nothing, startedAt: Just now, quietSince: Nothing, quiet: false, parent: Nothing, job: Nothing, sure: "", stopAt: Nothing } ] }
-    headline (shownProcesses calm) `shouldEqual` "1 running · nothing hangs"
-    headline [] `shouldEqual` "nothing is running"
+  it "one line a job: what is wrong first, then what runs, then the line; the runner is not said twice" do
+    map _.key lines `shouldEqual` [ "job:a1", "job:b2", "job:b1", "job:a2", "one:main", "one:slot.1", "job:b3" ]
+    stopIds (Just some) "job:b1" `shouldEqual` [ "ui", "wait", "sim-1" ]
+    stopIds (Just some) "job:a1" `shouldEqual` [ "hung" ]
+    stopIds (Just some) "one:slot.1" `shouldEqual` [] -- no record: it cannot be stopped from here
+  it "each line in plain words" do
+    map lineTitle lines `shouldEqual` [ "Test", "Test", "Test on a simulator", "Build", "Script tidy.sh", "Waiting for a build", "Test, 1st in line, 1 more" ]
+    lineTitle' [ "xcodebuild -scheme A build" ] `shouldEqual` "Build of the app"
+    lineTitle' [ "xcodebuild test -only-testing:AUITests/B" ] `shouldEqual` "Test on a simulator"
+    lineTitle' [ "node /r/tools/walk.mjs" ] `shouldEqual` "Test in a browser"
+    lineTitle' [ "npm test", "npm run latest" ] `shouldEqual` "Test and the script npm"
+    lineTitle' [ "npm test", "node --test a" ] `shouldEqual` "2 tests"
+    lineTitle' [ "/x/warm-up/tools/wait-ci.sh" ] `shouldEqual` "Waiting for a result"
+  it "red only for what outlived its job and its time, orange only for what went quiet (never a wait)" do
+    map (toneOf true now) lines `shouldEqual` [ "red", "orange", "run", "end", "run", "wait", "wait" ]
+    map _.text (headline true now lines) `shouldEqual` [ "1 left over", "1 quiet", "3 running", "2 waiting" ]
+    map (toneOf false now) (mapMaybe (\k -> find (\l -> l.key == k) lines) [ "job:a2" ]) `shouldEqual` [ "end" ] -- its time is not over yet, whoever cleans
+  it "how it stands, in a sentence" do
+    line "job:a1" (sentence true now) `shouldEqual` "Its job finished 23m ago and nothing needs it any more. It should have been stopped by now: tap Stop."
+    line "job:a2" (sentence true now) `shouldEqual` "Its job finished 3m ago. It is stopped by itself in 2m, unless that job goes on."
+    line "job:b2" (sentence true now) `shouldEqual` "Nothing has come from it for 17m, so it is probably stuck. Claude is told; it is not stopped by itself."
+    line "job:b1" (sentence true now) `shouldEqual` "Running for 37m. It is busy now."
+    line "job:b3" (sentence true now) `shouldEqual` "It has not started: only a few run on this Mac at once. It is the next one. It has waited 6m."
+  it "on a phone the list is folded until he opens it, but what is wrong shows; anything wider has it open" do
+    let shut = facts (view { phone = true }) some
+    elem "testid=ai.agents.process.job:a1" shut `shouldEqual` true
+    elem "testid=ai.agents.process.job:b2" shut `shouldEqual` true
+    elem "testid=ai.agents.process.job:b1" shut `shouldEqual` false
+    elem "testid=ai.agents.process.job:b1" (facts (view { phone = true, folds = [ openKey ] }) some) `shouldEqual` true
+    elem "testid=ai.agents.process.job:b1" (facts view some) `shouldEqual` true
+    elem "testid=ai.agents.process.job:b1" (facts (view { folds = [ shutKey ] }) some) `shouldEqual` false
+    elem "testid=ai.agents.process.job:b1" (facts (view { phone = true, filter = "export" }) some) `shouldEqual` true
     null (section view (some { list = [] })) `shouldEqual` true
-  it "each row's words" do
-    map (bit true now) (shownProcesses some) `shouldEqual`
-      [ { title: "node walk.mjs", tone: "bad", status: "Left over · running 1h 23m", about: "Pictures", ref: "", note: "Its job finished 4m ago. Stops by itself in 1m." }
-      , { title: "sleep 1", tone: "warn", status: "Quiet for 17m", about: "Search", ref: "Story repo#5", note: "No output, no activity: probably stuck." }
-      , { title: "node --test a.test.mjs", tone: "ok", status: "Running 4m", about: "Chat box", ref: "To-do #7", note: "By its folder." }
-      , { title: "make x", tone: "ok", status: "Running 1m", about: "Job not known", ref: "", note: "" }
-      , { title: "npm run build", tone: "wait", status: "1st in line · waiting 6m", about: "Chat box", ref: "", note: "" }
-      , { title: "npm test", tone: "wait", status: "2nd in line · waiting 2m", about: "Claude's main session", ref: "", note: "" }
-      ]
-  it "with the cleanup off, nothing promises to stop by itself" do
-    map (\p -> (bit false now p).note) (take 1 (shownProcesses some)) `shouldEqual` [ "Its job finished 4m ago." ]
-  it "Stop on what has a record only; it asks first; what came of it is said when the row is gone" do
-    let f = facts view some
-    elem "testid=ai.agents.stop.process:hung" f `shouldEqual` true
-    elem "testid=ai.agents.stop.process:slot.1" f `shouldEqual` false
-    elem "testid=ai.agents.stop.process:calm" f `shouldEqual` false -- folded while something hangs
-    elem "testid=ai.agents.stop.process:calm" (facts (view { more = true }) some) `shouldEqual` true
-    let asked = facts (view { stopAsk = Just "process:hung" }) some
-    elem "testid=ai.agents.stop.confirm.process:hung" asked `shouldEqual` true
-    elem "testid=ai.agents.stop.process:hung" asked `shouldEqual` false
-    elem "testid=ai.agents.processes.note" (facts (view { note = Just { id: "process:hung", text: "Stopped." } }) (some { list = [] })) `shouldEqual` true
+  it "opened: the state, the last output, Reply with the microphone, and Stop, which asks first and stops all of it" do
+    let open = [ "more:process:job:b1", "more:process:one:slot.1" ]
+    let f = facts (view { open = open }) some
+    elem "testid=ai.agents.process.job:b1.last" f `shouldEqual` true
+    elem "testid=ai.agents.process.job:b1.reply" f `shouldEqual` true
+    elem "testid=ai.agents.process.job:b1.reply.voice" f `shouldEqual` true
+    elem "testid=ai.agents.stop.process:job:b1" f `shouldEqual` true
+    elem "testid=ai.agents.process.one:slot.1.reply" f `shouldEqual` true -- he can ask about what cannot be stopped
+    elem "testid=ai.agents.stop.process:one:slot.1" f `shouldEqual` false
+    let asked = facts (view { open = open, stopAsk = Just "process:job:b1" }) some
+    elem "testid=ai.agents.stop.confirm.process:job:b1" asked `shouldEqual` true
+    elem "testid=ai.agents.stop.process:job:b1" asked `shouldEqual` true -- it keeps its place, so Reply does not move under the finger
+    says "Stop all 3" asked `shouldEqual` true
+    elem "testid=ai.agents.processes.note" (facts (view { note = Just { id: "process:job:b1", text: "Stopped." } }) (some { list = [] })) `shouldEqual` true
+    stoppedText world (Just some) "job:b1" `shouldEqual` "Stopped: Test on a simulator, for Export builder"
+  it "a reply names it: the chip, and what is sent" do
+    let r = line "job:b1" (\l -> stringify (replyBody (replyFor world l)))
+    r `shouldEqual` """{"kind":"process","process":"ui","snippet":"Test on a simulator, for Export builder"}"""
+    line "job:b1" (\l -> fromMaybe "" (replyChip { todos: [], agents: [], changes: [], one: "MR" } (replyFor world l))) `shouldEqual` "Re: Test on a simulator, for Export builder"
+    line "one:slot.1" (\l -> (replyFor world l).snippet) `shouldEqual` "Waiting for a build, not known for what"
+    map (_.reply.ref) (openReplies world [ "more:process:job:b1" ] (Just some)) `shouldEqual` [ "ui" ]
+    line "job:b1" stopKey `shouldEqual` "process:job:b1"
+    line "job:b2" (\l -> (jobName world l).ref) `shouldEqual` "To-do #7"
   it "a job's line says that its test waits, its place and how long; nobody else's does" do
-    map _.text (lineFor now (Just some) "b2") `shouldEqual` Just "1st in line"
-    map _.spoken (lineFor now (Just some) "b2") `shouldEqual` Just "In line for a test: 1st · waiting 6m"
-    map _.text (lineFor now (Just some) "c3") `shouldEqual` Just "Test quiet 17m" -- the worst first
-    stoppedText (Just some) "hung" `shouldEqual` "Stopped: Pictures · node walk.mjs"
-    lineFor now (Just some) "zz" `shouldEqual` Nothing
+    map _.text (lineFor now (Just some) "b3") `shouldEqual` Just "1st in line"
+    map _.spoken (lineFor now (Just some) "b3") `shouldEqual` Just "In line for a test: 1st · waiting 6m"
+    map _.text (lineFor now (Just some) "b2") `shouldEqual` Just "Test quiet 17m"
+    lineFor now (Just some) "b1" `shouldEqual` Nothing -- its wait is quiet by nature
     lineFor now Nothing "b2" `shouldEqual` Nothing
+  where
+  lineTitle' cmds = case processLines (some { list = map (\c -> (blank { id = c, cmd = c })) cmds }) of
+    [ l ] -> lineTitle l
+    _ -> "not one line"
+  blank = fromMaybe { id: "", known: true, kind: "test", state: "running", cmd: "", place: Nothing, askedAt: Nothing, startedAt: Just now, outAt: Nothing, cpuAt: Nothing, last: "", quietSince: Nothing, quiet: false, parent: Nothing, job: Nothing, sure: "", stopAt: Nothing } (find (\p -> p.id == "ui") some.list)

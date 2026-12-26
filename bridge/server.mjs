@@ -125,7 +125,7 @@
 // like every other route. A note may be images alone (no caption).
 //
 // Replies (#1448): POST /v1/terminal, /v1/inbox and /v1/terminal/done take
-// replyTo {kind: "msg"|"note"|"todo", id, snippet?}, {kind: "agent", agent, snippet?}, {kind: "change", change} or {kind: "story"|"ticket", ref, snippet?} (replyRef): the row, note, to-do or agent it answers or asks about, quoted
+// replyTo {kind: "msg"|"note"|"todo", id, snippet?}, {kind: "agent", agent, snippet?}, {kind: "change", change}, {kind: "process", process, snippet?} or {kind: "story"|"ticket", ref, snippet?} (replyRef): the row, note, to-do or agent it answers or asks about, quoted
 // as a strip in the chat. `--say`/`--done n "text" --reply-to 12` quotes his
 // row #12; `--reply-to note:3190` quotes a note. A missing snippet is filled
 // from the stored text. The watcher prints "(reply to #n: …)". `--done n` without --reply-to
@@ -415,8 +415,9 @@ import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
 import {WARM_BUDGET_S} from "../tools/warm-wait.mjs";
 import {resultHashes, handoffWho, cleanResult} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
-import {processesView, lightDir, psTable, PS_ARGS, PS_ENV} from "./processes.mjs";
+import {processesView, processFacts, lastLine, lightDir, psTable, PS_ARGS, PS_ENV} from "./processes.mjs";
 import {stopOne} from "../tools/watch-processes.mjs";
+import {redactSecrets} from "./redact.mjs";
 import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
@@ -2183,7 +2184,8 @@ function noteAgain(b, app) {
 // "msg" = a terminal row (the person's). {kind: "agent", agent: "<row id>"} (#1842, reply everywhere): a message about a Work
 // row; a row in the store gets its own label and work kind (agent | job | service), the watcher prints
 // "[re agent|job|service <id> "<label>"] text". {kind: "change", change: "<id>"}: an MRs row, stored with its ref and title
-// ("[re change <id> "<title>"] text"; not in the store: no quote). {kind: "story", ref: "owner/repo#n"} and {kind: "ticket",
+// ("[re change <id> "<title>"] text"; not in the store: no quote). {kind: "process", process: "<id>", snippet} (story #569):
+// a row of Work's Processes list, "[re process <id> "<words>"] text" and a line of facts. {kind: "story", ref: "owner/repo#n"} and {kind: "ticket",
 // ref: "ABC-12"} (to-do #2148): a Work card for a story or a Jira ticket; the title is the store's, else the client's, else
 // the ref ("[re story owner/repo#n] text", "[re ticket ABC-12 "<title>"] text"). {kind: "todo", id} (#1856, #2013):
 // a To-do row (Reply on it); the id must name a stored row and the snippet is always its stored title (a client's is ignored),
@@ -2227,6 +2229,10 @@ function replyRefOne(r) {
     const work = a.task ? (a.task.type === "workflow" ? "job" : a.task.service ? "service" : "job") : "agent"; // the Work lane's kinds: a workflow counts as a job
     return {kind: "agent", id: 0, agent: String(a.id).slice(0, 120), work, snippet: rowTitle(a.label || a.id)}; // the label is the store's, never the client's
   }
+  if (r.kind === "process") { // a row of Work's Processes list (story #569): its id for the AI, the board's words for it as the quote. It may have ended while he wrote: the reply still goes (withProcessFacts says so)
+    const id = String(r.process || "").trim();
+    return /^[\w.-]{1,100}$/.test(id) ? {kind: "process", id: 0, process: id, snippet: rowTitle(replySnippet(r.snippet)) || "a process"} : undefined;
+  }
   if (r.kind === "change") { // an MRs-panel row (Reply on it): its id for the AI; ref and title from the store, else no quote
     const id = typeof r.change === "string" ? r.change.trim() : "";
     if (!id || id.length > 80) return undefined;
@@ -2268,6 +2274,12 @@ function withTodoFacts(r) {
   if (!r || r.kind !== "todo") return r;
   let f = null; try { f = todoFacts(todosRow(todosLoad(TODOS_FILE), r.id)); } catch (err) { /* no store: the plain reply */ }
   return f ? {...r, facts: f} : r;
+}
+// The same for a reply on a row of the Processes list: what it is, whose, how long, its last line (bridge/processes.mjs).
+const processesNow = procs => processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE), lastOf: f => lastLine(f, redactSecrets)});
+async function withProcessFacts(r) {
+  const x = replyRef(r); if (!x || x.kind !== "process") return null;
+  try { const procs = await psFull(); return procs ? processFacts(processesNow(procs), x.process) : null; } catch { return null; }
 }
 // His tick of a step (to-do #295) tells Claude when the step is a tell step or it closed the row: a message like his reply
 // on the row, with the step in its quote; the watcher prints "[re to-do #n step k/m "<step>"] ticked" and the facts line.
@@ -5455,7 +5467,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/processes" && req.method === "GET") { // story #569: what our scripts started, whose job it is, and what waits (bridge/processes.mjs): plain records, the board words them
     const procs = await psFull(); if (!procs) return json(res, 503, {error: {message: "the list of processes cannot be read right now"}});
     let cleans = false; try { const c = watchersConfigLoad(STATE_DIR, watchersCtx()).processes; cleans = c.on && !c.dryRun; } catch { /* broken settings: no watcher runs */ }
-    return json(res, 200, {...processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE)}), cleans}); // cleans: the watcher is on and stops what is left over
+    return json(res, 200, {...processesNow(procs), cleans}); // cleans: the watcher is on and stops what is left over
   }
   const procStop = /^\/v1\/processes\/([\w.-]{1,100})\/stop$/.exec(url.pathname);
   if (procStop && req.method === "POST") { // the list's Stop: his own tap only (actor rule "agent-stop", as an agent row's Stop). Only a recorded process, by pid and start time
@@ -6367,6 +6379,7 @@ const server = http.createServer(async (req, res) => {
       if (!b || (!String(b.text || "").trim() && !b.shot)) return json(res, 400, {error: {message: "a message needs text"}});
       if (String(b.text || "").length > TERMINAL_TEXT_MAX) return json(res, 413, {error: {message: `a message is at most ${TERMINAL_TEXT_MAX} characters (this one is ${String(b.text).length}): send it in parts`}}); // to-do #1782: refused out loud, never cut
       if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
+      const procFacts = b.replyTo != null ? await withProcessFacts(b.replyTo) : null; // before the message is stored: it goes out whole
       const to = boardish(req) ? boardAppFor(req) : appIdOf(b.app || url.searchParams.get("app") || req.headers["x-nr-app"]), fromDesk = b.fwd != null && appIdOf(b.fwd) === FRONT_DESK;
       if (to === "all") { // a broadcast: one row per Worker (never the Front Desk itself, never a row for "all" that nothing would read)
         const rows = WORKERS.map(w => terminalAdd(b.text, b.shot, w, b.fwd));
@@ -6381,7 +6394,7 @@ const server = http.createServer(async (req, res) => {
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
       const qa = fromApp && allows("reply-answers", actor(req)) ? questionReplied(replyRef(b.replyTo), String(b.text || ""), typeof b.answers === "boolean" ? b.answers : undefined, to) : {re: replyRef(b.replyTo), followUps: [], answered: []}; // his own reply to a note's question (or to its To do row) answers that row when it picks an option (to-do #683) or the board says it answers (story #361); a plain message answers the lone open question with an option's words; its follow-up rows (to-do #1052) and the rows it answered ride on the message
-      const re = qa.re, followUps = qa.followUps, extra = {...(followUps.length ? {followUps} : {}), ...(qa.answered.length ? {answered: qa.answered} : {}), ...(qa.stillOpen && qa.stillOpen.length ? {stillOpen: qa.stillOpen} : {})};
+      const re = qa.re && procFacts ? {...qa.re, facts: procFacts} : qa.re, followUps = qa.followUps, extra = {...(followUps.length ? {followUps} : {}), ...(qa.answered.length ? {answered: qa.answered} : {}), ...(qa.stillOpen && qa.stillOpen.length ? {stillOpen: qa.stillOpen} : {})};
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, tap: fromApp && b.tap === true, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, story: askedStory(b.text), replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;

@@ -10,7 +10,7 @@ export {AI_STATES, AI_TEXT_UNKNOWN, aiText, spanText, agoText, secondsAgoText, T
 
 // Who a quote strip names (replyTo `who`; to-do #179): "You" (his message), "Claude" (a note), "To-do #3", "Agent" /
 // "Job" / "Service" (a Work row by its work kind), "<one> <ref>" for a change ("MR !69", with the coordinator's
-// --changes-names word; "Change" when none is set), "Story owner/repo#14", "Ticket ABC-12" (a Work card). Stored with the quote when the bridge makes it.
+// --changes-names word; "Change" when none is set), "Process" (a row of Work's Processes list), "Story owner/repo#14", "Ticket ABC-12" (a Work card). Stored with the quote when the bridge makes it.
 export function replyWho(r, names = null) {
   if (!r || typeof r !== "object") return "";
   switch (r.kind) {
@@ -19,6 +19,7 @@ export function replyWho(r, names = null) {
     case "todo": return r.id > 0 ? "To-do #" + r.id : "To do";
     case "agent": return r.work === "job" ? "Job" : r.work === "service" ? "Service" : "Agent";
     case "change": { const one = names && names.one ? String(names.one) : "Change"; return r.ref ? one + " " + r.ref : one; }
+    case "process": return "Process";
     case "story": return "Story " + r.ref;
     case "ticket": return "Ticket " + r.ref;
     default: return "Unknown";

@@ -50,7 +50,8 @@ import Component.RowActions as RowActions
 import Component.VoiceReply (voiceRow)
 import Component.WorkRows (Line(..), NowWork, Work, agentCount, agentOpen, doing, helperCount, isExpanded, isOpenKey, lineAlert, nowWork, progress, runFor, leadIds, spoken, spokenWork, stateWord, workAge, workAlert, workIds, workKey, workLead, workProgress, workWho)
 import Component.JobPartsView (jobPartsLine, jobPartsList)
-import Component.AgentsHelpers (Card, Cause, Entry, Ticket, isHelper, partCards, cardCount, cardEntries, cardExtra, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, iconLabel, iconShape, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.AgentsHelpers (Card, Cause, Entry, Ticket, isHelper, partCards, cardCount, cardEntries, cardExtra, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
+import Component.Icons (foldChev, kindIcon)
 import Component.View (button, domId, empty, pictures, testId)
 import Control.Alt ((<|>))
 import Data.Foldable (sum)
@@ -425,7 +426,7 @@ renderOpen ph folds ws p =
       -- story #248: a project with no work says so above the watchers (they are every project's)
       else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> group (Tuple "failed" "") <> concatMap group groups <> backgroundJobs <> endedGroup <> procRows <> wRows)
   -- story #569: what runs on the Mac for these jobs; always after them, also when something hangs (chat, 2026-12-26: the stories come first; its story's line says it too)
-  procRows = maybe [] (ProcessesList.section { now: p.now, more: groupFolded folds ProcessesList.moreKey, filter: p.filter, stopAsk: p.stopAsk, sending: p.wrongSending, note: p.wrongNote }) ph.procs
+  procRows = maybe [] (ProcessesList.section { now: p.now, phone: ph.on, folds, open: p.open, filter: p.filter, stopAsk: p.stopAsk, sending: p.wrongSending, note: p.wrongNote, stories: p.storyList, todos: p.todos }) ph.procs
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
   ended = filter (\a -> a.show.kind /= "failed") (endedNow p)
   -- to-do #3293: one that just failed is news: its line is above the running ones, until he dismisses it (WorkRows.nowWork)
@@ -740,10 +741,6 @@ renderOpen ph folds ws p =
               ] <> concatMap (lineEl true) drawn
             )
         ]
-  -- a stroke chevron (the style guide: inline stroke icons on the web): right when folded, down when open
-  foldChev shut =
-    SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 14.0, SA.height 14.0, SA.classes [ HH.ClassName "bg-jobs-chev" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
-      [ SE.path [ HP.attr (HH.AttrName "d") (if shut then "M6 3.5 L10.5 8 L6 12.5" else "M3.5 6 L8 10.5 L12.5 6"), SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.8, HP.attr (HH.AttrName "stroke-linejoin") "round", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
   -- to-do #2269: a phone's ⋯ (three dots, an inline icon) that shows a card's or a row's buttons; 44 px under a finger
   moreBtn key what tid =
     let
@@ -1344,14 +1341,3 @@ renderOpen ph folds ws p =
       all = (if isJob a then cmd <> by else []) <> (if isFinished a || isJob a then changeFacts a else []) <> place <> wt <> commits <> waiting <> from
     in
       all
-
--- | A row's kind as an inline stroke icon (never a glyph or emoji), named for a screen reader and on hover.
-kindIcon :: forall w i. String -> String -> HH.HTML w i
-kindIcon tone kind =
-  let
-    sh = iconShape kind
-  in
-    HH.span [ cls [ "icon", "tone-" <> tone ], HP.title (iconLabel kind), HP.attr (HH.AttrName "role") "img", HP.attr (HH.AttrName "aria-label") (iconLabel kind) ]
-      [ SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, SA.classes [ HH.ClassName "kind-icon" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
-          [ SE.path [ HP.attr (HH.AttrName "d") sh.d, SA.fill (if sh.filled then SA.Named "currentColor" else SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.5, HP.attr (HH.AttrName "stroke-linejoin") "round", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
-      ]

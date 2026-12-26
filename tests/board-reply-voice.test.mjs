@@ -21,7 +21,7 @@ test("44 px under a finger, in a bubble too, where a rule for the mouse's 18 px 
 });
 
 test("every Reply on a message, a note or a row has its microphone", () => {
-  for (const [file, replies] of [["ChatPanel", 1], ["RowActions", 1], ["AgentsPanel", 2], ["PlanList", 1]]) {
+  for (const [file, replies] of [["ChatPanel", 1], ["RowActions", 1], ["AgentsPanel", 3], ["PlanList", 1]]) {
     const src = read(`board/src/Component/${file}.purs`);
     assert.equal((src.match(/HE\.onClick \\_ -> ReplyTo /g) || []).length, replies, `${file}: its Replies`);
     assert.equal((src.match(/\bvoice(Btn|Row) [([t]/g) || []).length, replies, `${file}: a microphone for each`);

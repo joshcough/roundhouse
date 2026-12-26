@@ -223,12 +223,13 @@ final class BoardHandsFree {
     }
 
     func listen() {
+        let wasOn = on
         guard permitted({ [weak self] in self?.listen() }), open() else { return }
         voice.stop()
         // code review 14: after a reading ended by itself the hold runs from the voice's end (his first words); otherwise it is stale
         if phase != .listening && !heldFromVoiceEnd { audio.clearHeld() }
         heldFromVoiceEnd = false
-        startRecognition()
+        startRecognition(told: !wasOn)
     }
 
     func speak(id: String, text: String, bargeIn: Bool) {
@@ -299,12 +300,13 @@ final class BoardHandsFree {
 
     // MARK: inside
 
-    private func startRecognition() {
+    /// told: open() told the page Opening a moment ago; it is not told twice.
+    private func startRecognition(told: Bool = false) {
         if dictation.engine.state == .listening { dictation.cancel() }
         pause = PauseDetector(pause: PauseDetector.tuned)
         gate.reset()
         audio.reading = false
-        stage = nil
+        if !told { stage = nil }
         tell(audio.hearing ? .listening : .opening)   // already open: what he says now is held for the recogniser
         listenAt = now()
         sawListening = false

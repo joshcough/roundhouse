@@ -38,5 +38,19 @@ nice -n 10 ${SILENT[@]+"${SILENT[@]}"} xcodebuild -project RoundhouseChat.xcodep
   test-without-building "${ONLY[@]}" >"$LOGS/test.log" 2>&1 || status=$?
 grep -E "error:|Test Case .*(passed|failed)|TEST EXECUTE|\.xcresult$" "$LOGS/test.log" || true
 read -r passed failed < <(../tools/test-counts.sh "$LOGS/test.log")   # real result lines only (to-do #890)
+# The simulator's accessibility server can go away under a test (kAXErrorServerNotFound, twice in two days on GitHub's
+# runners): nothing of the app was tested then. When that is the ONLY error of the run, the tests it hit run once more.
+again=$(../tools/ax-lost.sh "$LOGS/test.log" "$status")
+if [ -n "$again" ]; then
+  echo "the simulator's accessibility server went away; once more: $(tr '\n' ' ' <<<"$again")"
+  ONLY=(); while read -r t; do ONLY+=("-only-testing:RoundhouseChatUITests/$t"); done <<<"$again"
+  status=0; first=$passed
+  nice -n 10 ${SILENT[@]+"${SILENT[@]}"} xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChat -destination "id=$SIM" -derivedDataPath "$DD" \
+    test-without-building "${ONLY[@]}" >"$LOGS/test-again.log" 2>&1 || status=$?
+  grep -E "error:|Test Case .*(passed|failed)|TEST EXECUTE|\.xcresult$" "$LOGS/test-again.log" || true
+  read -r passed failed < <(../tools/test-counts.sh "$LOGS/test-again.log")
+  [ "$passed" -eq "${#ONLY[@]}" ] || status=1   # every one of them must have run and passed
+  passed=$((first + passed))
+fi
 echo "UI tests: $passed passed, $failed failed (xcodebuild exit $status; log: $LOGS/test.log)"
 [ "$status" -eq 0 ] && [ "$failed" -eq 0 ] && [ "$passed" -gt 0 ] || exit 1

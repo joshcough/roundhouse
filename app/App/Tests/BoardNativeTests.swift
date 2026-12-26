@@ -388,7 +388,7 @@ final class BoardNativeTests: XCTestCase {
         d.start(draft: "")
         await wait("words") { events.contains { $0.text == "short words" } }
         d.stop()
-        await wait("the wait ran out", { events.last?.refining == false && events.contains { $0.refining } }, seconds: 12)
+        await wait("the wait ran out", { events.last?.refining == false && events.contains { $0.refining } }, seconds: 25)   // ends as soon as it holds; 12 s was too short once on a loaded runner
         XCTAssertTrue(events.allSatisfy { $0.note.isEmpty }, "no 'didn't answer' line")
         XCTAssertEqual(apply(events, to: ""), DictationText.clean("short words", extra: ChatAppHost().dictationFixUps), "Apple's words, cleaned up, stay")
     }

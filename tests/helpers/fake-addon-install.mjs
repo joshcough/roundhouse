@@ -1,6 +1,7 @@
 // tests/helpers/fake-addon-install.mjs: the installer of the tests' add-on (tests/fixtures/addons/echo/install.mjs runs
 // it; tests/addons-install.test.mjs). What it does is the one word in <data folder>/test-mode (default "ok"):
 //   ok      two steps with progress, writes model.bin, ADDON {"done": true}
+//   held    as ok, but stays at its first step until <data folder>/go exists (a test that reads that step, on a slow runner)
 //   hang    one step, then waits for ever (its pid in <data folder>/pid, a child's in child-pid): cancel, restart
 //   silent  prints nothing and waits for ever: the "no output" limit
 //   fail    a line on stderr and exit 3 (no ADDON line: the exit code decides)
@@ -37,6 +38,7 @@ if (mode === "hang") {
 }
 console.log("a plain line of output");
 await sleep(150);
+if (mode === "held") while (!fs.existsSync(path.join(dir, "go"))) await sleep(20);
 say({step: "Downloading the model", pct: 0.75});
 fs.writeFileSync(model, "x".repeat(2048));
 say({step: "Trying it once"});

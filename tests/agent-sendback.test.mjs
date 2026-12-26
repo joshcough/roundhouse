@@ -161,5 +161,5 @@ test("bridge: POST /v1/agents/send-back refuses without steps, sets the row runn
 test("board.css: the in-progress ring turns, and stands still with reduced motion", async () => {
   const css = (await import("node:fs")).readFileSync(new URL("../board/static/board.css", import.meta.url), "utf8");
   assert.match(css, /li\.now \.tick::before \{[^}]*animation: step-spin/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.details ol\.agent-steps li\.now \.tick::before \{ animation: none; \} \}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ ol\.agent-steps li\.now \.tick::before \{ animation: none; \} \}/);
 });

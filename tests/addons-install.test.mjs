@@ -39,11 +39,13 @@ test("the words: an ADDON line, a size, the Work row's label", () => {
 test("an install: progress reaches the list and the Work row, the result is kept, installed.json is written, the sizes are measured; then update, check, uninstall", async t => {
   const x = await mk(t);
   assert.deepEqual([x.echo().state, x.echo().actions], ["not-installed", ["install"]]);
+  x.mode("held");
   const job = x.jobs.start("echo", "install");
   assert.deepEqual([job.action, job.status], ["install", "running"]);
   assert.deepEqual([x.echo().state, x.echo().actions], ["installing", ["cancel"]]);
   await until(() => x.echo().job && x.echo().job.pct === 0.25);
   assert.equal(x.echo().job.step, "Downloading the model");
+  writeFileSync(path.join(x.dataDir, "go"), "");
   await x.ended();
   const e = x.echo();
   assert.deepEqual([e.state, e.last.action, e.last.status, e.last.log, e.actions, "job" in e], ["ready", "install", "done", ["a plain line of output"], ["check", "uninstall"], false]);

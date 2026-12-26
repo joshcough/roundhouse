@@ -1,0 +1,3 @@
+- GitHub's test runs: main is green again, and one broken test makes one run red, not every merge and pull request after it. A test that already failed in main's last run is named in a warning and does not fail the run; anything new does, and main turns red again once a day until the old fault is repaired (`tools/known-red.mjs`). Of several merges in a row only the last one is tested to the end. The CI watcher keeps its to-do until the fault is really gone.
+- Claude's two briefs are shorter, with the same rules. An add-on can no longer take the bridge's own address `/v1/processes`, and the line about a quiet test reaches Claude as such a line.
+- Hands-free tells the page "opening" once at its start, not twice.

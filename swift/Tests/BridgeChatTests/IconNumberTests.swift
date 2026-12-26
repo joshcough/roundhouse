@@ -8,6 +8,7 @@ import BridgeChatTestSupport
 final class IconNumberTests: XCTestCase {
     @MainActor final class Icon: PushSystem {
         var number = 15, refuses = false, asked = 0
+        var badgeNow: Int? { number }
         func authorization() async -> PushAuth { .denied }   // the registration is PushProfilesTests' business
         func requestAuthorization() async -> Bool { false }
         func registerForRemoteNotifications() {}
@@ -18,11 +19,14 @@ final class IconNumberTests: XCTestCase {
     final class Net: ChatTransport, @unchecked Sendable {
         private let lock = NSLock(); private var _status: String?
         init(_ status: String?) { _status = status }
+        private var _paths: [String] = []
+        var paths: [String] { lock.lock(); defer { lock.unlock() }; return _paths }
         /// Runs once inside the next read, before its answer: what happened while the status was on its way.
         var during: (@Sendable () async -> Void)?
         var status: String? { get { lock.lock(); defer { lock.unlock() }; return _status } set { lock.lock(); _status = newValue; lock.unlock() } }
         func send(_ req: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
             let s = status, d = during; during = nil
+            lock.lock(); _paths.append(req.url.map { $0.path + "?" + ($0.query ?? "") } ?? ""); lock.unlock()
             await d?()
             guard let s else { throw BridgeError.unreachable }
             return (200, AsyncThrowingStream { c in c.yield(s); c.finish() })
@@ -132,5 +136,58 @@ final class IconNumberTests: XCTestCase {
         net.status = #"{"badge":2}"#
         await monitor().tick()
         XCTAssertEqual(icon.number, 2)
+    }
+
+    // MARK: to-do #3415: the same 15 came back while the bridge said 0
+
+    /// iOS woke the app for a moment: the icon is right again though nobody opened it, also when this app never set the 15.
+    func testABackgroundWakePutsTheBridgesNumberOnTheIcon() async {
+        BridgePush.shared.liveConfig = { [config] in config }
+        net.status = #"{"badge":0}"#
+        await monitor().tick()
+        XCTAssertEqual(icon.number, 0)
+        icon.number = 15   // something else put it back
+        let answered = await BridgePush.shared.refreshIcon()
+        XCTAssertTrue(answered)
+        XCTAssertEqual(icon.number, 0)
+    }
+
+    func testANumberNoBridgeConfirmedForHoursIsTakenOffAndAFreshOneStays() async {
+        BridgePush.shared.liveConfig = { [config] in config }
+        let start = Date(); var now = start
+        BridgePush.shared.clock = { now }
+        net.status = #"{"badge":4}"#
+        await monitor().tick()
+        net.status = nil   // the Mac is asleep
+        now = start.addingTimeInterval(3600)
+        var answered = await BridgePush.shared.refreshIcon()
+        XCTAssertFalse(answered)
+        XCTAssertEqual(icon.number, 4, "confirmed an hour ago")
+        now = start.addingTimeInterval(7 * 3600)
+        answered = await BridgePush.shared.refreshIcon()
+        XCTAssertFalse(answered)
+        XCTAssertEqual(icon.number, 0, "nobody confirmed it for hours")
+    }
+
+    func testAWakeThatHeOvertakesByOpeningTheAppChangesNothing() async {
+        BridgePush.shared.liveConfig = { [config] in config }
+        net.status = #"{"badge":3}"#
+        net.during = { await MainActor.run { BridgePush.shared.arrived() } }
+        _ = await BridgePush.shared.refreshIcon()
+        XCTAssertEqual(icon.asked, 0)
+    }
+
+    /// What the icon showed as he came, beside the app's own last number: once a visit, and again if the first ask failed.
+    func testTheBridgeIsToldOnceAVisitWhatTheIconShowed() async {
+        let m = monitor()
+        net.status = nil
+        await m.tick()
+        net.status = #"{"badge":2}"#
+        await m.tick(); await m.tick()
+        XCTAssertEqual(net.paths.filter { $0.hasPrefix("/v1/status") }.map { $0.contains("icon=15") && !$0.contains("set=") }, [true, true, false])
+        icon.number = 15
+        BridgePush.shared.arrived()
+        await m.tick(); await m.tick()
+        XCTAssertEqual(net.paths.suffix(2).map { $0.contains("&icon=15&set=2") }, [true, false])
     }
 }

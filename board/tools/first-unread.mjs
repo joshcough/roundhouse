@@ -3,7 +3,8 @@
 // he leaves at the end, messages arrive, he comes back (from the background, another tab, a reload); a message or a pile
 // lands while he watches; the phone's keyboard opens; pictures land late. Each check says what was on screen, how many
 // unread the button says, and what the bridge was told he has read (the app icon's badge counts from that).
-//   node board/tools/first-unread.mjs [port=24641] [out dir=first-unread-shots] [--check] [--only=<part of a name>] [--wide]
+//   node board/tools/first-unread.mjs [port=24641] [out dir=first-unread-shots] [--check] [--only=<part of a name>] [--wide | --size=1376x1032]
+//   --bridge=<another checkout's tests/helpers/run-bridge.mjs>: walk that build instead (does it fail there?)
 //   node board/tools/first-unread.mjs [port] --serve   (the seeded bridge alone, to walk by hand)
 import {spawn} from "node:child_process";
 import fs from "node:fs";
@@ -17,7 +18,7 @@ const args = process.argv.slice(2).filter(a => !a.startsWith("--"));
 const only = (process.argv.find(a => a.startsWith("--only=")) || "").slice(7);
 const port = +(args[0] || 24641), out = path.resolve(args[1] || "first-unread-shots");
 if (port === 8787 || port === 8788) { console.error("first-unread.mjs never runs on a live bridge's port"); process.exit(1); }
-const RUN = fileURLToPath(new URL("../../tests/helpers/run-bridge.mjs", import.meta.url));
+const RUN = (process.argv.find(a => a.startsWith("--bridge=")) || "").slice(9) || fileURLToPath(new URL("../../tests/helpers/run-bridge.mjs", import.meta.url));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dir = fs.mkdtempSync(path.join(tmpdir(), "nr-unread-")), jobs = path.join(dir, "jobs");
 let child = null;
@@ -200,9 +201,25 @@ async function main() {
       await ev(`(document.querySelector('[data-testid="ai.chat.send"]').click(), true)`); await sleep(3500);
       const v = await look(); await shot("sent");
       ok(name, "goes to the end", v.gap <= 2, v.gap);
+      ok(name, "and what was there is read", unreadOnBridge() === 0, unreadOnBridge());
+    },
+    async "a reaction"(name) { // to-do #3415: a long message above held the mark although he answered a later one
+      await caughtUp(); const ids = await say(["long", "short", "short"]); await sleep(4500);
+      ok(name, "a long message and two after it are unread at first", unreadOnBridge() === 3, unreadOnBridge());
+      await ev(`(() => { const x = [...document.querySelectorAll(".bubble")].find(b => b.textContent.includes("Note ${ids[2]}:")); x.querySelector('[data-testid*="react"], [aria-label*="eact"]').click(); return true; })()`); await sleep(600);
+      await ev(`([...document.querySelectorAll('[data-testid*=".react."]')][0].click(), true)`); await sleep(2500);
+      const v = await look();
+      ok(name, "all three are read", unreadOnBridge() === 0 && v.pill === null, {left: unreadOnBridge(), pill: v.pill});
+    },
+    async "the page hidden"(name) { // read only once he is back
+      await caughtUp(); await vis("hidden"); await say(shorts(2)); await sleep(3500);
+      ok(name, "nothing that came meanwhile is read", unreadOnBridge() === 2, unreadOnBridge());
+      await vis("visible"); await sleep(4000);
+      ok(name, "back at the end, both are", unreadOnBridge() === 0, unreadOnBridge());
     },
   };
-  const size = process.argv.includes("--wide") ? [1024, 1366] : [390, 844];
+  const own = /^--size=(\d+)x(\d+)$/.exec(process.argv.find(a => a.startsWith("--size=")) || "");
+  const size = own ? [+own[1], +own[2]] : process.argv.includes("--wide") ? [1024, 1366] : [390, 844];
   try {
     await b.send("Fetch.enable", {patterns: [{urlPattern: "*/v1/images/*", requestStage: "Response"}, {urlPattern: "*/v1/shots/*", requestStage: "Response"}]});
     await b.send("Emulation.setDeviceMetricsOverride", {width: size[0], height: size[1], deviceScaleFactor: 2, mobile: true});

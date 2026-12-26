@@ -17,8 +17,9 @@ extension BridgeClient {
         return v
     }
 
-    public func status(timeout: TimeInterval = 8) async throws -> BridgeStatus {
-        try await get("/v1/status?app=\(Self.escape(config.appId))", BridgeStatus.self, timeout: timeout)
+    /// `icon`: what the app found on its icon as it came up (to-do #3415), for the bridge's trace; an older bridge ignores it.
+    public func status(timeout: TimeInterval = 8, icon: IconFound? = nil) async throws -> BridgeStatus {
+        try await get("/v1/status?app=\(Self.escape(config.appId))" + (icon?.query ?? ""), BridgeStatus.self, timeout: timeout)
     }
 
     /// POST /v1/deploy: `inSec` restarts the install countdown (0 cancels it), `hold` pauses or releases it (nil leaves it).

@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -36,6 +37,7 @@ struct RoundhouseChatApp: App {
 final class ChatAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        IconRefresh.register()
         return true
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
@@ -64,6 +66,43 @@ final class ChatAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
     /// to-do opens the To-do panel on that row (O3).
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         await BridgePush.didReceive(response)
+    }
+}
+
+/// The icon's number while the app is closed (to-do #3415), with no Apple push key: iOS wakes the app for a moment now and
+/// then (when it likes: often used apps more, at most every `every`), and it asks the bridge again. Only where the
+/// Info.plist names the task (the dev app); no entitlement is needed. Never on a Mac, which runs the app itself.
+@MainActor
+enum IconRefresh {
+    nonisolated static let every: TimeInterval = 30 * 60
+    nonisolated static var id: String? {
+        guard !ProcessInfo.processInfo.isiOSAppOnMac else { return nil }
+        return (Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String])?.first { $0.hasSuffix(".icon") }
+    }
+
+    /// At launch, before it ends (BGTaskScheduler's rule).
+    static func register() {
+        guard let id else { return }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { task in
+            MainActor.assumeIsolated {
+                ask()   // the next one, whatever becomes of this
+                let work = Task { @MainActor in
+                    let answered = await BridgePush.shared.refreshIcon()
+                    task.setTaskCompleted(success: answered)
+                }
+                task.expirationHandler = { work.cancel() }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { ask() }
+        }
+    }
+
+    private static func ask() {
+        guard let id, BridgePush.shared.enabled else { return }
+        let r = BGAppRefreshTaskRequest(identifier: id)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: every)
+        try? BGTaskScheduler.shared.submit(r)   // refused: Background App Refresh is off in iOS Settings
     }
 }
 

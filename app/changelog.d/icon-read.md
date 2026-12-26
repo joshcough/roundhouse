@@ -1,0 +1,2 @@
+- The number on the app icon can now be put right while the app is closed, without Apple notifications: iOS wakes the app for a moment now and then and it asks the bridge again (Background App Refresh; iOS decides how often). A number no bridge has confirmed for six hours is taken off at the next wake (to-do #3415).
+- As you open the app it tells the bridge which number the icon showed and which one the app last put there, so a number that comes from somewhere else is found out (to-do #3415).

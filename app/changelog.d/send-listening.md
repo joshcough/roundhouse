@@ -1,0 +1,2 @@
+- Send while listening waits for your last words, then sends. The Mac's correction goes in when it comes within about 1.5 seconds; after that the message goes with the device's own words, and nothing late lands in the next message. (After a plain Stop the Mac still has its whole time.)
+- The Mac's corrected text no longer drops words from the end that were already in the box.

@@ -25,16 +25,20 @@
 // zero-call wait is. That day every warm-wait run ended within 15 minutes (631 runs, 161 check-ins, $7.77), so the
 // check-ins stay the default; past WARM_BUDGET_S of running, "still running" says to switch to --until-done (the
 // ski-rental rule: never more than twice the cost of the better choice made in hindsight).
-// <file>.state.json holds {pid, cmd, startedAt, exit?, endedAt?}.
+// <file>.state.json holds {pid, cmd, startedAt, job, exit?, endedAt?}. job: its record for the Processes list and its
+// cleanup (tools/job-record.mjs); what the command starts through light.sh is recorded as running under it. A command that
+// has been quiet for a while (no output, no CPU) says so at every check-in.
 import {spawn} from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {recordStart, recordEnd, quietFor} from "./job-record.mjs";
 
 export const STILL_RUNNING = 75; // EX_TEMPFAIL
 export const MAX_WAIT_S = 240, POLL_MS = 1000, TAIL_LINES = 20;
 export const CHECKIN_USD = 0.048, REBUILD_USD = 0.88; // measured, see the head
 export const WARM_BUDGET_S = Math.round(REBUILD_USD / CHECKIN_USD) * MAX_WAIT_S; // 18 check-ins: 72 minutes
+export const QUIET_SAY_MS = 15 * 60 * 1000;
 export const BASH_TIMEOUT_MS = 270000; // the Bash timeout a 4-minute step needs
 const SELF = fileURLToPath(import.meta.url);
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
@@ -65,6 +69,7 @@ async function runChild({log, cmd}) {
   writeState(st, {...readState(st), childPid: c.pid});
   const code = await new Promise(r => { c.on("exit", (code, sig) => r(code == null ? (sig ? 128 : 1) : code)); c.on("error", e => { fs.appendFileSync(log, "warm-wait: " + e.message + "\n"); r(127); }); });
   writeState(st, {...readState(st), exit: code, endedAt: Date.now()});
+  if (process.env.ROUNDHOUSE_JOB_ID) recordEnd(process.env.ROUNDHOUSE_JOB_ID);
 }
 
 export async function main(argv = process.argv.slice(2), {now = Date.now} = {}) {
@@ -77,10 +82,12 @@ export async function main(argv = process.argv.slice(2), {now = Date.now} = {}) 
     else {
       fs.mkdirSync(path.dirname(a.log), {recursive: true});
       fs.writeFileSync(a.log, "");
-      const c = spawn(process.execPath, [SELF, "--log", a.log, "--child", "--", ...a.cmd], {detached: true, stdio: "ignore"});
+      const job = "w" + now() + "-" + process.pid;
+      const c = spawn(process.execPath, [SELF, "--log", a.log, "--child", "--", ...a.cmd], {detached: true, stdio: "ignore", env: {...process.env, ROUNDHOUSE_JOB_ID: job}});
       c.unref();
-      s = {pid: c.pid, cmd: a.cmd.join(" ").slice(0, 300), startedAt: now()};
+      s = {pid: c.pid, cmd: a.cmd.join(" ").slice(0, 300), startedAt: now(), job};
       writeState(st, s);
+      recordStart({id: job, pid: c.pid, cmd: a.cmd.join(" "), log: a.log});
     }
   }
   if (!s) { console.error(`no command was started with the log ${a.log}: start one with --log ${a.log} -- <command>`); return 2; }
@@ -96,6 +103,8 @@ export async function main(argv = process.argv.slice(2), {now = Date.now} = {}) 
   const next = ran >= WARM_BUDGET_S * 1000
     ? `it has run past ${WARM_BUDGET_S / 60} minutes, where a check-in every 4 minutes costs more than one cache rebuild: switch to the zero-call wait. Run, with run_in_background: true, node ${SELF} --log ${a.log} --until-done\nthen end your turn; its exit wakes you when the command finishes.`
     : `call again now (keeps your cache warm), with Bash timeout: ${BASH_TIMEOUT_MS}: node ${SELF} --log ${a.log}${a.max === MAX_WAIT_S ? "" : " --max " + a.max}`;
+  const quiet = quietFor(s.job);
+  if (quiet >= QUIET_SAY_MS) console.log(`QUIET: no output and no CPU for ${ago(quiet)}. It may hang: look at it, and if it does, stop pid ${s.pid} and what it started.`);
   console.log(`still running after ${ago(ran)} (pid ${s.pid}): ${tail(a.log, 1).slice(0, 200) || "no output yet"}\n${next}`);
   return STILL_RUNNING;
 }

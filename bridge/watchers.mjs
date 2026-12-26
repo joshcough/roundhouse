@@ -154,6 +154,9 @@ export const WATCHER_TABLE = [
   {id: "relay", label: "Relay usage", group: "roundhouse", script: "watch-relay.mjs", everySec: 900, timeoutSec: 120, rows: true, defaultOn: "configured"},
   {id: "disk", label: "Disk space", group: "computer", script: "watch-disk.mjs", everySec: 900, timeoutSec: 300, rows: true, defaultOn: true},
   {id: "worktrees", label: "Worktree cleanup", group: "computer", script: "watch-worktrees.mjs", everySec: 3600, timeoutSec: 900, rows: true, defaultOn: true},
+  // Process cleanup (story #569, bridge/processes.mjs): stops what a finished job left running, tells of a running job's
+  // quiet test; its lines: CLEANUP goes to the chat, QUIET TEST to the main session (server.mjs processLines)
+  {id: "processes", label: "Process cleanup", group: "computer", script: "watch-processes.mjs", everySec: 60, timeoutSec: 180, rows: true, defaultOn: true},
   // Work check (story #170, bridge/workcheck.mjs): each row in Now judged; `lines`: its rows are not To-dos but marks on
   // the Work rows, and one WORK CHECK line to the main session per stuck row (server.mjs onRows)
   {id: "work", label: "Work check", group: "roundhouse", script: "watch-work.mjs", everySec: 600, timeoutSec: 120, rows: true, defaultOn: true, lines: true},
@@ -328,6 +331,9 @@ export function watcherConfigCheck(id, c, ctx = {}) {
       if (c.pause != null && typeof c.pause !== "boolean") throw fail(400, "minutes: pause is true or false");
       out.pause = c.pause === true;
     }
+  } else if (id === "processes") {
+    if (c.dryRun != null && typeof c.dryRun !== "boolean") throw fail(400, "processes: dryRun is true or false");
+    out.dryRun = c.dryRun === true;
   } else if (id === "changes") {
     if (c.forge != null && c.forge !== "github" && c.forge !== "gitlab") throw fail(400, "changes: forge is \"github\" or \"gitlab\"");
     out.forge = c.forge || "github";
@@ -603,7 +609,7 @@ export function watchersConfigPatch(dir, id, patch, ctx = {}) {
   const allowed = id === "ci" ? ["on", "everySec", "owners", "repos", "exclude", "branches", "errorLines"]
     : id === "changes" ? ["on", "everySec", "forge", "review", "recentDays", "watch", "gitlabHost"]
     : id === "stories" ? ["on", "everySec", "repos", "order", "doneDays"]
-    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots", "skip"] : [])];
+    : ["on", "everySec", ...(WATCHER_NUMBERS[id] || []).map(x => x[0]), ...(id === "minutes" ? ["owners", "pause"] : []), ...(id === "worktrees" ? ["dryRun", "repos", "roots", "skip"] : []), ...(id === "processes" ? ["dryRun"] : [])];
   for (const k of Object.keys(patch)) if (!allowed.includes(k)) throw fail(400, id + ": " + JSON.stringify(k.slice(0, 40)) + " is not a setting here (" + allowed.join(", ") + ")");
   const {auto, offHost, keptOn, claudeOff, ...was} = cfg[id]; // eslint-disable-line no-unused-vars
   if (auto) delete was.on; // still the default unless this change names it

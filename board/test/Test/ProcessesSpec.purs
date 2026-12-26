@@ -6,7 +6,7 @@ module Test.ProcessesSpec where
 import Prelude
 
 import Bridge.Types.Process (Processes, decodeProcesses)
-import Bridge.Types.Story (Story)
+import Bridge.Types.Story (Story, decodeStory)
 import Bridge.Types.Todo (Todo)
 import Component.ChatHelpers (replyBody, replyChip)
 import Component.ProcessesList (Line, View, headline, jobName, lineFor, lineTitle, openKey, openReplies, processLines, replyFor, ofWork, section, sentence, stillOf, stopIds, stopKey, stoppedText, summary, toneOf, within)
@@ -78,6 +78,15 @@ spec = describe "Processes on the Work tab (story #569)" do
     lineTitle' [ "npm test", "npm run latest" ] `shouldEqual` "Test and the script npm"
     lineTitle' [ "npm test", "node --test a" ] `shouldEqual` "2 tests"
     lineTitle' [ "/x/warm-up/tools/wait-ci.sh" ] `shouldEqual` "Waiting for a result"
+  it "a simulator on its own: its own name and the agent that uses it, not the story's title" do
+    let
+      w = world { stories = mapMaybe (\s -> hush (jsonParser s) >>= decodeStory) [ """{"ref": "me/repo#5", "title": "Export a song"}""" ] }
+      alone name = processLines (some { list = map (_ { name = name }) (filter (\p -> p.id == "sim-1") some.list) })
+      said name = map (\l -> (replyFor w l).snippet) (alone name)
+    map _.title w.stories `shouldEqual` [ "Export a song" ]
+    said "Test iPad" `shouldEqual` [ "Simulator Test iPad, for Export builder" ]
+    said "" `shouldEqual` [ "Simulator, for Export builder" ]
+    line "job:b1" (\l -> (replyFor w l).snippet) `shouldEqual` "Test on a simulator, for Export a song"
   it "red only for what outlived its job and its time, orange only for what went quiet (never a wait)" do
     map (toneOf true now) lines `shouldEqual` [ "red", "orange", "run", "end", "run", "wait", "wait" ]
     map _.text (headline true now lines) `shouldEqual` [ "1 left over", "1 quiet", "3 running", "2 waiting" ]
@@ -148,4 +157,4 @@ spec = describe "Processes on the Work tab (story #569)" do
   lineTitle' cmds = case processLines (some { list = map (\c -> (blank { id = c, cmd = c })) cmds }) of
     [ l ] -> lineTitle l
     _ -> "not one line"
-  blank = fromMaybe { id: "", known: true, kind: "test", state: "running", cmd: "", place: Nothing, askedAt: Nothing, startedAt: Just now, outAt: Nothing, cpuAt: Nothing, last: "", quietSince: Nothing, quiet: false, parent: Nothing, job: Nothing, sure: "", stopAt: Nothing } (find (\p -> p.id == "ui") some.list)
+  blank = fromMaybe { id: "", known: true, kind: "test", state: "running", cmd: "", name: "", place: Nothing, askedAt: Nothing, startedAt: Just now, outAt: Nothing, cpuAt: Nothing, last: "", quietSince: Nothing, quiet: false, parent: Nothing, job: Nothing, sure: "", stopAt: Nothing } (find (\p -> p.id == "ui") some.list)

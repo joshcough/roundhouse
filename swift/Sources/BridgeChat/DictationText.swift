@@ -106,6 +106,15 @@ public enum DictationText {
     }
     private static let fillers: Set<String> = ["uh", "um", "er", "ah", "hm", "hmm", "mm"]
 
+    /// To-do #3270: `next` replaces `was`, both about the same speech; when `next` only stops earlier (its last three words are in
+    /// `was`, with more behind them), the words it lacks are put back. A trailing "um" is not.
+    public static func keepingEnd(of was: String, in next: String) -> String {
+        guard tokens(next).count >= 3, let more = rest(of: was, after: next), !tokens(more).allSatisfy({ fillers.contains($0.word) }) else { return next }
+        var n = next.trimmingCharacters(in: .whitespacesAndNewlines)
+        if more.first?.isLowercase == true { while let l = n.last, ".!?…".contains(l) { n.removeLast() } }
+        return merge(base: n, partial: more)
+    }
+
     /// The words of `was` after the last ones it shares with `next` (a result that settled only its beginning); nil when none.
     static func rest(of was: String, after next: String) -> String? {
         let a = tokens(was), b = tokens(next).suffix(3).map { $0.word }

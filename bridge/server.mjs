@@ -270,7 +270,7 @@
 //
 // Endpoints: GET /v1/models · POST /v1/chat/completions (stream or not) ·
 // GET /v1/jobs (probe: {ok, running}) · GET|DELETE /v1/jobs/:id ·
-// GET /v1/inbox?since=ID · POST /v1/inbox · POST /v1/inbox/react · POST /v1/terminal/react · GET|POST /v1/status ·
+// GET /v1/inbox?since=ID · GET /v1/inbox?sent=MS (how many notes Claude sent since: {sent, elsewhere}) · POST /v1/inbox · POST /v1/inbox/react · POST /v1/terminal/react · GET|POST /v1/status ·
 // POST /v1/deploy · GET|POST /v1/app-state · GET|POST /v1/terminal ·
 // POST /v1/backup {key, doc, notes?, at} · GET /v1/backups?key=… ·
 // GET /v1/backups/<dir>/<file> · POST /v1/transcribe (dictation: one JSON line
@@ -405,7 +405,7 @@ import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave,
 import {cardChanges, cardPushes} from "./cards.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
-import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS} from "./note-repeat.mjs";
+import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS, repeatOfNote, sentSince, againText} from "./note-repeat.mjs";
 import {parseEvery} from "./recur.mjs";
 import {jobPartReadyText} from "./todo-job-parts.mjs";
 import {todosLoad, todosSave, todosAdd, todosPlaceWith, forYouRefusal, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, replyAsks, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
@@ -1136,6 +1136,7 @@ export function main(argv, profile) {
   // --closes (closesArg) on --say, --done and --agent-done: checked before the note goes; afterNote ticks those rows once it
   // is delivered, or, with no --closes, prints the open for-claude rows as a reminder (todoReminder). A reminder that
   // cannot be fetched is left out quietly; a tick that fails exits 1 so the AI sees it.
+  const again = has("--again") ? {again: true} : {}; // to-do #3267: a note the bridge would refuse as a repeat goes out anyway
   const noteCmd = ["--say", "--done", "--agent-done"].includes(cmd);
   let closes = null;
   if (noteCmd) { try { closes = closesArg(argv); } catch (err) { console.error(err.message); process.exit(2); } }
@@ -1163,7 +1164,7 @@ export function main(argv, profile) {
     try {
       const get = async p => { const r = await fetchOnce(base() + p, {headers: authHeaders()}); return r.ok ? r.json() : null; };
       const ib = await get("/v1/inbox?since=0" + (has("--app") ? "&app=" + encodeURIComponent(flag("--app", "")) : ""));
-      const notes = ((ib && ib.notes) || []).filter(n => n && n.from === "bridge" && /^Finished: /.test(String(n.text || "")) && Date.now() - (+n.t || 0) <= REPEAT_WINDOW_MS);
+      const notes = ((ib && ib.notes) || []).filter(n => n && n.from === "bridge" && !n.routine && /^Finished: /.test(String(n.text || "")) && Date.now() - (+n.t || 0) <= REPEAT_WINDOW_MS);
       if (!notes.length) return;
       const ag = await get("/v1/agents"), td = closes ? await get("/v1/todos") : null;
       const w = finishedRepeatWarning(finishedRepeat({text, agent, closes: closes || [], notes, agents: ag && ag.agents, todos: td && td.todos}));
@@ -1290,7 +1291,7 @@ export function main(argv, profile) {
             const rr = await fetch(base() + (byMsg ? "/v1/terminal/done" : "/v1/inbox"), {method: "POST", headers: authHeaders(), body: JSON.stringify(byMsg ? {id: r.reply.msg, text, from: "terminal"} : {text, from: "terminal", app: r.reply.app})});
             const k = await rr.json().catch(() => ({}));
             if (!rr.ok) throw new Error(k.error && k.error.message || "HTTP " + rr.status);
-            console.log(byMsg ? "#" + k.id + " done" + (k.note ? ", note #" + k.note + " delivered to " + k.app : "") : "note #" + k.id + " delivered to the bridge");
+            console.log(k.repeat ? againText(byMsg ? k.note : k.id, byMsg ? k.id : 0) : byMsg ? "#" + k.id + " done" + (k.note ? ", note #" + k.note + " delivered to " + k.app : "") : "note #" + k.id + " delivered to the bridge");
             return 0;
           } catch (err) {
             console.error("to-do #" + j.todo.id + " is added, but its reply was not sent: " + err.message + "\nsend it: " + (byMsg ? "--done " + r.reply.msg : "--say --app " + r.reply.app) + " " + JSON.stringify(text));
@@ -1351,8 +1352,8 @@ export function main(argv, profile) {
   }
   if (is("--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
     const text = String(P.pos.text || "").trim();
-    repeatCheck(text).then(() => uploadImages()).then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + j.id + " delivered to the bridge" + (j.images ? " with " + j.images.length + " image" + (j.images.length > 1 ? "s" : "") : "")); process.exit(await afterNote()); })
+    repeatCheck(text).then(() => uploadImages()).then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {}), ...again})}))
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log(j.repeat ? againText(j.id) : "note #" + j.id + " delivered to the bridge" + (j.images ? " with " + j.images.length + " image" + (j.images.length > 1 ? "s" : "") : "")); process.exit(await afterNote()); })
       .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message : "could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); }); // a refusal (todoRefRefusal, to-do #835) is the bridge's answer, not an outage
     return;
   }
@@ -1387,8 +1388,8 @@ export function main(argv, profile) {
   if (is("--done")) { // the AI answers terminal row n: the note lands in row n's OWN app, and the row is marked done:  --done 12 "text"
     const id = row(), text = String(P.pos.text || "").trim();
     if (!(id > 0)) { console.error("--done needs a row number: --done 12 \"text\""); process.exit(2); }
-    repeatCheck(text).then(() => uploadImages()).then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag("--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "") + (j.story ? "; the Stories watcher posts the answer on " + j.story : "")); process.exit(await afterNote()); })
+    repeatCheck(text).then(() => uploadImages()).then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag("--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {}), ...again})}))
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log((j.repeat ? againText(j.note, j.id) : "#" + j.id + " done") + (j.note && !j.repeat ? ", note #" + j.note + " delivered to " + j.app : "") + (j.story ? "; the Stories watcher posts the answer on " + j.story : "")); process.exit(await afterNote()); })
       .catch(err => { console.error(/^note refused: /.test(err.message) ? err.message + " Row #" + id + " is still open." : "could not finish #" + id + ": " + err.message); process.exit(1); });
     return;
   }
@@ -2166,6 +2167,16 @@ function imageStore(buf) { // raw PNG/JPEG bytes → <images>/<id>.<ext>, scaled
 const NO_KEEPER_NOTE = "No auto-restart on this Mac: start Claude in the terminal";
 function keeperSeen() { try { return Date.now() - fs.statSync(path.join(STATE_DIR, "keeper.json")).mtimeMs < 10 * 60000; } catch { return false; } }
 function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
+// To-do #3267: the earlier note a note from Claude would repeat (bridge/note-repeat.mjs), stamped saidAt so the reply guard
+// counts the refused one as said; null: it goes out. `again` (CLI --again) sends it whatever it repeats.
+function noteAgain(b, app) {
+  if (b.again === true) return null;
+  const box = inboxAll(), old = repeatOfNote({text: b.text.slice(0, 4000), app: appIdOf(app), from: b.from || "terminal", images: b.images.map(im => im.id), replyTo: b.replyTo}, box.notes, {appOf: appIdOf});
+  if (!old) return null;
+  old.saidAt = Date.now(); writeJSON(INBOX_FILE, box);
+  console.log(`inbox: not sent twice, note #${old.id} [${appIdOf(old.app)}] already says it: ${b.text.slice(0, 80)}`);
+  return old;
+}
 // Reply-to (#1448): a message or note may quote an earlier one. replyTo {kind: "note"|"msg", id, snippet}: "note" = an inbox note (the AI's),
 // "msg" = a terminal row (the person's). {kind: "agent", agent: "<row id>"} (#1842, reply everywhere): a message about a Work
 // row; a row in the store gets its own label and work kind (agent | job | service), the watcher prints
@@ -3605,7 +3616,10 @@ async function reportFinish(snap, {ref = null, pr = null, sha = ""}) {
   if (ref) { // the Changes row, if tracked, says merged at once: its started to-do rows close in the settle below
     try { const cb = changesLoad(CHANGES_FILE); const c = cb && resultChange(ref.url, cb.changes); if (c && c.state !== "merged") { changesUpsertMany(cb, [{id: c.id, state: "merged"}]); changesSave(CHANGES_FILE, cb); changesHintSet(cb); } } catch (err) { console.error("report: change state: " + err.message); }
   }
-  const note = inboxAdd(text, "bridge", reportOwner(snap.app));
+  // To-do #3267: the worker's row under Work > Finished holds the result, so the note is marked as what it is (about) and
+  // routine: every client folds a routine note (no bubble, badge or push), older ones too. The setting shows it in Chat again.
+  const inChat = resolveSettings({flags: SETTING_FLAGS, file: readSettingsFile(SETTINGS_PATH).values, env: process.env}).finishedInChat.value;
+  const note = inboxAdd(text, "bridge", reportOwner(snap.app), {about: "finished", ...(inChat ? {} : {auto: true, routine: true})});
   reportSet(snap.id, {state: "done", note: note.id, ...(todo ? {todo} : {}), ...(ref ? {key: ref.key} : {}), snap: undefined});
   console.log(`report: agent ${snap.id} handled by the bridge (note #${note.id}${todo ? ", to-do #" + todo : ""})`);
   try { todosSettled(null); } catch (err) { console.error("to-do settle: " + err.message); }
@@ -5152,6 +5166,11 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {note, todo, ...(waits ? {waits} : {})});
   }
   if (url.pathname === "/v1/inbox") { // notes from the terminal: the client polls with ?since=<last id it showed>
+    if (req.method === "GET" && url.searchParams.has("sent")) { // to-do #3267: what Claude sent since that time (ms), for the Stop hook's reply guard; a count, no texts
+      const at = +url.searchParams.get("sent");
+      if (!(at > 0)) return json(res, 400, {error: {message: "sent takes a time in ms"}});
+      return json(res, 200, sentSince(inboxAll().notes, at, appIdOf(url.searchParams.get("app")), appIdOf));
+    }
     if (req.method === "GET") { const since = +(url.searchParams.get("since") || 0) || 0; const app = appIdOf(url.searchParams.get("app")); const box = inboxAll(), ticks = tickRows(app, req.headers["x-nr-device"]); return json(res, 200, {last: box.last, notes: box.notes.filter(n => n.id > since && forApp(n, app)), ...(ticks.length ? {ticks} : {})}); }
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
@@ -5163,8 +5182,10 @@ const server = http.createServer(async (req, res) => {
       if (qNo) return json(res, 400, {error: {message: qNo}});
       const rNo = todoRefRefusal(b.text, {todoNext: todosLoad(TODOS_FILE).next, answers: replyTo && replyTo.kind === "msg" ? [replyTo.id] : []}); // to-do #835: no to-do number the bridge never assigned
       if (rNo) { console.log(`inbox refused (400): ${rNo.slice(0, 90)}`); return json(res, 400, {error: {message: rNo}}); }
-      const note = inboxAdd(stripReceipt(String(b.text || "").trim()), b.from, appOrCliDefault(b.app), images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined);
+      const text = stripReceipt(String(b.text || "").trim()), old = noteAgain({...b, text, images, replyTo}, appOrCliDefault(b.app));
+      const note = old || inboxAdd(text, b.from, appOrCliDefault(b.app), images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined);
       if (b.app || CLI_APP !== DEFAULT_APP) { const app = appIdOf(appOrCliDefault(b.app)); for (const m of terminalAll().msgs) if (m.acked && m.deliveredAt && !m.readAt && !m.done && appIdOf(m.app) === app) terminalRead(m.id); } // --say --app: a reply in that app means the AI read what it had picked up
+      if (old) return json(res, 200, {...note, repeat: true}); // the earlier note, so a caller from before this reads a delivered one
       console.log(`inbox #${note.id} [${note.app}] from ${note.from}: ${note.text.slice(0, 80)}`);
       noteQuestionRows(note);
       return json(res, 200, note);
@@ -5991,9 +6012,10 @@ const server = http.createServer(async (req, res) => {
     let images; try { images = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
     if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
     const replyTo = replyRef(b.replyTo) || rowReply(row);
-    const note = text || images.length ? inboxAdd(text, b.from || "terminal", row.app, images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined) : null;
+    const old = text ? noteAgain({...b, text, images, replyTo}, row.app) : null; // to-do #3267: the row is still answered, by the earlier note
+    const note = old || (text || images.length ? inboxAdd(text, b.from || "terminal", row.app, images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined) : null);
     terminalMark(row.id, {done: Date.now(), ...(note ? {answered: note.id} : {})}); terminalRead(row.id);
-    noteQuestionRows(note);
+    if (!old) noteQuestionRows(note);
     // to-do 876: the row was a comment on a story, so the answer is also posted under that story. The bridge never
     // calls the forge: the answer waits in stories-talk.json and the Stories watcher (asked to run now) posts it.
     let story = "";
@@ -6005,7 +6027,7 @@ const server = http.createServer(async (req, res) => {
       } catch (err) { console.error("stories: the answer to #" + row.id + " was not kept for its story: " + err.message); }
     }
     console.log(`terminal #${row.id} [${appIdOf(row.app)}] done${note ? ", note #" + note.id : ""}${story ? ", to post on " + story : ""}`);
-    return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(note ? {note: note.id} : {}), ...(story ? {story} : {})});
+    return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(note ? {note: note.id} : {}), ...(old ? {repeat: true} : {}), ...(story ? {story} : {})});
   }
   if (url.pathname === "/v1/app-key") return pairRoute(req, res);
   if (url.pathname === "/v1/apns/register" && req.method === "POST") { // {app, bundleId, token, env, muted?, profile?, label?, road?, forget?}: an app hands over its APNs device token (BridgeChat does this)

@@ -812,7 +812,7 @@ struct BoardShellView: View {
                 case .capture: p.capture(screenNow())   // story #512: the board's camera button
                 case .share(let name, let text): p.share(name: name, text: text)   // story #152: Save transcript
                 case .sharePicture(let name, let data): p.share(name: name, data: data, kind: "sharePicture")   // to-do #2299
-                case .dictation(let a, let draft): d.handle(a, draft: draft)
+                case .dictation(let a, let draft, let send): d.handle(a, draft: draft, send: send)
                 case .handsFree(let a): h.handle(a)   // story #323
                 case .shell(let op):   // to-do #352: the board's Settings
                     Task { @MainActor in

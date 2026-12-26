@@ -34,6 +34,9 @@ type Agent =
   , brief :: String
   , messages :: Array AgentMessage
   , report :: Maybe String
+  -- | Its report's result block (tools/report-result.mjs), "" for a part it left out: what changed, what shows it works,
+  -- | what is left, its question. To-do #3267: the row says it, no message in Chat does.
+  , result :: Maybe { summary :: String, proof :: String, notDone :: String, question :: String }
   , images :: Array Image
   -- | Where its work is (#2001): repo folder, branch, worktree path, its change (a Changes row id: the title, ref and url
   -- | are joined from GET /v1/changes), the commits it pushed, the message that started it, and `aka` (the Claude agent
@@ -186,6 +189,11 @@ decodeAgent j = do
     , report: case str o "report" of
         Just "" -> Nothing
         r -> r
+    , result: field o "result" >>= obj >>= \r ->
+        let
+          x = { summary: strOr "" r "summary", proof: strOr "" r "proof", notDone: strOr "" r "not_done", question: strOr "" r "question" }
+        in
+          if x.summary <> x.proof <> x.notDone <> x.question == "" then Nothing else Just x
     , images: images o "images"
     , repo: str o "repo"
     , branch: str o "branch"

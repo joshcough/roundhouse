@@ -21,7 +21,7 @@ import Control.Alt ((<|>))
 
 import Bridge.Api (ApiError(..), browserOnline, errorText, forgetToken)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (CardsEvent, HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, noCards, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeMessage, handsFreeSpeak, maxDraft)
+import Bridge.NativeHelpers (CardsEvent, HandsFreeEvent(..), RoadEvent, attachMessage, captureMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, noCards, decodeCaptureEvent, decodeScreenshotEvent, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, dictationSend, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
@@ -425,7 +425,7 @@ type State =
   , starting :: Boolean -- to-do #2728: the app was asked to listen and keeps no sound yet
   , refining :: Boolean
   , dictNote :: String
-  -- | P3-R1: Send while the app listens or the Mac refines: the message waits for the words (until this time, at most 65 s)
+  -- | P3-R1: Send while the app listens or the Mac refines: the message waits for the words (until this time, at most 15 s)
   , sendWaiting :: Maybe Number
   -- | C3-2: the box as the app's dictation last wrote it (its base at Speak); C3-4: Speak tapped, no answer yet (until then)
   , dictated :: Maybe String
@@ -2551,10 +2551,10 @@ handleAction = case _ of
         H.modify_ _ { listening = false, starting = false, refining = false, micPending = Nothing, dictated = Nothing }
         handleAction SendNow
       HoldForWords -> do
-        -- P3-R1, as the app's own window: Send stops the microphone and the message goes once the Mac's words are in
-        -- (or its wait ran out): the NativeEvent that says listening and refining are over sends it
+        -- P3-R1, as the app's own window: Send stops the microphone and the message goes once the last words are in,
+        -- the Mac's too when they come soon (to-do #3270): the NativeEvent that says listening and refining are over sends it
         -- (to-do #2728: also while the microphone still comes on; the app answers that too, or it would go on listening)
-        liftEffect (Native.post (dictationMessage "stop" ""))
+        liftEffect (Native.post dictationSend)
         H.modify_ _ { sendWaiting = Just (now + sendWaitMs) }
   SendNow -> do
     -- #1999 (chat #1947): Send queues. The message leaves the box at once as a pending bubble and goes to the bridge in

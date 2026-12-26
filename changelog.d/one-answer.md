@@ -1,0 +1,3 @@
+- The same answer reaches Chat once. The check that catches a forgotten reply asks the bridge what was really sent, not what a command printed, and a reply sent after its reminder is no longer posted again a turn later.
+- The bridge does not send a note twice: one with the same words as a note to the same app in the last 10 minutes is left out, the command says which note already says it, and the message still counts as answered. `--again` sends it anyway.
+- A finished job no longer writes a message in Chat or sends a notification. Its row under Work, Finished opens with a Result: what changed, what proved it and what is left. Settings, Notifications, "Also say in Chat when a job finishes" brings the messages back.

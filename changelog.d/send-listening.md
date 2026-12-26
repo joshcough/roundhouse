@@ -1,0 +1,1 @@
+- Send while the app is still listening: the message waits for the last words and holds every one of them. When the Mac corrects dictation, its words go in if they come within about 1.5 seconds; a slow connection no longer holds the message for up to a minute, and a late correction is never written into the next message.

@@ -3,17 +3,22 @@
 // What was read. A message counts as read when its end, or a screenful of it, has really been on screen: the page
 // visible, nothing drawn over it, and for a moment (SETTLE), so a log on its way somewhere marks nothing. What his own
 // scroll carried past the screen was on it too. Checked on every scroll and, while something is unread, 5 times a second.
+// At the end (to-do #3415): the log at its very end for that moment reads everything drawn, also a long message he came
+// past without his own scroll (the End key, a jump), which held the mark for all the later ones. The view never goes to
+// the end past an unread message by itself (the floor), so being there is his doing, or everything unread fits.
+// A page that was not running (a Mac asleep) starts its moment anew: nothing counts from before the gap.
 //
 // The floor. The log that follows its end (Utils/Dom.js, data-follow) never goes past the first unread message: `floor`
 // is that message (or the "New" line over it), HEAD px under the log's top. It is put on the log as __endTop, which
 // Dom.js asks. His own scroll takes it away. Once all is read it holds until he touches the page, and at most HOLD ms
 // (a picture landing late must not push away what he is reading), then the log follows its end as before.
-const SETTLE = 350, EVERY = 200, HEAD = 36, HOLD = 10000;
+const SETTLE = 350, EVERY = 200, HEAD = 36, HOLD = 10000, ASLEEP = 3000, END = 2;
 const now = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
 const logOf = () => document.querySelector(".chatlog:not(.starred-log)");
 let watched = [], since = new Map(), fire = null, scrolling = () => false, timer = null, was = null;
 let floor = null; // {ids, at, read: ms or 0}
 let acted = -1;
+let endAt = null, looked = 0; // since when the log is at its end; the last look (the wall clock: it goes on while a Mac sleeps)
 
 // The notes of `ids` that are read now: the log at scrollTop `st`, having come from `from` by his own scroll (else the same).
 export function onScreen(items, st, from, h) {
@@ -26,17 +31,22 @@ export function onScreen(items, st, from, h) {
   return out;
 }
 
+// The log at its end since `endAt` (null: it was not), `now`; the last unread message is drawn and nothing is over it.
+export const atEndLongEnough = (gap, endAt, now) => gap <= END && endAt !== null && now - endAt >= SETTLE;
+
 // something over the log (a sheet, a menu) at this point: the message is not on screen
 const covered = (log, x, y) => { const e = document.elementFromPoint(x, y), pane = log.closest(".chat") || log; return !(e && pane.contains(e)); };
 
 const scan = swept => {
-  const log = logOf();
-  if (!watched.length || !log || log.clientHeight === 0 || document.visibilityState === "hidden") { since.clear(); was = null; return; }
+  const log = logOf(), wall = Date.now(), slept = looked && wall - looked > ASLEEP;
+  looked = wall;
+  if (slept) { since.clear(); was = null; endAt = null; }
+  if (!watched.length || !log || log.clientHeight === 0 || document.visibilityState === "hidden") { since.clear(); was = null; endAt = null; return; }
   const r = log.getBoundingClientRect(), vv = window.visualViewport, st = log.scrollTop;
   const top = Math.max(r.top, 0), h = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight) - top; // what a phone's keyboard leaves
   const from = swept && was && was.log === log ? was.st : st;
   was = {log, st};
-  if (h <= 0) return;
+  if (h <= 0) { endAt = null; return; }
   const items = [];
   for (const id of watched) {
     const el = document.getElementById(id); if (!el) continue;
@@ -53,6 +63,10 @@ const scan = swept => {
     if (!since.has(x.id)) since.set(x.id, t);
     else if (t - since.get(x.id) >= SETTLE) done.push(x.id);
   }
+  const gap = log.scrollHeight - st - log.clientHeight, last = document.getElementById(watched[watched.length - 1]);
+  if (gap > END || r.bottom > top + h + END || !last || !log.contains(last) || covered(log, r.left + r.width / 2, top + h - 3)) endAt = null;
+  else if (endAt === null) endAt = t;
+  else if (atEndLongEnough(gap, endAt, t)) done.splice(0, done.length, ...watched);
   if (done.length && fire) { watched = watched.filter(id => !done.includes(id)); for (const id of done) since.delete(id); fire(done)(); }
 };
 
@@ -72,7 +86,8 @@ export const watchUnread = userScrolling => go => () => {
 export const bindUnread = ids => () => {
   watched = ids;
   for (const id of [...since.keys()]) if (!ids.includes(id)) since.delete(id);
-  if (ids.length && timer === null) timer = setInterval(() => { if (watched.length) scan(false); else { clearInterval(timer); timer = null; } }, EVERY);
+  if (!ids.length) endAt = null;
+  if (ids.length && timer === null) { looked = 0; timer = setInterval(() => { if (watched.length) scan(false); else { clearInterval(timer); timer = null; } }, EVERY); }
 };
 
 // ---- the floor

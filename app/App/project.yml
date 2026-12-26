@@ -121,8 +121,12 @@ targets:
         NSSupportsLiveActivities: true
         RHWidgets: true
         RHAppGroup: group.com.joshcough.nightroll.chat.dev
+        # to-do #3415: iOS wakes the closed app now and then to ask the bridge for the icon's number (IconRefresh; no entitlement)
         UIBackgroundModes:
           - remote-notification
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.joshcough.nightroll.chat.dev.icon
         INAlternativeAppNames:
           - INAlternativeAppName: Agent Console Dev
           - INAlternativeAppName: NR Chat Dev

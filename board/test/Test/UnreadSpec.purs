@@ -13,6 +13,8 @@ import Test.Spec.Assertions (shouldEqual)
 
 foreign import onScreen :: { items :: Array { id :: String, top :: Number, foot :: Number }, st :: Number, from :: Number, h :: Number } -> Array String
 
+foreign import atEnd :: { gap :: Number, since :: Number, now :: Number } -> Boolean
+
 noteOf :: Boolean -> Int -> Number -> ThreadRow
 noteOf routine id t = Note { id, t, from: "terminal", text: "n", routine, reaction: Nothing, images: [], replyTo: Nothing, starred: false }
 
@@ -65,3 +67,8 @@ spec = describe "To-do #2726: unread messages in the chat" do
     at 110.0 `shouldEqual` [ "long" ]
     at 1600.0 `shouldEqual` [ "long", "c" ]
     onScreen { items, st: 1600.0, from: 0.0, h: 500.0 } `shouldEqual` [ "a", "long", "c" ]
+  it "at the end (to-do #3415): only there, only for the whole moment, and not on the first look" do
+    atEnd { gap: 0.0, since: 1000.0, now: 1350.0 } `shouldEqual` true
+    atEnd { gap: 0.0, since: 1000.0, now: 1200.0 } `shouldEqual` false
+    atEnd { gap: 3.0, since: 1000.0, now: 9000.0 } `shouldEqual` false
+    atEnd { gap: 0.0, since: -1.0, now: 9000.0 } `shouldEqual` false

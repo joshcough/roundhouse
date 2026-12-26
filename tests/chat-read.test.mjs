@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import {CHAT_READ_FILE, chatReadChange, chatReadLoad, chatReadSave, chatUnread} from "../bridge/chatread.mjs";
+import {CHAT_READ_FILE, chatReadChange, chatReadLoad, chatReadSave, chatUnread, iconLine, iconSaid, readLine, toldTrace} from "../bridge/chatread.mjs";
 import {APP_BOARD_ROUTES, BOARD_ROUTES, appBoardRouteOk, boardRouteOk} from "../bridge/board.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 
@@ -46,4 +46,20 @@ test("chat unread: the app's notes, not routine, newer than the mark (the board'
 test("chat read: POST /v1/board/seen is on the Mac's board and the app's board, exact path only", () => {
   assert.ok(BOARD_ROUTES.has("POST /v1/board/seen") && APP_BOARD_ROUTES.has("POST /v1/board/seen"));
   for (const [m, p] of [["GET", "/v1/board/seen"], ["POST", "/v1/board/seen/"], ["POST", "/v1/board/seen/1"]]) assert.ok(!boardRouteOk(m, p) && !appBoardRouteOk(m, p), m + " " + p);
+});
+
+test("the trace (#3415): one line per move with note numbers and counts, no words; what the icon showed against what the app set", () => {
+  const at = Date.UTC(2026, 0, 2, 3, 4, 5), notes = [{id: 1, t: 1000, app: "chat", text: "secret words"}, {id: 2, t: 2000, app: "chat", routine: true}, {id: 3, t: 3000, app: "chat"}, {id: 9, t: 3500, app: "guitar"}];
+  assert.equal(readLine({at, app: "chat", who: "iPad", notes, was: 1000, mark: 3600}), "chat read [chat] 2026-01-02T03:04:05.000Z by iPad: note #1 -> #3, unread 1 -> 0");
+  assert.match(readLine({at, app: "chat", who: "", notes, was: 0, mark: 1000}), /by unknown: note none -> #1, unread 2 -> 1$/);
+  const said = q => iconSaid(new URLSearchParams(q));
+  assert.deepEqual([said("icon=15&set=0"), said("icon=15"), said("icon=-1"), said("icon=x"), said("app=chat")], [{icon: 15, set: 0}, {icon: 15, set: null}, null, null, null]);
+  const line = o => iconLine({at, app: "chat", who: "iPhone", unread: 0, ...o});
+  assert.match(line({icon: 15, set: 0}), /iPhone: showed 15 as the app came up, the app itself last set 0, unread now 0 \(NOT the app's number/);
+  assert.doesNotMatch(line({icon: 3, set: 3}), /NOT/);
+  assert.match(line({icon: 15, set: null}), /last set nothing, unread now 0$/);
+  const told = toldTrace(2), tell = (k, unread) => told(k, {at, app: "chat", who: "iPhone", unread});
+  assert.match(tell("a", 15), /iPhone: told 15 unread$/);
+  assert.equal(tell("a", 15), "", "the same number is not said again");
+  assert.match(tell("a", 0), /told 0 unread \(was 15\)$/);
 });

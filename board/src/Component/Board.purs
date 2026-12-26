@@ -2563,6 +2563,7 @@ handleAction = case _ of
         for_ (answerOf { key: s.outboxKey + 1, id, option: o, question: questionWords t.title, reply: replyBody { kind: "todo", id, ref: "", snippet: "" }, at: now } s.outbox) \a -> do
           st' <- H.modify \st -> st { outbox = st.outbox <> [ a ], outboxKey = a.key, qPickError = Nothing }
           saveOutbox st'
+          readHere
           when st'.atBottom toBottom
           flushOutbox
   CardFold id -> do
@@ -2572,6 +2573,7 @@ handleAction = case _ of
   PickOption id o -> H.modify_ \st -> st { qPickAt = st.now, qPick = if st.qPick == Just { id, option: o } then Nothing else Just { id, option: o }, qPickError = Nothing }
   CancelPick -> H.modify_ _ { qPick = Nothing, qPickError = Nothing }
   SendPick -> do
+    readHere
     s <- H.get
     let oneTap = map _.id (filter answersOnTap (openCards s))
     for_ s.qPick \pk -> unless (elem pk.id s.qPicking) case pickTarget oneTap s.todos pk of
@@ -4183,6 +4185,7 @@ react id e = do
     let was = noteReaction id s0.rows
     let next = reactionAfter was e
     H.modify_ \st -> st { reacting = cons id st.reacting, rows = setReaction id next st.rows, reactOpen = Nothing, reactError = Nothing }
+    readHere
     barClosed
     r <- reactNote id next
     now <- H.gets _.now
@@ -4340,6 +4343,7 @@ withCard id f = do
 -- | hides it at once; any other refusal keeps the picks and says why.
 answer :: forall o m. MonadAff m => MonadBridge m => QuestionCard -> Map Int (Array String) -> H.HalogenM State Action () o m Unit
 answer c a = do
+  readHere
   s <- H.get
   unless (elem c.id s.answering || M.size a == 0) do
     H.modify_ _ { answering = cons c.id s.answering, cardError = Nothing }
@@ -4691,6 +4695,7 @@ captureQueue n = do
         pic = if c.shot.full == "" then Nothing else shotName path
       st' <- H.modify \st -> st { capture = Nothing, outbox = st.outbox <> [ o ], outboxKey = key, images = maybe st.images (\k -> M.insert k c.shot.full st.images) pic, sentPics = maybe st.sentPics (\k -> M.insert key [ k ] st.sentPics) pic }
       saveOutbox st' -- first the queue, then what was kept: closing between the two never loses it
+      readHere
       captureForget
       liftEffect (PicCache.revoke c.shot.url)
       captureLineShown
@@ -5292,6 +5297,13 @@ markTo t = do
     H.modify_ \st -> st { unreadSeen = [], unreadLines = Unread.finished st.unreadLines }
     liftEffect Unread.floorRead
   bindUnread
+
+-- | To-do #3415: he answered, reacted or sent a note from here with the chat on screen: what it shows counts as read
+-- | (Send and the pill: jumpEnd). Nothing moves.
+readHere :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+readHere = do
+  s <- H.get
+  when (chatOn s && not s.starredOpen) (markTo (newestNoteT s.rows))
 
 -- | What Utils.Unread watches. Just back, nothing counts as read until the bridge's first answer is in (at most 5 s): what
 -- | is drawn may be only the start of the pile, and the view goes to where the whole of it begins.

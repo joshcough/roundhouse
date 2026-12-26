@@ -261,14 +261,15 @@ async function pushBridge(t, {key = true, gap = 0, work = false} = {}) { // work
   const dir = key ? dirWithKey().dir : mkdtempSync(path.join(tmpdir(), "nr-apns-nokey-"));
   const {spawn} = await import("node:child_process"), port = testPort(), jobs = tempDir(t, "nr-apnsb-");
   const child = spawn(process.execPath, [new URL("./helpers/run-bridge.mjs", import.meta.url).pathname, "--no-claude", "--port", String(port), "--jobs-dir", jobs],
-    {stdio: "ignore", env: {...process.env, BRIDGE_APNS_DIR: dir, BRIDGE_APNS_TEST_HOST: F.url, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + testPort(), BRIDGE_PUSH_WORK_DONE: work ? "on" : "off", ...(gap ? {BRIDGE_BADGE_GAP_MS: String(gap)} : {})}});
+    {stdio: ["ignore", "pipe", "ignore"], env: {...process.env, BRIDGE_APNS_DIR: dir, BRIDGE_APNS_TEST_HOST: F.url, BRIDGE_DECIDE_ADDR: "127.0.0.1:" + testPort(), BRIDGE_PUSH_WORK_DONE: work ? "on" : "off", ...(gap ? {BRIDGE_BADGE_GAP_MS: String(gap)} : {})}});
   stopFirst(t, child);
+  let out = ""; child.stdout.on("data", d => { out += d; });
   const base = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   await healthUp(base);
   const post = (p, b, h = H) => fetch(base + p, {method: "POST", headers: h, body: JSON.stringify(b)}).then(async r => ({status: r.status, body: await r.json()}));
   assert.equal((await post("/v1/apns/register", {app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development"}, {"x-nr-app": "chat"})).status, 200);
   const settle = async () => { await new Promise(r => setTimeout(r, 300)); };
-  return {F, base, post, settle, file: path.join(jobs, "state", "todos.json"), status: async () => (await (await fetch(base + "/v1/status?app=chat")).json())};
+  return {F, base, post, settle, log: () => out, file: path.join(jobs, "state", "todos.json"), status: async () => (await (await fetch(base + "/v1/status?app=chat")).json())};
 }
 
 // To-do #2424: the icon said 15 (cards + for-you to-dos) whatever he read. The badge is his unread chat notes now.
@@ -292,6 +293,15 @@ test("bridge #2424: the badge is his unread chat notes (not routine, newer than 
   const APP = {"content-type": "application/json", ...pairedApp(path.dirname(B.file))};
   const r = await B.post("/v1/board/seen", {t: notes.at(-1).t}, APP);
   assert.deepEqual([r.status, r.body.badge], [200, 0]);
+  // to-do #3415: the trace says who moved it, from which note to which, with no words; and what the app found on its icon
+  await fetch(B.base + "/v1/status?app=chat&icon=15&set=0", {headers: APP});
+  await fetch(B.base + "/v1/status?app=chat&icon=77&set=0"); // a program on this Mac is no device
+  await waitFor(() => /told 0 unread/.test(B.log()));
+  const lines = B.log().split("\n").filter(l => /^(chat read|icon) \[/.test(l));
+  assert.match(lines[0], new RegExp(`^chat read \\[chat\\] \\S+Z by \\S.*: note none -> #${notes.at(-1).id}, unread 2 -> 0$`));
+  assert.match(lines[1], /showed 15 as the app came up, the app itself last set 0, unread now 0 \(NOT/);
+  assert.match(lines[2], /told 0 unread$/);
+  assert.doesNotMatch(lines.join("\n"), /showed 77|First note|Second note/);
   assert.equal((await B.status()).badge, 0, "read: zero");
   await waitFor(() => badgeOnly(B.F).includes(0));
   assert.equal(badgeOnly(B.F).at(-1), 0, "a badge-only push clears the other devices");

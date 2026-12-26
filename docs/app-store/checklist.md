@@ -26,8 +26,7 @@ In order. **Owner** = the account holder, in App Store Connect (or on developer.
    Connect after processing (10 to 30 minutes). Version stays `1.0`. That build has no address for the owner's Mac
    either: his own phone adds it once (Settings, Connection), or keeps using a `testflight.sh` build.
 
-Optional tidying before a public build: `ChatAppHost.dictationWords()` (the recognizer's hint words) and the
-`INAlternativeAppNames` of `RoundhouseChatProd` still list names from earlier projects and old app names.
+Optional tidying before a public build: the `INAlternativeAppNames` of `RoundhouseChatProd` still list names from earlier projects and old app names.
 
 ## 2. Owner: account and agreements (once)
 

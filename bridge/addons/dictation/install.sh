@@ -123,9 +123,10 @@ fetch() { # name url bytes sha
 fetch "$VAD_NAME" "$VAD_URL" "$VAD_BYTES" "$VAD_SHA" "the voice detection model"
 fetch "$MODEL_NAME" "$MODEL_URL" "$MODEL_BYTES" "$MODEL_SHA" "the speech model"
 if [ ! -f "$DIR/words.txt" ]; then
-  printf '%s\n' "# Words the bridge adds to every dictation prompt (one per line), after the app's own." \
-    "# Setup words live here so store binaries never carry them." "Front Desk" "Worker" "Tailscale" "Blue Moon" "Kubernetes" > "$DIR/words.txt"
-  chmod 600 "$DIR/words.txt"; echo "words.txt: seeded"
+  printf '%s\n' "# Your own words, so dictation writes them right: one a line. They stay on this Mac and in your own app." \
+    "#   Acme Notes                    a word or name to expect" \
+    "#   ack me notes => Acme Notes    what dictation writes for it, and what you mean" "# More: docs/transcribe.md, \"Your own words\"." > "$DIR/words.txt"
+  chmod 600 "$DIR/words.txt"; echo "words.txt: ready for your own words"
 fi
 echo "transcribe: installed. The bridge finds it on the next request (no restart)."
 if [ "$JSON" = 1 ]; then addon done true; fi

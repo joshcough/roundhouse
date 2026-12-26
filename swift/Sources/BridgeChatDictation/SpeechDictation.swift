@@ -28,7 +28,8 @@ import BridgeChat
     /// back on, for an A/B on the device without a build.
     static var hints: Bool { UserDefaults.standard.bool(forKey: "dictationHints") }
     private static let log = Logger(subsystem: "BridgeChat", category: "dictation")
-    /// The app's own names, for the live engine (to-do #3047; `prepare`). Only these, not the whole `words` list.
+    /// The app's own names, for the live engine (to-do #3047; `prepare`), after the person's own words (`DictationOwnWords`, read at
+    /// each start). Only these, not the whole `words` list.
     private var names: [String] = []
     /// The largest gap seen this dictation between a word being spoken and its partial arriving (seconds; logged at stop).
     private var worstLag = 0.0
@@ -125,7 +126,7 @@ import BridgeChat
         segment = -1
         emptyEnds = 0
         live = nil
-        liveText = DictationLiveText()
+        liveText = DictationLiveText(names: DictationOwnWords.kept().words)
         liveDeaths = 0
         connected = false
         startMissed = false
@@ -253,7 +254,7 @@ import BridgeChat
     }
 
     private func liveInTime() async -> LiveFeed? {
-        let make = makeLive, names = self.names
+        let make = makeLive, names = DictationWords.unique(DictationOwnWords.kept().words + self.names)
         return await withCheckedContinuation { (c: CheckedContinuation<LiveFeed?, Never>) in
             let once = Once(c)
             Task { let s = await make(names); if !once.give(s) { s?.cancel() } }
@@ -491,7 +492,7 @@ import BridgeChat
 
     public override func prepare(modelWords: [String], pronunciations: [DictationPronunciation]) {
         names = modelWords
-        CustomModel.prepare(host: modelWords, pronunciations: pronunciations)
+        CustomModel.prepare(host: modelWords, pronunciations: DictationOwnWords.kept().pronunciations + pronunciations)
         if #available(iOS 26, macOS 26, *) { LiveSession.prepareModel() }
     }
 

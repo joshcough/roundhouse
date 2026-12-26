@@ -98,6 +98,13 @@ final class DictationReplayTests: XCTestCase {
         guard #available(iOS 26, macOS 26, *), await LiveSession.installed() else { throw XCTSkip("no live engine here") }
         let folder = URL(fileURLWithPath: dir)
         let texts = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: folder.appendingPathComponent("texts.json")))
+        // the person's own words (`DICTATION_WORDS`: one a line), as the app has them from their Mac
+        let before = UserDefaults.standard.data(forKey: DictationOwnWords.key)
+        defer { UserDefaults.standard.set(before, forKey: DictationOwnWords.key) }
+        UserDefaults.standard.removeObject(forKey: DictationOwnWords.key)
+        if let own = ProcessInfo.processInfo.environment["NR_DICTATION_WORDS"], !own.isEmpty {
+            DictationOwnWords(words: try String(contentsOfFile: own, encoding: .utf8).split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") && !$0.contains("=>") }).keep()
+        }
         var total = 0
         for (name, text) in texts.sorted(by: { $0.value.count < $1.value.count }) {
             if let only = ProcessInfo.processInfo.environment["NR_DICTATION_ONLY"], !only.isEmpty, !only.split(separator: ",").contains(Substring(name)) { continue }

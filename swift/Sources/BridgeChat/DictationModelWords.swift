@@ -10,7 +10,7 @@ public struct DictationPronunciation: Equatable, Sendable {
 /// What the on-device custom language model trains on (#1869 step 1, the offline fallback). Pure, so the list and its version are
 /// unit-tested without the speech framework.
 ///
-/// Review change 7: only FIXED words — the host's own names (`ChatHost.dictationModelWords`), the stored user words and
+/// Review change 7: only FIXED words — the person's own (`DictationOwnWords`), the host's names (`ChatHost.dictationModelWords`), the stored user words and
 /// `DictationWords.shared`. What is open now (a song's title) stays in the per-request hints; otherwise every song change would
 /// change the version and recompile the model.
 public enum DictationModelWords {
@@ -31,6 +31,7 @@ public enum DictationModelWords {
                 out.append(Phrase(text: t, count: n))
             }
         }
+        add(DictationOwnWords.kept(defaults).words, hostCount)
         add(host, hostCount)
         add(defaults.stringArray(forKey: DictationWords.userWordsKey) ?? [], userCount)
         add(DictationWords.shared, sharedCount)

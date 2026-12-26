@@ -1,0 +1,3 @@
+- Dictation writes your own names right. They come from a private list on your Mac and are kept for when it is away. The app no longer teaches the recognizer one name with another one's sound.
+- Words no longer disappear from the middle of what you said while you talk.
+- A full stop that stood alone in long messages (" . ") now goes to the word before it.

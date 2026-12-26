@@ -23,7 +23,9 @@ public enum DictationEngine: String, Equatable, Sendable {
 public struct DictationLiveText: Equatable, Sendable {
     public private(set) var done = ""
     public private(set) var volatile = ""
-    public init() {}
+    /// The person's own words: one that a later result leaves out is put back (`DictationText.keepingMiddle`).
+    public var names: [String] = []
+    public init(names: [String] = []) { self.names = names }
 
     /// Where the volatile words end in the sound (seconds), when the engine said so.
     private var volatileEnd: Double?
@@ -42,15 +44,16 @@ public struct DictationLiveText: Equatable, Sendable {
             early = mine
         }
         guard final else {
-            volatile = text
-            if text.contains(where: { !$0.isWhitespace }) { volatileEnd = end } else { volatileEnd = nil }
+            let was = volatile
+            volatile = settled(text, was: was)   // to-do #3330: what is on the screen stays there while the engine still thinks, too
+            if text.contains(where: { !$0.isWhitespace }) { volatileEnd = end } else if was.isEmpty { volatileEnd = nil }
             return shown
         }
         if let x = early, let s = start, s < x.end - 0.05 {
             early = nil
             done = x.before
             if let end, end <= x.end + 0.3 {   // about those words alone: the ones being said now stay
-                done = Self.join(done, Self.settled(text, was: x.text))
+                done = Self.join(done, settled(text, was: x.text))
                 return shown
             }
             volatile = Self.join(x.text, volatile)
@@ -58,7 +61,7 @@ public struct DictationLiveText: Equatable, Sendable {
         early = nil   // a final about later sound: the ones before it stand
         let was = volatile, wasEnd = volatileEnd
         volatile = ""; volatileEnd = nil
-        done = Self.join(done, Self.settled(text, was: was))
+        done = Self.join(done, settled(text, was: was))
         if let end, let wasEnd, end < wasEnd - 0.3, let rest = DictationText.rest(of: was, after: text) { volatile = rest; volatileEnd = wasEnd }
         return shown
     }
@@ -69,8 +72,9 @@ public struct DictationLiveText: Equatable, Sendable {
         volatile = ""; volatileEnd = nil; early = nil
     }
 
-    private static func settled(_ text: String, was: String) -> String {
-        text.contains(where: { $0.isLetter || $0.isNumber }) ? DictationText.keepingStart(of: was, in: text) : was.isEmpty ? text : was
+    private func settled(_ text: String, was: String) -> String {
+        guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return was.isEmpty ? text : was }
+        return DictationText.keepingStart(of: was, in: DictationText.keepingMiddle(of: was, in: text, names: names))
     }
 
     public static func == (a: Self, b: Self) -> Bool { a.done == b.done && a.volatile == b.volatile }
@@ -81,6 +85,11 @@ public struct DictationLiveText: Equatable, Sendable {
         let x = a.trimmingCharacters(in: .whitespacesAndNewlines), y = b.trimmingCharacters(in: .whitespacesAndNewlines)
         if x.isEmpty { return y }
         if y.isEmpty { return x }
-        return x + " " + y
+        // the engine begins a new stretch with the full stop of the one before (". The top"): it belongs to the last word
+        let stops = y.prefix { ".,!?;:…".contains($0) }
+        guard !stops.isEmpty, y.dropFirst(stops.count).first.map(\.isWhitespace) ?? true else { return x + " " + y }
+        let rest = y.dropFirst(stops.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        let closed = x.last.map { ".,!?;:…".contains($0) } ?? true ? x : x + stops
+        return rest.isEmpty ? closed : closed + " " + rest
     }
 }

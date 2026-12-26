@@ -14,6 +14,9 @@ import BridgeChat
 final class ChatAudio: DictationAudio {
     private var engine = AVAudioEngine()
     private var session: DictationSession { AppSession.shared }
+    private var listener: (@Sendable (AVAudioPCMBuffer) -> Void)?
+    private var stopped: (@MainActor () -> Void)?
+    private var watching: NSObjectProtocol?
 
     func startDictationAudio(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
         try session.activate()
@@ -40,14 +43,38 @@ final class ChatAudio: DictationAudio {
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buf, _ in onBuffer(buf) }
         engine.prepare()
         try engine.start()
+        listener = onBuffer
+        // To-do #2728: headphones in or out (or another change of the hardware) stop the engine, and nothing starts it again:
+        // the button said Stop and every later word was lost.
+        watching = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.listener != nil, !self.engine.isRunning else { return }
+                self.stopped?()
+            }
+        }
+    }
+
+    func whenDictationAudioStops(_ f: @escaping @MainActor () -> Void) { stopped = f }
+
+    /// To-do #2728: the same listener on a fresh engine (a stale one keeps the old hardware's format). A call still going on
+    /// refuses the session: the dictation tries again for a few seconds, then ends and says so.
+    func restartDictationAudio() throws {
+        guard let listener else { throw DictationError.notListening }
+        tearDown()
+        engine = AVAudioEngine()
+        try session.activate()
+        try startEngine(listener)
     }
 
     private func tearDown() {
+        if let watching { NotificationCenter.default.removeObserver(watching) }
+        watching = nil
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }
 
     func stopDictationAudio() {
+        listener = nil; stopped = nil
         tearDown()
         session.deactivate()
     }

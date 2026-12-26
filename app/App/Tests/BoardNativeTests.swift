@@ -316,6 +316,79 @@ final class BoardNativeTests: XCTestCase {
         XCTAssertFalse(d.listening)
     }
 
+    private func hand(_ engine: HandEngine) throws -> BoardDictation {
+        let own = try defaults()
+        own.set(false, forKey: DictationRefine.useMacKey)
+        let refiner = DictationRefiner(makeClient: { BridgeClient(config: BridgeConfig(baseURL: URL(string: "http://127.0.0.1:9")!, sessionKey: "t")) }, defaults: own)
+        let d = BoardDictation(engine: engine, audio: SilentDictationAudio(), refiner: refiner, host: ChatAppHost())
+        d.inFront = { true }
+        return d
+    }
+
+    /// To-do #2728: the button says "Wait…" until sound is kept, then "Stop"; what may be missing is said in words.
+    func testThePageIsToldWhenTheMicrophoneIsComingOn() async throws {
+        let engine = HandEngine(), d = try hand(engine)
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "")
+        XCTAssertEqual(events.last?.starting, true); XCTAssertEqual(events.last?.listening, false)
+        engine.state = .listening
+        await wait("listening") { events.last?.listening == true && events.last?.starting == false }
+        engine.missed = "A few words may be missing."
+        await wait("told") { events.last?.note == "A few words may be missing." }
+        d.cancel()
+    }
+
+    /// To-do #2728: Send while the microphone comes on asks for a stop and waits for the answer.
+    func testAStopWhileItComesOnIsAnswered() throws {
+        let engine = HandEngine(), d = try hand(engine)
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "typed")
+        d.stop()
+        XCTAssertEqual(events.last, BoardNative.Event())
+        XCTAssertEqual(engine.stops, 1)
+    }
+
+    /// To-do #2728: the keyboard's autocorrect settles as Speak is tapped: the words come after the box as it is now.
+    func testABoxThatChangedUnderTheTapGetsTheWords() async throws {
+        let engine = HandEngine(), d = try hand(engine)
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "teh")
+        d.start(draft: "the")
+        XCTAssertEqual(engine.starts, 1)
+        engine.state = .listening
+        engine.partial = "red one"
+        await wait("the words") { self.apply(events, to: "the") == "the red one" }
+        d.start(draft: "something else")   // once words are in it the box is the app's
+        engine.partial = "red one please"
+        await wait("the next words") { self.apply(events, to: "the") == "the red one please" }
+        d.cancel()
+    }
+
+    /// To-do #2728: Speak again while the last words of the one before are still coming: both keep all of theirs.
+    func testSpeakAgainWaitsForTheLastWords() async throws {
+        let engine = HandEngine(), d = try hand(engine)
+        var events: [BoardNative.Event] = []
+        d.send = { events.append($0) }
+        d.start(draft: "")
+        engine.state = .listening
+        engine.partial = "do not"
+        await wait("words") { self.apply(events, to: "") == "do not" }
+        d.stop()
+        d.start(draft: "do not")
+        XCTAssertEqual(engine.starts, 1, "not yet")
+        XCTAssertEqual(events.last?.starting, true)
+        engine.partial = "do not send it"
+        engine.finishing = false
+        await wait("begun") { engine.starts == 2 }
+        engine.state = .listening
+        engine.partial = "before Friday"
+        await wait("all of it") { self.apply(events, to: "") == "do not send it before Friday" }
+        d.cancel()
+    }
+
     func testAWaitingActionSurvivesARefresh() {
         let r = ShellRouter.shared
         r.run = nil
@@ -391,4 +464,12 @@ final class BoardNativeTests: XCTestCase {
         }
     }
     override func stop() { pending?.cancel(); pending = nil; if state == .listening { state = .idle } }
+}
+
+/// To-do #2728: an engine the test moves by hand.
+@MainActor final class HandEngine: Dictation {
+    var starts = 0, stops = 0
+    override func start(audio: DictationAudio) { starts += 1; partial = ""; finishing = false }
+    override func stop() { stops += 1; state = .idle; finishing = false }
+    override func finish() { finishing = true; state = .idle; audioEnded() }
 }

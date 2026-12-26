@@ -1,0 +1,4 @@
+- Dictation no longer loses the first and last words. The microphone is on from the tap, before the speech engine has loaded, and stays on a moment after Stop. The button says "Wait…" until it really hears you, then "Stop".
+- Headphones in or out during a dictation: the microphone comes back by itself. Before, the button still said Stop and nothing more was heard.
+- When words may be missing, a line under the box says so: you were already talking when the microphone came on, it was off for a moment, or the last words did not come.
+- Speak tapped right after Stop waits for the last words of the message before instead of dropping them.

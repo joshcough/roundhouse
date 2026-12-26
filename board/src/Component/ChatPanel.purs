@@ -113,6 +113,7 @@ type Props =
   -- | the app's attach menu (Screenshot of this screen, Photo Library, Take Photo, Choose Files) instead of the file picker
   , attachMenu :: Boolean
   , listening :: Boolean
+  , starting :: Boolean -- to-do #2728: Speak tapped, and the app keeps no sound yet: "Wait…"
   , refining :: Boolean
   , dictNote :: String
   , picks :: Map String Pick
@@ -292,16 +293,16 @@ render p =
             , if p.speak && not hfOn then   -- story #323 UI review 7: hands-free has its own switch and Stop
                 HH.button
                   -- to-do #3072: after a Reply, with nothing written yet, Speak is the next thing to tap
-                  [ cls [ "speak", clsIf p.listening "on", clsIf (isJust p.about && not p.listening && trim p.draft == "" && null p.shots) "next" ]
+                  [ cls [ "speak", clsIf p.listening "on", clsIf (isJust p.about && not p.listening && not p.starting && trim p.draft == "" && null p.shots) "next" ]
                   , HP.type_ HP.ButtonButton
                   , HE.onClick \_ -> MicToggle
-                  , HP.disabled (p.sending || hfOn || (not p.listening && length p.draft > maxDraft)) -- P3-R3: past the start's cap nothing would match; C3-2: not while a send waits
-                  , HP.title (if p.listening then "Stop dictation" else "Dictate a message")
-                  , HP.attr (HH.AttrName "aria-label") (if p.listening then "Stop" else "Speak") -- the name is the word shown
+                  , HP.disabled (p.starting || p.sending || hfOn || (not p.listening && length p.draft > maxDraft)) -- P3-R3: past the start's cap nothing would match; C3-2: not while a send waits
+                  , HP.title (if p.listening then "Stop dictation" else if p.starting then "The microphone is coming on" else "Dictate a message")
+                  , HP.attr (HH.AttrName "aria-label") speakWord -- the name is the word shown
                   , HP.attr (HH.AttrName "aria-pressed") (if p.listening then "true" else "false")
                   , testId "ai.chat.speak"
                   ]
-                  [ micIcon, HH.text (if p.listening then "Stop" else "Speak") ]
+                  [ micIcon, HH.text speakWord ]
               else HH.text ""
             -- #527: the box that shows formatting (Utils.MessageBox) answers to the same properties and events; off (or on
             -- a page that cannot run it), the plain text box below, as it always was
@@ -309,7 +310,7 @@ render p =
                 [ HP.id "composer"
                 , HP.ref (H.RefLabel "composer")
                 , HP.prop (HH.PropName "value") p.draft
-                , HP.prop (HH.PropName "readOnly") p.listening
+                , HP.prop (HH.PropName "readOnly") (p.listening || p.starting)
                 , HP.attr (HH.AttrName "data-placeholder") hint
                 , HP.attr (HH.AttrName "aria-placeholder") hint
                 , HP.title "Return sends; Shift-Return makes a new line"
@@ -326,7 +327,7 @@ render p =
                 [ HP.id "composer"
                 , HP.ref (H.RefLabel "composer")
                 , HP.value p.draft
-                , HP.readOnly p.listening -- P3-R3: while the app listens the box is its (one key would lose every later word)
+                , HP.readOnly (p.listening || p.starting) -- P3-R3: while the app listens the box is its (one key would lose every later word)
                 , HP.rows 1 -- the height is set from the text (Utils.Dom.growComposer)
                 , HP.placeholder hint
                 , HP.title "Return sends; Shift-Return makes a new line"
@@ -361,7 +362,9 @@ render p =
           [ HH.span [ cls [ "pill-face" ] ] [ HH.text words, HH.span [ cls [ "pill-arrow" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text " ↓" ] ] ]
       ]
   troubles = trayTroubles p.now p.shots
-  hint = if p.listening then "Listening…" else "Message Claude"
+  -- to-do #2728: "Wait…" until the app really keeps the sound: a word said before that is lost
+  speakWord = if p.listening then "Stop" else if p.starting then "Wait…" else "Speak"
+  hint = if p.listening then "Listening… speak now" else if p.starting then "Getting the microphone ready…" else "Message Claude"
   hasFailedPic = Data.Array.any (\t -> t.key == "failed") troubles
   heldByPic = p.sendError == Just pictureFailed
   -- a picture in the tray: a square preview, its 44 px take-off, and while it is not up a few words and a bar of how

@@ -151,6 +151,11 @@ spec = describe "Work lane filters" do
     toggleKind "watcher" [ "agent", "job", "service" ] `shouldEqual` []
     toggleKind "watcher" [] `shouldEqual` [ "watcher" ]
     toggleKind "service" [ "service" ] `shouldEqual` []
+  it "Processes and New versions are switched apart from the four, and kept (#3380)" do
+    toggleKind "process" [] `shouldEqual` [ "process" ]
+    toggleKind "watcher" [ "agent", "job", "service", "process" ] `shouldEqual` [ "process" ]
+    toggleKind "install" [ "job", "process" ] `shouldEqual` [ "job", "process", "install" ]
+    parseKinds (showKinds [ "job", "process", "install" ]) `shouldEqual` [ "job", "process", "install" ]
   it "the old Watchers fold becomes the Watchers pill off, once; unfolded or absent changes nothing" do
     migrateWatchersFold (Just "1") [ "job" ] `shouldEqual` [ "job", "watcher" ]
     migrateWatchersFold (Just "1") [ "watcher" ] `shouldEqual` [ "watcher" ]

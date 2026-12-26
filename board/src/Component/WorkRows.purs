@@ -16,6 +16,7 @@ module Component.WorkRows
   , workKey
   , agentCount
   , leadIds
+  , rowsIn
   , workIds
   , workAlert
   , workLead
@@ -131,6 +132,10 @@ agentCount = sum <<< map (length <<< _.agents)
 -- | The agents on the lines (their helpers not): the ones "Expand all" opens with their line.
 leadIds :: Array Work -> Array String
 leadIds = concatMap \w -> map (_.id <<< leadOf) (w.agents <> w.ended)
+
+-- | Every row in a line, at any depth: its agent, helpers and background jobs.
+rowsIn :: Line -> Array Agent
+rowsIn l = concatMap (\(Line x) -> concatMap (\f -> [ f.lead ] <> f.same) ([ x.entry.fold ] <> x.entry.kids)) ([ l ] <> nested l)
 
 -- | The agents that are alone on their line: such a one opens when he taps the line (its steps are what he taps for);
 -- | several are lines of their own inside, each opened by a tap.

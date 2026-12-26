@@ -1,0 +1,4 @@
+- The Work column is about the work: the stories, then Just finished, then one shut line each for Processes, New versions, Background jobs and Watchers, at every width. A line says how many there are and what is wrong ("Processes 7, 1 left over"); it opens only when you tap it, and stays as you left it (#569, to-do #3380).
+- The Work filter has Processes and New versions beside Watchers. Off hides the line; the filter button shows that one is hidden, and a red dot while something hidden there is left over.
+- An opened story lists its own processes, each with Stop, Reply and the microphone; nothing moves when a test starts or ends while it is open.
+- A job that just finished says when a process of it still runs ("1 process still running"), then that it is left over; a tap opens it in the list.

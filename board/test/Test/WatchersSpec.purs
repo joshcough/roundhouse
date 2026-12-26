@@ -50,7 +50,7 @@ spec = describe "the Watchers line (to-do #480)" do
   it "a state this board does not know is unknown, never ok" do
     map (\w -> (watcherBit now w).tone) (find' "next") `shouldEqual` Just "unknown"
   it "the Watchers group: one row each, in the Work rows' style, label as title, its status beside; none: no group" do
-    let f = htmlFacts (HH.div_ (watcherRows now [] false page))
+    let f = htmlFacts (HH.div_ (watcherRows now [ "watchers-open" ] false page))
     elem "testid=ai.agents.group.watchers" f `shouldEqual` true
     elem "text=Watchers" f `shouldEqual` true
     elem "testid=ai.agents.watcher.todo-sources" f `shouldEqual` true
@@ -58,7 +58,10 @@ spec = describe "the Watchers line (to-do #480)" do
     elem "text=late: ran 40m ago" f `shouldEqual` true
     elem "text=failing: roundhouse: gh pr view: HTTP 502" f `shouldEqual` true
     elem "text=Watcher" f `shouldEqual` true
-    htmlFacts (HH.div_ (watcherRows now [] false [])) `shouldEqual` []
+    htmlFacts (HH.div_ (watcherRows now [ "watchers-open" ] false [])) `shouldEqual` []
+    -- to-do #3380: shut until he opens it, the line saying how many and what is wrong
+    let shut = htmlFacts (HH.div_ (watcherRows now [] false page))
+    map (\x -> elem x shut) [ "text=Watchers", "text=4", "text=1 failing", "aria-expanded=false", "testid=ai.agents.watcher.todo-sources" ] `shouldEqual` [ true, true, true, true, false ]
     elem "testid=ai.agents.watchers.hide" f `shouldEqual` false
   it "a watcher's status is its words without its label" do
     map (watcherStatus now) (find' "ci-watch") `shouldEqual` Just "ran 3m ago · next in 2m"
@@ -92,7 +95,7 @@ spec = describe "the Watchers line (to-do #480)" do
     watchersDue (Just (now - minute)) now `shouldEqual` true
   it "the bridge's own watchers: running, new (on, never ran), off; an off one is left out of the line" do
     map (\w -> (watcherBit now w).text) own `shouldEqual` [ "CI failures · running now", "Issues and plans · first run in under 1m", "Old one · off" ]
-    let f = htmlFacts (HH.div_ (watcherRows now [] false own))
+    let f = htmlFacts (HH.div_ (watcherRows now [ "watchers-open" ] false own))
     elem "testid=ai.agents.watcher.ci" f `shouldEqual` true
     elem "testid=ai.agents.watcher.old" f `shouldEqual` false
     map _.at own `shouldEqual` [ Just 1799999000000.0, Nothing, Nothing ]
@@ -120,7 +123,7 @@ spec = describe "the Watchers line (to-do #480)" do
       [ { id: "source", label: "Source control", ids: [ "ci", "stories", "merge" ] }
       , { id: "roundhouse", label: "Roundhouse", ids: [ "relay" ] }
       ]
-    let f = htmlFacts (HH.div_ (watcherRows now [] false grouped))
+    let f = htmlFacts (HH.div_ (watcherRows now [ "watchers-open" ] false grouped))
     for' [ "testid=ai.agents.group.watchers", "testid=ai.agents.watchergroup.source", "text=Source control", "testid=ai.agents.watchergroup.roundhouse", "text=Roundhouse", "testid=ai.agents.watcher.ci", "testid=ai.agents.watcher.relay" ] \x -> elem x f `shouldEqual` true
     elem "testid=ai.agents.watcher.off1" f `shouldEqual` false -- an off one is left out, and not counted
     -- running has no next due of its own; the soonest of the rest (stories, in 1m) is the group's
@@ -130,23 +133,23 @@ spec = describe "the Watchers line (to-do #480)" do
     elem "aria-expanded=true" f `shouldEqual` true
   it "story #298: an older bridge names no groups: the watchers sit under Watchers with no group heading" do
     map _.id (watcherGroups page) `shouldEqual` [ "" ]
-    let f = htmlFacts (HH.div_ (watcherRows now [ "" ] false page))
+    let f = htmlFacts (HH.div_ (watcherRows now [ "watchers-open", "" ] false page))
     elem "testid=ai.agents.watcher.ci-watch" f `shouldEqual` true
     any (\x -> x == "text=1 watcher" || x == "text=4 watchers") f `shouldEqual` false
   it "story #298: a folded group hides its rows and keeps a dot with words when one inside fails (amber when late); open, no dot" do
-    let shut = htmlFacts (HH.div_ (watcherRows now [ "source" ] false grouped))
+    let shut = htmlFacts (HH.div_ (watcherRows now [ "watchers-open", "source" ] false grouped))
     elem "testid=ai.agents.watcher.ci" shut `shouldEqual` false
     elem "testid=ai.agents.watcher.relay" shut `shouldEqual` true -- the other group stays open
     elem "aria-expanded=false" shut `shouldEqual` true
     elem "testid=ai.agents.watchergroup.source.alert.error" shut `shouldEqual` true
     elem "text=1 failing" shut `shouldEqual` true
-    let open = htmlFacts (HH.div_ (watcherRows now [] false grouped))
+    let open = htmlFacts (HH.div_ (watcherRows now [ "watchers-open" ] false grouped))
     elem "testid=ai.agents.watchergroup.source.alert.error" open `shouldEqual` false
-    let late = htmlFacts (HH.div_ (watcherRows now [ "roundhouse" ] false grouped))
+    let late = htmlFacts (HH.div_ (watcherRows now [ "watchers-open", "roundhouse" ] false grouped))
     elem "testid=ai.agents.watchergroup.roundhouse.alert.late" late `shouldEqual` true
     elem "text=1 late" late `shouldEqual` true
     let fine = map (\w -> if w.id == "merge" then w { state = "ok" } else w) grouped
-    elem "testid=ai.agents.watchergroup.source.alert.error" (htmlFacts (HH.div_ (watcherRows now [ "source" ] false fine))) `shouldEqual` false
+    elem "testid=ai.agents.watchergroup.source.alert.error" (htmlFacts (HH.div_ (watcherRows now [ "watchers-open", "source" ] false fine))) `shouldEqual` false
     groupAlert (filter (\w -> w.group == "source") fine) `shouldEqual` Nothing
   it "story #298: while the search box has words every group is open (a match is never folded away)" do
     let f = htmlFacts (HH.div_ (watcherRows now [ "source" ] true grouped))

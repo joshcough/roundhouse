@@ -35,7 +35,8 @@ import Bridge.Types.Installs (Installs)
 import Component.Installs as InstallsView
 import Component.SettingsTab as SettingsTab
 import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
-import Component.AgentsHelpers (pillKinds)
+import Component.AgentsHelpers (Pill, kinds, pillKinds, sideKinds)
+import Component.SideLine as SideLine
 import Component.DiffHelpers (agentDiffTarget, chipAria, chipLabel)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, refChips, refsHtml)
@@ -50,7 +51,7 @@ import Component.RowActions (agentBar)
 import Component.ChatHelpers (Reply, cardReply, ticketReply)
 import Component.RowActions as RowActions
 import Component.VoiceReply (voiceRow)
-import Component.WorkRows (Line(..), NowWork, Work, agentCount, agentOpen, doing, helperCount, isExpanded, isOpenKey, lineAlert, nowWork, progress, runFor, leadIds, spoken, spokenWork, stateWord, workAge, workAlert, workIds, workKey, workLead, workProgress, workWho)
+import Component.WorkRows (Line(..), NowWork, Work, agentCount, agentOpen, doing, helperCount, isExpanded, isOpenKey, lineAlert, nowWork, rowsIn, progress, runFor, leadIds, spoken, spokenWork, stateWord, workAge, workAlert, workIds, workKey, workLead, workProgress, workWho)
 import Component.JobPartsView (jobPartsLine, jobPartsList)
 import Component.AgentsHelpers (Card, Cause, Entry, Ticket, isHelper, partCards, cardCount, cardEntries, cardExtra, cardCause, commitLine, chevText, kindOf, ticketCards, finishedCards, finishedFolds, finishedIds, ticketFolded, ticketName, ticketIn, jiraKnown, ticketLink, ticketTitle, olderShown, StartedBy(..), WorkView, endedText, justFinished, sentenceParts, searchHint, stepParts, finishedMatch, finishedRows, foldTitle, groups, hiddenRows, hideable, isHidden, isJob, jobAbout, jobFailLine, jobStatus, jobsFold, jobsFolded, kept, stepMarkNow, currentStep, sentBackLine, times, finishedLine, kindName, kindPill, filtersSummary, line, links, nowRows, startedBy, tree, visibleRows, workerTag, resumable, stoppable, wrongable)
 import Component.Icons (foldChev, kindIcon)
@@ -126,11 +127,18 @@ type Props =
 -- | tap folds it (`folds`: the device's folded group ids); a folded group with a failing or late watcher keeps a dot and
 -- | the words ("1 failing"). While the search box has words (`searching`) every group is open, so a match is never
 -- | folded away. An older bridge names no groups: its watchers are listed under Watchers alone, as before.
+-- | To-do #3380: the whole group is one side line ("Watchers 9"), shut until he opens it (watchersKey, beside the folds).
 watcherRows :: forall w. Number -> Array String -> Boolean -> Array Watcher -> Array (HH.HTML w Action)
 watcherRows now folds searching ws0 =
   if null ws then []
-  else [ HH.h3 [ cls [ "group" ], testId "ai.agents.group.watchers" ] [ HH.text "Watchers" ] ] <> concatMap groupRows (watcherGroups ws)
+  else
+    [ HH.div [ cls [ "bg-jobs", clsIf open "open" ], testId "ai.agents.group.watchers", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Watchers" ]
+        ( [ SideLine.line { id: "ai.agents.watchers", name: "Watchers", n: Just (length ws), parts: maybe [] (\a -> [ { text: a.text, tone: if a.tone == "error" then "red" else "orange" } ]) (groupAlert ws), hint: "checks that run by themselves", open, searching, act: FoldWatcherGroup watchersKey } ]
+            <> (if open then concatMap groupRows (watcherGroups ws) else [])
+        )
+    ]
   where
+  open = searching || elem watchersKey folds
   ws = watchersShown ws0
   groupRows g
     | g.id == "" = map row g.watchers
@@ -189,6 +197,9 @@ watcherRows now folds searching ws0 =
             ]
         ]
 
+watchersKey :: String
+watchersKey = "watchers-open"
+
 -- | The watchers the Now tab lists: none while the Watchers pill is off; the search box filters them by label too.
 nowWatchers :: WorkView -> String -> Array Watcher -> Array Watcher
 nowWatchers work q ws = if elem "watcher" work.kindsOff then [] else filter (\w -> q == "" || contains (Pattern (toLower q)) (toLower w.label)) ws
@@ -197,12 +208,31 @@ nowWatchers work q ws = if elem "watcher" work.kindsOff then [] else filter (\w 
 -- | off), a filter and not a stat. What it prints is AgentsHelpers.kindPill: a number only where it says something, a
 -- | health dot on Services and Watchers (with words when one is wrong).
 kindChip :: forall w. Maybe NowCounts -> Array Watcher -> WorkView -> Array Agent -> String -> HH.HTML w Action
-kindChip counts ws work tabRows k =
+kindChip counts ws work tabRows k = kindRow (kindPill counts ws work tabRows k) work k
+
+-- | What the menu says beside Processes and New versions: what is left over (red, also while they are hidden), else how
+-- | many there are.
+sidePill :: Phone -> Number -> String -> Pill
+sidePill ph now k
+  | k == "process" =
+      let
+        n = maybe 0 (ProcessesList.leftOver now) ph.procs
+        m = maybe 0 (\ps -> (ProcessesList.summary now [] ps).n) ph.procs
+      in
+        if n > 0 then { name: kindName k, n: Just (show n <> " left over"), dot: Just "error", fact: show n <> " left over from finished work" }
+        else { name: kindName k, n: if m == 0 then Nothing else Just (show m), dot: Nothing, fact: "Tests, builds and scripts on the Mac" }
+  | otherwise =
+      let
+        n = maybe 0 (\i -> length i.list.ready) ph.installs
+      in
+        { name: kindName k, n: if n == 0 then Nothing else Just (show n <> " ready"), dot: Nothing, fact: "New versions of your apps" }
+
+kindRow :: forall w. Pill -> WorkView -> String -> HH.HTML w Action
+kindRow pill work k =
   let
     on = not (elem k work.kindsOff)
     -- UI review: the last kind shown cannot be turned off (it used to tick all four back on with no word why)
-    last = on && length (filter (\x -> not (elem x work.kindsOff)) pillKinds) == 1
-    pill = kindPill counts ws work tabRows k
+    last = on && elem k pillKinds && length (filter (\x -> not (elem x work.kindsOff)) pillKinds) == 1
     -- UI review: the green dot says its fact in words too (a colour never carries meaning alone)
     okWords = if pill.n == Nothing && pill.dot == Just "ok" then [ HH.span [ cls [ "kind-ok" ] ] [ HH.text (if k == "service" then "all up" else "on time") ] ] else []
     dotId = if k == "watcher" then "watchers" else k <> "s"
@@ -342,7 +372,9 @@ headControls ph ws p0 =
   tabRows = tabRowsOf p
   filterButton =
     let
-      alarm = case filter (\x -> maybe false (_ /= "ok") x.dot) (map (\k -> (kindPill nowCounts ws p.work tabRows k) { name = k }) [ "service", "watcher" ]) of
+      -- what is left over is said in the Processes line; while he hides that, here
+      hiddenProcs = if elem "process" p.work.kindsOff then [ (sidePill ph p.now "process") { name = "process" } ] else []
+      alarm = case filter (\x -> maybe false (_ /= "ok") x.dot) (map (\k -> (kindPill nowCounts ws p.work tabRows k) { name = k }) [ "service", "watcher" ] <> hiddenProcs) of
         [] -> Nothing
         xs -> (\x -> { tone: fromMaybe "" x.dot, text: kindWords x.name (fromMaybe "" x.n) }) <$> A.head xs
     in
@@ -372,6 +404,7 @@ headControls ph ws p0 =
       [ SE.path [ HP.attr (HH.AttrName "d") "M2.5 3.5 H13.5 L9.2 8.6 V12.4 L6.8 13.5 V8.6 Z", SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.6, HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]
   -- "1 failing" → "1 watcher failing", "2 down" → "2 services down": the button says what it counts
   kindWords k n = case split (Pattern " ") n of
+    [ c, w, o ] | k == "process" -> c <> (if c == "1" then " process " else " processes ") <> w <> " " <> o
     [ c, w ] -> c <> " " <> (if k == "service" then "service" else "watcher") <> (if c == "1" then " " else "s ") <> w
     _ -> n
 
@@ -381,12 +414,17 @@ filterMenu ph ws p
   | not ph.filtersOpen = []
   | otherwise =
       [ HH.div [ cls [ "work-filter-backdrop" ], HE.onClick \_ -> WorkFilters, testId "ai.agents.filters.backdrop" ] []
-      , HH.div [ cls [ "work-filter-menu" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Kinds to show in Now and Done", testId "ai.agents.filters.body" ]
+      , HH.div [ cls [ "work-filter-menu" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "What Work shows", testId "ai.agents.filters.body" ]
           ( [ HH.div [ cls [ "work-filter-head", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Show in Now and Done" ] ]
-              <> map (kindChip (p.counts >>= _.now) ws p.work (tabRowsOf p)) pillKinds
-              <> (if length p.work.kindsOff == 3 then [ HH.div [ cls [ "work-filter-foot", "dim" ], testId "ai.agents.filters.last" ] [ HH.text "One kind always stays shown." ] ] else [])
+              <> map chip kinds
+              <> [ HH.div [ cls [ "work-filter-head", "dim" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "Lines at the end of Now" ] ]
+              <> map (\k -> kindRow (sidePill ph p.now k) p.work k) sideKinds
+              <> [ chip "watcher" ]
+              <> (if length (filter (\k -> elem k pillKinds) p.work.kindsOff) == 3 then [ HH.div [ cls [ "work-filter-foot", "dim" ], testId "ai.agents.filters.last" ] [ HH.text "One kind always stays shown." ] ] else [])
           )
       ]
+      where
+      chip = kindChip (p.counts >>= _.now) ws p.work (tabRowsOf p)
 
 tabRowsOf :: Props -> Array Agent
 tabRowsOf p = if p.tab == "finished" then finishedRows p.agents else nowRows p.agents
@@ -398,9 +436,9 @@ renderOpen ph folds ws p =
     , hiddenLine
     ]
   where
-  hiddenKinds = length p.work.kindsOff
-  -- UI review: an empty list with kinds hidden says the filter may be why
-  filterWhy = if hiddenKinds == 0 then "" else " Filter hides " <> joinWith ", " (map (toLower <<< kindName) p.work.kindsOff) <> "."
+  -- UI review: an empty list with kinds hidden says the filter may be why (Done lists no processes, versions or watchers)
+  whyKinds = if p.tab == "finished" then filter (\k -> elem k kinds) p.work.kindsOff else p.work.kindsOff
+  filterWhy = if null whyKinds then "" else " Filter hides " <> joinWith ", " (map (toLower <<< kindName) whyKinds) <> "."
   -- the server's Finished count (agentsCounts: the rows it lists as finished, older ones too, system jobs only when shown):
   -- less the loaded rows a chip or a rule takes away
   finishedCount = case p.finished of
@@ -426,11 +464,15 @@ renderOpen ph folds ws p =
     in
       if null rows && null wRows && null (endedNow p) && null works && null procRows && null installRows then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." <> filterWhy else "Loading…")
       -- story #248: a project with no work says so above the watchers (they are every project's)
-      else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> group (Tuple "failed" "") <> concatMap group groups <> backgroundJobs <> endedGroup <> installRows <> procRows <> wRows)
-  -- story #569: what runs on the Mac for these jobs; always after them, also when something hangs (chat, 2026-12-26: the stories come first; its story's line says it too)
-  procRows = maybe [] (ProcessesList.section { now: p.now, phone: ph.on, folds, open: p.open, filter: p.filter, stopAsk: p.stopAsk, sending: p.wrongSending, note: p.wrongNote, stories: p.storyList, todos: p.todos }) ph.procs
-  -- to-do #3300: the new versions that wait, one line, always under the stories; not while the filter has words
-  installRows = if p.filter /= "" then [] else maybe [] (\i -> InstallsView.section { now: p.now, tz: p.tz, folds, error: i.error } i.list) ph.installs
+      else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> group (Tuple "failed" "") <> concatMap group groups <> endedGroup <> [ HH.div [ cls [ "side-lines" ] ] (procRows <> installRows <> backgroundJobs <> wRows) ])
+  -- To-do #3380: the column is about the work; what is not a piece of work is one shut line a topic, always under it
+  -- (Component.SideLine). Story #569: the processes on the Mac for these jobs.
+  procRows = if elem "process" p.work.kindsOff then [] else maybe [] (ProcessesList.section procView) ph.procs
+  procView = { now: p.now, told: concatMap (\w -> map (\(Line l) -> l.entry.fold.lead.id) w.agents) works, folds, open: p.open, filter: p.filter, stopAsk: p.stopAsk, sending: p.wrongSending, note: p.wrongNote, stories: p.storyList, todos: p.todos }
+  -- what this work runs, in its opened line, whatever the filter says: he opened it to see
+  procsIn place t todos ls = maybe [] (\ps -> ProcessesList.within procView ps { place, named: length ls > 1 } (ProcessesList.ofWork { ids: concatMap (\l -> concatMap (\a -> [ a.id ] <> maybe [] pure a.aka) (rowsIn l)) ls, story: t >>= \x -> if x.kind == "story" then Just x.ref else Nothing, todos })) ph.procs
+  -- to-do #3300: the new versions that wait; not while the filter has words
+  installRows = if p.filter /= "" || elem "install" p.work.kindsOff then [] else maybe [] (\i -> InstallsView.section { now: p.now, tz: p.tz, folds, error: i.error } i.list) ph.installs
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
   ended = filter (\a -> a.show.kind /= "failed") (endedNow p)
   -- to-do #3293: one that just failed is news: its line is above the running ones, until he dismisses it (WorkRows.nowWork)
@@ -451,6 +493,14 @@ renderOpen ph folds ws p =
                   , HH.text " "
                   , HH.span [ cls [ "dim", "nb" ] ] [ HH.text (endedText p.tz p.now a) ]
                   , maybe (HH.text "") (\t -> HH.span [ cls [ "ticket-tag", "nb" ], testId ("ai.agents.justFinished.ticket." <> a.id) ] [ HH.text (ticketName t) ]) (tk a) -- story #282: the ticket it was on
+                  -- to-do #3380: what it left running, then left over, as the Processes line says too; a tap opens it there
+                  , let
+                      x = ProcessesList.stillOf p.now ph.procs a.id
+                      n = x.still + x.left
+                    in
+                      if n == 0 then HH.text ""
+                      else HH.button [ cls [ "jf-still", clsIf (x.left > 0) "left" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("process:job:" <> a.id), HP.title "Show it under Processes", testId ("ai.agents.justFinished.still." <> a.id) ]
+                        [ HH.text ((if x.left > 0 then show x.left <> (if x.left == 1 then " process" else " processes") <> " left over" else show n <> (if n == 1 then " process" else " processes") <> " still running")), foldChev true ]
                   ]
               ]
           )
@@ -541,6 +591,7 @@ renderOpen ph folds ws p =
         ( [ HH.div [ cls [ "slim-what", "dim" ], testId (tid <> ".what") ] [ HH.text ((if t.kind == "jira" then kind <> " " <> t.ref else kind <> " #" <> show t.num) <> " · " <> who <> maybe "" (\x -> " · " <> show x.done <> " of " <> show x.total <> (if n == 1 then " steps done" else " agent steps done")) (workProgress w)) ] ]
             <> kidLines (tid <> ".agents") ("Agents on this " <> toLower kind) (w.agents <> w.ended)
             <> (if null w.jobs then [] else [ heading "Background jobs" ] <> kidLines (tid <> ".jobs") "Background jobs" w.jobs)
+            <> procsIn (workKey w) (Just t) (w.card.todos <> (if t.kind == "todo" then [ t.num ] else [])) (w.agents <> w.ended <> w.jobs)
             <>
               ( if null criteria then []
                 else
@@ -680,6 +731,7 @@ renderOpen ph folds ws p =
             <> (if null a.steps then [] else [ heading (if a.show.group == "finished" then "The agent's steps" else "This " <> toLower (workerTag a) <> "'s steps") ] <> stepList a)
             <> kids "ai.agents.kids" "Its helpers" l.helpers
             <> kids "ai.agents.jobs" "Its background jobs" jobs
+            <> (if top && not (isJob a) then procsIn a.id Nothing [] [ Line l ] else [])
             <> commitEl a
             <> (\fs -> if null fs then [] else [ HH.div [ cls [ "links" ], testId ("ai.agents.for." <> a.id) ] fs ])
               ( (if isJob a then [] else changeFacts a)
@@ -713,37 +765,22 @@ renderOpen ph folds ws p =
         ]
 
   -- To-do #3324: what is not an agent (a build, an install, a wait) under one quiet heading at the end, with its own count,
-  -- folded: a line in it that needs a look is drawn all the same. While the panel's filter has words all are, so a match
+  -- folded; what is wrong with one is said in that line (to-do #3380). While the panel's filter has words all are, so a match
   -- is never folded away (as the watcher groups).
   backgroundJobs =
     let
       ls = nowL.background
-      loud = filter (\l -> maybe false (\x -> x.tone /= "grey") (lineAlert p.now l)) ls
+      -- "1 stuck, 2 failed": each trouble's word without its time
+      troubles = map (\x -> { text: toLower (trim (S.takeWhile (\c -> not (elem c digits)) x.text)), tone: x.tone }) (filter (\x -> x.tone /= "grey") (A.mapMaybe (lineAlert p.now) ls))
+      digits = map S.codePointFromChar [ '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' ]
+      wrong = map (\x -> let n = length (filter (_ == x) troubles) in x { text = show n <> " " <> (if n > 1 && x.text == "needs you" then "need you" else x.text) }) (A.nub troubles)
       searching = p.filter /= ""
       open = ph.bgOpen || searching
-      drawn = if open then ls else loud
     in
       if null ls then []
       else
         [ HH.div [ cls [ "bg-jobs", clsIf open "open" ], testId "ai.agents.bg", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Background jobs" ]
-            ( [ HH.button
-                  [ cls [ "bg-jobs-toggle" ]
-                  , HP.type_ HP.ButtonButton
-                  , HE.onClick \_ -> WorkBgJobs
-                  , HP.attr (HH.AttrName "aria-expanded") (if open then "true" else "false")
-                  , HP.disabled searching
-                  , HP.title (if searching then "Open while the filter has words" else if open then "Fold these into one line" else "Show the background jobs")
-                  , testId "ai.agents.bg.toggle"
-                  ]
-                  ( (if searching then [] else [ foldChev (not open) ])
-                      <>
-                        [ HH.span [ cls [ "bg-jobs-name" ] ] [ HH.text "Background jobs" ]
-                        , HH.span [ cls [ "bg-jobs-n" ], testId "ai.agents.bg.n" ] [ HH.text (show (length ls)) ]
-                        , HH.span [ cls [ "bg-jobs-hint" ] ] [ HH.text "not agents: builds, installs, waits" ]
-                        ]
-                  )
-              ] <> concatMap (lineEl true) drawn
-            )
+            ([ SideLine.line { id: "ai.agents.bg", name: "Background jobs", n: Just (length ls), parts: wrong, hint: "not agents: builds, installs, waits", open, searching, act: WorkBgJobs } ] <> (if open then concatMap (lineEl true) ls else []))
         ]
   -- to-do #2269: a phone's ⋯ (three dots, an inline icon) that shows a card's or a row's buttons; 44 px under a finger
   moreBtn key what tid =

@@ -30,6 +30,9 @@ module Component.CaptureHelpers
   , Way(..)
   , WayIn
   , wayOf
+  , stillDrawn
+  , drawnHint
+  , realOffered
   , Why(..)
   , whyWords
   , Cap
@@ -51,7 +54,7 @@ import Component.ShotHelpers (Shot, captured, maxShots, shotBadge)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString, stringify)
 import Data.Array (catMaybes, drop, filter, length, take)
 import Data.Int (ceil)
-import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.String (Pattern(..), Replacement(..), joinWith, replaceAll, stripPrefix, stripSuffix, trim)
 import Data.String.CodeUnits as CU
 import Data.Tuple (Tuple(..))
@@ -231,30 +234,52 @@ aboutOf = case _ of
 aboutShown :: String -> String
 aboutShown chip = "About: " <> fromMaybe chip (stripPrefix (Pattern "Re: ") chip)
 
--- | Who takes the picture when the button is pressed: the app; the browser's own screen capture; or nobody, and he
--- | chooses a picture in the sheet (a phone's browser, a plain http address).
-data Way = AppTakes | TabTakes | OnlyChoose
+-- | Who takes the picture when the button is pressed: the app; or the page draws itself (Utils.Draw), with nobody asked.
+-- | share: the browser's own capture can be asked for as well, from the sheet.
+data Way = AppTakes | PageDraws { share :: Boolean }
 
 derive instance Eq Way
 instance Show Way where
   show = case _ of
     AppTakes -> "the app"
-    TabTakes -> "the browser"
-    OnlyChoose -> "he chooses"
+    PageDraws w -> if w.share then "the page, or the browser" else "the page"
 
 -- | app: the board runs in the iPhone's or iPad's app; offered: the app (or the screenshots run's stand-in) says it takes
 -- | pictures; macShell: the old Mac app's window; share: this browser can capture this page.
 type WayIn = { app :: Boolean, offered :: Boolean, macShell :: Boolean, share :: Boolean }
 
--- | Nothing: no button. An app from before the button is one: it takes none, and its page never asks the web view for one.
+-- | Nothing: no button (the retired Mac window). An app from before the button draws the page like a browser, but its web
+-- | view is never asked for a capture.
 wayOf :: WayIn -> Maybe Way
 wayOf w
   | w.offered = Just AppTakes
-  | w.app || w.macShell = Nothing
-  | w.share = Just TabTakes
-  | otherwise = Just OnlyChoose
+  | w.macShell = Nothing
+  | otherwise = Just (PageDraws { share: w.share && not w.app })
+
+-- | The line under a drawn picture: what in it is not as he sees it. Nothing: it is all there.
+drawnHint :: { missing :: Int, blanked :: Int } -> Maybe String
+drawnHint d = case catMaybes [ secret, gone ] of
+  [] -> Nothing
+  ls -> Just (joinWith " " ls)
+  where
+  secret = if d.blanked > 0 then Just "The code or token on this screen is covered in the picture." else Nothing
+  gone
+    | d.missing <= 0 = Nothing
+    | d.missing == 1 = Just "One picture on this screen could not be drawn: it is an empty box here."
+    | otherwise = Just (show d.missing <> " pictures on this screen could not be drawn: they are empty boxes here.")
+
+-- | May the browser's own picture be asked for in place of the drawn one? Never while a secret is on the screen: it
+-- | would be in that one.
+realOffered :: Maybe Way -> Maybe String -> Boolean
+realOffered way secret = case way of
+  Just (PageDraws w) -> w.share && isNothing secret
+  _ -> false
 
 -- | Why the sheet has no picture yet.
+-- | The browser was asked for its picture and gave none.
+stillDrawn :: String
+stillDrawn = "The browser took no picture. This is the one the board drew."
+
 data Why = SaidNo | CannotHere | DidNotWork
 
 derive instance Eq Why
@@ -262,8 +287,8 @@ derive instance Eq Why
 whyWords :: Why -> String
 whyWords = case _ of
   SaidNo -> "No picture was taken: the browser was not allowed to. Ask it again, or choose a picture you already have."
-  CannotHere -> "This browser cannot take the picture by itself here. Take a screenshot the way you always do, then choose it."
-  DidNotWork -> "No picture was taken: the browser could not do it. Ask it again, or choose a picture you already have."
+  CannotHere -> "The board could not draw this screen here. Take a screenshot the way you always do, then choose it."
+  DidNotWork -> "No picture was taken: it did not work here. Ask the browser for one, or choose a picture you already have."
 
 -- | The one capture: its picture (never in Chat's tray; ShotHelpers.Shot, so the upload is the tray's own), where it is
 -- | from (place: the sheet's words, from: the message's line),

@@ -203,7 +203,8 @@ final class ShellRouter {
     static let shared = ShellRouter()
     /// A to-do's "Your turn" tap: that row on the To do lane. A note's tap: Chat. A card's tap: Chat and the app's Allow /
     /// Deny sheet. Siri's "Open … in Roundhouse": one lane (one of `lanes`' fixed slugs). A Siri send: a refresh.
-    enum Action: Equatable { case todo(Int), refresh, chat, cards, lane(String) }
+    /// A picture from another app's share sheet (story #512): Chat, with it in the tray.
+    enum Action: Equatable { case todo(Int), refresh, chat, cards, lane(String), picture(Data) }
     /// The board's routes (board BoardHelpers.parseRoute): the only slugs a lane action may carry.
     static let lanes: Set<String> = ["chat", "agents", "todos", "graph", "mrs", "jira"]
 
@@ -213,7 +214,7 @@ final class ShellRouter {
         switch a {
         case .refresh: return MacShell.refreshScript
         case .todo(let n): return MacShell.todoScript(n)
-        case .chat, .cards: return laneScript("chat")
+        case .chat, .cards, .picture: return laneScript("chat")
         case .lane(let slug): return laneScript(lanes.contains(slug) ? slug : "chat")
         }
     }
@@ -236,6 +237,15 @@ final class ShellRouter {
                 ShellRouter.shared.send(todo.map { .todo($0) } ?? (card ? .cards : .chat))
             }
         }
+    }
+
+    /// Story #512: "Roundhouse" in another app's share sheet gives the app a copy of the picture as a file. It is read,
+    /// the copy is removed, and Chat's tray gets it; nothing is sent. nil for anything that is not a picture.
+    static func picture(from u: URL) -> Action? {
+        guard u.isFileURL else { return nil }
+        let d = BoardNative.pick(u).picture
+        if u.deletingLastPathComponent().lastPathComponent == "Inbox" { try? FileManager.default.removeItem(at: u) }
+        return d.map(Action.picture)
     }
 
     func send(_ a: Action) {
@@ -448,6 +458,7 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         ShellRouter.shared.run = { [weak self] a in
             self?.evaluate(ShellRouter.script(a))
             if a == .cards { self?.onPushCards() }   // a card's tap: the app's own Allow / Deny sheet
+            if case .picture(let d) = a { self?.attach([d]) }
         }
         #if DEBUG
         probeIfAsked()

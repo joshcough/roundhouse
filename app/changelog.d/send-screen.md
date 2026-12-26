@@ -1,0 +1,2 @@
+- Share a screenshot or a photo to Roundhouse from another app's share sheet: it waits in Chat, and goes when you press Send.
+- The camera is on the iPhone's Chat tab too, and is never in its own picture.

@@ -1394,9 +1394,21 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .hf-round:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hf-round.idle { color: var(--dim); cursor: default; }
 .hf-round.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.hf-line { margin-bottom: 6px; font-weight: 600; overflow-wrap: anywhere; }
+/* to-do #3255: what hands-free is doing now. The bar is as long as the microphone is loud (--hf-level, Bridge/Native.js), and
+   empty when nothing comes in. The reason it ended is a button that stays until it is touched. */
+.hf-state { font-weight: 600; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hf-now { min-width: 0; }
+.hf-level { flex: none; width: 48px; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.hf-level > span { display: block; width: 100%; height: 100%; border-radius: 4px; background: var(--accent); transform-origin: left; transform: scaleX(var(--hf-level, 0)); transition: transform .1s linear; }
+.hf-say { margin-bottom: 6px; }
+.hf-how { overflow-wrap: anywhere; }
+.hf-off { margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.hf-off:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hf-x { flex: none; }
+@media (max-width: 500px) { .hf-say.known .hf-how { display: none; } } /* a phone: he knows it by now, the messages need the line (UI review) */
 .chat.hf-on .cq { counter-reset: hf-opt; }
 .chat.hf-on .cq .option .opt-label::before { counter-increment: hf-opt; content: counter(hf-opt) ". "; color: var(--accent); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .hf-level > span { transition: none; } }
 /* In the app the composer's buttons are touch targets: at least 44 pt (the style guide) */
 .nr-app .compose-row .attach, .nr-app .compose-row .speak, .nr-app .compose-row .send { min-height: 44px; min-width: 44px; }
 .nr-app .compose-row .speak { min-width: calc(3.1em + 22px); } /* Speak, Wait… and Stop are one width: nothing beside it moves (to-do #3256) */
@@ -1617,6 +1629,10 @@ svg.graph { zoom: var(--ts, 1); }
 .settings-intro { margin: 0 0 12px; color: var(--dim); font-size: 15px; }
 .settings-about { margin: 0 0 12px; font-size: 15px; }
 .settings-note { margin: 4px 0 8px; font-size: max(13px, calc(13px * var(--ts, 1))); }
+.pref-do { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--grid); margin-top: 12px; padding-top: 12px; }
+.pref-do-words { flex: 1; min-width: 0; }
+.pref-do .bridge-note { margin: 4px 0 0; }
+.pref-do .chip { flex: none; min-height: 44px; }
 .settings-timing { border-top: 1px solid var(--grid); margin-top: 12px; padding-top: 12px; } /* story #281: the last dictation's line, apart from the choice */
 .settings-fact { margin: 8px 0; font-size: 15px; overflow-wrap: anywhere; }
 .settings-count { margin: 0 0 8px; font-size: 15px; font-weight: 600; }

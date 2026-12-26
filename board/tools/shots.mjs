@@ -2324,7 +2324,7 @@ export const TIDY_MEASURE = `JSON.stringify((() => {
     projectSelect: q(".board > .tabs .proj-select"), laneHead: q(".pane.p-chat .lane-head"),
     starAll: [...document.querySelectorAll('[data-testid$="chat.all"]')].filter(vis).map(r)[0] || null,
     starStarred: [...document.querySelectorAll('[data-testid$="chat.starred"]')].filter(vis).map(r)[0] || null,
-    hfLine: q(".composer .hf-line"), hf: q(".compose-row .hf-round"), composer: q(".chat .composer"), box: q("#composer"), attach: q(".compose-row .attach"),
+    hfLine: q(".composer .hf-say, .composer .hf-off"), hf: q(".compose-row .hf-round"), composer: q(".chat .composer"), box: q("#composer"), attach: q(".compose-row .attach"),
     speak: q(".compose-row .speak"), send: q(".compose-row .send"), sideways: document.scrollingElement.scrollWidth - innerWidth}; })())`;
 async function tidyRun(port, out, baseline) {
   fs.mkdirSync(out, {recursive: true});

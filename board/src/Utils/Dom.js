@@ -341,7 +341,7 @@ export const watchTouches = fire => () => {
   const press = e => fire(onSwitch(e) ? "switch" : "tap")();
   document.addEventListener("pointerdown", press, {capture: true, passive: true});
   document.addEventListener("wheel", () => fire("tap")(), {capture: true, passive: true});
-  document.addEventListener("keydown", e => fire(onSwitch(e) ? "switch" : "key")(), {capture: true, passive: true});
+  document.addEventListener("keydown", e => fire(onSwitch(e) && /^(Enter| |Spacebar)$/.test(e.key) ? "switch" : "key")(), {capture: true, passive: true});
 };
 
 let longPress = null;

@@ -61,7 +61,7 @@ test("#3256: hands-free is one round 44 px button beside Speak: a name, on or of
   assert.match(css, /\.hf-round \{[^}]*width: 44px; height: 44px;[^}]*border-radius: 50%/);
   assert.match(chat, /else HH\.text ""\n\s+, handsFreeButton p\.handsFree\n/, "after Speak");
   const line = chat.slice(chat.indexOf("handsFreeLine ::"), chat.indexOf("handsFreeIcon ::"));
-  assert.match(line, /Just l -> HH\.div \[ cls \[ "hf-line" \]/); assert.match(line, /Nothing -> HH\.text ""/);
+  assert.match(line, /Just l ->\n\s+HH\.div \[ cls \[ "hf-say", /); assert.match(line, /Nothing -> HH\.text ""/);
   assert.match(read("board/src/Component/Board.purs"), /\| not s\.hfOffered = Nothing/);
   assert.doesNotMatch(css, /\.handsfree\b|\.hf-(mini|switch|hint|track)/, "nothing left of the row");
 });

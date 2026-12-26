@@ -35,6 +35,7 @@ import Data.Set as Set
 import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
+import Component.HandsFree as HF
 import Bridge.NativeHelpers (CardsEvent, maxDraft)
 import Component.Outbox (pictureFailed)
 import Component.Notices (sign)
@@ -140,7 +141,7 @@ type Props =
   , handsFree :: Maybe HandsFreeRow
   }
 
-type HandsFreeRow = { on :: Boolean, line :: Maybe String, canStart :: Boolean, why :: String }
+type HandsFreeRow = { on :: Boolean, line :: Maybe HF.Line, hint :: String, known :: Boolean, canStart :: Boolean, why :: String }
 
 -- | Story #323, to-do #3256: hands-free is one round button beside Speak, with no row of its own (the row took 52 px of
 -- | the chat). Off: a sound wave in a circle. On: filled, with a stop square in it. Why it cannot come on yet is its title
@@ -165,12 +166,26 @@ handsFreeButton = case _ of
       ]
       [ handsFreeIcon r.on ]
 
--- | What the loop is doing now, in words, in one short line over the box: only while it is on, and for a few seconds why
--- | it ended. Nothing else is said of it.
+-- | To-do #3255: the one line that says what hands-free is doing now, in words, with a small bar that only the microphone
+-- | moves, and under it how to use it (or, once he knows, how to end it). When it ended by itself the line is the reason: a
+-- | button, which stays until he touches it.
 handsFreeLine :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
-handsFreeLine r = case r >>= _.line of
-  Just l -> HH.div [ cls [ "hf-line" ], testId "ai.chat.handsfree.state", HP.attr (HH.AttrName "role") "status" ] [ HH.text l ]
+handsFreeLine row = case row >>= _.line of
   Nothing -> HH.text ""
+  Just l | l.off ->
+    HH.button [ cls [ "hf-off" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HandsFreeDismiss, HP.title "Put this line away", testId "ai.chat.handsfree.state" ]
+      [ HH.span [ HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
+      , SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, SA.classes [ HH.ClassName "hf-x" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+          [ SE.path [ HP.attr (HH.AttrName "d") "M4 4l8 8M12 4l-8 8", HP.attr (HH.AttrName "fill") "none", HP.attr (HH.AttrName "stroke") "currentColor", HP.attr (HH.AttrName "stroke-width") "1.5", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
+      ]
+  Just l ->
+    HH.div [ cls [ "hf-say", clsIf (maybe false _.known row) "known" ] ]
+      [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state" ]
+          [ if l.level then HH.span [ cls [ "hf-level" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "ai.chat.handsfree.level" ] [ HH.span_ [] ] else HH.text ""
+          , HH.span [ cls [ "hf-now" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
+          ]
+      , HH.div [ cls [ "hf-how", "small" ], testId "ai.chat.handsfree.how" ] [ HH.text (maybe "" _.hint row) ]
+      ]
 
 handsFreeIcon :: forall w i. Boolean -> HH.HTML w i
 handsFreeIcon on =
@@ -346,7 +361,7 @@ render p =
   -- to-do #2728: "Wait…" until the app really keeps the sound: a word said before that is lost
   dictating = p.listening && not (maybe false _.on p.handsFree) -- hands-free listens with the same events
   speakWord = if dictating then "Stop" else if p.starting then "Wait…" else "Speak"
-  hint = if p.listening then "Listening… speak now" else if p.starting then "Getting the microphone ready…" else "Message Claude"
+  hint = if dictating then "Listening… speak now" else if p.starting then "Getting the microphone ready…" else "Message Claude"
   tray = trayPictures p.shots
   hasFailedPic = Data.Array.any (\t -> t.key == "failed") troubles
   heldByPic = p.sendError == Just pictureFailed

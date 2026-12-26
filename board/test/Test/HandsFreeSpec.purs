@@ -6,7 +6,7 @@ import Prelude
 
 import Bridge.Types.Status (Hold, QuestionCard)
 import Bridge.Types.Thread (ThreadRow(..))
-import Component.HandsFree (Effect(..), Input(..), Model, Phase(..), Step, active, cardWords, config, holdWords, idle, isEcho, matchOption, stateLine, step, stopPhrase)
+import Component.HandsFree (Effect(..), Input(..), Model, Phase(..), Step, active, cardWords, config, holdWords, idle, isEcho, matchOption, lineOf, step, stopPhrase)
 import Data.Array (any, elem, filter, foldl, length)
 import Data.Maybe (Maybe(..))
 import Data.Traversable (for_)
@@ -64,6 +64,10 @@ bargeOf :: Array Effect -> Array Boolean
 bargeOf es = es >>= case _ of
   Speak s -> [ s.bargeIn ]
   _ -> []
+
+-- | What the line says.
+says :: Model -> Maybe String
+says m = map _.text (lineOf m)
 
 -- | A model in Speaking note 7 (after a send and the answer).
 speakingNote :: Model
@@ -162,15 +166,65 @@ spec = describe "Hands-free (story #323)" do
       for_ [ Tap, Key, SwitchOff, Tick, Heard "hello", Silence, SendOk, Spoke "n7", BargeIn, Notes [ note 7 2000.0 "x" ], Cards [ card1 ], Holds [ hold1 ], Words true, NativeEnded "x", Hidden "x" ] \i ->
         (step config 2000.0 i stopped).effects `shouldEqual` []
       (step config 2000.0 (SwitchOn { cards: [], holds: [], newestNoteT: 0.0 }) stopped).effects `shouldEqual` [ Listen ]
-    it "the stopped line shows for 6 s, then it is idle" do
+    it "why it is off stays until he touches the line, or turns it on again (to-do #3255)" do
       let stopped = (step config 1000.0 (Hidden "x") on.model).model
-      stateLine stopped `shouldEqual` Just "Hands-free is off: x."
-      (step config 4000.0 Tick stopped).model.phase `shouldEqual` Stopped "x"
-      (step config 7500.0 Tick stopped).model.phase `shouldEqual` Idle
+      says stopped `shouldEqual` Just "Hands-free is off: x."
+      (map _.off (lineOf stopped)) `shouldEqual` Just true
+      (run stopped [ at 4000.0 Tick, at 900000.0 Tick, at 900001.0 Tap, at 900002.0 (Stage "hearing") ]).model.phase `shouldEqual` Stopped "x"
+      let r = step config 7500.0 Dismiss stopped
+      r.model.phase `shouldEqual` Idle
+      r.effects `shouldEqual` []
       active stopped `shouldEqual` false
     it "his own switch shows no reason; a touch says so (UI review 5)" do
-      stateLine (step config 1000.0 SwitchOff on.model).model `shouldEqual` Nothing
-      stateLine (step config 1000.0 Tap on.model).model `shouldEqual` Just "Hands-free is off: you touched the screen."
+      says (step config 1000.0 SwitchOff on.model).model `shouldEqual` Nothing
+      says (step config 1000.0 Tap on.model).model `shouldEqual` Just "Hands-free is off: you touched the screen."
+
+  describe "the line says what it is doing (to-do #3255)" do
+    let stage w m = (step config 1000.0 (Stage w) m).model
+    it "from the switch to the send" do
+      says on.model `shouldEqual` Just "Turning the microphone on…"
+      says (stage "permission" on.model) `shouldEqual` Just "Allow the microphone, and it begins…"
+      says (stage "opening" on.model) `shouldEqual` Just "Turning the microphone on…"
+      says (stage "listening" on.model) `shouldEqual` Just "Listening. Talk now."
+      says (stage "hearing" on.model) `shouldEqual` Just "Hearing you…"
+      says (stage "ending" on.model) `shouldEqual` Just "Sending in a moment…"
+      says (step config 2000.0 (Heard "hi") (stage "ending" on.model)).model `shouldEqual` Just "Sending…"
+    it "the bar shows only while the microphone moves it" do
+      let level w = map _.level (lineOf (stage w on.model))
+      map level [ "permission", "opening", "listening", "hearing", "ending" ] `shouldEqual` map Just [ false, false, true, true, false ]
+    it "waiting, reading, interrupted" do
+      let waiting = (run on.model [ at 1000.0 (Heard "hi"), at 1500.0 SendOk ]).model
+      says waiting `shouldEqual` Just "Waiting for Claude…"
+      says (stage "opening" waiting) `shouldEqual` Just "Waiting for Claude…"
+      says (stage "listening" waiting) `shouldEqual` Just "Waiting for Claude…"
+      says (stage "hearing" waiting) `shouldEqual` Just "Hearing you…"
+      says (stage "listening" speakingNote) `shouldEqual` Just "Reading the answer…"
+      says (stage "listening" (step config 4000.0 BargeIn speakingNote).model) `shouldEqual` Just "Stopped reading. Listening…"
+
+  describe "a whole conversation, driven by fakes (to-do #3255)" do
+    it "speech, pause, send, note, read, listen again, stop: each line in its turn, nothing sent twice" do
+      let
+        steps =
+          [ Tuple (Stage "opening") "Turning the microphone on…"
+          , Tuple (Stage "listening") "Listening. Talk now."
+          , Tuple (Stage "hearing") "Hearing you…"
+          , Tuple (Words true) "Hearing you…"
+          , Tuple (Stage "ending") "Sending in a moment…"
+          , Tuple (Heard "Testing testing 123") "Sending…"
+          , Tuple SendOk "Waiting for Claude…"
+          , Tuple (Words false) "Waiting for Claude…"
+          , Tuple (Stage "listening") "Waiting for Claude…"
+          , Tuple (Notes [ msg 1 1200.0 "Testing testing 123" ]) "Waiting for Claude…"
+          , Tuple (Notes [ msg 1 1200.0 "Testing testing 123", note 7 2000.0 "I hear you." ]) "Reading the answer…"
+          , Tuple (Spoke "n7") "Listening. Talk now."
+          , Tuple (Stage "hearing") "Hearing you…"
+          , Tuple (Stage "ending") "Sending in a moment…"
+          , Tuple (Heard "stop") "Hands-free is off: you said stop."
+          ]
+        end = foldl (\acc (Tuple i _) -> let r = step config acc.now i acc.model in { now: acc.now + 700.0, model: r.model, all: acc.all <> r.effects, lines: acc.lines <> [ says r.model ] }) { now: 1000.0, model: on.model, all: on.effects, lines: [] } steps
+      end.lines `shouldEqual` map (\(Tuple _ w) -> Just w) steps
+      end.all `shouldEqual`
+        [ Listen, Quiet, SendText "Testing testing 123", ClearDraft, Listen, Quiet, Speak { id: "n7", text: "I hear you.", bargeIn: true }, ClearDraft, Listen, End, ClearDraft ]
 
   describe "echo and interrupt (AC3)" do
     it "no Listen while Speaking" do

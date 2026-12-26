@@ -237,6 +237,7 @@ data Action
   | HandsFreeToggle
   | HandsFreeTouch String
   | HandsFreeTick
+  | HandsFreeDismiss
   -- | #2002: his tapbacks on a note: the bar opens on the ⋯ (or a long press), a tap sets or takes off one
   | ReactMenu Int
   | TapAnywhere Event -- to-do #2015: a tap anywhere on the board; outside the open reactions bar it closes it

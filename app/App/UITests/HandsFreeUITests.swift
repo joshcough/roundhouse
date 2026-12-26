@@ -82,16 +82,16 @@ final class HandsFreeUITests: XCTestCase {
         // listens: at switch-on (his message), after the send (while waiting: nothing), after the reading ("stop")
         let app = launch(turns: [["", "", "", "", "deploy", "deploy the app"], [], ["", "", "", "", "stop"]], speech: ["seconds": 4])
         turnOn(app)
-        XCTAssertTrue(text(app, "Listening…").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, "Listening. Talk now.").waitForExistence(timeout: 5))
         shot("1-listening")
         XCTAssertTrue(text(app, "deploy the app").waitForExistence(timeout: 10), "his words fill the box as he speaks")
         shot("2-listening-words")
         waitFor("sent after the pause, with no tap") { self.sent("deploy the app") }
         XCTAssertTrue(text(app, "Waiting for Claude…").waitForExistence(timeout: 5))
         shot("3-waiting")
-        XCTAssertTrue(text(app, "Reading Claude's answer").waitForExistence(timeout: 10), "the answer is read aloud")
+        XCTAssertTrue(text(app, "Reading the answer").waitForExistence(timeout: 10), "the answer is read aloud")
         shot("4-reading")
-        XCTAssertTrue(text(app, "Listening…").waitForExistence(timeout: 10), "it listens again with no tap")
+        XCTAssertTrue(text(app, "Listening. Talk now.").waitForExistence(timeout: 10), "it listens again with no tap")
         shot("5-listening-again")
         XCTAssertTrue(text(app, "you said stop").waitForExistence(timeout: 10))
         shot("6-stopped-by-voice")
@@ -117,7 +117,9 @@ final class HandsFreeUITests: XCTestCase {
 
     /// To-do #3256: without the switch the chat has no hands-free button, and says nothing of it.
     func testItIsNotOfferedWithoutTheSwitch() {
-        let app = UITestSupport.launch(Seed(bridge: stub.url, fakeDictation: ["partials": ["one"], "every": 0.4]), orientation: wide ? .landscapeLeft : .portrait)
+        var seed = Seed(bridge: stub.url, fakeDictation: ["partials": ["one"], "every": 0.4])
+        seed.defaults["handsFreeOffered"] = false
+        let app = UITestSupport.launch(seed, orientation: wide ? .landscapeLeft : .portrait)
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
         showChat(app)
         XCTAssertTrue(app.webViews.switches["Speak"].firstMatch.waitForExistence(timeout: 10), "Speak is there")

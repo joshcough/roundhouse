@@ -6,7 +6,7 @@ module Test.NativeChatSpec where
 import Prelude
 
 import Bridge.Native as Native
-import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, dictationSend, handsFreeMessage, handsFreeSpeak, maxDraft)
+import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, dictationSend, handsFreeEnd, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.ChatHelpers (SendPlan(..), VoicePlan(..), dictatedDraft, sendPlan, sendWaitMs, sendsAgain, voiceBusy, voiceGoing, voiceLong, voiceOffered, voicePlan)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
@@ -172,6 +172,8 @@ spec = describe "the app's native chat pieces (step 4)" do
     decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"spoke\",\"id\":\"n7\"}") `shouldEqual` Just (HFSpoke "n7")
     decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"spoke\"}") `shouldEqual` Nothing
     decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"ended\",\"why\":\"the app left the screen\"}") `shouldEqual` Just (HFEnded "the app left the screen")
+    decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"stage\",\"text\":\"hearing\"}") `shouldEqual` Just (HFStage "hearing")
+    stringify (handsFreeEnd "you said stop") `shouldEqual` "{\"v\":1,\"op\":\"handsfree\",\"action\":\"end\",\"why\":\"you said stop\"}"
     decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"bargeIn\"}") `shouldEqual` Just HFBargeIn
     decodeHandsFreeEvent (j "{\"kind\":\"handsfree\",\"event\":\"approve\"}") `shouldEqual` Nothing
     decodeHandsFreeEvent (j "{\"kind\":\"dictation\",\"event\":\"heard\"}") `shouldEqual` Nothing

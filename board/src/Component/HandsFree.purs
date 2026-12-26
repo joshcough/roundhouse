@@ -21,7 +21,8 @@ module Component.HandsFree
   , normal
   , cardWords
   , holdWords
-  , stateLine
+  , Line
+  , lineOf
   ) where
 
 import Prelude
@@ -63,7 +64,9 @@ instance Show Item where
   show = itemId
 
 -- | Inputs. Times come with `step`'s `now`. `Words`: are dictated words in the box now. `Heard`: the app ended an
--- | utterance at a pause (its cleaned words). `Silence`: the engine ended with nothing heard.
+-- | utterance at a pause (its cleaned words). `Silence`: the engine ended with nothing heard. `Stage`: what the app's
+-- | microphone does now (permission, opening, listening, hearing, ending; to-do #3255). `Dismiss`: he touched the line that
+-- | says why it is off.
 data Input
   = SwitchOn { cards :: Array QuestionCard, holds :: Array Hold, newestNoteT :: Number }
   | SwitchOff
@@ -74,6 +77,8 @@ data Input
   | Words Boolean
   | Heard String
   | Silence
+  | Stage String
+  | Dismiss
   | SendOk
   | SendFailed String
   | AnswerOk String
@@ -108,6 +113,7 @@ instance Show Effect where
 
 type Model =
   { phase :: Phase
+  , stage :: String -- the app's last Stage while it listens ("": none yet)
   , since :: Number -- when this phase began
   , baseT :: Number -- the newest note at switch-on: nothing older is read
   , read :: Array String -- item ids read or queued this session
@@ -127,17 +133,16 @@ type Config =
   , sendMax :: Number -- a send or an answer that takes longer ends hands-free
   , speakMax :: Number -- one item read for longer counts as read
   , quietMax :: Number -- nothing heard or read for this long ends hands-free
-  , stoppedFor :: Number -- "Hands-free is off: why" shows this long
   , falseBargeIn :: Number -- a barge-in with nothing said in this long was the voice's own echo
   }
 
 config :: Config
-config = { waitMax: 90000.0, sendMax: 30000.0, speakMax: 120000.0, quietMax: 300000.0, stoppedFor: 6000.0, falseBargeIn: 3000.0 }
+config = { waitMax: 90000.0, sendMax: 30000.0, speakMax: 120000.0, quietMax: 300000.0, falseBargeIn: 3000.0 }
 
 type Step = { model :: Model, effects :: Array Effect }
 
 idle :: Model
-idle = { phase: Idle, since: 0.0, baseT: 0.0, read: [], queue: [], reading: Nothing, card: Nothing, words: false, quietSince: 0.0, falseBargeIns: 0, reread: [], unanswered: false, bargeOk: false }
+idle = { phase: Idle, stage: "", since: 0.0, baseT: 0.0, read: [], queue: [], reading: Nothing, card: Nothing, words: false, quietSince: 0.0, falseBargeIns: 0, reread: [], unanswered: false, bargeOk: false }
 
 -- | On: anything but Idle and Stopped (the microphone or the voice may be in use).
 active :: Model -> Boolean
@@ -157,10 +162,11 @@ step :: Config -> Number -> Input -> Model -> Step
 step cfg now input m = case m.phase, input of
   Idle, SwitchOn o -> switchOn o
   Stopped _, SwitchOn o -> switchOn o
-  Stopped _, Tick | now - m.since >= cfg.stoppedFor -> same (m { phase = Idle, since = now })
+  Stopped _, Dismiss -> same (m { phase = Idle, since = now })
   Idle, _ -> same m
   Stopped _, _ -> same m
   _, SwitchOn _ -> same m
+  _, Stage w -> same (m { stage = w })
   _, SwitchOff -> stop ""
   _, Tap -> stop "you touched the screen"   -- UI review 5: the reason, as for a stop word
   _, Key -> stop "you pressed a key"
@@ -227,11 +233,11 @@ step cfg now input m = case m.phase, input of
     | trim t == "" = go m [ Listen ]
     -- code review 10: an option called "Stop" is that option while its card waits
     | Just c <- m.card, Just label <- find (\l -> normal l == normal t) (optionLabels c) =
-        go (m { phase = Sending, words = false, quietSince = now }) [ Quiet, ClearDraft, AnswerCard { card: c, label } ]
+        go (m { phase = Sending, stage = "listening", words = false, quietSince = now }) [ Quiet, ClearDraft, AnswerCard { card: c, label } ]
     | isStop t = stop "you said stop" `with` [ ClearDraft ]
     | Just c <- m.card, Just label <- matchOption (optionLabels c) t =
-        go (m { phase = Sending, words = false, quietSince = now }) [ Quiet, ClearDraft, AnswerCard { card: c, label } ]
-    | otherwise = go (m { phase = Sending, words = false, quietSince = now }) [ Quiet, SendText (trim t) ]
+        go (m { phase = Sending, stage = "listening", words = false, quietSince = now }) [ Quiet, ClearDraft, AnswerCard { card: c, label } ]
+    | otherwise = go (m { phase = Sending, stage = "listening", words = false, quietSince = now }) [ Quiet, SendText (trim t) ]
 
   isStop t = stopPhrase t
 
@@ -409,18 +415,33 @@ holdWords h =
   in
     "Claude needs permission. " <> trim what <> ". Allow or deny it on the screen. Hands-free is off."
 
--- | The row's state line (Nothing when off and nothing to say).
-stateLine :: Model -> Maybe String
-stateLine m = case m.phase of
+-- | The one line that says what hands-free is doing now (to-do #3255; Nothing: it is off and has nothing to say). `level`:
+-- | with the little bar the microphone moves. `off`: it ended, and why; the line stays until he touches it or turns
+-- | hands-free on again. His words are in the box right under it as they come.
+type Line = { text :: String, level :: Boolean, off :: Boolean }
+
+lineOf :: Model -> Maybe Line
+lineOf m = case m.phase of
   Idle -> Nothing
   Stopped "" -> Nothing
-  Stopped why -> Just ("Hands-free is off: " <> why <> ".")
-  Listening -> Just (if isJust m.card then "Listening: say an option or its number…" else "Listening…")
-  Sending -> Just "Sending…"
-  Waiting -> Just "Waiting for Claude…"
-  Interrupted -> Just "Stopped reading. Listening…"
-  Speaking -> Just case m.reading of
-    Just (QuestionItem _) -> "Reading the question…"
+  Stopped why -> Just { text: "Hands-free is off: " <> why <> ".", level: false, off: true }
+  Sending -> say "Sending…"
+  Speaking -> say case m.reading of
+    Just (QuestionItem _) -> "Reading the question that waits for you…"
     Just (HoldItem _) -> "Reading the permission card. Allow or Deny needs your tap…"
     Just (SayItem t) -> t
-    _ -> "Reading Claude's answer…"
+    _ -> "Reading the answer…"
+  _ -> case m.stage of
+    "permission" -> say "Allow the microphone, and it begins…"
+    "ending" -> say "Sending in a moment…"
+    "hearing" -> Just { text: "Hearing you…", level: true, off: false }
+    "listening" -> Just { text: listening, level: true, off: false }
+    _ | m.phase == Listening -> say "Turning the microphone on…"
+    _ -> say listening
+  where
+  say t = Just { text: t, level: false, off: false }
+  listening = case m.phase of
+    Waiting -> "Waiting for Claude…"
+    Interrupted -> "Stopped reading. Listening…"
+    _ | isJust m.card -> "Listening. Say an option or its number."
+    _ -> "Listening. Talk now."

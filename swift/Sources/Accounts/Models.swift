@@ -69,7 +69,7 @@ public struct MacSet: Codable, Equatable, Sendable {
     /// changed stays out.
     mutating func join(_ records: [MacRecord]) {
         for r in records where !r.address.isEmpty {
-            if let i = macs.firstIndex(where: { $0.id == r.id }) ?? macs.firstIndex(where: { $0.address == r.address }) {
+            if let i = macs.firstIndex(where: { $0.id == r.id }) ?? macs.firstIndex(where: { Self.sameAddress($0.address, r.address) }) {
                 if r.changed > macs[i].changed { let id = macs[i].id; macs[i] = r; macs[i].id = id }
             } else if let gone = forgotten[r.id], gone >= r.changed {
                 continue
@@ -78,6 +78,17 @@ public struct MacSet: Codable, Equatable, Sendable {
                 macs.append(r)
             }
         }
+    }
+
+    /// "HTTP://Desk:8787/" and "http://desk:8787" are one Mac. No address is never the same as another.
+    public static func sameAddress(_ a: String, _ b: String) -> Bool {
+        func plain(_ s: String) -> String {
+            var t = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            while t.hasSuffix("/") { t.removeLast() }
+            return t
+        }
+        let p = plain(a)
+        return !p.isEmpty && p == plain(b)
     }
 
     mutating func dropOldMarkers(now: Date) { forgotten = forgotten.filter { now.timeIntervalSince($0.value) < Self.markerLife } }

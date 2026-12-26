@@ -856,8 +856,29 @@ export function changeWatch({read, send, now = () => Date.now(), checkMs = PUSH_
       if (fresh) { await check(); timer = setInterval(check, checkMs); timer.unref && timer.unref(); }
     },
     watching: () => !!timer && now() <= until,
+    wanted: () => now() <= until, // asked for and not over yet, its first look at the paths included
     check,
     stop() { until = 0; if (timer) clearInterval(timer); timer = null; },
+  };
+}
+
+// Whose watch it is: one per pairing AND app. Two apps of one device can share a pairing, and each reads the board as
+// itself; with one watch per pairing the second app's `watch` ended the first one's, which then never heard `changed`.
+// make(pid, app) answers a changeWatch. A watch that ran out goes when another starts; at most maxApps a device (each one
+// reads the board's paths every 2 s), the one renewed longest ago goes first.
+export function watchBook(make, {maxApps = 8} = {}) {
+  const devices = new Map(); // pid → Map(app → changeWatch), the last renewed at the end
+  return {
+    watch(pid, app) {
+      if (!devices.has(pid)) devices.set(pid, new Map());
+      const apps = devices.get(pid), w = apps.get(app) || make(pid, app);
+      apps.delete(app);
+      for (const [a, x] of apps) if (!x.wanted() || apps.size >= maxApps) { x.stop(); apps.delete(a); }
+      apps.set(app, w);
+      return w.watch();
+    },
+    apps: pid => [...(devices.get(pid) || new Map()).keys()],
+    forget(pid) { for (const w of (devices.get(pid) || new Map()).values()) w.stop(); devices.delete(pid); },
   };
 }
 

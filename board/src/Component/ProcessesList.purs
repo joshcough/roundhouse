@@ -132,24 +132,22 @@ counts ps = joinWith " · " (catMaybes [ count "bad" "left over", count "warn" "
 trouble :: Array Process -> Boolean
 trouble = any (\p -> elem (toneOf p) [ "bad", "warn" ])
 
--- | On a job's own line: a test of it went quiet ("Test quiet for 19m"), else its test waits in line ("In line for a
--- | test: 2nd · waiting 6m"), the one furthest ahead.
+-- | On a job's own line, in few words (a phone's line has room for no more): a test of it went quiet ("Test quiet 19m"),
+-- | else its test waits in line ("2nd in line"), the one furthest ahead. `spoken` is the whole sentence.
 lineFor :: Number -> Maybe Processes -> String -> Maybe { text :: String, spoken :: String, tone :: String }
 lineFor now ps id = case find (\x -> x.quiet && mine x) (maybe [] shownProcesses ps) of
-  Just q -> Just (said "orange" ("Test quiet for " <> since now q.quietSince))
-  Nothing -> said "grey" <$> inLine now ps id
+  Just q -> Just { text: "Test quiet " <> since now q.quietSince, spoken: "Test quiet for " <> since now q.quietSince, tone: "orange" }
+  Nothing -> (\p -> { text: maybe "In line to test" (\n -> nth n <> " in line") p.place, spoken: inLine now p, tone: "grey" }) <$> find waits (maybe [] shownProcesses ps)
   where
   mine x = maybe false (\j -> j.id == id) x.job
-  said tone t = { text: t, spoken: t, tone }
+  waits x = x.state == "waiting" && mine x
 
 -- | What came of a Stop, by name: its row is gone by then.
 stoppedText :: Maybe Processes -> String -> String
 stoppedText ps id = maybe "Stopped." (\p -> let b = bit false 0.0 p in "Stopped: " <> b.about <> " · " <> b.title) (find (\p -> p.id == id) (maybe [] _.list ps))
 
-inLine :: Number -> Maybe Processes -> String -> Maybe String
-inLine now ps id = do
-  p <- find (\x -> x.state == "waiting" && maybe false (\j -> j.id == id) x.job) (maybe [] shownProcesses ps)
-  pure ("In line for a test: " <> joinWith " · " (filter (_ /= "") [ maybe "" nth p.place, waited now p ]))
+inLine :: Number -> Process -> String
+inLine now p = "In line for a test: " <> joinWith " · " (filter (_ /= "") [ maybe "" nth p.place, waited now p ])
 
 -- | A process in the Work tab's one open Stop question (State.stopAsk), beside the rows' ids.
 stopKey :: String -> String

@@ -78,4 +78,5 @@ function cli(argv, env) {
   }
   return d.exit;
 }
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv.includes("--status")) process.exit(cli(process.argv.slice(2), process.env));
+// loaded as a reporter, argv[1] is node --test's first pattern ("tests/*.test.mjs"), not a file
+if (process.argv.includes("--status") && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(cli(process.argv.slice(2), process.env));

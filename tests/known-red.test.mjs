@@ -61,11 +61,17 @@ test("outer", async t => { await t.test("inner", () => { throw new Error("no"); 
 test("later", {todo: true}, () => { throw new Error("no"); }); test("off", {skip: true}, () => {});
 `);
   const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-reporter-destination=stdout", "--test-reporter=./tools/known-red.mjs", "--test-reporter-destination=" + out, f], {cwd: ROOT, env, encoding: "utf8"});
+  const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-reporter-destination=stdout", "--test-reporter=./tools/known-red.mjs", "--test-reporter-destination=" + out, path.join(dir, "*.test.mjs")], {cwd: ROOT, env, encoding: "utf8"});
   assert.equal(r.status, 1, r.stderr);
   const got = readFailed(fs.readFileSync(out, "utf8"));
   assert.equal(got.complete, true);
   assert.deepEqual(got.failed.map(x => [x.name, path.basename(x.file)]), [["bad", "x.test.mjs"], ["outer", "x.test.mjs"]]);
+  // the second half, as the workflow calls it, with no gh to ask: red stays red, green stays green
+  const cli = status => spawnSync(process.execPath, ["tools/known-red.mjs", "--status", String(status), "--failed", out, "--out", path.join(dir, "red-tests.json")], {cwd: ROOT, env: {PATH: "/nonexistent", RUNNER_TEMP: dir}, encoding: "utf8"});
+  assert.equal(cli(1).status, 1);
+  assert.match(cli(1).stdout, /::error title=Failed test::.*x\.test\.mjs > bad/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "red-tests.json"), "utf8")).map(x => x.name), ["bad", "outer"]);
+  assert.equal(cli(0).status, 0);
 });
 
 test("the workflow: every shard goes through it, only a push to main leaves its failures, and the token is read-only", () => {

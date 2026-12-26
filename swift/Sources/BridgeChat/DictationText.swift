@@ -228,9 +228,42 @@ public enum DictationText {
         return r
     }
 
-    /// The host's fix-ups first, then the stored extras, then the shared ones.
+    // MARK: "slash" said as a word (to-do #3249)
+
+    /// The recognizer writes the spoken word slash as the sign, and glues it to the word before: "like/was literally going to
+    /// be a top hat". Where the word after it can only follow a word (a verb such as "was", or "and"), and in "the/command",
+    /// the word comes back: "like slash was". Every other sign stays, for there it may be meant: and/or, his/her, is/was, 24/7,
+    /// a date, a fraction, a path, an address, "/clear". Only the sign is ever replaced, so no word can be lost.
+    public static func slashWord(_ s: String) -> String {
+        guard s.contains("/") else { return s }
+        var out = s
+        let all = slashSign.matches(in: s, range: NSRange(s.startIndex..., in: s))
+        for m in all.reversed() {   // from the end: the ranges before stay right
+            guard let sign = Range(m.range(at: 2), in: s), let after = Range(m.range(at: 3), in: s) else { continue }
+            let left = Range(m.range(at: 1), in: s).map { plain(s[$0]) } ?? "", right = plain(s[after])
+            let verb = slashVerbs.contains(right)
+            guard (verb && !slashVerbs.contains(left)) || (right == "and" && left != "or" && left != "and")
+                || (articles.contains(left) && (right == "command" || right == "commands")) else { continue }
+            let before = s[..<sign.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            let opens = left.isEmpty && (before.last.map { ".!?".contains($0) } ?? true)   // "/Was a guitar player": it began the sentence
+            var word = String(s[after])
+            if opens { word = word.prefix(1).lowercased() + word.dropFirst() }
+            out.replaceSubrange(sign.lowerBound..<after.upperBound, with: (left.isEmpty ? "" : " ") + (opens ? "Slash " : "slash ") + word)
+        }
+        return out
+    }
+    /// One sign between two whole words, or before one: nothing of a path, an address or a number touches either word.
+    private static let slashSign = try! NSRegularExpression(
+        pattern: "(?<![^\\s\"“(])(\\p{L}[\\p{L}'’]*)?(/)(\\p{L}[\\p{L}'’]*)(?=$|[\\s\"”),;:!?]|\\.(?:\\s|$))")
+    /// Verbs that are nothing else (not "can" or "will": a bottle/can, a trust/will).
+    private static let slashVerbs: Set<String> = ["was", "is", "were", "are", "has", "have", "had", "would", "could", "should", "did", "does",
+        "wasn't", "isn't", "weren't", "aren't", "hasn't", "haven't", "hadn't", "wouldn't", "couldn't", "shouldn't", "didn't", "doesn't", "won't", "can't"]
+    private static let articles: Set<String> = ["the", "a", "this", "that"]
+    private static func plain(_ w: Substring) -> String { w.lowercased().replacingOccurrences(of: "’", with: "'") }
+
+    /// The host's fix-ups first, then the stored extras, then the shared ones; "slash" as a word before them all.
     public static func fixUp(_ s: String, extra: [FixUp] = [], defaults: UserDefaults = .standard) -> String {
-        (extra.compactMap(cachedRule) + userFixUps(defaults).compactMap(cachedRule) + sharedRules).reduce(s) { t, r in
+        (extra.compactMap(cachedRule) + userFixUps(defaults).compactMap(cachedRule) + sharedRules).reduce(slashWord(s)) { t, r in
             r.0.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: r.1)
         }
     }

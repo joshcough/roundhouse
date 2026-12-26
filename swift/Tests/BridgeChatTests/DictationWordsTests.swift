@@ -284,6 +284,42 @@ final class DictationWordsTests: XCTestCase {
         _ = t.take("install the latest", final: false, start: 0, end: 1)
         XCTAssertEqual(t.take("Install the latest app.", final: true, start: 0, end: 1), "Install the latest app.", "the same sound: the final one wins")
     }
+
+    // MARK: "slash" said as a word (to-do #3249)
+
+    /// What the recognizer wrote (the first two are real ones; the rest came from `say` clips through tools/dictation-replay.sh's test).
+    func testSlashStaysAWordInASentence() {
+        for (heard, meant) in [
+            ("corrupted versions of guitar bosses like/and Paul Gilbert", "corrupted versions of guitar bosses like slash and Paul Gilbert"),
+            ("The other one like/was literally going to just be a top hat", "The other one like slash was literally going to just be a top hat"),
+            ("/Was a guitar player in the 80s", "Slash was a guitar player in the 80s"),
+            ("I saw him. /Is he good?", "I saw him. Slash is he good?"),
+            ("Then use the/command and tell me", "Then use the slash command and tell me"),
+            ("I think/isn’t that good.", "I think slash isn’t that good."),
+            ("like/and Paul, and like/was", "like slash and Paul, and like slash was"),
+        ] { XCTAssertEqual(DictationText.slashWord(heard), meant) }
+        XCTAssertEqual(DictationText.fixUp("like/was on get hub"), "like slash was on GitHub", "while he talks")
+        XCTAssertEqual(DictationText.clean("like/was here"), "like slash was here", "and at the end")
+    }
+
+    /// Meant as the sign, or not sure: left as it is.
+    func testASlashThatIsASignStays() {
+        for s in ["choose red and/or blue", "one or/and the other", "his/her name", "he/she", "It is open 24/7", "on 12/26/2026", "3/4 time", "1/2",
+                  "the is/was question", "has/have", "user/home/music", "src/and/or", "/clear to the terminal and then/compact", "/clear", "/is/it", "input/output",
+                  "https://example.com/was here", "example.com/and", "docs/was.md", "~/is", "a bottle/can", "a trust/will", "than/play today", "like / was", "AC/DC", "/", "a/", "", "no sign"] { XCTAssertEqual(DictationText.slashWord(s), s) }
+    }
+
+    /// Only signs change: every word before is there after, in order, and a second pass changes nothing.
+    func testSlashNeverLosesAWord() {
+        let bits = ["like", "/", "and", "was", "/Was", "the/command", "the", "24/7", "his/her", ".", "Paul", "isn't", "a/b/c", "“is”"]
+        func words(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init).filter { $0 != "slash" } }
+        for a in bits { for b in bits { for c in bits { for gap in ["", " "] {
+            let s = [a, b, c].joined(separator: gap), t = DictationText.slashWord(s)
+            XCTAssertEqual(words(t), words(s), s)
+            XCTAssertEqual(DictationText.slashWord(t), t, s)
+            XCTAssertEqual(s.filter { $0 == "/" }.count, t.filter { $0 == "/" }.count + t.lowercased().components(separatedBy: "slash").count - 1, "each sign is a sign or its word: \(s)")
+        } } } }
+    }
 }
 
 import Speech

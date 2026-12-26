@@ -1,6 +1,6 @@
 // To-do #2244 ("Chat is almost unusable when the keyboard comes up. I get two rows of text"): on a phone, while he types
 // in the message box, the board gives the room to the messages and the box. The page gets a class, `phone-typing`, and
-// board.css hides the header, the lane bar with the Project row, All / Starred and the Hands-free row while it is on;
+// board.css hides the header, the lane bar with the Project row, All / Starred and the hands-free button while it is on;
 // they come back when the box lets go. The page is sized to the visual viewport (what the keyboard leaves), measured
 // here and handed to the CSS as --vvh / --vvt (the CSSOM: the board's CSP refuses a style attribute, not this).
 // When the keyboard goes down and the box still has the focus (the keyboard's ✓ on an iPhone), the box lets go, so

@@ -23,6 +23,28 @@ export const shellImpl = () => !!nativeHandler();
 // A hook for board.css (the app's start script adds it too).
 export const markApp = () => { try { document.documentElement.classList.add("nr-app"); } catch (_) { /* no document */ } };
 
+// To-do #3256: is the page's own Stop on the screen, where a finger can press it? The app asks while its microphone is on
+// (MicSign in BoardShell.swift) and shows its own Stop under the page only when this says no, or nothing. Three points of
+// the button must be inside the visible window with nothing drawn over them: a sheet, a menu, another lane, a scroll.
+export const stopSeen = () => {
+  try {
+    const v = globalThis.visualViewport, w = globalThis.innerWidth, h = globalThis.innerHeight;
+    const [l, t, r, b] = v ? [v.offsetLeft, v.offsetTop, v.offsetLeft + v.width, v.offsetTop + v.height] : [0, 0, w, h];
+    return [...document.querySelectorAll('[data-mic-stop="1"]')].some(e => {
+      if (e.disabled) return false;
+      const x = e.getBoundingClientRect();
+      if (!(x.width > 0 && x.height > 0)) return false;
+      return [.2, .5, .8].every(k => {
+        const px = x.left + x.width * k, py = x.top + x.height * k;
+        if (px < l || px > r || py < t || py > b) return false;
+        const hit = document.elementFromPoint(px, py);
+        return !!hit && e.contains(hit);
+      });
+    });
+  } catch (_) { return false; }
+};
+export const installStopSeen = () => { globalThis.nrStopSeen = stopSeen; };
+
 // To-do #3096: board.css shows the microphone beside every Reply only with this class.
 export const showVoiceReply = () => { try { document.documentElement.classList.add("voice-reply"); } catch (_) { /* no document */ } };
 

@@ -444,6 +444,17 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
+    /// To-do #3256: can he see and press the page's own Stop now (`nrStopSeen`, board/src/Bridge/Native.js)? A page that is not
+    /// loaded, knows nothing of it or fails says no; one that is stuck never answers (MicSign waits only so long).
+    static let stopSeenScript = "typeof nrStopSeen === \"function\" && nrStopSeen() === true"
+    func stopSeen(_ answer: @escaping @MainActor (Bool) -> Void) {
+        guard loaded else { return answer(false) }
+        webView.evaluateJavaScript(Self.stopSeenScript, in: nil, in: .page) { r in
+            let seen = (try? r.get()) as? Bool ?? false
+            MainActor.assumeIsolated { answer(seen) }
+        }
+    }
+
     /// To-do #3071: where a card is answered on this device (BoardNative.cardsScript), told on every change and on the
     /// page's hello: it listens only then, which can be before or after didFinish (as sendSettings).
     @ObservationIgnored var cardsScript: String? { didSet { if cardsScript != oldValue { tellCards() } } }
@@ -603,8 +614,8 @@ struct BoardWebView: UIViewRepresentable {
 
 /// The app's window on the iPad, the iPhone and a Mac on another machine's bridge: the bundled board inside the safe area
 /// (and above the keyboard), with native pieces bottom-left (no gear: Settings are the board's, to-do #352): a capsule when Allow / Deny cards wait
-/// (opens them in a sheet, as the board's own card buttons do), the Listening capsule with Stop while the app's
-/// dictation runs (step 4), and the token line. RoundhouseUI tokens:
+/// (opens them in a sheet, as the board's own card buttons do), a capsule with Stop while the microphone is on and the
+/// page's own Stop cannot be seen (MicSign, to-do #3256), and the token line. With nothing to show it has no height. RoundhouseUI tokens:
 /// `panel` with a 1px `grid` line, `radius-md`, no shadow; `text` words, `accent` buttons; every target at least 44 pt.
 struct BoardShellView: View {
     let model: AIWindowModel
@@ -615,6 +626,8 @@ struct BoardShellView: View {
     @State private var dictation: BoardDictation?
     /// Story #323: hands-free (the page's loop asks; this listens, speaks and ends it).
     @State private var handsFree: BoardHandsFree?
+    /// To-do #3256: is the native Stop needed (the page's own cannot be seen)?
+    @State private var micSign = MicSign()
     @State private var cards = false
     /// Allow or Deny pressed on a relay card's notification (to-do #337): the cards sheet opens on it and starts it.
     @State private var openCard: PushOpenCard?
@@ -655,7 +668,7 @@ struct BoardShellView: View {
 
     var body: some View {
         let shows = Self.strip(keyboardUp: keyboard.up, phone: UIDevice.current.userInterfaceIdiom == .phone,
-                               stopSign: handsFree?.on == true || dictation?.listening == true)
+                               stopSign: micSign.shows)
         // P3-R9: the native row is a strip under the board, never over its composer (attach, Speak, Send)
         VStack(spacing: 0) {
             ZStack {
@@ -665,7 +678,7 @@ struct BoardShellView: View {
             // to-do #352: no gear and no profile chip here: Settings (Profiles first) and the chip are the board's
             HStack(spacing: 8) {
                 if shows == .all {
-                    CardsButton(monitor: model.monitor, link: link) { openCards() }   // to-do #3071: one button, wherever they are answered
+                    CardsButton(monitor: model.monitor, link: link) { openCards() }.padding(.vertical, Self.stripPad)   // to-do #3071: one button, wherever they are answered
                     if link.updateNeeded {   // to-do #333: the bridge is newer than this app's relay protocol
                         Button { relay = true } label: {
                             Label("Update the app", systemImage: "arrow.down.app").font(.subheadline.weight(.semibold))
@@ -673,7 +686,7 @@ struct BoardShellView: View {
                                 .padding(.horizontal, 14).frame(minHeight: 44)
                                 .background(RoundhouseTheme.accent, in: RoundedRectangle(cornerRadius: 10))
                         }
-                        .accessibilityIdentifier("shell.updateApp")
+                        .accessibilityIdentifier("shell.updateApp").padding(.vertical, Self.stripPad)
                     }
                     if RelayBoard.on(), let words = Self.relayWords(trouble: link.trouble, reconnecting: link.reconnecting) {
                         // to-do #402: which road failed and why, or that a new socket is on its way; never a silent failure
@@ -682,7 +695,7 @@ struct BoardShellView: View {
                                 .lineLimit(2).multilineTextAlignment(.leading)
                                 .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
                         }
-                        .accessibilityIdentifier("shell.relayTrouble")
+                        .accessibilityIdentifier("shell.relayTrouble").padding(.vertical, Self.stripPad)
                     }
                     if RelayBoard.mode() == .auto, roads.road == .relay, link.trouble == nil, !link.reconnecting {
                         // to-do #477: the automatic road took the relay (the Mac's address does not answer on this network)
@@ -691,10 +704,10 @@ struct BoardShellView: View {
                                 .padding(.horizontal, 12).frame(minHeight: 44).background(chip)
                         }
                         .accessibilityLabel("Using the relay: the Mac's address does not answer on this network")
-                        .accessibilityIdentifier("shell.road")
+                        .accessibilityIdentifier("shell.road").padding(.vertical, Self.stripPad)
                     }
                 }
-                if handsFree?.on == true {   // story #323: the whole hands-free session has a native sign he can stop
+                if micSign.shows, handsFree?.on == true {   // story #323: so has the whole hands-free session
                     Button { handsFree?.end(why: "") } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "waveform").foregroundStyle(RoundhouseTheme.accent).symbolEffect(.pulse)
@@ -704,8 +717,8 @@ struct BoardShellView: View {
                         .font(.subheadline).padding(.horizontal, 12).frame(minHeight: 44).background(chip)
                     }
                     .accessibilityLabel("Hands-free is on. Stop hands-free")
-                    .accessibilityIdentifier("shell.handsfree")
-                } else if dictation?.listening == true {   // the microphone is never on without a native sign he can stop
+                    .accessibilityIdentifier("shell.handsfree").padding(.vertical, Self.stripPad)
+                } else if micSign.shows, dictation?.listening == true {   // the microphone is never on without a Stop he can see: the page's, else this one
                     Button { dictation?.stop() } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "mic.fill").foregroundStyle(BoardNative.bad).symbolEffect(.pulse)
@@ -715,7 +728,7 @@ struct BoardShellView: View {
                         .font(.subheadline).padding(.horizontal, 12).frame(minHeight: 44).background(chip)
                     }
                     .accessibilityLabel("Listening. Stop dictation")
-                    .accessibilityIdentifier("shell.listening")
+                    .accessibilityIdentifier("shell.listening").padding(.vertical, Self.stripPad)
                 }
                 if shows == .all, model.monitor.halt == .token {   // the bridge refused the profile's token (or wants one): the board's Settings
                     Button { page?.evaluate(BoardSettings.openScript) } label: {
@@ -725,12 +738,13 @@ struct BoardShellView: View {
                         }
                         .font(.footnote).padding(.horizontal, 12).frame(minHeight: 44).background(chip)
                     }
-                    .accessibilityIdentifier("shell.token")
+                    .accessibilityIdentifier("shell.token").padding(.vertical, Self.stripPad)
                 }
                 Spacer(minLength: 0)
             }
-            // nothing to show (the keyboard up): no height at all; the strip stays in the tree for its Attach menu
-            .padding(.horizontal, 8).padding(.vertical, shows == .nothing ? 0 : 6)
+            // to-do #3256: the room above and under is each button's own (stripPad), so nothing to show is no height at all;
+            // the strip stays in the tree for its Attach menu
+            .padding(.horizontal, 8)
             .background(RoundhouseTheme.background.ignoresSafeArea(edges: .bottom))
             .confirmationDialog("Attach", isPresented: $attachMenu, titleVisibility: .hidden) {
                 if attachShot != nil {
@@ -779,9 +793,10 @@ struct BoardShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: AppProfiles.switchedByPush)) { _ in reloadIfChanged() }
         // story #512: he pressed the device's screenshot buttons (the system's own picture goes to Photos as always)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in takeScreenshot() }
+        .onChange(of: handsFree?.on == true || dictation?.listening == true) { _, on in micSign.microphone(on: on) }
         .onAppear {
             guard page == nil else { return }
-            let p = BoardShellPage(dictation: BoardDictation.offered, handsFree: BoardHandsFree.offered)
+            let p = BoardShellPage(dictation: BoardDictation.offered, handsFree: BoardHandsFree.offered())
             let d = BoardDictation.make(refiner: model.refiner)
             let h = BoardHandsFree.make(dictation: d)
             h.send = { [weak p] js in p?.evaluate(js) }
@@ -810,10 +825,11 @@ struct BoardShellView: View {
                     }
                 }
             }
+            micSign.ask = { [weak p] answer in if let p { p.stopSeen(answer) } else { answer(false) } }
             page = p; dictation = d; handsFree = h
             loadedFor = Self.bridgeKey(); p.load()
         }
-        .onDisappear { ShellRouter.shared.run = nil; handsFree?.end(why: nil); dictation?.cancel() }
+        .onDisappear { ShellRouter.shared.run = nil; handsFree?.end(why: nil); dictation?.cancel(); micSign.microphone(on: false) }
         // story #323: a native sheet over the chat ends hands-free (as Chat leaving the screen does)
         .onChange(of: cards) { if cards { handsFree?.end(why: "a sheet opened") } }
         .onChange(of: relay) { if relay { handsFree?.end(why: "a sheet opened") } }
@@ -865,9 +881,11 @@ struct BoardShellView: View {
 
     /// What the strip under the board shows (to-do #2251). On an iPhone with the keyboard up the strip (Via relay and the
     /// other chips, about 60 pt) sat between the board's message box and the keyboard: it steps aside then, and comes
-    /// back when the keyboard goes down. The one exception is the Hands-free or Listening sign: the microphone is never on
-    /// without a native sign he can stop. An iPad keeps the strip as it was.
+    /// back when the keyboard goes down. The one exception is the Hands-free or Listening sign, which shows only while the
+    /// page's own Stop cannot be seen (MicSign). An iPad keeps the strip as it was.
     enum StripShows: Equatable { case all, stopSignOnly, nothing }
+    /// Above and under each button of the strip.
+    static let stripPad: CGFloat = 6
     static func strip(keyboardUp: Bool, phone: Bool, stopSign: Bool) -> StripShows {
         guard phone, keyboardUp else { return .all }
         return stopSign ? .stopSignOnly : .nothing
@@ -936,6 +954,63 @@ struct BoardShellView: View {
     private var chip: some View {
         RoundedRectangle(cornerRadius: 10).fill(RoundhouseTheme.panel)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(RoundhouseTheme.grid, lineWidth: 1))
+    }
+}
+
+/// To-do #3256: the native Stop under the board ("redundant because there's another stop button right above it"). While the
+/// microphone is on, the page is asked twice a second whether its own Stop is on the screen. The native one shows only when
+/// it is not (Chat scrolled away or covered, another panel, a page that does not answer), so a running microphone can always
+/// be stopped, and it goes as soon as the page's is seen. It waits a moment first: the page draws its Stop just after the
+/// microphone comes on, and a busy page answers late, and neither may move the chat.
+@MainActor @Observable
+final class MicSign {
+    private(set) var shows = false
+    /// Asks the page; the view sets it.
+    @ObservationIgnored var ask: (@escaping @MainActor (Bool) -> Void) -> Void = { $0(false) }
+    @ObservationIgnored var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
+    /// Seconds: between two asks; of "no" before the sign shows; of no answer at all before it shows.
+    static let every = 0.5, unseen = 0.8, silent = 2.5
+    @ObservationIgnored private var run = 0          // one microphone session; an answer to an older one counts for nothing
+    @ObservationIgnored private var seenAt = 0.0
+    @ObservationIgnored private var askedAt: Double?  // an ask still without an answer
+    @ObservationIgnored private var saidNo = false
+    @ObservationIgnored private var clock: Task<Void, Never>?
+
+    func microphone(on: Bool) {
+        clock?.cancel(); clock = nil
+        run += 1
+        askedAt = nil; saidNo = false; seenAt = now()
+        if shows { shows = false }
+        guard on else { return }
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.tick()
+                try? await Task.sleep(for: .seconds(Self.every))
+            }
+        }
+    }
+
+    /// One ask at a time, then what is known now. Tests call it.
+    func tick() {
+        if askedAt == nil {
+            askedAt = now()
+            let mine = run
+            ask { [weak self] seen in
+                guard let self, self.run == mine else { return }
+                self.askedAt = nil
+                self.saidNo = !seen
+                if seen { self.seenAt = self.now() }
+                self.settle()
+            }
+        }
+        settle()
+    }
+
+    private func settle() {
+        let t = now() - seenAt
+        let needed = (saidNo && t >= Self.unseen) || (askedAt.map { now() - $0 >= Self.silent } ?? false)
+        if shows != needed { shows = needed }
     }
 }
 

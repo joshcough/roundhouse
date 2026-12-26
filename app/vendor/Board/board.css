@@ -3039,6 +3039,22 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 .process-cmd { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .process .links .fact { gap: 0 8px; } .process .links .fact .k { flex-basis: 100%; } .process .links .fact + .fact { margin-top: 6px; } /* every fact under its word: none beside it */
 @container work-rows (max-width: 480px) { .process .slim-alert { order: 0; } .process .slim-owner { order: 4; } }
+/* to-do #3300: the new versions that wait, one line under the stories; opened, by device with Install */
+.installs:not(.quiet) .bg-jobs-toggle .bg-jobs-chev { color: var(--accent); }
+.installs .bg-jobs-toggle { flex-wrap: nowrap; }
+.installs.quiet .bg-jobs-name { font-weight: 500; color: #929CC2; }
+.installs-head { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; padding: 4px 0; }
+.installs-note, .installs-version, .installs-since, .installs-hint, .installs-line { color: #929CC2; } /* the lifted dim: these small words are the facts */
+.installs-hint { margin: 2px 2px 0; font-size: calc(13px * var(--ts, 1)); }
+.installs-device { margin: 6px 2px 0; font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: #929CC2; overflow-wrap: anywhere; }
+.installs-row { display: flex; align-items: center; gap: 4px 12px; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 6px 12px; min-height: 44px; box-sizing: border-box; }
+.installs-what { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.installs-app { font-weight: 500; } .installs-version { font-weight: 400; } .installs-since { font-size: calc(13px * var(--ts, 1)); }
+.installs-row > .chip, .installs-foot > button { flex: none; min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); margin: 0; }
+.installs-row > .chip, .installs-foot > .chip { color: var(--text); } .installs-row > .chip:disabled { color: var(--dim); border-color: transparent; }
+.installs-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 2px; }
+.installs-pause { border-top: 1px solid var(--grid-soft); margin-top: 6px; padding-top: 10px; } .installs-pause > .settings-fact { margin-top: 0; }
+@media (pointer: coarse) { .installs-row > .chip, .installs-foot > button { min-height: 44px; } }
 /* the background jobs: a quiet heading like the groups', their lines under it */
 .bg-jobs-hint { font-size: calc(12px * var(--ts, 1)); color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Huge text in the narrowest lane: the bar gives its room to the words (the count says the same) */

@@ -13,8 +13,8 @@ import Data.String (Pattern(..), contains)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 
-box :: { draft :: String, shots :: Array Shot, leaving :: Boolean, stuck :: Boolean }
-box = { draft: "", shots: [], leaving: false, stuck: false }
+box :: { draft :: String, shots :: Array Shot, listening :: Boolean, leaving :: Boolean, stuck :: Boolean }
+box = { draft: "", shots: [], listening: false, leaving: false, stuck: false }
 
 work :: Origin
 work = { sheet: Nothing, lanes: [ "Work, Now" ], project: Nothing, open: [ "to-do #25" ], w: 390, h: 844, text: Nothing }
@@ -33,6 +33,10 @@ spec = describe "a screenshot joins the message he is writing (to-do #3266)" do
     joins box { draft = "the chip is cut off" } `shouldEqual` true
     joins box { shots = [ picture 1 "blob:x" ] } `shouldEqual` true
     joins box { draft = " ", shots = [ screenshot 1 "blob:x" { short: "Plan", whole: "Plan" } ] } `shouldEqual` true
+
+  it "the app listens for the box and has heard nothing yet: it joins, or the words and the picture would part (to-do #3292)" do
+    joins box { listening = true } `shouldEqual` true
+    joins box { listening = true, leaving = true } `shouldEqual` false
 
   it "a message on its way out, or a problem page: the sheet, as before" do
     joins box { draft = "going", leaving = true } `shouldEqual` false

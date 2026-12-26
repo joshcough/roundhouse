@@ -12,7 +12,7 @@ import {stopSeen, installStopSeen} from "../board/src/Bridge/Native.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = p => fs.readFileSync(path.join(ROOT, p), "utf8");
 const css = read("board/static/board.css").replace(/\/\*[\s\S]*?\*\//g, "");
-const chat = read("board/src/Component/ChatPanel.purs");
+const chat = read("board/src/Component/ChatPanel.purs"), speak = read("board/src/Component/Speak.purs");
 
 // A page of 1000 by 800 with the page's Stop at `at` ([x, y, w, h], null: not drawn) and things drawn over it.
 function page({at = [10, 740, 60, 44], over = [], disabled = false, visual = null, broken = false} = {}, ask = stopSeen) {
@@ -45,7 +45,7 @@ test("#3256: not seen when it is not drawn, covered, scrolled away, under the ke
 });
 
 test("#3256: both of the page's Stops are marked, and the app's page answers", () => {
-  assert.match(chat, /"data-mic-stop"\) \(if dictating then "1" else "0"\)/, "Speak's Stop, only while it listens");
+  assert.match(speak, /"data-mic-stop"\) \(if p\.on then "1" else "0"\)/, "Speak's Stop, only while it listens");
   assert.match(chat, /"data-mic-stop"\) \(if r\.on then "1" else "0"\)/, "hands-free's");
   assert.match(read("board/src/Main.purs"), /when app Native\.installStopSeen/);
   assert.match(read("app/App/Sources/BoardShell.swift"), /typeof nrStopSeen === \\?"function\\?" && nrStopSeen\(\) === true/, "the name the app asks for");

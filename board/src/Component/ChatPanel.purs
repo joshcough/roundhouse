@@ -36,11 +36,12 @@ import Bridge.Types.Thread (Star, ThreadRow)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.HandsFree as HF
-import Bridge.NativeHelpers (CardsEvent, maxDraft)
+import Bridge.NativeHelpers (CardsEvent)
 import Component.Outbox (pictureFailed)
 import Component.Notices (sign)
 import Component.Unread as Unread
-import Component.VoiceReply (micIcon, replyIcon, voiceBtn)
+import Component.Speak as Speak
+import Component.VoiceReply (replyIcon, voiceBtn)
 import Component.ShotHelpers (FileRef, Shot, fileType, outgoingShots, room, shotBadge, shotTrouble, sizeText, trayLabel, trayPictures, trayTroubles)
 import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
@@ -51,7 +52,7 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (Reply, sameReply, Item(..), LocalTrace, Piece(..), agentWords, pillWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (DictIn(..), Reply, sameReply, Item(..), LocalTrace, Piece(..), agentWords, pillWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, pictures, testId)
 import Component.ImagesHelpers (sizedImage)
@@ -285,21 +286,7 @@ render p =
                     , testId "ai.chat.attach.input"
                     ]
                 ]
-            , if p.speak then   -- to-do #3256 UI review: disabled while hands-free is on (that button is its Stop), never gone: the button beside it stays put
-                HH.button
-                  -- to-do #3072: after a Reply, with nothing written yet, Speak is the next thing to tap
-                  [ cls [ "speak", clsIf dictating "on", clsIf (isJust p.about && not p.listening && not p.starting && trim p.draft == "" && null p.shots) "next" ]
-                  , HP.type_ HP.ButtonButton
-                  , HE.onClick \_ -> MicToggle
-                  , HP.disabled (p.starting || p.sending || hfOn || (not p.listening && length p.draft > maxDraft)) -- P3-R3: past the start's cap nothing would match; C3-2: not while a send waits
-                  , HP.title (if dictating then "Stop dictation" else if hfOn then "Hands-free is on" else if p.starting then "The microphone is coming on" else "Dictate a message")
-                  , HP.attr (HH.AttrName "aria-label") speakWord -- the name is the word shown
-                  , HP.attr (HH.AttrName "aria-pressed") (if dictating then "true" else "false")
-                  , HP.attr (HH.AttrName "data-mic-stop") (if dictating then "1" else "0") -- to-do #3256: the page's Stop (Bridge/Native.js stopSeen)
-                  , testId "ai.chat.speak"
-                  ]
-                  [ micIcon, HH.text speakWord ]
-              else HH.text ""
+            , if p.speak then Speak.button speak else HH.text ""
             , handsFreeButton p.handsFree
             -- #527: the box that shows formatting (Utils.MessageBox) answers to the same properties and events; off (or on
             -- a page that cannot run it), the plain text box below, as it always was
@@ -341,10 +328,7 @@ render p =
             , let empty = trim p.draft == "" && null p.shots in HH.button [ cls [ "send", clsIf (empty || p.waitingUp || hasFailedPic) "idle" ], HP.type_ HP.ButtonButton, HE.handler (EventType "mousedown") KeepBoxFocus, HP.attr (HH.AttrName "aria-disabled") (if empty || hasFailedPic then "true" else "false"), HE.onClick \_ -> Send, HP.title (if empty then "Type a message first" else "Send: it goes to the bridge; the ticks show when Claude has it"), testId "ai.chat.send" ]
                 [ HH.text (if p.waitingUp then "Waiting…" else "Send") ]
             ]
-        , if p.speak && (p.dictNote /= "" || p.refining) then
-            HH.div [ cls [ "dict-note", "dim", "small" ], testId "ai.chat.dictation.note", HP.attr (HH.AttrName "role") "status" ]
-              [ HH.text (if p.dictNote /= "" then p.dictNote else "refining…") ]
-          else HH.text ""
+        , if p.speak then Speak.line speak else HH.text ""
         , let
             n = length (outgoingShots (trim p.draft) p.shots) -- what Send measures: the words and the pictures' and files' lines
           in
@@ -358,10 +342,14 @@ render p =
           [ HH.span [ cls [ "pill-face" ] ] [ HH.text words, HH.span [ cls [ "pill-arrow" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text " ↓" ] ] ]
       ]
   troubles = trayTroubles p.now p.shots
-  -- to-do #2728: "Wait…" until the app really keeps the sound: a word said before that is lost
-  dictating = p.listening && not (maybe false _.on p.handsFree) -- hands-free listens with the same events
-  speakWord = if dictating then "Stop" else if p.starting then "Wait…" else "Speak"
-  hint = if dictating then "Listening… speak now" else if p.starting then "Getting the microphone ready…" else "Message Claude"
+  speak =
+    { place: InBox, name: "ai.chat", on: p.listening && not handsOn {- hands-free listens with the same events -}, starting: p.starting, refining: p.refining, sending: p.sending, handsFree: handsOn
+    -- to-do #3072: after a Reply, with nothing written yet, Speak is the next thing to tap
+    , next: isJust p.about && not p.listening && not p.starting && trim p.draft == "" && null p.shots
+    , words: p.draft, note: p.dictNote
+    }
+  handsOn = maybe false _.on p.handsFree
+  hint = Speak.hint "Message Claude" speak
   tray = trayPictures p.shots
   hasFailedPic = Data.Array.any (\t -> t.key == "failed") troubles
   heldByPic = p.sendError == Just pictureFailed

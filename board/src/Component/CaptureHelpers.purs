@@ -41,6 +41,7 @@ module Component.CaptureHelpers
   , whyWords
   , Cap
   , noteFits
+  , canGo
   , encodeWaiting
   , decodeWaiting
   , tapRefusal
@@ -53,7 +54,7 @@ import Prelude
 
 import Bridge.Api (ApiError, errorText)
 import Component.BoardHelpers (Pane(..))
-import Component.ChatHelpers (Reply, replyBody)
+import Component.ChatHelpers (Reply, maxChars, replyBody)
 import Component.ShotHelpers (Shot, captured, maxShots, shotBadge)
 import Data.Argonaut.Core (Json, fromBoolean, fromObject, fromString, stringify)
 import Data.Array (catMaybes, drop, filter, length, null, take)
@@ -114,11 +115,11 @@ verdict v = case v.secret of
       { take: not full, full, line: if v.chatSeen then Nothing else Just { text: words, go: true } }
 
 -- | To-do #3266, the rule: the camera button's picture joins the message he is writing when there are words or a picture
--- | in its box (blanks are no words); else the sheet comes up. leaving: Send was pressed and what is in the box is on its
+-- | in its box (blanks are no words), or the app listens for it (its first words are on their way); else the sheet comes up. leaving: Send was pressed and what is in the box is on its
 -- | way out already; stuck: a problem page is up, where Chat cannot be reached and the tray does not outlive a reload.
 -- | The shared Swift chat has the same rule (AIWindowModel.captureJoins).
-joins :: forall a. { draft :: String, shots :: Array a, leaving :: Boolean, stuck :: Boolean } -> Boolean
-joins b = not b.leaving && not b.stuck && (trim b.draft /= "" || not (null b.shots))
+joins :: forall a. { draft :: String, shots :: Array a, listening :: Boolean, leaving :: Boolean, stuck :: Boolean } -> Boolean
+joins b = not b.leaving && not b.stuck && (b.listening || trim b.draft /= "" || not (null b.shots))
 
 -- | The tile's place: the sheet's own "From" words, whole, and in short.
 placeFrom :: Origin -> Place
@@ -342,7 +343,11 @@ type Cap =
 -- | How many characters the message is past the limit with this note (0: it fits). The picture's path is not known
 -- | before the upload: 200 characters are kept for it.
 noteFits :: forall r. Int -> { note :: String, from :: String | r } -> Int
-noteFits maxChars c = max 0 (CU.length (captured { note: c.note, from: c.from, path: "" }) + 200 - maxChars)
+noteFits most c = max 0 (CU.length (captured { note: c.note, from: c.from, path: "" }) + 200 - most)
+
+-- | May Send send it: not on its way yet, a picture that can go, a note that fits.
+canGo :: Cap -> Boolean
+canGo c = not (c.going || isJust c.why || isJust c.shot.error || noteFits maxChars c > 0)
 
 -- | What is kept on the device beside the picture's bytes while it is sent (Prefs "capture").
 encodeWaiting :: forall r. { place :: String, from :: String, note :: String, about :: Maybe About | r } -> String

@@ -17,9 +17,11 @@ import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.CaptureHelpers (Cap, Got(..), LineAct(..), SendLine, Why(..), aboutShown, noteFits, whyWords)
 import Component.ChatHelpers (maxChars)
+import Component.Speak (Speak)
+import Component.Speak as Speak
 import Component.View (testId)
 import Data.Foldable (elem)
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Halogen.HTML as HH
 import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
@@ -63,8 +65,10 @@ button place { why, joins } =
 pictureId :: String
 pictureId = "capture"
 
--- | real: the browser's own picture can be had in place of the drawn one (CaptureHelpers.realOffered).
-sheet :: forall w. { real :: Boolean } -> Cap -> HH.HTML w Action
+-- | real: the browser's own picture can be had in place of the drawn one (CaptureHelpers.realOffered). speak (to-do #3292):
+-- | the message box's own Speak, for the note; Nothing: the app does not listen here. leaving: he closes it with words in
+-- | it, and is asked first.
+sheet :: forall w. { real :: Boolean, speak :: Maybe Speak, leaving :: Boolean } -> Cap -> HH.HTML w Action
 sheet v c =
   HH.div [ cls [ "sheet", "capture-sheet" ], HP.id "capture-sheet", testId "board.captureSheet", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-labelledby") "capture-title" ]
     [ HH.div [ cls [ "sheet-backdrop" ], HE.onClick \_ -> CaptureCancel, testId "board.capture.backdrop" ] []
@@ -95,12 +99,21 @@ sheet v c =
               , HH.button [ cls [ "about-clear" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CaptureAboutOff, HP.title "Send it without tying it to this row", HP.attr (HH.AttrName "aria-label") "Not about this row: take it off", testId "board.capture.aboutOff" ] [ HH.text "×" ]
               ]
             Nothing -> HH.text ""
-        , HH.textarea [ cls [ "capture-note" ], HP.id "capture-note", HP.rows 2, HP.value c.note, HP.placeholder "Add a note (optional)", HP.attr (HH.AttrName "aria-label") "Add a note (optional)", HE.onValueInput CaptureNote, HE.onKeyDown CaptureKey, testId "board.capture.note" ]
+        , HH.textarea [ cls [ "capture-note" ], HP.id "capture-note", HP.rows 2, HP.value c.note, HP.placeholder (maybe idle (Speak.hint idle) v.speak), HP.readOnly (maybe false (\p -> p.on || p.starting) v.speak), HP.attr (HH.AttrName "aria-label") idle, HE.onValueInput CaptureNote, HE.onKeyDown CaptureKey, testId "board.capture.note" ]
         , case problem of
             Just p -> HH.p [ cls [ "send-error" ], HP.attr (HH.AttrName "role") "alert", testId "board.capture.error" ] [ HH.text p ]
             Nothing -> HH.text ""
-        , HH.div [ cls [ "sheet-actions" ] ]
+        , maybe (HH.text "") Speak.line v.speak
+        , if v.leaving then HH.div [ cls [ "capture-leaving" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-labelledby") "capture-leaving", testId "board.capture.leaving" ]
+            [ HH.p [ HP.id "capture-leaving" ] [ HH.text "Your note is not sent yet. Throw it away with the screenshot?" ]
+            , HH.div [ cls [ "sheet-actions" ] ]
+                [ HH.button [ cls [ "chip" ], HP.id "capture-keep", HP.type_ HP.ButtonButton, HE.onClick \_ -> CaptureKeep, testId "board.capture.keep" ] [ HH.text "Keep it" ]
+                , HH.button [ cls [ "destructive" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CaptureThrow, testId "board.capture.throw" ] [ HH.text "Throw it away" ]
+                ]
+            ]
+          else HH.div [ cls [ "sheet-actions" ] ]
             [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> CaptureCancel, testId "board.capture.cancel" ] [ HH.text "Cancel" ]
+            , maybe (HH.text "") Speak.button v.speak
             , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled (isJust problem || isJust c.why), HP.title (if isJust c.why then "Choose a picture first" else ""), HE.onClick \_ -> CaptureSend, testId "board.capture.send" ] [ HH.text "Send" ]
             ]
         ]
@@ -110,6 +123,7 @@ sheet v c =
     [ HH.text words
     , HH.input [ HP.type_ HP.InputFile, HP.attr (HH.AttrName "accept") "image/*", HE.handler (EventType "change") CapturePicked, HP.attr (HH.AttrName "aria-label") words, HP.id "capture-file", testId "board.capture.file" ]
     ]
+  idle = "Add a note (optional)"
   over = noteFits maxChars c
   problem = case c.shot.error of
     Just e -> Just ("This picture cannot be sent: " <> e)

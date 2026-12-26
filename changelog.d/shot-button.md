@@ -1,3 +1,3 @@
-- A camera button at the right end of the tab row sends a screenshot from any screen: one tap takes the picture and opens a small sheet with room for a note, Send puts it in Chat. It is there in an app that can take the picture; on a phone's Chat tab the paperclip stays the way (story #512).
+- A camera button at the right end of the tab row sends a screenshot from any screen: one tap takes the picture and opens a small sheet with room for a note, Send puts it in Chat. (Story #512.)
 - A screenshot sent this way says where it is from ("Work, Now", the project, the screen's size, the text size), so the AI knows what it looks at; Chat shows it as "From Work, Now". That line is never counted as your words.
 - A picture on its way outlives a reload, says how far it is, and offers Try now, Try again and Discard when it could not be sent.

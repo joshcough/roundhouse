@@ -34,6 +34,7 @@ import Utils.Pictures as Pictures
 import Utils.PicCache as PicCache
 import Utils.Quiet (dockLine, placeQuiet)
 import Utils.Capture (canShare, grab, onScreen) as Tab512
+import Utils.Draw (cameraHidden, draw) as Draw
 import Utils.PicViewer as PicViewer
 import Component.PicViewer as PicViewerView
 import Web.File.File (File, toBlob)
@@ -784,7 +785,7 @@ render = HH.memoized sameFields draw <<< keepProjects <<< undrawn
 -- | To-do #3125: the fields that only say when to ask the bridge again are no part of what is drawn: a step that changes
 -- | nothing else draws nothing. (Blanked here, so a drawing that starts to read one shows it at once, never late.)
 undrawn :: State -> State
-undrawn = _ { lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, threadLive = false, backAt = 0.0, qPickAt = 0.0 }
+undrawn = _ { lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, backAt = 0.0, qPickAt = 0.0 }
 
 draw :: forall m. State -> H.ComponentHTML Action () m
 draw s =
@@ -806,7 +807,7 @@ draw s =
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
         <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet (cameraOf s) { id: c.id, label: watcherLabel s c.id, card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos, loadedAt: c.loadedAt } ]) s.watcherCard else [])
         <> (if s.problem == Nothing then maybeOr [] (\d -> [ DiffPanel.sheet (cameraOf s) { sheet: d, comments: diffComments s d.target } ]) s.diff else [])
-        <> maybeOr [] (\c -> if c.going then [] else [ CaptureView.sheet c ]) s.capture -- story #512
+        <> maybeOr [] (\c -> if c.going then [] else [ CaptureView.sheet { real: Capture.realOffered s.captureWay (secretOf s) } c ]) s.capture -- story #512
     )
 
 -- | The board's pictures, the open capture among them (the full-screen viewer opens it from its sheet).
@@ -2616,19 +2617,19 @@ handleAction = case _ of
   CaptureTap btn -> do -- story #512: the picture is taken now, before anything opens
     s <- H.get
     when (isJust s.captureWay && isNothing s.captureAsked && isNothing (Capture.tapRefusal s.capture)) case secretOf s of
-      Just what | s.captureWay /= Just Capture.OnlyChoose -> captureSay { text: "Not while " <> what <> " is showing", sent: false }
+      Just what | s.captureWay == Just Capture.AppTakes -> captureSay { text: "Not while " <> what <> " is showing", sent: false }
       _ -> do
         w <- liftEffect (window >>= Window.innerWidth)
         h <- liftEffect (window >>= Window.innerHeight)
         let rows = openRowsOf s
         seen <- liftEffect (Tab512.onScreen (map _.id rows))
         let here = map _.row (filter (\r -> r.id == "" || elem r.id seen) rows)
-        captureAsk { origin: originOf s { w, h, open: map _.word here }, about: Capture.aboutOf here, btn, note: "" }
-  CaptureAskAgain -> do -- its sheet goes first, so it is not in the picture
+        captureAsk (fromMaybe Capture.AppTakes s.captureWay) { origin: originOf s { w, h, open: map _.word here }, about: Capture.aboutOf here, btn, note: "" }
+  CaptureAskAgain -> do -- the browser's own picture, which asks him; the sheet goes first, so it is not in it
     s <- H.get
-    for_ s.capture \c -> for_ s.captureFor \a -> when (captureOpen s) do
+    for_ s.capture \c -> for_ s.captureFor \a -> when (captureOpen s && Capture.realOffered s.captureWay (secretOf s)) do
       captureDrop
-      captureAsk a { note = c.note, about = c.about }
+      captureGrab a { note = c.note, about = c.about }
   CapturePicked e -> do
     fs <- liftEffect (Pictures.inputFiles e)
     s <- H.get
@@ -4524,35 +4525,52 @@ captureRestore = do
       captureLineShown
       captureGo st.shotN
 
--- | The picture is asked for: from the app, from the browser (its own question comes first; he may take his time), or,
--- | where neither can, the sheet opens for him to choose one.
-captureAsk :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> H.HalogenM State Action () o m Unit
-captureAsk a = do
-  s <- H.get
+-- | The picture is asked for: from the app, or the page draws itself.
+captureAsk :: forall o m. MonadAff m => MonadBridge m => Capture.Way -> CaptureFor -> H.HalogenM State Action () o m Unit
+captureAsk way a = do
   at <- liftEffect nowMs
-  let asked = H.modify_ _ { captureAsked = Just at, captureFor = Just a, captureSaid = Nothing }
-  case s.captureWay of
-    Just Capture.AppTakes -> do
-      liftEffect (Native.post captureMessage)
-      asked
+  H.modify_ _ { captureAsked = Just at, captureFor = Just a, captureSaid = Nothing }
+  liftEffect (Draw.cameraHidden true)
+  case way of
+    Capture.AppTakes -> do
       void $ H.fork do -- an app that never answers is never a dead button
+        liftAff (delay (Milliseconds 80.0)) -- a frame without the camera has been drawn
+        liftEffect (Native.post captureMessage)
         liftAff (delay (Milliseconds 5000.0))
         still <- H.gets _.captureAsked
         when (still == Just at) captureMissed
-    Just Capture.TabTakes -> do
-      asked
-      r <- liftAff Tab512.grab
-      captureShow a case r.got of
-        "page" -> { got: Capture.ThisPage, file: head r.files, why: Nothing, hint: if r.moved then Just "The browser's sharing bar made the page a little shorter in this picture." else Nothing }
-        "other" -> { got: Capture.OtherWindow, file: head r.files, why: Nothing, hint: Just "This may not be the board: it is what you picked in the browser. Cancel to pick again." }
-        "no" -> { got: Capture.Chosen, file: Nothing, why: Just Capture.SaidNo, hint: Nothing }
-        _ -> { got: Capture.Chosen, file: Nothing, why: Just Capture.DidNotWork, hint: Nothing }
-    Just Capture.OnlyChoose -> captureShow a { got: Capture.Chosen, file: Nothing, why: Just Capture.CannotHere, hint: Nothing }
-    Nothing -> pure unit
+    Capture.PageDraws w -> do
+      secret <- H.gets secretOf
+      captureDrawn a { said: Nothing, why: if w.share && isNothing secret then Capture.DidNotWork else Capture.CannotHere }
+
+-- | The page draws itself. `said`: a line for the sheet; `why`: when it could not.
+captureDrawn :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> { said :: Maybe String, why :: Capture.Why } -> H.HalogenM State Action () o m Unit
+captureDrawn a o = do
+  secret <- H.gets secretOf
+  d <- liftAff Draw.draw
+  -- a secret that is on the screen and was not covered: no picture at all
+  let safe = isNothing secret || d.blanked > 0
+  captureShow a
+    if d.ok && safe then { got: Capture.ThisPage, file: head d.files, why: Nothing, hint: o.said <> map (if isJust o.said then (" " <> _) else identity) (Capture.drawnHint { missing: d.missing, blanked: d.blanked }) }
+    else { got: Capture.Chosen, file: Nothing, why: Just o.why, hint: Nothing }
+
+-- | The browser's own picture (its own question comes first). None: the board's own is back in the sheet, and it says so.
+captureGrab :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> H.HalogenM State Action () o m Unit
+captureGrab a = do
+  at <- liftEffect nowMs
+  H.modify_ _ { captureAsked = Just at, captureFor = Just a, captureSaid = Nothing }
+  liftEffect (Draw.cameraHidden true)
+  r <- liftAff Tab512.grab
+  case r.got of
+    "page" -> captureShow a { got: Capture.ThisPage, file: head r.files, why: Nothing, hint: if r.moved then Just "The browser's sharing bar made the page a little shorter in this picture." else Nothing }
+    "other" -> captureShow a { got: Capture.OtherWindow, file: head r.files, why: Nothing, hint: Just "This may not be the board: it is what you picked in the browser. Cancel to pick again." }
+    "no" -> captureDrawn a { said: Just Capture.stillDrawn, why: Capture.SaidNo }
+    _ -> captureDrawn a { said: Just Capture.stillDrawn, why: Capture.DidNotWork }
 
 -- | The sheet, with the picture (made ready to send at once) or with why there is none.
 captureShow :: forall o m. MonadAff m => MonadBridge m => CaptureFor -> { got :: Capture.Got, file :: Maybe File, why :: Maybe Capture.Why, hint :: Maybe String } -> H.HalogenM State Action () o m Unit
 captureShow a r = do
+  liftEffect (Draw.cameraHidden false)
   s <- H.get
   for_ s.capture \c -> liftEffect (PicCache.revoke c.shot.url) -- another picture chosen
   url <- maybe (pure "") (liftEffect <<< PicCache.blobUrl <<< toBlob) r.file
@@ -4575,6 +4593,7 @@ captureShow a r = do
 
 captureMissed :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 captureMissed = do
+  liftEffect (Draw.cameraHidden false)
   H.modify_ _ { captureAsked = Nothing, captureFor = Nothing }
   captureSay { text: "Couldn't take the picture. Tap the camera again", sent: false }
 

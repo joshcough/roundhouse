@@ -29,7 +29,7 @@ import Prelude
 import Bridge.Types.Shell (Profile, Shell, maxName, maxPairing, maxToken, maxUrl, profileMessage, profileRoadMessage, roads, validPairing, validUrl)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.View (testId)
+import Component.View (secret, testId)
 import Data.Argonaut.Core (Json)
 import Data.Array (find, null)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
@@ -168,7 +168,7 @@ connectionBody v =
     if codeShown then
       [ HH.div [ cls [ "pair-code-box" ], testId "board.pairCodeBox" ]
           [ HH.span [ cls [ "dim" ] ] [ HH.text "Type this code in the dialog on that Mac" ]
-          , HH.span [ cls [ "pair-code" ], testId "board.pairCode", HP.attr (HH.AttrName "aria-label") ("Pairing code " <> spaced sh.code) ] [ HH.text sh.code ]
+          , HH.span [ cls [ "pair-code" ], secret, testId "board.pairCode", HP.attr (HH.AttrName "aria-label") ("Pairing code " <> spaced sh.code) ] [ HH.text sh.code ]
           , HH.span [ cls [ "dim" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text "Waiting for that Mac, up to 5 minutes. Close asks before it stops." ] 
           ]
       ]
@@ -358,15 +358,16 @@ connectionBody v =
     HH.label [ cls [ "settings-field" ] ]
       [ HH.span [ cls [ "dim" ] ] [ HH.text label ]
       , HH.input
-          [ HP.id id
-          , HP.type_ kind
-          , HP.value value
-          , HP.placeholder placeholder
-          , HP.attr (HH.AttrName "maxlength") (show mx)
-          , HP.attr (HH.AttrName "autocapitalize") "off"
-          , HP.attr (HH.AttrName "autocorrect") "off"
-          , HP.spellcheck false
-          , HE.onValueInput onInput
-          , testId ("board." <> id)
-          ]
+          ( [ HP.id id
+            , HP.type_ kind
+            , HP.value value
+            , HP.placeholder placeholder
+            , HP.attr (HH.AttrName "maxlength") (show mx)
+            , HP.attr (HH.AttrName "autocapitalize") "off"
+            , HP.attr (HH.AttrName "autocorrect") "off"
+            , HP.spellcheck false
+            , HE.onValueInput onInput
+            , testId ("board." <> id)
+            ] <> (if id == "profilePairing" then [ secret ] else [])
+          )
       ]

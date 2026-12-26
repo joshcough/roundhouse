@@ -1,4 +1,4 @@
--- | Story #512, phase 4: a picture of this page by the browser's own screen capture, and which rows are on screen (Capture.js).
+-- | Story #512: a picture of this page by the browser's own screen capture, and which rows are on screen (Capture.js).
 module Utils.Capture
   ( Grab
   , canShare

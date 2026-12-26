@@ -1,6 +1,7 @@
 -- | Small shared pieces of the panels' drawing.
 module Component.View
   ( testId
+  , secret
   , button
   , empty
   , domId
@@ -24,6 +25,10 @@ import Halogen.HTML.Properties as HP
 
 testId :: forall r i. String -> HP.IProp r i
 testId = HP.attr (HH.AttrName "data-testid")
+
+-- | Story #512: what this shows must never be in a picture the page draws of itself (Utils/Draw.js covers it).
+secret :: forall r i. HP.IProp r i
+secret = HP.attr (HH.AttrName "data-secret") "true"
 
 -- | The header's brand (#267): the Roundhouse icon (the 180 px apple-touch-icon, drawn at 28 px so it is crisp on a
 -- | retina screen; served beside index.html by the bridge and the app's BoardShell) left of the gold title. The icon is

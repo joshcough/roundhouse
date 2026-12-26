@@ -67,7 +67,7 @@ import Component.Capture (Camera, beside)
 import Component.SettingsTab (Tab(..))
 import Component.Lanes (Lane, laneSlug)
 import Component.SettingsTab as Tab
-import Component.View (testId)
+import Component.View (secret, testId)
 import Data.Array (concatMap, elem, filter, find, length, null, (..))
 import Data.Int (toNumber)
 import Data.Int (fromString) as Int
@@ -503,7 +503,7 @@ phoneSection v = { id: "phone", title: if folded then "Devices paired with " <> 
     if t == "" then []
     else
       [ HH.div [ cls [ "settings-pairtext" ], testId "board.phonePairText" ]
-          [ HH.code [ cls [ "settings-pairtext-code" ] ] [ HH.text t ]
+          [ HH.code [ cls [ "settings-pairtext-code" ], secret ] [ HH.text t ]
           , HH.button [ cls [ "chip", "copy-btn" ], HP.type_ HP.ButtonButton, HE.onClick \e -> CopyText t (ME.toEvent e), testId "board.phonePairCopy", HP.attr (HH.AttrName "aria-label") "Copy the pairing text" ]
               [ HH.span [ cls [ "copy-label" ] ] [ HH.text "Copy" ], HH.span [ cls [ "copy-done" ], HP.attr (HH.AttrName "aria-live") "polite" ] [ HH.text "Copied" ], HH.span [ cls [ "copy-fail" ] ] [ HH.text "Select and copy" ] ]
           ]
@@ -532,7 +532,7 @@ phoneSection v = { id: "phone", title: if folded then "Devices paired with " <> 
     let
       n = toNumber (length rows + 8)
     in
-      HH.div [ cls [ "phone-qr" ] ]
+      HH.div [ cls [ "phone-qr" ], secret ]
         [ SE.svg [ SA.viewBox 0.0 0.0 n n, SA.width 240.0, SA.height 240.0, testId "board.phoneQr" ]
             ( [ SE.rect [ SA.x 0.0, SA.y 0.0, SA.width n, SA.height n, SA.fill (SA.Named "white") ] ]
                 <> map (\r -> SE.rect [ SA.x (toNumber (r.x + 4)), SA.y (toNumber (r.y + 4)), SA.width (toNumber r.w), SA.height 1.0, SA.fill (SA.Named "black") ]) (qrRuns rows)

@@ -1,8 +1,10 @@
-// Story #512, phase 4: a picture of this page by the browser's own screen capture (Utils/Capture.purs). The browser asks
-// him each time; one frame is read and the capture is stopped at once. Nothing is drawn or guessed here: no frame, no picture.
+// Story #512: a picture of this page by the browser's own screen capture (Utils/Capture.purs): the second choice, when he
+// wants the real pixels or the page could not draw itself (Utils/Draw.js). It asks him each time; one frame is read and
+// the capture is stopped at once. No frame, no picture.
 const media = () => { try { return globalThis.isSecureContext && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function" ? navigator.mediaDevices : null; } catch (_) { return null; } };
 export const canShare = () => !!media();
 
+const ANSWER_MS = 120000; // a question nobody answers (or that never came up) does not keep him from his picture
 const FRAME_MS = 5000, STEADY_MS = 1200;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // A name of our own on this page while it is captured: the browser says it back only when the captured tab is this very
@@ -20,7 +22,7 @@ const isOurs = async (track, handle) => {
   }
 };
 
-// EffectFnAff: {got: "page" | "other" | "no" | "failed", files (one; none without a picture), moved}. Never fails. moved: the
+// EffectFnAff: {got: "page" | "other" | "no" | "late" | "failed", files (one; none without a picture), moved}. Never fails. moved: the
 // browser's own sharing bar made the page another height between the tap and the frame.
 export const grabImpl = (onError, onSuccess) => {
   const none = got => ({got, files: [], moved: false});
@@ -32,7 +34,9 @@ export const grabImpl = (onError, onSuccess) => {
     let stream = null;
     try {
       // the first thing done after the tap: Safari gives it only inside one
-      stream = await md.getDisplayMedia({video: {displaySurface: "browser", width: {ideal: w0}, height: {ideal: h0}}, audio: false, preferCurrentTab: true, selfBrowserSurface: "include", surfaceSwitching: "exclude"});
+      const asked = md.getDisplayMedia({video: {displaySurface: "browser", width: {ideal: w0}, height: {ideal: h0}}, audio: false, preferCurrentTab: true, selfBrowserSurface: "include", surfaceSwitching: "exclude"});
+      stream = await Promise.race([asked, sleep(ANSWER_MS)]);
+      if (!stream) { asked.then(s => s.getTracks().forEach(t => t.stop()), () => {}); unnamed(md); return none("late"); } // a yes after that is stopped at once
     } catch (e) { unnamed(md); return none(e && e.name === "NotAllowedError" ? "no" : "failed"); }
     const v = document.createElement("video");
     try {

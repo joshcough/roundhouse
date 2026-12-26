@@ -45,7 +45,20 @@ screenshot (the share of pixels more than 24 apart on any colour channel).
 | The app: `ScreenCapture.capture()` (UIKit `drawHierarchy` of the root view) | the real pixels, the native strip under the board included | not measured here (no app builds today); it is what 📎 has used on his devices | native sheets (Allow / Deny, pairing camera) are not in it: they live outside the root view |
 | The app: `WKWebView.takeSnapshot` | the real page, without the native strip | async | no gain over the line above |
 
-Picked:
+**Changed on 2026-12-26: a browser's picture is drawn by the page after all.** The drawn copy above failed because the
+clone was laid out again from board.css, so the rules about pointer, hover and width were decided again inside the picture.
+`board/src/Utils/Draw.js` copies every element on screen with the style the browser already computed for it (and its scroll
+place, its fields' words, its ::before and ::after), and breaks each line of words where the screen broke it, so nothing is decided again. Measured the same way in headless Chromium, 11 screens at 4 sizes
+and text sizes (`shots.mjs --capture-draw`): at most 1.3% differ, mostly 20 to 90 ms, no question asked. The test also judges the worst block of 32 px, because a word on another line is lost in a whole picture's average. In Safari's engine (Playwright's WebKit, by
+hand, 7 settled screens): 0.8 to 2.2%, the same lines and places; the difference is how underlines and edges are smoothed. It works on a phone and on
+a plain http address, where the browser's own capture does not exist. That capture stays as the second choice in the sheet
+("Use the browser's picture"), for a report about something the page may draw differently. When the browser refuses, or nobody
+answers it for two minutes, the drawn picture is back in the sheet. What cannot be drawn (a frame, a
+video, a picture that is not loaded) is an empty box, and the sheet says so. A pairing code or a token is covered
+(`data-secret`, and every filled password field), and then the browser's own picture is not offered; the app still refuses to take one. The camera hides
+while any picture is taken. Choice 1, "No drawn copy" and default 1 below are what was decided before this.
+
+Picked (2026-12-24):
 
 - **iPhone and iPad app: `ScreenCapture.capture()`**, taken at the tap, before anything opens.
 - **Browser: `getDisplayMedia` with `preferCurrentTab`**, one frame, then the capture is stopped at once. Where it does
@@ -329,6 +342,11 @@ reviewer who walks it as a new user before merge.
     ends where it begins (`dockLine`, `Utils/Quiet.js`). So it covers nothing at any text size and stays in one place.
 
 ### Phase 6: the share sheet, no extension (1.5 days). AC3
+
+- As built (2026-12-26), another way than the intent: the app says it opens pictures (`CFBundleDocumentTypes`, public.image,
+  rank Alternate), so the system offers Roundhouse in the share sheet and hands the app a copy; `ShellRouter.picture` reads it, removes the
+  copy and puts it in Chat's tray. No extension, entitlement, app group or Shortcut. The intent below is not built. A phone's Chat tab has the camera too now: its tabs are one strip that
+  scrolls, and Project, All / Starred and the camera share the row under it.
 
 - First the device proof of the intent (above). Then the intent with its own shrink, the steps for the two Shortcuts
   in docs/app.md, and phase 1's buttons now opening the sheet's line instead of the tray.

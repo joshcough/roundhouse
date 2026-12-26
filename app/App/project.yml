@@ -54,6 +54,15 @@ targetTemplates:
         NSFaceIDUsageDescription: Roundhouse asks for Face ID before your phone answers Allow or Deny for Claude through the phone relay.
         NSMicrophoneUsageDescription: Roundhouse listens to your voice so you can dictate messages.
         NSSpeechRecognitionUsageDescription: Roundhouse uses speech recognition so you can dictate messages.
+        # Story #512: Roundhouse in the share sheet of a picture (a screenshot, a photo): the system gives the app a copy
+        # (ShellRouter.picture). No extension, no entitlement, no app group. Alternate: never the app a picture opens in by itself.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Picture
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.image
+        LSSupportsOpeningDocumentsInPlace: false
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         # The Allow/Deny cards POST to the bridge's tailnet decision listener (plain http, BRIDGE_DECIDE_ADDR).

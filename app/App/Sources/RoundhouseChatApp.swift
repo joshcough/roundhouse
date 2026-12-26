@@ -146,7 +146,8 @@ struct ChatScreen: View {
         .onReceive(RoadWatch.shared.$road.removeDuplicates()) { r in if r == .relay { Task { await AppProfiles.learnAddress(force: true) } } }
         .task { await AppProfiles.rediscoverLoop() }
         // story #325: a tap on the widget or the Live Activity opens its lane
-        .onOpenURL { url in if let a = LiveActivityHost.action(url) { ShellRouter.shared.send(a) } }
+        // story #512: a picture from another app's share sheet waits in Chat's tray
+        .onOpenURL { url in if let a = ShellRouter.picture(from: url) ?? LiveActivityHost.action(url) { ShellRouter.shared.send(a) } }
         // Every status read keeps this address's answer for the next decision.
         .onChange(of: ai.monitor.caps) { Shell.rememberIfCurrent(ai.monitor.caps, for: ChatAppHost.config().baseURL) }
     }

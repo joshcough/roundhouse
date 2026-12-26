@@ -19,7 +19,8 @@ read -ra EXTRA <<<"${BUILD_ARGS:-}"
 ../tools/bridgechat-sync.sh --ensure   # a branch's swift/ or board changes are vendored by main's CI only after the merge
 trap '../tools/bridgechat-sync.sh --release' EXIT   # a test or build run leaves app/vendor as HEAD has it (to-do #1238)
 xcodegen generate >/dev/null
-xcrun simctl boot "$SIM" 2>/dev/null || true
+# Volume 0 goes into its data before the boot (to-do #3278); not on CI, as in silent-sim.sh. In the background, beside the build.
+{ if [ -n "${CI:-}" ]; then xcrun simctl boot "$SIM"; else ../../tools/sim-silent.sh boot "$SIM"; fi; } >/dev/null 2>&1 & booting=$!
 # Exit status (code review of #2006: this used to be 0 whatever happened): non-zero when the build fails, a test fails,
 # or no test ran (a misspelt class). The full logs stay in $DD.
 mkdir -p "$DD"; LOGS="$(cd "$DD" && pwd)"
@@ -29,6 +30,7 @@ if ! nice -n 10 xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseC
   echo "TEST BUILD FAILED (log: $LOGS/build.log)"; exit 1
 fi
 echo "TEST BUILD SUCCEEDED"
+wait "$booting" || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null 2>&1 || true
 source ../tools/silent-sim.sh   # sets SILENT; volume 0 on the simulator before anything launches, or no run
 status=0

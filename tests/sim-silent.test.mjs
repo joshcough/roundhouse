@@ -7,7 +7,7 @@ import {mkdtempSync, writeFileSync, chmodSync, mkdirSync, existsSync, readFileSy
 import {tmpdir} from "node:os";
 import {join, dirname} from "node:path";
 import {fileURLToPath} from "node:url";
-import {spawnSync} from "node:child_process";
+import {spawn, spawnSync} from "node:child_process";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "..", "tools", "sim-silent.sh");
 const skip = process.platform !== "darwin" || !existsSync("/usr/bin/plutil");
@@ -21,8 +21,9 @@ const bootFile = t => `<plist version="1.0"><dict><key>EnvironmentVariables</key
 // A fake Mac: `booted` simulators at volume 60; `stuck` ones ignore the volume notification; `fresh` ones have no
 // settings file yet and refuse the first `notReady` spawns, as a just-created simulator still starting up does;
 // `booting` ones keep `simctl bootstatus` waiting until their name is taken out of the file `booting` (finishBoot).
+// `deaf` = {udid: n}: that one runs the first n posts and nothing comes of them, as early in a slow boot.
 // Every `simctl boot` sets the volume to 60 and gives the simulator a new boot time, as a real one does.
-function mac({booted = [A], stuck = [], fresh = [], notReady = 0, booting = []} = {}) {
+function mac({booted = [A], stuck = [], fresh = [], notReady = 0, booting = [], deaf = {}} = {}) {
   const dir = mkdtempSync(join(tmpdir(), "simsilent-"));
   const devices = join(dir, "Devices"), settings = u => join(devices, u, "data/var/run/simulatoraudio/audiosettings.plist");
   for (const u of booted) if (!fresh.includes(u)) { mkdirSync(dirname(settings(u)), {recursive: true}); writeFileSync(settings(u), plist(60)); }
@@ -33,13 +34,16 @@ function mac({booted = [A], stuck = [], fresh = [], notReady = 0, booting = []} 
   writeFileSync(join(dir, "stuck"), stuck.join("\n") + "\n");
   writeFileSync(join(dir, "calls"), "");
   writeFileSync(join(dir, "notready"), String(notReady));
+  for (const [u, n] of Object.entries(deaf)) writeFileSync(join(dir, `deaf.${u}`), String(n));
   writeFileSync(join(dir, "booting"), booting.join("\n") + "\n");
   writeFileSync(join(dir, "xcrun"), `#!/bin/bash
 echo "$*" >> '${dir}/calls'
 [ "$1" = simctl ] || exit 1
 case "$2" in
   list) if [ -e '${dir}/listfails' ]; then echo "simctl: no answer" >&2; exit 1; fi; echo "== Devices =="; cat '${dir}/booted' ;;
-  spawn) n=$(cat '${dir}/notready'); if [ "$n" -gt 0 ]; then echo $((n - 1)) > '${dir}/notready'; echo "Unable to lookup in current state: Booting" >&2; exit 149; fi
+  spawn) [ ! -e '${dir}/hangs' ] || exec sleep 60
+    if [ "$5" = -s ] && [ "$(cat '${dir}'/deaf."$3" 2>/dev/null || echo 0)" -gt 0 ]; then echo $(($(cat '${dir}'/deaf."$3") - 1)) > '${dir}'/deaf."$3"; exit 0; fi
+    n=$(cat '${dir}/notready'); if [ "$n" -gt 0 ]; then echo $((n - 1)) > '${dir}/notready'; echo "Unable to lookup in current state: Booting" >&2; exit 149; fi
     mkdir -p '${devices}'/"$3"/data/var/run/simulatoraudio
     if [ "$5" = -s ] && ! grep -q "$3" '${dir}/stuck'; then printf '%s' '${plist(0).replace(/\n/g, "")}' > '${devices}'/"$3"/data/var/run/simulatoraudio/audiosettings.plist; fi 2>/dev/null || true ;;
   bootstatus) while grep -q "$3" '${dir}/booting'; do sleep 0.1; done ;;
@@ -55,9 +59,17 @@ case "$2" in
 esac
 `);
   chmodSync(join(dir, "xcrun"), 0o755);
-  const run = (...args) => runEnv({}, ...args), runEnv = (env, ...args) => spawnSync("bash", [script, ...args], {encoding: "utf8",
-    env: {PATH: `${dir}:/usr/bin:/bin`, HOME: dir, SIM_SILENT_DEVICES: devices, SIM_SILENT_TEMP: join(dir, "temp"), SIM_SILENT_WAIT: "2", SIM_SILENT_EVERY: "1", SIM_SILENT_BOOT: "1", ...env}});
-  return {dir, settings, run, runEnv, calls: () => readFileSync(join(dir, "calls"), "utf8"),
+  // SIM: A is the simulator of every run here, as the test runners name theirs.
+  const full = env => ({PATH: `${dir}:/usr/bin:/bin`, HOME: dir, SIM_SILENT_DEVICES: devices, SIM_SILENT_TEMP: join(dir, "temp"), SIM_SILENT_WAIT: "2", SIM_SILENT_EVERY: "1", SIM_SILENT_BOOT: "1",
+    SIM_SILENT_WATCHES: join(dir, "watches"), SIM: A, ...env});
+  const run = (...args) => runEnv({}, ...args), runEnv = (env, ...args) => spawnSync("bash", [script, ...args], {encoding: "utf8", env: full(env)});
+  // The same without waiting for it: {done: a promise of {status, stderr}}.
+  const start = (env, ...args) => {
+    const p = spawn("bash", [script, ...args], {env: full(env), stdio: ["ignore", "ignore", "pipe"]}); let stderr = "";
+    p.stderr.on("data", d => stderr += d);
+    return {done: new Promise(ok => p.on("close", status => ok({status, stderr})))};
+  };
+  return {dir, settings, run, runEnv, start, calls: () => readFileSync(join(dir, "calls"), "utf8"),
     finishBoot: `printf '\\n' > '${join(dir, "booting")}'`};
 }
 
@@ -96,7 +108,7 @@ test("sim-silent now: a simulator that never takes the post is shut down and the
   const r = m.runEnv({SIM_SILENT_READY: "4"}, "now", A);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /never took the post in 4s \(set: Unable to lookup in current state: Booting\)/);
-  assert.match(r.stderr, /NOT silent.*last post: set: Unable to lookup/);
+  assert.match(r.stderr, /NOT silent \(volume ''\): it never took the post.*shutting it down/);
   assert.match(m.calls(), new RegExp(`simctl shutdown ${A}`));
 });
 
@@ -343,4 +355,104 @@ test("sim-silent run: the command's own `simctl delete <udid>` unlocks and check
   assert.match(r.stderr, new RegExp(`simulator ${B} is deleted`)); assert.deepEqual([folders(m), folders(m, "temp")], [[], []]);
   assert.match(r.stderr, new RegExp(`simulator ${A} is NOT GONE \\(Invalid device`));
   assert.equal(m.calls().match(/simctl delete/g).length, 3, "one real delete each"); assert.match(m.calls(), /simctl delete all/);
+});
+
+// To-do #3278: a run watches only its own simulators; what nobody watches still falls under one rule for all.
+const until = async (cond, what) => { for (let n = 0; !cond(); n++) { assert.ok(n < 600, `gave up waiting for ${what}`); await new Promise(ok => setTimeout(ok, 100)); } };
+const claims = m => existsSync(join(m.dir, "watches")) ? readdirSync(join(m.dir, "watches")).filter(f => !f.startsWith(".")) : [];
+const bootedNow = (m, u) => writeFileSync(join(m.dir, "Devices", u, "data/var/run/launchd_bootstrap.plist"), bootFile(Math.floor(Date.now() / 1000)));
+
+test("sim-silent now: a slow boot loses the first posts; 0 is posted again until it reads back", {skip}, () => {
+  const m = mac({deaf: {[A]: 3}});
+  const r = m.runEnv({SIM_SILENT_WAIT: "40"}, "now", A);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(m.calls().match(/notifyutil -s/g).length, 4);
+  assert.doesNotMatch(m.calls(), /shutdown/);
+  assert.deepEqual(claims(m), [], "no claim is left behind");
+});
+
+test("sim-silent boot: a fresh device has volume 0 in its data before its boot, even when no post ever takes", {skip}, () => {
+  const m = mac({booted: [], stuck: [A]});
+  mkdirSync(join(m.dir, "Devices", A, "data"), {recursive: true});
+  const r = m.run("boot", A);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, new RegExp(`${A}: volume 0 locked[^]*${A} is silent`));
+  assert.doesNotMatch(m.calls(), /shutdown/);
+});
+
+test("sim-silent now: a post that never takes ends in a shutdown and one line with the cause, and the next boot is silent", {skip}, () => {
+  const m = mac({stuck: [A]});
+  const r = m.run("now", A);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^sim-silent: simulator \S+ is NOT silent \(volume '60'\): 0 was posted \d+ times in \d+s and its sound service did not take it over; shutting it down\n$/);
+  assert.equal(m.run("boot", A).status, 0);
+  assert.match(m.run("check").stdout, /volume 0/);
+});
+
+test("sim-silent now: a simctl that hangs is ended, and the simulator is shut down", {skip}, () => {
+  const m = mac(), t0 = Date.now(); writeFileSync(join(m.dir, "hangs"), "");
+  const r = m.runEnv({SIM_SILENT_CALL: "1", SIM_SILENT_READY: "3"}, "now", A);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /never took the post in 3s \(set: .*no answer in 1s/);
+  assert.match(m.calls(), new RegExp(`simctl shutdown ${A}`));
+  assert.ok(Date.now() - t0 < 50000, "not the 60 s of the hanging call");
+});
+
+test("sim-silent now <udid>: one that is not booted is said so at once, no wait and no shutdown", {skip}, () => {
+  const m = mac({booted: []}); writeFileSync(join(m.dir, "notready"), "9");
+  const r = m.run("now", A);
+  assert.equal(r.status, 1); assert.match(r.stderr, /is not booted/); assert.doesNotMatch(m.calls(), /shutdown/);
+});
+
+test("sim-silent run: two workers at once: neither touches the other's simulator, however long that one takes", {skip}, async () => {
+  const m = mac({booted: [A, B], deaf: {[B]: 3}});
+  const other = m.start({SIM: B, SIM_SILENT_WAIT: "40", SIM_SILENT_GRACE: "0"}, "run", "--", "sleep", "12");
+  await until(() => claims(m).some(f => f.startsWith(B)), "the other worker's claim");
+  const mine = await m.start({SIM_SILENT_GRACE: "0"}, "run", "--", "sleep", "5").done;
+  const theirs = await other.done;
+  assert.equal(mine.status, 0, mine.stderr); assert.equal(theirs.status, 0, theirs.stderr);
+  assert.doesNotMatch(mine.stderr, new RegExp(B)); assert.doesNotMatch(theirs.stderr, new RegExp(A));
+  assert.doesNotMatch(m.calls(), /shutdown/);
+  assert.equal(m.calls().match(new RegExp(`spawn ${B} notifyutil -s`, "g")).length, 4, "only its own watch posted to it");
+  assert.equal(m.run("check").status, 0); assert.deepEqual(claims(m), []);
+});
+
+test("sim-silent run: a simulator nobody watches gets the 0 posted, and is not shut down in the grace time after its boot", {skip}, () => {
+  const m = mac({booted: [A, B], stuck: [B]}); bootedNow(m, B);
+  const r = m.run("run", "--", "sleep", "5");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(m.calls(), new RegExp(`spawn ${B} notifyutil -s`)); assert.doesNotMatch(m.calls(), /shutdown/);
+});
+
+// The claim is one of a process that is gone, of one that hangs (not touched for an hour), or there is none.
+for (const [what, pid, age] of [["whose watch died", 999999, 0], ["whose watch hangs", process.pid, 3600], ["without a watch", 0, 0]])
+  test(`sim-silent run: another's simulator ${what} is shut down once its grace time is over, and the run goes on`, {skip}, () => {
+    const m = mac({booted: [A, B], stuck: [B]}), dir = join(m.dir, "watches"), t = Date.now() / 1000 - age; bootedNow(m, B);
+    if (pid) {
+      mkdirSync(dir); writeFileSync(join(dir, `${B}.${pid}`), spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {encoding: "utf8"}).stdout || "long ago\n");
+      utimesSync(join(dir, `${B}.${pid}`), t, t);
+    }
+    const r = m.runEnv({SIM_SILENT_GRACE: "4"}, "run", "--", "sleep", "9");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, new RegExp(`simulator ${B} is NOT silent \\(volume '60'\\): nobody watches it`));
+    assert.match(m.calls(), new RegExp(`simctl shutdown ${B}`)); assert.doesNotMatch(m.calls(), new RegExp(`shutdown ${A}`));
+  });
+
+test("sim-silent run: its watch is killed: a new one takes over and keeps the simulator at 0", {skip}, () => {
+  const m = mac(), vol = `$(/usr/bin/plutil -extract sim_volume raw -o - '${m.settings(A)}' 2>/dev/null)`;
+  const zero = `n=0; until [ "${vol}" = 0 ]; do n=$((n + 1)); [ $n -lt 300 ] || exit 9; sleep 0.1; done`;
+  const r = m.runEnv({SIM_SILENT_BOOT: "60", SIM_SILENT_WAIT: "8"}, "run", "--", "bash", "-c",
+    `${zero}; kill -9 $(cat "$SIM_SILENT_OWN/../watch"); sleep 1; printf '%s' '${plist(60).replace(/\n/g, "")}' > '${m.settings(A)}'; ${zero}`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /the watch died \(137\); starting a new one/);
+  assert.equal(m.run("check").status, 0);
+});
+
+test("sim-silent now without a udid: another's watched simulator is left to its watch, and is not called silent before it is", {skip}, async () => {
+  const m = mac({booted: [B], deaf: {[B]: 2}});
+  const other = m.start({SIM: B, SIM_SILENT_WAIT: "40"}, "run", "--", "sleep", "10");
+  await until(() => claims(m).length > 0, "the other worker's claim");
+  const r = await m.start({SIM_SILENT_GRACE: "0", SIM_SILENT_WAIT: "40"}, "now").done;
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, new RegExp(`${B} is silent`));
+  assert.equal((await other.done).status, 0); assert.doesNotMatch(m.calls(), /shutdown/);
 });

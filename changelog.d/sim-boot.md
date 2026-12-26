@@ -1,0 +1,3 @@
+- `tools/sim-silent.sh`: a run watches only its own simulators. It no longer shuts down another run's simulator that is still booting; one that nobody watches is still shut down when it is not silent 180 seconds after its boot (to-do #3278).
+- The app's test scripts put volume 0 into a simulator's data before they boot it, so a fresh one never starts at volume 60. After a boot of another kind the 0 is posted until it reads back, for at most 60 seconds, and a refusal says why in one line.
+- A watch that dies is replaced; a simulator shut down or deleted by its owner during another run no longer fails that run.

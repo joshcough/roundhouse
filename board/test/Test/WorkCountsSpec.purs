@@ -41,7 +41,7 @@ props tab cs =
 headFacts :: Boolean -> Array Watcher -> AgentsPanel.Props -> Array String
 headFacts open ws p = htmlFacts (HH.div_ (AgentsPanel.headControls ph ws p <> AgentsPanel.filterMenu ph ws p))
   where
-  ph = { on: false, filtersOpen: open, bgOpen: false, menu: Nothing }
+  ph = { on: false, filtersOpen: open, bgOpen: false, menu: Nothing, procs: Nothing }
 
 spec :: Spec Unit
 spec = describe "the Work tab's counts" do

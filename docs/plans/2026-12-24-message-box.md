@@ -10,7 +10,8 @@
 - A paste of several lines offers one button: "Make it a code block".
 - **Today's text box stays.** Settings > General > Message box turns the new one off, and the board goes back to it by
   itself on a page where the new one fails or cannot run.
-- Off at first on touch devices and in the app: no real iPhone or iPad has run it. The tests drive headless Chromium.
+- On from the start everywhere. It began off on touch devices; on 2026-12-26 it was tried in the app's own web view on an
+  iPad and an iPhone simulator with the system's keyboard (below), and turned on there too.
 
 ## The choice
 
@@ -38,3 +39,22 @@ kinds of look.
   over lines, and undo go through the rules. Only lines whose look changed are redrawn, never during composition.
 - Return inside a code block adds a line, also on a Mac where Return sends. Return on an empty last line leaves the
   block, and so do the arrow keys. Command-Return sends from anywhere. Shift-Return always adds a line.
+
+## On an iPad and an iPhone
+
+What the app's web view does that a computer's browser does not, and what the box does about it. Checked with the keys on
+the screen in `app/App/UITests/MessageBoxUITests.swift`, and as played edits in WebKit in `board/tools/message-box-webkit.mjs`.
+
+- **A corrected word** comes as "replace this range". The browser does it, also when the word is alone on its line. A
+  correction that is refused leaves the word selected, and the keyboard types its space over it: the word is lost. So the
+  box refuses one only in code, and then takes the selection off the word.
+- **In code** nothing is corrected, and the keyboard's curly quotes, long dash and dots are the plain characters. The
+  capital it gives a line's first letter stays: a page can turn that off for a whole box, not for one line.
+- **Undo** over the keyboard (also a shake, or three fingers) asks the browser for a step of its own. Return, a paste and
+  a new look are the box's, so it was dead too early. The box has the browser make one step for each (`step`).
+- **After a send** the keyboard went on from the old words: no capital, and the first word not corrected. The focus goes
+  to a hidden text box and back in one go (`renew`); the keyboard stays up.
+- **Dictated text** is written again as it is heard. Put in the place of a bullet's only words it took the bullet too;
+  not any more. The system's own dictation key cannot be run in a simulator.
+- **A tap** moves nothing: iOS puts the caret at a word's edge, so showing the marks there moved the lines under his
+  finger. They show at the next key. A tap at the end of a line that ends in a bold word writes on after the mark.

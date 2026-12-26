@@ -340,7 +340,7 @@ messageBoxSection v =
               [ HH.label [ cls [ "bridge-row", "bridge-bool" ] ]
                   [ HH.input [ HP.type_ HP.InputCheckbox, HP.checked v.messageBox.on, HE.onChecked RichBoxSet, testId "board.messageBox.rich" ]
                   , HH.span [ cls [ "bridge-label" ] ] [ HH.text "Show formatting as you type" ]
-                  , HH.span [ cls [ "dim", "bridge-note" ] ] [ HH.text "Code, bold, italic and lists take their look in the box. What is sent is the same either way. On from the start on a computer, off on a phone or tablet." ]
+                  , HH.span [ cls [ "dim", "bridge-note" ] ] [ HH.text "Code, bold, italic and lists take their look in the box. What is sent is the same either way." ]
                   ]
               , if v.messageBox.on && not v.messageBox.works then HH.div [ cls [ "bridge-note", "pref-status" ], testId "board.messageBox.status" ] [ HH.text "Not working on this page, so the plain box is used. Opening the board again tries it again." ] else HH.text ""
               ]

@@ -4,7 +4,7 @@
 // node board/tools/message-box.mjs <port> <out dir>
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {lastLetter, sparing, move, nextLetter, seen, parse, join, pieces, looks, applyEdit, diff, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, takesReturn, mapSet, view, createHistory, normal} from "../board/src/Utils/MessageText.js";
+import {lastLetter, sparing, move, nextLetter, seen, parse, join, pieces, looks, applyEdit, diff, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, takesReturn, mapSet, view, straight, createHistory, normal} from "../board/src/Utils/MessageText.js";
 
 // "|" is the caret (or both ends of a selection); the edit's caret is drawn back the same way
 const at = s => { const a = s.indexOf("|"), rest = s.replace("|", ""), z = rest.indexOf("|"); return z < 0 ? {t: rest, a, b: a} : {t: rest.replace("|", ""), a, b: z}; };
@@ -163,4 +163,25 @@ test("#527: history: a run of typing is one step, a look is its own, a new edit 
   assert.equal(h.redo(), null);
   for (const t of ["1", "2", "3", "4", "5"]) h.push(s(t));
   assert.deepEqual([h.undo().text, h.undo().text, h.undo().text, h.undo()], ["4", "3", "2", null], "at most `max` steps");
+});
+
+test("words put in the place of a bullet's only words leave the bullet; a cut of them does not", () => {
+  const p = parse("- by");
+  assert.equal(applyEdit("- by", replace(p, 2, 4, "buy milk")), "- buy milk");
+  assert.equal(applyEdit("- by", replace(p, 2, 4, "")), "");
+  assert.equal(applyEdit("- a\n- b", replace(parse("- a\n- b"), 2, 7, "x")), "x");
+});
+
+test("in code a keyboard's curly quotes and long dash are the plain ones", () => {
+  assert.equal(straight("\u201ca\u201d \u2018b\u2019 \u2014 \u2026"), "\"a\" 'b' -- ...");
+});
+
+test("the history says when a step is new, and joins a typing run without a limit when told to", () => {
+  const h = createHistory(300, Infinity), s = t => ({text: t});
+  h.reset(s(""));
+  assert.equal(h.push(s("a"), "type", 0), true);
+  assert.equal(h.push(s("ab"), "type", 60000), false);
+  h.stop();
+  assert.equal(h.push(s("abc"), "type", 60001), true);
+  assert.equal(h.undo().text, "ab"); assert.equal(h.undo().text, "");
 });

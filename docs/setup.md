@@ -189,8 +189,9 @@ The board only comes in a dark theme.
 The message box shows formatting as you type: `**bold**`, `*italic*`, `` `code` ``, bullets and numbers. Three backticks
 and Return open a code block; Return on an empty last line, or an arrow key, leaves it, and Command-Return sends from
 inside one. Paste code or terminal output and "Make it a code block" is one tap. Undo gives the plain characters back,
-and what is sent is always the plain Markdown. **Settings, General, Message box** turns it on or off for this device: it starts on in a
-browser on a computer, and off on a phone, a tablet and in the app.
+and what is sent is always the plain Markdown. **Settings, General, Message box** turns it off for this device; it starts on
+everywhere. In a code block an iPad's or iPhone's keyboard corrects nothing, and its curly quotes and long dash are the
+plain characters.
 
 To show Claude what is on your screen, press Screenshot (a camera) at the right end of the tab row, or beside Close in Settings,
 Search, Changes, a wide graph, a watcher's run and Keys. The board draws the picture itself, in any browser, and asks
@@ -273,7 +274,7 @@ Which watchers work with which host:
 | Stories | yes (`gh`) | GitHub-only (issues, labels and blocked-by links); the board has no Plan lane on a GitLab bridge |
 | Actions minutes | yes (`gh`) | GitHub-only (GitHub's billing) |
 | Decisions files | yes (`gh`: one PR per repo per day, into the merge queue) | GitHub-only |
-| Relay usage, Disk space, Worktree cleanup, Work check, Plan usage | yes | yes |
+| Relay usage, Disk space, Worktree cleanup, Process cleanup, Work check, Plan usage | yes | yes |
 
 The board's changes lane is named for the host too: "PRs" on a GitHub bridge, "MRs" on a GitLab one (the
 coordinator's own words from `--changes-names` are kept unless they are the other host's word).
@@ -283,7 +284,7 @@ coordinator's own words from `--changes-names` are kept unless they are the othe
 Watchers run on the Mac, inside the bridge, on a schedule, with no AI. Each turns something that happens elsewhere
 into To do rows. You turn them on or off in the board: **Settings, Watchers** (the gear at the top right). Only the
 watchers that work with the bridge's code host are listed (see "Code host" above). CI failures,
-Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup, Work check, Decisions files and Plan usage are on from the start (Plan usage not on a bridge without Claude); Actions minutes and Relay usage
+Issues and plans and Changes are off until you turn them on (Changes turns itself on once if an older Changes poll ran); Disk space, Worktree cleanup, Process cleanup, Work check, Decisions files and Plan usage are on from the start (Plan usage not on a bridge without Claude); Actions minutes and Relay usage
 turn on by themselves once what they watch is set up (GitHub owners ticked under CI failures; the phone relay on).
 
 **Your own watchers.** Settings, Watchers, Add a watcher: any command or script of yours, how often to run it and when to
@@ -359,6 +360,12 @@ See [docs/own-watchers.md](own-watchers.md), with an example that moves Jira iss
   Before that, the main session gets one line (`LOW DISK: ...`) when free space falls under 60 GB, and the next one only
   after 65 GB were free again. The line and the watcher's note also count half-deleted simulators (`Deleting-` folders in
   the user's temporary folder, `getconf DARWIN_USER_TEMP_DIR`), which hold gigabytes each; `tools/sim-silent.sh delete <udid>` leaves none.
+- **Process cleanup.** Every 2 minutes, the tests, builds, servers and simulators that `light.sh`, `warm-wait.mjs` and
+  `sim-silent.sh` started. What belongs to a finished job is stopped 5 minutes after it finished, by process number and
+  start time, with everything it started; one chat line only when other jobs were waiting behind it. A test of a job
+  still at work is never stopped: with no output and no CPU for 15 minutes the main session gets one line (`QUIET TEST: ...`).
+  What was started another way, by the main session itself, or by a job that is not known is left alone.
+  `{"processes": {"dryRun": true}}` only reports.
 - **Worktree cleanup.** Once an hour, every linked git worktree (never a repo's main checkout) of the repos the live
   merger knows (`<state>/live-repos.json`), plus the `"repos"` listed and every repo with worktrees right under one of
   the `"roots"` (`{"worktrees": {"roots": ["~/dev"], "repos": ["/abs/repo"]}}` in `<state>/watchers.json`). With no
@@ -555,7 +562,11 @@ Each bridge has its own slots, in `<state folder>/light` (from the profile's `NR
 never wait on the other's. Jobs are served in the order they came. A waiting job says who holds each slot and how many
 stand before it, again every 2 minutes, and waits as long as it takes: run it in the background. A caller that is cut
 off after 10 minutes sets `LIGHT_WAIT_SECS=540`: the job then gives up with exit 75 and "not run", and the same command
-from the same folder within 10 minutes keeps its place.
+from the same folder within 12 hours keeps its place. The place is kept too when a waiting job is killed, or the Mac or
+the bridge restarts: whoever asks again with the same command from the same folder gets the old number.
+
+Every job, waiting or running, writes a small record in `light/jobs` (its command, folder, process, start time and the
+agent that asked). `GET /v1/processes` serves them, and the Work tab lists them under Processes.
 
 A second lane keeps small jobs (unit tests, browser walks) from waiting behind app builds and simulators: write a file
 `limits` in that `light` folder with `max=3` and `small=4` on two lines. Waiting jobs read it again, so it works at

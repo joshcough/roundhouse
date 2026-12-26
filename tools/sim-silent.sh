@@ -246,12 +246,25 @@ shared_rule() {
   refuse "$u"; rm -f "$loud"; return 2
 }
 
+# On a Mac with a Roundhouse bridge (its state folder in NR_HOOK_STATE, or LIGHT_DIR): a record of the simulator with its
+# boot and who called, so that one a finished job left on can be shut down (bridge/processes.mjs). The last caller has it.
+noted() {
+  local d="${LIGHT_DIR:-}" id f
+  if [ -z "$d" ]; then [ -n "${NR_HOOK_STATE:-}" ] && [ -d "$NR_HOOK_STATE" ] || return 0; d="$NR_HOOK_STATE/light"; fi
+  id="$(boot_id "$1")"; [ -n "$id" ] && mkdir -p "$d/jobs" 2>/dev/null || return 0
+  f="$d/jobs/.new.$$"
+  ( umask 077
+    { printf 'state=simulator\nudid=%s\nboot=%s\nasked=%s000000\nbegan=%s\ncwd=%s\ncmd=simulator %s\nagent=%s\nsession=%s\nparent=%s\n' "$1" "$id" "$(now_s)" "$(now_s)" "$PWD" "$1" "${ROUNDHOUSE_AGENT_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" "${ROUNDHOUSE_JOB_ID:-}"
+      ps -A -ww -o pid= -o ppid= -o command= 2>/dev/null | awk -v p="$PPID" '{ i = $1; up[i] = $2; sub(/^ *[0-9]+ +[0-9]+ +/, ""); say[i] = substr($0, 1, 20000) } END { while (p > 1 && (p in up) && n++ < 20) { print "chain=" p " " say[p]; p = up[p] } }'
+    } > "$f" ) 2>/dev/null && mv -f "$f" "$d/jobs/sim-$1" 2>/dev/null
+  return 0
+}
 now_one() {   # the caller's own simulator
   local rc=0
   claim "$1" $$; own "$1"
   silence "$1" || rc=$?
   case "$rc" in
-    0) lock "$1"; say "simulator $1 is silent (volume 0)" ;;
+    0) lock "$1"; noted "$1"; say "simulator $1 is silent (volume 0)" ;;
     2) say "simulator $1 is not booted" ;;
     *) refuse "$1" ;;
   esac

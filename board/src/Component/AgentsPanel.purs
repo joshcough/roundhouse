@@ -28,7 +28,9 @@ import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (Todo)
 import Bridge.Types.Story (Story)
 import Bridge.Types.Jira (JiraRow)
+import Bridge.Types.Process (Processes)
 import Bridge.Types.Watcher (Watcher)
+import Component.ProcessesList as ProcessesList
 import Component.SettingsTab as SettingsTab
 import Component.WatchersHelpers (groupAlert, groupFolded, groupLine, watcherBit, watcherGroups, watcherStatus, watchersShown)
 import Component.AgentsHelpers (pillKinds)
@@ -265,14 +267,15 @@ renderWith = renderWithFilters false
 -- | Msg #1893: the same, with the phone's Filters row open or folded (board.workFiltersOpen, the device's). Only a narrow
 -- | screen folds it (CSS, under 600 px); a wide one always draws the pills.
 renderWithFilters :: forall w. Boolean -> Array String -> Array Watcher -> Props -> HH.HTML w Action
-renderWithFilters fo = renderPhone { on: false, filtersOpen: fo, bgOpen: false, menu: Nothing }
+renderWithFilters fo = renderPhone { on: false, filtersOpen: fo, bgOpen: false, menu: Nothing, procs: Nothing }
 
 -- | To-do #2269 ("buttons taking up so much space ... layout of the imessage app is what im hoping for"): how the Work
 -- | tab draws on a phone (`on`: the window 600 px or narrower; an iPad and a desktop keep the wide layout). On a phone
 -- | the cards on to-dos and stories come first and the rows on none fold into one "Background jobs" line (`bgOpen`,
 -- | board.workBgOpen, the device's); a card's and a row's buttons sit behind one ⋯ each (`menu`: the open one, "ticket:<key>"
 -- | or "agent:<id>"), so the title gets the width. A row that needs him, or one he opened, keeps its buttons in view.
-type Phone = { on :: Boolean, filtersOpen :: Boolean, bgOpen :: Boolean, menu :: Maybe String }
+-- | `procs`: the Processes list (story #569, GET /v1/processes; Nothing: an older bridge), apart from Props as the watchers are.
+type Phone = { on :: Boolean, filtersOpen :: Boolean, bgOpen :: Boolean, menu :: Maybe String, procs :: Maybe Processes }
 
 renderPhone :: forall w. Phone -> Array String -> Array Watcher -> Props -> HH.HTML w Action
 renderPhone ph folds ws p0 = renderOpen ph folds ws (searchOpen p0)
@@ -418,9 +421,12 @@ renderOpen ph folds ws p =
     let
       rows = shown p (nowRows (vis p))
     in
-      if null rows && null wRows && null (endedNow p) && null works then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." <> filterWhy else "Loading…")
+      if null rows && null wRows && null (endedNow p) && null works && null procRows then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." <> filterWhy else "Loading…")
       -- story #248: a project with no work says so above the watchers (they are every project's)
-      else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> group (Tuple "failed" "") <> concatMap group groups <> backgroundJobs <> endedGroup <> wRows)
+      else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> (if procTrouble then procRows <> (if not ph.on || null works || null procRows then [] else [ HH.h3 [ cls [ "group" ] ] [ HH.text "Working" ] ]) else []) <> group (Tuple "failed" "") <> concatMap group groups <> backgroundJobs <> endedGroup <> (if procTrouble then [] else procRows) <> wRows)
+  -- story #569: what runs on the Mac for these jobs; above them when something hangs or was left over, else after them
+  procRows = maybe [] (ProcessesList.section { now: p.now, more: groupFolded folds ProcessesList.moreKey, filter: p.filter, stopAsk: p.stopAsk, sending: p.wrongSending, note: p.wrongNote }) ph.procs
+  procTrouble = maybe false (ProcessesList.trouble <<< ProcessesList.shownProcesses) ph.procs
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
   ended = filter (\a -> a.show.kind /= "failed") (endedNow p)
   -- to-do #3293: one that just failed is news: its line is above the running ones, until he dismisses it (WorkRows.nowWork)
@@ -475,7 +481,7 @@ renderOpen ph folds ws p =
           "jira" -> "Jira ticket"
           _ -> "To-do"
         waiting = sum (map (\(Line l) -> fromMaybe 0 (M.lookup l.entry.fold.lead.id p.diffDrafts)) w.agents)
-        alert = workAlert p.now w <|> unsent waiting
+        alert = workAlert p.now w <|> A.head (A.mapMaybe (\(Line l) -> ProcessesList.lineFor p.now ph.procs l.entry.fold.lead.id) w.agents) <|> unsent waiting
         lead = workLead p.now w
         far = case workProgress w of
           Just b -> stepsBar (tid <> ".steps-of") b
@@ -585,7 +591,7 @@ renderOpen ph folds ws p =
       isOpen = agentOpen p.open soles a.id
       hiddenNow = isHidden p.work.hidden a
       name = foldTitle f
-      alert = lineAlert p.now line' <|> unsent (fromMaybe 0 (M.lookup a.id p.diffDrafts)) -- comments he wrote and has not sent yet are said last (story #322)
+      alert = lineAlert p.now line' <|> ProcessesList.lineFor p.now ph.procs a.id <|> unsent (fromMaybe 0 (M.lookup a.id p.diffDrafts)) -- comments he wrote and has not sent yet are said last (story #322)
       n = helperCount line'
       tag = workerTag a
       owner = if top && isJob a then jobOwner a else ""

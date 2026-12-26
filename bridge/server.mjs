@@ -415,6 +415,8 @@ import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
 import {WARM_BUDGET_S} from "../tools/warm-wait.mjs";
 import {resultHashes, handoffWho, cleanResult} from "../tools/report-result.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "../tools/apps.mjs";
+import {processesView, lightDir, psTable, PS_ARGS, PS_ENV} from "./processes.mjs";
+import {stopOne} from "../tools/watch-processes.mjs";
 import {lockWaits, readWaits, readSlot, testSlotDirs} from "./lockwaits.mjs";
 import {migrateState, TOKEN_SERVICE, LEGACY_TOKEN_SERVICE, sayOnce} from "../tools/legacy.mjs";
 import {resolveOrExit, resolveBridge, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
@@ -2784,6 +2786,14 @@ function workCheckRows(rows) {
   if (r.fresh.length) terminalNotify();
   return {out: r.out, actions: r.fresh.map(n => ({did: "sent", text: `${n.work} ${n.id}: ${n.why}`}))};
 }
+// Story #569, the process cleanup's lines (tools/watch-processes.mjs): what was stopped while others waited behind it is one
+// chat line; a running job's quiet test goes to the main session, which can ask its worker.
+function processLines(result) {
+  const lines = result && Array.isArray(result.lines) ? result.lines : [], quiet = lines.filter(l => l.startsWith("QUIET TEST: "));
+  for (const l of lines) if (l.startsWith("CLEANUP: ")) inboxAdd(l.slice(9), "bridge", DEFAULT_APP, {auto: true});
+  for (const l of quiet) terminalAdd(l, null, DEFAULT_APP, null, {kind: "processes"});
+  if (quiet.length) terminalNotify();
+}
 const watcherRowsNote = label => `Filed by the ${label} watcher (Settings > Watchers); it ticks itself when this is no longer true.`;
 let glabHostUsed = ""; // to-do #1069: set by glabInfo below
 const watcherDeps = ({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, configDir: STATE_DIR, toolsDir: WATCHERS_TOOLS, env: watcherEnv(), spawn, kill: (pid, sig) => process.kill(pid, sig), log: m => console.log(m),
@@ -2813,6 +2823,7 @@ const watcherDeps = ({stateFile: WATCHERS_FILE, historyFile: WATCHERS_HISTORY, c
     const told = id === "disk" && result && Array.isArray(result.lines) ? result.lines : []; // to-do #3116: low disk space, one line to the main session (tools/watch-disk.mjs says when)
     for (const l of told) { terminalAdd(l, null, DEFAULT_APP, null, {kind: "disk"}); console.log("disk watcher: " + l); }
     if (told.length) terminalNotify();
+    if (id === "processes") processLines(result);
     return {out: r.out, actions: [...r.filed.map(([tid, k]) => ({did: "filed", text: title(tid) || k, todo: tid})), ...r.ticked.map(([tid, k]) => ({did: "ticked", text: title(tid) || k, todo: tid})), ...told.map(text => ({did: "sent", text}))]};
   },
   onFailing: (id, label, error) => {
@@ -4123,6 +4134,7 @@ function lsofHeld(outs, ms = 5000) {
 // for the files they write. Answers Map out → true | false | null (bridge/agents.mjs jobBusy), against the pass before.
 const busySamples = new Map(); // out → {at, cpu, sizes}
 const psAll = () => new Promise(resolve => niced(execFile(PS, ["-axo", "pid=,ppid=,time=,command="], {timeout: 5000, maxBuffer: 16 << 20, env: TOOL_ENV}, (err, stdout) => resolve(err ? null : psParse(stdout)))));
+const psFull = () => new Promise(resolve => niced(execFile(PS, PS_ARGS, {timeout: 5000, maxBuffer: 32 << 20, env: {...TOOL_ENV, ...PS_ENV}}, (err, stdout) => resolve(err ? null : psTable(stdout))))); // with start times (bridge/processes.mjs)
 // The regular files those processes have open for writing: Map pid → [path]. Unknown (lsof failed) = none.
 const lsofWrites = pids => new Promise(resolve => {
   if (!pids.length) return resolve(new Map());
@@ -5446,6 +5458,23 @@ const server = http.createServer(async (req, res) => {
     const app = boardAppFor(req), r = transcriptPage(transcriptRows(threadArchive, terminalAll(), inboxAll(), app), after, {tz, markdown: url.searchParams.get("rows") !== "1"}); // ?rows=1: the rows, the board makes the file (views/transcript.mjs); without it the Markdown too, for an older board
     console.log(`transcript [${app}]: ${r.count} row${r.count === 1 ? "" : "s"}${after ? " after " + url.searchParams.get("after") : ""}${r.more ? " (more)" : ""}`);
     return json(res, 200, {app, ...r});
+  }
+  if (url.pathname === "/v1/processes" && req.method === "GET") { // story #569: what our scripts started, whose job it is, and what waits (bridge/processes.mjs): plain records, the board words them
+    const procs = await psFull(); if (!procs) return json(res, 503, {error: {message: "the list of processes cannot be read right now"}});
+    let cleans = false; try { const c = watchersConfigLoad(STATE_DIR, watchersCtx()).processes; cleans = c.on && !c.dryRun; } catch { /* broken settings: no watcher runs */ }
+    return json(res, 200, {...processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE)}), cleans}); // cleans: the watcher is on and stops what is left over
+  }
+  const procStop = /^\/v1\/processes\/([\w.-]{1,100})\/stop$/.exec(url.pathname);
+  if (procStop && req.method === "POST") { // the list's Stop: his own tap only (actor rule "agent-stop", as an agent row's Stop). Only a recorded process, by pid and start time
+    if (!allows("agent-stop", actor(req))) { console.log(`process stop refused (403): not his tap (${actor(req)})`); return personRefused(res, "a process is stopped by the user's own tap on the board or in a paired app, never the CLI"); }
+    if (!agentActOk(Date.now())) return json(res, 429, {error: {message: "too many stop requests; wait a minute"}});
+    const procs = await psFull(), id = procStop[1]; if (!procs) return json(res, 503, {error: {message: "the list of processes cannot be read right now"}});
+    const p = processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE)}).processes.find(x => x.id === id);
+    if (!p) return json(res, 404, {error: {message: "it is not running any more"}});
+    if (!p.known) return json(res, 409, {error: {message: "it was started with no record, so it cannot be stopped from here"}});
+    const stopped = await stopOne(lightDir(STATE_DIR), id);
+    console.log(`process ${id} (${p.pid || p.udid}) ${stopped ? "stopped" : "was already gone"} from the ${req.appBoard ? "app's " : ""}board`);
+    return json(res, 200, {id, stopped});
   }
   if (url.pathname === "/v1/watchers") { // Watchers (bridge/watchers.mjs): GET from the boards; POST (a beat) only from a process on this Mac
     if (req.method === "GET") {

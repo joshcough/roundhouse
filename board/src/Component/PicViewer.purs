@@ -2,6 +2,7 @@
 -- | Close at the top left and Save at the top right. Pinch, double-tap, pan and the swipes are Utils/PicViewer.js's.
 -- | To-do #3253: the pictures it was shown with (its message's, its to-do's, the message box's) are a swipe, an arrow key
 -- | or a side button away, in their order; "2 of 4" says where he is. One alone has none of that.
+-- | To-do #3412: Zoom out, Zoom in and Whole picture; Utils/PicViewer.js does them (data-pic-zoom) and greys them.
 module Component.PicViewer
   ( Viewer
   , Pic
@@ -44,6 +45,13 @@ render urls v =
         [ HH.button [ cls [ "chip", "pic-viewer-close" ], HP.type_ HP.ButtonButton, HP.id "pic-viewer-close", HE.onClick \_ -> PicViewerClose, testId "board.picViewer.close" ] [ HH.text "Close" ]
         , if many then HH.span [ cls [ "pic-viewer-count" ], hidden, testId "board.picViewer.count" ] [ HH.text (show (v.at + 1) <> " of " <> show n) ] else HH.text ""
         , case shown v >>= urlOf of
+            Just _ -> HH.div [ cls [ "pic-viewer-zoom" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Zoom" ]
+              [ zoom "out" "Zoom out" true (icon "M3 8 H13")
+              , zoom "in" "Zoom in" false (icon "M3 8 H13 M8 3 V13")
+              , zoom "whole" "Whole picture" true (HH.text "Whole picture")
+              ]
+            Nothing -> HH.text ""
+        , case shown v >>= urlOf of
             Just _ -> HH.button [ cls [ "send", "pic-viewer-save" ], HP.type_ HP.ButtonButton, HP.disabled v.saving, HE.onClick \_ -> PicViewerSave, testId "board.picViewer.save", HP.title "Save this picture (share it from a phone or tablet)" ] [ HH.text (if v.saving then "Saving…" else "Save") ]
             Nothing -> HH.text ""
         ]
@@ -54,6 +62,7 @@ render urls v =
         [ HH.div [ cls [ "pic-viewer-track" ] ] (mapWithIndex slide v.set) ]
     , if many then side (-1) "pic-viewer-prev" "Previous picture" "M10 3.5 L5.5 8 L10 12.5" else HH.text ""
     , if many then side 1 "pic-viewer-next" "Next picture" "M6 3.5 L10.5 8 L6 12.5" else HH.text ""
+    , HH.div [ cls [ "sr-only", "pic-viewer-zoom-said" ], HP.attr (HH.AttrName "role") "status" ] [] -- PicViewer.js says how far it is zoomed
     , if many then HH.div [ cls [ "sr-only" ], HP.attr (HH.AttrName "role") "status", testId "board.picViewer.said" ] [ HH.text place ] else HH.text ""
     ]
   where
@@ -71,12 +80,15 @@ render urls v =
           Nothing -> HH.p [ cls [ "pic-viewer-missing" ] ] [ HH.text (if M.lookup p.id urls == Just "" || not (M.member p.id urls) then "Picture not available" else "Loading picture…") ]
       ]
   abs x = if x < 0 then -x else x
+  zoom what words off inner =
+    HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HP.attr (HH.AttrName "data-pic-zoom") what, HP.attr (HH.AttrName "aria-disabled") (show off), HP.title words, HP.attr (HH.AttrName "aria-label") words, testId ("board.picViewer.zoom." <> what) ] [ inner ]
+  icon path =
+    SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 20.0, SA.height 20.0, hidden, HP.attr (HH.AttrName "focusable") "false" ]
+      [ SE.path [ HP.attr (HH.AttrName "d") path, SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.8, HP.attr (HH.AttrName "stroke-linecap") "round", HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]
   side d id words path
     | isJust (index v.set (v.at + d)) =
         HH.button [ cls [ "pic-viewer-side", id ], HP.type_ HP.ButtonButton, HP.id id, HE.onClick \_ -> PicViewerStep d, HP.title words, HP.attr (HH.AttrName "aria-label") words, testId (if d < 0 then "board.picViewer.prev" else "board.picViewer.next") ]
-          [ SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 20.0, SA.height 20.0, hidden, HP.attr (HH.AttrName "focusable") "false" ]
-              [ SE.path [ HP.attr (HH.AttrName "d") path, SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 1.8, HP.attr (HH.AttrName "stroke-linecap") "round", HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]
-          ]
+          [ icon path ]
     | otherwise = HH.text ""
   urlOf p = case M.lookup p.id urls of
     Just u | u /= "" && u /= imageLoading -> Just u

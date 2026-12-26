@@ -1,0 +1,4 @@
+- Pictures full screen are easy to zoom: what lies between your fingers stays there while you pinch (a tall picture slid back to the middle), and moving both fingers carries the picture along. Two fingers sliding on a trackpad move a zoomed picture, and a trackpad pinch works in Safari too.
+- Minus, plus and Whole picture under the picture on a phone, in the top bar on wider screens. Keys: + - 0, and the arrows move a zoomed picture. A double tap zooms in there, another goes back to the whole picture.
+- You can zoom until one dot of the picture is 8 points wide (it stopped at 5 times). Pixel art and screenshots keep hard edges when enlarged; photos stay smooth.
+- A zoomed picture only moves: it never turns to the next picture or closes under a swipe. Go back to the whole picture first. Checked by `board/tools/pic-zoom.mjs`. The native chat's picture viewer follows the same rules.

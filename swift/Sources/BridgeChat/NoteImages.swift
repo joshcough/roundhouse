@@ -207,23 +207,27 @@ struct NoteImageThumb: View {
     }
 }
 
-/// Full screen: swipe left and right between the message's pictures (#1652); pinch to zoom, drag to pan while zoomed,
-/// double-tap to toggle 1x/2.5x; Share (Save Image is in the sheet) and Done.
+/// Full screen: swipe left and right between the message's pictures (#1652); pinch or double-tap to zoom in on that spot,
+/// drag to move the zoomed picture, minus, plus and Whole picture at the bottom (to-do #3412, `PicZoom`); Share (Save Image
+/// is in the sheet) and Done.
 struct NoteImageViewer: View {
     let images: [NoteImage]
     let fetch: @Sendable (String) async throws -> Data
     var cache: NoteImageCache = .shared
     var label = "Picture from Claude"
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var pixels
     @State private var index: Int
     @State private var loaded: [String: UIImage] = [:]
     /// The page strip follows the finger by this much while he swipes.
     @State private var drag: CGFloat = 0
     @State private var pinching = false
-    @State private var scale: CGFloat = 1
-    @State private var lastScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var lastOffset: CGSize = .zero
+    @State private var view = PicZoom()
+    /// The view when the pinch began, and how far the finger had gone at its last step.
+    @State private var pinchFrom: PicZoom?
+    @State private var moved: CGSize = .zero
+    @State private var screen: CGSize = .zero
+    @State private var sharp: [String: Bool] = [:]
 
     init(images: [NoteImage], start: Int = 0, fetch: @escaping @Sendable (String) async throws -> Data,
          cache: NoteImageCache = .shared, label: String = "Picture from Claude") {
@@ -248,20 +252,46 @@ struct NoteImageViewer: View {
                 .clipped()
                 // One set of gestures for the whole view, not one per page: zoomed, a drag pans the picture; at 1x it pages.
                 .gesture(MagnifyGesture()
-                    .onChanged { v in pinching = true; drag = 0; scale = min(max(lastScale * v.magnification, 1), 8) }
-                    .onEnded { _ in pinching = false; lastScale = scale; if scale <= 1 { reset() } })
+                    .onChanged { v in
+                        pinching = true; drag = 0
+                        if pinchFrom == nil { pinchFrom = view }
+                        view = (pinchFrom ?? view).zoomed(by: v.magnification, at: fromMiddle(v.startLocation, g.size), box: box)
+                    }
+                    .onEnded { _ in
+                        let from = pinchFrom?.scale ?? 1
+                        pinching = false; pinchFrom = nil
+                        // let go nearly whole on the way out: the whole picture
+                        if view.scale < (view.scale < from ? 1.35 : 1.1) { withAnimation(.easeOut(duration: 0.18)) { view = PicZoom() } }
+                    })
                 .simultaneousGesture(DragGesture(minimumDistance: 10)
                     .onChanged { v in
-                        if scale > 1 { offset = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height) }
-                        else if !pinching { drag = NotePager.follow(index: index, count: images.count, moved: v.translation.width) }
+                        let step = CGSize(width: v.translation.width - moved.width, height: v.translation.height - moved.height)
+                        moved = v.translation
+                        if pinching { return }
+                        if view.scale > 1 { view = view.panned(by: step, box: box) }
+                        else { drag = NotePager.follow(index: index, count: images.count, moved: v.translation.width) }
                     }
                     .onEnded { v in
-                        if scale > 1 || pinching { lastOffset = offset; drag = 0; return }
+                        moved = .zero
+                        if view.scale > 1 || pinching {
+                            drag = 0
+                            if !pinching {
+                                let on = CGSize(width: (v.predictedEndTranslation.width - v.translation.width) / 2, height: (v.predictedEndTranslation.height - v.translation.height) / 2)
+                                withAnimation(.easeOut(duration: 0.4)) { view = view.panned(by: on, box: box) }
+                            }
+                            return
+                        }
                         let next = NotePager.next(index: index, count: images.count, moved: v.translation.width,
                                                   fling: v.predictedEndTranslation.width, width: g.size.width)
                         withAnimation(.easeOut(duration: 0.2)) { index = next; drag = 0 }
                     })
-                .onTapGesture(count: 2) { withAnimation { if scale > 1 { reset() } else { scale = 2.5; lastScale = 2.5 } } }
+                .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { t in
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        view = view.scale > 1 ? PicZoom() : view.zoomed(by: PicZoom.doubleTap, at: fromMiddle(t.location, g.size), box: box)
+                    }
+                })
+                .onAppear { screen = g.size }
+                .onChange(of: g.size) { _, new in screen = new; view = PicZoom() }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.accessibilityIdentifier(BridgeChatID.noteImageDone) }
@@ -281,11 +311,21 @@ struct NoteImageViewer: View {
                 }
             }
             .toolbarBackground(.visible, for: .navigationBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack(spacing: 8) {
+                    zoomButton("Zoom out", Image(systemName: "minus"), id: BridgeChatID.noteImageZoomOut, off: view.scale <= 1) { view.stepped(in: false, box: box) }
+                    zoomButton("Zoom in", Image(systemName: "plus"), id: BridgeChatID.noteImageZoomIn, off: view.scale >= PicZoom.largest(box) - 0.001) { view.stepped(in: true, box: box) }
+                    zoomButton("Whole picture", Text("Whole picture"), id: BridgeChatID.noteImageWhole, off: view.scale <= 1) { PicZoom() }
+                }
+                .padding(.vertical, 8).frame(maxWidth: .infinity).background(Color.black)
+            }
         }
         // The shown picture first, then its neighbours, so a swipe lands on a loaded one.
         .task(id: index) {
             for i in [index, index + 1, index - 1] where images.indices.contains(i) && loaded[images[i].id] == nil {
-                loaded[images[i].id] = await NoteImageLoader.load(images[i], cache: cache, fetch: fetch)
+                let ui = await NoteImageLoader.load(images[i], cache: cache, fetch: fetch)
+                loaded[images[i].id] = ui
+                sharp[images[i].id] = ui?.cgImage.map(PicZoom.isDrawn) ?? false
             }
         }
     }
@@ -294,9 +334,11 @@ struct NoteImageViewer: View {
         let shown = i == index
         ZStack {
             if let ui = loaded[im.id] {
-                Image(uiImage: ui).resizable().scaledToFit()
+                Image(uiImage: ui).resizable()
+                    .interpolation(shown && sharp[im.id] == true && box.width * view.scale * pixels > box.dots ? .none : .medium)
+                    .scaledToFit()
                     .frame(width: size.width, height: size.height)
-                    .scaleEffect(shown ? scale : 1).offset(shown ? offset : .zero)
+                    .scaleEffect(shown ? view.scale : 1).offset(shown ? view.offset : .zero)
                     .accessibilityLabel(label)
                     .accessibilityValue(im.id)
                     .accessibilityHidden(!shown)
@@ -308,9 +350,87 @@ struct NoteImageViewer: View {
         .frame(width: size.width, height: size.height)
     }
 
-    private func reset() { scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero }
+    private var box: PicZoom.Box { current.map { PicZoom.Box(dots: CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale), in: screen) } ?? PicZoom.Box() }
+
+    private func fromMiddle(_ p: CGPoint, _ size: CGSize) -> CGPoint { CGPoint(x: p.x - size.width / 2, y: p.y - size.height / 2) }
+
+    private func zoomButton(_ name: String, _ face: some View, id: String, off: Bool, to next: @escaping () -> PicZoom) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.18)) { view = next() } } label: { face.frame(minWidth: 32, minHeight: 32).padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle()) }
+            .foregroundStyle(off ? Color.gray : Color.white)
+            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            .disabled(off)
+            .accessibilityLabel(name)
+            .accessibilityIdentifier(id)
+    }
 }
 #endif
+
+/// A picture's zoom (to-do #3412), the same rules as the web board's viewer (board/src/Utils/PicViewer.js): `scale` times the
+/// whole picture, its middle `offset` from the screen's. What lies under the fingers stays there while zooming in.
+struct PicZoom: Equatable {
+    static let doubleTap: CGFloat = 2.5
+    static let step: CGFloat = 1.6
+    var scale: CGFloat = 1
+    var offset: CGSize = .zero
+
+    /// The whole picture as it is fitted to the screen, and how many dots it is wide.
+    struct Box { var width: CGFloat = 0; var height: CGFloat = 0; var dots: CGFloat = 0
+        init() {}
+        init(dots d: CGSize, in screen: CGSize) {
+            guard d.width > 0, d.height > 0 else { return }
+            let k = min(screen.width / d.width, screen.height / d.height)
+            width = d.width * k; height = d.height * k; dots = d.width
+        }
+    }
+
+    /// One dot 8 points wide, and never less than 5 times the whole picture.
+    static func largest(_ b: Box) -> CGFloat { max(5, b.width > 0 ? 8 * b.dots / b.width : 0) }
+
+    /// `p`: from the middle of the screen.
+    func zoomed(by k: CGFloat, at p: CGPoint, box: Box) -> PicZoom {
+        let s = max(1, min(Self.largest(box), scale * k)), r = s / scale
+        return PicZoom(scale: s, offset: CGSize(width: p.x - (p.x - offset.width) * r, height: p.y - (p.y - offset.height) * r)).held(box)
+    }
+
+    func panned(by d: CGSize, box: Box) -> PicZoom {
+        PicZoom(scale: scale, offset: CGSize(width: offset.width + d.width, height: offset.height + d.height)).held(box)
+    }
+
+    /// A press of plus or minus: about the middle of what is on the screen.
+    func stepped(in larger: Bool, box: Box) -> PicZoom {
+        let z = zoomed(by: larger ? Self.step : 1 / Self.step, at: .zero, box: box)
+        return z.scale < 1.05 ? PicZoom() : z
+    }
+
+    /// Until its edge stands where it stood on the whole picture.
+    private func held(_ b: Box) -> PicZoom {
+        let mx = b.width * (scale - 1) / 2, my = b.height * (scale - 1) / 2
+        return PicZoom(scale: scale, offset: CGSize(width: max(-mx, min(mx, offset.width)), height: max(-my, min(my, offset.height))))
+    }
+
+    /// Drawn (pixel art, a screen: hard dots when enlarged) or a photo (smooth)? In a drawing most dots are the very colour of
+    /// the dot beside them. Five small patches are looked at.
+    static func isDrawn(_ image: CGImage) -> Bool {
+        let n = 48, w = min(n, image.width), h = min(n, image.height)
+        guard w > 1, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
+        var same = 0, all = 0
+        for (fx, fy) in [(0.5, 0.5), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+            let x = Int(Double(image.width - w) * fx), y = Int(Double(image.height - h) * fy)
+            guard let part = image.cropping(to: CGRect(x: x, y: y, width: w, height: h)) else { continue }
+            var px = [UInt32](repeating: 0, count: w * h)
+            let drew = px.withUnsafeMutableBytes { m -> Bool in
+                guard let c = CGContext(data: m.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                c.interpolationQuality = .none
+                c.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
+            }
+            guard drew else { continue }
+            for i in 1..<px.count where i % w != 0 { all += 1; if px[i] == px[i - 1] { same += 1 } }
+        }
+        return all > 0 && Double(same) / Double(all) > 0.35
+    }
+}
 
 /// Where a sideways swipe in the full-screen picture view lands (#1652).
 enum NotePager {

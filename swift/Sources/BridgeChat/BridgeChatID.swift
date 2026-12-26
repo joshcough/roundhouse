@@ -164,6 +164,9 @@ public enum BridgeChatID {
     /// Several pictures on one message (#1652): the full-screen view pages between them. The full picture's value is
     /// its image id; the counter reads "2 of 3" (absent for a single picture).
     public static let noteImageCount = "ai.noteImage.count"
+    public static let noteImageZoomOut = "ai.noteImage.zoom.out"
+    public static let noteImageZoomIn = "ai.noteImage.zoom.in"
+    public static let noteImageWhole = "ai.noteImage.zoom.whole"
     /// A picture the user sent (#1542): message `n`'s picture `k`, and the attach menu with its screenshot item.
     public static func sentShot(_ n: Int, _ k: Int) -> String { "ai.sentShot.\(n).\(k)" }
     public static let attach = "ai.attach"

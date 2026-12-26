@@ -410,8 +410,8 @@ button.group { cursor: pointer; }
 .row .progress .pbar::-webkit-progress-bar { background: var(--grid); border-radius: 2px; }
 .row .progress .pbar::-webkit-progress-value { background: currentColor; border-radius: 2px; }
 .row .progress .pbar::-moz-progress-bar { background: currentColor; border-radius: 2px; }
-.details ol.agent-steps { margin: 2px 0 6px; padding-left: 4px; list-style: none; }
-.details ol.agent-steps li { margin: 2px 0; }
+ol.agent-steps { margin: 2px 0 6px; padding-left: 4px; list-style: none; }
+ol.agent-steps li { margin: 2px 0; }
 /* story #306: Show output on an agent row: its last few messages and tools, read only when tapped */
 .details .output-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 6px; font-size: calc(13px * var(--ts, 1)); }
 .details ol.agent-output { margin: 2px 0 4px; padding: 0; list-style: none; border-left: 2px solid var(--grid); }
@@ -420,17 +420,17 @@ button.group { cursor: pointer; }
 .details ol.agent-output li.out-text { white-space: pre-wrap; }
 .details ol.agent-output .out-name { font-weight: 600; margin-right: 8px; }
 .details ol.agent-output .out-what { font-size: calc(12px * var(--ts, 1)); }
-.details ol.agent-steps li .tick { display: inline-block; width: 1.2em; color: var(--dim); }
-.details ol.agent-steps li.done { color: var(--dim); }
-.details ol.agent-steps li.done .tick { color: var(--ok); }
-.details ol.agent-steps li.missed .tick, .details ol.agent-steps li.missed .missed-tag { color: var(--warn); } /* done, never ticked: "not reported" (msgs #761-#762) */
+ol.agent-steps li .tick { display: inline-block; width: 1.2em; color: var(--dim); }
+ol.agent-steps li.done { color: var(--dim); }
+ol.agent-steps li.done .tick { color: var(--ok); }
+ol.agent-steps li.missed .tick, ol.agent-steps li.missed .missed-tag { color: var(--warn); } /* done, never ticked: "not reported" (msgs #761-#762) */
 /* issue #434: the step it is on now, a turning ring (still with reduced motion); ✓ only ever means done */
-.details ol.agent-steps li.now { color: var(--text); font-weight: 600; }
-.details ol.agent-steps li.now .tick { vertical-align: -1px; }
-.details ol.agent-steps li.now .tick::before { content: ""; display: inline-block; box-sizing: border-box; width: 0.85em; height: 0.85em; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); border-right-color: var(--accent); border-radius: 50%; animation: step-spin 1s linear infinite; }
-.details ol.agent-steps li.now .now-tag { color: var(--dim); font-weight: 400; }
+ol.agent-steps li.now { color: var(--text); font-weight: 600; }
+ol.agent-steps li.now .tick { vertical-align: -1px; }
+ol.agent-steps li.now .tick::before { content: ""; display: inline-block; box-sizing: border-box; width: 0.85em; height: 0.85em; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); border-right-color: var(--accent); border-radius: 50%; animation: step-spin 1s linear infinite; }
+ol.agent-steps li.now .now-tag { color: var(--dim); font-weight: 400; }
 @keyframes step-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .details ol.agent-steps li.now .tick::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { ol.agent-steps li.now .tick::before { animation: none; } }
 .details ol.past-steps li { color: var(--dim); }
 .row .sent-back { font-size: calc(12px * var(--ts, 1)); font-weight: 600; margin-top: 6px; color: var(--text); overflow-wrap: anywhere; }
 .row .meta .quiet { color: var(--warn); } /* quiet 15 min or more: the time a stale claim has been sitting */
@@ -2937,3 +2937,85 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 .close-pair { display: flex; align-items: stretch; gap: 8px; flex: none; }
 .close-pair .capture-btn { margin: 0; width: auto; min-width: 44px; min-height: 36px; }
 @media (pointer: coarse) { .close-pair .capture-btn { min-height: 44px; } }
+
+/* To-do #3293 ("when we have four different or five different things running I can't see them all"): Work's Now list, one
+   slim line a running job, the whole line its 44 px target; the rest is under it once it is opened. The count, the bar and
+   the time are columns of their own at the right, so nothing beside them moves when a step ticks or a helper comes; the
+   name gives the room. */
+.row.slim { padding: 0; }
+.slim-btn { display: flex; align-items: center; gap: 0 10px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 10px 6px 12px; background: none; border: 0; border-radius: 10px; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.slim-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.slim-btn > .icon { flex: none; display: inline-flex; }
+.slim-name { flex: 1 1 0; min-width: 0; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.slim.open > .slim-btn > .slim-name, .wgroup.open > .wgroup-head > .slim-name { white-space: normal; overflow-wrap: anywhere; } /* opened: the whole name */
+.slim-tag { font-size: calc(12px * var(--ts, 1)); font-weight: 400; color: var(--dim); border: 1px solid var(--grid); border-radius: 6px; padding: 0 5px; margin-right: 8px; }
+.slim-facts { flex: none; display: flex; align-items: center; gap: 0 10px; font-size: calc(13px * var(--ts, 1)); color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.slim-steps { min-width: 3.4em; text-align: right; color: var(--text); }
+.slim-steps.word { min-width: calc(3.4em + 58px); text-align: left; color: var(--dim); } /* the count's and the bar's room */
+.slim .pbar { flex: none; width: 48px; height: 4px; border: 0; border-radius: 2px; background: var(--grid); overflow: hidden; -webkit-appearance: none; appearance: none; color: var(--ok); }
+.slim .pbar::-webkit-progress-bar { background: var(--grid); border-radius: 2px; }
+.slim .pbar::-webkit-progress-value { background: currentColor; border-radius: 2px; }
+.slim .pbar::-moz-progress-bar { background: currentColor; border-radius: 2px; }
+.slim-age { min-width: 3.9em; text-align: right; }
+.slim-alert { font-weight: 600; }
+.slim-alert.tone-red { color: var(--bad); } .slim-alert.tone-orange { color: var(--warn); } .slim-alert.tone-grey { color: var(--dim); font-weight: 500; }
+.row.slim.alert-red { border-color: color-mix(in srgb, var(--bad) 60%, var(--grid)); background: color-mix(in srgb, var(--bad) 9%, var(--panel)); }
+.row.slim.alert-orange { border-color: color-mix(in srgb, var(--warn) 55%, var(--grid)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
+.row.slim.cur { border-color: var(--accent); }
+/* a to-do or story with two or more jobs: one heading line, its jobs under it behind a bar at the left */
+.wgroup { display: flex; flex-direction: column; gap: 4px; }
+.wgroup > .row.slim { margin-left: 12px; position: relative; }
+.wgroup > .row.slim::before { content: ""; position: absolute; left: -10px; top: -5px; bottom: -1px; width: 2px; background: var(--grid); }
+.wgroup-head { font-size: calc(13px * var(--ts, 1)); padding-left: 2px; }
+.wgroup-ref { flex: none; font-weight: 600; color: var(--dim); }
+.wgroup-parts { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wgroup-dots { flex: none; width: 14px; text-align: center; font-weight: 700; }
+.wgroup > .slim-open { padding-left: 14px; }
+@media (hover: hover) { .slim-btn:hover > .slim-name, .slim-btn:hover > .bg-jobs-chev { color: #fff; } }
+/* opened, in place: the buttons first, under the finger that opened it */
+.slim-open { padding: 2px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.slim-open > .status-line { margin-top: 0; }
+.slim-open > .commit-line { font-size: calc(13px * var(--ts, 1)); }
+.slim-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.slim-acts > .chip { min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); color: var(--text); display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+.slim-acts > .chip:disabled { color: var(--dim); border-color: transparent; }
+.slim-acts > .voice-row { display: none; } html.voice-reply .slim-acts > .voice-row { display: inline-flex; min-width: 44px; }
+.slim-open ol.agent-steps { margin: 0; padding: 0 0 0 2px; list-style: none; font-size: calc(14px * var(--ts, 1)); }
+.slim-open ol.agent-steps li { margin: 3px 0; padding-left: 1.6em; text-indent: -1.6em; } .slim-open ol.agent-steps li > * { text-indent: 0; } /* a wrapped step stays clear of the marks */
+.slim-open button.chip.chip { margin-top: 0; margin-bottom: 0; } /* they are 44 px themselves: no room kept around them */
+.slim-open .links .chip { white-space: normal; text-align: left; }
+.slim-open .links { gap: 2px; font-size: calc(13px * var(--ts, 1)); }
+.slim-kids { display: flex; flex-direction: column; gap: 4px; }
+.slim-kids > .row.slim { background: var(--panel2); }
+.slim-more { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 8px 0 0; background: none; border: 0; color: var(--dim); font: inherit; font-size: calc(13px * var(--ts, 1)); cursor: pointer; }
+.slim-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+/* a narrow lane (a phone, four lanes on an iPad): the name has the first line to itself, the facts the second, always, so
+   a row's height never changes under him; the count and the bar stay put at the left, the time at the right */
+@container work-rows (max-width: 480px) {
+  .row.slim > .slim-btn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1px 8px; padding: 5px 10px; }
+  .row.slim > .slim-btn > .slim-facts { grid-area: 2 / 2 / auto / span 2; }
+  .slim-steps { min-width: 0; text-align: left; order: 1; } .slim-steps.word { min-width: 0; } .slim-steps:empty { display: none; }
+  .slim .pbar { order: 2; width: 36px; } .slim-alert { order: 3; } .slim-helpers { order: 4; } .slim-age { order: 5; margin-left: auto; min-width: 0; }
+  .slim-helpers { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .slim-facts { min-width: 0; gap: 0 8px; }
+  .wgroup > .row.slim { margin-left: 8px; } .wgroup > .row.slim::before { left: -7px; }
+}
+@media (pointer: coarse) {
+  .slim-acts > .chip, .slim-more, .slim-open .links .chip, .slim-open .links .openmr { min-height: 44px; }
+  .slim-open .links .chip, .slim-open .links .openmr { display: inline-flex; align-items: center; }
+}
+@container work-rows (max-width: 340px) { .slim[class*="alert-"] > .slim-btn .pbar { display: none; } } /* the narrowest lane: what is wrong needs the bar's room; the count stays */
+/* msg #3089: Expand all / Collapse all beside Filter. In a narrow bar its sign stands alone, then Filter's too (each keeps
+   its name for a screen reader), so "Now · 4 agents" keeps the room */
+.work-bar { container: work-bar / inline-size; }
+/* UI review: pinned while the list scrolls, so Collapse all is never a scroll away; the lane's title row scrolls off in its place */
+.pane.p-agents > .lane-head { position: relative; }
+.pane.p-agents .panel-body > .work-bar { position: sticky; top: 0; z-index: 5; margin: 2px -16px 6px; padding: 4px 16px; background: var(--bg); }
+.work-bar.menu-open { z-index: 8; pointer-events: none; } .work-bar.menu-open > :is(.work-filter, .work-filter-menu) { pointer-events: auto; } /* a press on the rest of the bar is a press outside the menu: it closes it and goes no further */
+.chip.work-expand { margin-left: auto; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; min-width: 44px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: calc(13px * var(--ts, 1)); color: var(--text); cursor: pointer; white-space: nowrap; }
+.chip.work-expand .expand-icon { flex: none; color: var(--dim); }
+.chip.work-expand + .chip.work-filter { margin-left: 0; }
+@media (pointer: coarse) { .chip.work-expand { min-height: 44px; } }
+@container work-bar (max-width: 500px) { .chip.work-expand { padding: 0; } .chip.work-expand .expand-name { display: none; } }
+@container work-bar (max-width: 620px) { .ts-big .chip.work-expand { padding: 0; } .ts-big .chip.work-expand .expand-name { display: none; } }
+@container work-bar (max-width: 460px) { .chip.work-filter { min-width: 44px; justify-content: center; } .chip.work-filter .filters-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

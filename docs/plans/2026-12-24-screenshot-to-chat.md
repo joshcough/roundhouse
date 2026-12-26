@@ -362,6 +362,19 @@ reviewer who walks it as a new user before merge.
 - Files: in `swift/Sources/BridgeChat/`, `CaptureToChat.swift` (new), `AIWindowModel.swift`, `Models.swift`,
   `Texts.swift`, `BridgeChatID.swift`, `StubBridge.swift`; in `swift/Tests/BridgeChatTests/`, `CaptureTests.swift` (new).
 
+- As built (2026-12-26), where it differs from or adds to the lines above:
+  - The views are in `CaptureView.swift`. An app whose bar has its own buttons passes their style; `says:` adds the word
+    "Screenshot" where there is room; `.captureSheet(model:openChat:)` offers "Open chat" after a send when the app can.
+  - The picture is of the whole window (`ScreenCapture.window()`), an open sheet included, so a button in a sheet sends
+    that sheet.
+  - A filled password field, and what a view marks with `captureSecret()` (the pairing code), is painted over and the sheet
+    says so; nothing is refused.
+  - The button is there once the server at the address has said it takes messages for Claude, and stays while that Mac is
+    asleep. No address, a company's key alone or a model server on the network: no button.
+  - The sheet stays until the message is there: "Sending", then "Sent to Claude" for 4 seconds, or "Not sent: <why>" with Try
+    again. A picture that already reached the Mac is not uploaded twice. Cancel works until the message itself is on its way.
+  - The line gives the text size by iOS's own steps ("text XXL").
+
 ### Phase 8: each app (about half a day an app). AC6, the rest
 
 - In each app's own repository: re-vendor, place the button, `captureFrom`, UI review at its sizes, install.

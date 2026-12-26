@@ -1,0 +1,1 @@
+- The shared chat package has the board's Screenshot button for the other apps: one tap takes a picture of the screen, a note if you like, and Send puts it in the chat with Claude, with the place it is from. A password or a pairing code on the screen is covered. If it does not get through, the sheet keeps the picture and the note, says why and offers Try again.

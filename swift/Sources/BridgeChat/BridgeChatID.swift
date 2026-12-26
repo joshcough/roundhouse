@@ -167,6 +167,19 @@ public enum BridgeChatID {
     /// A picture the user sent (#1542): message `n`'s picture `k`, and the attach menu with its screenshot item.
     public static func sentShot(_ n: Int, _ k: Int) -> String { "ai.sentShot.\(n).\(k)" }
     public static let attach = "ai.attach"
+    /// The camera button and its sheet (story #512 AC6, CaptureToChat).
+    public static let capture = "capture"
+    public static let captureSheet = "capture.sheet"
+    public static let capturePicture = "capture.picture"
+    public static let captureFullDone = "capture.full.done"
+    public static let captureFrom = "capture.from"
+    public static let captureCovered = "capture.covered"
+    public static let captureNote = "capture.note"
+    public static let captureStatus = "capture.status"
+    public static let captureCancel = "capture.cancel"
+    public static let captureSend = "capture.send"
+    public static let captureOpenChat = "capture.openChat"
+    public static let captureDone = "capture.done"
     public static let attachScreenshot = "ai.attach.screenshot"
     /// Take Photo (#1671): only where the host declares NSCameraUsageDescription and the device has a camera.
     public static let attachCamera = "ai.attach.camera"

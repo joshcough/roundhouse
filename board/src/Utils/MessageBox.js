@@ -10,6 +10,7 @@
 
 const TAG = "message-box";
 const isText = n => n.nodeType === 3;
+const touch = () => navigator.maxTouchPoints > 0;
 
 export const installImpl = R => () => {
   if (typeof customElements === "undefined" || typeof document === "undefined" || customElements.get(TAG)) return;
@@ -20,9 +21,9 @@ export const installImpl = R => () => {
       this.m = {text: "", a: 0, b: 0, plain: new Set()};
       this.p = R.parse("");
       this.rows = []; // {el, shape, view} for each line
-      this.hist = R.createHistory(); this.hist.reset(this.m);
+      this.hist = touch() ? R.createHistory(300, Infinity) : R.createHistory(); this.hist.reset(this.m); // touch: see step
       this.locked = false; this.shift = false; this.pressing = false; this.composing = null; this.mine = false; this.dragged = null;
-      this.pasted = null; this.offering = false; this.spare = null; this.kind = "type"; this.failed = false;
+      this.pasted = null; this.offering = false; this.spare = null; this.kind = "type"; this.failed = false; this.owed = 0; this.tapped = false;
       const on = (type, f) => this.addEventListener(type, this.guard(f));
       on("beforeinput", e => this.before(e)); on("input", e => this.typed(e)); on("keydown", e => this.key(e));
       on("compositionstart", () => { this.composing = {text: this.m.text, plain: this.m.plain, p: this.p}; this.hist.caret(this.m.a, this.m.b); });
@@ -30,9 +31,9 @@ export const installImpl = R => () => {
       on("paste", e => this.paste(e)); on("copy", e => this.copy(e, false)); on("cut", e => this.copy(e, true));
       on("dragstart", e => { this.dragged = R.widen(this.p, this.m.a, this.m.b); e.dataTransfer.setData("text/plain", this.m.text.slice(...this.dragged)); });
       on("dragend", () => { this.dragged = null; }); on("drop", e => this.dropped(e));
-      on("pointerdown", () => { this.pressing = true; });
+      on("pointerdown", e => { this.pressing = true; this.tapped = e.pointerType === "touch"; });
       on("focus", () => { if (!this.pressing) this.select_(this.m.a, this.m.b); });
-      on("blur", () => { this.hist.stop(); this.reveal(); });
+      on("blur", () => { this.tapped = false; this.hist.stop(); this.reveal(); });
       this.moved = this.guard(() => this.selected());
       this.released = this.guard(() => { if (this.pressing) { this.pressing = false; this.selected(); this.reveal(); } });
     }
@@ -59,14 +60,31 @@ export const installImpl = R => () => {
       if (text === this.m.text) return;
       this.m = {text, a: text.length, b: text.length, plain: new Set()};
       this.composing = null;
-      this.hist.reset(this.m);
+      this.hist.reset(this.m); this.owed = 0;
       this.offer(null);
       this.guard(() => {
         this.draw();
-        if (this.focused()) this.select_(text.length, text.length);
+        if (this.focused()) { this.select_(text.length, text.length); this.renew(); }
         if (this.locked) this.scrollTop = this.scrollHeight; // dictation writes the box: its newest words stay in view
       })();
     }
+    // Touch: words changed by the page, not by a key (a send empties the box). The keyboard goes on from the old ones: no
+    // capital, and nothing corrected in the first word. A box newly entered starts it afresh, so the focus goes to
+    // another one and back, at once: the keyboard stays up and no key is lost. (A plain text box has this from WebKit.)
+    renew() {
+      if (!touch()) return;
+      setTimeout(this.guard(() => {
+        if (!this.focused() || this.locked || this.composing) return;
+        const other = document.createElement("textarea");
+        other.tabIndex = -1; other.setAttribute("aria-hidden", "true");
+        other.style.cssText = "position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px"; // 16: iOS zooms in on less
+        document.body.append(other);
+        other.focus({preventScroll: true});
+        this.focus({preventScroll: true});
+        other.remove();
+      }), 0);
+    }
+
     get readOnly() { return this.locked; }
     set readOnly(v) { if (this.locked !== !!v) { this.locked = !!v; if (this.isConnected) this.editable(); } }
     get selectionStart() { return this.m.a; }
@@ -218,9 +236,10 @@ export const installImpl = R => () => {
     }
 
     // The marks he is beside are shown, so the caret is always next to a letter that is there; the rest are hidden. While
-    // a finger or the mouse is down nothing moves under it.
+    // a finger or the mouse is down nothing moves under it, nor after a tap until a key is pressed: iOS puts the caret at a
+    // word's edge, so in a narrow box every tap on a bold word would move the lines he is aiming at.
     reveal() {
-      if (this.pressing || this.composing) return;
+      if (this.pressing || this.composing || this.tapped) return;
       const {a, b} = this.m, on = new Set();
       if (this.focused()) {
         for (let i = R.lineAt(this.p, a), z = R.lineAt(this.p, b); i <= z && i < this.rows.length; i++) {
@@ -265,10 +284,13 @@ export const installImpl = R => () => {
         if (fresh.length) { // a look appeared: the plain characters are a step of their own, for undo to come back to
           this.hist.push({...this.m, plain: new Set([...mapped, ...fresh])}, "type", Date.now());
           this.hist.push(this.m);
+          this.owed++;
+          this.step();
           return drawn;
         }
       }
-      this.hist.push(this.m, kind === "type" || kind === "delete" ? kind : null, Date.now());
+      if (this.owed) this.step(); // still typing: later
+      this.fresh = this.hist.push(this.m, kind === "type" || kind === "delete" ? (touch() ? "type" : kind) : null, Date.now());
       return drawn;
     }
 
@@ -279,6 +301,33 @@ export const installImpl = R => () => {
       this.select_(e.caret, e.caret);
       this.show();
       this.tell();
+      if (this.fresh) this.owed++;
+      this.step();
+    }
+
+    // Touch: the system's own Undo (the bar over an iPad's keyboard, a shake, three fingers) takes back a step the browser
+    // made, and is dead with none left. `before` answers each with a step of ours, so there must be as many of the
+    // browser's: a typing run is one in both (hist), and for a step the box made itself (a Return, a paste, a look) the
+    // browser makes one here, a space it types, drawn over at once. In a pause, so the keyboard is not in a word.
+    step(ms = 300) {
+      if (!touch()) return; // on a computer Undo is a key (key), which asks nobody
+      clearTimeout(this.waiting);
+      this.waiting = setTimeout(this.guard(() => {
+        if (!this.owed || this.composing || this.locked || !this.focused()) return;
+        const {a, b} = this.m;
+        this.select_(a > 0 ? a - 1 : a + 1, b); this.select_(a, b); // ends the browser's typing run: else the space joins it
+        this.browser(() => document.execCommand("insertText", false, " "));
+        this.draw();
+        this.select_(a, b);
+        if (--this.owed) this.step(100); // each in a turn of its own, or the system takes them back together
+      }), ms);
+    }
+
+    // An edit of the browser's own, none of the text's: drawn over at once by the caller.
+    browser(f) {
+      this.mine = true;
+      try { f(); } finally { this.mine = false; }
+      for (const r of this.rows) r.shape = null;
     }
 
     back(state) {
@@ -289,9 +338,12 @@ export const installImpl = R => () => {
       this.select_(state.a, state.b);
       this.show();
       this.tell();
+      this.owed = 0;
     }
 
     before(e) {
+      if (this.mine) return;
+      this.tapped = false;
       const type = e.inputType || "";
       if (this.locked) { e.preventDefault(); return; }
       if (type === "historyUndo" || type === "historyRedo") { e.preventDefault(); this.back(type === "historyUndo" ? this.hist.undo() : this.hist.redo()); return; }
@@ -333,6 +385,14 @@ export const installImpl = R => () => {
       if (type === "insertText" || type === "insertReplacementText") {
         const data = e.data != null ? e.data : e.dataTransfer ? e.dataTransfer.getData("text/plain") : null;
         const l = p.lines[R.lineAt(p, a)];
+        if (l.kind === "code") {
+          // code stays as typed: no autocorrect (the keyboard has the word selected and would type its space over it), no
+          // curly quotes or long dash for his own
+          if (type === "insertReplacementText") { e.preventDefault(); this.m = {...this.m, a: b, b}; this.select_(b, b); return; }
+          const as = data == null ? data : R.straight(data);
+          if (as !== data) { e.preventDefault(); this.edit(a === b ? {at: a, del: 0, ins: as, caret: a + as.length} : R.replace(p, a, b, as), "type"); return; }
+        }
+        if (type === "insertReplacementText" && range && a !== b && range.startContainer === range.endContainer && isText(range.startContainer) && range.startContainer.parentElement.classList.contains("ln")) return; // a corrected word, alone on its line too
         const listStart = (l.kind === "bullet" || l.kind === "number") && l.body === l.end;
         if (data == null || (a === b && !listStart) || (range && within(range) && a !== b && !hidden(range.startContainer))) return; // the browser's
         e.preventDefault();
@@ -343,7 +403,8 @@ export const installImpl = R => () => {
 
     // The browser changed the page: read it back.
     typed(e) {
-      if (this.mine || this.locked) return;
+      if (this.mine) { if (e.isTrusted) e.stopImmediatePropagation(); return; } // the browser's word of a step made here (step): no change
+      if (this.locked) return;
       const texts = this.read(), text = R.normal(texts.join("\n"));
       if (text === this.m.text && !e.isTrusted) return;
       const at = this.selection(texts) || {a: Math.min(this.m.a, text.length), b: Math.min(this.m.b, text.length)};
@@ -372,7 +433,7 @@ export const installImpl = R => () => {
     }
 
     key(e) {
-      this.shift = e.shiftKey;
+      this.shift = e.shiftKey; this.tapped = false;
       if (this.locked || e.isComposing || e.keyCode === 229) return;
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (mod && !e.altKey && (k === "z" || (k === "y" && e.ctrlKey))) {
@@ -471,6 +532,7 @@ export const installImpl = R => () => {
       this.offer(null);
       this.focus({preventScroll: true});
       this.edit(R.wrapCode(this.m.text, a, b), "wrap");
+      this.renew();
     }
   }
 
@@ -509,12 +571,6 @@ export const installImpl = R => () => {
 
 // Can this page run it at all? (No: the plain text box, as if the setting were off.)
 export const available = () => typeof customElements !== "undefined" && !!customElements.get(TAG) && typeof InputEvent !== "undefined" && "getTargetRanges" in InputEvent.prototype;
-export const onByDefault = () => {
-  try {
-    const app = document.documentElement.classList.contains("nr-app") || !!(globalThis.webkit && globalThis.webkit.messageHandlers);
-    return !app && !(navigator.maxTouchPoints > 0) && !matchMedia("(pointer: coarse)").matches; // an iPad with a trackpad is still a touch device
-  } catch (_) { return false; }
-};
 export const offering = () => { const el = document.getElementById("composer"); return !!(el && el.offering); };
 export const closeOffer = () => { const el = document.getElementById("composer"); if (el && el.offer) el.offer(null); };
 export const makeCode = () => { const el = document.getElementById("composer"); if (el && el.makeCode) el.makeCode(); };

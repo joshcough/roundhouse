@@ -235,7 +235,8 @@ const visible = p => {
 export function widen(p, a, b, deleting = true) {
   if (a >= b) return [a, b];
   const [first, last] = visible(p);
-  if (a <= first && b >= last) return [0, p.text.length];
+  // (a word put in the place of a bullet's only words, as dictation does, leaves the bullet)
+  if (a <= first && b >= last && (deleting || a < first || p.lines.length > 1)) return [0, p.text.length];
   let [x, y] = [a, b];
   const walk = ns => {
     for (const n of ns) {
@@ -306,25 +307,32 @@ export function view(p, i) {
 export const shape = v => v.cls + "|" + v.nest + "|" + v.info + "|" + shapeKids(v.kids);
 export const shapeKids = kids => kids.map(k => typeof k === "string" ? k : "\u0001" + k.cls + "\u0002" + shapeKids(k.kids) + "\u0003").join("");
 
-// Undo and redo: whole states ({text, a, b, plain}), one typing run a step. `group` null: a step of its own.
-export function createHistory(max = 300) {
+// Undo and redo: whole states ({text, a, b, plain}), one typing run a step (`gap`: a pause this long, in ms, ends one).
+// `group` null: a step of its own.
+export function createHistory(max = 300, gap = 1000) {
   let list = [], i = -1, group = null, when = 0;
   return {
     reset(s) { list = [s]; i = 0; group = null; },
     stop() { group = null; },
     caret(a, b) { if (list[i]) list[i] = {...list[i], a, b}; }, // where he was before the next edit: undo puts him back there
-    push(s, g = null, now = 0) {
+    push(s, g = null, now = 0) { // true: a step of its own
       list.length = i + 1;
-      if (g !== null && g === group && now - when < 1000) list[i] = s;
+      const joins = g !== null && g === group && now - when < gap;
+      if (joins) list[i] = s;
       else { list.push(s); if (list.length > max) list.shift(); i = list.length - 1; }
       group = g; when = now;
+      return !joins;
     },
     undo() { group = null; return i > 0 ? list[--i] : null; },
     redo() { group = null; return i < list.length - 1 ? list[++i] : null; },
   };
 }
 
-export const rules = {lastLetter, sparing, move, nextLetter, seen, normal, parse, lineAt, looks, mapAt, mapSet, applyEdit, diff, takesReturn, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, view, shape, shapeKids, createHistory};
+// What an iPad's keyboard makes of quotes and dashes, back to the characters code is written with.
+const TYPED = {"\u201c": "\"", "\u201d": "\"", "\u2018": "'", "\u2019": "'", "\u2014": "--", "\u2026": "..."};
+export const straight = t => t.replace(/[\u201c\u201d\u2018\u2019\u2014\u2026]/g, c => TYPED[c]);
+
+export const rules = {straight, lastLetter, sparing, move, nextLetter, seen, normal, parse, lineAt, looks, mapAt, mapSet, applyEdit, diff, takesReturn, newline, backspace, deleteForward, widen, replace, wrapCode, codeLike, leaveCode, view, shape, shapeKids, createHistory};
 
 export const pieces = text => {
   const p = parse(normal(text)), out = [];

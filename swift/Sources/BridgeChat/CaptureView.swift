@@ -79,6 +79,8 @@ struct CaptureSheet: View {
     /// The last picture shown: it stays while the sheet slides away.
     @State private var kept: CaptureToChat.Shot?
     @FocusState private var noting: Bool
+    /// The height over the buttons: with the keyboard up the picture gives way, so that the note is whole.
+    @State private var room = 600.0
 
     private var shot: CaptureToChat.Shot? { capture.shot ?? kept }
 
@@ -92,6 +94,7 @@ struct CaptureSheet: View {
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .onGeometryChange(for: Double.self, of: { $0.size.height }) { room = $0 }
             Night.grid.frame(height: 1)
             VStack(alignment: .leading, spacing: 12) {
                 status
@@ -117,7 +120,7 @@ struct CaptureSheet: View {
     @ViewBuilder private func facts(_ s: CaptureToChat.Shot) -> some View {
         if let p = s.picture {
             Button { full = true } label: {
-                CapturePicture(data: p.data).frame(maxWidth: .infinity, maxHeight: 340)
+                CapturePicture(data: p.data).frame(maxWidth: .infinity, maxHeight: min(340, max(72, room - 172)))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("The screenshot: open full screen").accessibilityIdentifier(BridgeChatID.capturePicture)

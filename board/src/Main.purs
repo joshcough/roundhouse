@@ -36,6 +36,7 @@ main = do
   token <- Ref.new ""
   app <- Native.inApp
   when app Native.markApp
+  when app Native.installStopSeen
   growComposer composerHeight
   RowFit.install -- to-do #1272: a closed to-do row's meta on one line, the rest in "+N"
   Keyboard.install -- to-do #2244: typing on a phone, the messages and the box get the screen

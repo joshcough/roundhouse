@@ -1,0 +1,3 @@
+- Hands-free is one round button beside Speak; its row over the message box is gone, words and room with it.
+- The page says whether its own Stop can be seen (`nrStopSeen`), so the app adds a second one only when it is needed.
+- The BridgeChat package: "slash" said in a sentence stays a word ("guitar bosses like/and" is "like slash and" again). It is put back only where the sign makes no sense: before "and" or a verb such as "was", and in "the slash command". and/or, his/her, 24/7, dates, paths, addresses and /commands keep the sign.

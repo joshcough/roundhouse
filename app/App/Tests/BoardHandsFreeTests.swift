@@ -258,6 +258,18 @@ final class BoardHandsFreeTests: XCTestCase {
         XCTAssertEqual(after?.status, "Copied"); XCTAssertEqual(later?.status, "Copy")
     }
 
+    // MARK: offered since it hears on an iPad (to-do #3255), by one switch (#3256)
+
+    func testHandsFreeIsOfferedByOneSwitch() {
+        let d = UserDefaults(suiteName: "hands-free-offer")!
+        defer { d.removePersistentDomain(forName: "hands-free-offer") }
+        XCTAssertTrue(BoardHandsFree.ready)
+        XCTAssertEqual(BoardHandsFree.offered(d), BoardDictation.offered)
+        d.set(false, forKey: BoardHandsFree.offerKey)
+        XCTAssertFalse(BoardHandsFree.offered(d), "one device can be without it")
+        XCTAssertTrue(BoardNative.featuresScript(dictation: true, handsFree: false).contains("handsFree: false"))
+    }
+
     // MARK: AC5: on-device, silent
 
     func testHandsFreeNeverRecordsAClipOrUsesTheMac() async throws {

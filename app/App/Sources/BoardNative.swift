@@ -268,7 +268,7 @@ final class BoardDictation {
     @ObservationIgnored var inFront: () -> Bool = { UIApplication.shared.applicationState == .active }
     @ObservationIgnored var maxListen: Duration = .seconds(600)
 
-    /// The native Listening capsule shows while this is true.
+    /// The microphone is on (the native Listening capsule shows when the page's own Stop cannot be seen: MicSign).
     private(set) var listening = false
 
     @ObservationIgnored private var part: DictatedPart?

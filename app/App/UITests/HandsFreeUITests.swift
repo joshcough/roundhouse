@@ -67,7 +67,7 @@ final class HandsFreeUITests: XCTestCase {
         waitFor("the switch can come on once the bridge answered", timeout: 20) { sw.isEnabled }
         shot("0-off")
         sw.tap()
-        XCTAssertTrue(app.id("shell.handsfree").waitForExistence(timeout: 5), "the native Hands-free capsule with Stop")
+        waitFor("the button is on", timeout: 5) { (sw.value as? String) == "1" }   // its own Stop: no native one beside it (MicSign)
     }
 
     private func sent(_ s: String) -> Bool {
@@ -95,7 +95,8 @@ final class HandsFreeUITests: XCTestCase {
         XCTAssertTrue(text(app, "you said stop").waitForExistence(timeout: 10))
         shot("6-stopped-by-voice")
         XCTAssertFalse(sent("stop"), "a stop word is never sent")
-        waitFor("the capsule went away") { !app.id("shell.handsfree").exists }
+        waitFor("the button is off") { (self.toggle(app).value as? String) != "1" }
+        XCTAssertFalse(app.id("shell.handsfree").exists)
     }
 
     /// AC3, AC2 (a tap): his voice over the reading cuts it off ("Stopped reading. Listening…"), what he says is sent; a tap anywhere ends it.
@@ -108,9 +109,22 @@ final class HandsFreeUITests: XCTestCase {
         shot("7-interrupted")
         waitFor("what he said over it was sent") { self.sent("use the other branch") }
         app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        waitFor("a tap anywhere ended it") { !app.id("shell.handsfree").exists }
+        waitFor("a tap anywhere ended it") { (self.toggle(app).value as? String) != "1" }
         XCTAssertTrue(text(app, "you touched the screen").waitForExistence(timeout: 5), "a touch says why it ended")
         shot("8-ended-by-tap")
+    }
+
+    /// To-do #3256: without the switch the chat has no hands-free button, and says nothing of it.
+    func testItIsNotOfferedWithoutTheSwitch() {
+        var seed = Seed(bridge: stub.url, fakeDictation: ["partials": ["one"], "every": 0.4])
+        seed.defaults["handsFreeOffered"] = false
+        let app = UITestSupport.launch(seed, orientation: wide ? .landscapeLeft : .portrait)
+        XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
+        showChat(app)
+        XCTAssertTrue(app.webViews.switches["Speak"].firstMatch.waitForExistence(timeout: 10), "Speak is there")
+        XCTAssertFalse(toggle(app).exists)
+        XCTAssertFalse(text(app, "Hands-free").exists)
+        shot("13-not-offered")
     }
 
     /// AC4: a question card is read with its options and answered by saying one.

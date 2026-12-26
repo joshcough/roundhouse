@@ -1,0 +1,3 @@
+- More room for the chat: the "Listening · Stop" bar under the board is gone while the board's own Stop is on the screen, and the empty strip there has no height any more. The bar still comes when that Stop is out of sight, so a running microphone can always be stopped.
+- Hands-free is one round button beside Speak instead of a row of its own.
+- Dictation keeps the word "slash" in an ordinary sentence.

@@ -63,6 +63,36 @@ final class DictationReplayTests: XCTestCase {
         return (lost, heard.count - t[0][0])
     }
 
+    /// To-do #3270: Send taps Stop for him, 0, 0.3, 1 and 3 seconds after the last word. What is in the box then is `at Send`; what the
+    /// message holds is `sent`.
+    func testSendSoonAfterTheLastWordLosesNoWords() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["NR_DICTATION_REPLAY"], !dir.isEmpty else { throw XCTSkip("no NR_DICTATION_REPLAY") }
+        guard #available(iOS 26, macOS 26, *), await LiveSession.installed() else { throw XCTSkip("no live engine here") }
+        let folder = URL(fileURLWithPath: dir)
+        let texts = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: folder.appendingPathComponent("texts.json")))
+        for (name, text) in texts.sorted(by: { $0.value.count < $1.value.count }) where text.count < 120 {
+            for after in [0.0, 0.3, 1.0, 3.0] {
+                let engine = SpeechDictation()
+                engine.allowed = { .authorized }
+                engine.recordsClip = true
+                let room = try Room(url: folder.appendingPathComponent(name + ".aiff"), spoke: ProcessInfo.processInfo.systemUptime + 0.5, opens: 0.15)
+                var clip: DictationClip?
+                engine.start(audio: room)
+                engine.onAudioEnd = { clip = engine.takeClip() }
+                while ProcessInfo.processInfo.systemUptime < room.ends + after { try await Task.sleep(nanoseconds: 5_000_000) }
+                let box = engine.partial, at = ProcessInfo.processInfo.systemUptime
+                engine.finish()
+                while engine.finishing, ProcessInfo.processInfo.systemUptime < at + 12 { try await Task.sleep(nanoseconds: 5_000_000) }
+                let took = ProcessInfo.processInfo.systemUptime - at
+                let said = Self.words(text), shown = Self.missing(said, Self.words(box)), sent = Self.missing(said, Self.words(engine.partial))
+                print("REPLAY send \(name) +\(after) s: at Send lost \(shown.lost.count) \(shown.lost), sent lost \(sent.lost.count) \(sent.lost) extra \(sent.extra) of \(said.count) | \(String(format: "%.2f", took)) s | clip \(String(format: "%.1f", clip?.seconds ?? 0)) s")
+                XCTAssertTrue(Self.missing(Self.words(box), Self.words(engine.partial)).lost.count <= 2, "only corrected, never cut: \(box) -> \(engine.partial)")
+                XCTAssertNotNil(clip, "the whole clip for the Mac")
+                engine.stop()
+            }
+        }
+    }
+
     func testRecordedSpeechLosesNoWords() async throws {
         guard let dir = ProcessInfo.processInfo.environment["NR_DICTATION_REPLAY"], !dir.isEmpty else { throw XCTSkip("no NR_DICTATION_REPLAY") }
         guard #available(iOS 26, macOS 26, *), await LiveSession.installed() else { throw XCTSkip("no live engine here") }

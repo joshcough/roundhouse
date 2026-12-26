@@ -23,7 +23,7 @@ enum BoardNative {
 
     enum Action: String, Equatable { case start, stop, cancel }
     enum Message: Equatable {
-        case dictation(Action, draft: String)
+        case dictation(Action, draft: String, send: Bool = false)   // send: a stop that Send asked for (to-do #3270)
         case cards
         /// to-do #3071: Leave it on a card this device cannot answer: put away here, nothing decided
         case leaveCard(String)
@@ -81,7 +81,7 @@ enum BoardNative {
             guard let a = (o["action"] as? String).flatMap(Action.init(rawValue:)) else { return nil }
             let draft = o["draft"] as? String ?? ""
             guard draft.count <= maxDraft else { return nil }
-            return .dictation(a, draft: a == .start ? draft : "")
+            return .dictation(a, draft: a == .start ? draft : "", send: a == .stop && o["send"] as? Bool == true)
         default: return BoardSettings.op(body).map(Message.shell)
         }
     }
@@ -281,6 +281,15 @@ final class BoardDictation {
     @ObservationIgnored private(set) var handsFree = false
     /// To-do #2728: Speak tapped while the last words of the dictation before were still coming: it begins once they are in.
     @ObservationIgnored private var next: (draft: String, shown: String, audio: DictationAudio?, handsFree: Bool)?
+    /// To-do #3270: a message waits for these words (Send while listening). The device's own last words are always waited for
+    /// (the engine bounds that); the Mac's correction only for `macWait` after the microphone is off, for the message is not
+    /// to hang on a slow connection. When the answer is out, this dictation is closed: nothing later is written anywhere.
+    @ObservationIgnored private var sendAsked = false
+    @ObservationIgnored private var macLate = false
+    @ObservationIgnored private var macTimer: Task<Void, Never>?
+    static let macWait = 1.5
+    /// The timer; tests swap it.
+    @ObservationIgnored var sleep: (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     /// Is a start waiting on its way (the permission alerts)? Hands-free keeps going through the inactive scene then.
     var isStarting: Bool { starting }
     /// Story #323: the words heard so far, cleaned as a stopped dictation's are.
@@ -302,10 +311,10 @@ final class BoardDictation {
         return BoardDictation(engine: SpeechDictation.make(), audio: ChatAudio(), refiner: refiner, host: ChatAppHost())
     }
 
-    func handle(_ a: BoardNative.Action, draft: String) {
+    func handle(_ a: BoardNative.Action, draft: String, send: Bool = false) {
         switch a {
         case .start: start(draft: draft)
-        case .stop: stop()
+        case .stop: stop(sending: send)
         case .cancel: cancel()
         }
     }
@@ -329,6 +338,7 @@ final class BoardDictation {
             return
         }
         next = nil
+        sendOver()
         self.handsFree = handsFree
         engine.words = DictationWords.list(host: host.dictationWords())
         engine.recordsClip = handsFree ? false : refiner.begin(allowed: host.dictationUsesMac)
@@ -347,9 +357,10 @@ final class BoardDictation {
         changed()
     }
 
-    /// Stop: listening ends; the words heard are cleaned up; the clip goes to the Mac.
-    func stop() {
+    /// Stop: listening ends; the words heard are cleaned up; the clip goes to the Mac. `sending`: a message waits for them.
+    func stop(sending: Bool = false) {
         limit?.cancel(); limit = nil
+        if sending { sendAsked = true }
         if next != nil {   // the next one had not begun: the words of the one before still land
             next = nil; starting = false
             changed(always: true)
@@ -365,12 +376,17 @@ final class BoardDictation {
             changed(always: true)   // a Send may be waiting for this
             return
         }
-        guard engine.state == .listening else { changed(always: true); return }   // a Send may be waiting for an answer (the start was refused)
+        guard engine.state == .listening else {   // a Send may be waiting for an answer (the start was refused, or Stop was tapped before)
+            if engine.onAudioEnd == nil { waitForMac() }   // else the microphone is still going off: it begins then
+            changed(always: true)
+            return
+        }
         let gen = refiner.generation
         engine.onAudioEnd = { [weak self] in   // the clip is whole once the microphone is off, a moment after the tap (to-do #2728)
             guard let self, self.refiner.generation == gen else { return }
             let clip = self.engine.takeClip()
             if !self.handsFree { self.refiner.submit(clip: clip, apple: self.engine.partial, words: self.engine.words, app: self.host.appId) }   // story #323: never the Mac's pass
+            self.waitForMac()
             self.changed()
         }
         engine.finish()
@@ -384,6 +400,7 @@ final class BoardDictation {
         let was = engine.state == .listening || starting
         starting = false
         next = nil
+        sendOver()
         engine.onAudioEnd = nil
         engine.stop()
         _ = engine.takeClip()
@@ -393,6 +410,20 @@ final class BoardDictation {
         pacer.dropWords()   // story #281 review: words held for the page never land after a send
         changed()
     }
+
+    /// To-do #3270: from now the Mac has `macWait` for a message that waits; then it goes with the device's own words.
+    private func waitForMac() {
+        guard sendAsked, macTimer == nil, refiner.refining else { return }
+        macTimer = Task { [weak self] in
+            guard let sleep = self?.sleep else { return }
+            await sleep(Self.macWait)
+            guard let self, !Task.isCancelled else { return }
+            self.macLate = true
+            self.changed()
+        }
+    }
+
+    private func sendOver() { sendAsked = false; macLate = false; macTimer?.cancel(); macTimer = nil }
 
     // MARK: following the engine
 
@@ -411,6 +442,11 @@ final class BoardDictation {
             emitBox(on: false)
             start(draft: n.draft == n.shown ? shown : n.draft, audio: n.audio, handsFree: n.handsFree)
             return
+        }
+        if macLate, !engine.finishing {   // to-do #3270: the device's last words are in and the Mac's are not: without them
+            macLate = false
+            BoardNative.log.info("a sent dictation goes without the Mac's words: none within \(Self.macWait) s")
+            refiner.cancel()
         }
         let on = engine.state == .listening
         if on { starting = false }
@@ -440,7 +476,9 @@ final class BoardDictation {
     /// The Mac's words for dictation `gen` replace the dictated part (the page keeps them only while its box is unchanged).
     private func macText(_ gen: Int, _ raw: String) {
         guard open, var p = part else { return }
-        let clean = DictationText.keepingStart(of: heardText(), in: DictationText.clean(raw, extra: host.dictationFixUps))   // to-do #2728: never without the first words Apple's had
+        // to-do #2728, #3270: never without the first or the last words Apple's had
+        let heard = heardText()
+        let clean = DictationText.keepingEnd(of: heard, in: DictationText.keepingStart(of: heard, in: DictationText.clean(raw, extra: host.dictationFixUps)))
         var e = BoardNative.Event(listening: engine.state == .listening, starting: starting && engine.state != .listening, refining: false, note: note)
         if let d = p.mac(clean, generation: gen, draft: shown), d != shown { e.was = shown; e.text = d; shown = d }
         part = p
@@ -463,6 +501,12 @@ final class BoardDictation {
         if !always, e.text == nil, e.starting == last.starting, e.listening == last.listening, e.refining == last.refining, e.note == last.note { return }
         last = e
         pacer.send(e)
+        if sendAsked, !e.listening, !e.starting, !e.refining {   // to-do #3270: this answer sends the message; nothing after it is for its box
+            sendOver()
+            open = false
+            part = nil
+            refiner.cancel()
+        }
     }
 
     /// Story #281: times this dictation, from listening on to off; logged and kept for Settings' line when it ends.

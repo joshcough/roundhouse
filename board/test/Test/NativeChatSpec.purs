@@ -6,7 +6,7 @@ module Test.NativeChatSpec where
 import Prelude
 
 import Bridge.Native as Native
-import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, handsFreeEnd, handsFreeMessage, handsFreeSpeak, maxDraft)
+import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, dictationSend, handsFreeEnd, handsFreeMessage, handsFreeSpeak, maxDraft)
 import Component.ChatHelpers (SendPlan(..), VoicePlan(..), dictatedDraft, sendPlan, sendWaitMs, sendsAgain, voiceBusy, voiceGoing, voiceLong, voiceOffered, voicePlan)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
@@ -138,6 +138,11 @@ spec = describe "the app's native chat pieces (step 4)" do
     sendsAgain held { now = 3900.0 } `shouldEqual` false
     sendsAgain held { now = 4000.0 } `shouldEqual` true
     sendsAgain held { draft = "fix the board" } `shouldEqual` true
+  it "Send while listening asks for a stop a message waits for; the box it empties takes no late words (#3270)" do
+    stringify dictationSend `shouldEqual` """{"v":1,"op":"dictation","action":"stop","send":true}"""
+    -- sent: the box is empty and no dictation's any more
+    dictatedDraft { draft: "", dictated: Nothing } { was: Just "fix the", text: Just "Fix the board." } `shouldEqual` Nothing
+    dictatedDraft { draft: "next message", dictated: Nothing } { was: Just "fix the", text: Just "Fix the board." } `shouldEqual` Nothing
   it "outside the app: no features and nothing posted" do
     liftEffect removeApp
     f <- liftEffect Native.features

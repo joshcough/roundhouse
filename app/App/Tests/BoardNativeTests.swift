@@ -21,6 +21,8 @@ final class BoardNativeTests: XCTestCase {
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start", "draft": "fix the"]), .dictation(.start, draft: "fix the"))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "start"]), .dictation(.start, draft: ""))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "stop", "draft": "ignored"]), .dictation(.stop, draft: ""))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "stop", "send": true]), .dictation(.stop, draft: "", send: true))
+        XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "cancel", "send": true]), .dictation(.cancel, draft: ""))
         XCTAssertEqual(BoardNative.message(["v": 1, "op": "dictation", "action": "cancel"]), .dictation(.cancel, draft: ""))
     }
 
@@ -238,6 +240,96 @@ final class BoardNativeTests: XCTestCase {
         await wait("stopped", { events.last?.listening == false && events.last?.refining == false })
         let sent = try XCTUnwrap(events.firstIndex { !$0.listening && !$0.refining && $0.note.isEmpty })
         XCTAssertEqual(apply(Array(events[...sent]), to: ""), "install the latest Game maker app", "what the page sends")
+    }
+
+    // MARK: Send while listening (to-do #3270)
+
+    /// The page's part of a held Send (board NativeEvent, SendNow): each event's words go in, and the first one with nothing on its
+    /// way any more sends the box and empties it.
+    @MainActor private final class Page {
+        var box = "", dictated: String? = "", sent: [String] = [], sentAt: Date?, holding = false
+        func take(_ e: BoardNative.Event) {
+            if let w = e.was, let t = e.text, w == box || dictated == box, t != box { box = t; dictated = t }
+            if holding, !e.listening, !e.refining { sent.append(box); box = ""; dictated = nil; holding = false; sentAt = Date() }
+        }
+        func send(_ d: BoardDictation) -> Date { holding = true; let t = Date(); d.stop(sending: true); return t }
+    }
+
+    private func sendWhileListening(_ script: ScriptedDictation.Script, mac: Bool = true, macText: String = "", delay: Double = 0,
+                                    after: Double = 0) async throws -> (page: Page, took: Double, d: BoardDictation) {
+        stub.setTranscribe(text: macText, delay: delay)
+        let own = try defaults(), base = URL(string: stub.url)!
+        own.set(mac, forKey: DictationRefine.useMacKey)
+        let refiner = DictationRefiner(makeClient: { BridgeClient(config: BridgeConfig(baseURL: base, sessionKey: "t")) }, defaults: own)
+        let d = BoardDictation(engine: ScriptedDictation(script: script), audio: SilentDictationAudio(), refiner: refiner, host: ChatAppHost())
+        d.inFront = { true }
+        let page = Page()
+        d.send = { page.take($0) }
+        d.start(draft: "")
+        await wait("his words in the box") { page.box.contains("fix the") }
+        try await Task.sleep(for: .seconds(after))
+        let t = page.send(d)
+        await wait("sent", { !page.sent.isEmpty }, seconds: 12)
+        return (page, (page.sentAt ?? Date()).timeIntervalSince(t), d)
+    }
+    /// Nothing more is written or sent once it went; the next message is his own.
+    private func assertOver(_ page: Page, _ words: String, line: UInt = #line) async throws {
+        page.box = "next"
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertEqual(page.sent, [words], "sent once, whole", line: line)
+        XCTAssertEqual(page.box, "next", "no late words in the next message", line: line)
+    }
+
+    func testSendTakesTheMacsWordsWhenTheyComeSoon() async throws {
+        for after in [0, 0.3] {
+            let r = try await sendWhileListening(.init(partials: ["fix the"], every: 0.05, seconds: 2, last: "fix the bored today", lastAfter: 0.3),
+                                                 macText: "Fix the board today.", delay: 0.5, after: after)
+            XCTAssertLessThan(r.took, 1.5 + 1)
+            try await assertOver(r.page, "Fix the board today.")
+        }
+    }
+
+    func testSendDoesNotWaitForASlowMacAndLosesNoWord() async throws {
+        let r = try await sendWhileListening(.init(partials: ["fix the"], every: 0.05, seconds: 2, last: "fix the bored today", lastAfter: 0.3),
+                                             macText: "Fix the board today.", delay: 2.5)
+        XCTAssertGreaterThan(r.took, 1.2, "the Mac had its time")
+        XCTAssertLessThan(r.took, 1.5 + 0.8, "and no more")
+        try await assertOver(r.page, "fix the bored today")
+    }
+
+    /// The device's own last words are never cut by the Mac's time running out.
+    func testSendWaitsForTheDevicesLastWordsLongerThanForTheMac() async throws {
+        let r = try await sendWhileListening(.init(partials: ["fix the"], every: 0.05, seconds: 2, last: "fix the board today", lastAfter: 1.9),
+                                             macText: "Late.", delay: 6)
+        try await assertOver(r.page, "fix the board today")
+    }
+
+    func testSendAfterStopStillHasTheCap() async throws {
+        stub.setTranscribe(text: "Late.", delay: 4)
+        let (d, _) = dictation(["fix the board"], defaults: try defaults())
+        let page = Page()
+        d.send = { page.take($0) }
+        d.start(draft: "")
+        await wait("words") { page.box == "fix the board" }
+        d.stop()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(page.sent, [], "a plain Stop sends nothing")
+        let t = page.send(d)
+        await wait("sent", { !page.sent.isEmpty }, seconds: 12)
+        XCTAssertLessThan(try XCTUnwrap(page.sentAt).timeIntervalSince(t), 2.3)
+        try await assertOver(page, "fix the board")
+    }
+
+    /// A plain Stop still gives the Mac its whole time: the box is there to look at, nothing hangs.
+    func testAPlainStopWaitsForASlowMac() async throws {
+        stub.setTranscribe(text: "Fix the board today.", delay: 2.5)
+        let (d, _) = dictation(["fix the bored today"], defaults: try defaults())
+        let page = Page()
+        d.send = { page.take($0) }
+        d.start(draft: "")
+        await wait("words") { page.box == "fix the bored today" }
+        d.stop()
+        await wait("the Mac's", { page.box == "Fix the board today." }, seconds: 8)
     }
 
     func testHisEditWins() async throws {

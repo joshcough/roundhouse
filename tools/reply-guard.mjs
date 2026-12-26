@@ -39,6 +39,7 @@ const RUNS_CLI = /^\s*(?:\w+=\S*\s+)*(?:(?:nice|nohup|time)(?:\s+-n\s*-?\d+)?\s+
 const CLI_SEND = /\s--(?:say|done|ask|agent-done|no-reply)(?=\s|=|$)/;
 const STORY_NOTE = /^\s*(?:node\s+)?["']?[^\s"']*stories\.mjs["']?\s+close\b.*\s--note\b/;
 export const sendsToChat = command => String(command || "").split(/\n|;|&&|\|\|/).some(seg => (RUNS_CLI.test(seg) && CLI_SEND.test(seg)) || STORY_NOTE.test(seg));
+const sendsNoNote = command => String(command || "").split(/\n|;|&&|\|\|/).some(seg => (RUNS_CLI.test(seg) && NO_NOTE_RX.test(seg)) || STORY_NOTE.test(seg));
 const MESSAGE_RX = /\b(?:TERMINAL MSG|GRANT #|REPORT #|ANSWER #)/; // a watcher line that needs an answer
 // The watcher's header lines (tools/ear-core.mjs: only they start at column 0). #367: a turn whose only ones are
 // housekeeping (QUEUE READY, MERGE QUEUE, WATCH RENEW, WATCH DUPLICATE) has nothing to tell the user.
@@ -55,13 +56,31 @@ const sends = b => (b.name === "Bash" && sendsToChat(b.input && b.input.command)
 // receipt counts as a send even when a later command in the same call failed. Only a call that names the CLI counts, so
 // a `cat` of an old log does not.
 const NAMES_CLI = /(?:claude-)?bridge\.mjs|\$\{?\w*CLI\w*\}?/;
-const RECEIPT_RX = /\bnote #\d+ delivered\b/;
+const RECEIPT_RX = /\bnote #\d+ (?:delivered|already says this)\b/; // the second (to-do #3267): the bridge refused a repeat, its words are in the chat
+const NO_NOTE_RX = /\s--(?:no-reply|agent-done)(?=\s|=|$)/; // sends that leave no note of their own in the inbox
 // #384: a task notice that a worker stopped with its own background work still running (an interim notice, no report)
 const WAITING_RX = /<summary>[^<]*\bis waiting on its own background work<\/summary>/;
 const watcherStart = b => (b.name === "Bash" || b.name === "Monitor") && WATCH_RX.test(String(b.input && b.input.command || "") + " " + String(b.input && b.input.description || ""));
 const readOnly = b => READ_TOOLS.has(b.name) || (b.name === "Bash" && /^\s*(cat|tail|head)\s[^;&|<>`$]*$/.test(String(b.input && b.input.command || "")));
 
-// The turn the transcript ends with: {key, input, sent, text, toolsAfterHook, renewOnly}, or null when no input is in reach.
+// To-do #3267 (the same reply three times): the transcript only shows what a command printed, and `| head -1` cuts the
+// receipt. So the hook asks the bridge what was sent since the turn's input (GET /v1/inbox?sent=<since>: {sent, elsewhere})
+// and wasSent decides: a note to this app, or the receipt, or a send that leaves no note (--no-reply, a question card, a
+// story's note), or a note to another app when the turn called the CLI at all. A command that only looks like a send and
+// left nothing in the bridge did not send. bridge: null when it could not be asked: then the transcript alone (turn.sent).
+export const wasSent = (turn, bridge) => !bridge ? !!turn.sent
+  : bridge.sent > 0 || !!turn.delivered || !!turn.noNote || (bridge.elsewhere > 0 && !!turn.calledCli);
+
+// The turn that began with the input `key` (a refused turn the session has left): as lastTurn, or null when it is out of reach.
+export function turnOf(entries, key) {
+  const i = entries.findIndex(e => isInput(e) && String(e.uuid || e.promptId || "") === key);
+  if (i < 0) return null;
+  let j = i + 1; while (j < entries.length && !isInput(entries[j])) j++;
+  return lastTurn(entries.slice(i, j));
+}
+
+// The turn the transcript ends with: {key, input, since, sent, delivered, noNote, calledCli, text, toolsAfterHook, renewOnly}, or null when no input is in reach.
+//   since: when that input came (ms), 0 when the entry has no time
 //   key: the input's uuid (it stays the same across a Stop refusal: the hook's feedback is not an input)
 //   sent: the turn sent something to the chat (a send whose result is an error, or was denied, did not send), or a
 //     call to the CLI printed the bridge's receipt for a delivered note (#387)
@@ -106,7 +125,7 @@ export function lastTurn(entries, extra = "") {
   const waiting = NOTICE_RX.test(inText) && WAITING_RX.test(inText) && !MESSAGE_RX.test(inText + "\n" + results) && !tools.some(b => WORK_TOOLS.has(b.name)); // #384
   const quiet = earWake || waiting || !owesReply(inText, seen, tools, failed) || fromTask && (queueish ? !tools.some(b => WORK_TOOLS.has(b.name))
     : heads.length ? restartOnly : restartOnly && tools.some(watcherStart) && (!!String(extra).trim() || tools.some(readOnly)));
-  return {quiet, renewOnly: quiet, key: String(input.uuid || input.promptId || ""), input: textOf(blocks(input)), sent: delivered || tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook};
+  return {quiet, renewOnly: quiet, key: String(input.uuid || input.promptId || ""), since: Date.parse(input.timestamp) || 0, input: textOf(blocks(input)), delivered, calledCli: cliCalls.size > 0, noNote: tools.some(b => !failed.has(b.id) && (b.name === "AskUserQuestion" || (b.name === "Bash" && sendsNoNote(b.input && b.input.command)))), sent: delivered || tools.some(b => sends(b) && !failed.has(b.id)), text: parts.join("\n\n").trim(), toolsAfterHook};
 }
 
 // #457 (to-do #2201): does this turn owe the user a reply? Only when it handled a message from him that is owed one:

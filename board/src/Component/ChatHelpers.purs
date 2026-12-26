@@ -647,9 +647,10 @@ sendPlan d
   | d.dictated == Just d.draft = HoldForWords
   | otherwise = CancelThenSend
 
--- | How long a held Send waits for the app to say the dictated words are in (the Mac's pass may take a minute).
+-- | How long a held Send waits for the app to say the dictated words are in: past the longest it takes itself (an engine that
+-- | came on late, about 12 s), so only for an app that never answers (to-do #3270: it was 65 s, for the Mac's pass).
 sendWaitMs :: Number
-sendWaitMs = 65000.0
+sendWaitMs = 15000.0
 
 -- | To-do #3047: does another Send, while one is held for the app's words (until `until`), send the box as it is? Not in the
 -- | first 3 s (a double tap would cut the last words, which take up to 2 s); after that yes, and at once when he changed the box.

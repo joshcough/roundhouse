@@ -222,3 +222,21 @@ writes them here from its Catch up list; edit or remove an entry freely.
 - Link back: to-do #2160 (the To-do tab's Catch up)
 
 <!-- decision 2026-12-22 #2160 -->
+
+## 2026-12-23
+
+### Allow the Roundhouse widget on Apple's developer site (only if you want it)
+
+- Worth knowing: your to-do, done by Claude
+- Why: The Home Screen widget and the Lock Screen activity are built, but Apple's signing refuses them until this is set up on your account. The app works without them
+- Link back: to-do #2130 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-23 #2130 -->
+
+### Try the phone chat fixes on your iPhone
+
+- Worth knowing: your to-do, done by Claude
+- Why: The last phone chat fixes (Try again button, keep your place on reopen, no push on long press, faster on slow internet) will be installed on your iPhone; you test before it goes to TestFlight.
+- Link back: to-do #2294 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-23 #2294 -->

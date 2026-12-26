@@ -222,3 +222,37 @@ writes them here from its Catch up list; edit or remove an entry freely.
 - Link back: to-do #2160 (the To-do tab's Catch up)
 
 <!-- decision 2026-12-22 #2160 -->
+
+## 2026-12-25
+
+### Pick a group on one Apple page so the Roundhouse widget can work (2 minutes)
+
+- Worth knowing: your to-do, done by Claude
+- Why: The Roundhouse widget can't be signed until the group is assigned; the box is ticked but empty, and my key isn't allowed to assign it. Until then installs leave the widget out.
+- Link back: to-do #2389 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-25 #2389 -->
+
+### Restart the Mac when you press Reset
+
+- Worth knowing: your to-do, done by Claude
+- Why: It has been on for 63 days and is nearly out of memory, which slows every job
+- Link back: to-do #2735 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-25 #2735 -->
+
+### Restart the stuck file-watching process on the Mac
+
+- Worth knowing: your to-do, done by Claude
+- Why: fseventsd holds about 15 GB of memory and a whole processor core; it belongs to the system, so it needs your Mac password
+- Link back: to-do #2739 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-25 #2739 -->
+
+### Free 116 GB: remove 49 half-deleted test simulators
+
+- Worth knowing: your to-do, done by Claude
+- Why: The Mac moved them aside when we deleted them and never finished. My own rules forbid me this kind of delete, so it needs you
+- Link back: to-do #3115 (the To-do tab's Catch up)
+
+<!-- decision 2026-12-25 #3115 -->

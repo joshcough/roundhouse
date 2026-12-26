@@ -423,10 +423,9 @@ renderOpen ph folds ws p =
     in
       if null rows && null wRows && null (endedNow p) && null works && null procRows then empty "ai.agents.empty" (if p.loaded then "Nothing working" <> maybe "" (" " <> _) p.scope <> "." <> filterWhy else "Loading…")
       -- story #248: a project with no work says so above the watchers (they are every project's)
-      else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> (if procTrouble then procRows <> (if not ph.on || null works || null procRows then [] else [ HH.h3 [ cls [ "group" ] ] [ HH.text "Working" ] ]) else []) <> group (Tuple "failed" "") <> concatMap group groups <> backgroundJobs <> endedGroup <> (if procTrouble then [] else procRows) <> wRows)
-  -- story #569: what runs on the Mac for these jobs; above them when something hangs or was left over, else after them
+      else HH.div [ cls [ "rows" ] ] ((if null rows && null (endedNow p) && p.loaded then maybe [] (\w -> [ empty "ai.agents.empty" ("Nothing working " <> w <> ".") ]) p.scope else []) <> group (Tuple "failed" "") <> concatMap group groups <> backgroundJobs <> endedGroup <> procRows <> wRows)
+  -- story #569: what runs on the Mac for these jobs; always after them, also when something hangs (chat, 2026-12-26: the stories come first; its story's line says it too)
   procRows = maybe [] (ProcessesList.section { now: p.now, more: groupFolded folds ProcessesList.moreKey, filter: p.filter, stopAsk: p.stopAsk, sending: p.wrongSending, note: p.wrongNote }) ph.procs
-  procTrouble = maybe false (ProcessesList.trouble <<< ProcessesList.shownProcesses) ph.procs
   -- to-do #932: an agent that just left Now (stopped, done, failed) says where it went, with a way there
   ended = filter (\a -> a.show.kind /= "failed") (endedNow p)
   -- to-do #3293: one that just failed is news: its line is above the running ones, until he dismisses it (WorkRows.nowWork)

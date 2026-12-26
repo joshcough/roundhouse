@@ -1,0 +1,1 @@
+- Processes: a worker that is only waiting for its own test no longer counts as finished, so the cleanup never stops that test; a loop that waits for something is no longer called quiet; the list always stands below the stories.

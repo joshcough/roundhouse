@@ -22,6 +22,8 @@ export const PROCESS_QUIET_MS = 15 * 60 * 1000; // no output and no CPU for this
 export const CALLS_FILE = "calls.jsonl", SEEN_FILE = "seen.json", CALLS_MAX_BYTES = 512 * 1024;
 const FINISHED = ["done", "failed", "stopped"];
 const START_SLACK_MS = 2000;
+// a shell loop that only waits for something else ("until grep -q ... ; do sleep 5; done"): quiet by nature, never judged
+const WAIT_LOOP = /\b(?:until|while)\b[\s\S]*\bdo\s+sleep\b/;
 const readText = f => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
 const readObj = f => { try { const j = JSON.parse(fs.readFileSync(f, "utf8")); return j && typeof j === "object" && !Array.isArray(j) ? j : {}; } catch { return {}; } };
 const mtime = f => { try { return Math.round(fs.statSync(f).mtimeMs); } catch { return 0; } };
@@ -93,7 +95,11 @@ function callOf(rec, calls) {
 
 // ---- the jobs (agents.json)
 const rowsOf = box => [...(Array.isArray(box && box.agents) ? box.agents : []), ...(Array.isArray(box && box.young) ? box.young : [])].filter(a => a && a.id);
-const ended = a => FINISHED.includes(a.state);
+// An agent that ended its turn with no report ("Stopped; background work may still be running", stopBy "auto") is not a
+// finished job: it is often waiting for the very test that runs here, and goes on when that ends (2026-12-26: a healthy
+// test was a minute from being stopped). Its quiet test is told of, never stopped.
+const paused = a => a.state === "stopped" && a.stopBy === "auto" && !a.report && !a.ended;
+const ended = a => FINISHED.includes(a.state) && !paused(a);
 const jobFacts = a => ({id: a.id, label: String(a.label || a.id).slice(0, 120), state: a.state, finished: ended(a), ...(ended(a) ? {finishedAt: +a.finishedAt || +a.endedAt || +a.stateAt || 0} : {}), ...(a.story ? {story: a.story} : {}), ...(Array.isArray(a.todoIds) && a.todoIds.length ? {todos: a.todoIds.slice(0, 5)} : {})});
 function jobById(box, id) {
   const rows = rowsOf(box), a = rows.find(x => !x.task && (x.id === id || x.aka === id));
@@ -164,7 +170,7 @@ export function processesView(dir, {procs, box, now = Date.now(), graceMs = PROC
     const kid = records.some(x => x.parent === r.id && (x.udid ? simUp(x) : isSame(procs, x.pid, x.start)));
     const state = !up ? "left" : r.state, began = r.began || (r.udid ? r.asked : 0);
     const outAt = Math.max(s.outAt || 0, r.log ? mtime(r.log) : 0, r.slot ? mtime(path.join(dir, r.slot, "out")) : 0) || 0;
-    const judged = r.kind === "test" && state !== "waiting" && !kid && s.cpuAt; // a server or simulator is quiet by nature; a wait is on its own child
+    const judged = r.kind === "test" && state !== "waiting" && !kid && !WAIT_LOOP.test(r.cmd) && s.cpuAt; // a server or simulator is quiet by nature; a wait is on its own child
     const since = judged ? Math.max(began, s.cpuAt, Math.min(outAt, now)) : 0;
     out.push({id: r.id, known: true, kind: r.kind, state, pid: r.pid || null, cmd: r.cmd, cwd: r.cwd, lane: r.lane, slot: r.slot, ...(w ? {place: w.place, why: w.why} : {}), askedAt: r.asked || null, startedAt: began || null,
       ...(outAt ? {outAt} : {}), ...(s.cpuAt ? {cpuAt: s.cpuAt, cpuSec: Math.round(s.cpu || 0)} : {}), ...(since ? {quietSince: since, quiet: now - since >= quietMs} : {}), ...(r.parent && records.some(x => x.id === r.parent) ? {parent: r.parent} : {}),

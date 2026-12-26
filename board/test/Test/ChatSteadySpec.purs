@@ -8,7 +8,7 @@ import Prelude
 
 import Component.Action (Action)
 import Component.ImagesHelpers (imageLoading, picBox, sizedImage)
-import Component.View (picture)
+import Component.View (pictures)
 import Data.Array (filter)
 import Data.Map as M
 import Data.Maybe (Maybe(..))
@@ -54,10 +54,10 @@ spec = describe "To-do #2271: the chat stays put" do
     sizedImage m { id: "a.png", w: 10, h: 20 } `shouldEqual` { id: "a.png", w: 10, h: 20 }
   it "a loading picture of known size is drawn in that box, and the picture itself at it" do
     let im = { id: "img_abcdef12", w: 600, h: 400 }
-    canvasSizes (picture (M.singleton im.id imageLoading) "p" im) `shouldEqual` [ "canvas 220x147" ]
-    canvasSizes (picture (M.singleton im.id "blob:x/1") "p" im) `shouldEqual` [ "img 220x147" ]
+    canvasSizes (pictures "t" (M.singleton im.id imageLoading) "p" [ im ]) `shouldEqual` [ "canvas 220x147" ]
+    canvasSizes (pictures "t" (M.singleton im.id "blob:x/1") "p" [ im ]) `shouldEqual` [ "img 220x147" ]
     -- a picture he sent is named, not measured: the words alone, as before
-    filter (contains (Pattern "canvas")) (canvasSizes (picture M.empty "p" { id: "img_abcdef12", w: 0, h: 0 })) `shouldEqual` []
+    filter (contains (Pattern "canvas")) (canvasSizes (pictures "t" M.empty "p" [ { id: "img_abcdef12", w: 0, h: 0 } ])) `shouldEqual` []
   it "to-do #2291: the new pill says one as one" do
     pillWords 1 `shouldEqual` "New message"
     pillWords 3 `shouldEqual` "3 new messages"

@@ -77,7 +77,7 @@ sheet v c =
                       <> [ choose "send" "Choose a picture" ]
                   )
               ]
-            Nothing -> HH.button [ cls [ "capture-pic" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ViewImage pictureId "Screenshot to send", HP.title "Open full screen", HP.attr (HH.AttrName "aria-label") "The screenshot: open full screen", testId "board.capture.picture" ]
+            Nothing -> HH.button [ cls [ "capture-pic" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ViewImage [ { id: pictureId, label: "Screenshot to send" } ] 0, HP.title "Open full screen", HP.attr (HH.AttrName "aria-label") "The screenshot: open full screen", testId "board.capture.picture" ]
               [ HH.img [ HP.src c.shot.url, HP.alt "The screenshot" ] ]
         , case c.hint of
             Just h -> HH.p [ cls [ "capture-hint", clsIf (c.got /= ThisPage) "warn" ], HP.attr (HH.AttrName "role") "status", testId "board.capture.hint" ] [ HH.text h ]

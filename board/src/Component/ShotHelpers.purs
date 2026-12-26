@@ -12,6 +12,9 @@ module Component.ShotHelpers
   , FileRef
   , picture
   , screenshot
+  , trayPictures
+  , trayId
+  , trayLabel
   , release
   , going
   , shotLine
@@ -94,7 +97,7 @@ type Shot =
   , retryAt :: Number
   , why :: String
   , again :: Boolean
-  -- | to-do #2291: the prepared picture's own object URL once it is up (the sent bubble draws it at once, never fetched back)
+  -- | to-do #2291: the prepared picture's own object URL (the sent bubble draws it at once, never fetched back; to-do #3253: the viewer too)
   , full :: String
   -- | story #512: a screenshot the app took by itself says where it is from, and stays on this device until Send
   , from :: Maybe { short :: String, whole :: String }
@@ -109,6 +112,18 @@ picture n url = { n, url, path: Nothing, error: Nothing, file: Nothing, line: No
 -- | Photos, so nothing of it leaves the device before he presses Send (release).
 screenshot :: Int -> String -> { short :: String, whole :: String } -> Shot
 screenshot n url from = (picture n url) { from = Just from, held = true }
+
+-- | To-do #3253: the tray's pictures as the full-screen viewer opens them (files are not pictures): a name of its own
+-- | for each, and the best copy at hand (the tile's own is small; `full` once it is made ready).
+trayPictures :: Array Shot -> Array { n :: Int, pic :: { id :: String, label :: String }, url :: String }
+trayPictures = filter (isNothing <<< _.file) >>> map \s ->
+  { n: s.n, pic: { id: trayId s.n, label: trayLabel s }, url: if s.full /= "" then s.full else s.url }
+
+trayId :: Int -> String
+trayId n = "picture-to-send-" <> show n
+
+trayLabel :: Shot -> String
+trayLabel s = maybe "Picture to send" (\f -> "Screenshot of " <> f.whole <> ", to send") s.from
 
 -- | Send pressed: the held ones go with this message. One taken after that press waits for the next.
 release :: Array Shot -> Array Shot

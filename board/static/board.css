@@ -156,7 +156,8 @@ a { color: var(--accent); }
 .proj-pick { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--dim); white-space: nowrap; flex: none; }
 .proj-word { font-size: .85em; }
 .proj-face { display: none; }
-@media (min-width: 501px) { .tabs > .proj-pick { margin-left: 24px; } } /* "Project" stood against the last tab */
+/* one line between the tabs and Project, with the same room on both sides (a tab ends 10 px after its word) */
+@media (min-width: 501px) { .tabs > .proj-pick { margin-left: 6px; padding-left: 20px; border-left: 1px solid var(--grid); } }
 .proj-select { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 2px 8px; font: inherit; font-size: .9em; max-width: 12em; cursor: pointer; }
 .proj-pick.on .proj-select { border-color: var(--accent); }
 .proj-pick.on .proj-word { color: var(--text); }
@@ -2824,12 +2825,13 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 @media (pointer: coarse) { .capture-btn { min-width: 44px; min-height: 44px; } }
 @media (min-width: 501px), (hover: hover), (pointer: fine) {
   .tabs:has(> .capture-btn) { flex-wrap: nowrap; overflow: hidden; background: var(--bg); }
+  /* the shadows stand 2 px in: at the very edge its cover ended a fraction of a pixel early and left a hairline */
   .tabs:has(> .capture-btn) .tab-strip { display: flex; gap: inherit; flex: 0 1 auto; min-width: 0; overflow-x: auto;
     background:
       linear-gradient(to right, var(--bg) 40%, transparent) left center / 32px 100% no-repeat local,
       linear-gradient(to left, var(--bg) 40%, transparent) right center / 32px 100% no-repeat local,
-      linear-gradient(to right, color-mix(in srgb, var(--text) 28%, transparent), transparent) left center / 18px 100% no-repeat scroll,
-      linear-gradient(to left, color-mix(in srgb, var(--text) 28%, transparent), transparent) right center / 18px 100% no-repeat scroll,
+      linear-gradient(to right, color-mix(in srgb, var(--text) 28%, transparent), transparent) left center / 18px calc(100% - 4px) no-repeat scroll,
+      linear-gradient(to left, color-mix(in srgb, var(--text) 28%, transparent), transparent) right 2px center / 18px calc(100% - 4px) no-repeat scroll,
       var(--bg); }
   .tabs:has(> .capture-btn) .tab { flex: none; }
 }

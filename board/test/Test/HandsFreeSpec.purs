@@ -186,7 +186,7 @@ spec = describe "Hands-free (story #323)" do
       says (stage "permission" on.model) `shouldEqual` Just "Allow the microphone, and it begins…"
       says (stage "opening" on.model) `shouldEqual` Just "Turning the microphone on…"
       says (stage "listening" on.model) `shouldEqual` Just "Listening. Talk now."
-      says (stage "hearing" on.model) `shouldEqual` Just "Hearing you"
+      says (stage "hearing" on.model) `shouldEqual` Just "Hearing you…"
       says (stage "ending" on.model) `shouldEqual` Just "Sending in a moment…"
       says (step config 2000.0 (Heard "hi") (stage "ending" on.model)).model `shouldEqual` Just "Sending…"
     it "the bar shows only while the microphone moves it" do
@@ -197,7 +197,7 @@ spec = describe "Hands-free (story #323)" do
       says waiting `shouldEqual` Just "Waiting for Claude…"
       says (stage "opening" waiting) `shouldEqual` Just "Waiting for Claude…"
       says (stage "listening" waiting) `shouldEqual` Just "Waiting for Claude…"
-      says (stage "hearing" waiting) `shouldEqual` Just "Hearing you"
+      says (stage "hearing" waiting) `shouldEqual` Just "Hearing you…"
       says (stage "listening" speakingNote) `shouldEqual` Just "Reading the answer…"
       says (stage "listening" (step config 4000.0 BargeIn speakingNote).model) `shouldEqual` Just "Stopped reading. Listening…"
 
@@ -207,8 +207,8 @@ spec = describe "Hands-free (story #323)" do
         steps =
           [ Tuple (Stage "opening") "Turning the microphone on…"
           , Tuple (Stage "listening") "Listening. Talk now."
-          , Tuple (Stage "hearing") "Hearing you"
-          , Tuple (Words true) "Hearing you"
+          , Tuple (Stage "hearing") "Hearing you…"
+          , Tuple (Words true) "Hearing you…"
           , Tuple (Stage "ending") "Sending in a moment…"
           , Tuple (Heard "Testing testing 123") "Sending…"
           , Tuple SendOk "Waiting for Claude…"
@@ -217,7 +217,7 @@ spec = describe "Hands-free (story #323)" do
           , Tuple (Notes [ msg 1 1200.0 "Testing testing 123" ]) "Waiting for Claude…"
           , Tuple (Notes [ msg 1 1200.0 "Testing testing 123", note 7 2000.0 "I hear you." ]) "Reading the answer…"
           , Tuple (Spoke "n7") "Listening. Talk now."
-          , Tuple (Stage "hearing") "Hearing you"
+          , Tuple (Stage "hearing") "Hearing you…"
           , Tuple (Stage "ending") "Sending in a moment…"
           , Tuple (Heard "stop") "Hands-free is off: you said stop."
           ]

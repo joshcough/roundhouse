@@ -434,7 +434,7 @@ lineOf m = case m.phase of
   _ -> case m.stage of
     "permission" -> say "Allow the microphone, and it begins…"
     "ending" -> say "Sending in a moment…"
-    "hearing" -> Just { text: "Hearing you", level: true, off: false }
+    "hearing" -> Just { text: "Hearing you…", level: true, off: false }
     "listening" -> Just { text: listening, level: true, off: false }
     _ | m.phase == Listening -> say "Turning the microphone on…"
     _ -> say listening

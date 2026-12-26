@@ -116,7 +116,7 @@ final class BoardHandsFree {
         default: return nil
         }
     }
-    static let micOff = "the microphone is off for Roundhouse. Turn it on in the Settings app"
+    static let micOff = "the microphone is off for Roundhouse. In the Settings app open Apps, then Roundhouse, and turn on Microphone"
 
     // MARK: what it is doing (to-do #3255)
 

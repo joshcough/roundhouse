@@ -141,7 +141,7 @@ type Props =
   , handsFree :: Maybe HandsFreeRow
   }
 
-type HandsFreeRow = { on :: Boolean, line :: Maybe HF.Line, hint :: String, canStart :: Boolean, why :: String }
+type HandsFreeRow = { on :: Boolean, line :: Maybe HF.Line, hint :: String, known :: Boolean, canStart :: Boolean, why :: String }
 
 -- | Story #323, to-do #3256: hands-free is one round button beside Speak, with no row of its own (the row took 52 px of
 -- | the chat). Off: a sound wave in a circle. On: filled, with a stop square in it. Why it cannot come on yet is its title
@@ -175,10 +175,11 @@ handsFreeLine row = case row >>= _.line of
   Just l | l.off ->
     HH.button [ cls [ "hf-off" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HandsFreeDismiss, HP.title "Put this line away", testId "ai.chat.handsfree.state" ]
       [ HH.span [ HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
-      , HH.span [ cls [ "hf-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ]
+      , SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 16.0, SA.height 16.0, SA.classes [ HH.ClassName "hf-x" ], HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
+          [ SE.path [ HP.attr (HH.AttrName "d") "M4 4l8 8M12 4l-8 8", HP.attr (HH.AttrName "fill") "none", HP.attr (HH.AttrName "stroke") "currentColor", HP.attr (HH.AttrName "stroke-width") "1.5", HP.attr (HH.AttrName "stroke-linecap") "round" ] ]
       ]
   Just l ->
-    HH.div [ cls [ "hf-say" ] ]
+    HH.div [ cls [ "hf-say", clsIf (maybe false _.known row) "known" ] ]
       [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state" ]
           [ if l.level then HH.span [ cls [ "hf-level" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "ai.chat.handsfree.level" ] [ HH.span_ [] ] else HH.text ""
           , HH.span [ cls [ "hf-now" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]

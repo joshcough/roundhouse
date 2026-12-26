@@ -4208,13 +4208,14 @@ answer c a = do
     round [ PollStatus, PollThread ]
 
 -- | Story #323: the hands-free button and its line (none when the app does not offer it), and why it cannot come on yet.
-hfRow :: State -> Maybe { on :: Boolean, line :: Maybe HF.Line, hint :: String, canStart :: Boolean, why :: String }
+hfRow :: State -> Maybe { on :: Boolean, line :: Maybe HF.Line, hint :: String, known :: Boolean, canStart :: Boolean, why :: String }
 hfRow s
   | not s.hfOffered = Nothing
   | otherwise = Just
       { on: HF.active s.handsFree
       , line: HF.lineOf s.handsFree
-      , hint: if s.hfUsed then "Touch the screen to end, or say “stop” when it listens." else "Talk, then stop for a moment. It sends by itself and reads the answer aloud."
+      , known: s.hfUsed
+      , hint: if s.hfUsed then (if s.handsFree.phase == HF.Speaking then "Touch the screen to end." else "Touch the screen to end, or say “stop”.") else "Talk, then stop for a moment. It sends by itself and reads the answer aloud."
       , canStart: hfCanStart s
       , why:
           if not s.threadLive then "the bridge has not answered yet"

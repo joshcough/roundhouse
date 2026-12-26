@@ -1399,7 +1399,7 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .hf-level { flex: none; width: 48px; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
 .hf-level > span { display: block; width: 100%; height: 100%; border-radius: 4px; background: var(--accent); transform-origin: left; transform: scaleX(var(--hf-level, 0)); transition: transform .1s linear; }
 .hf-say { margin-bottom: 6px; }
-.hf-hint { overflow-wrap: anywhere; }
+.hf-how { overflow-wrap: anywhere; }
 .hf-off { margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .hf-off:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hf-x { flex: none; color: var(--dim); }

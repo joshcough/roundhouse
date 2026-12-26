@@ -143,26 +143,6 @@ type Props =
 
 type HandsFreeRow = { on :: Boolean, line :: Maybe HF.Line, hint :: String, canStart :: Boolean, why :: String }
 
--- | To-do #3255: the one line that says what hands-free is doing now, in words, with a small bar that only the microphone
--- | moves, and under it how to use it (or, once he knows, how to end it). When it ended by itself the line is the reason: a
--- | button, which stays until he touches it.
-handsFreeLine :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
-handsFreeLine row = case row >>= _.line of
-  Nothing -> HH.text ""
-  Just l | l.off ->
-    HH.button [ cls [ "hf-off" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HandsFreeDismiss, HP.title "Put this line away", testId "ai.chat.handsfree.state" ]
-      [ HH.span [ HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
-      , HH.span [ cls [ "hf-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ]
-      ]
-  Just l ->
-    HH.div [ cls [ "hf-say" ] ]
-      [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state" ]
-          [ if l.level then HH.span [ cls [ "hf-level" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "ai.chat.handsfree.level" ] [ HH.span_ [] ] else HH.text ""
-          , HH.span [ cls [ "hf-now" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
-          ]
-      , HH.div [ cls [ "hf-hint", "small" ], testId "ai.chat.handsfree.how" ] [ HH.text (maybe "" _.hint row) ]
-      ]
-
 -- | Story #323, to-do #3256: hands-free is one round button beside Speak, with no row of its own (the row took 52 px of
 -- | the chat). Off: a sound wave in a circle. On: filled, with a stop square in it. Why it cannot come on yet is its title
 -- | and its spoken name. `data-mic-stop`: while it is on it is the page's Stop (Bridge/Native.js stopSeen).
@@ -185,6 +165,26 @@ handsFreeButton = case _ of
       , testId "ai.chat.handsfree"
       ]
       [ handsFreeIcon r.on ]
+
+-- | To-do #3255: the one line that says what hands-free is doing now, in words, with a small bar that only the microphone
+-- | moves, and under it how to use it (or, once he knows, how to end it). When it ended by itself the line is the reason: a
+-- | button, which stays until he touches it.
+handsFreeLine :: forall m. Maybe HandsFreeRow -> H.ComponentHTML Action () m
+handsFreeLine row = case row >>= _.line of
+  Nothing -> HH.text ""
+  Just l | l.off ->
+    HH.button [ cls [ "hf-off" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> HandsFreeDismiss, HP.title "Put this line away", testId "ai.chat.handsfree.state" ]
+      [ HH.span [ HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
+      , HH.span [ cls [ "hf-x" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text "✕" ]
+      ]
+  Just l ->
+    HH.div [ cls [ "hf-say" ] ]
+      [ HH.div [ cls [ "hf-state" ], testId "ai.chat.handsfree.state" ]
+          [ if l.level then HH.span [ cls [ "hf-level" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "ai.chat.handsfree.level" ] [ HH.span_ [] ] else HH.text ""
+          , HH.span [ cls [ "hf-now" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text l.text ]
+          ]
+      , HH.div [ cls [ "hf-how", "small" ], testId "ai.chat.handsfree.how" ] [ HH.text (maybe "" _.hint row) ]
+      ]
 
 handsFreeIcon :: forall w i. Boolean -> HH.HTML w i
 handsFreeIcon on =

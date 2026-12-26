@@ -4,6 +4,8 @@
     ["GET", "/v1/jobs", true],
     ["POST", "/v1/apns/register", true],
     ["POST", "/v1/transcribe", true],
+    ["GET", "/v1/transcribe/words", true],
+    ["POST", "/v1/transcribe/words", false],
     ["POST", "/v1/transcribe/20261214-101010-ab12/sent", true],
     ["POST", "/v1/chat/completions", true],
     ["GET", "/v1/models", true],

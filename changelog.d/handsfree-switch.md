@@ -1,0 +1,2 @@
+- Hands-free can be switched on again: since the board got faster it always said "Waiting for the bridge…".
+- "Project" in the bar of tabs keeps some distance from the last tab.

@@ -31,7 +31,8 @@ const WORK = ".board:not(:has(> .tabs .tab-chat.on))"; // the lane bar on every 
 const TOP = ".board > .top"; // to-do #2488: the header half is one top bar on EVERY tab, Chat too
 const PHONE = /^\(max-width: (500|360)px\) and \(hover: none\) and \(pointer: coarse\)\s*$/;
 const has = (rules, sel, decl) => rules.some(r => r.sels.includes(sel) && decl.test(r.body));
-const scoped = s => s.startsWith(WORK) || s.startsWith(TOP) || s.startsWith(".pane.p-agents");
+const CHAT_CAMERA = ".tabs:has(.bar-chat-mode):has(> .capture-btn)"; // story #512: Chat's own two rows, which share the strip's rule
+const scoped = s => s.startsWith(WORK) || s.startsWith(TOP) || s.startsWith(".pane.p-agents") || s.replace(/^\.ts-big /, "").startsWith(CHAT_CAMERA);
 const work = () => rulesIn(PHONE).filter(r => r.sels.some(scoped));
 
 test("#2277 / #2488: every compact rule sits in the phone-under-a-finger query; the lane bar's leave Chat out, the header's are every tab's", () => {

@@ -156,6 +156,7 @@ a { color: var(--accent); }
 .proj-pick { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--dim); white-space: nowrap; flex: none; }
 .proj-word { font-size: .85em; }
 .proj-face { display: none; }
+@media (min-width: 501px) { .tabs > .proj-pick { margin-left: 24px; } } /* "Project" stood against the last tab */
 .proj-select { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 2px 8px; font: inherit; font-size: .9em; max-width: 12em; cursor: pointer; }
 .proj-pick.on .proj-select { border-color: var(--accent); }
 .proj-pick.on .proj-word { color: var(--text); }

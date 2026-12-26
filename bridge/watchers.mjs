@@ -156,7 +156,7 @@ export const WATCHER_TABLE = [
   {id: "worktrees", label: "Worktree cleanup", group: "computer", script: "watch-worktrees.mjs", everySec: 3600, timeoutSec: 900, rows: true, defaultOn: true},
   // Process cleanup (story #569, bridge/processes.mjs): stops what a finished job left running, tells of a running job's
   // quiet test; its lines: CLEANUP goes to the chat, QUIET TEST to the main session (server.mjs processLines)
-  {id: "processes", label: "Process cleanup", group: "computer", script: "watch-processes.mjs", everySec: 60, timeoutSec: 180, rows: true, defaultOn: true},
+  {id: "processes", label: "Process cleanup", group: "computer", script: "watch-processes.mjs", everySec: 120, timeoutSec: 180, rows: true, defaultOn: true},
   // Work check (story #170, bridge/workcheck.mjs): each row in Now judged; `lines`: its rows are not To-dos but marks on
   // the Work rows, and one WORK CHECK line to the main session per stuck row (server.mjs onRows)
   {id: "work", label: "Work check", group: "roundhouse", script: "watch-work.mjs", everySec: 600, timeoutSec: 120, rows: true, defaultOn: true, lines: true},

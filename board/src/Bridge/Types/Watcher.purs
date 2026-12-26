@@ -14,6 +14,7 @@ module Bridge.Types.Watcher
   , WorkSettings
   , PlanSettings
   , WorktreesSettings
+  , ProcessesSettings
   , ChangesSettings
   , StoriesSettings
   , OwnSettings
@@ -138,6 +139,8 @@ type RelaySettings = { on :: Boolean, everySec :: Number, threshold :: Number }
 type DiskSettings = { on :: Boolean, everySec :: Number, minFreePct :: Number, minFreeGB :: Number }
 
 -- | The Work check (story #170): on and how often only.
+type ProcessesSettings = { on :: Boolean, everySec :: Number, dryRun :: Boolean } -- story #569
+
 type WorkSettings = { on :: Boolean, everySec :: Number }
 
 -- | Plan usage: claudeOff on a bridge started without Claude, where it is off until the owner switches it on.
@@ -181,6 +184,7 @@ type WatchersPage =
   , worktrees :: Maybe WorktreesSettings
   , changes :: Maybe ChangesSettings
   , stories :: Maybe StoriesSettings
+  , processes :: Maybe ProcessesSettings
   , work :: Maybe WorkSettings
   , plan :: Maybe PlanSettings -- Plan usage (Nothing: an older bridge)
   , own :: Array OwnSettings -- story #432: your own watchers, in the order you added them (none: an older bridge)
@@ -215,6 +219,7 @@ decodeWatchersPage j = do
     worktrees = part "worktrees" <#> \c -> { on: boolOr false c "on", everySec: every c, dryRun: boolOr false c "dryRun", stuckDays: numOr 7.0 c "stuckDays", minIdleHours: numOr 2.0 c "minIdleHours", repos: strs c "repos", roots: strs c "roots" }
     changes = part "changes" <#> \c -> { on: boolOr false c "on", everySec: every c, forge: strOr "github" c "forge", review: boolOr true c "review", recentDays: numOr 14.0 c "recentDays", watch: strs c "watch", gitlabHost: strOr "" c "gitlabHost" }
     stories = part "stories" <#> \c -> { on: boolOr false c "on", everySec: every c, repos: strs c "repos", order: strOr "" c "order", doneDays: numOr 14.0 c "doneDays" }
+    processes = part "processes" <#> \c -> { on: boolOr false c "on", everySec: every c, dryRun: boolOr false c "dryRun" }
     work = part "work" <#> \c -> { on: boolOr false c "on", everySec: every c }
     plan = part "plan" <#> \c -> { on: boolOr false c "on", everySec: every c, claudeOff: boolOr false c "claudeOff" }
     line k = field o k >>= decodeGhLine
@@ -222,7 +227,7 @@ decodeWatchersPage j = do
     ws = mapMaybe decodeWatcher (arr o "watchers")
     lastOf c = field c "last" >>= obj >>= \l -> num l "at" <#> \at -> { at, ok: boolOr false l "ok", timedOut: boolOr false l "timedOut", error: str l "error", output: strOr "" l "output" }
     ownOf w = part w.id >>= \c -> if boolOr false c "own" then Just { id: w.id, name: strOr w.label c "name", command: strOr "" c "command", everySec: every c, timeoutSec: numOr 60.0 c "timeoutSec", on: boolOr false c "on", last: lastOf c } else Nothing
-  pure { watchers: sortWatchers ws, ci, issues, minutes, relay, disk, worktrees, changes, stories, work, plan, own: mapMaybe ownOf ws, ownSwitch: boolOr false o "ownSwitch" || boolOr false o "editable", gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
+  pure { watchers: sortWatchers ws, ci, issues, minutes, relay, disk, worktrees, processes, changes, stories, work, plan, own: mapMaybe ownOf ws, ownSwitch: boolOr false o "ownSwitch" || boolOr false o "editable", gh: line "gh", glab: line "glab", host, codeHost: field o "codeHost" >>= decodeCodeHost, editable: boolOr false o "editable", bad: str o "bad" }
 
 -- | A sign-in line (`gh` or `glab`): on the Watchers page, and in Save and check's answer (to-do #1000).
 decodeGhLine :: Json -> Maybe GhLine

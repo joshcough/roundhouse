@@ -176,7 +176,7 @@ export function addressOf(raw) {
 // board may not make is refused here and sent nowhere. Held to tests/fixtures/parity/app-board-routes.json.
 export const ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
-  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/processes", "GET /v1/addons", "GET /v1/tokens",
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show
   "GET /v1/board/search", // story #326: search everything
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row
@@ -196,6 +196,7 @@ export const ID_ROUTES = [
   ["POST", /^\/v1\/agents\/([A-Za-z0-9_.:-]{1,64})\/wrong$/],
   ["POST", /^\/v1\/agents\/([A-Za-z0-9_.:-]{1,64})\/react$/], // story #170, to-do #2017: Ask Claude on a Work row (the bridge and BoardRelay.swift pass it)
   ["GET", /^\/v1\/agents\/([A-Za-z0-9_.:-]{1,64})\/output$/], // story #306: Show output on an agent row
+  ["POST", /^\/v1\/processes\/[A-Za-z0-9_.-]{1,100}\/stop$/], // story #569: Stop on a row of the Processes list
   ["GET", /^\/v1\/watchers\/[a-z0-9][a-z0-9_-]{0,39}$/], // a watcher's card (to-do #710)
   ["POST", /^\/v1\/watchers\/own-[a-z0-9][a-z0-9-]{0,35}$/], // story #432: your own watcher on or off
   ["GET", /^\/v1\/shots\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z(-[1-9][0-9]?)?\.(png|jpg)$/],

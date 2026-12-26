@@ -175,7 +175,7 @@ test("bridge: the Changes watcher fills the panel with a fake gh, keeps a lookup
   world({mine: [pr], recent: [], review: [], watch: {"me/watched": [watched]}, view: {[pr.url]: view}});
   const st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
-  writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, changes: {on: true, watch: ["me/watched"]}}));
+  writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, processes: {on: false}, changes: {on: true, watch: ["me/watched"]}}));
   const env = {...process.env, PATH: fake + path.delimiter + process.env.PATH, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TICK_MS: "200",
     BRIDGE_WATCHERS_GH: path.join(fake, "no-such-gh"), BRIDGE_WATCHERS_LAUNCH_AGENTS: agents};
   delete env.WATCHER_BY_BRIDGE;

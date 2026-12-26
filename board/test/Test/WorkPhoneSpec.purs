@@ -27,7 +27,7 @@ cardsOf :: Array Agent -> Array String
 cardsOf rs = map _.key (ticketCards (ticketOf rs todos) (tree rs "working"))
 
 phone :: AgentsPanel.Phone
-phone = { on: true, filtersOpen: false, bgOpen: false, menu: Nothing }
+phone = { on: true, filtersOpen: false, bgOpen: false, menu: Nothing, procs: Nothing }
 
 at :: Array String -> String -> Int
 at f x = fromMaybe (-1) (elemIndex x f)

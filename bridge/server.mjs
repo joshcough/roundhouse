@@ -5461,7 +5461,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/v1/processes" && req.method === "GET") { // story #569: what our scripts started, whose job it is, and what waits (bridge/processes.mjs): plain records, the board words them
     const procs = await psFull(); if (!procs) return json(res, 503, {error: {message: "the list of processes cannot be read right now"}});
-    return json(res, 200, processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE)}));
+    let cleans = false; try { const c = watchersConfigLoad(STATE_DIR, watchersCtx()).processes; cleans = c.on && !c.dryRun; } catch { /* broken settings: no watcher runs */ }
+    return json(res, 200, {...processesView(lightDir(STATE_DIR), {procs, box: agentsLoad(AGENTS_FILE)}), cleans}); // cleans: the watcher is on and stops what is left over
   }
   const procStop = /^\/v1\/processes\/([\w.-]{1,100})\/stop$/.exec(url.pathname);
   if (procStop && req.method === "POST") { // the list's Stop: his own tap only (actor rule "agent-stop", as an agent row's Stop). Only a recorded process, by pid and start time

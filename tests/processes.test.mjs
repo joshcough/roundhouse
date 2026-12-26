@@ -13,7 +13,7 @@ import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
 import {processesView, processFacts, lastLine, processVerdict, callNote, callNoteAdd, recordsRead, ownerOf, psTable} from "../bridge/processes.mjs";
 import {psNow, quietFor} from "../tools/job-record.mjs";
-import {processesPass} from "../tools/watch-processes.mjs";
+import {processesPass, stopOne} from "../tools/watch-processes.mjs";
 
 const TOOLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools"), LIGHT = path.join(TOOLS, "light.sh"), WARM = path.join(TOOLS, "warm-wait.mjs");
 const MIN = 60000, sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -177,16 +177,56 @@ test("whose it is: the hook's note of the call, the main session's own, the work
 
 test("a finished job's simulator is shut down, once it is sure that it is on and nobody else's test runs in it", async t => {
   const w = world(t, [done("a1", 30), running("b2")]), U = "AAAAAAAA-0000-4000-8000-000000000001", asked = [];
-  const deps = {simUp: () => true, simctl: a => { asked.push(a.join(" ")); return {status: 0, stdout: `iPhone (${U}) (Booted)`}; }};
+  const deps = {simUp: () => true, simctl: a => { asked.push(a.join(" ")); return {status: 0, stdout: `== Devices ==\n    iPhone (${U}) (Booted)`}; }};
   w.record("sim-" + U, {state: "simulator", udid: U, boot: "1", agent: "a1", cmd: "simulator " + U});
   const c = w.start("bash", [LIGHT, "sleep", "308"], {ROUNDHOUSE_AGENT_ID: "b2"}); await until("it runs", () => w.row(/308/)?.state === "running");
   const f = path.join(w.light, "jobs", fs.readdirSync(path.join(w.light, "jobs")).find(n => /-/.test(n) && !n.startsWith("sim-"))), was = fs.readFileSync(f, "utf8");
-  fs.writeFileSync(f, was.replace("cmd=sleep 308", "cmd=sleep 308 " + U)); await w.pass(Date.now(), {}, deps); assert.deepEqual(asked, [], "b2's test names it");
+  fs.writeFileSync(f, was.replace("cmd=sleep 308", "cmd=sleep 308 " + U)); await w.pass(Date.now(), {}, deps); assert.deepEqual(asked, ["list devices booted"], "b2's test names it"); asked.length = 0;
   fs.writeFileSync(f, was); await w.pass(Date.now(), {}, deps);
   assert.deepEqual(asked, ["list devices booted", "shutdown " + U]); assert.ok(alive(c.pid));
 });
 
+// A shut down simulator keeps the file with its boot time (SIM_SILENT_DEVICES: such a folder of this test's own), so only simctl knows.
+function shutSim(t, w, U, name) {
+  const devices = path.join(w.state, "devices"), was = process.env.SIM_SILENT_DEVICES, run = path.join(devices, U, "data/var/run"), file = path.join(w.light, "jobs", "sim-" + U);
+  fs.mkdirSync(run, {recursive: true}); fs.writeFileSync(path.join(run, "launchd_bootstrap.plist"), "<key>SIMULATOR_BOOT_TIME</key>\n<string>1798276073</string>");
+  if (name) fs.writeFileSync(path.join(devices, U, "device.plist"), `<?xml version="1.0"?><dict><key>deviceType</key><string>x.iPad</string>\n\t<key>name</key>\n\t<string>${name}</string></dict>`);
+  process.env.SIM_SILENT_DEVICES = devices; t.after(() => { if (was === undefined) delete process.env.SIM_SILENT_DEVICES; else process.env.SIM_SILENT_DEVICES = was; });
+  return {file, age: () => { const at = new Date(Date.now() - 2 * MIN); fs.utimesSync(file, at, at); }};
+}
+const OTHER = "BBBBBBBB-0000-4000-8000-000000000002", NONE_ON = `== Devices ==\n-- iOS 27.2 --\n    Another (${OTHER}) (Booted) \n`;
+
+for (const [what, agent] of [["finished", done("a1", 30)], ["running", running("a1")]]) test(`a ${what} job's simulator that was shut down leaves the list, though its boot file still matches`, async t => {
+  const w = world(t, [agent]), U = "AAAAAAAA-0000-4000-8000-000000000003", s = shutSim(t, w, U), asked = [];
+  const answer = (status, stdout) => ({simctl: a => { asked.push(a.join(" ")); return {status: a[0] === "shutdown" ? 1 : status, stdout}; }}), pass = deps => w.pass(Date.now(), {}, deps);
+  await pass(answer(0, NONE_ON)); assert.deepEqual(asked, [], "no simulator is recorded: simctl is not asked");
+  w.record("sim-" + U, {state: "simulator", udid: U, boot: "1798276073", agent: "a1", cmd: "simulator " + U});
+  await pass(answer(0, NONE_ON)); assert.ok(fs.existsSync(s.file), "younger than a minute: it may just be starting");
+  s.age();
+  for (const [status, out] of [[1, NONE_ON], [null, null], [0, ""], [0, "something else"]]) { await pass(answer(status, out)); assert.ok(fs.existsSync(s.file), "simctl gave no answer: nothing is removed"); }
+  await pass(answer(0, NONE_ON.replace("Another", `Mine (${U}) (Booted) \n    Another`)));
+  assert.equal(w.view().processes.length, 1, "it is on: it stays");
+  asked.length = 0; const r = await pass(answer(0, NONE_ON));
+  assert.deepEqual(asked, ["list devices booted"], "asked once a pass"); assert.equal(fs.existsSync(s.file), false); assert.deepEqual(w.view().processes, []); assert.match(r.note, /^0 running/);
+});
+
+test("Stop on a simulator takes it off the list at once, also when it was off already; not when simctl gives no answer", async t => {
+  const w = world(t, [running("a1")]), U = "AAAAAAAA-0000-4000-8000-000000000004", s = shutSim(t, w, U), rec = () => { w.record("sim-" + U, {state: "simulator", udid: U, boot: "1798276073", agent: "a1", cmd: "simulator " + U}); s.age(); };
+  const stop = (status, stdout) => stopOne(w.light, "sim-" + U, {simctl: a => a[0] === "shutdown" ? {status: 0} : {status, stdout}});
+  rec(); assert.equal(await stop(1, ""), false); assert.ok(fs.existsSync(s.file));
+  assert.equal(await stop(0, NONE_ON), false); assert.equal(fs.existsSync(s.file), false);
+  rec(); assert.equal(await stop(0, NONE_ON + `    Mine (${U}) (Booted) `), true); assert.equal(fs.existsSync(s.file), false);
+});
+
+test("a simulator's row carries the simulator's own name", async t => {
+  const w = world(t, [running("a1")]), U = "AAAAAAAA-0000-4000-8000-000000000005"; shutSim(t, w, U, "Test &amp; Play iPad");
+  w.record("sim-" + U, {state: "simulator", udid: U, boot: "1798276073", agent: "a1", cmd: "simulator " + U});
+  assert.equal(w.view().processes[0].name, "Test & Play iPad");
+});
+
 test("ps lines, on a Mac and on Linux", () => {
+  const z = psTable("  14 12 12 Sat Dec 26 12:15:33 2026 0:00.00 <defunct>\n 15 12 12 Sat Dec 26 12:15:33 2026 0:00.00 [sleep] <defunct>\n");
+  assert.equal(z.size, 0, "one that has ended and only waits for its parent to notice is over");
   const m = psTable("  12     1    12 Sat Dec 26 12:15:33 2026    1:02.50 node x y\n 13 12 12 Sat Dec  6 02:15:33 2026 1-00:00:01 sh\n");
   assert.deepEqual(m.get(12), {ppid: 1, pgid: 12, start: Date.UTC(2026, 11, 26, 12, 15, 33), cpu: 62.5, command: "node x y"}); assert.equal(m.get(13).cpu, 86401);
 });

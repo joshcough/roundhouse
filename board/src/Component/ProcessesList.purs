@@ -153,7 +153,7 @@ processLines ps = sortWith order (map line (nub (map keyOf rows)))
       all = sortWith rank (filter (\p -> keyOf p == key) rows)
     in
       { key, lead: fromMaybe none (head all), all }
-  none = { id: "", known: false, kind: "", state: "", cmd: "", place: Nothing, askedAt: Nothing, startedAt: Nothing, outAt: Nothing, cpuAt: Nothing, last: "", quietSince: Nothing, quiet: false, parent: Nothing, job: Nothing, sure: "", stopAt: Nothing }
+  none = { id: "", known: false, kind: "", state: "", cmd: "", name: "", place: Nothing, askedAt: Nothing, startedAt: Nothing, outAt: Nothing, cpuAt: Nothing, last: "", quietSince: Nothing, quiet: false, parent: Nothing, job: Nothing, sure: "", stopAt: Nothing }
   rank p = Tuple
     ( if p.state == "waiting" then 1
       else case whatOf p of
@@ -190,12 +190,16 @@ quietOne :: Process -> Boolean
 quietOne p = p.quiet && p.state /= "waiting" && whatOf p /= Wait
 
 -- | "Test on a simulator", "Build of the app", "Waiting for a build", "Test, 2nd in line", "Test and a server",
--- | "Test, 1 more in line". A test's or build's own simulator and wait are part of it.
+-- | "Test, 1 more in line". A test's or build's own simulator and wait are part of it; a simulator alone goes by its own
+-- | name ("Simulator Test iPad").
 lineTitle :: Line -> String
 lineTitle l = case runs, queued of
   [], [] -> case head (filter (\p -> whatOf p == Wait) l.all) of
     Just w | not hasSim -> waitTitle w
-    _ -> "Simulator"
+    _ -> case filter (\p -> whatOf p == Sim) l.all of
+      [ x ] | x.name /= "" -> "Simulator " <> x.name
+      [ _ ] -> "Simulator"
+      xs -> show (length xs) <> " simulators"
   [], _ -> (words (kindOf l.lead)).one <> ", " <> maybe "waiting in line" (\n -> nth n <> " in line") l.lead.place <> more (length queued - 1) " more"
   _, _ -> joined (map phrase (nub (map kindOf runs))) <> more (length queued) " more in line"
   where
@@ -222,6 +226,13 @@ jobName w l = case l.lead.job of
     Just s, _ -> { name: fromMaybe j.label (_.title <$> find (\x -> toLower x.ref == toLower s) w.stories), ref: "Story #" <> fromMaybe s (last (split (Pattern "#") s)) }
     _, Just n -> { name: fromMaybe j.label (_.title <$> find (\t -> t.id == n) w.todos), ref: "To-do #" <> show n }
     _, _ -> { name: j.label, ref: "" }
+
+-- | Whom a line names. A simulator on its own is known by the agent that uses it: with the story's title it read as if the
+-- | story itself still ran (to-do #3411). The rest: the story or to-do.
+usedBy :: { stories :: Array Story, todos :: Array Todo } -> Line -> String
+usedBy w l = case l.lead.job of
+  Just j | not j.main, j.label /= "", not (any (\p -> not (elem (whatOf p) [ Sim, Wait ])) l.all), any (\p -> whatOf p == Sim) l.all -> j.label
+  _ -> (jobName w l).name
 
 -- | "for Export a song"; nobody known: said so.
 forWhat :: String -> String
@@ -340,7 +351,7 @@ lineFor now ps id = case find (\x -> quietOne x && mine x) rows of
 
 -- | Reply, as on a background job: the message goes tagged [re process <id> "Test on a simulator, for Export a song"].
 replyFor :: { stories :: Array Story, todos :: Array Todo } -> Line -> Reply
-replyFor w l = { kind: "process", id: 0, ref: l.lead.id, snippet: lineTitle l <> ", " <> forWhat (jobName w l).name }
+replyFor w l = { kind: "process", id: 0, ref: l.lead.id, snippet: lineTitle l <> ", " <> forWhat (usedBy w l) }
 
 -- | The opened lines, for a picture or a message about what is on screen: the row's element and its Reply.
 openReplies :: { stories :: Array Story, todos :: Array Todo } -> Array String -> Maybe Processes -> Array { id :: String, reply :: Reply }
@@ -446,7 +457,7 @@ row v ps place named = closedOrOpen
       title = lineTitle l
       -- in the list: the work it is for; in a story that several agents are on: which of them
       whose
-        | place == "" = forWhat (jobName w l).name
+        | place == "" = forWhat (usedBy w l)
         | named = maybe "" (\j -> "for " <> j.label) l.lead.job
         | otherwise = ""
       alert = lineAlert ps.cleans v.now l

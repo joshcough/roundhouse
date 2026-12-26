@@ -68,7 +68,7 @@ public final class ConnectAIModel {
     /// `transport`: a fake company for tests (nil: the network).
     public init(transport: ChatTransport? = nil) {
         self.transport = transport
-        connected = AIConnect.connected
+        connected = AIConnect.companyConnected
         saved = AIConnect.saved
         provider = saved   // a saved company is picked; on first open none is
     }
@@ -128,7 +128,7 @@ public final class ConnectAIModel {
     public func test() async {
         guard let p = provider else { set(.failed, "Pick the company first."); return }
         let typed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        let k = typed.isEmpty ? (saved == p ? AIConnect.keyStore.get() : nil) : typed
+        let k = typed.isEmpty ? (saved == p ? AIConnect.currentKey : nil) : typed
         guard let k, !k.isEmpty else { set(.failed, "Paste the key first."); return }
         set(.testing, Self.testingWords)
         let cfg = AIConnect.config(for: p, key: k, model: "", base: nil)
@@ -169,7 +169,7 @@ public final class ConnectAIModel {
     /// Use the saved key again.
     public func useKey() {
         AIConnect.setInUse(true)
-        connected = AIConnect.connected
+        connected = AIConnect.companyConnected
     }
 }
 
@@ -192,6 +192,7 @@ enum Night {
     /// Status colours for symbols (the words carry the meaning): ok for a pass, bad for a failure.
     static let ok = hex(0x5BC48A)
     static let bad = hex(0xE0606A)
+    static let warn = hex(0xE89A4B)
     static let radius: CGFloat = 10
 
     /// The result symbol's tint, as the web does: ok for a pass, bad for a failure, text while testing.

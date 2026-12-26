@@ -103,7 +103,7 @@ extension Accounts {
             case .ai: shared = .ai(try load(.ai, AIAccount.self))
             case .github: shared = .github(try load(.github, GitHubAccount.self))
             case .macs: shared = .macs(try load(.macs, MacSet.self) ?? MacSet())
-            case .apps: return .nothing
+            case .apps, .server, .answers: return .nothing
             }
             if defaults.bool(forKey: doneKey(p.id)) { return .doneBefore }
             guard let value = try p.read() else { return .nothing }

@@ -196,6 +196,9 @@ enum LocalStream {
 /// Apple's on-device model (Foundation Models, iPadOS 26). On an OS or SDK without it: unavailable, with the reason.
 public enum SystemLocalModel {
     public static func backend() -> LocalBackend {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["NR_DEMO_DEVICE_AI"] == "no" { return UnavailableBackend(reason: "This iPad can't run Apple Intelligence.") }
+        #endif
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) { return FoundationModelsBackend() }
         #endif

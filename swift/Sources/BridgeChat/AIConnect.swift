@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 import Observation
 import Security
@@ -81,6 +82,26 @@ public enum AIConnect {
     public static let inUseKey = "aiConnectInUse"
     static let consentKey = "aiConnectConsented"
 
+    /// The key all the apps share (`SharedAnswers` keeps it up to date); nil: this app has only its own `keyStore`. While it is
+    /// there it is the only one read: a key taken out in another app is gone here too.
+    public struct SharedKey {
+        public var company: String?
+        var key: String?
+        var save: (AIProvider, String) throws -> Void
+        var remove: () throws -> Void
+    }
+    nonisolated(unsafe) static var sharedKey: SharedKey?
+    /// The person's own AI server and whether it answers here (`SharedAnswers`).
+    public struct OwnServerUse: Equatable, Sendable { var provider: AIProvider; var password: String?; var model: String }
+    nonisolated(unsafe) static var server: OwnServerUse?
+    static let serverInUseKey = "aiServerInUse"
+    /// The person picked who answers outside the settings page (the chat's menu, a key that was just tested).
+    nonisolated(unsafe) static var picked: (@MainActor (Answerer) -> Void)?
+    /// A pick in the chat's own menu. The app writes its model itself.
+    @MainActor public static func pick(_ who: Answerer) { setInUse(who == .key); picked?(who) }
+    static var currentKey: String? { sharedKey.map(\.key) ?? keyStore.get() }
+    private static var currentCompany: String? { sharedKey.map(\.company) ?? defaults.string(forKey: providerKey) }
+
     /// The app may set its own store (tests: `MemoryAIKeyStore`) before any chat is made.
     nonisolated(unsafe) public static var keyStore: AIKeyStore = KeychainAIKeyStore()
     /// The UserDefaults the Connect keys live in.
@@ -106,13 +127,19 @@ public enum AIConnect {
     /// A saved company with a key, in use or not.
     public static var saved: AIProvider? {
         _ = AIConnectStamp.shared.n
-        guard let p = AIProvider.byId(defaults.string(forKey: providerKey)) else { return nil }
-        return (keyStore.get() ?? "").isEmpty ? nil : p
+        guard let p = AIProvider.byId(currentCompany) else { return nil }
+        return (currentKey ?? "").isEmpty ? nil : p
     }
-    /// The company the Ask chat sends to now: a saved key, in use. nil otherwise.
-    public static var connected: AIProvider? {
+    /// Who the Ask chat sends to straight from this device: the person's own AI server, or the company of a saved key, in use.
+    /// nil: the bridge, or the model on the device.
+    public static var connected: AIProvider? { serverConnected ?? companyConnected }
+    static var serverConnected: AIProvider? {
         _ = AIConnectStamp.shared.n
-        guard defaults.bool(forKey: inUseKey), AIProvider.byId(defaults.string(forKey: providerKey)) != nil else { return nil }   // the flag first: no Keychain read while unused
+        return defaults.bool(forKey: serverInUseKey) ? server?.provider : nil
+    }
+    static var companyConnected: AIProvider? {
+        _ = AIConnectStamp.shared.n
+        guard defaults.bool(forKey: inUseKey), AIProvider.byId(currentCompany) != nil else { return nil }   // the flag first: no Keychain read while unused
         return saved
     }
     /// The model the last good Test picked; nil: the company's preferred one is picked at the first send.
@@ -124,8 +151,21 @@ public enum AIConnect {
     /// The company config for a send: `base`'s chat name and app id, the company's address, the key, the saved model.
     /// nil unless connected. The bridge config itself is never changed.
     public static func config(_ base: BridgeConfig) -> BridgeConfig? {
-        guard let p = connected, let k = keyStore.get(), !k.isEmpty else { return nil }
+        if let c = serverConfig(base) { return c }
+        guard let p = companyConnected, let k = currentKey, !k.isEmpty else { return nil }
         return config(for: p, key: k, model: model ?? "", base: base)
+    }
+    /// The config of the person's own AI server while it answers here; nil otherwise. For an app's one-off asks, which go to
+    /// the bridge or to such a server but never to a company.
+    public static func serverConfig(_ base: BridgeConfig) -> BridgeConfig? {
+        guard serverConnected != nil, let s = server else { return nil }
+        return config(of: s, base: base)
+    }
+    static func config(of s: OwnServerUse, base: BridgeConfig?) -> BridgeConfig {
+        var c = BridgeConfig(baseURL: URL(string: s.provider.url)!, token: s.password, model: s.model, sessionKey: base?.sessionKey ?? "")
+        c.ownServer = s.provider
+        if let base { c.appId = base.appId }
+        return c
     }
     static func config(for p: AIProvider, key: String, model: String, base: BridgeConfig?) -> BridgeConfig {
         let url = addressOverride?(p) ?? URL(string: p.url)!
@@ -138,21 +178,27 @@ public enum AIConnect {
 
     /// A tested key: the key in the Keychain, the company and the model in their own keys, in use.
     public static func save(_ p: AIProvider, key: String, model: String) throws {
-        try keyStore.set(key)
+        if let sharedKey { try sharedKey.save(p, key) } else { try keyStore.set(key) }
         defaults.set(p.id, forKey: providerKey)
         defaults.set(model, forKey: modelKey)
         defaults.set(true, forKey: inUseKey)
+        defaults.removeObject(forKey: serverInUseKey)
         AIConnectStamp.shared.bump()
+        tell(.key)
     }
+    private static func tell(_ who: Answerer) { if let picked, Thread.isMainThread { MainActor.assumeIsolated { picked(who) } } }
     /// Use the saved key (true) or not (false: this device, another server, a bridge model). The key stays either way.
     public static func setInUse(_ on: Bool) {
+        defaults.removeObject(forKey: serverInUseKey)
         if on && saved == nil { defaults.removeObject(forKey: inUseKey) }
         else if on { defaults.set(true, forKey: inUseKey) }
         else { defaults.removeObject(forKey: inUseKey) }
         AIConnectStamp.shared.bump()
     }
+    static func useServer() { defaults.set(true, forKey: serverInUseKey); defaults.removeObject(forKey: inUseKey); AIConnectStamp.shared.bump() }
     /// Remove key: the key leaves the Keychain and the company, model and flag go.
     public static func disconnect() throws {
+        try sharedKey?.remove()
         try keyStore.remove()
         for k in [providerKey, modelKey, inUseKey] { defaults.removeObject(forKey: k) }
         AIConnectStamp.shared.bump()
@@ -161,7 +207,7 @@ public enum AIConnect {
     // MARK: consent
 
     /// Asked once per company (Send / Cancel), the first time the chat would send to it.
-    public static func consented(_ p: AIProvider) -> Bool { (defaults.stringArray(forKey: consentKey) ?? []).contains(p.id) }
+    public static func consented(_ p: AIProvider) -> Bool { p.isOwnServer || (defaults.stringArray(forKey: consentKey) ?? []).contains(p.id) }
     public static func consent(_ p: AIProvider) {
         var l = defaults.stringArray(forKey: consentKey) ?? []
         if !l.contains(p.id) { l.append(p.id); defaults.set(l, forKey: consentKey) }

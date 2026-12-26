@@ -1,0 +1,1 @@
+- The line between the tabs and Project stands in the middle, with room on both sides, instead of right against the last tab.

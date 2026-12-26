@@ -2798,6 +2798,19 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
 .plan-pace-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .plan-pace-val { min-width: 48px; text-align: center; font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
 .plan-pace-now { font-size: 13px; font-weight: 600; color: var(--text); }
+/* to-do #3388: "Finish by", first in the usage window: the time, Change, and the day and time being picked */
+.plan-finish { display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--grid); padding-bottom: 12px; }
+.plan-finish .chip:not(.plan-pace-btn) { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: 14px; color: var(--text); flex: none; }
+.plan-finish-by { font-size: 15px; font-weight: 600; }
+.plan-finish .plan-pop-warn { color: var(--warn); }
+.plan-finish .plan-pop-bad { color: var(--bad); }
+.plan-finish .plan-pace-actions { flex-wrap: wrap; }
+.plan-finish .settings-error { margin: 0; font-size: 12px; }
+.plan-finish-day { min-width: 5.2em; }
+.plan-finish .plan-pace-label > .plan-pop-sub { text-wrap: pretty; }
+[data-testid="board.planPopover.finish.day"] .plan-pop-sub { white-space: nowrap; }
+.plan-finish-time { box-sizing: border-box; min-height: 44px; min-width: 9em; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; font-size: 15px; color-scheme: dark; }
+.plan-finish-time:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* a usage reset partway through the week: its one line with Undo, or the button that says it */
 .plan-pace-reset { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .plan-pace-reset .chip { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-size: 14px; color: var(--text); flex: none; }

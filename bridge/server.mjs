@@ -396,9 +396,9 @@ import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
 import {projectsDirOf} from "./tokens.mjs";
 import {claudeChildEnv, claudeProfile, claudeProfileText, sharedLoginUnsafe} from "./claude-profile.mjs";
-import {readPace, writePace, paceChange, paceRestart, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
-import {readPacing, writePacing, pacingChange, pacingLimit, countChanged, workersLine, PACING_BODY_MAX} from "./pacing.mjs";
-import {restartWords} from "../views/plan-usage.mjs";
+import {resetTime, readPace, writePace, paceChange, paceRestart, pacePlan, pacedLimit, PACE_BODY_MAX} from "./pace.mjs";
+import {readPacing, writePacing, pacingChange, pacingLimit, finishOver, countChanged, workersLine, PACING_BODY_MAX} from "./pacing.mjs";
+import {restartWords, dayClock} from "../views/plan-usage.mjs";
 import {fromRateLimitEvent, recordUsage, readUsage, writeUsage, usageView, quotaCompat, markRestart, undoRestart} from "./plan-usage.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
 import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
@@ -1432,6 +1432,14 @@ export function main(argv, profile) {
       .catch(err => { console.error("plan reset: " + err.message); process.exit(1); });
     return;
   }
+  if (is("--plan-finish")) { // the week's use must be done by then, before the reset (--clear: the week's end counts again)
+    const at = resetTime(P.pos.time);
+    if (!has("--clear") && !Number.isFinite(at)) { console.error('--plan-finish needs a time before the week ends, or --clear: --plan-finish 2026-12-27T09:00'); process.exit(2); }
+    fetch(base() + "/v1/pacing", {method: "POST", headers: authHeaders(), body: JSON.stringify({finishBy: has("--clear") ? null : at})})
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log((j.finishBy ? "finish by " + dayClock({ms: j.finishBy, now: Date.now()}) : "the week's end counts again" + (j.weekEnd ? ": " + dayClock({ms: j.weekEnd, now: Date.now()}) : "")) + (j.usedNow != null && j.evenNow != null ? `: ${Math.round(j.usedNow)}% used, ${Math.round(j.evenNow)}% would be even` : "")); process.exit(0); })
+      .catch(err => { console.error("plan finish: " + err.message); process.exit(1); });
+    return;
+  }
   if (is("--install-ask") || is("--install-done") || is("--install-go") || is("--installs")) { // when a new version goes on a device (to-do #3300, bridge/installs.mjs)
     const what = is("--install-ask") ? "ask" : is("--install-done") ? "done" : is("--install-go") ? "go" : "", when = t => new Date(t).toLocaleString("en-US", {weekday: "short", hour: "numeric", minute: "2-digit"});
     const body = {app: P.pos.app || "", ...(has("--device") ? {device: flag("--device", "")} : {}), ...(has("--version") ? {version: flag("--version", "")} : {})};
@@ -2106,7 +2114,7 @@ const PLAN_COMMAND = (() => { const p = fileURLToPath(new URL("../tools/statusli
 function planStatus() {
   const now = Date.now(), v = usageView(planUsageNow(), now);
   if (!v.windows.length) return null;
-  const q = paceMemo.v || queueLimitNow(); // the queue's last answer when there is one: a status poll never starts a token count
+  const q = paceMemo.v && !(paceMemo.v.finishBy <= now) ? paceMemo.v : queueLimitNow(); // the queue's last answer when there is one: a status poll never starts a token count
   return {...v, ...(q.paced ? {limit: q.limit, base: q.base} : {}), pacing: pacingView(q)};
 }
 const WORK_ASK_AGAIN_MS = 15 * 60 * 1000; // story #170: a ❓ on a Work row shows "sent" this long; another one before then sends nothing
@@ -2590,7 +2598,7 @@ function tokensRead({fresh = false} = {}) {
   let workOn = null; try { workOn = !!watchersConfigLoad(STATE_DIR, watchersCtx()).work.on; } catch { workOn = null; }
   const shown = prof.dir ? prof.dir.replace(os.homedir(), "~") : "";
   const report = rep && rep.dirKey === String(prof.dir || "") ? rep : null;
-  return {report, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn}), pace: pacePlan({pace: readPace(STATE_DIR), report, base: queueBase(), now: Date.now(), auto: planUsageNow(), forced: queueCoordPace()}), plan: usageView(planUsageNow(), Date.now()), planCommand: PLAN_COMMAND, planSettings: path.join(configDir(), "settings.json").replace(os.homedir(), "~"), coordFile: String(queueCoord().file || "").replace(os.homedir(), "~")}; // the view alone: planStatus asks queueLimitNow, which can ask tokensRead
+  return {report, scanning: !!tokensScan, profile: {from: prof.from, dir: shown}, switches: tokenSwitchView(STATE_DIR, {watcherOn: workOn}), pace: pacePlan({pace: readPace(STATE_DIR), report, base: queueBase(), now: Date.now(), auto: planUsageNow(), forced: queueCoordPace(), finish: finishNow(queueRules())}), plan: usageView(planUsageNow(), Date.now()), planCommand: PLAN_COMMAND, planSettings: path.join(configDir(), "settings.json").replace(os.homedir(), "~"), coordFile: String(queueCoord().file || "").replace(os.homedir(), "~")}; // the view alone: planStatus asks queueLimitNow, which can ask tokensRead
 }
 // Plan pacing (story #191, bridge/pace.mjs): the queue's limit now. Off (the default): the coordinator's limit. On with a
 // reading: the paced one, from the reading and the token report (read again here, which starts a count when it is 10
@@ -2600,16 +2608,21 @@ let paceMemo = {at: 0, v: null};
 // reading whether or not plan pacing is on; plan pacing, when on, can only lower that.
 // Story #505: Auto's last count (bridge/pacing.mjs autoCount's hysteresis), kept while Auto is in force; any other mode forgets it.
 let pacingPrev = null;
+const finishNow = r => r.finishBy ? {by: r.finishBy, weekEnd: r.finishWeek} : null; // to-do #3388: the time the week's pace runs to instead of the reset
 function queueLimitNow() {
-  const rules = queueRules(), base = queueBase(rules), forced = queueCoordPace(), now = Date.now(), sig = `${rules.mode}/${rules.max}/${rules.onPace}/${rules.ahead}/${rules.pauseAt}/${rules.pin ? rules.pin.count + "@" + rules.pin.until : ""}`;
-  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.sig === sig && paceMemo.v.forced === forced && !(rules.pin && rules.pin.until <= now && paceMemo.v.mode === "pin")) return paceMemo.v;
+  let rules = queueRules(); const base = queueBase(rules), forced = queueCoordPace(), now = Date.now(), sig = `${rules.mode}/${rules.max}/${rules.onPace}/${rules.ahead}/${rules.pauseAt}/${rules.pin ? rules.pin.count + "@" + rules.pin.until : ""}/${rules.finishBy || ""}`;
+  if (paceMemo.v && now - paceMemo.at < 30000 && paceMemo.v.sig === sig && paceMemo.v.forced === forced && !(rules.pin && rules.pin.until <= now && paceMemo.v.mode === "pin") && !(rules.finishBy <= now)) return paceMemo.v;
   const pace = readPace(STATE_DIR), on = forced == null ? pace.on : forced, auto = planUsageNow();
-  const week = pacePlan({pace, base, now, auto, forced: true}); // the week's status and use, for the rules alone
+  const week = pacePlan({pace, base, now, auto, forced: true, finish: finishNow(rules)}); // the week's status and use, for the rules alone
+  if (finishOver(rules, week.weekEnd ?? null, now)) { // its time came, or a new week began: the reset counts again
+    const {finishBy, finishWeek, ...rest} = rules; rules = rest;
+    try { writePacing(STATE_DIR, rules); console.log("pacing: the finish time is over; the week's end counts again"); } catch (err) { console.error("pacing.json: " + err.message); }
+  }
   const rule = pacingLimit(rules, week, {now, prev: pacingPrev});
   pacingPrev = rule.rule === "auto" ? rule.limit : null;
   // on with a typed reading: the token report moves it forward (tokensRead); on with only Claude Code's reading, or off: no count needed
-  const plan = on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now, auto, forced});
-  const v = {...pacedLimit(plan, rule.limit), base, forced, sig, rule: rule.rule, mode: rule.mode, rules, usedNow: week.usedNow, evenNow: week.evenNow, week: week.status, ...(week.restartedAt ? {restartedAt: week.restartedAt, endsAt: week.endsAt, byHand: handMarked(pace, auto, now)} : {})};
+  const plan = on && pace.reading ? tokensRead().pace : pacePlan({pace, base, now, auto, forced, finish: finishNow(rules)});
+  const v = {...pacedLimit(plan, rule.limit), base, forced, sig, rule: rule.rule, mode: rule.mode, rules, usedNow: week.usedNow, evenNow: week.evenNow, week: week.status, weekEnd: week.weekEnd ?? null, finishBy: week.finishBy, ...(week.restartedAt ? {restartedAt: week.restartedAt, endsAt: week.endsAt, byHand: handMarked(pace, auto, now)} : {})};
   paceMemo = {at: now, v};
   return v;
 }
@@ -2660,7 +2673,7 @@ function pacingSayNow() {
 // line from (views stay on the board: thin bridge): the week's use and time gone, the limit, the pin.
 function pacingView(q = queueLimitNow()) {
   const r = q.rules, pin = q.mode === "pin" && r.pin ? {pin: {count: r.pin.count, until: r.pin.until}} : {};
-  return {...(q.restartedAt ? {restartedAt: q.restartedAt, endsAt: q.endsAt, ...(q.byHand ? {byHand: true} : {})} : {}), mode: q.mode, max: r.max, onPace: r.onPace, ahead: r.ahead, pauseAt: r.pauseAt, saved: r.saved, limit: q.limit, rule: q.rule, week: q.week, ...pin,
+  return {...(q.restartedAt ? {restartedAt: q.restartedAt, endsAt: q.endsAt, ...(q.byHand ? {byHand: true} : {})} : {}), mode: q.mode, max: r.max, onPace: r.onPace, ahead: r.ahead, pauseAt: r.pauseAt, saved: r.saved, limit: q.limit, rule: q.rule, week: q.week, ...pin, ...(q.weekEnd ? {weekEnd: q.weekEnd} : {}), ...(q.finishBy ? {finishBy: q.finishBy} : {}),
     ...(q.usedNow != null ? {usedNow: Math.round(q.usedNow * 10) / 10} : {}), ...(q.evenNow != null ? {evenNow: Math.round(q.evenNow * 10) / 10} : {})};
 }
 const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(configDir(), "improve", "history.jsonl"); // this profile's config dir (bridge-target.mjs), never another's. GET /v1/usage (bridge/usage.mjs): only ever read
@@ -6512,9 +6525,9 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, appState);
     }
   }
-  if (url.pathname === "/v1/pacing") { // to-do #1952: the usage popover's Pacing (bridge/pacing.mjs): GET the rules, POST any of {mode, max, onPace, ahead, pauseAt, pin} (story #505), or {reset: true|false} alone (planReset)
+  if (url.pathname === "/v1/pacing") { // to-do #1952: the usage popover's Pacing (bridge/pacing.mjs): GET the rules, POST any of {mode, max, onPace, ahead, pauseAt, pin} (story #505) and finishBy (ms or null, to-do #3388), or {reset: true|false} alone (planReset)
     if (req.method === "GET") return json(res, 200, pacingView());
-    if (req.method !== "POST") return json(res, 405, {error: {message: "GET /v1/pacing, or POST any of {mode, max, onPace, ahead, pauseAt, pin}"}});
+    if (req.method !== "POST") return json(res, 405, {error: {message: "GET /v1/pacing, or POST any of {mode, max, onPace, ahead, pauseAt, pin, finishBy}"}});
     // to-do #2489: the Mac's board, a paired device (his phone or iPad, through the app or a paired browser), or a program
     // on this Mac; the app's board unpaired, a guest, a proxied call or a web page never
     const who = actor(req);
@@ -6528,11 +6541,11 @@ const server = http.createServer(async (req, res) => {
       queueSoon();
       return json(res, 200, pacingView());
     }
-    const was = queueRules(), wasLimit = queueLimitNow().limit, r = pacingChange(was, b, Date.now());
+    const before = queueLimitNow(), wasLimit = before.limit, was = queueRules(), r = pacingChange(was, b, Date.now(), before.weekEnd); // the limit first: it drops a finish time that is over
     if (r.error) return json(res, r.status, {error: {message: r.error, code: "pacing"}});
     writePacing(STATE_DIR, r.pacing); paceMemo = {at: 0, v: null};
-    if (countChanged(was, r.pacing)) pacingPrev = null; // his new number counts at once: no holding on to the last count
-    console.log(`pacing: ${r.pacing.mode}${r.pacing.mode === "pin" ? ` ${r.pacing.pin.count} until ${new Date(r.pacing.pin.until).toISOString()}` : ""}, max ${r.pacing.max}, ${r.pacing.onPace} on pace, ${r.pacing.ahead} ahead, pause at ${r.pacing.pauseAt}% (from the ${req.board ? "board" : req.appBoard ? "app board" : who === "person" ? "paired app" : "Mac"})`);
+    if (countChanged(was, r.pacing) || was.finishBy !== r.pacing.finishBy) pacingPrev = null; // his new number counts at once: no holding on to the last count
+    console.log(`pacing: ${r.pacing.mode}${r.pacing.mode === "pin" ? ` ${r.pacing.pin.count} until ${new Date(r.pacing.pin.until).toISOString()}` : ""}, max ${r.pacing.max}, ${r.pacing.onPace} on pace, ${r.pacing.ahead} ahead, pause at ${r.pacing.pauseAt}%${r.pacing.finishBy ? `, finish by ${new Date(r.pacing.finishBy).toISOString()}` : ""} (from the ${req.board ? "board" : req.appBoard ? "app board" : who === "person" ? "paired app" : "Mac"})`);
     if (who === "person") pacingSaySoon(was, wasLimit); else queueSoon(); // a higher count may free a slot: QUEUE READY
     return json(res, 200, pacingView());
   }

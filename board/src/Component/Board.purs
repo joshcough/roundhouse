@@ -507,6 +507,7 @@ type State =
   , tokensError :: Maybe String
   , pacingError :: Maybe String -- to-do #1952: the usage popover's Pacing: the bridge refused the last step
   , pacingDraft :: Maybe { count :: Int, hours :: Int } -- story #505: the pin being set in that popover
+  , pacingFinish :: Maybe { day :: Int, time :: String } -- to-do #3388: the finish time being picked there
   , tokensAt :: Maybe Number
   , paceDraft :: { used :: Maybe String, reset :: Maybe String, error :: Maybe String } -- Settings > Tokens > Plan pace: the reading being typed, and why Save refused it (kept across reloads; story #191)
   , addonsPage :: Maybe AddonsPage -- Settings > Add-ons (to-do #733): GET /v1/addons, read when the sheet opens, then every 2 s while a job runs
@@ -791,6 +792,7 @@ initialState i =
   , tokensError: Nothing
   , pacingError: Nothing
   , pacingDraft: Nothing
+  , pacingFinish: Nothing
   , tokensAt: Nothing
   , paceDraft: { used: Nothing, reset: Nothing, error: Nothing }
   , addonsPage: Nothing
@@ -1073,7 +1075,7 @@ header s =
     , if s.sessionMenu then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> SessionMenu false, testId "board.sessionBackdrop" ] [] else HH.text "" -- story #357: a press outside closes the menu and goes no further
     , SessionMenu.menu (sessionIn s)
     , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
-    , PlanPopover.popover s.tz s.now s.planPop { editable: true, error: s.pacingError, draft: s.pacingDraft } (s.status >>= _.plan)
+    , PlanPopover.popover s.tz s.now s.planPop { editable: true, error: s.pacingError, draft: s.pacingDraft, finish: s.pacingFinish } (s.status >>= _.plan)
     , if s.connPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ConnPopover false, testId "board.connBackdrop" ] [] else HH.text ""
     , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell, why: relayWhy, tried: relayTriedWords }
     ]
@@ -3580,8 +3582,10 @@ handleAction = case _ of
           H.modify_ \st -> st { compactBox = st.compactBox { busy = false, error = Just (SessionMenu.whyText "compact" (errorText e)) }, sessionRefused = if open then st.sessionRefused else Just (SessionMenu.refusedText "compact" (errorText e)) }
           when open (liftEffect (focusById "compact-note"))
   PlanPopover open -> do
-    H.modify_ \st -> (if open then closePopovers st else st) { planPop = open, pacingDraft = Nothing }
-    liftEffect (focusById (if open then "plan-settings-link" else "plan-chip-btn"))
+    H.modify_ \st -> (if open then closePopovers st else st) { planPop = open, pacingDraft = Nothing, pacingFinish = Nothing }
+    pacing <- H.gets \st -> st.status >>= _.plan >>= _.pacing
+    -- the window's first control, so a small screen opens at its top (the link at its foot scrolled "Finish by" away)
+    liftEffect (focusById (if not open then "plan-chip-btn" else if maybe false PlanPopover.finishShown pacing then "plan-finish-change" else "plan-settings-link"))
   PacingStep key n -> do -- to-do #1952: shown at once, then what the bridge saved (or its refusal, and the saved values back)
     let
       setP f st = st { status = map (\x -> x { plan = map (\p -> p { pacing = f p.pacing }) x.plan }) st.status }
@@ -3609,6 +3613,17 @@ handleAction = case _ of
     void (pacingSend (fromObject (O.singleton "mode" (fromString m))))
   PacingReset on -> void (pacingSend (fromObject (O.singleton "reset" (fromBoolean on))))
   PacingPinDraft d -> H.modify_ _ { pacingDraft = d, pacingError = Nothing }
+  PacingFinishDraft d -> do -- to-do #3388: the keyboard's focus goes with the picker as it opens and closes
+    was <- H.gets _.pacingFinish
+    H.modify_ _ { pacingFinish = d, pacingError = Nothing }
+    when (isJust d /= isJust was) (liftEffect (focusById (if isJust d then "plan-finish-time" else "plan-finish-change")))
+  PacingFinishKey wrong e -> when (KE.key e == "Enter" && not wrong) (handleAction PacingFinishSave)
+  PacingFinishSave -> do
+    s <- H.get
+    case s.pacingFinish >>= PlanPopover.finishMs s.tz of
+      Nothing -> pure unit
+      Just at -> finishSend (J.fromNumber at)
+  PacingFinishClear -> finishSend jsonNull
   PacingPinSave -> do -- story #505: the draft's count until now + its hours
     d <- H.gets _.pacingDraft
     now <- H.gets _.now
@@ -5657,6 +5672,14 @@ failed = case _ of
     s <- H.modify \st -> st { refused = st.refused + 1 }
     when (s.refused >= 6 && s.lastOk == 0.0) (H.modify_ _ { problem = Just Refusing })
   _ -> pure unit
+
+-- | To-do #3388: the finish time (or null, the week's end); saved, the picker closes.
+finishSend :: forall o m. MonadAff m => MonadBridge m => Json -> H.HalogenM State Action () o m Unit
+finishSend v = do
+  ok <- pacingSend (fromObject (O.singleton "finishBy" v))
+  when ok do
+    H.modify_ _ { pacingFinish = Nothing }
+    liftEffect (focusById "plan-finish-change")
 
 -- | Story #505: a pacing change from the usage popover (a mode or a pin): what the bridge saved, or its refusal in the
 -- | popover. True when saved.

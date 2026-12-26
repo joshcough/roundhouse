@@ -80,7 +80,7 @@ import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
 import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper, runningAgents, withSpawnLock, claimSpawn } from "./token-gate.mjs";
 import { helperKind } from "./helper-kind.mjs";
 import { isService } from "./service-cmd.mjs";
-import { readTail, lastTurn, outputFileOf } from "./reply-guard.mjs";
+import { readTail, lastTurn, turnOf, wasSent, outputFileOf } from "./reply-guard.mjs";
 import * as EG from "./ear-guard.mjs";
 import { tokenSwitchValues } from "../bridge/token-switches.mjs";
 
@@ -354,8 +354,9 @@ async function workGuard(ev) {
 // REPORT, a worker's hand-back, a task notice: tools/reply-guard.mjs) is refused ONCE, naming the --say fix; if the next
 // stop of that same turn still sent nothing, the hook posts the text itself (POST /v1/inbox, as --say does), line breaks
 // and all. A turn counts as sent when a CLI call printed the bridge's receipt "note #N delivered" (#387: any form, e.g. --todo-add --reply-text). A housekeeping turn stays silent (reply-guard.mjs quiet, #367): WATCH RENEW/DUPLICATE or a dead watcher restarted, QUEUE READY with no worker started, MERGE QUEUE, a worker waiting on its own background work (#384). stopGuard "remind" in hook.json
-// never refuses: it posts at once. hook.json guards.replyToChat: false
-// turns it off. <state>/reply-guard.json {session, turn, step: "refused"|"posted", text} keeps it to once per turn; a refused turn
+// never refuses: it posts at once. What was sent is the bridge's word (to-do #3267: sentCheck, right before every refusal
+// and every post), the transcript's only when the bridge cannot say. hook.json guards.replyToChat: false
+// turns it off. <state>/reply-guard.json {session, turn, since, step: "refused"|"posted"|"sent", text} keeps it to once per turn; a refused turn
 // overtaken by a new input (a task notice) before its second stop gets its post then. A failed post refuses once with the --say fix.
 const REPLY_FILE = () => path.join(STATE, "reply-guard.json");
 const REPLY_MAX = 3900; // the bridge keeps 4000 characters of a note
@@ -375,23 +376,33 @@ async function replyGuard(ev, {pendingOnly = false} = {}) {
   let extra = ""; const of = outputFileOf(t0.input);
   if (of) try { if (fs.statSync(of).size < 1e6) extra = fs.readFileSync(of, "utf8"); } catch {}
   const turn = extra ? lastTurn(tail.entries, extra) : t0;
-  const save = (key, step, text) => { try { fs.writeFileSync(REPLY_FILE(), JSON.stringify({session: ev.session_id, turn: key, step, text})); return true; } catch { return false; } };
+  const save = (key, step, text, since = 0) => { try { fs.writeFileSync(REPLY_FILE(), JSON.stringify({session: ev.session_id, turn: key, step, text, ...(since ? {since} : {})})); return true; } catch { return false; } };
+  // Did this turn's reply reach the chat? Asked of the bridge; a bridge from before ?sent answers its notes list: not an answer.
+  const sentCheck = async tn => {
+    const r = tn.since ? await bridge("GET", "/v1/inbox?sent=" + tn.since + "&app=" + encodeURIComponent(appFor(ev.cwd)), null, left(600)) : null;
+    return wasSent(tn, r && r.status === 200 && r.json && typeof r.json.sent === "number" ? r.json : null);
+  };
   // Posted at most once (the mark goes first); a post that fails refuses the stop once, naming the --say fix.
   const post = async (key, text) => { if (!save(key, "posted", text)) return null; const fail = await postReply(ev, text); return fail ? {decision: "block", reason: fail} : null; };
   // A refused turn overtaken by a new input (a task notice) before its second stop, and nothing sent since: its reply goes now.
   if (was && was.step === "refused" && was.turn !== turn.key) {
     const old = was; was = null;
-    if (!turn.sent && old.text) { const r = await post(old.turn, old.text); if (r || pendingOnly) return r; }
+    const gone = turnOf(tail.entries, old.turn) || {}; // the turn it was, for what its own commands printed after the refusal
+    const reached = turn.sent || await sentCheck({...gone, since: +old.since || gone.since || 0});
+    if (reached) save(old.turn, "sent", "");
+    else if (old.text) { const r = await post(old.turn, old.text); if (r || pendingOnly) return r; }
   }
-  if (turn.sent || turn.quiet) return null; // #367: housekeeping turns (QUEUE READY, MERGE QUEUE, WATCH RENEW/DUPLICATE, a watcher restart) stay silent
+  const settled = () => { if (was && was.step === "refused") save(turn.key, "sent", ""); return null; }; // the refused turn sent its reply: the mark comes off, or the next turn posts it again (to-do #3267)
+  if (turn.quiet) return turn.sent ? settled() : null; // #367: housekeeping turns (QUEUE READY, MERGE QUEUE, WATCH RENEW/DUPLICATE, a watcher restart) stay silent
   const mine = was && was.turn === turn.key ? was : null;
   if (pendingOnly && !mine) return null;
   if (mine && mine.step !== "refused") return null; // once per turn
   // after a refusal: the text it named, unless the session went on working and wrote a new final text
   const text = (mine && mine.text && !(turn.toolsAfterHook && turn.text) ? mine.text : turn.text) || (typeof ev.last_assistant_message === "string" ? ev.last_assistant_message.trim() : "");
-  if (!text) return null;
+  if (!text) return turn.sent ? settled() : null;
+  if (await sentCheck(turn)) return settled();
   if (!mine && EAR_STOP === "block") {
-    if (!save(turn.key, "refused", text)) return null; // cannot remember the refusal: never refuse (it would repeat)
+    if (!save(turn.key, "refused", text, turn.since)) return null; // cannot remember the refusal: never refuse (it would repeat)
     return {decision: "block", reason: `REPLY NOT SENT: this turn sent nothing to chat; send your reply with \`node ${CLI} --say "..." --app ${appFor(ev.cwd)}\` (keep its line breaks and lists), then end the turn. If you end it again without sending, this hook posts your last text to the chat as it is.`};
   }
   return post(turn.key, text);

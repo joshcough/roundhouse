@@ -9,8 +9,8 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 
 ## Notes and answers
 
-- `--say <text> [--from <who>] [--image <path>]... [--reply-to <n|note:n>] [--closes <to-do[,to-do]>] [--app <id>]`
-- `--done <row> <text> [--from <who>] [--image <path>]... [--reply-to <n|note:n>] [--closes <to-do[,to-do]>]`
+- `--say <text> [--from <who>] [--image <path>]... [--reply-to <n|note:n>] [--closes <to-do[,to-do]>] [--again] [--app <id>]`
+- `--done <row> <text> [--from <who>] [--image <path>]... [--reply-to <n|note:n>] [--closes <to-do[,to-do]>] [--again]`
 - `--ask <text> [--option <answer>]... [--recommend <answer>] [--no-recommendation <reason>] [--default <answer>] [--expires <30m|2h|1d|never>] [--context <text>] [--your-step <answer whose next step is the user's>]... [--no-work <answer that leaves nothing to do>]... --title <short job title> [--image <path>]... [--app <id>] [--from <who>] [--todo <row>]`
 - `--react <row> [<emoji>]`
 - `--read <row> [--no-reply]`
@@ -102,6 +102,6 @@ Flags every command takes: `--port`, `--host`, `--token`, `--claude`, `--no-clau
 - `--feedback-flush [--state-dir <dir>]`
 - `--worktree-sweep <repo> [--apply]`
 - `--help`
-- `--serve [--repo <dir>] [--jobs-dir <dir>] [--keep-hours <h>] [--state-dir <dir>] [--web <open|none>] [--board-page <on|off>] [--model <m>] [--compact-at <n>] [--upstream <name=url>]... [--awake <on|off>] [--mac-confirm] [--mac-notify <on|off>] [--compact-when-done] [--rotate-board-key]`
+- `--serve [--repo <dir>] [--jobs-dir <dir>] [--keep-hours <h>] [--state-dir <dir>] [--web <open|none>] [--board-page <on|off>] [--model <m>] [--compact-at <n>] [--upstream <name=url>]... [--awake <on|off>] [--mac-confirm] [--mac-notify <on|off>] [--compact-when-done] [--finished-in-chat <on|off>] [--rotate-board-key]`
 
 With no command at all, the line is the server's (`--serve`), as the launch agents run it.

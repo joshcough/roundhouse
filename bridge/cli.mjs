@@ -19,7 +19,7 @@ export const GLOBAL_FLAGS = {"--port": V({arg: "port", int: true}), "--host": V(
 
 const AGENT_LINKS = {"--story": V({arg: "owner/repo#n|none"}), "--repo": V({arg: "name"}), "--branch": V({arg: "name"}), "--worktree": V({arg: "abs path"}), "--change": V({arg: "changes id"}), "--commits": V({arg: "sha[,sha]"}), "--commit": V({arg: "sha[,sha]"}), "--from-msg": V({arg: "n"})};
 const AGENT_ROW = {"--label": V({arg: "short"}), "--model": V({arg: "m"}), "--app": V({arg: "id"}), ...AGENT_LINKS};
-const NOTE = {"--from": V({arg: "who"}), "--image": V({arg: "path", repeat: true}), "--reply-to": V({arg: "n|note:n"}), "--closes": V({arg: "to-do[,to-do]"})};
+const NOTE = {"--from": V({arg: "who"}), "--image": V({arg: "path", repeat: true}), "--reply-to": V({arg: "n|note:n"}), "--closes": V({arg: "to-do[,to-do]"}), "--again": B}; // --again (to-do #3267): send it though it repeats a note of the last 10 minutes
 const ID = (name = "id", need = "%c needs the agent's id: %c <id> ...") => ({name, required: true, need});
 const CHANGE_ID = {name: "id", required: true, need: "%c needs the change's id: %c 'repo!41'"};
 const ROW = {name: "row", type: "int", required: true, need: "%c needs a row number: %c 12"};
@@ -37,6 +37,7 @@ export const SERVE_FLAGS = {
   "--board-page": V({arg: "on|off"}), "--model": V({arg: "m"}), "--compact-at": V({arg: "n"}), "--upstream": V({arg: "name=url", repeat: true}),
   "--awake": V({arg: "on|off"}), "--mac-confirm": B, "--mac-notify": V({arg: "on|off"}),
   "--compact-when-done": B, // the main Claude compacts when all work is finished (bridge/compact.mjs; only inside tmux)
+  "--finished-in-chat": V({arg: "on|off"}), // the bridge's Finished notes in Chat too (to-do #3267; default off: the Work tab only)
   "--rotate-board-key": B, // a new board key at this start (bridge/board.mjs boardKeyAt; #141)
 };
 

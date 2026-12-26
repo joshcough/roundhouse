@@ -29,6 +29,7 @@ import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, o
 import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.Capture as CaptureView
 import Component.CaptureHelpers as Capture
+import Component.Speak (Speak)
 import Component.ShotHelpers (Shot, captured, dropNote, dropSplit, fileLines, fileMax, folderUnread, going, joining, myTurn, outgoingShots, picture, ready, release, screenshot, retryWait, room, shotName, shotPlace, tooMany, trayId, trayPictures)
 import Utils.Pictures as Pictures
 import Utils.PicCache as PicCache
@@ -118,7 +119,7 @@ import Component.Outbox (Outgoing, PendingIn, SendCheck(..), answerOf, decodeOut
 import Component.NoteQuestions (noteQuestions, questionsByNote)
 import Component.ChangesHelpers (FixError, Source, fixErrorCleared, fixSendOk, hiddenText, sourceLine, visible)
 import Component.RowActions (todoReply)
-import Component.ChatHelpers (Reply, ReplyRows, ticketReply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), VoicePlan(..), voicePlan, voiceOffered, sendsAgain, sendWaitMs, dictatedDraft, sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
+import Component.ChatHelpers (Reply, ReplyRows, ticketReply, agentReply, answeredWords, decodeTraces, encodeTraces, changeReply, localTraces, replyBody, ReturnKey(..), afterSent, SendPlan(..), VoicePlan(..), voicePlan, voiceOffered, sendsAgain, sendWaitMs, dictatedDraft, DictIn(..), sendPlan, maxChars, keepReactions, keepStars, setStar, lastNoteReply, mergeRows, newestNoteT, noteImages, noteReaction, oldestT, reactionAfter, replyChip, replyQuestion, questionWords, returnKey, seenToSend, setReaction, unseen)
 import Component.ChatPanel as ChatPanel
 import Component.GraphPanel as GraphPanel
 import Component.RowActions as RowActions
@@ -430,6 +431,8 @@ type State =
   -- | C3-2: the box as the app's dictation last wrote it (its base at Speak); C3-4: Speak tapped, no answer yet (until then)
   , dictated :: Maybe String
   , dictBase :: Maybe String -- to-do #2728: the box at Speak, which the words come after
+  , dictIn :: DictIn -- to-do #3292: the box all of the above is about
+  , captureLeaving :: Boolean -- to-do #3292: the screenshot window asks before it lets words go
   , micPending :: Maybe Number
   -- | Story #323: the hands-free loop (Component.HandsFree), whether the app offers it, its 250 ms clock running, and one
   -- | thread answer from the bridge in this page load (before it, a switch-on would read the notes kept from last time)
@@ -710,6 +713,8 @@ initialState i =
   , sendWaiting: Nothing
   , dictated: Nothing
   , dictBase: Nothing
+  , dictIn: InBox
+  , captureLeaving: false
   , micPending: Nothing
   , handsFree: HF.idle
   , hfOffered: false
@@ -813,7 +818,7 @@ draw s =
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
         <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet (cameraOf s) { id: c.id, label: watcherLabel s c.id, card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos, loadedAt: c.loadedAt } ]) s.watcherCard else [])
         <> (if s.problem == Nothing then maybeOr [] (\d -> [ DiffPanel.sheet (cameraOf s) { sheet: d, comments: diffComments s d.target } ]) s.diff else [])
-        <> maybeOr [] (\c -> if c.going then [] else [ CaptureView.sheet { real: Capture.realOffered s.captureWay (secretOf s) } c ]) s.capture -- story #512
+        <> maybeOr [] (\c -> if c.going then [] else [ CaptureView.sheet { real: Capture.realOffered s.captureWay (secretOf s), speak: noteSpeak s, leaving: s.captureLeaving } c ]) s.capture -- story #512
     )
 
 -- | The board's pictures, the open capture and the message box's own among them (the full-screen viewer opens them too).
@@ -846,7 +851,7 @@ cameraOf s = if isJust s.captureWay && not (unpaired s.shell) then Just { why: C
 
 -- | Would the camera's picture join the message he is writing now (Capture.joins)?
 joinsNow :: State -> Boolean
-joinsNow s = Capture.joins { draft: s.draft, shots: s.shots, leaving: isJust s.sendWaiting || (s.sendWhenUp && isNothing s.sendError), stuck: isJust s.problem }
+joinsNow s = Capture.joins { draft: s.draft, shots: s.shots, listening: s.dictIn == InBox && dictBusy s && not (HF.active s.handsFree), leaving: isJust s.sendWaiting || (s.sendWhenUp && isNothing s.sendError), stuck: isJust s.problem }
 
 -- | Story #512, phase 5: the opened rows of what is on screen, each with its element's id ("" when it is what the open
 -- | sheet is about): the Changes sheet's row; else the opened to-dos and work rows, a story's or a ticket's page.
@@ -1388,6 +1393,7 @@ laneBody = HH.memoized (\a b -> a.pane == b.pane && sameFields a.st b.st) \l -> 
 drawLane :: forall m. State -> Pane -> H.ComponentHTML Action () m
 drawLane s = body
   where
+  inBox = s.dictIn == InBox -- to-do #3292: the app may be listening for the screenshot window instead
   body = case _ of
     Agents -> AgentsPanel.renderPhone { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu } s.watcherGroupFolds s.watchers (agentsProps s) -- to-do #2269: the phone's layout under 600 px, as the CSS's
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
@@ -1396,7 +1402,7 @@ drawLane s = body
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords (projCtx s) s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: s.listening, starting: gettingReady s && not (HF.active s.handsFree), refining: s.refining, dictNote: s.dictNote, picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: inBox && isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: inBox && s.listening, starting: inBox && gettingReady s && not (HF.active s.handsFree), refining: inBox && s.refining, dictNote: if inBox then s.dictNote else "", picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1930,7 +1936,7 @@ handleAction = case _ of
       when (now >= until) do -- the app never said the words were in: it stops, and the box goes as it is
         liftEffect (Native.post (dictationMessage "cancel" ""))
         H.modify_ _ { listening = false, starting = false, refining = false, dictated = Nothing }
-        handleAction SendNow
+        sendHeld
     mp <- H.gets _.micPending
     for_ mp \since -> do
       now <- H.gets _.now
@@ -2459,7 +2465,7 @@ handleAction = case _ of
           when fingers blur
           H.modify_ _ { voiceNote = Nothing }
       case voicePlan { listening: s.listening || gettingReady s, settling: s.refining, sending: isJust s.sendWaiting || (s.sendWhenUp && isNothing s.sendError), words: trim s.draft /= "" || not (null s.shots), long: SCU.length s.draft > maxDraft, about: if isJust (replyingChip s) then s.replying else Nothing, to: r } of
-        VoiceStart -> point *> startSpeak
+        VoiceStart -> point *> startSpeak InBox
         VoiceMove -> point
         VoiceOn -> showChat
         VoiceHold why -> do
@@ -2525,10 +2531,7 @@ handleAction = case _ of
   DraftInput d -> do
     -- to-do #2728: the box changed under the tap on Speak, before any word came (the keyboard settles its autocorrect as
     -- the box loses it): the app is told, or none of its words would fit the box any more
-    b <- H.get
-    when (b.native && (b.listening || gettingReady b) && d /= b.draft && b.dictBase == Just b.draft && b.dictated == b.dictBase) do
-      liftEffect (Native.post (dictationMessage "start" d))
-      H.modify_ _ { dictBase = Just d, dictated = Just d }
+    dictMoved InBox d
     H.modify_ _ { draft = d, sendHintAt = 0.0, voiceNote = Nothing }
     liftEffect (Prefs.set "draft" d)
   ComposerKey e -> do
@@ -2540,27 +2543,7 @@ handleAction = case _ of
       _ -> when (KE.key e == "Escape") blur
   Send -> do
     H.modify_ \st -> st { shots = release st.shots } -- story #512: his press; a screenshot in the tray goes up now, with this message
-    s0 <- H.get
-    -- #1999: a second Send while the app waits for dictated words sends the box now (Send is never a dead button), but
-    -- not a double tap, which would cut the last words (#3047)
-    now <- liftEffect nowMs
-    if not s0.native then handleAction SendNow
-    else if isJust s0.sendWaiting then when (maybe false (\until -> sendsAgain { now, until, draft: s0.draft, dictated: s0.dictated }) s0.sendWaiting) do
-      liftEffect (Native.post (dictationMessage "cancel" ""))
-      H.modify_ _ { listening = false, starting = false, refining = false, micPending = Nothing, dictated = Nothing }
-      handleAction SendNow
-    else case sendPlan { listening: s0.listening || gettingReady s0, refining: s0.refining, draft: s0.draft, dictated: s0.dictated } of
-      SendAtOnce -> handleAction SendNow
-      CancelThenSend -> do
-        liftEffect (Native.post (dictationMessage "cancel" ""))
-        H.modify_ _ { listening = false, starting = false, refining = false, micPending = Nothing, dictated = Nothing }
-        handleAction SendNow
-      HoldForWords -> do
-        -- P3-R1, as the app's own window: Send stops the microphone and the message goes once the last words are in,
-        -- the Mac's too when they come soon (to-do #3270): the NativeEvent that says listening and refining are over sends it
-        -- (to-do #2728: also while the microphone still comes on; the app answers that too, or it would go on listening)
-        liftEffect (Native.post dictationSend)
-        H.modify_ _ { sendWaiting = Just (now + sendWaitMs) }
+    sendFrom InBox SendNow
   SendNow -> do
     -- #1999 (chat #1947): Send queues. The message leaves the box at once as a pending bubble and goes to the bridge in
     -- order (flushOutbox), again until it lands; the ticks then show Claude picked it up. Send is grey only with
@@ -2671,7 +2654,9 @@ handleAction = case _ of
       case head fs of
         Nothing -> captureMissed
         Just f -> captureTaken a { got: Capture.ThisPage, file: Just f, why: Nothing, hint: Nothing }
-  CaptureNote t -> H.modify_ \st -> st { capture = map (_ { note = t }) st.capture }
+  CaptureNote t -> do
+    dictMoved InNote t
+    H.modify_ (putWords InNote t)
   CaptureKey e -> do -- as the message box: Return sends with a mouse, and is a new line under a finger
     touch <- liftEffect touchKeyboard
     when (returnKey { key: KE.key e, shift: KE.shiftKey e, composing: KE.isComposing e, touch } == SendIt) do
@@ -2685,13 +2670,30 @@ handleAction = case _ of
   CaptureCancel -> do
     s <- H.get
     when (captureOpen s) do
+      if s.captureLeaving then handleAction CaptureKeep -- Escape, or a tap beside it, on the question: nothing is lost
+      else if trim (wordsIn InNote s) == "" then handleAction CaptureThrow
+      else do -- to-do #3292: words are never lost to one tap; the microphone goes off, and its last words still come in
+        when (s.dictIn == InNote && (s.listening || gettingReady s)) (liftEffect (Native.post (dictationMessage "stop" "")))
+        H.modify_ \st -> st { captureLeaving = true, sendWaiting = if st.dictIn == InNote then Nothing else st.sendWaiting }
+        liftEffect (focusById "capture-keep")
+  CaptureKeep -> do
+    H.modify_ _ { captureLeaving = false }
+    touch <- liftEffect (deviceKind >>= fingerTyping)
+    liftEffect (focusById (if touch then "capture-title" else "capture-note"))
+  CaptureThrow -> do
+    s <- H.get
+    when (captureOpen s) do
       captureDrop
       liftEffect (focusById (maybe "capture-btn" _.btn s.captureFor))
       H.modify_ _ { captureFor = Nothing }
-  CaptureSend -> do
+  CaptureSend -> do -- to-do #3292: while the app listens too, as the message box's Send
     s <- H.get
-    for_ s.capture \c -> unless (c.going || isJust c.why || isJust c.shot.error || Capture.noteFits maxChars c > 0) do
-      H.modify_ _ { capture = Just c { going = true, shot = c.shot { held = false } }, captureFor = Nothing, captureSaid = Nothing }
+    when (maybe false Capture.canGo s.capture && not s.captureLeaving) (sendFrom InNote CaptureSendNow)
+  CaptureSendNow -> do
+    H.modify_ \st -> st { sendWaiting = if st.dictIn == InNote then Nothing else st.sendWaiting }
+    s <- H.get
+    for_ s.capture \c -> when (Capture.canGo c) do
+      H.modify_ \st -> st { capture = Just c { going = true, shot = c.shot { held = false } }, captureFor = Nothing, captureSaid = Nothing, dictIn = if st.dictIn == InNote then Nowhere else st.dictIn }
       captureLineShown
       captureGo c.shot.n
   CaptureRetry -> do
@@ -3050,11 +3052,11 @@ handleAction = case _ of
   ShowCards -> do -- a chip-like show: Chat comes on screen (the last place when not all fit)
     H.modify_ closePopovers -- to-do #2198 (UI review): an open popover does not stay over the chat
     showChat
-  MicToggle -> do
+  MicToggle place -> do
     s <- H.get
-    when (s.native && s.speak) do
+    when (s.native && s.speak && not (dictElsewhere place s)) do
       H.modify_ _ { voiceNote = Nothing }
-      if s.listening then liftEffect (Native.post (dictationMessage "stop" "")) else startSpeak
+      if s.listening then liftEffect (Native.post (dictationMessage "stop" "")) else startSpeak place
   NativeEvent e | Just a <- decodeAttachEvent (Native.eventDetail e) -> do -- the app's attach menu: as if picked here
     fs <- liftEffect (Pictures.nativeFiles a.pictures)
     docs <- liftEffect (Pictures.nativeDocs (map (\d -> { name: d.name, base64: d.base64 }) (filter (not <<< _.tooBig) a.files)))
@@ -3102,10 +3104,13 @@ handleAction = case _ of
   NativeEvent e -> for_ (decodeNativeEvent (Native.eventDetail e)) \d -> do
     s <- H.get
     -- story #281: one state change (one redraw) per event, the app's words with it
-    let words = dictatedDraft { draft: s.draft, dictated: s.dictated } { was: d.was, text: d.text }
-    H.put s { listening = d.listening, starting = d.starting, refining = d.refining, dictNote = d.note, micPending = Nothing, draft = fromMaybe s.draft words, dictated = maybe s.dictated Just words }
-    for_ words \t -> liftEffect (Prefs.set "draft" t)
-    when (isJust s.sendWaiting && not d.listening && not d.refining) (handleAction SendNow)
+    let words = dictatedDraft { draft: wordsIn s.dictIn s, dictated: s.dictated } { was: d.was, text: d.text }
+    H.put (maybe identity (putWords s.dictIn) words s { listening = d.listening, starting = d.starting, refining = d.refining, dictNote = d.note, micPending = Nothing, dictated = maybe s.dictated Just words })
+    for_ words \t -> case s.dictIn of
+      InBox -> liftEffect (Prefs.set "draft" t)
+      InNote -> liftEffect (boxToEnd "capture-note") -- the newest words stay in view
+      Nowhere -> pure unit
+    when (isJust s.sendWaiting && not d.listening && not d.refining) sendHeld
     -- story #323: hands-free's dictation fills the box as Speak's does; the loop hears of words in it, and of a refusal
     when (HF.active s.handsFree) do
       st <- H.get
@@ -4263,7 +4268,9 @@ handsFree input = do
   let r = HF.step HF.config now input s.handsFree
   H.modify_ _ { handsFree = r.model }
   for_ r.effects case _ of
-    HF.Listen -> liftEffect (Native.post (handsFreeMessage "listen"))
+    HF.Listen -> do
+      H.modify_ _ { dictIn = InBox } -- its words come as Speak's do
+      liftEffect (Native.post (handsFreeMessage "listen"))
     HF.Quiet -> liftEffect (Native.post (handsFreeMessage "quiet"))
     HF.End -> do
       liftEffect (Native.post (handsFreeEnd (case r.model.phase of
@@ -4558,11 +4565,15 @@ captureQueue n = do
       flushOutbox
     _ -> pure unit
 
--- | The capture is let go: Cancel, or Discard while it goes up (the upload sees it is gone).
+-- | The capture is let go: Cancel, or Discard while it goes up (the upload sees it is gone). to-do #3292: a microphone that
+-- | was on for its note goes off with it, and no late word lands anywhere.
 captureDrop :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 captureDrop = do
   s <- H.get
-  H.modify_ _ { capture = Nothing }
+  when (s.dictIn == InNote) do
+    when (dictBusy s) (liftEffect (Native.post (dictationMessage "cancel" "")))
+    H.modify_ _ { dictIn = Nowhere, listening = false, starting = false, refining = false, micPending = Nothing, dictated = Nothing, sendWaiting = Nothing }
+  H.modify_ _ { capture = Nothing, captureLeaving = false }
   for_ s.capture \c -> for_ [ c.shot.url, c.shot.full ] \u -> liftEffect (PicCache.revoke u)
   captureForget
 
@@ -4670,9 +4681,12 @@ captureShow a r = do
   url <- maybe (pure "") (liftEffect <<< PicCache.blobUrl <<< toBlob) r.file
   touch <- liftEffect (deviceKind >>= fingerTyping)
   let n = s.shotN + 1
+  -- to-do #3292: the sheet comes up over a box that listens only from a problem page (joinsNow), where its Stop cannot be seen
+  when (s.dictIn == InBox && (s.listening || gettingReady s)) (liftEffect (Native.post (dictationMessage "stop" "")))
   H.modify_ \st -> (closePopovers st)
     { shotN = n
     , captureAsked = Nothing
+    , captureLeaving = false
     , captureFor = Just a
     , capture = Just { shot: (picture n url) { held = true }, place: Capture.placeWords r.got a.origin, from: Capture.shotFromGot r.got a.origin, about: a.about, why: r.why, hint: r.hint, got: r.got, note: a.note, prep: Nothing, going: false, started: false, kept: Nothing }
     }
@@ -4933,13 +4947,83 @@ showChat = do
 gettingReady :: State -> Boolean
 gettingReady s = s.starting || isJust s.micPending
 
+-- | It listens, was asked to, or its last words are still on their way.
+dictBusy :: State -> Boolean
+dictBusy s = s.listening || gettingReady s || s.refining
+
+-- | To-do #3292: is the one dictation there is at work for the other box? Then this one's Speak waits.
+dictElsewhere :: DictIn -> State -> Boolean
+dictElsewhere place s = s.dictIn /= place && (dictBusy s || isJust s.sendWaiting)
+
+wordsIn :: DictIn -> State -> String
+wordsIn place s = case place of
+  InBox -> s.draft
+  InNote -> maybe "" _.note s.capture
+  Nowhere -> ""
+
+putWords :: DictIn -> String -> State -> State
+putWords place t s = case place of
+  InBox -> s { draft = t }
+  InNote -> s { capture = map (_ { note = t }) s.capture }
+  Nowhere -> s
+
+-- | The Speak of the screenshot window; Nothing where the app does not listen (a browser).
+noteSpeak :: State -> Maybe Speak
+noteSpeak s
+  | not (s.native && s.speak) = Nothing
+  | otherwise = Just
+      { place: InNote, name: "board.capture", on: mine && s.listening, starting: mine && gettingReady s || dictElsewhere InNote s, refining: mine && s.refining
+      , sending: mine && isJust s.sendWaiting, handsFree: HF.active s.handsFree, next: false, words: wordsIn InNote s, note: if mine then s.dictNote else ""
+      }
+      where
+      mine = s.dictIn == InNote
+
 -- | Speak: the app listens, its words after what the box holds.
-startSpeak :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
-startSpeak = do
+startSpeak :: forall o m. MonadAff m => DictIn -> H.HalogenM State Action () o m Unit
+startSpeak place = do
   s <- H.get
-  liftEffect (Native.post (dictationMessage "start" s.draft))
+  let words = wordsIn place s
+  liftEffect (Native.post (dictationMessage "start" words))
   now <- liftEffect nowMs
-  H.modify_ _ { dictNote = "", dictated = Just s.draft, dictBase = Just s.draft, micPending = Just now }
+  H.modify_ _ { dictIn = place, dictNote = "", dictated = Just words, dictBase = Just words, micPending = Just now }
+
+-- | He, or his keyboard, changed the box to `d` under the tap on Speak, before any word came.
+dictMoved :: forall o m. MonadAff m => DictIn -> String -> H.HalogenM State Action () o m Unit
+dictMoved place d = do
+  b <- H.get
+  let was = wordsIn place b
+  when (b.native && b.dictIn == place && (b.listening || gettingReady b) && d /= was && b.dictBase == Just was && b.dictated == b.dictBase) do
+    liftEffect (Native.post (dictationMessage "start" d))
+    H.modify_ _ { dictBase = Just d, dictated = Just d }
+
+-- | Send, from a box the app may be listening for: `go` sends it, now or once the last words are in.
+sendFrom :: forall o m. MonadAff m => MonadBridge m => DictIn -> Action -> H.HalogenM State Action () o m Unit
+sendFrom place go = do
+  s0 <- H.get
+  -- #1999: a second Send while the app waits for dictated words sends the box now (Send is never a dead button), but
+  -- not a double tap, which would cut the last words (#3047)
+  now <- liftEffect nowMs
+  let draft = wordsIn place s0
+  if not s0.native || s0.dictIn /= place then handleAction go
+  else if isJust s0.sendWaiting then when (maybe false (\until -> sendsAgain { now, until, draft, dictated: s0.dictated }) s0.sendWaiting) cancelled
+  else case sendPlan { listening: s0.listening || gettingReady s0, refining: s0.refining, draft, dictated: s0.dictated } of
+    SendAtOnce -> handleAction go
+    CancelThenSend -> cancelled
+    HoldForWords -> do
+      -- P3-R1, as the app's own window: Send stops the microphone and the message goes once the last words are in,
+      -- the Mac's too when they come soon (to-do #3270): the NativeEvent that says listening and refining are over sends it
+      -- (to-do #2728: also while the microphone still comes on; the app answers that too, or it would go on listening)
+      liftEffect (Native.post dictationSend)
+      H.modify_ _ { sendWaiting = Just (now + sendWaitMs) }
+  where
+  cancelled = do
+    liftEffect (Native.post (dictationMessage "cancel" ""))
+    H.modify_ _ { listening = false, starting = false, refining = false, micPending = Nothing, dictated = Nothing }
+    handleAction go
+
+-- | The Send that waited for the last words goes.
+sendHeld :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+sendHeld = H.gets _.dictIn >>= \place -> handleAction (if place == InNote then CaptureSendNow else SendNow)
 
 -- | To-do #3096: the line over the box after a tap on a Reply's microphone that changed nothing.
 voiceNoteOf :: State -> Maybe String

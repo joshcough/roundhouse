@@ -1,0 +1,1 @@
+- The screenshot window has Speak: tap Screenshot, talk, tap Send, and Claude gets one message with your words and the picture (to-do #3292). Closing it with words in it asks first.

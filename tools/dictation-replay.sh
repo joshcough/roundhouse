@@ -6,6 +6,7 @@
 # with Apple's English dictation model (it skips without). About 4 minutes.
 #   seconds   the engine takes this much longer to load, as on an iPad (default 0.6)
 #   DICTATION_ONLY=pack,short   only these clips
+#   DICTATION_WORDS=<file>   your own words, one a line (absolute path), as the app has them from your Mac
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DIR=$(mktemp -d "${TMPDIR:-/tmp}/dictation-replay.XXXXXX")
@@ -21,4 +22,4 @@ clip long "I do not think we should ship this today. The board looks good on the
 node -e 'const fs = require("fs"), [from, to] = process.argv.slice(1);
 fs.writeFileSync(to, JSON.stringify(Object.fromEntries(fs.readFileSync(from, "utf8").trim().split("\n").map(l => l.split("\t")).map(([n, t]) => [n, t.replace(/\[\[.*?\]\]/g, "")]))))' "$DIR/lines" "$DIR/texts.json"
 rm "$DIR/lines"
-NR_DICTATION_REPLAY="$DIR" NR_DICTATION_SLOW="${1:-0.6}" NR_DICTATION_ONLY="${DICTATION_ONLY:-}" swift test --package-path swift --filter DictationReplayTests | grep -E "REPLAY|heard:|at Stop:|error:|skipped"
+NR_DICTATION_REPLAY="$DIR" NR_DICTATION_SLOW="${1:-0.6}" NR_DICTATION_ONLY="${DICTATION_ONLY:-}" NR_DICTATION_WORDS="${DICTATION_WORDS:-}" swift test --package-path swift --filter DictationReplayTests | grep -E "REPLAY|heard:|at Stop:|error:|skipped"

@@ -1,0 +1,4 @@
+- Dictation knows your own words. `transcribe/words.txt` on your Mac holds the names you say, what dictation writes for them and what you mean; one list feeds the live words on the iPhone and iPad and the Mac's Whisper pass (`GET /v1/transcribe/words`, also through the relay; docs/transcribe.md, "Your own words"). The code ships no person's names, and an empty list is fine.
+- The installer no longer seeds that file with example names, and "jet hub", "jit hub" and "ji hub" are written GitHub.
+- The BridgeChat package: every app with the chat gets the list, and keeps it for when the Mac is away. A word the live engine showed and then left out of the middle is put back, and the Mac's text never loses words the device heard, in the message box and the screenshot note too.
+- `tools/dictation-replay.sh` takes `DICTATION_WORDS=<file>` to measure with your own list.

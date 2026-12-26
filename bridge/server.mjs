@@ -275,7 +275,7 @@
 // POST /v1/backup {key, doc, notes?, at} · GET /v1/backups?key=… ·
 // GET /v1/backups/<dir>/<file> · POST /v1/transcribe (dictation: one JSON line
 // {words, apple, app, seconds}, "\n", m4a|wav → {text, engine, ms, clip?}) ·
-// POST /v1/transcribe/<id>/sent (docs/transcribe.md) · GET /v1/parts, GET|POST|DELETE /v1/parts/<id>,
+// GET /v1/transcribe/words · POST /v1/transcribe/<id>/sent (docs/transcribe.md) · GET /v1/parts, GET|POST|DELETE /v1/parts/<id>,
 // POST /v1/parts/<id>/kept (Write part, optional: docs/parts.md) · GET /v1/addons, POST /v1/addons/<id>,
 // POST /v1/addons/<id>/install|update|uninstall|check, DELETE /v1/addons/<id>/job (add-ons: docs/add-ons.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
 // streamed to disk under takes/; 409 over a different-size file) ·

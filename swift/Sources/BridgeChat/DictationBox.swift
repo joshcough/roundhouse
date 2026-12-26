@@ -98,10 +98,10 @@ import Observation
         else if engine.finishing { sent = true; engine.onAudioEnd = nil; engine.stop() }
         let r = refiner
         if r.refining, let p = part, p.untouched(read()), let wait = r.claim() {
-            let base = p.base, fix = host.dictationFixUps
+            let base = p.base, fix = host.dictationFixUps, heard = DictationText.clean(engine.partial, extra: fix)
             return {
                 guard let mac = await wait() else { return nil }
-                let final = DictationText.merge(base: base, partial: DictationText.clean(mac.text, extra: fix))
+                let final = DictationText.merge(base: base, partial: DictationText.fromMac(mac.text, heard: heard, extra: fix))
                 r.reportSent(final: final, engine: "mac", clip: mac.clip)
                 return final
             }
@@ -149,7 +149,8 @@ import Observation
     /// The Mac's words for dictation `gen` replace the dictated part, unless he edited the box since (his edit wins).
     private func macText(_ gen: Int, _ raw: String) {
         guard !sent, var p = part else { return }
-        let clean = DictationText.clean(raw, extra: host.dictationFixUps)
+        let fix = host.dictationFixUps
+        let clean = DictationText.fromMac(raw, heard: DictationText.clean(engine.partial, extra: fix), extra: fix)
         if let d = p.mac(clean, generation: gen, draft: read()) { write(d); shown = d }
         part = p
     }

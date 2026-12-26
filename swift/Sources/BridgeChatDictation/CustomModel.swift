@@ -22,7 +22,7 @@ import BridgeChat
     /// Builds and compiles the model for these words if its version changed; a no-op otherwise. Failures are logged, never thrown.
     static func prepare(host: [String], pronunciations: [DictationPronunciation]) {
         let locale = Locale(identifier: "en-US")
-        let phrases = DictationModelWords.phrases(host: host) + DictationModelWords.carriers(host: host)
+        let phrases = DictationModelWords.phrases(host: host) + DictationModelWords.carriers(host: DictationWords.unique(DictationOwnWords.kept().words + host))
         let supported = Set(SFCustomLanguageModelData.supportedPhonemes(locale: locale))
         let (kept, dropped) = DictationModelWords.checked(pronunciations, supported: supported)
         for d in dropped { log.info("custom model: pronunciation dropped (\(d, privacy: .public))") }
@@ -42,10 +42,10 @@ import BridgeChat
                 let asset = folder.appendingPathComponent("training.bin")
                 try await data.export(to: asset)
                 try await SFSpeechLanguageModel.prepareCustomLanguageModel(for: asset, configuration: cfg, ignoresCache: false)
-                await MainActor.run { config = cfg; preparing = nil }
+                await MainActor.run { if preparing == version { config = cfg; preparing = nil } }   // other words came meanwhile: theirs is on its way
                 log.info("custom model \(version, privacy: .public) ready: \(phrases.count) phrases, \(kept.count) pronunciations")
             } catch {
-                await MainActor.run { preparing = nil }
+                await MainActor.run { if preparing == version { preparing = nil } }
                 log.error("custom model failed: \(error.localizedDescription, privacy: .public)")
             }
         }

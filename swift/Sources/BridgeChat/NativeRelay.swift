@@ -95,7 +95,7 @@ public final class NativeRelay: @unchecked Sendable {
 
     /// bridge/board.mjs APP_NATIVE_RELAY_ROUTES, written out (tests/fixtures/parity/app-native-routes.json holds both to it).
     /// The native chat window's (to-do #349): a chat turn, its job's reads, the model list, the Worker inbox, the Front Desk.
-    static let routes: Set<String> = ["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe",
+    static let routes: Set<String> = ["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe", "GET /v1/transcribe/words",
                                       "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]
     /// bridge/board.mjs APP_NATIVE_RELAY_ID_ROUTES, whole-string, ASCII only (as BoardRelay.idRoutes).
     static let idRoutes: [(method: String, re: NSRegularExpression)] = [

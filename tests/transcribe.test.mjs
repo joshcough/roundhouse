@@ -8,7 +8,7 @@ import {spawn, spawnSync} from "node:child_process";
 import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {createTranscribe, promptOf, isSilence, timeoutFor, parseBody, CLIP_RE, CONTENT_TYPE, PENDING_MS, KEEP_MS} from "../bridge/addons/dictation/addon.mjs";
+import {createTranscribe, promptOf, ownWordsOf, OWN_WORDS_MAX, isSilence, timeoutFor, parseBody, CLIP_RE, CONTENT_TYPE, PENDING_MS, KEEP_MS} from "../bridge/addons/dictation/addon.mjs";
 import {wer, vocabHits} from "../tools/dictation-bench.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
@@ -78,6 +78,30 @@ test("transcribe: pure helpers — prompt merge/dedupe/cut, silence phrases, tim
   for (const [b, re] of [[wav("x"), /JSON line/], [Buffer.from("nope\n" + "RIFF"), /not JSON/], [Buffer.from("[1]\n"), /object/], [body(META, Buffer.from("MThd" + "x".repeat(20))), /not audio/], [body(META, Buffer.from("ID3" + "x".repeat(20))), /not audio/]])
     assert.throws(() => parseBody(b), e => e.status === 400 && re.test(e.message), String(re));
   assert.ok(CLIP_RE.test("20261204-101112-ab12"));
+});
+
+test("transcribe: the person's own words — one file of words, sounds and fix-ups; Whisper's prompt gets the words only", async t => {
+  const file = "# mine\nAcme Notes /{ k m i  n oU t s/\ngadget\n Gadget \nack me notes => Acme Notes\nACK me notes => other\nbad => \na => b => c\n" + "x".repeat(41) + "\nhis/hers\n";
+  assert.deepEqual(ownWordsOf(file), {own: true, words: ["Acme Notes", "gadget", "his/hers"], said: [{word: "Acme Notes", sounds: ["{", "k", "m", "i", "n", "oU", "t", "s"]}],
+    fixUps: [{heard: "ack me notes", meant: "Acme Notes"}]});
+  assert.equal(ownWordsOf(Array.from({length: 300}, (_, i) => "w" + i).join("\n")).words.length, OWN_WORDS_MAX, "never a long hint list (#1875)");
+  assert.deepEqual(ownWordsOf(""), {own: true, words: [], said: [], fixUps: []}, "an empty file is an empty list");
+  const b = await bridge(t, {}, {installed: false, setup: d => writeFileSync(path.join(d, "words.txt"), file)});
+  const r = await b.req("GET", "/v1/transcribe/words");
+  assert.equal(r.status, 200, "also before the engine is installed: the app's live words use it"); assert.deepEqual(r.body, ownWordsOf(file));
+  assert.equal((await b.req("POST", "/v1/transcribe/words", "{}")).status, 405);
+  writeFileSync(path.join(b.tdir, "words.txt"), "gizmo\n");
+  assert.deepEqual((await b.req("GET", "/v1/transcribe/words")).body.words, ["gizmo"], "an edit counts at once");
+  rmSync(path.join(b.tdir, "words.txt"));
+  assert.deepEqual((await b.req("GET", "/v1/transcribe/words")).body, {own: false, words: [], said: [], fixUps: []}, "no file: the app keeps what it has");
+  // Whisper's prompt: the words, never a sound or a fix-up line
+  const dir = tempDir(t, "nr-tr-own-"); let prompt = null;
+  for (const f of ["m.bin", "v.bin"]) writeFileSync(path.join(dir, f), "x"); writeFileSync(path.join(dir, "words.txt"), file);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { if (String(u).endsWith("/inference")) prompt = o.body.get("prompt"); return realFetch(u, o); };
+  const tr = createTranscribe({dir, bin: process.execPath, script: FAKE, model: path.join(dir, "m.bin"), vadModel: path.join(dir, "v.bin"), log: () => {}});
+  try { await tr.transcribe(wav("SAY:ok"), {words: ["Host"], seconds: 1}, "wav"); } finally { globalThis.fetch = realFetch; tr.stop("test"); }
+  assert.equal(prompt, "Host, Acme Notes, gadget, his/hers");
 });
 
 test("transcribe: not installed → 503 and /v1/jobs transcribe:false; the startup line says so", async t => {

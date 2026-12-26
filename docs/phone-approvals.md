@@ -181,7 +181,7 @@ that may not go is answered 403 on the phone and sent nowhere):
   or Retry: the card says what was stopped, where it can be answered, and Leave it puts it away on that device only.
 - **Question cards** are answered on the board, as on a direct connection (`POST /v1/asks/<id>`, never a decision).
 - **Dictation.** Apple's words show while he speaks, as always; the Mac's Whisper pass works too: the probe
-  (`GET /v1/jobs`), the clip (`POST /v1/transcribe`, in pieces like a picture, type `application/x-nr-dictation`, at most
+  (`GET /v1/jobs`), the person's own words (`GET /v1/transcribe/words`), the clip (`POST /v1/transcribe`, in pieces like a picture, type `application/x-nr-dictation`, at most
   1 MB, about 4 minutes; the bridge gives it 120 s) and the "sent" note. Uploading takes about 0.3 s per 1.8 KB piece, so the
   app waits 10 s + 0.8 s per second of speech (at most 120 s) before it keeps Apple's words.
 - **Push registration** (`POST /v1/apns/register`), so the bridge's pushes reach the phone (next section).

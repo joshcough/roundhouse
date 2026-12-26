@@ -149,6 +149,9 @@ struct AIWindowContent: View {
             model.setChatFolded(folded)   // first: opening on a folded chat must not count its notes as seen
             model.setVisible(true)
             dictation.prepare(modelWords: model.host.dictationModelWords, pronunciations: model.host.dictationPronunciations)
+            Task {   // to-do #3328: the person's own words, from their Mac
+                if await model.refiner.learnWords() { dictation.prepare(modelWords: model.host.dictationModelWords, pronunciations: model.host.dictationPronunciations) }
+            }
         }
         .onDisappear { speech.abandon(); dictationAudio?.dictationEnded(sent: false); model.setVisible(false) }
         .onChange(of: folded) { _, f in

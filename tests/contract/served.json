@@ -3601,6 +3601,13 @@
     "who": "MR !69"
    },
    {
+    "kind": "process",
+    "id": 0,
+    "process": "1-2",
+    "snippet": "Test on a simulator, for Export a song",
+    "who": "Process"
+   },
+   {
     "kind": "story",
     "id": 0,
     "ref": "o/r#14",
@@ -3624,6 +3631,7 @@
    "Job",
    "Service",
    "MR !69",
+   "Process",
    "Story o/r#14",
    "Ticket ABC-12"
   ]

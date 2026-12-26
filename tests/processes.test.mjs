@@ -11,7 +11,7 @@ import {fileURLToPath} from "node:url";
 import * as httpx from "./helpers/http-request.mjs";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
-import {processesView, processVerdict, callNote, callNoteAdd, recordsRead, ownerOf, psTable} from "../bridge/processes.mjs";
+import {processesView, processFacts, lastLine, processVerdict, callNote, callNoteAdd, recordsRead, ownerOf, psTable} from "../bridge/processes.mjs";
 import {psNow, quietFor} from "../tools/job-record.mjs";
 import {processesPass} from "../tools/watch-processes.mjs";
 
@@ -110,6 +110,22 @@ test("a loop that only waits for something is never called quiet", async t => {
   assert.ok(!of(/until/).quiet); assert.equal(of(/long/).quiet, true);
 });
 
+test("a wait script is never called quiet; the last line of its output is served; a reply's facts say what it is, also when it has ended", async t => {
+  const w = world(t, [running("a1", {story: "me/repo#5", todoIds: [7]})]), a = w.start("sleep", ["300"]), t0 = Date.now(), log = path.join(w.state, "x.log");
+  fs.writeFileSync(log, "one\n\u001b[32mTest \"two\" started\u001b[0m\n----\n");
+  w.record("w1", {pid: a.pid, start: lstart(a.pid), agent: "a1", kind: "test", cmd: "light.sh node long.mjs", log});
+  w.record("r1", {pid: a.pid, start: lstart(a.pid), agent: "a1", kind: "test", cmd: "node long.mjs", parent: "w1"});
+  w.record("r2", {pid: a.pid, start: lstart(a.pid), agent: "a1", kind: "test", cmd: "/x/tools/waitui.sh"});
+  await w.pass(t0); await w.pass(t0 + 16 * MIN);
+  const view = processesView(w.light, {procs: psNow(), box: w.box(), now: t0 + 16 * MIN, lastOf: f => lastLine(f, s => s.replace("two", "2"))}), of = id => view.processes.find(p => p.id === id);
+  assert.ok(!of("r2").quiet); assert.equal(of("r1").quiet, true); assert.equal(of("r1").last, 'Test "2" started', "from the runner's log, masked");
+  assert.equal(processesView(w.light, {procs: psNow(), box: w.box()}).processes[0].last, undefined);
+  const f = processFacts(view, "r1").join("; ");
+  assert.match(f, /^test running for 1[56]m; job a1 "Job a1" \(running\); story me\/repo#5; to-do #7; quiet for 1[56]m; .*its last line "Test '2' started"; pid \d+; also of this job: .*r2 \(test\).*; command: node long\.mjs$/);
+  assert.deepEqual(processFacts(view, "gone"), ["not running any more"]);
+  fs.symlinkSync(log, log + ".l"); assert.equal(lastLine(log + ".l"), ""); assert.equal(lastLine(w.state), ""); assert.equal(lastLine("/no/such"), "");
+});
+
 test("a pid that was used again, an unknown start time and a process with no record are spared", async t => {
   const w = world(t, [done("a1", 30)]), one = w.start("sleep", ["303"]), two = w.start("sleep", ["304"]), three = w.start("sleep", ["305"]);
   await until("they run", () => lstart(three.pid));
@@ -185,6 +201,12 @@ test("bridge: GET /v1/processes serves the records; Stop is his own tap only, an
   assert.equal((await req("POST", `/v1/processes/${p.id}/stop`)).status, 403); assert.ok(alive(c.pid));
   const key = (/name="board-key" content="([^"]*)"/.exec((await req("GET", "/board/")).text) || [])[1], mine = {"x-board-key": key, "sec-fetch-site": "same-origin", origin: "http://127.0.0.1:" + port};
   assert.equal((await req("POST", "/v1/processes/nope/stop", mine)).status, 404);
+  // Reply on its row: stored with its facts as of now; one that has ended is still sent; an id that is none is refused
+  const say = (process, headers = mine) => new Promise((ok, no) => { const body = JSON.stringify({text: "what is this?", replyTo: {kind: "process", process, snippet: "Test, for Export"}}); const r = httpx.request({host: "127.0.0.1", port, method: "POST", path: "/v1/terminal", headers: {host: "127.0.0.1:" + port, "content-type": "application/json", "content-length": Buffer.byteLength(body), ...headers}}, res => { res.resume(); res.on("end", () => ok(res.statusCode)); }); r.on("error", no); r.end(body); });
+  assert.deepEqual([await say(p.id), await say("9-9"), await say("../x")], [200, 200, 400]);
+  const said = JSON.parse((await req("GET", "/v1/terminal?since=0")).text).msgs.map(m => m.replyTo);
+  assert.deepEqual([said[0].kind, said[0].process, said[0].snippet, said[0].who], ["process", p.id, "Test, for Export", "Process"]);
+  assert.match(said[0].facts.join("; "), /^test running for 0m; job not known; .*command: sleep 309$/); assert.deepEqual(said[1].facts, ["not running any more"]); assert.equal(said.length, 2);
   const r = await req("POST", `/v1/processes/${p.id}/stop`, mine); assert.deepEqual([r.status, JSON.parse(r.text)], [200, {id: p.id, stopped: true}]);
   assert.equal(alive(c.pid), false);
 });

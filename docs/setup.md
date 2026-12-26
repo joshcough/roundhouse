@@ -566,7 +566,8 @@ from the same folder within 12 hours keeps its place. The place is kept too when
 the bridge restarts: whoever asks again with the same command from the same folder gets the old number.
 
 Every job, waiting or running, writes a small record in `light/jobs` (its command, folder, process, start time and the
-agent that asked). `GET /v1/processes` serves them, and the Work tab lists them under Processes.
+agent that asked). `GET /v1/processes` serves them, and the Work tab lists them under Processes,
+one line a job in plain words. Reply on a line reaches Claude as `[re process <id> "words"]` with a line of facts.
 
 A second lane keeps small jobs (unit tests, browser walks) from waiting behind app builds and simulators: write a file
 `limits` in that `light` folder with `max=3` and `small=4` on two lines. Waiting jobs read it again, so it works at

@@ -40,7 +40,7 @@ module Bridge.MonadBridge
   , resetSession
   , reportWrong
   , stopOrphan
-  , stopProcess
+  , stopProcesses
   , resumeAgent
   , askRow
   , agentOutput
@@ -67,6 +67,7 @@ module Bridge.MonadBridge
 
 import Prelude
 
+import Data.Foldable (foldM)
 import Bridge.Api (ApiError(..))
 import Data.ArrayBuffer.Types (ArrayBuffer)
 import Effect (Effect)
@@ -244,8 +245,21 @@ stopOrphan id = postJson ("../v1/agents/" <> id <> "/wrong") (fromObject (O.from
 
 -- | POST /v1/processes/<id>/stop (story #569): Stop on a row of the Processes list, his own tap only. The bridge ends that
 -- | recorded process and what it started (answers {stopped}).
-stopProcess :: forall m. MonadBridge m => String -> m (Either ApiError Json)
-stopProcess id = postJson ("../v1/processes/" <> id <> "/stop") (fromObject O.empty)
+-- | A line of the list may be several (a test, its simulator, its wait): one after the other. One that ended with the one
+-- | before it (404) is no failure while another was stopped.
+stopProcesses :: forall m. MonadBridge m => Array String -> m (Either ApiError Json)
+stopProcesses ids = foldM one (Left Missing) ids
+  where
+  one was id = do
+    r <- postJson ("../v1/processes/" <> id <> "/stop") (fromObject O.empty)
+    pure case was of
+      Left e | not (gone e) -> was -- what went wrong first is said
+      Right _ | Left e <- r, gone e -> was
+      _ -> r
+  gone = case _ of
+    Missing -> true
+    Failed 404 _ -> true
+    _ -> false
 
 -- | POST /v1/agents/<id>/wrong {resume: true} (to-do #925): Resume on a paused agent row, the same guarded path as Stop
 -- | (his own tap only). The bridge asks the main session to resume it (answers {queued}); any other row is refused (409).

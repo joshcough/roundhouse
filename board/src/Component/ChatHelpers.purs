@@ -438,7 +438,8 @@ keepReactions inFlight shown fresh = map keep fresh
 
 -- | What the next send answers (#2013, Roundhouse's Reply; reply everywhere): kind "todo" (a To-do row, by number),
 -- | "msg" (his message), "note" (Claude's), by `id`; "agent" (a Work row: agent, job or service) and "change" (an MRs row)
--- | by their string id, `ref`; "card", "story" and "ticket" (a Work card: cardReply, ticketReply). The snippet is only what the chip shows: the bridge quotes the stored title.
+-- | by their string id, `ref`; "process" (a line of Work's Processes list) by its `ref`, `snippet` the board's words for it
+-- | (sent as its quote); "card", "story" and "ticket" (a Work card: cardReply, ticketReply). The snippet is only what the chip shows: the bridge quotes the stored title.
 type Reply = { kind :: String, id :: Int, ref :: String, snippet :: String }
 
 -- | The rows a reply chip looks its row up in.
@@ -492,6 +493,7 @@ replyChip rows r = case r.kind of
   "todo" -> (\t -> "Re: to-do #" <> show r.id <> " " <> (if t.source == "question" then questionWords t.title else t.title)) <$> find (\t -> t.id == r.id) rows.todos
   "agent" -> (\a -> "Re: " <> kindOf a <> " " <> a.label) <$> find (\a -> a.id == r.ref) rows.agents
   "change" -> (\c -> "Re: " <> rows.one <> " " <> c.ref <> " " <> c.title) <$> find (\c -> c.id == r.ref) rows.changes
+  "process" -> Just ("Re: " <> r.snippet) -- story #569: it goes also when that process has ended meanwhile
   -- issue #435: "Re: to-do #510 · stuck: job Start isolated stack quiet 22m" (the title only with no cause)
   "card" -> (\t -> "Re: to-do #" <> show r.id <> aboutOr t.title) <$> find (\t -> t.id == r.id) rows.todos
   -- to-do #2148: the chip names what the message is tagged with ("[re story owner/repo#14]", "[re ticket ABC-12 …]")
@@ -508,11 +510,12 @@ replyChip rows r = case r.kind of
     _ -> if title == "" then "" else " " <> title
 
 -- | The send's replyTo: {kind, id} for a to-do or a message, {kind: "agent", agent, snippet} for a Work row and
--- | {kind: "change", change} for an MR; a card's {kind: "todo", id}, {kind: "story"|"ticket", ref, snippet} with `about`,
+-- | {kind: "change", change} for an MR, {kind: "process", process, snippet} for a line of the Processes list; a card's {kind: "todo", id}, {kind: "story"|"ticket", ref, snippet} with `about`,
 -- | the row its header names. Never a to-do's or an MR's title.
 replyBody :: Reply -> Json
 replyBody r = fromObject $ O.fromFoldable case r.kind of
   "agent" -> [ Tuple "kind" (fromString "agent"), Tuple "agent" (fromString r.ref), Tuple "snippet" (fromString r.snippet) ]
+  "process" -> [ Tuple "kind" (fromString "process"), Tuple "process" (fromString r.ref), Tuple "snippet" (fromString r.snippet) ]
   "change" -> [ Tuple "kind" (fromString "change"), Tuple "change" (fromString r.ref) ]
   "card" -> [ Tuple "kind" (fromString "todo"), Tuple "id" (fromNumber (toNumber r.id)) ] <> about
   k | k == "story" || k == "ticket" -> [ Tuple "kind" (fromString k), Tuple "ref" (fromString w.subject), Tuple "snippet" (fromString w.title) ] <> about

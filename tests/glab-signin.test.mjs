@@ -118,7 +118,7 @@ esac
 function fakeTools(t) {
   const tools = tempDir(t, "rh-glab-tools-");
   const ok = `console.log("WATCHER-RESULT " + JSON.stringify({rows: []}));\n`;
-  for (const f of ["watch-disk.mjs", "watch-worktrees.mjs", "watch-relay.mjs", "watch-minutes.mjs", "ci-watch.mjs", "gitlab-ci-watch.mjs", "todo-sources-poll.mjs", "stories-poll.mjs"]) fs.writeFileSync(path.join(tools, f), ok);
+  for (const f of ["watch-disk.mjs", "watch-worktrees.mjs", "watch-processes.mjs", "watch-relay.mjs", "watch-minutes.mjs", "ci-watch.mjs", "gitlab-ci-watch.mjs", "todo-sources-poll.mjs", "stories-poll.mjs"]) fs.writeFileSync(path.join(tools, f), ok);
   fs.writeFileSync(path.join(tools, "watch-changes.mjs"), `import fs from "node:fs";
 fs.writeFileSync(process.env.NR_HOOK_STATE + "/changes-pass.json", JSON.stringify({path: process.env.PATH, gitlabHost: process.env.GITLAB_HOST || ""}));
 `);

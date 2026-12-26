@@ -58,7 +58,7 @@ function gitlabState(ci) {
   return s => {
     fs.mkdirSync(s, {recursive: true});
     fs.writeFileSync(path.join(s, "code-host.json"), JSON.stringify({host: "gitlab"}));
-    fs.writeFileSync(path.join(s, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, ci: {on: ci}, changes: {on: true, forge: "gitlab", watch: []}}));
+    fs.writeFileSync(path.join(s, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, processes: {on: false}, ci: {on: ci}, changes: {on: true, forge: "gitlab", watch: []}}));
     fs.writeFileSync(path.join(s, "watchers-state.json"), JSON.stringify({watchers: {changes: {label: "Merge requests", everySec: 300, by: "bridge", nextAt: 1}}}));
   };
 }

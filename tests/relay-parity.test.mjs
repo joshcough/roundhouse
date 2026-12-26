@@ -19,6 +19,7 @@ const SAMPLES = {
   "/v1/images/": "/v1/images/img_abc123",
   "/v1/shots/": "/v1/shots/2026-12-13T23-39-24-945Z.jpg",
   "/v1/watchers/": "/v1/watchers/ci",
+  "/v1/processes/": "/v1/processes/1798258722459000-123/stop",
   "/v1/addons/": "/v1/addons/echo/install",
 };
 function sources(dir) {

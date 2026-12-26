@@ -167,7 +167,7 @@ test("AC1, AC2, AC4, AC5: the Changes watcher makes a Reviews to-do on the pass 
   world({mine: [pr(u0)], view: {[url]: view(u0)}, gql: {"me/app#5": node([])}});
   const st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
-  writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, changes: {on: true}}));
+  writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, processes: {on: false}, changes: {on: true}}));
   const env = {...process.env, PATH: fake + path.delimiter + process.env.PATH, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TICK_MS: "200",
     BRIDGE_WATCHERS_GH: path.join(fake, "no-such-gh"), BRIDGE_WATCHERS_LAUNCH_AGENTS: agents};
   delete env.WATCHER_BY_BRIDGE;

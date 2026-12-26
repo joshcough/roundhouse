@@ -122,7 +122,7 @@ test("scheduler: each pass is kept with its words and what came of it; report() 
 });
 
 test("scheduler: Run now while that watcher's pass runs is not lost: one more pass follows it, at once", t => {
-  const w = world(t, {disk: {on: true, everySec: 300}, worktrees: {on: false}});
+  const w = world(t, {disk: {on: true, everySec: 300}, worktrees: {on: false}, processes: {on: false}});
   w.s.runNow("disk");
   assert.equal(w.kids.length, 1);
   assert.deepEqual(w.s.runNow("disk"), {started: false, running: true}, "the pass that runs may have read before this ask");
@@ -171,7 +171,7 @@ test("bridge: GET /v1/watchers/<id> serves the card: its settings (the board wor
   writeFileSync(path.join(tools, "ci-watch.mjs"), FAKE_CI);
   const dir = tempDir(t, "nr-wcards-"), port = testPort(), st = path.join(dir, "jobs", "state");
   mkdirSync(st, {recursive: true});
-  writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}}));
+  writeFileSync(path.join(st, "watchers.json"), JSON.stringify({disk: {on: false}, worktrees: {on: false}, processes: {on: false}}));
   const child = spawn(process.execPath, [RUN, "--port", String(port), "--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools, BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh")}, stdio: ["ignore", "pipe", "pipe"]});
   stopFirst(t, child);

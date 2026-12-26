@@ -75,6 +75,7 @@ import { reportResult, reportProblem } from "./report-result.mjs";
 import { briefSteps, briefTodos, briefStory, briefPart } from "./brief-steps.mjs";
 import { resolveBridge, BridgeTargetError, configDir, LEGACY_HOSTPORT } from "./bridge-target.mjs";
 import { watchStart, withWatchStart, bashStart } from "./watch-usage.mjs";
+import { callNote, callNoteAdd, lightDir } from "../bridge/processes.mjs";
 import { slowForeground, SLOW_FG_TEXT, subagentWait, subagentWaitText } from "./slow-command.mjs";
 import { uiBriefRule, uiBriefMissing, uiBriefRefusal } from "./ui-brief.mjs";
 import { tokenGate, readRounds, noteReview, noteEdit, liveHelpers, withHelperLock, claimHelper, runningAgents, withSpawnLock, claimSpawn } from "./token-gate.mjs";
@@ -205,6 +206,13 @@ function whatOf(tool, input) {
   if (tool === "Read") return "Read " + (file || "a file");
   if (/^(WebFetch|WebSearch)$/.test(tool)) return file ? "Look up " + file : "Look something up online";
   return tool ? "Use " + tool : "Do something";
+}
+// Whose Bash call this is, for the records of what it starts (story #569, bridge/processes.mjs): a hash of its words with
+// the agent's id ("" for the main session), only for a command that may start a test, a build or a server.
+const STARTS = /\blight\.sh|\bwarm-wait|\bsim-silent|\b(?:test|build|walk|npm|node|swift|make)\b/;
+function noteCall(ev, cmd) {
+  if (!STARTS.test(cmd) || !okId(ev.session_id)) return;
+  try { callNoteAdd(lightDir(STATE), callNote(cmd, {agent: okId(ev.agent_id) ? String(ev.agent_id) : "", session: ev.session_id, at: Date.now()})); } catch { /* the list says "not known" */ }
 }
 const cardFor = (ev, kind, extra) => ({kind, session: ev.session_id, agent_id: ev.agent_id || "", agent_type: ev.agent_type || "", cwd: ev.cwd, repo: String(ev.cwd).slice((rootOf(ev.cwd) || ROOT).length + 1).split("/")[0], app: appFor(ev.cwd), tool: ev.tool_name, summary: summaryOf(ev.tool_name, ev.tool_input), what: whatOf(ev.tool_name, ev.tool_input), detail: String((ev.tool_input && ev.tool_input.description) || "").slice(0, 1000), hash: inputHash(ev.tool_input), ...extra});
 
@@ -537,6 +545,7 @@ async function preToolUse(ev) {
   if (tool === "AskUserQuestion") { if (ASK_MODE === "deny" && await isAI(ev)) pre("deny", W.askDeny); return; } // terminal: the hook stays out and the question shows there; card: the --wait entry takes it
   if (tool === "Bash") {
     const cmd = String(input.command || "");
+    noteCall(ev, cmd);
     // The AI must not decide its own card. The bridge enforces that (decisions are taken only from the iPad's tailnet
     // address); this is the courtesy stop for the accidental case: a URL naming a card (host:port or scheme, then
     // /v1/asks/<id>). Mentioning the paths in a commit message or a grep is fine.

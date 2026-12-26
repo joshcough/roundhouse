@@ -37,7 +37,7 @@ test("noteLimit writes the end for every caller; a later end on file wins; readL
 });
 
 // The scheduler's fake world (as tests/watchers.test.mjs): children that exit when told, a clock moved by hand.
-function world(t, cfg = {ci: {on: true, owners: ["me"]}, minutes: {on: false}, disk: {on: true}, worktrees: {on: false}}) {
+function world(t, cfg = {ci: {on: true, owners: ["me"]}, minutes: {on: false}, disk: {on: true}, worktrees: {on: false}, processes: {on: false}}) {
   const dir = tempDir(t, "gh-limit-sched-");
   fs.writeFileSync(path.join(dir, "watchers.json"), JSON.stringify(cfg));
   let clock = T; const kids = [], failing = [];

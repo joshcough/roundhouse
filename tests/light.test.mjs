@@ -56,7 +56,7 @@ test("light.sh takes over a slot whose job is gone (even kill -9: nothing to cle
     hold(dir, 1, deadPid());
     const r = light(dir, ["sh", "-c", "basename $LIGHT_HELD"], {LIGHT_MAX: "1", LIGHT_WAIT_SECS: "0"});
     assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout.trim(), "slot.1");
-    assert.deepEqual(fs.readdirSync(dir).sort(), ["queue", "slot.1"], "the stale folder was moved aside and removed");
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["jobs", "queue", "slot.1"], "the stale folder was moved aside and removed");
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
@@ -252,7 +252,7 @@ test("light.sh serves jobs in the order they came, each lane its own line; the o
   } finally { for (const j of jobs) stop(j); fs.rmSync(dir, {recursive: true, force: true}); }
 });
 
-test("light.sh: a waiter that died, or whose pid is another program now, loses its place; a live one keeps it", async () => {
+test("light.sh: a waiter that died, or whose pid is another program now, is out of the line; a live one keeps its place", async () => {
   const dir = lockDir(); let w;
   try {
     fs.mkdirSync(path.join(dir, "queue"));
@@ -268,14 +268,14 @@ test("light.sh: a waiter that died, or whose pid is another program now, loses i
 });
 
 test("light.sh: a call that gave up keeps its place for the same command from the same folder, and holds nobody up meanwhile", () => {
-  const dir = lockDir(), kept = () => fs.readdirSync(path.join(dir, "queue")).filter(f => f.startsWith("kept.")).map(f => path.join(dir, "queue", f));
+  const dir = lockDir(), kept = () => fs.readdirSync(path.join(dir, "queue")).filter(f => f.startsWith("place.")).map(f => path.join(dir, "queue", f));
   try {
     hold(dir, 1, process.pid);
     const env = {LIGHT_MAX: "1", LIGHT_WAIT_SECS: "0"};
     assert.equal(light(dir, ["echo", "mine"], env).status, 75);
-    assert.equal(kept().length, 1); const came = fs.readFileSync(kept()[0], "utf8");
+    assert.equal(kept().length, 1); const came = kept()[0];
     assert.equal(light(dir, ["echo", "mine"], env).status, 75);
-    assert.equal(fs.readFileSync(kept()[0], "utf8"), came, "called again: the time it first came");
+    assert.equal(kept()[0], came, "called again: the time it first came");
     assert.equal(light(dir, ["echo", "other"], env).status, 75); assert.equal(kept().length, 2, "another command has its own place");
     free(dir, "slot.1");
     assert.equal(light(dir, ["echo", "third"], env).status, 0, "nobody waits for a caller that is away");
@@ -368,7 +368,7 @@ test("light.sh brake: after LIGHT_YIELD_SECS one job of a lane runs alone, never
 // Dec 24: the first in line had LIGHT_YIELD_SECS=3600, so the whole line stood still behind it with every slot free.
 test("light.sh brake: LIGHT_YIELD_SECS can shorten the 5 minutes, never stretch them: the first in line holds up everyone behind it", () => {
   const dir = lockDir(), job = ["echo", "ran"], busy = {...calm, LIGHT_LOAD_CMD: "echo 9", LIGHT_MEM_CMD: "true"};
-  const waited = secs => { for (const f of fs.readdirSync(path.join(dir, "queue"))) if (f.startsWith("kept.")) fs.writeFileSync(path.join(dir, "queue", f), (Date.now() - secs * 1000) * 1000 + "\n"); };   // as if it came then
+  const waited = secs => { for (const f of fs.readdirSync(path.join(dir, "queue"))) if (f.startsWith("place.")) fs.renameSync(path.join(dir, "queue", f), path.join(dir, "queue", f.replace(/\d+$/, String((Date.now() - secs * 1000) * 1000)))); };   // as if it came then
   try {
     for (const more of [{LIGHT_YIELD_SECS: "3600"}, {LIGHT_YIELD_SECS: "5m"}, {}]) {
       assert.equal(light(dir, job, {...busy, ...more}).status, 75, "just came: it waits");

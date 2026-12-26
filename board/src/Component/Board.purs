@@ -26,7 +26,7 @@ import Component.HandsFree as HF
 import Data.Argonaut.Core (Json, fromArray, fromBoolean, fromObject, fromString, jsonNull, toObject)
 import Foreign.Object as O
 import Bridge.Types.AgentOutput (OutputView(..), decodeAgentOutput, isLoading, outputFail)
-import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
+import Bridge.MonadBridge (class MonadBridge, sendTap, stopOrphan, stopProcess, resumeAgent, askRow, agentOutput, watcherPost, codeHostPost, addonPost, tokenSwitchPost, answerCard, decideCard, dismissTodo, laterTodo, laterTodos, groupTodo, repeatTodo, passBackTodo, phoneForget, phonePair, bridgeSettingsSave, bridgeRestart, dropImageUrl, getImageUrl, getJson, reactNote, starMessage, priorityTodo, reportWrong, stepTodo, sendMessage, sendReply, sendReplyTo, sendReplyAnswers, seenTodo, seenTodos, tickTodo, uploadShot, uploadFile, locateFiles)
 import Component.Capture as CaptureView
 import Component.CaptureHelpers as Capture
 import Component.Speak (Speak)
@@ -51,6 +51,8 @@ import Bridge.Types.Agent (Agent, AgentCounts, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage, isLive)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
 import Bridge.Types.Jira (decodeJiraPage)
+import Bridge.Types.Process (Processes, decodeProcesses)
+import Component.ProcessesList (processesDue, stopKeyOf, stoppedText)
 import Bridge.Types.Watcher (BridgeHost, Watcher, WatcherCard, WatchersPage, decodeBridgeHost, decodeGhLine, decodeWatcherCard, decodeWatchers, decodeWatchersPage)
 import Bridge.Types.CodeHost (decodeCodeHost, restoredOf, turnedOnOf)
 import Component.WatchersSettings (GitlabHostField, codeHostNoteText, gitlabCheckResult, gitlabHostIdle)
@@ -482,6 +484,8 @@ type State =
   , storyRepoError :: Maybe String -- why Add refused it (shown under the field)
   , watchers :: Array Watcher -- to-do #480: GET /v1/watchers, the Work view's Watchers line (both boards)
   , watchersAt :: Maybe Number -- when it was last asked (once a minute)
+  , processes :: Maybe Processes -- story #569: GET /v1/processes, the Work view's Processes list (Nothing: an older bridge)
+  , processesAt :: Maybe Number
   , bridgeHost :: Maybe BridgeHost -- to-do #974: the code host, from the same answer (lane names, the Plan lane)
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
@@ -763,6 +767,8 @@ initialState i =
   , watchers: []
   , bridgeHost: Nothing
   , watchersAt: Nothing
+  , processes: Nothing
+  , processesAt: Nothing
   , watcherPage: Nothing
   , watcherError: Nothing
   , codeHostError: Nothing
@@ -1396,7 +1402,7 @@ drawLane s = body
   where
   inBox = s.dictIn == InBox -- to-do #3292: the app may be listening for the screenshot window instead
   body = case _ of
-    Agents -> AgentsPanel.renderPhone { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu } s.watcherGroupFolds s.watchers (agentsProps s) -- to-do #2269: the phone's layout under 600 px, as the CSS's
+    Agents -> AgentsPanel.renderPhone { on: s.width <= 600.0, filtersOpen: s.workFiltersOpen, bgOpen: s.workBgOpen, menu: s.workMenu, procs: s.processes } s.watcherGroupFolds s.watchers (agentsProps s) -- to-do #2269: the phone's layout under 600 px, as the CSS's
     Todos | graphOn LTodos s.layout -> HH.div [ cls [ "panel-body" ] ] [ TodosPanel.strip (todosProps s), GraphPanel.render (graphProps s LTodos (laneRoom s LTodos)) ]
     Todos -> TodosPanel.renderWithFilters s.todoFiltersOpen (todosProps s)
     Changes | graphOn LMrs s.layout -> HH.div [ cls [ "panel-body" ] ] [ ChangesAutofix.filtersLine (changesProps s).autofix (changesProps s).changes, ChangesPanel.endedLine (changesProps s), GraphPanel.render (graphProps s LMrs (laneRoom s LMrs)) ]
@@ -1983,11 +1989,11 @@ handleAction = case _ of
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
-      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if planDue s.plan s.now then [ PollStories ] else []) <> (if watchersDue s.watchersAt s.now then [ PollWatchers ] else [])))
+      unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if planDue s.plan s.now then [ PollStories ] else []) <> (if watchersDue s.watchersAt s.now then [ PollWatchers ] else []) <> (if processesDue s.processesAt s.now then [ PollProcesses ] else [])))
   RefreshNow -> do
     clock
     s <- H.get
-    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira, PollStories ] <> (if todoGraphOn s then [ PollGraph ] else []) <> [ PollWatchers ])
+    round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira, PollStories ] <> (if todoGraphOn s then [ PollGraph ] else []) <> [ PollWatchers, PollProcesses ])
   Visibility -> do
     vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
     H.modify_ _ { visible = vis == Visible }
@@ -2922,12 +2928,12 @@ handleAction = case _ of
     s <- H.get
     when (s.stopAsk == Just id && not (elem id s.wrongSending)) do
       H.modify_ \st -> st { stopAsk = Nothing, wrongSending = st.wrongSending <> [ id ] }
-      r <- stopOrphan id -- an orphaned job: the bridge ends it; an agent (story #151): the bridge asks the main session
+      r <- maybe (stopOrphan id) stopProcess (stopKeyOf id) -- a row of the Processes list (story #569): the bridge ends it; an orphaned job: the bridge ends it; an agent (story #151): the bridge asks the main session
       case r of
         Right j -> do
           let asked = isJust (toObject j >>= O.lookup "queued")
-          H.modify_ _ { wrongNote = Just { id, text: if asked then "Asked Claude to stop it." else "Stopped." } }
-          round [ PollAgents ]
+          H.modify_ _ { wrongNote = Just { id, text: if asked then "Asked Claude to stop it." else maybe "Stopped." (stoppedText s.processes) (stopKeyOf id) } }
+          round (if isJust (stopKeyOf id) then [ PollProcesses ] else [ PollAgents ])
         Left e -> do
           H.modify_ _ { wrongNote = Just { id, text: "Not stopped: " <> errorText e } }
           when (e == StaleKey) staleKey
@@ -5802,6 +5808,10 @@ roundOnce s0 polls = do
         Left e -> do
           H.modify_ \st -> st { plan = st.plan { at = st.now } }
           failed e $> false
+    PollProcesses -> do -- story #569: a nicety too; an answer that did not come leaves no old list behind
+      r <- getJson "../v1/processes"
+      H.modify_ \st -> st { processesAt = Just st.now, processes = either (const Nothing) decodeProcesses r }
+      pure true
     PollWatchers -> do -- to-do #480: a nicety; it never counts as a failed round (an older bridge has no such route)
       r <- getJson "../v1/watchers"
       H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r }

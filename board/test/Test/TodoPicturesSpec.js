@@ -14,6 +14,9 @@ export const htmlFacts = html => {
     if (k === "Attribute" && v.value1 === "aria-expanded") out.push("aria-expanded=" + v.value2); // to-do #1272: a row says whether it is open
     if (k === "Attribute" && v.value1 === "aria-pressed") out.push("aria-pressed=" + v.value2); // story #505: which mode a switch shows
     if (k === "Attribute" && v.value1 === "aria-label") out.push("aria-label=" + v.value2); // to-do #3253: what a screen reader is told
+    // to-do #3383: a menu (Component.Menu) carries its rows and headings, and its button's words, as attributes
+    if (k === "Attribute" && v.value1 === "items") for (const r of JSON.parse(v.value2)) { if (r.g) out.push("heading=" + r.g); out.push("text=" + r.t); }
+    if (k === "Attribute" && v.value1 === "face") out.push("text=" + v.value2);
     if (k === "Text" && typeof v.value0 === "string") out.push("text=" + v.value0);
     for (const key of Object.keys(v)) walk(v[key]);
   };

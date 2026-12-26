@@ -164,8 +164,12 @@ import BridgeChat
             self.mend(gen, noticed: true)
         }
         openedAt = Self.now()
+        let mono = MonoMic()   // to-do #3255: a microphone with three or more channels reached the engine as silence
         do {
-            try audio.startDictationAudio { ear.heard($0); box.append($0); rec?.append($0) }
+            try audio.startDictationAudio { b in
+                guard let b = mono.take(b) else { return }
+                ear.heard(b); box.append(b); rec?.append(b)
+            }
         } catch {
             Self.log.error("dictation start failed: \(String(describing: error), privacy: .public)")
             refuse(.failed(DictationError.words(for: error))); return

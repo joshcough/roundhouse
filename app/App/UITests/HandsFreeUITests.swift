@@ -33,6 +33,7 @@ final class HandsFreeUITests: XCTestCase {
     private func launch(turns: [[String]], speech: [String: Any]) -> XCUIApplication {
         var seed = Seed(bridge: stub.url, fakeDictation: ["partials": [], "every": 0.4, "turns": turns])
         seed.fakeSpeech = speech
+        seed.defaults["handsFreeOffered"] = true   // to-do #3256: offered to nobody else until it works on a real iPad
         let app = UITestSupport.launch(seed, orientation: wide ? .landscapeLeft : .portrait)
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
         showChat(app)

@@ -1376,11 +1376,12 @@ button.attach:disabled { opacity: .5; cursor: default; }
 .status-text .about { display: inline; margin: 0; } /* a closed job's status line (to-do #1003); plain words, not the chat's quoted "about" box */ /* to-do #375: who started a job, what it waits on */
 /* Step 4 of docs/plans/2026-12-11-native-shell.md: the app's dictation (Speak / Stop, the app's bundled board only) and its line */
 .speak { flex: none; height: 36px; padding: 0 10px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); cursor: pointer; font-weight: 600; }
-@media (hover: hover) { .speak:hover { border-color: var(--accent); } }
+@media (hover: hover) { .speak:hover:not(:disabled) { border-color: var(--accent); } }
 .speak .mic-icon { display: none; }
 /* to-do #3072: he pressed Reply and has said nothing yet: Speak is the row's primary button (Send is grey until there are words) */
 .speak.next { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--accent); border-color: var(--accent); color: #fff; padding: 0 14px; }
 .speak.next .mic-icon { display: block; }
+.speak:disabled { color: var(--dim); cursor: default; } /* style guide Disabled: "Wait…" while the microphone comes on (to-do #2728) */
 .speak.on { background: rgba(91, 120, 232, .25); border-color: var(--accent); } /* the .option.on look: accent is a fill, not text */
 .dict-note { margin-top: 4px; }
 /* Story #323: the Hands-free row over the box (the app on an iPhone or iPad). A switch (accent when on, never colour

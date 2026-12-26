@@ -236,7 +236,7 @@ final class BoardHandsFree {
         Task { [weak self] in
             guard let self else { return }
             var last = self.dictation.engine.partial, still = 0.0, waited = 0.0
-            while still < 0.4 && waited < 1.5 {
+            while (self.dictation.engine.finishing && waited < 13) || (still < 0.4 && waited < 1.5) {   // to-do #2728: not before the engine's last words are in
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard self.phase == .finishing else { return }
                 waited += 0.1

@@ -3139,7 +3139,8 @@ async function swipeRun(port, out) {
     const doc = await b.send("DOM.getDocument", {depth: -1}), inp = await b.send("DOM.querySelector", {nodeId: doc.root.nodeId, selector: '[data-testid="ai.chat.attach"] input[type="file"]'});
     await b.send("DOM.setFileInputFiles", {nodeId: inp.nodeId, files: files.slice(0, 2)});
     await until(`document.querySelectorAll(".shot-tray .shot-open img").length === 2`); await sleep(1200);
-    const tile = await mid(`document.querySelectorAll(".shot-tray .shot-open")[1]`); await png("tray-tiles-390.png"); await tap(tile.x, tile.y); // its very middle: never the take-off await until(q("board.picViewer.img")); await sleep(200);
+    const tile = await mid(`document.querySelectorAll(".shot-tray .shot-open")[1]`); await png("tray-tiles-390.png"); await tap(tile.x, tile.y); // its very middle: never the take-off
+    await until(q("board.picViewer.img")); await sleep(200);
     let s = await see(); const size = await js(`(() => { const i = ${q("board.picViewer.img")}; return [i.naturalWidth, i.naturalHeight]; })()`); await png("tray-390.png");
     say(s.count === "2 of 2" && s.said === "Picture 2 of 2: Picture to send" && size.join() === "900,1700", "the message box's pictures: a tap on the second: 2 of 2, whole and not the small copy", {s, size});
     await swipe(130, 420, 180, 0); await sleep(420); s = await see(); say(s.count === "1 of 2" && s.at === 1, "and a swipe goes back to the first", s);

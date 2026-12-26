@@ -60,15 +60,15 @@ spec = describe "the app's native chat pieces (step 4)" do
     sent `shouldEqual` Just maxDraft
   it "the event decoder: a dictation event with or without text; anything else is ignored" do
     decodeNativeEvent (j "{\"kind\":\"dictation\",\"listening\":true,\"refining\":false,\"note\":\"\",\"was\":\"a\",\"text\":\"a b\"}")
-      `shouldEqual` Just { listening: true, refining: false, note: "", was: Just "a", text: Just "a b" }
+      `shouldEqual` Just { listening: true, starting: false, refining: false, note: "", was: Just "a", text: Just "a b" }
     decodeNativeEvent (j "{\"kind\":\"dictation\",\"listening\":false,\"refining\":true,\"note\":\"Mac didn't answer\",\"was\":null,\"text\":null}")
-      `shouldEqual` Just { listening: false, refining: true, note: "Mac didn't answer", was: Nothing, text: Nothing }
-    decodeNativeEvent (j "{\"kind\":\"dictation\"}") `shouldEqual` Just { listening: false, refining: false, note: "", was: Nothing, text: Nothing }
+      `shouldEqual` Just { listening: false, starting: false, refining: true, note: "Mac didn't answer", was: Nothing, text: Nothing }
+    decodeNativeEvent (j "{\"kind\":\"dictation\"}") `shouldEqual` Just { listening: false, starting: false, refining: false, note: "", was: Nothing, text: Nothing }
     decodeNativeEvent (j "{\"kind\":\"other\",\"text\":\"x\"}") `shouldEqual` Nothing
     decodeNativeEvent (j "\"dictation\"") `shouldEqual` Nothing
     decodeNativeEvent jsonNull `shouldEqual` Nothing
     decodeNativeEvent (Native.eventDetail bareEvent) `shouldEqual` Nothing
-    decodeNativeEvent (Native.eventDetail (nativeEvent (j "{\"kind\":\"dictation\",\"listening\":true}"))) `shouldEqual` Just { listening: true, refining: false, note: "", was: Nothing, text: Nothing }
+    decodeNativeEvent (Native.eventDetail (nativeEvent (j "{\"kind\":\"dictation\",\"listening\":true}"))) `shouldEqual` Just { listening: true, starting: false, refining: false, note: "", was: Nothing, text: Nothing }
   it "the attach menu: its message is only an op; its event's pictures are PNGs and JPEGs with bytes, anything else left out" do
     stringify attachMessage `shouldEqual` "{\"v\":1,\"op\":\"attach\"}"
     decodeAttachEvent (j "{\"kind\":\"attach\",\"pictures\":[{\"mime\":\"image/png\",\"base64\":\"iVBO\"},{\"mime\":\"image/gif\",\"base64\":\"R0lG\"},{\"mime\":\"image/jpeg\",\"base64\":\"\"},{\"mime\":\"image/jpeg\",\"base64\":\"/9j/\"},7]}")
@@ -82,12 +82,20 @@ spec = describe "the app's native chat pieces (step 4)" do
     decodeAttachEvent (j "{\"kind\":\"dictation\",\"pictures\":[]}") `shouldEqual` Nothing
     decodeNativeEvent (j "{\"kind\":\"attach\",\"pictures\":[]}") `shouldEqual` Nothing
   it "dictatedDraft: the app's words go in only while the box is the one it last wrote (his edit wins)" do
-    dictatedDraft "fix the" { was: Just "fix the", text: Just "fix the board" } `shouldEqual` Just "fix the board"
-    dictatedDraft "fix the!" { was: Just "fix the", text: Just "fix the board" } `shouldEqual` Nothing
-    dictatedDraft "" { was: Just "", text: Just "hello" } `shouldEqual` Just "hello"
-    dictatedDraft "same" { was: Just "same", text: Just "same" } `shouldEqual` Nothing
-    dictatedDraft "x" { was: Nothing, text: Just "y" } `shouldEqual` Nothing
-    dictatedDraft "x" { was: Just "x", text: Nothing } `shouldEqual` Nothing
+    dictatedDraft { draft: "fix the", dictated: Nothing } { was: Just "fix the", text: Just "fix the board" } `shouldEqual` Just "fix the board"
+    dictatedDraft { draft: "fix the!", dictated: Nothing } { was: Just "fix the", text: Just "fix the board" } `shouldEqual` Nothing
+    dictatedDraft { draft: "", dictated: Nothing } { was: Just "", text: Just "hello" } `shouldEqual` Just "hello"
+    dictatedDraft { draft: "same", dictated: Nothing } { was: Just "same", text: Just "same" } `shouldEqual` Nothing
+    dictatedDraft { draft: "x", dictated: Nothing } { was: Nothing, text: Just "y" } `shouldEqual` Nothing
+    dictatedDraft { draft: "x", dictated: Nothing } { was: Just "x", text: Nothing } `shouldEqual` Nothing
+
+  it "dictatedDraft: an update that never came does not have every later one refused (to-do #2728)" do
+    -- the app sent "I do" (lost on the way) and then "I do not": the box still holds what the app wrote last
+    dictatedDraft { draft: "I", dictated: Just "I" } { was: Just "I do", text: Just "I do not" } `shouldEqual` Just "I do not"
+    dictatedDraft { draft: "I!", dictated: Just "I" } { was: Just "I do", text: Just "I do not" } `shouldEqual` Nothing
+
+  it "the app says when it is asked to listen but keeps no sound yet (to-do #2728)" do
+    map _.starting (decodeNativeEvent (j "{\"kind\":\"dictation\",\"listening\":false,\"starting\":true}")) `shouldEqual` Just true
   -- to-do #3096: Reply by voice. The words he says go to the message he pointed at, or the tap does nothing and says why
   let
     a = { kind: "note", id: 4, ref: "", snippet: "Top or end?" }

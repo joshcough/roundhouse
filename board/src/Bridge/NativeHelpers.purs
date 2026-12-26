@@ -112,7 +112,8 @@ bytesOf r
 -- | (`nrNative`, fire and forget) and the app answers with an `nr-native` event on window. Dictation: the app's engine
 -- | listens and keeps the text logic (Apple's live words, the Mac's Whisper pass); each event carries the whole new box
 -- | (`text`) and the box it replaces (`was`), and the page takes it only while its box is still `was` (his edit wins).
-type DictationEvent = { listening :: Boolean, refining :: Boolean, note :: String, was :: Maybe String, text :: Maybe String }
+-- | `starting`: asked to start, and the app keeps no sound yet (to-do #2728; an older app never says it).
+type DictationEvent = { listening :: Boolean, starting :: Boolean, refining :: Boolean, note :: String, was :: Maybe String, text :: Maybe String }
 
 -- | An `nr-native` event's detail; Nothing for anything that is not a dictation event (ignored).
 decodeNativeEvent :: Json -> Maybe DictationEvent
@@ -122,6 +123,7 @@ decodeNativeEvent j = do
   if k /= "dictation" then Nothing
   else Just
     { listening: boolOr false o "listening"
+    , starting: boolOr false o "starting"
     , refining: boolOr false o "refining"
     , note: strOr "" o "note"
     , was: str o "was"

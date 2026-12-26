@@ -155,13 +155,53 @@ a { color: var(--accent); }
 /* story #248: the lane bar's Project menu narrows every panel to one repo; accent-edged while it narrows (not All) */
 .proj-pick { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; color: var(--dim); white-space: nowrap; flex: none; }
 .proj-word { font-size: .85em; }
-.proj-face { display: none; }
 /* one line between the tabs and Project, with the same room on both sides (a tab ends 10 px after its word) */
 @media (min-width: 501px) { .tabs > .proj-pick { margin-left: 6px; padding-left: 20px; border-left: 1px solid var(--grid); } }
-.proj-select { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 2px 8px; font: inherit; font-size: .9em; max-width: 12em; cursor: pointer; }
-.proj-pick.on .proj-select { border-color: var(--accent); }
+.tabs > .proj-pick { gap: 12px; }
+.proj-pick.on .pick-btn { border-color: var(--accent); }
 .proj-pick.on .proj-word { color: var(--text); }
-.proj-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* To-do #3383: the board's own drop-down (Component.Menu, Utils/PickMenu.js), in place of every <select>. One shape for
+   the button: a Secondary button with its words, then 12 px, then the arrow, everywhere; a long name is cut with dots before
+   the arrow. The menu is Night Roll's (roundhouse-ui NightRollMenuLook): a raised panel, letters in mono 13, rows a finger
+   high, a tick at the one that is chosen. It is at the end of the page, over every sheet, never over the camera button. */
+.pick { display: inline-flex; min-width: 0; max-width: 100%; min-height: 36px; font-size: calc(14px * var(--ts, 1)); }
+.pick-btn { flex: 1 1 auto; min-width: 0; min-height: inherit; display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 12px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; text-align: left; cursor: pointer; }
+.pick-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-arrow { flex: none; width: 11px; height: 7px; color: var(--tick); }
+.pick-btn:focus-visible, .pick-btn[aria-expanded="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pick-btn:disabled { color: var(--dim); cursor: default; }
+.pick-btn:disabled .pick-arrow { color: inherit; }
+@media (hover: hover) { .pick-btn:not(:disabled):hover { border-color: var(--accent); } }
+@media (pointer: coarse) { .pick { min-height: 44px; } }
+.proj-select { max-width: 15em; min-height: 30px; font-size: .9em; }
+.pick-panel { position: fixed; z-index: 80; left: 0; top: 0; box-sizing: border-box; display: flex; flex-direction: column; width: max-content; min-width: 190px; padding: 6px; overflow: hidden; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, .55); font-family: var(--mono); font-size: calc(13px * var(--ts, 1)); line-height: 1.35; scroll-margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); } /* the scroll-margin is read by the script, which places it */
+.pick-panel.shown { animation: pick-in .12s ease-out; }
+@keyframes pick-in { from { opacity: 0; transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .pick-panel.shown { animation: none; } }
+.pick-search { flex: none; box-sizing: border-box; width: 100%; min-height: 44px; margin: 0 0 6px; padding: 0 10px; background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; font: inherit; }
+.pick-search::placeholder { color: #929CC2; }
+.pick-search:focus { outline: none; border-color: var(--accent); }
+.pick-scroll { position: relative; flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pick-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.pick-list:focus { outline: none; }
+.pick-row { box-sizing: border-box; display: flex; align-items: center; min-height: 44px; padding: 8px 10px; border-radius: 6px; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pick-tick { flex: none; width: 1.4em; color: #7D95F0; font-weight: 700; font-size: calc(16px * var(--ts, 1)); line-height: 1; }
+.pick-words { min-width: 0; overflow-wrap: anywhere; }
+.pick-row:active { background: var(--panel); }
+.pick-row.lit { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.pick-row.by-key { box-shadow: inset 0 0 0 2px var(--accent); }
+.pick-heading { padding: 8px 10px 6px; font-size: calc(11px * var(--ts, 1)); letter-spacing: .6px; color: #929CC2; }
+.pick-line { height: 1px; margin: 4px 6px; background: var(--grid); }
+.pick-none { margin: 0; color: #929CC2; font-size: calc(12px * var(--ts, 1)); overflow-wrap: anywhere; }
+.pick-none:not(:empty) { padding: 12px 10px; }
+.pick-more { position: absolute; left: 0; right: 0; height: 30px; display: flex; justify-content: center; pointer-events: none; color: #929CC2; visibility: hidden; }
+.pick-more.on { visibility: visible; }
+.pick-more.up { top: 0; align-items: flex-start; padding-top: 2px; background: linear-gradient(to bottom, var(--panel2), transparent); }
+.pick-more.down { bottom: 0; align-items: flex-end; padding-bottom: 2px; background: linear-gradient(to top, var(--panel2), transparent); }
+.pick-shut { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); } /* a screen reader's way out */
+/* the camera works while something is open (to-do #3383): over what takes the press beside it, under the panels themselves */
+.board:has(.session-backdrop, .work-filter-backdrop) > .tabs > .capture-btn { position: relative; z-index: 7; }
+.board:has(.work-filter-menu) > .tabs > .capture-btn { z-index: 9; }
 .filter { margin-left: auto; background: var(--panel); border: 1px solid var(--grid); border-radius: 6px; padding: 4px 8px; min-width: 0; width: 200px; }
 .finished-search { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: calc(14px * var(--ts, 1)); min-height: 40px; } /* to-do #343: Work › Finished */
 .finished-search:focus { outline: none; border-color: var(--accent); }
@@ -484,7 +524,8 @@ ol.agent-steps li.now .now-tag { color: var(--dim); font-weight: 400; }
 .stale-act { cursor: pointer; min-height: 32px; padding: 2px 12px; color: var(--text); border-color: var(--accent); }
 @media (hover: hover) { .stale-act:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 25%, var(--panel2)); } }
 .stale-drop { border-color: var(--grid); color: var(--dim); }
-.stale-when { min-height: 32px; background: var(--panel2); color: var(--text); border: 1px solid var(--accent); border-radius: 16px; padding: 2px 10px; font: inherit; font-size: calc(13px * var(--ts, 1)); }
+.stale-when { min-height: 32px; font-size: calc(13px * var(--ts, 1)); }
+.stale-when .pick-btn { border-color: var(--accent); border-radius: 16px; }
 @media (pointer: coarse) { .stale-act, .stale-when, .your-step-option { min-height: 44px; } }
 .your-step-back summary { cursor: pointer; font-size: calc(12px * var(--ts, 1)); list-style: none; display: inline-block; }
 .your-step-back summary::-webkit-details-marker { display: none; }
@@ -1439,7 +1480,9 @@ button.attach:disabled { opacity: .5; cursor: default; }
    hairline and no empty half */
 .settings-sections { display: flex; flex-direction: column; }
 @media (max-width: 600px) { .settings-panel { padding: 8px 14px 24px; } }
-.settings-head { display: flex; align-items: center; justify-content: space-between; }
+/* to-do #3383: it stays at the top as the page scrolls, so the camera button is there for any menu further down */
+.settings-head { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 4px 0; background: var(--bg); }
+.settings-sections :is(button, input, textarea, summary, a, .chip) { scroll-margin-top: 64px; } /* what the keyboard goes to is never under it; not the head's own buttons, or their focus would scroll the page */
 .settings-head h2 { font-size: calc(20px * var(--ts, 1)); font-weight: 600; margin: 8px 0; }
 .chip.settings-close, .chip.settings-back { font-size: calc(15px * var(--ts, 1)); border-radius: 10px; min-height: 44px; padding: 0 16px; cursor: pointer; color: var(--text); }
 /* to-do #761: the tabs under the title (Component.SettingsTab), like his other apps' Settings. To-do #838: plain words,
@@ -1548,7 +1591,7 @@ svg.graph { zoom: var(--ts, 1); }
 .bridge-url label { display: block; margin: 0 0 4px; }
 .bridge-url textarea { display: block; box-sizing: border-box; width: 100%; resize: none; field-sizing: content; overflow-wrap: anywhere; word-break: break-all; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; min-height: 44px; padding: 11px 8px; font: inherit; }
 .bridge-url .chip { margin: 6px 0 0; }
-.bridge-row input:disabled, .bridge-row textarea:disabled, .bridge-row select:disabled { opacity: .6; }
+.bridge-row input:disabled, .bridge-row textarea:disabled { opacity: .6; }
 .bridge-note { font-size: max(13px, calc(13px * var(--ts, 1))); margin: 0 56px 4px 0; } /* under the label; clear of the switch at the right */
 .bridge-url ~ .bridge-note, .settings-pick ~ .bridge-note { margin-right: 0; margin-top: 4px; }
 .bridge-pending { color: var(--warn); } /* a saved change waits for Restart bridge (#312) */
@@ -1662,9 +1705,8 @@ svg.graph { zoom: var(--ts, 1); }
 .settings-run .settings-pick { justify-content: flex-start; }
 .settings-pick-label { min-width: 0; }
 /* to-do #974 (the #175 review): a picker or Check now that wraps under its label keeps to the right edge, where the switches sit */
-.settings-pick select, .settings-run > .chip { margin-left: auto; }
-.settings-pick select, .settings select { background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; min-height: 44px; padding: 0 8px; font: inherit; max-width: 100%; }
-.settings select:disabled { opacity: .6; }
+.settings-pick .pick, .settings-run > .chip { margin-left: auto; }
+.settings .pick { min-height: 44px; font-size: calc(15px * var(--ts, 1)); }
 .settings-group { display: flex; flex-direction: column; margin: 4px 0 8px; }
 .settings-group-label { font-size: calc(13px * var(--ts, 1)); color: var(--dim); margin: 4px 0 0; }
 .settings-group .bridge-row { border-top: 1px solid var(--grid-soft); }
@@ -2054,7 +2096,8 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .tokens-added { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid var(--dim); border-radius: 6px; color: var(--text); font-size: 0.92em; line-height: 1.5; }
 .tokens-no-switch { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--grid); }
 .tokens-switches-title { margin: 14px 0 2px; padding-top: 10px; border-top: 1px solid var(--grid); font-size: 0.87em; font-weight: 600; color: var(--dim); text-transform: none; }
-.tokens-switch .settings-pick { display: grid; gap: 4px; }
+.tokens-switch .settings-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+.tokens-switch .settings-pick .bridge-note { grid-column: 1 / -1; }
 .tokens-method ul { margin: 4px 0 8px; padding-left: 1.2em; }
 .tokens-method li { margin: 2px 0; }
 .tokens-items-title { display: flex; justify-content: space-between; margin: 10px 0 0; font-size: 0.87em; color: var(--dim); }
@@ -2214,9 +2257,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 @container todo-rows (max-width: 32em) { .todo-group-move .move-long { display: none; } .todo-group-move .move-short { display: inline; } } /* to-do #2663: room for the group's name beside it */
 .group-field .group-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .todo-detail .group-field .group-input { flex: 0 1 13em; width: 13em; min-width: min(100%, 11em); max-width: 100%; } /* to-do #2204: in em, so its placeholder is whole at every Text size */
-.todo-detail .group-field .group-pick { flex: 0 1 auto; max-width: 100%; min-height: 36px; font: inherit; font-size: calc(13px * var(--ts, 1)); padding: 3px 8px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); text-overflow: ellipsis; } /* to-do #2622: the Project menu of an opened row */
-.todo-detail .group-field .group-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-@media (pointer: coarse) { .todo-detail .group-field .group-pick { min-height: 44px; font-size: calc(16px * var(--ts, 1)); } } /* 16 px: iOS zooms a smaller one */
+.todo-detail .group-field .group-pick { flex: 0 1 auto; font-size: calc(13px * var(--ts, 1)); } /* to-do #2622: the Project or group menu */
 .todo-detail .group-field .group-edit { flex: 1 1 13em; } /* to-do #2204: with no room for the box beside "Group" (a phone at 320 px, Huge), the box goes under it, whole */
 @media (pointer: coarse) { button.group.todo-group-fold, .todo-group-move, .group-field .chip { min-height: 44px; } }
 /* To-do #1907: the Jira graph's zoom. The bar stays at the top of the lane while it scrolls; the drawing has a frame of
@@ -2395,7 +2436,6 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 .plan-ask-note.plan-warn { color: var(--warn); }
 .plan-graph-ask { margin: 8px 0; }
 .plan-graph-ask-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: calc(13px * var(--ts, 1)); }
-.plan-ask-pick { min-height: 36px; max-width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; padding: 0 10px; font: inherit; font-size: calc(14px * var(--ts, 1)); }
 @media (pointer: coarse), (max-width: 500px) { .chip.plan-ask-btn, .plan-ask-btns .send, .plan-ask-btns .chip, .plan-ask-pick { min-height: 44px; } .plan-ask-input { font-size: calc(16px * var(--ts, 1)); } }
 .plan-ask-hint { margin: 6px 0 0; font-size: calc(12px * var(--ts, 1)); }
 .plan-ask-btns .send:disabled { border: 1px solid var(--grid); }
@@ -2669,7 +2709,7 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
      menu); it takes the row's room, at least 9.5em (so it never squeezes onto the tabs' row), and a long project name
      gives way with an ellipsis before All / Starred wraps */
   .tabs:has(.bar-chat-mode) .proj-pick { margin-left: 0; flex: 1 1 0; min-width: 9.5em; max-width: max-content; }
-  .tabs:has(.bar-chat-mode) .proj-select { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; }
+  .tabs:has(.bar-chat-mode) .proj-select { flex: 0 1 auto; min-width: 0; }
   .tabs .bar-chat-mode { display: inline-flex; margin-left: auto; flex: none; }
   .board:has(.tabs .bar-chat-mode) .pane.p-chat .lane-head { display: none; }
   .board:has(#composer:focus) .tabs .bar-chat-mode { display: none; }
@@ -2761,13 +2801,9 @@ html.phone-typing .compose-row message-box, html.phone-typing .compose-row texta
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-word { display: none; }
   /* a menu in the bar, as a tab is (its own words at the tabs' size, no box touching the bar's lines); narrowed to one
      project it keeps its accent edge */
-  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select { max-width: 7.5em; text-overflow: ellipsis; background: none; border-color: transparent; padding: 0 4px 0 8px; }
-  /* to-do #2306: the select stays 16 px (iOS zooms the page on focus into a smaller one, #410) but is laid invisibly over
-     a 14 px face with its own chevron, so the menu looks the tabs' size */
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select { max-width: min(7.5em + 37px, 45vw); font-size: calc(14px * var(--ts, 1)); }
+  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select .pick-btn { background: none; border-color: transparent; padding: 0 4px 0 10px; }
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick { position: relative; }
-  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-face { display: block; max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(14px * var(--ts, 1)); color: var(--text); padding: 0 22px 0 10px; line-height: calc(44px * var(--ts, 1)); }
-  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-face::after { content: ""; position: absolute; right: 10px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border-right: 1.5px solid var(--dim); border-bottom: 1.5px solid var(--dim); transform: rotate(45deg); }
-  .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-select { position: absolute; inset: 0; width: 100%; opacity: 0; max-width: none; }
   /* narrowed to one project the accent box is drawn inside the 44 px tap area, 6 px off both of the bar's lines */
   .board:not(:has(> .tabs .tab-chat.on)) > .tabs .proj-pick.on::after { content: ""; position: absolute; inset: 6px 4px 6px 0; border: 1px solid var(--accent); border-radius: 10px; pointer-events: none; }
   /* the Work bar says "Now · ..." just above, so the state groups' own headings (Working, Paused, Queued) step

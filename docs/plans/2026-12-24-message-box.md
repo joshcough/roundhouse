@@ -56,3 +56,5 @@ the screen in `app/App/UITests/MessageBoxUITests.swift`, and as played edits in 
   to a hidden text box and back in one go (`renew`); the keyboard stays up.
 - **Dictated text** is written again as it is heard. Put in the place of a bullet's only words it took the bullet too;
   not any more. The system's own dictation key cannot be run in a simulator.
+- **A tap** moves nothing: iOS puts the caret at a word's edge, so showing the marks there moved the lines under his
+  finger. They show at the next key. A tap at the end of a line that ends in a bold word writes on after the mark.

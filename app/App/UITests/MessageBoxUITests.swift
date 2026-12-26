@@ -5,6 +5,8 @@ import BridgeChatTestSupport
 /// Story #527 AC5: the message box that shows formatting, in the app's own web view with the system's keyboard: a word it
 /// corrects, two spaces, a paste, the bar's Undo, the scripted dictation (no microphone), Send, and a draft that outlives
 /// the app. What was typed is read from what Send sends (the exact Markdown); the box's own value reads as it looks.
+/// A simulator that once saw a hardware key puts its keyboard away while a test types ("failed to scroll to visible"):
+/// `xcrun simctl spawn <udid> defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO`.
 final class MessageBoxUITests: XCTestCase {
     private var stub = StubBridge()
     private var app: XCUIApplication!
@@ -183,6 +185,15 @@ final class MessageBoxUITests: XCTestCase {
         box.typeText(" **now**")
         shot("dictated-typed")
         assertSends(said + " **now**")
+    }
+
+    func testATapAtTheLinesEndWritesOnAfterTheMark() {
+        open(); focus()
+        box.typeText("run `npm test`")
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap(); pause(1)
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap(); pause(1)
+        box.typeText(" now")
+        assertSends("run `npm test` now")
     }
 
     func testTheDraftOutlivesTheApp() {

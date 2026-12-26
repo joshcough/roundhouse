@@ -104,12 +104,22 @@ for (const [name, device] of [["iPad", {viewport: {width: 1376, height: 1032}, h
   await type("next"); await undo(); await undo(); await undo(); same(await val(), "", is("undo to the start"));
   // a tap on a bold word moves nothing; typing there goes where he tapped
   const words = "one two three four **boldword** and more words after it";
-  await clear(); await type(words); await page.evaluate(() => document.getElementById("composer").blur());
+  await clear(); await type(words); await page.locator("#composer").tap({position: {x: 20, y: 18}}); await page.waitForTimeout(150);
   const place = () => page.evaluate(() => { const b = document.getElementById("composer"), r = b.querySelector(".strong").getBoundingClientRect(); return [r.left, r.width, b.clientHeight, b.querySelectorAll(".on").length].map(Math.round); });
   const before = await place(); await page.locator("#composer .strong").tap(); await page.waitForTimeout(150);
   same(await place(), before, is("a tap on a bold word moves nothing"));
   const at = await sel(); await type("x");
   same([await val(), at >= 19 && at <= 31], [words.slice(0, at) + "x" + words.slice(at), true], is("and he types where he tapped"));
+  // a tap at the end of a line that ends in a look: he writes on after it, and Backspace takes its last letter
+  for (const [t, more, want] of [["run `npm test`", " then deploy", "run `npm test` then deploy"], ["**bold**", "!", "**bold**!"], ["an *italic*", null, "an *itali*"], ["**bold**", "\n", "**bold**\n"]]) {
+    await clear(); await type(t); await page.evaluate(() => document.getElementById("composer").blur()); await page.waitForTimeout(100);
+    for (const past of [false, true]) { if (past) { await clear(); await type(t); await page.locator("#composer").tap({position: {x: 14, y: 18}}); await page.waitForTimeout(400); }
+    const w = await page.evaluate(() => document.getElementById("composer").clientWidth); await page.locator("#composer").tap({position: {x: w - 14, y: 18}}); await page.waitForTimeout(150);
+    if (past) await page.evaluate(() => { const l = document.querySelector("#composer .ln"); getSelection().setPosition(l, l.childNodes.length); }); // where a browser may put it for the blank space, too
+    const shown = await page.evaluate(() => !!document.querySelector("#composer .on")); // a mark he sees is what Backspace takes
+    if (more === null) await page.keyboard.press("Backspace"); else if (more === "\n") await page.keyboard.press("Enter"); else await type(more);
+    same(await val(), more === null && shown ? t.slice(0, -1) : want, is(`a tap after ${t}, then ${more === null ? "Backspace" : JSON.stringify(more)}${past ? ", the box already in use" : ""}`)); }
+  }
   same(errors, [], is("no error in the page"));
   await page.context().close();
 }

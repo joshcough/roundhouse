@@ -224,6 +224,8 @@ export const installImpl = R => () => {
       const at = this.selection(this.p.lines.map(l => l.src));
       if (!at) return;
       if (at.a === at.b) at.a = at.b = R.seen(this.p, at.a);
+      const end = !this.pressing && !this.tapped && at.a === at.b && at.a !== this.m.a + 1 ? (this.past(at.a) || {}).end : null; // (one step on: an arrow, inside the mark first)
+      if (end != null) at.a = at.b = end;
       if (at.a === this.m.a && at.b === this.m.b) return;
       if (this.spare === this.m.text && at.a > 0 && !this.pressing) { // the line an arrow made over a block, left empty: gone again
         this.spare = null;
@@ -232,7 +234,21 @@ export const installImpl = R => () => {
       }
       this.m = {...this.m, ...at};
       this.hist.stop();
-      this.reveal();
+      if (end != null) this.select_(end, end); else this.reveal();
+    }
+
+    // A line that ends in a bold word: the page has one place for the caret at its end, before the hidden closing mark. He
+    // means the line's end, so what he writes there comes after the mark. Null: anywhere else, or the mark shows.
+    past(at) {
+      const i = R.lineAt(this.p, at), l = this.p.lines[i], look = this.rows[i].el.lastElementChild;
+      let inner = l.end, n = l.kind === "code" ? null : l.nodes[l.nodes.length - 1];
+      while (n && n.k !== "text" && n.b === inner) { inner -= n.m; n = n.kids[n.kids.length - 1]; }
+      return inner < l.end && at >= inner && look && !look.classList.contains("on") ? {inner, end: l.end} : null;
+    }
+    goPast() {
+      const to = this.m.a === this.m.b ? this.past(this.m.a) : null;
+      if (to) this.m = {...this.m, a: to.end, b: to.end};
+      return !!to;
     }
 
     // The marks he is beside are shown, so the caret is always next to a letter that is there; the rest are hidden. While
@@ -343,16 +359,21 @@ export const installImpl = R => () => {
 
     before(e) {
       if (this.mine) return;
-      this.tapped = false;
-      const type = e.inputType || "";
+      const tapped = this.tapped, type = e.inputType || "";
       if (this.locked) { e.preventDefault(); return; }
       if (type === "historyUndo" || type === "historyRedo") { e.preventDefault(); this.back(type === "historyUndo" ? this.hist.undo() : this.hist.redo()); return; }
       if (type.startsWith("format")) { e.preventDefault(); return; }
       this.kind = type.startsWith("delete") ? "delete" : "type";
-      if (this.composing || e.isComposing || !e.cancelable) return;
+      if (this.composing || e.isComposing || !e.cancelable) { this.tapped = false; return; }
       this.selected();
+      this.tapped = false;
+      const out = tapped && !type.startsWith("delete") && this.goPast();
       this.hist.caret(this.m.a, this.m.b);
-      const {a, b} = this.m, p = this.p;
+      const {a, b} = this.m, p = this.p, last = tapped && a === b && type === "deleteContentBackward" ? this.past(a) : null;
+      if (last) { // he sees the word's last letter there, not the mark
+        e.preventDefault(); this.edit(R.replace(p, last.inner - R.lastLetter(p.text, last.inner), last.inner), "delete");
+        return;
+      }
       if (type === "insertParagraph" || type === "insertLineBreak") {
         e.preventDefault();
         if (a !== b) this.edit(R.replace(p, a, b, "\n"), "return");
@@ -394,7 +415,7 @@ export const installImpl = R => () => {
         }
         if (type === "insertReplacementText" && range && a !== b && range.startContainer === range.endContainer && isText(range.startContainer) && range.startContainer.parentElement.classList.contains("ln")) return; // a corrected word, alone on its line too
         const listStart = (l.kind === "bullet" || l.kind === "number") && l.body === l.end;
-        if (data == null || (a === b && !listStart) || (range && within(range) && a !== b && !hidden(range.startContainer))) return; // the browser's
+        if (data == null || (a === b && !listStart && !out) || (range && within(range) && a !== b && !hidden(range.startContainer))) return; // the browser's
         e.preventDefault();
         if (a === b) this.edit({at: a, del: 0, ins: data, caret: a + data.length}, "type");
         else this.edit(R.replace(p, a, b, R.normal(data)), "over");
@@ -433,7 +454,7 @@ export const installImpl = R => () => {
     }
 
     key(e) {
-      this.shift = e.shiftKey; this.tapped = false;
+      this.shift = e.shiftKey; if (/^(Arrow|Home|End)/.test(e.key)) this.tapped = false;
       if (this.locked || e.isComposing || e.keyCode === 229) return;
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (mod && !e.altKey && (k === "z" || (k === "y" && e.ctrlKey))) {
@@ -473,6 +494,7 @@ export const installImpl = R => () => {
       e.preventDefault();
       this.composing = null;
       this.selected();
+      if (this.tapped) { this.tapped = false; this.goPast(); }
       this.put(R.normal(t), this.m.a, this.m.b);
     }
 

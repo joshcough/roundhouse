@@ -15,10 +15,11 @@ public enum ShotText {
     /// "(screenshot: <path>)"
     public static func line(_ path: String) -> String { "(screenshot: \(path))" }
 
-    /// What Send sends: the note, then each shot's line. The box never holds any of it.
-    public static func outgoing(text: String, paths: [String]) -> String {
+    /// What Send sends: the note, then each shot's line. The box never holds any of it. `from`: by path, the inside of the
+    /// "(shot from: …)" line of a screenshot that joined the message (to-do #3266), right over its own picture's.
+    public static func outgoing(text: String, paths: [String], from: [String: String] = [:]) -> String {
         if paths.isEmpty { return text }
-        return (text.isEmpty ? "(screenshot only)" : text) + paths.map { "\n" + line($0) }.joined()
+        return (text.isEmpty ? "(screenshot only)" : text) + paths.map { p in (from[p].map { "\n(shot from: \($0))" } ?? "") + "\n" + line(p) }.joined()
     }
 
     private static let lineRE = try! NSRegularExpression(pattern: "\\n\\(screenshot: [^)]*\\)")

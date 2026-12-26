@@ -17,6 +17,14 @@ public enum CaptureWords {
     public static let sent = "Sent to Claude"
     public static let covered = "A password or code on the screen is covered in this picture."
     public static let noPicture = "No picture could be taken. Close this and tap Screenshot again."
+    public static let adding = "Adding to your message\u{2026}"
+    public static let added = "Added to your message"
+    public static let removed = "Screenshot taken off your message"
+    public static let full = "Screenshot not added: your message already has \(ShotText.max) pictures, the most it takes."
+    public static let noneAdded = "No picture could be taken. Your message is as it was."
+    public static func notAdded(_ why: String) -> String {
+        "Screenshot not added, but kept: " + (why == BridgeError.unreachable.words ? "your Mac is not answering. Is it on?" : why)
+    }
     public static func from(_ place: String) -> String { "From: " + place }
     /// It always goes to his Mac, so an "AI server" that is away is called that here.
     public static func notSent(_ why: String) -> String {
@@ -67,8 +75,8 @@ public enum CaptureWords {
     }
 }
 
-/// The one capture a window can have open: its picture, its note and how far the send is. It never touches the window's message
-/// box, its pictures or its reply.
+/// The one capture a window can have open: its picture, its note and how far the send is. The sheet never touches the window's
+/// message box, its pictures or its reply. With a message already in that box there is no sheet: the picture joins it (`Join`).
 @MainActor @Observable
 public final class CaptureToChat {
     public enum Phase: Equatable, Sendable {
@@ -94,6 +102,57 @@ public final class CaptureToChat {
         var path: String?
     }
 
+    /// A picture that joins the message he is writing (to-do #3266), and the line about it.
+    public struct Join: Equatable, Sendable {
+        public enum Phase: Equatable, Sendable {
+            case adding
+            /// In the message: its number among the box's pictures.
+            case added(UUID)
+            /// Not added, in words; `again`: the picture is kept and Try again adds it.
+            case failed(String, again: Bool)
+        }
+        public let id = UUID()
+        public var picture: ScreenPicture?
+        public var place: String
+        public var from: String
+        public var phase: Phase = .adding
+        /// The chat is in front of him: its thumbnail there says it, so no line unless there is more to say.
+        public var seen: Bool
+        public var words: String {
+            switch phase {
+            case .adding: return CaptureWords.adding
+            case .added: return CaptureWords.added + (picture?.covered == true ? ". " + CaptureWords.covered : "")
+            case .failed(let why, _): return why
+            }
+        }
+        public var shown: Bool {
+            switch phase {
+            case .adding: return !seen
+            case .added: return !seen || picture?.covered == true
+            case .failed: return true
+            }
+        }
+    }
+    /// The window's message box, as a capture sees it (AIWindowModel).
+    struct Box {
+        /// The rule: words or a picture are in it.
+        var joins: () -> Bool
+        var seen: () -> Bool
+        var add: (_ picture: Data, _ place: String, _ from: String, _ wanted: @MainActor () -> Bool) async -> Result<UUID?, Attachments.JoinFailure>
+        var remove: (UUID) -> Void
+        var holds: (UUID) -> Bool
+    }
+    @ObservationIgnored var box: Box?
+    public private(set) var join: Join?
+    /// How long "Added to your message" stays: the board's lineMs.
+    @ObservationIgnored public var lineStays: TimeInterval = 6
+    @ObservationIgnored private(set) var joinTask: Task<Void, Never>?
+    /// The button takes one now: not while the sheet is up, nor while the last one is on its way or was kept after a failure.
+    public var canTake: Bool {
+        guard shot == nil else { return false }
+        switch join?.phase { case .adding, .failed(_, again: true): return false; default: return true }
+    }
+
     public private(set) var shot: Shot?
     public private(set) var phase: Phase = .ready
     public var note = ""
@@ -117,17 +176,76 @@ public final class CaptureToChat {
     /// The sheet with this picture. Nothing leaves the device before Send. One at a time: a second tap is nothing.
     public func open(_ picture: ScreenPicture?, text: String? = nil) {
         guard shot == nil else { return }
+        let (place, from) = origin(picture, text)
+        note = ""; phase = .ready
+        shot = Shot(picture: picture, place: place, from: from)
+    }
+
+    private func origin(_ picture: ScreenPicture?, _ text: String?) -> (place: String, from: String) {
         let said = host.captureFrom?().trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let place = said.isEmpty ? host.appName : said
-        note = ""; phase = .ready
-        shot = Shot(picture: picture, place: place, from: CaptureWords.shotFrom(place, width: picture?.width ?? 0, height: picture?.height ?? 0, text: text))
+        return (place, CaptureWords.shotFrom(place, width: picture?.width ?? 0, height: picture?.height ?? 0, text: text))
+    }
+
+    /// The button's picture: into the message he is writing, or the sheet.
+    public func receive(_ picture: ScreenPicture?, text: String? = nil) {
+        guard canTake else { return }
+        guard let box, box.joins() else { open(picture, text: text); return }
+        let (place, from) = origin(picture, text)
+        join = Join(picture: picture, place: place, from: from, seen: box.seen())
+        guard picture != nil else { join?.phase = .failed(CaptureWords.noneAdded, again: false); letGoSoon(); return }
+        addJoin()
+    }
+
+    private func addJoin() {
+        guard let box, let j = join, let picture = j.picture else { return }
+        joinTask?.cancel()
+        joinTask = Task { [weak self] in
+            let r = await box.add(picture.data, j.place, j.from) { [weak self] in self?.join?.id == j.id }
+            guard let self, self.join?.id == j.id else { return }
+            switch r {
+            case .success(let id?): self.join?.phase = .added(id); self.letGoSoon()
+            case .success(nil): self.join = nil
+            case .failure(let f):
+                self.join?.phase = .failed(f.words, again: f.again)
+                if !f.again { self.letGoSoon() }
+            }
+        }
+    }
+
+    /// The line goes by itself, never one that keeps a picture.
+    private func letGoSoon() {
+        guard let id = join?.id else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((self?.lineStays ?? 0) * 1_000_000_000))
+            if self?.join?.id == id { self?.join = nil }
+        }
+    }
+
+    /// Undo (only that picture is taken off), Discard, or the line put away.
+    public func undoJoin() {
+        if case .added(let id) = join?.phase { box?.remove(id) }
+        join = nil
+    }
+    public func retryJoin() {
+        guard case .failed(_, again: true) = join?.phase else { return }
+        join?.phase = .adding
+        addJoin()
+    }
+    /// Still in the box: Undo has something to take off (not once the message is sent).
+    public var canUndoJoin: Bool {
+        switch join?.phase {
+        case .adding: return true
+        case .added(let id): return box?.holds(id) ?? false
+        default: return false
+        }
     }
 
     #if canImport(UIKit)
     /// The button: the picture is taken now, before anything opens.
     public func take(text: DynamicTypeSize = .large) {
-        guard shot == nil else { return }
-        open(ScreenCapture.window(), text: CaptureWords.textSize(text))
+        guard canTake else { return }
+        receive(ScreenCapture.window(), text: CaptureWords.textSize(text))
     }
     #endif
 

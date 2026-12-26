@@ -37,13 +37,13 @@ public final class TerminalChat {
     /// POSTs `"<context>...</context>\n\n" + "[<appName>] " + words + screenshot lines`. The record keeps the raw words
     /// and the screenshot lines. On failure the message is taken back out.
     @discardableResult
-    public func send(_ words: String, shots: [String] = [], replyTo: ReplyRef? = nil) async -> Outcome {
+    public func send(_ words: String, shots: [String] = [], from: [String: String] = [:], replyTo: ReplyRef? = nil) async -> Outcome {
         let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sending else { return .failed(words: "a message is still being sent") }
         guard !trimmed.isEmpty || !shots.isEmpty else { return .failed(words: "nothing to send") }
         sending = true
         defer { sending = false }
-        let outgoing = ShotText.outgoing(text: trimmed, paths: shots)
+        let outgoing = ShotText.outgoing(text: trimmed, paths: shots, from: from)
         let msg = ChatMessage(role: .user, text: outgoing, replyTo: replyTo)
         messages.append(msg)
         persist()

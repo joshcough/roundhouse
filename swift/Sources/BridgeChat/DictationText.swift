@@ -60,7 +60,7 @@ public enum DictationText {
         guard isRestart(previous: segments[at], next: text) else {
             // only the tail of what is shown, sent again: not a revision (a revision keeps the start), and replacing lost the start
             if words(text).count >= minFold, let i = find(segments[at], text), i > 0 { return }
-            segments[at] = text
+            segments[at] = keepingStart(of: segments[at], in: text)
             for k in stride(from: at - 1, through: first, by: -1)
             where words(segments[k]).count >= minFold && find(text, segments[k]) != nil {
                 segments.remove(at: k)
@@ -82,6 +82,56 @@ public enum DictationText {
         let h = words(hay), n = words(needle)
         guard !n.isEmpty, n.count <= h.count else { return nil }
         return (0...(h.count - n.count)).first { i in n.indices.allSatisfy { same(h[i + $0], n[$0]) } }
+    }
+
+    // MARK: no word lost (to-do #2728)
+
+    /// `next` replaces `was`, both about the same speech; when `next` only begins later ("wanna buy a pack" for "I don't wanna
+    /// buy"), the words before it are kept in front. Anything else is a revision and stands as it is: so does one that drops a
+    /// word said twice ("the the board") or an "um".
+    public static func keepingStart(of was: String, in next: String) -> String {
+        let a = tokens(was), b = tokens(next)
+        guard a.count >= 2, b.count >= 2 else { return next }
+        for i in 1..<a.count {
+            let n = min(a.count - i, b.count)
+            guard n >= 2 || a[i].word.count >= 3, (0..<n).allSatisfy({ same(a[i + $0].word, b[$0].word) }) else { continue }
+            let lead = a[..<i].map { $0.word }
+            if lead == b.prefix(i).map({ $0.word }) || lead.allSatisfy(fillers.contains) { return next }
+            return String(was[..<a[i].range.lowerBound]) + String(next[b[0].range.lowerBound...])
+        }
+        return next
+    }
+    private static let fillers: Set<String> = ["uh", "um", "er", "ah", "hm", "hmm", "mm"]
+
+    /// The words of `was` after the last ones it shares with `next` (a result that settled only its beginning); nil when none.
+    static func rest(of was: String, after next: String) -> String? {
+        let a = tokens(was), b = tokens(next).suffix(3).map { $0.word }
+        guard !b.isEmpty, a.count > b.count else { return nil }
+        for i in stride(from: a.count - b.count, through: 0, by: -1) where b.indices.allSatisfy({ same(a[i + $0].word, b[$0]) }) {
+            return i + b.count < a.count ? String(was[a[i + b.count].range.lowerBound...]) : nil
+        }
+        return nil
+    }
+
+    /// `next` without the words it heard again from the end of `before`: the two were given the same second of sound at a hand-over.
+    /// A word cut in two there ("ment" of "segment") goes with them.
+    static func withoutOverlap(_ next: String, after before: String, most: Int = 6) -> String {
+        let a = tokens(before).suffix(most + 1).map { $0.word }, b = tokens(next)
+        for cut in [0, 1] {
+            guard b.count > cut else { break }
+            for k in stride(from: min(most, a.count, b.count - cut), through: 1, by: -1) {
+                let tail = Array(a.suffix(k))
+                guard (0..<k).allSatisfy({ tail[$0] == b[cut + $0].word }) else { continue }
+                if cut == 1 { guard a.count > k, a[a.count - k - 1].hasSuffix(b[0].word) else { continue } }
+                return cut + k < b.count ? String(next[b[cut + k].range.lowerBound...]) : ""
+            }
+        }
+        return next
+    }
+
+    /// Segments of one dictation in order; an entry in `overlapped` heard the end of the one before it again.
+    public static func join(_ segments: [String], overlapped: Set<Int>) -> String {
+        segments.indices.reduce("") { merge(base: $0, partial: overlapped.contains($1) ? withoutOverlap(segments[$1], after: $0) : segments[$1]) }
     }
 
     // MARK: clean-up of the heard text (#1320 plan, phase 1)

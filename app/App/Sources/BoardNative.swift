@@ -92,7 +92,7 @@ enum BoardNative {
     /// The script that hands `e` to the page: a CustomEvent on window whose detail is a JSONSerialization object literal
     /// (the only way text gets into the script; U+2028 / U+2029 escaped for older parsers).
     static func script(_ e: Event) -> String {
-        let d: [String: Any] = ["kind": "dictation", "listening": e.listening, "refining": e.refining, "note": e.note,
+        let d: [String: Any] = ["kind": "dictation", "listening": e.listening, "starting": e.starting, "refining": e.refining, "note": e.note,
                                 "was": e.was.map { $0 as Any } ?? NSNull(), "text": e.text.map { $0 as Any } ?? NSNull()]
         let data = (try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])) ?? Data("{}".utf8)
         let json = String(decoding: data, as: UTF8.self)
@@ -271,6 +271,8 @@ final class BoardDictation {
     @ObservationIgnored private var limit: Task<Void, Never>?
     /// Story #323: this dictation is hands-free's (no clip, no Mac pass).
     @ObservationIgnored private(set) var handsFree = false
+    /// To-do #2728: Speak tapped while the last words of the dictation before were still coming: it begins once they are in.
+    @ObservationIgnored private var next: (draft: String, shown: String, audio: DictationAudio?, handsFree: Bool)?
     /// Is a start waiting on its way (the permission alerts)? Hands-free keeps going through the inactive scene then.
     var isStarting: Bool { starting }
     /// Story #323: the words heard so far, cleaned as a stopped dictation's are.
@@ -302,9 +304,23 @@ final class BoardDictation {
 
     /// Story #323: `audio` and `handsFree` are hands-free's: its own session and engine (echo cancelled), and never the
     /// Mac's pass (no clip is kept, none leaves the device, a turn is not held up).
+    ///
+    /// To-do #2728: a start while one is on is the page saying its box changed under the tap (the keyboard's autocorrect settles
+    /// when the box loses it): the words go after the box as it is now, or the page would refuse every one of them. A start
+    /// while the last words of the one before are still coming waits for them.
     func start(draft: String, audio: DictationAudio? = nil, handsFree: Bool = false) {
-        guard engine.state != .listening else { return }
+        if engine.state == .listening || (starting && next == nil) {
+            if let p = part, p.base == shown, draft != shown { part = DictatedPart(generation: p.generation, base: draft); shown = draft }
+            return
+        }
         guard inFront() else { BoardNative.log.notice("dictation start refused: the app is not in front"); return }
+        if engine.finishing {
+            next = (draft, shown, audio, handsFree)
+            starting = true
+            changed()
+            return
+        }
+        next = nil
         self.handsFree = handsFree
         engine.words = DictationWords.list(host: host.dictationWords())
         engine.recordsClip = handsFree ? false : refiner.begin(allowed: host.dictationUsesMac)
@@ -326,6 +342,11 @@ final class BoardDictation {
     /// Stop: listening ends; the words heard are cleaned up; the clip goes to the Mac.
     func stop() {
         limit?.cancel(); limit = nil
+        if next != nil {   // the next one had not begun: the words of the one before still land
+            next = nil; starting = false
+            changed(always: true)
+            return
+        }
         if starting && engine.state != .listening {   // a start still on its way: it never comes on (C3-3)
             starting = false
             engine.stop()
@@ -333,13 +354,18 @@ final class BoardDictation {
             refiner.cancel()
             open = false
             part = nil
-            changed()
+            changed(always: true)   // a Send may be waiting for this
             return
         }
         guard engine.state == .listening else { return }
+        let gen = refiner.generation
+        engine.onAudioEnd = { [weak self] in   // the clip is whole once the microphone is off, a moment after the tap (to-do #2728)
+            guard let self, self.refiner.generation == gen else { return }
+            let clip = self.engine.takeClip()
+            if !self.handsFree { self.refiner.submit(clip: clip, apple: self.engine.partial, words: self.engine.words, app: self.host.appId) }   // story #323: never the Mac's pass
+            self.changed()
+        }
         engine.finish()
-        if handsFree { _ = engine.takeClip(); changed(); return }   // story #323: never the Mac's pass
-        refiner.submit(clip: engine.takeClip(), apple: engine.partial, words: engine.words, app: host.appId)
         changed()
     }
 
@@ -349,6 +375,8 @@ final class BoardDictation {
         limit?.cancel(); limit = nil
         let was = engine.state == .listening || starting
         starting = false
+        next = nil
+        engine.onAudioEnd = nil
         engine.stop()
         _ = engine.takeClip()
         if was || refiner.refining { refiner.cancel() }
@@ -362,23 +390,34 @@ final class BoardDictation {
 
     private func observe() {
         withObservationTracking {
-            _ = engine.partial; _ = engine.state; _ = engine.finishing; _ = refiner.phase
+            _ = engine.partial; _ = engine.state; _ = engine.finishing; _ = engine.missed; _ = refiner.phase
         } onChange: { [weak self] in
             Task { @MainActor in self?.changed(); self?.observe() }
         }
     }
 
     /// The engine or the refiner moved: the box (Apple's words, fixed up while listening, cleaned once ended) and the state.
-    private func changed() {
+    private func changed(always: Bool = false) {
+        if let n = next, !engine.finishing {   // the last words of the one before are in the box: now this one
+            next = nil; starting = false
+            emitBox(on: false)
+            start(draft: n.draft == n.shown ? shown : n.draft, audio: n.audio, handsFree: n.handsFree)
+            return
+        }
         let on = engine.state == .listening
         if on { starting = false }
-        if engine.state != .idle && engine.state != .listening { starting = false }   // denied, unavailable, failed
+        if engine.state != .idle && engine.state != .listening, next == nil { starting = false }   // denied, unavailable, failed
         if listening != on { listening = on }
         measure(on: on)
+        emitBox(on: on, always: always)
+    }
+
+    /// The state and the box, as they are now, to the page.
+    private func emitBox(on: Bool, always: Bool = false) {
         // to-do #3047: also while the recognizer's own last words are on their way after Stop, so a message sent then waits for
         // them: it used to go at once with whatever was heard so far (cut short, or a first guess the final result corrects)
         let settling = refiner.phase == .refining || (engine.finishing && !handsFree)
-        var e = BoardNative.Event(listening: on, refining: settling && open, note: note)
+        var e = BoardNative.Event(listening: on, starting: starting && !on, refining: settling && open, note: note)
         if open, var p = part {
             let fix = host.dictationFixUps
             let heard = on ? DictationText.fixUp(engine.partial, extra: fix) : DictationText.clean(engine.partial, extra: fix)
@@ -387,14 +426,14 @@ final class BoardDictation {
             }
             part = p
         }
-        emit(e)
+        emit(e, always: always)
     }
 
     /// The Mac's words for dictation `gen` replace the dictated part (the page keeps them only while its box is unchanged).
     private func macText(_ gen: Int, _ raw: String) {
         guard open, var p = part else { return }
-        let clean = DictationText.clean(raw, extra: host.dictationFixUps)
-        var e = BoardNative.Event(listening: engine.state == .listening, refining: false, note: note)
+        let clean = DictationText.keepingStart(of: heardText(), in: DictationText.clean(raw, extra: host.dictationFixUps))   // to-do #2728: never without the first words Apple's had
+        var e = BoardNative.Event(listening: engine.state == .listening, starting: starting && engine.state != .listening, refining: false, note: note)
         if let d = p.mac(clean, generation: gen, draft: shown), d != shown { e.was = shown; e.text = d; shown = d }
         part = p
         emit(e)
@@ -405,13 +444,15 @@ final class BoardDictation {
         case .denied: return "Speech recognition is off. Turn it on in Settings."
         case .unavailable: return "Speech recognition is not available right now."
         case .failed(let m): return m
-        default: return ""   // a Mac that did not answer leaves Apple's words without a line (#723)
+        // to-do #2728: what may be missing, in plain words (not in hands-free, where a line ends the session)
+        default: return handsFree ? "" : engine.missed   // a Mac that did not answer leaves Apple's words without a line (#723)
         }
     }
 
     /// Sends a state change once, and every change of the box, through the pacer (one on its way to the page at a time).
-    private func emit(_ e: BoardNative.Event) {
-        if e.text == nil, e.listening == last.listening, e.refining == last.refining, e.note == last.note { return }
+    /// `always`: the page waits for this answer, changed or not.
+    private func emit(_ e: BoardNative.Event, always: Bool = false) {
+        if !always, e.text == nil, e.starting == last.starting, e.listening == last.listening, e.refining == last.refining, e.note == last.note { return }
         last = e
         pacer.send(e)
     }

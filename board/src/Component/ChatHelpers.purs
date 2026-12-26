@@ -625,9 +625,10 @@ short t =
 
 -- | The app's dictation (docs/plans/2026-12-11-native-shell.md, step 4): the box the event writes, or Nothing to leave
 -- | it alone. Only while the box is still exactly the one the app last wrote (`was`): once he typed, his edit wins.
-dictatedDraft :: String -> { was :: Maybe String, text :: Maybe String } -> Maybe String
-dictatedDraft draft e = case e.was, e.text of
-  Just w, Just t | w == draft && t /= draft -> Just t
+-- | To-do #2728: or the one it last wrote here (`dictated`): an update that never came must not have every later one refused.
+dictatedDraft :: { draft :: String, dictated :: Maybe String } -> { was :: Maybe String, text :: Maybe String } -> Maybe String
+dictatedDraft b e = case e.was, e.text of
+  Just w, Just t | (w == b.draft || b.dictated == Just b.draft) && t /= b.draft -> Just t
   _, _ -> Nothing
 
 -- | P3-R1 / C3-2: what Send does while the app's dictation is on. The box is still what the app last wrote: hold the

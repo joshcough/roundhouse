@@ -4,11 +4,28 @@ import Speech
 import os
 import BridgeChat
 
+/// One result of a live engine: the words, and the stretch of sound they are about (seconds since its first buffer).
+struct LiveResult: Sendable {
+    var text: String
+    var final = false
+    var start: Double?
+    var end: Double?
+}
+
+/// A live engine as SpeechDictation drives it (`LiveSession`; to-do #2728: a scripted one in the tests).
+protocol LiveFeed: AnyObject, Sendable {
+    /// Asked for once. Ends after `finish`'s last words, or with the error that stopped the engine.
+    func results() -> AsyncThrowingStream<LiveResult, Error>
+    func append(_ b: AVAudioPCMBuffer)
+    func finish() async
+    func cancel()
+}
+
 /// Story #281: iOS 26's live engine for one dictation. SpeechAnalyzer with the keyboard's DictationTranscriber
 /// (`progressiveLongDictation`: volatile results as the words are said, punctuation, one session for any length), fed the
 /// microphone tap's buffers converted to the analyzer's format. On the device only, like the old engine with the switch on.
 @available(iOS 26, macOS 26, *)
-final class LiveSession: @unchecked Sendable {
+final class LiveSession: LiveFeed, @unchecked Sendable {
     private static let log = Logger(subsystem: "BridgeChat", category: "dictation")
     static let locale = Locale(identifier: "en-US")
 
@@ -66,6 +83,22 @@ final class LiveSession: @unchecked Sendable {
             return nil
         }
         return LiveSession(transcriber: t, analyzer: a, format: f, input: input)
+    }
+
+    func results() -> AsyncThrowingStream<LiveResult, Error> {
+        let results = transcriber.results
+        return AsyncThrowingStream { c in
+            let t = Task {
+                do {
+                    for try await r in results {
+                        c.yield(LiveResult(text: String(r.text.characters), final: r.isFinal, start: r.range.start.isNumeric ? r.range.start.seconds : nil,
+                                           end: r.range.end.isNumeric ? r.range.end.seconds : nil))
+                    }
+                    c.finish()
+                } catch { c.finish(throwing: error) }
+            }
+            c.onTermination = { _ in t.cancel() }
+        }
     }
 
     /// From the microphone tap (its thread): converted and queued for the analyzer.

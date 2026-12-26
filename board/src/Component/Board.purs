@@ -111,6 +111,7 @@ import Component.AgentsPanel as AgentsPanel
 import Component.BoardHelpers (ChatKey(..), Pane(..), Poll(..), Problem(..), View, ViewIn, boardView, changeWords, questionsParts, chatKey, grip, gripDrag, lanePane, nextPolls, paneLane, paneName, paneSlug, parsePane, parseRoute, pastSlop, problemNotice, startProblem, tabAfterHide, tokenProblem)
 import Component.Lanes (Dir(..), Lane(..), Layout, canHideTab, hideTab, showTab, tabsOffOf, capacity, graphLanes, graphOn, hide, keyStep, laneName, laneSlug, move, resetWidth, setGraph, showLane)
 import Component.Lanes as Lanes
+import Component.Menu as Menu
 import Component.Dock (Dock, Edge(..), Target(..), dividers, edgeName, edgeSlug, evenAt, preview, rects)
 import Component.Dock as Dock
 import Component.DockAuto (Autos, autoOn, bucket, decodeAutos, drawnDock, encodeAutos, fits)
@@ -1186,14 +1187,12 @@ laneBar s =
 projectPicker :: forall w. State -> HH.HTML w Action
 projectPicker s =
   let
-    isSel = projectPicked s
-    face = projectFace s
+    at = find (projectPicked s) (projectEntries s)
   in
     HH.label [ cls [ "proj-pick", clsIf (Proj.narrowed s.project) "on" ], HP.title "Show one project's to-dos, work, changes and stories" ]
       [ HH.span [ cls [ "proj-word" ] ] [ HH.text "Project" ]
-      , HH.span [ cls [ "proj-face" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text face ] -- to-do #2306: a phone draws this at the tabs' 14 px over the 16 px select (iOS zooms a smaller one)
-      , HH.select [ cls [ "proj-select" ], HE.onValueChange SetProject, testId "board.project", HP.attr (HH.AttrName "aria-label") "Project: show one project on every panel" ]
-          (map (\e -> HH.option [ HP.value e.value, HP.selected (isSel e), HP.title e.full ] [ HH.text e.label ]) (projectEntries s))
+      , Menu.pick (Menu.saying "Project" (maybe "" _.value at) "board.project") { look = [ "proj-select" ] } SetProject
+          (map (\e -> Menu.whole e.full (Menu.row e.value e.label)) (projectEntries s))
       ]
 
 projectPicked :: State -> Proj.Entry -> Boolean
@@ -4751,7 +4750,7 @@ captureJoin a r = do
   let
     seen = chatSeenOf s
     j = Capture.joined { got: isJust r.file, room: room s.shots, hint: r.hint, chatSeen: seen }
-  H.modify_ _ { captureAsked = Nothing, captureFor = Nothing }
+  H.modify_ \st -> (closePopovers st) { captureAsked = Nothing, captureFor = Nothing, workFiltersOpen = false }
   n <- case r.file of
     Just f | j.take -> Just <$> addPictureAs (\n url -> joining n url (Capture.placeFrom a.origin) (Capture.shotFrom a.origin)) f
     _ -> pure Nothing
@@ -4799,6 +4798,7 @@ captureShow a r = do
   when (s.dictIn == InBox && (s.listening || gettingReady s)) (liftEffect (Native.post (dictationMessage "stop" "")))
   H.modify_ \st -> (closePopovers st)
     { shotN = n
+    , workFiltersOpen = false -- it is in the picture (to-do #3383)
     , captureAsked = Nothing
     , captureLeaving = false
     , captureFor = Just a

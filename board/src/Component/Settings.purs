@@ -50,6 +50,7 @@ import Prelude
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingGroups, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
+import Component.Menu as Menu
 import Component.WatchersSettings (GitlabHostField, OwnUi, glabWords, hostLogin, watcherNameOn, watchersBody)
 import Web.UIEvent.KeyboardEvent as KE
 import Bridge.Types.CodeHost (CodeHost)
@@ -295,7 +296,8 @@ sheetWith :: forall w. Maybe Camera -> SettingsView -> HH.HTML w Action
 sheetWith camera v =
   HH.div [ cls [ "settings" ], testId "board.settings", HP.attr (HH.AttrName "role") "dialog", HP.attr (HH.AttrName "aria-modal") "true", HP.attr (HH.AttrName "aria-label") "Settings" ]
     [ HH.div [ cls [ "settings-panel" ] ]
-        [ HH.div [ cls [ "settings-head" ], HP.id "settings-top" ]
+        [ HH.div [ HP.id "settings-top" ] [] -- where a page starts: the head under it stays in view (to-do #3383)
+        , HH.div [ cls [ "settings-head" ] ]
             [ HH.h2_ [ HH.text "Settings" ]
             , if unpaired v.shell then HH.text "" else beside camera "settings" $ HH.button [ HP.id "settings-close", cls [ "chip", "settings-close" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleSettings, testId "board.settingsClose", HP.attr (HH.AttrName "aria-label") "Close settings" ] [ HH.text "Close" ]
             ]
@@ -874,12 +876,8 @@ bridgeSection v = { id: "bridge", title: "", body }
               -- to-do #517: a few choices, the saved value among them even when it is not one of them
               HH.label [ cls [ "settings-pick" ] ]
                 [ HH.span [ cls [ "settings-pick-label" ] ] [ HH.text s.label ]
-                , HH.select
-                    [ HP.disabled (locked b s)
-                    , HE.onValueChange \t -> BridgeSeconds s.key (fromMaybe s.seconds (Int.fromString t))
-                    , testId ("board.bridgeSeconds." <> s.key)
-                    ]
-                    (map (\n -> HH.option [ HP.value (show n), HP.selected (n == s.seconds) ] [ HH.text (secondsText n) ]) (secondsChoices s))
+                , Menu.pick (Menu.saying s.label (show s.seconds) ("board.bridgeSeconds." <> s.key)) { off = locked b s } (\t -> BridgeSeconds s.key (fromMaybe s.seconds (Int.fromString t)))
+                    (map (\n -> Menu.row (show n) (secondsText n)) (secondsChoices s))
                 ]
             _ ->
               HH.div [ cls [ "bridge-row", "bridge-url" ] ]

@@ -46,7 +46,7 @@ test("#2251: on a phone Project and All | Starred share the lane bar's row and t
   assert.ok(has(phone, ".board:has(.tabs .bar-chat-mode) .pane.p-chat .lane-head", /display:\s*none/), "the lane head only when the bar has All | Starred");
   assert.ok(has(phone, ".tabs .bar-chat-mode", /margin-left:\s*auto/), "All | Starred at the right of the row");
   assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-pick", /min-width:\s*9\.5em/) && has(phone, ".tabs:has(.bar-chat-mode) .proj-pick", /flex:\s*1 1 0/), "the picker takes the row's room, never squeezed onto the tabs' row");
-  assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-select", /min-width:\s*0/) && has(phone, ".tabs:has(.bar-chat-mode) .proj-select", /text-overflow:\s*ellipsis/), "a long project name gives way, not All | Starred");
+  assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-select", /min-width:\s*0/) && /(^|\})\s*\.pick-face\s*\{[^}]*text-overflow:\s*ellipsis/.test(css), "a long project name gives way, not All | Starred");
   assert.ok(has(phone, ".board:has(#composer:focus) .tabs .bar-chat-mode", /display:\s*none/), "it steps aside while he types, as Project does (#2010)");
   // UI review round 1: the word Project stays at 320 at the default size (the menu read as Jira's); only the larger
   // sizes at 360 px and under drop it, where the menu, its word and All / Starred cannot share a row

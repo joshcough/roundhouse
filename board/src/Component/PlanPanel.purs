@@ -25,6 +25,7 @@ import Data.Int as Int
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
 import Component.GraphPanel as GraphPanel
+import Component.Menu as Menu
 import Component.PlanHelpers (PlanFilter, PlanState, StoryTag, aheadLine, aheadOfBlocker, blockedLine, closedWithOpen, findStory, flagWords, gripId, groups, moveBtnId, inProgress, liveWork, numberOf, onLink, orderOf, planCount, progress, progressText, repoOf, shortRef, stateWord, storyRepos, whoLine, workReply, workStories, workTodos)
 import Component.PlanList as PL
 import Component.View (button, empty, testId)
@@ -237,8 +238,8 @@ render p =
       HH.div [ cls [ "plan-graph-ask" ], testId "ai.plan.graph.ask" ]
         ( [ HH.label [ cls [ "plan-graph-ask-pick" ] ]
               [ HH.span [ cls [ "dim" ] ] [ HH.text "Ask Claude about " ]
-              , HH.select [ cls [ "plan-ask-pick" ], HP.id "plan-ask-pick", HE.onValueChange (\r -> PlanAskOpen r Nothing), testId "ai.plan.graph.ask.pick" ]
-                  ([ HH.option [ HP.value "", HP.selected (isNothing at) ] [ HH.text "Choose a story" ] ] <> map (\s -> HH.option [ HP.value s.ref, HP.selected (at == Just s.ref) ] [ HH.text (shortRef s.ref <> " " <> s.title) ]) shown)
+              , Menu.pick (Menu.saying "Ask Claude about" (fromMaybe "" at) "ai.plan.graph.ask.pick") { face = "Choose a story", look = [ "plan-ask-pick" ], id = "plan-ask-pick" } (\r -> PlanAskOpen r Nothing)
+                  (map (\s -> Menu.row s.ref (shortRef s.ref <> " " <> s.title)) shown)
               ]
           ]
             <> PL.askBox "ai.plan.graph.askbox" v

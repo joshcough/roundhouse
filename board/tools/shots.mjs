@@ -2031,7 +2031,7 @@ async function keyboardRun(port, out) {
       const d = await js(STATE);
       say(!d.typing && d.top > 0 && d.tabs > 0 && d.laneHead > 0 && d.hf > 0, `${w}: keyboard down, the header, lane bar, All / Starred and Hands-free show (log ${d.log} of ${d.inner} px)`, d);
       const hf = await js(HF_SWITCH);
-      say(hf && !hf.disabled && !/Waiting/.test(hf.row), `${w}: the bridge has answered, so Hands-free can be switched on`, hf);
+      say(hf && !hf.disabled && !/not answered/.test(hf.row), `${w}: the bridge has answered, so Hands-free can be switched on`, hf);
       await shot(`kb-${w}-1-down.png`);
       await tap("#composer"); await size(w, up, true);
       const u = await js(STATE);
@@ -2070,7 +2070,7 @@ async function keyboardRun(port, out) {
       await open(w, h, touch);
       const before = await js(STATE);
       const hf = await js(HF_SWITCH);
-      say(hf && !hf.disabled && !/Waiting/.test(hf.row), `${what}: Hands-free can be switched on`, hf);
+      say(hf && !hf.disabled && !/not answered/.test(hf.row), `${what}: Hands-free can be switched on`, hf);
       if (w > 500) {
         // the line before Project: as far from the last tab's word as from "Project"
         const g = await js(`(() => { const p = document.querySelector(".proj-pick"), t = [...document.querySelectorAll(".tabs .tab")].pop(), l = p.getBoundingClientRect().left; return {line: getComputedStyle(p).borderLeftWidth, before: Math.round(l - t.getBoundingClientRect().right + parseFloat(getComputedStyle(t).paddingRight)), after: Math.round(p.querySelector(".proj-word").getBoundingClientRect().left - l)}; })()`);

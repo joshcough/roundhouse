@@ -45,7 +45,7 @@ test("#3256: not seen when it is not drawn, covered, scrolled away, under the ke
 });
 
 test("#3256: both of the page's Stops are marked, and the app's page answers", () => {
-  assert.match(chat, /"data-mic-stop"\) \(if p\.listening then "1" else "0"\)/, "Speak's Stop, only while it listens");
+  assert.match(chat, /"data-mic-stop"\) \(if dictating then "1" else "0"\)/, "Speak's Stop, only while it listens");
   assert.match(chat, /"data-mic-stop"\) \(if r\.on then "1" else "0"\)/, "hands-free's");
   assert.match(read("board/src/Main.purs"), /when app Native\.installStopSeen/);
   assert.match(read("app/App/Sources/BoardShell.swift"), /typeof nrStopSeen === \\?"function\\?" && nrStopSeen\(\) === true/, "the name the app asks for");
@@ -55,7 +55,7 @@ test("#3256: hands-free is one round 44 px button beside Speak: a name, on or of
   const fn = chat.slice(chat.indexOf("handsFreeButton ::"), chat.indexOf("handsFreeLine ::"));
   assert.match(fn, /Nothing -> HH\.text ""/, "not offered: nothing at all");
   assert.match(fn, /HandsFreeToggle/); assert.match(fn, /role"\) "switch"/); assert.match(fn, /aria-checked"\) \(if r\.on then "true" else "false"\)/);
-  assert.match(fn, /HP\.disabled \(not r\.on && not r\.canStart\)/); assert.match(fn, /"Hands-free: " <> r\.why/, "why it cannot come on yet is in its spoken name");
+  assert.match(fn, /aria-disabled"\) \(if r\.on \|\| r\.canStart then "false" else "true"\)/); assert.doesNotMatch(fn, /HP\.disabled/, "a tap still answers, with why"); assert.match(fn, /"Hands-free: " <> r\.why/, "why it cannot come on yet is in its spoken name");
   assert.match(fn, /\[ handsFreeIcon r\.on \]/, "another picture when on");
   assert.doesNotMatch(fn, /HH\.text "[^"]/, "no words in it");
   assert.match(css, /\.hf-round \{[^}]*width: 44px; height: 44px;[^}]*border-radius: 50%/);

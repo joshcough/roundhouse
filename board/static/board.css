@@ -1372,15 +1372,16 @@ button.attach:disabled { opacity: .5; cursor: default; }
    when the app offers it. Off: a sound wave; on: the accent fill and a stop square, never colour alone. 44 px. What the
    loop is doing is one short line over the box, only while it is on. */
 .hf-round { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--grid); border-radius: 50%; background: var(--panel2); color: var(--text); cursor: pointer; }
-@media (hover: hover) { .hf-round:hover:not(:disabled) { border-color: var(--accent); } }
+@media (hover: hover) { .hf-round:hover:not(.idle) { border-color: var(--accent); } }
 .hf-round:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.hf-round:disabled { color: var(--dim); cursor: default; }
+.hf-round.idle { color: var(--dim); cursor: default; }
 .hf-round.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .hf-line { margin-bottom: 6px; font-weight: 600; overflow-wrap: anywhere; }
 .chat.hf-on .cq { counter-reset: hf-opt; }
 .chat.hf-on .cq .option .opt-label::before { counter-increment: hf-opt; content: counter(hf-opt) ". "; color: var(--accent); font-weight: 700; }
 /* In the app the composer's buttons are touch targets: at least 44 pt (the style guide) */
 .nr-app .compose-row .attach, .nr-app .compose-row .speak, .nr-app .compose-row .send { min-height: 44px; min-width: 44px; }
+.nr-app .compose-row .speak { min-width: calc(3.1em + 22px); } /* Speak, Wait… and Stop are one width: nothing beside it moves (to-do #3256) */
 /* #39: with Speak beside it the box kept about 115 px in a narrow lane (four lanes on an iPad in landscape, Chat ~340 px).
    Below 470 px of composer the box takes the whole first line and the clip, Speak and Send sit under it (Send at the
    right), words kept. Measured by board/tools/shots.mjs --composer. */

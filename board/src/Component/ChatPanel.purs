@@ -150,10 +150,11 @@ handsFreeButton = case _ of
   Nothing -> HH.text ""
   Just r ->
     HH.button
-      [ cls [ "hf-round", clsIf r.on "on" ]
+      [ cls [ "hf-round", clsIf r.on "on", clsIf (not r.on && not r.canStart) "idle" ]
       , HP.type_ HP.ButtonButton
       , HE.onClick \_ -> HandsFreeToggle
-      , HP.disabled (not r.on && not r.canStart)
+      -- drawn as disabled while it cannot come on, but a tap still answers, with why in words in its line (as Send's does)
+      , HP.attr (HH.AttrName "aria-disabled") (if r.on || r.canStart then "false" else "true")
       , HP.attr (HH.AttrName "role") "switch"
       , HP.attr (HH.AttrName "aria-checked") (if r.on then "true" else "false")
       , HP.attr (HH.AttrName "aria-label") (if r.on || r.canStart || r.why == "" then "Hands-free" else "Hands-free: " <> r.why)
@@ -269,17 +270,17 @@ render p =
                     , testId "ai.chat.attach.input"
                     ]
                 ]
-            , if p.speak && not hfOn then   -- story #323 UI review 7: hands-free has its own button, which is its Stop
+            , if p.speak then   -- to-do #3256 UI review: disabled while hands-free is on (that button is its Stop), never gone: the button beside it stays put
                 HH.button
                   -- to-do #3072: after a Reply, with nothing written yet, Speak is the next thing to tap
-                  [ cls [ "speak", clsIf p.listening "on", clsIf (isJust p.about && not p.listening && not p.starting && trim p.draft == "" && null p.shots) "next" ]
+                  [ cls [ "speak", clsIf dictating "on", clsIf (isJust p.about && not p.listening && not p.starting && trim p.draft == "" && null p.shots) "next" ]
                   , HP.type_ HP.ButtonButton
                   , HE.onClick \_ -> MicToggle
                   , HP.disabled (p.starting || p.sending || hfOn || (not p.listening && length p.draft > maxDraft)) -- P3-R3: past the start's cap nothing would match; C3-2: not while a send waits
-                  , HP.title (if p.listening then "Stop dictation" else if p.starting then "The microphone is coming on" else "Dictate a message")
+                  , HP.title (if dictating then "Stop dictation" else if hfOn then "Hands-free is on" else if p.starting then "The microphone is coming on" else "Dictate a message")
                   , HP.attr (HH.AttrName "aria-label") speakWord -- the name is the word shown
-                  , HP.attr (HH.AttrName "aria-pressed") (if p.listening then "true" else "false")
-                  , HP.attr (HH.AttrName "data-mic-stop") (if p.listening then "1" else "0") -- to-do #3256: the page's Stop (Bridge/Native.js stopSeen)
+                  , HP.attr (HH.AttrName "aria-pressed") (if dictating then "true" else "false")
+                  , HP.attr (HH.AttrName "data-mic-stop") (if dictating then "1" else "0") -- to-do #3256: the page's Stop (Bridge/Native.js stopSeen)
                   , testId "ai.chat.speak"
                   ]
                   [ micIcon, HH.text speakWord ]
@@ -343,7 +344,8 @@ render p =
       ]
   troubles = trayTroubles p.now p.shots
   -- to-do #2728: "Wait…" until the app really keeps the sound: a word said before that is lost
-  speakWord = if p.listening then "Stop" else if p.starting then "Wait…" else "Speak"
+  dictating = p.listening && not (maybe false _.on p.handsFree) -- hands-free listens with the same events
+  speakWord = if dictating then "Stop" else if p.starting then "Wait…" else "Speak"
   hint = if p.listening then "Listening… speak now" else if p.starting then "Getting the microphone ready…" else "Message Claude"
   hasFailedPic = Data.Array.any (\t -> t.key == "failed") troubles
   heldByPic = p.sendError == Just pictureFailed

@@ -120,7 +120,7 @@ final class HandsFreeUITests: XCTestCase {
         let app = UITestSupport.launch(Seed(bridge: stub.url, fakeDictation: ["partials": ["one"], "every": 0.4]), orientation: wide ? .landscapeLeft : .portrait)
         XCTAssertTrue(app.id("shell.board").waitForExistence(timeout: 15))
         showChat(app)
-        XCTAssertTrue(app.webViews.buttons["Speak"].firstMatch.waitForExistence(timeout: 10), "Speak is there")
+        XCTAssertTrue(app.webViews.switches["Speak"].firstMatch.waitForExistence(timeout: 10), "Speak is there")
         XCTAssertFalse(toggle(app).exists)
         XCTAssertFalse(text(app, "Hands-free").exists)
         shot("13-not-offered")

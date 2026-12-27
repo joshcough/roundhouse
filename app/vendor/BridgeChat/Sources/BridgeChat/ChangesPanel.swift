@@ -76,25 +76,14 @@ public enum ChangesID {
 
 /// The ⋯ menu's Changes item (#1977), only while the bridge holds changes: the lower slot switched to Changes on a wide
 /// window, the sheet on a phone.
-struct ChangesMenuItem: View {
-    let store: ChangesStore
-    let todos: TodosStore
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    private var wide: Bool { sizeClass != .compact }
-    #else
-    private var wide: Bool { true }
-    #endif
-    var body: some View {
-        if store.available {
-            Button {
-                if wide { store.lower = .changes; todos.isOpen = true; todos.collapsed = false } else { store.isOpen = true }
-            } label: {
-                Label(store.lookCount > 0 ? "\(store.many) (\(store.lookCount) \(store.lookCount == 1 ? "needs" : "need") a look)" : store.many,
-                      systemImage: "arrow.triangle.branch")
-            }
-            .accessibilityIdentifier(ChangesID.menuItem)
+@MainActor enum ChangesMenuItem {
+    static func row(_ store: ChangesStore, todos: TodosStore, wide: Bool) -> [ChatMenuItem] {
+        guard store.available else { return [] }
+        return ChatMenuRow(store.lookCount > 0 ? "\(store.many) (\(store.lookCount) \(store.lookCount == 1 ? "needs" : "need") a look)" : store.many,
+                           systemImage: "arrow.triangle.branch") {
+            if wide { store.lower = .changes; todos.isOpen = true; todos.collapsed = false } else { store.isOpen = true }
         }
+        .accessibilityIdentifier(ChangesID.menuItem).menuItems
     }
 }
 

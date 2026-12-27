@@ -97,14 +97,15 @@ public struct ChangesFiltersSection: View {
         return parts.isEmpty ? nil : parts.joined(separator: "   ")
     }
 
-    /// The repos in the panel now, one tap each; "Other…" opens a text field.
+    /// The repos in the panel now, one tap each; "Other…" (first) opens a text field.
     private var addMenu: some View {
-        Menu {
-            ForEach(store.reposToIgnore, id: \.self) { r in
-                Button(r) { Task { await store.setFilters(ChangeFiltersPatch(ignoreAdd: [r])) } }
+        ChatMenu {
+            ChatMenuRow("Other\u{2026}") { typing = true }.accessibilityIdentifier(ChangesID.filtersOther)
+            if !store.reposToIgnore.isEmpty { ChatMenuDivider() }   // the list is long: "Other…" stands before it
+            for r in store.reposToIgnore {
+                ChatMenuRow(r) { Task { await store.setFilters(ChangeFiltersPatch(ignoreAdd: [r])) } }
                     .accessibilityIdentifier(ChangesID.filtersAddRepo(r))
             }
-            Button("Other\u{2026}") { typing = true }.accessibilityIdentifier(ChangesID.filtersOther)
         } label: {
             Label("Ignore a repo", systemImage: "plus.circle").font(.subheadline.weight(.medium))
                 .frame(minHeight: 40)

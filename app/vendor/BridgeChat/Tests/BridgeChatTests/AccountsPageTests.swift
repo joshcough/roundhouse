@@ -39,7 +39,12 @@ final class AccountsPageTests: XCTestCase {
         a.device = device; apps.append(a); a.front()
         return a
     }
-    private func settle() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(nanoseconds: 30_000_000) }
+    /// Until no page is still asking: a slow machine needs more than the first 30 ms (at most 5 s).
+    private func settle() async {
+        for _ in 0..<50 { await Task.yield() }
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        for _ in 0..<500 where apps.contains(where: { $0.page.health == .asking }) { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
 
     func testAMacThatAlwaysAnsweredIsSaidToAnswerAndNothingElseIsAsked() async {
         let a = app("One", mac: "http://desk:8788")

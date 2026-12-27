@@ -151,14 +151,11 @@ struct AgentsButton: View {
 }
 
 /// The ⋯ menu's Agents item (every width; the only way in on a phone).
-struct AgentsMenuItem: View {
-    let store: AgentsStore
-    var body: some View {
-        Button { store.toggle() } label: {
-            Label(store.isOpen ? "Hide work" : store.lookCount > 0 ? "Work (\(store.lookCount) \(store.lookCount == 1 ? "needs" : "need") a look)" : store.runningCount > 0 ? "Work (\(store.runningCount) working)" : "Work",
-                  systemImage: AgentsButton.symbol)
-        }
-        .accessibilityIdentifier(AgentsID.menuItem)
+@MainActor enum AgentsMenuItem {
+    static func row(_ store: AgentsStore) -> ChatMenuRow {
+        ChatMenuRow(store.isOpen ? "Hide work" : store.lookCount > 0 ? "Work (\(store.lookCount) \(store.lookCount == 1 ? "needs" : "need") a look)" : store.runningCount > 0 ? "Work (\(store.runningCount) working)" : "Work",
+                    systemImage: AgentsButton.symbol) { store.toggle() }
+            .accessibilityIdentifier(AgentsID.menuItem)
     }
 }
 
@@ -880,10 +877,10 @@ private struct AgentRowTaps: ViewModifier {
             content
                 .onTapGesture(count: 2) { ask(true) }
                 .onTapGesture(perform: toggle)
-                .contextMenu {
-                    Button { ask(false) } label: { Label("Ask about this", systemImage: "questionmark.bubble") }
+                .chatContextMenu {
+                    ChatMenuRow("Ask about this", systemImage: "questionmark.bubble") { ask(false) }
                         .accessibilityIdentifier(AgentsID.askAbout)
-                    Button { ask(true) } label: { Label("What's going on?", systemImage: "paperplane") }
+                    ChatMenuRow("What's going on?", systemImage: "paperplane") { ask(true) }
                         .accessibilityIdentifier(AgentsID.askNow)
                 }
                 .accessibilityElement(children: .combine)

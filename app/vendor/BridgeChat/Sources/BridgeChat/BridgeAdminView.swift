@@ -228,11 +228,9 @@ public struct BridgeAdminView: View {
                 .disabled(s.pinned || model.busy || model.restarting)
                 .accessibilityIdentifier(BridgeChatID.bridgeAdminToggle(s.key))
             } else if s.kind == "seconds" {
-                Picker(s.label, selection: Binding(get: { s.seconds }, set: { v in Task { await model.set(s.key, v) } })) {
-                    ForEach(s.secondsChoices, id: \.self) { n in Text(BridgeSettingsInfo.Setting.secondsText(n)).tag(n) }
-                }
+                ChatMenuPicker(s.label, selection: Binding(get: { s.seconds }, set: { v in guard v != s.seconds else { return }; Task { await model.set(s.key, v) } }),
+                               options: s.secondsChoices.map { ($0, BridgeSettingsInfo.Setting.secondsText($0)) }, id: BridgeChatID.bridgeAdminSeconds(s.key))
                 .disabled(s.pinned || model.busy || model.restarting)
-                .accessibilityIdentifier(BridgeChatID.bridgeAdminSeconds(s.key))
             } else {
                 Text(s.label)
                 HStack {

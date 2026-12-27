@@ -748,23 +748,30 @@ message-box:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
    and a dictation app that looks whether its paste landed pasted again (to-do #3114). First without, for an older browser. */
 message-box.blank::before { content: attr(data-placeholder); content: attr(data-placeholder) / ""; position: absolute; inset: 8px 10px auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #929CC2; pointer-events: none; }
 @media (pointer: coarse) { message-box { font-size: max(16px, 1em) !important; } }
-message-box .strong { font-weight: 700; }
-message-box .em { font-style: italic; }
-message-box .fmt.code { font-family: var(--mono); font-size: .92em; background: rgba(255, 255, 255, .08); border-radius: 4px; padding: 1px 4px; }
+:is(message-box, .own) .strong { font-weight: 700; }
+:is(message-box, .own) .em { font-style: italic; }
+:is(message-box, .own) .fmt.code { font-family: var(--mono); font-size: .92em; background: rgba(255, 255, 255, .08); border-radius: 4px; padding: 1px 4px; }
 message-box .mk { display: none; color: var(--mark); font-weight: 400; font-style: normal; }
 message-box .fmt.on > .mk { display: inline; }
-message-box .bullet { position: relative; padding-left: 1.3em; }
-message-box .bullet::before { content: "•"; content: "•" / ""; position: absolute; left: .4em; }
-message-box .bullet[data-nest] { --in: calc(var(--n, 1) * 1.3em); padding-left: calc(1.3em + var(--in)); }
-message-box .bullet[data-nest]::before { content: "◦"; content: "◦" / ""; left: calc(.4em + var(--in)); }
-message-box .bullet[data-nest="2"] { --n: 2; } message-box .bullet[data-nest="3"] { --n: 3; } message-box .bullet[data-nest="4"] { --n: 4; } message-box .bullet[data-nest="5"] { --n: 5; } message-box .bullet[data-nest="6"] { --n: 6; }
-message-box .number { padding-left: .4em; } message-box .num { color: var(--mark); }
+:is(message-box, .own) .bullet { position: relative; padding-left: 1.3em; }
+:is(message-box, .own) .bullet::before { content: "•"; content: "•" / ""; position: absolute; left: .4em; }
+:is(message-box, .own) .bullet[data-nest] { --in: calc(var(--n, 1) * 1.3em); padding-left: calc(1.3em + var(--in)); }
+:is(message-box, .own) .bullet[data-nest]::before { content: "◦"; content: "◦" / ""; left: calc(.4em + var(--in)); }
+:is(message-box, .own) .bullet[data-nest="2"] { --n: 2; } :is(message-box, .own) .bullet[data-nest="3"] { --n: 3; } :is(message-box, .own) .bullet[data-nest="4"] { --n: 4; } :is(message-box, .own) .bullet[data-nest="5"] { --n: 5; } :is(message-box, .own) .bullet[data-nest="6"] { --n: 6; }
+:is(message-box, .own) .number { padding-left: .4em; } :is(message-box, .own) .num { color: var(--mark); }
 message-box .ln.fence { display: none; } message-box .ln.fence.on { display: block; color: var(--mark); font-family: var(--mono); font-size: .92em; }
 message-box .ln.code { font-family: var(--mono); font-size: .92em; background: var(--panel2); border: 0 solid var(--grid); border-left-width: 1px; border-right-width: 1px; padding: 0 8px; tab-size: 4; }
 message-box .ln.code.first { border-top-width: 1px; border-radius: 8px 8px 0 0; padding-top: 6px; margin-top: 2px; }
 message-box .ln.code.last { border-bottom-width: 1px; border-radius: 0 0 8px 8px; padding-bottom: 6px; margin-bottom: 2px; }
 message-box .ln.code.first.last { border-radius: 8px; }
 message-box .ln.code[data-info]::before { content: attr(data-info); content: attr(data-info) / ""; display: block; color: var(--mark); font-family: var(--sans); font-size: calc(12px * var(--ts, 1)); }
+/* his sent message (Component.OwnWords): the box's looks; its marks are there to be copied, too small to be seen */
+.own { --mark: #A3ACCF; }
+.own .mk { font-size: 0; line-height: 0; }
+.own .own-block { margin: 4px 0; }
+.own .md .md-code { margin: 0; } .own .md-code pre { tab-size: 4; }
+.own .md-code pre[data-info]::before { content: attr(data-info); content: attr(data-info) / ""; display: block; color: var(--mark); font-family: var(--sans); font-size: calc(12px * var(--ts, 1)); }
+.own .md .md-code > .copy-btn { position: relative; top: 0; right: 0; float: right; margin: 4px 4px 4px 8px; user-select: none; -webkit-user-select: none; } .own .md .md-code pre { padding-right: 8px; } /* only the lines beside Copy are shorter: the rest of the code has the whole width, as in the box */
 .box-offer { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .box-offer .chip, .box-offer .about-clear { min-height: 36px; min-width: 36px; }
 @media (pointer: coarse) { .box-offer .chip, .box-offer .about-clear { min-height: 44px; min-width: 44px; } }
@@ -848,7 +855,7 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .copy-btn[data-copied="yes"] .copy-done { display: inline; }
 .copy-btn[data-copied="no"] { border-color: var(--warn); color: var(--warn); }
 .copy-btn[data-copied="no"] .copy-fail { display: inline; }
-@media (pointer: coarse) { .copy-btn { min-height: 44px; min-width: 64px; } .md .md-draft-head { padding-left: 12px; } .md .md-code pre { padding-right: 80px; } }
+@media (pointer: coarse) { .copy-btn { min-height: 44px; min-width: 64px; } .md .md-draft-head { padding-left: 12px; } .md .md-code pre { padding-right: 80px; min-height: 54px; box-sizing: border-box; } } /* one line of code is as tall as its Copy */
 .copy-scratch { position: fixed; top: 0; left: -9999px; opacity: 0; }
 .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .pic { background: none; border: 1px solid var(--grid); border-radius: 8px; padding: 0; cursor: zoom-in; overflow: hidden; line-height: 0; }

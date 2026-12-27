@@ -460,6 +460,34 @@ under `## Changes` in coordinator.md so the coordinator does not start it again.
 Jobs outside the bridge (a merger, a nightly test run) can show on the same line by reporting each pass:
 `node tools/bridge.mjs --service-beat <id> --label "<words>" --every <seconds> [--error "<text>"]`.
 
+### The nightly run
+
+Workers run only the tests they wrote, once, and then compile. The whole suite of every repo runs once a night on this
+Mac and finds what a change broke elsewhere (`tools/nightly-suites.mjs`; `--help` says all it does).
+
+```sh
+cp docs/examples/nightly-suites.json <bridge state>/nightly-suites.json   # then name your repos and their commands in it
+node tools/nightly-suites.mjs --dry-run                                   # what a night would run; starts nothing
+tools/install-nightly-suites.sh                                           # the launch agent, and the switch
+```
+
+- The config: `start` and `end` (the hours), `quiet` (run only on power and after so many untouched minutes, and stop
+  when somebody touches the Mac; `until` is the last day of that rule), `root` (where the worktrees go), `locks` (test
+  lock folders `<lock>/pid` to free when a suite that held one is stopped) and `repos`: `name`, `path`, `command` (the
+  whole suite, from the repo's CLAUDE.md), and if needed `branch` (default main), `dir`, `prepare` (`npm ci`), `env`
+  (`{root}` is the folder of its worktrees, `{run}` a number of this run), `beside` (repos it needs next to it;
+  `"watch": false`: a change there is no reason to run), `timeoutMinutes` (default 60) and `lane` (see `tools/light.sh`).
+- One repo after another, each at origin's branch in a worktree of its own that is removed afterwards. One with nothing
+  new since its last green run is skipped; the one tried longest ago goes first, so a night that is cut short goes on
+  where it stopped. Simulators must start through `tools/sim-silent.sh` in the repo's own test script, and that script
+  must print `created simulator <name> (<udid>)` for each one it makes: only those are deleted.
+- A red repo is one For Claude row with what broke and what landed since it was green. It is updated while the repo stays
+  red and ticks itself when it is green. No chat note. Settings > Watchers > Nightly tests has the switch and says how
+  the last night went; off means nothing runs. The results: `<bridge state>/nightly-suites-state.json` and
+  `nightly-suites-logs/`.
+- It replaces the nightly Swift run (`tools/swift-nightly.sh`), which its installer removes.
+- A retired outside job's line goes with `POST /v1/watchers/<id>` `{"delete": true}` from a program on this Mac.
+
 ## 6. Approvals and the Mac confirm dialog
 
 By default the bridge cannot approve anything. Claude Code's permission prompts stay in the terminal, and the board says
@@ -632,7 +660,7 @@ apps on your devices can run `live`, so a finished change reaches you as soon as
 and the merge happen afterwards. If GitHub then fails it, the PR leaves `live` and a to-do says so.
 
 ```sh
-tools/live.sh <repo> --try <branch> <sha> [--worktree <path>] [--step <n>]      # the fast tier passed: in live now, full suite after
+tools/live.sh <repo> --try <branch> <sha> [--worktree <path>] [--step <n>]      # the fast tier passed: in live now, no suite after
 tools/live.sh <repo> --passed <branch> <sha> [--worktree <path>] [--step <n>]   # this head passed the local tests
 tools/live.sh <repo> --build      # recreate live: origin/main + recorded branches whose PR is open at that sha
 tools/live.sh <repo> --list       # what is recorded, each "trying" or "passed"
@@ -648,7 +676,7 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
 - A repo without that script can name its own local tests: `.roundhouse.json` `"checks": [{"name": "unit", "command": "swift test"}]`, read from the committed file at the head. `--try` runs each command in the head's checkout (through `claude/tools/light.sh`, one heavy job at a time), records the head passed (no suite follows) only when they all pass, and stamps it so the same head is not run twice. This is how a repo whose GitHub checks cannot run (no paid macOS runners) still merges, through live-merge's no-checks path, on tests that ran on this Mac.
 - One test suite at a time per repo (to-do #562): every `tools/test-clean-home.sh` run takes a lock in the repo's git
   common dir, shared by all its worktrees (`tools/suite-lock.mjs`). A run not limited to named files (the whole suite,
-  a shard, a name filter) takes `.git/live/suite.lock`, the same lock as the background full suite below; a run limited
+  a shard, a name filter) takes `.git/live/suite.lock`, the same lock as the full suite of `--try --suite` below; a run limited
   to named test files (the fast tier) takes `.git/live/suite-files.lock`, its own limit of one, so `--try` never queues
   behind a whole suite. A second run prints `waiting for the other test suite (pid N)` and waits, up to 60 minutes
   (`RH_SUITE_LOCK_WAIT_MS`), then fails with exit 75 and runs nothing; a lock whose holder died is taken over.
@@ -662,8 +690,10 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   for `app/App`, in a throwaway copy of the head's `app/` re-vendored from its own `swift/`, so a branch that changes
   `swift/` and `app/` together compiles; the worktree is not touched), and in one `tools/test-clean-home.sh` run the tests for the changed files (a changed test, tests named
   after or naming a changed file) plus always the contract and parity tests (`cli-contract`, `served-contract`,
-  `relay-parity`, `docs-check`, `scrub`). A pass stamps `.git/live/fast/<sha>` and records the branch as "trying";
-  `--build` merges it like a passed one, so you can install and try it at once. Then the whole suite runs in the
+  `relay-parity`, `docs-check`, `scrub`). A pass stamps `.git/live/fast/<sha>` and records the branch as passed:
+  `--build` merges it, so you can install and try it at once, and live-merge lands it once GitHub's checks pass. What a
+  change broke elsewhere is found by [the nightly run](#the-nightly-run), on main, not by each branch (to-do #2770).
+  `--try --suite` is the old way: the branch is "trying" and the whole suite runs in the
   background (`tools/live-suite.mjs`, under `nice -n 15`, one suite at a time per repo: `.git/live/suite.lock`; the
   output in `.git/live/suite-logs/`). It passes: the branch becomes "passed", as `--passed` would make it. It fails:
   the branch is dropped, `live` rebuilt without it, and a for-claude to-do names the failing tests. When the Mac went to
@@ -719,7 +749,7 @@ node tools/live-merge.mjs [<repo>...] [--recorded] [--every 120]   # background 
   (rebuilt: the board build and its stamp, the vendored copies) and add-only conflicts, where both sides only added
   lines at the same place and kept every base line (two entries at the end of one list: both kept, a line both added
   once). It runs the fast tier on the merge, pushes it (a fast-forward, never `--force`) and re-lands it with `--try`
-  (the record keeps the worker's worktree and step; the full suite runs behind), then rebuilds `live`. A real code
+  (the record keeps the worker's worktree and step), then rebuilds `live`. A real code
   conflict, a conflict with another branch in `live` (the branch already has main), or a fast tier that fails pushes
   nothing and adds one for-claude to-do whose detail names the branch, the files and the PR. Limits: a head is tried
   once (never in a loop); a try that failed for no reason of the code is tried again after 30 minutes, at most 3 times;

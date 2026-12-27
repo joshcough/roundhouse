@@ -1,0 +1,2 @@
+- The whole test suite of every repo you name runs once a night on the Mac: silent, one after another, only while nobody uses it. A red repo becomes one to-do for Claude. Its switch is under Settings, Watchers, Nightly tests (docs/setup.md "The nightly run").
+- `tools/live.sh --try` no longer starts the whole suite in the background; `--try --suite` still does.

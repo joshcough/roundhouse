@@ -355,18 +355,15 @@ flowchart TB
   MQPASS -- "red: one rerun, red again" --> REDROW["For Claude row: failing check + log tail<br/>PR stays queued"]
   REDROW -. "fix pushed" .-> MQPASS
   CHOOSE -- yes --> TRY["live.sh --try branch sha<br/>fast tier: board build, swift build,<br/>tests for the changed files, contract tests"]
-  TRY -- pass --> REC[("passed.json: trying")]
+  TRY -- pass --> REC[("passed.json: passed")]
   TRY -- fail --> FIX["worker fixes and tries again"]
   REC --> BUILD["live.sh --build<br/>origin/main + recorded branches<br/>built files regenerated"]
   BUILD --> RUN["bridge and apps run live<br/>update-live.sh, install from a detached worktree"]
-  REC --> SUITE["live-suite.mjs: whole suite in the background"]
-  SUITE -- pass --> PASSED[("passed")]
-  SUITE -- fail --> DROP["dropped from live,<br/>For Claude row names the tests"]
-  PASSED --> LM["live-merge.mjs, every 2 min:<br/>GitHub checks on that sha"]
+  REC --> LM["live-merge.mjs, every 2 min:<br/>GitHub checks on that sha"]
   LM -- green --> MERGE["gh pr merge --squash --match-head-commit"]
   LM -- "red the first time" --> ONCE["gh run rerun --failed, once per commit;<br/>stays in live"]
   ONCE --> LM
-  LM -- "red again" --> DROP
+  LM -- "red again" --> DROP["dropped from live,<br/>For Claude row names the check"]
   DROP -. "green at the same commit" .-> REC
   LM -- "runner never started" --> RERUN["gh run rerun, up to 3 times"]
   RERUN --> LM

@@ -1,8 +1,8 @@
-// tools/live-suite.mjs — the full suite after `tools/live.sh <repo> --try` (to-do #545). A branch that passed only the fast
+// tools/live-suite.mjs — the full suite after `tools/live.sh <repo> --try --suite` (to-do #545; no longer the default, #2770). A branch that passed only the fast
 // tier is in live as "trying"; this runs the whole suite on its head, queued (one suite at a time per repo: the suite lock
 // <git common dir>/live/suite.lock, the same lock code as the live lock), under nice -n 15:
 //   node tools/live-suite.mjs <repo> <branch> <sha> [--bridge <path to bridge.mjs>]
-// --try starts it detached; tools/live-merge.mjs starts it again for a trying record whose runner died (a reboot).
+// --try --suite starts it detached; tools/live-merge.mjs starts it again for a trying record whose runner died (a reboot).
 //   - the record is gone or no longer "trying" at <sha>: nothing to do;
 //   - the head already has the whole-suite stamp: promote;
 //   - else a detached worktree at <sha> (in $TMPDIR), tools/test-clean-home.sh there (it stamps

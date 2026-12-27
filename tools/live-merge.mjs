@@ -22,7 +22,7 @@
 //     checks turn green at the same commit, its record goes back and its to-do is ticked;
 //   - merged already: tick the step and drop the record; closed: drop it;
 //   - checks still running, or the head moved: leave it for the next pass;
-//   - trying (tools/live.sh --try, to-do #545): never merged, only dropped on a real failure as above; a trying record
+//   - trying (tools/live.sh --try --suite, to-do #545): never merged, only dropped on a real failure as above; a trying record
 //     whose full-suite runner is not alive (a reboot) gets a new one (tools/live-suite.mjs). The suite makes it passed;
 //   - green, but GitHub cannot merge it ("not mergeable": each merge to main makes the PRs still waiting conflict on
 //     CHANGELOG.md and the built board / vendored files): after the loop, catch up ONE such PR per pass, the oldest
@@ -207,7 +207,7 @@ export function mergePass(repo, {bridge = path.join(HERE, "bridge.mjs"), fetch =
       log(`${rec.branch}: PR #${pr.number} failed on GitHub (${c.failed.join(", ")}: ${r.why}); dropped from live`);
       continue;
     }
-    // trying (tools/live.sh --try): in live, but merged only once the full suite made it passed
+    // trying (tools/live.sh --try --suite): in live, but merged only once the full suite made it passed
     if (rec.state === "trying") { log(`${rec.branch}: PR #${pr.number} trying: waiting for the full suite before merging`); continue; }
     let note = "";
     if (c.state === "none" || c.state === "never-ran") {

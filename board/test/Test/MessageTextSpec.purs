@@ -9,7 +9,7 @@ import Data.Foldable (for_)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
 import Utils.Markdown (Block(..), Inline(..), Item(..), parse)
-import Utils.MessageText (pieces)
+import Utils.MessageText (Node(..), Row(..), pieces, sent, typed)
 
 -- the looks of a drawn message, in order, by name
 drawn :: String -> Array String
@@ -36,6 +36,11 @@ spec :: Spec Unit
 spec = describe "the message box's looks (#527)" do
   it "are the looks the chat draws" do
     for_ texts \t -> { t, looks: map _.look (pieces t) } `shouldEqual` { t, looks: drawn t }
+  it "are the looks of the message once sent, every character of it kept" do
+    for_ texts \t -> typed (sent t) `shouldEqual` t
+    sent "**a** b\n  - `c`" `shouldEqual`
+      [ Words [ Look "strong" "**" [ Text "a" ], Text " b\n" ], Lines [ { bullet: true, nest: 1, mark: "  - ", words: [ Look "code" "`" [ Text "c" ] ], end: "" } ] ]
+    sent "```js\nx\n```\n" `shouldEqual` [ Block { info: "js", open: "```js", body: "x", close: "```", end: "\n" } ]
   where
   texts =
     [ "**bold** and *italic* and `code`"

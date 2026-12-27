@@ -6,6 +6,7 @@ module Component.Markdown
   ( render
   , renderRefs
   , dataBlock
+  , codeBox
   , detailsFold
   ) where
 
@@ -57,12 +58,17 @@ block b = case b of
         [ HH.div [ cls [ "md-draft-head" ] ] [ HH.span [ cls [ "md-draft-title" ] ] [ HH.text title ], copyBtn b ("Copy the draft" <> maybe' "" (" to " <> _) who) ]
         , HH.div [ cls [ "md-draft-body" ], testAttr "md.draft.body" ] [ HH.text body ]
         ]
-  CodeBlock c -> HH.div [ cls [ "md-code" ] ] [ copyBtn b "Copy the code", HH.pre_ [ HH.code_ [ HH.text c ] ] ]
+  CodeBlock c -> codeBox "" c [ HH.text c ]
   _ -> plain b
   where
   maybe' d f = case _ of
     Just x -> f x
     Nothing -> d
+
+-- | A code block with its Copy button; `info` is the language named on its fence (his own messages show it, as the box does).
+codeBox :: forall w. String -> String -> Array (HH.HTML w Action) -> HH.HTML w Action
+codeBox info c drawn = HH.div [ cls [ "md-code" ] ]
+  [ copyBtn (CodeBlock c) "Copy the code", HH.pre (if info == "" then [] else [ HP.attr (HH.AttrName "data-info") info ]) [ HH.code_ drawn ] ]
 
 -- | Copy: the block's exact text (Utils.Markdown.copyText); "Copied" (or, where the page may not copy, "Select and
 -- | copy") shows for 1.5 s by CSS on the button's data-copied, set by Utils.Dom.copyText.

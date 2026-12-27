@@ -408,7 +408,7 @@ import {proofRefusal} from "./proof-note.mjs";
 import {finishedRepeat, finishedRepeatWarning, REPEAT_WINDOW_MS, repeatOfNote, sentSince, againText} from "./note-repeat.mjs";
 import {parseEvery} from "./recur.mjs";
 import {jobPartReadyText} from "./todo-job-parts.mjs";
-import {todosLoad, todosSave, todosAdd, todosPlaceWith, forYouRefusal, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, replyAsks, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosPlaceWith, forYouRefusal, todosAct, parseStory, watcherRowsApply, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoSplitDetail, todoRunOn, TODO_RUNON_MIN, TODO_PARTS_HINT, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosLoneQuestion, todoIsCardQuestion, questionPick, replyAsks, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount, waitsLine, parseNotBefore, notBeforeText, todosNoteImages, questionRefusal, questionNote, questionReopenable, todoTurn, todosLanesPass, todosIdleSettle, todosLongSettle, todoIdleLine, todosIdleRows, TODO_IDLE_SAY_MS, TODO_IDLE_HOLD_MS, todoReady, todosLaterBody, todosOrderBody, todosReorder, parseGroup, todoRepeatText} from "./todos.mjs";
 import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
 import {decisionsMark, DECISIONS_STATE_FILE, BACKFILL_FILE} from "./decisions.mjs";
 import {privateWordsLoad, ownerNamesLoad} from "../tools/public-words.mjs";
@@ -4321,14 +4321,16 @@ function todosSettled(rows, changeRows, sweptRows) {
 const TODO_IDLE_FILE = path.join(path.dirname(TODOS_FILE), "todo-idle.json");
 const TODO_IDLE_SAY = envMs("BRIDGE_TODO_IDLE_SAY_MS", TODO_IDLE_SAY_MS), TODO_IDLE_HOLD = envMs("BRIDGE_TODO_IDLE_HOLD_MS", TODO_IDLE_HOLD_MS);
 function todoIdleSettled(box) {
-  let clock = {}; try { const j = JSON.parse(fs.readFileSync(TODO_IDLE_FILE, "utf8")); if (j && typeof j === "object") clock = {liveAt: +j.liveAt || 0, saidAt: +j.saidAt || 0}; } catch { /* none yet */ }
+  let clock = {}; try { const j = JSON.parse(fs.readFileSync(TODO_IDLE_FILE, "utf8")); if (j && typeof j === "object") clock = {liveAt: +j.liveAt || 0, saidAt: +j.saidAt || 0, ...(+j.longAt > 0 ? {longAt: +j.longAt} : {})}; } catch { /* none yet */ }
   const now = Date.now(), r = todosIdleSettle(box, clock, now, {sayMs: TODO_IDLE_SAY, holdMs: TODO_IDLE_HOLD});
-  if (r.clock) { const tmp = TODO_IDLE_FILE + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(clock)); fs.renameSync(tmp, TODO_IDLE_FILE); }
+  const long = todosLongSettle(box, clock, now); // to-do #3582: 150 open rows, said once
+  if (r.clock || long.clock) { const tmp = TODO_IDLE_FILE + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(clock)); fs.renameSync(tmp, TODO_IDLE_FILE); }
   if (r.say.length && wakeOn("wakeIdle")) { // token switch (story #194)
     terminalAdd(todoIdleLine(r.say, now), null, DEFAULT_APP, null, {kind: "todoidle", todos: r.say.slice(0, 30).map(x => x.t.id)});
     terminalNotify();
     console.log("to-do idle: " + r.say.slice(0, 5).map(x => "#" + x.t.id).join(", ") + (r.say.length > 5 ? " and " + (r.say.length - 5) + " more" : ""));
   }
+  if (long.say) { terminalAdd(long.say, null, DEFAULT_APP, null, {kind: "todoidle"}); terminalNotify(); console.log("to-do: " + long.say); }
   return r;
 }
 // QUEUE READY (bridge/queue.mjs, to-do #75): when a worker leaves the Work column (or, once an hour, when nothing runs)

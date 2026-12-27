@@ -41,12 +41,12 @@ test("#2251: the lane bar's All | Starred is drawn only on a phone under a finge
   for (const r of phone) for (const s of r.sels) assert.ok(!/^\.(top|tabs|brand)\b/.test(s) || !/display:\s*none/.test(r.body) || /bar-chat-mode|focus/.test(s), `nothing on the top bar or lane bar is hidden (${s})`);
 });
 
-test("#2251: on a phone Project and All | Starred share the lane bar's row and the lane's own head row steps aside", () => {
+test("#2251: on a phone Project and All | Starred | Pictures share the lane bar's row and the lane's own head row steps aside", () => {
   const phone = rulesIn(PHONE);
-  assert.ok(has(phone, ".board:has(.tabs .bar-chat-mode) .pane.p-chat .lane-head", /display:\s*none/), "the lane head only when the bar has All | Starred");
-  assert.ok(has(phone, ".tabs .bar-chat-mode", /margin-left:\s*auto/), "All | Starred at the right of the row");
+  assert.ok(has(phone, ".board:has(.tabs .bar-chat-mode) .pane.p-chat .lane-head", /display:\s*none/), "the lane head only when the bar has All | Starred | Pictures");
+  assert.ok(has(phone, ".tabs .bar-chat-mode", /margin-left:\s*auto/), "All | Starred | Pictures at the right of the row");
   assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-pick", /min-width:\s*9\.5em/) && has(phone, ".tabs:has(.bar-chat-mode) .proj-pick", /flex:\s*1 1 0/), "the picker takes the row's room, never squeezed onto the tabs' row");
-  assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-select", /min-width:\s*0/) && /(^|\})\s*\.pick-face\s*\{[^}]*text-overflow:\s*ellipsis/.test(css), "a long project name gives way, not All | Starred");
+  assert.ok(has(phone, ".tabs:has(.bar-chat-mode) .proj-select", /min-width:\s*0/) && /(^|\})\s*\.pick-face\s*\{[^}]*text-overflow:\s*ellipsis/.test(css), "a long project name gives way, not All | Starred | Pictures");
   assert.ok(has(phone, ".board:has(#composer:focus) .tabs .bar-chat-mode", /display:\s*none/), "it steps aside while he types, as Project does (#2010)");
   // UI review round 1: the word Project stays at 320 at the default size (the menu read as Jira's); only the larger
   // sizes at 360 px and under drop it, where the menu, its word and All / Starred cannot share a row
@@ -57,7 +57,8 @@ test("#2251: on a phone Project and All | Starred share the lane bar's row and t
   assert.match(board, /elem Chat v\.panes then \[ chatModeInBar s \]/);
   const fn = board.slice(board.indexOf("chatModeInBar ::"), board.indexOf("skippedLine ::"));
   assert.match(fn, /ChatStarred false/); assert.match(fn, /ChatStarred true/);
-  assert.match(fn, /"board\.tabs\.chat\." <> tid/); assert.doesNotMatch(fn, /board\.lane\.chat/, "no test id shared with the lane head's");
+  assert.match(fn, /PicsOpen "pictures"/, "Pictures is in the bar too (story #592)");
+  assert.match(fn, /chatModes s "board\.tabs\.chat\."/); assert.match(fn, /testId \(id <> tid\)/); assert.doesNotMatch(fn, /board\.lane\.chat/, "no test id shared with the lane head's");
   assert.match(fn, /aria-pressed/); assert.match(fn, /role"\) "group"/);
 });
 

@@ -1,3 +1,4 @@
+import Accounts
 import BackgroundTasks
 import SwiftUI
 import UIKit
@@ -11,6 +12,7 @@ struct RoundhouseChatApp: App {
     @UIApplicationDelegateAdaptor(ChatAppDelegate.self) private var appDelegate
 
     init() {
+        PrivateWeb.emptyOldCaches()   // before any request (to-do #3622)
         UITestLaunch.prepare(sessionKey: ChatAppHost.sessionKey)   // simulator UI tests only: seeded log, stub bridge
         // a demo profile's in-app bridge, before the board asks it anything (only then: the profiles are read later otherwise)
         if !ChatAppHost.hostedTests, UserDefaults.standard.string(forKey: DemoMode.profileKey) != nil { DemoMode.resume() }

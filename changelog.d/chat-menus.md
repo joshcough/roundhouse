@@ -1,0 +1,4 @@
+- The chat's own menus (⋯, the paperclip, a held message, agent or to-do, a lane's ⋯, Ignore a repo, a profile, the model, a bridge setting with a few choices) are now drawn by us, as the board's are, in place of the system's: the same dark panel everywhere, whole on the screen and above the keyboard, with arrows, Return, Escape and typed letters, and VoiceOver. Hold a menu button, slide to a row and lift to choose it in one go.
+- Holding one of Claude's messages shows which tapback you gave it; the same one again takes it off.
+- Settings on the board: Shift+Tab on Screenshot stays in Settings (it went to the board behind it).
+- The bridge no longer prints "Cannot access 'JIRA_FILE' before initialization" when it starts. After it, the first piece of work to finish could go by without a notification; not any more.

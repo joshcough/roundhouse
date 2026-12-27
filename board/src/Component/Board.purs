@@ -3804,6 +3804,7 @@ handleAction = case _ of
       else if KE.key e == "Tab" && st0.planPop then liftEffect (trapTabIn "#plan-popover" (KE.toEvent e))
       else if KE.key e == "Tab" && st0.connPop then liftEffect (trapTabIn "#conn-popover" (KE.toEvent e))
       else if KE.key e == "Tab" && st0.sessionMenu then liftEffect (trapTabIn "#session-menu" (KE.toEvent e)) -- story #357: Tab stays in the Claude menu or its confirm
+      else if KE.key e == "Tab" && st0.settingsOpen && not (st0.search.open || st0.updateOpen) then liftEffect (trapTabIn (if isJust st0.watcherCard then ".watcher-sheet" else ".settings") (KE.toEvent e)) -- to-do #3603: Shift+Tab on Screenshot went to the board behind it
       else pure false
     let heldPress = KE.repeat e && KE.key e == "Enter" && (target (KE.toEvent e) >>= Element.fromEventTarget <#> Element.tagName) == Just "BUTTON" -- UI review: a held Enter presses a button once, never again on the one the focus moved to (Undo, the next row's Bring back)
     when heldPress (liftEffect (preventDefault (KE.toEvent e)))

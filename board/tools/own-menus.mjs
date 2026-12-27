@@ -27,7 +27,7 @@ const pressAt = async (p, touch) => {
 };
 const press = async (e, touch) => pressAt(await at(e), touch);
 const CODES = {ArrowDown: 40, ArrowUp: 38, Enter: 13, Escape: 27, Tab: 9, Home: 36, End: 35, " ": 32};
-const key = async (k, n = 1) => { for (let i = 0; i < n; i++) { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", {type, key: k, code: k === " " ? "Space" : k, windowsVirtualKeyCode: CODES[k] ?? k.toUpperCase().charCodeAt(0), ...(type === "keyDown" && k.length === 1 ? {text: k} : k === "Enter" && type === "keyDown" ? {text: "\r"} : {})}); await sleep(40); } };
+const key = async (k, n = 1, modifiers = 0) => { for (let i = 0; i < n; i++) { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", {type, modifiers, key: k, code: k === " " ? "Space" : k, windowsVirtualKeyCode: CODES[k] ?? k.toUpperCase().charCodeAt(0), ...(type === "keyDown" && k.length === 1 ? {text: k} : k === "Enter" && type === "keyDown" ? {text: "\r"} : {})}); await sleep(40); } };
 const PANEL = `document.querySelector(".pick-panel")`, BTN = `${q("board.project")}.querySelector("button")`;
 const lit = () => js(`document.querySelector(".pick-row.lit .pick-words")?.textContent ?? null`);
 const spot = () => js(`(() => { const r = e => { const x = e.getBoundingClientRect(); return [x.left, x.top, x.right, x.bottom].map(Math.round); }; const c = [...document.querySelectorAll(".capture-btn")].filter(x => x.getClientRects().length).pop(); return {p: r(${PANEL}), b: r(document.querySelector(".pick-btn[aria-expanded=true]")), c: c && r(c), w: innerWidth, h: innerHeight, row: Math.min(...[...document.querySelectorAll(".pick-row")].map(x => x.offsetHeight))}; })()`);
@@ -114,6 +114,18 @@ try {
     }
     say(n > 0, `${w} ${size}: ${n} menus in Settings opened, whole, and closed`);
   }
+  // to-do #3603: Tab and Shift+Tab stay in Settings, all the way round (Shift+Tab on Screenshot went to the board behind it)
+  await open({w: 1376, h: 919, touch: false, size: "default"});
+  await press(q("board.settingsBtn")); await until(`document.querySelector(".settings")`); await sleep(400);
+  const inside = () => js(`!!document.activeElement.closest(".settings")`), name = () => js(`document.activeElement.innerText || document.activeElement.className`);
+  await js(`document.querySelector(".settings .capture-btn").focus()`);
+  await key("Tab", 1, 8); say(await inside(), "Shift+Tab on Screenshot stays in Settings", await name()); const end = await name();
+  await key("Tab"); say(await js(`document.activeElement.matches(".settings .capture-btn")`), "Tab on the last control goes to Screenshot", [end, await name()]);
+  let out1 = null;
+  for (let i = 0; i < 60 && out1 === null; i++) { await key("Tab", 1, 8); if (!await inside()) out1 = [i, await name()]; }
+  say(out1 === null, "60 times Shift+Tab never leaves Settings", out1);
+  await key("Escape"); await sleep(300); say(!await js(`!!document.querySelector(".settings")`), "Escape closes Settings");
+
   const bad = b.events.filter(e => e.method === "Runtime.exceptionThrown");
   say(bad.length === 0, "no script error", bad.map(e => e.params.exceptionDetails.exception?.description).slice(0, 3));
 } finally { await b.close(); }

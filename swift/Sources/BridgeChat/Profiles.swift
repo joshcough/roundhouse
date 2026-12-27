@@ -469,9 +469,9 @@ public struct ProfilesView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier(BridgeChatID.profileRow(p.name))
             .accessibilityValue(live ? "live" : "")
-            .contextMenu {
-                Button("Rename") { name = p.name; renaming = p.id }
-                if !live { Button("Delete", role: .destructive) { profiles.remove(p.id) } }
+            .chatContextMenu {
+                ChatMenuRow("Rename", systemImage: "pencil") { name = p.name; renaming = p.id }
+                if !live { ChatMenuDivider(); ChatMenuRow("Delete", systemImage: "trash", role: .destructive) { profiles.remove(p.id) } }
             }
         }
     }

@@ -289,26 +289,24 @@ struct AIWindowContent: View {
             Spacer()
             if lanesOn { LaneBar(model: model, available: available) }
             if !web && !model.onDeviceOnly && (tab == .ask || (model.singleAI && model.localOffered)) {
-                Menu {
+                ChatMenu {
                     if model.host.offersConnect, let p = AIConnect.saved {   // the pasted key (F3: picking anything else below stops using it, the key stays)
-                        Button { AIConnect.pick(.key) } label: { Label("\(p.name) (your key)", systemImage: AIConnect.companyConnected != nil ? "checkmark" : "") }
+                        ChatMenuRow("\(p.name) (your key)", checked: AIConnect.companyConnected != nil) { AIConnect.pick(.key) }
                     }
                     if model.singleAI && model.localOffered {
-                        Button { modelName = BridgeConfig.defaultModel; if model.host.offersConnect { AIConnect.pick(.mac) } } label: { Label("Claude on the Mac", systemImage: model.connectActive || shownModel == BridgeConfig.onDeviceModel ? "" : "checkmark") }
+                        ChatMenuRow("Claude on the Mac", checked: !model.connectActive && shownModel != BridgeConfig.onDeviceModel) { modelName = BridgeConfig.defaultModel; if model.host.offersConnect { AIConnect.pick(.mac) } }
                     } else {
-                        ForEach(BridgeConfig.models, id: \.self) { m in
-                            Button { modelName = m; if model.host.offersConnect { AIConnect.pick(.mac) } } label: { Label(m.replacingOccurrences(of: "claude-code-", with: ""), systemImage: !model.connectActive && shownModel == m ? "checkmark" : "") }
+                        for m in BridgeConfig.models {
+                            ChatMenuRow(m.replacingOccurrences(of: "claude-code-", with: ""), checked: !model.connectActive && shownModel == m) { modelName = m; if model.host.offersConnect { AIConnect.pick(.mac) } }
                         }
                     }
                     if let local = model.host.localBackend {
                         let why: String? = { if case .unavailable(let w) = local.availability { return w }; return nil }()
-                        Button { modelName = BridgeConfig.onDeviceModel; if model.host.offersConnect { AIConnect.pick(.device) } } label: {
-                            Label("On this iPad" + (why.map { " \u{2014} \($0)" } ?? ""), systemImage: !model.connectActive && shownModel == BridgeConfig.onDeviceModel ? "checkmark" : "")
-                        }
-                        .disabled(why != nil)
+                        ChatMenuRow("On this \(AccountsModel.device)" + (why.map { " \u{2014} \($0)" } ?? ""), checked: !model.connectActive && shownModel == BridgeConfig.onDeviceModel) { modelName = BridgeConfig.onDeviceModel; if model.host.offersConnect { AIConnect.pick(.device) } }
+                            .disabled(why != nil)
                     }
                 } label: {
-                    Text(model.connectActive ? model.connectLabel : shownModel == BridgeConfig.onDeviceModel ? "On this iPad"
+                    Text(model.connectActive ? model.connectLabel : shownModel == BridgeConfig.onDeviceModel ? "On this \(AccountsModel.device)"
                          : model.singleAI && model.localOffered ? "Claude" : shownModel.replacingOccurrences(of: "claude-code-", with: ""))
                         .scaledFont(size: 17, weight: .semibold).lineLimit(1).fixedSize()   // never wraps: Clear chat gives way instead
                         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -584,7 +582,7 @@ struct AIWindowContent: View {
     /// strip), and the status strip with its Recent list, which is otherwise hidden while the AI is idle.
     @ViewBuilder private var moreMenu: some View {
         if !model.onDeviceOnly && (prefsOffered || model.monitor.caps.bridge) {
-            Menu {
+            ChatMenu {
                 if prefsOffered {
                     prefMenu("Advisors", model.prefs?.advisor) { v in Task { await model.setPrefs(advisor: v) } }
                         .accessibilityIdentifier(BridgeChatID.advisors)
@@ -592,13 +590,15 @@ struct AIWindowContent: View {
                         .accessibilityIdentifier(BridgeChatID.builders)
                 }
                 if model.monitor.caps.bridge {
-                    Button { recentOpen.toggle() } label: { Label("Recent activity", systemImage: recentOpen ? "checkmark" : "") }
+                    if prefsOffered { ChatMenuDivider() }
+                    ChatMenuRow("Recent activity", checked: recentOpen) { recentOpen.toggle() }
                         .accessibilityIdentifier(BridgeChatID.recent)
                 }
                 if !lanesOn {   // a lanes window has the lane bar (these would open the sheets a compact window then shows)
-                    AgentsMenuItem(store: model.agents)   // #1503
-                    if !model.onDeviceOnly { TodosMenuItem(store: model.todos) }   // #1856
-                    if !model.onDeviceOnly { ChangesMenuItem(store: model.changes, todos: model.todos) }   // #1977: only while the bridge holds changes
+                    ChatMenuDivider()   // from here on: places to go
+                    AgentsMenuItem.row(model.agents)   // #1503
+                    if !model.onDeviceOnly { TodosMenuItem.row(model.todos) }   // #1856
+                    if !model.onDeviceOnly { ChangesMenuItem.row(model.changes, todos: model.todos, wide: wideWindow) }   // #1977: only while the bridge holds changes
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44)
@@ -611,11 +611,9 @@ struct AIWindowContent: View {
         }
     }
 
-    private func prefMenu(_ label: String, _ value: String?, pick: @escaping (String) -> Void) -> some View {
-        Menu("\(label): \(Self.termModels.first { $0.0 == value }?.1 ?? "\u{2026}")") {
-            ForEach(Self.termModels, id: \.0) { id, name in
-                Button { pick(id) } label: { Label(name, systemImage: id == value ? "checkmark" : "") }
-            }
+    private func prefMenu(_ label: String, _ value: String?, pick: @escaping (String) -> Void) -> ChatSubmenu {
+        ChatSubmenu("\(label): \(Self.termModels.first { $0.0 == value }?.1 ?? "\u{2026}")") {
+            for (id, name) in Self.termModels { ChatMenuRow(name, checked: id == value) { pick(id) } }
         }
     }
 
@@ -1196,17 +1194,17 @@ struct AIWindowContent: View {
     }
 
     private var attachMenu: some View {
-        Menu {
+        ChatMenu {
             #if canImport(UIKit)
-            Button { model.takeScreenshot() } label: { Label("Screenshot of \(model.host.appName)", systemImage: "camera.viewfinder") }
+            ChatMenuRow("Screenshot of \(model.host.appName)", systemImage: "camera.viewfinder") { model.takeScreenshot() }
                 .accessibilityIdentifier(BridgeChatID.attachScreenshot)
             if CameraShot.offered {
-                Button { if model.wantsCamera() { showCamera = true } } label: { Label("Take Photo", systemImage: "camera") }
+                ChatMenuRow("Take Photo", systemImage: "camera") { if model.wantsCamera() { showCamera = true } }
                     .accessibilityIdentifier(BridgeChatID.attachCamera)
             }
             #endif
-            Button { showPhotos = true } label: { Label("Photo Library\u{2026}", systemImage: "photo") }
-            Button { showFiles = true } label: { Label("Files", systemImage: "folder") }
+            ChatMenuRow("Photo Library\u{2026}", systemImage: "photo") { showPhotos = true }
+            ChatMenuRow("Files", systemImage: "folder") { showFiles = true }
         } label: {
             Image(systemName: "paperclip").font(.system(size: 22)).frame(width: 44, height: 44)
         }
@@ -1491,26 +1489,19 @@ private struct ReplyGestures: ViewModifier {
                         })
                 .animation(.interactiveSpring(), value: dx)
                 .when(react != nil) { $0.simultaneousGesture(TapGesture(count: 2).onEnded { react?(Reaction.heart) }) }
-                .contextMenu {
-                    if let react, Reaction.listsInMenu {
-                        // The Mac (#2004): its menu shows the palette's text-only buttons as an empty row, so plain rows,
-                        // a checkmark on his current tapback (choosing it again takes it off, as on the bar).
-                        ForEach(Reaction.all, id: \.self) { e in
-                            Toggle(Reaction.menuTitle(e), isOn: Binding(get: { current == e }, set: { _ in react(e) }))
+                .chatContextMenu {
+                    if let react {
+                        if Reaction.listsInMenu {   // the Mac (#2004): each tapback a row with its word, a ✓ on his now (choosing it again takes it off)
+                            for e in Reaction.all { ChatMenuRow(Reaction.menuTitle(e), checked: current == e) { react(e) } }
+                        } else {
+                            ChatMenuStrip(Reaction.all.map { ($0, Reaction.name($0), current == $0) }, pick: react)
                         }
-                        Divider()
-                    } else if let react {
-                        ControlGroup {
-                            ForEach(Reaction.all, id: \.self) { e in
-                                Button { react(e) } label: { Text(e) }.accessibilityLabel(Reaction.name(e))
-                            }
-                        }
-                        .controlGroupStyle(.palette)
+                        ChatMenuDivider()
                     }
-                    Button(action: reply) { Label("Reply", systemImage: "arrowshape.turn.up.left") }
-                    Button(action: copy) { Label("Copy", systemImage: "doc.on.doc") }
+                    ChatMenuRow("Reply", systemImage: "arrowshape.turn.up.left", action: reply)
+                    ChatMenuRow("Copy", systemImage: "doc.on.doc", action: copy)
                     if let speak {
-                        Button(action: speak) { Label(speaking ? "Stop speaking" : "Speak", systemImage: speaking ? "stop.circle" : "speaker.wave.2") }
+                        ChatMenuRow(speaking ? "Stop speaking" : "Speak", systemImage: speaking ? "stop.circle" : "speaker.wave.2", action: speak)
                     }
                 }
                 .accessibilityAction(named: "Reply", reply)

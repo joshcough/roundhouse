@@ -97,6 +97,11 @@ const URLSESSION_OK = {
 const NOT_CALLERS = {
   "swift/Sources/BridgeChat/StubBridge.swift": "the stand-in bridge itself (UI tests, and the app's demo mode on loopback): it serves these paths",
 };
+// The ways Swift code opens a connection: a URLSession, or PrivateWeb's (swift/Sources/Accounts/PrivateWeb.swift: its
+// shared session, and the configuration a session is made from).
+const OPENS = /\bURLSession\b|\bPrivateWeb\s*\.\s*(?:session|configuration)\b/;
+// code only: a comment that names one, on its own line or after code, opens none
+const swiftCode = text => text.split("\n").map(l => l.replace(/(^|\s)\/\/.*$/, "")).join("\n");
 const interp = /\\\((?:[^()]|\([^()]*\))*\)/g;
 function swiftSources(dir) {
   return readdirSync(dir).flatMap(f => { const p = path.join(dir, f); return statSync(p).isDirectory() ? swiftSources(p) : f.endsWith(".swift") ? [p] : []; });
@@ -160,16 +165,17 @@ test("the Swift calls cannot skip the relay: BridgeClient asks NativeRelay first
   const client = readFileSync(path.join(ROOT, "swift/Sources/BridgeChat/BridgeClient.swift"), "utf8");
   assert.match(client.slice(client.indexOf("func exchange(")), /^[^\n]*\n\s*if let a = try await relayed\(req\)/, "exchange's first line asks the relay");
   const routes = readFileSync(path.join(ROOT, "swift/Sources/BridgeChat/BridgeRoutes.swift"), "utf8");
-  const bytes = routes.slice(routes.indexOf("func bytes("));
-  assert.ok(bytes.indexOf("relayed(req)") > 0 && bytes.indexOf("relayed(req)") < bytes.indexOf("URLSession"), "bytes() asks the relay before its URLSession");
+  const code = swiftCode(routes), from = code.indexOf("func bytes("), bytes = code.slice(from, code.indexOf("\n    }", from));
+  const asks = bytes.indexOf("try await relayed(req)"), opens = bytes.search(OPENS);
+  assert.ok(from > 0 && opens > 0, "bytes() opens its own session: the way it does is one OPENS knows");
+  assert.ok(asks > 0 && asks < opens, "bytes() asks the relay before it opens a session");
+  assert.doesNotMatch(code.slice(0, from) + code.slice(from + bytes.length), OPENS, "nothing else in BridgeRoutes opens one");
   const app = readFileSync(path.join(ROOT, "app/App/Sources/RoundhouseChatApp.swift"), "utf8");
   assert.match(app, /RelayBoard\.installNative\(\)/, "the app installs NativeRelay at launch");
   const bad = [];
   for (const f of SWIFT_DIRS.flatMap(swiftSources)) {
     const rel = path.relative(ROOT, f);
-    // code only: a comment that names URLSession, on its own line or after code, opens none
-    const code = readFileSync(f, "utf8").split("\n").map(l => l.replace(/(^|\s)\/\/.*$/, "")).join("\n");
-    if (/\bURLSession\b/.test(code) && !URLSESSION_OK[rel]) bad.push(rel + ": opens a URLSession: go through BridgeClient (NativeRelay), or name it in URLSESSION_OK with why");
+    if (OPENS.test(swiftCode(readFileSync(f, "utf8"))) && !URLSESSION_OK[rel]) bad.push(rel + ": opens a URLSession or PrivateWeb's: go through BridgeClient (NativeRelay), or name it in URLSESSION_OK with why");
   }
   assert.deepEqual(bad, []);
   for (const f of Object.keys(URLSESSION_OK)) assert.ok(statSync(path.join(ROOT, f)).isFile(), f);

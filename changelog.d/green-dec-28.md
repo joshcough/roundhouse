@@ -1,0 +1,1 @@
+- The worker brief and coordinator skill say repeated things once, back inside the token budget; the relay test knows the app's private web session.

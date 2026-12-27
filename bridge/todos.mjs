@@ -16,8 +16,9 @@
 // A for-you or for-claude row needs a detail (why it exists and the exact steps); `noDetail: true` (the CLI's --no-detail)
 // is the explicit way past that and is stored, so the apps can say so. A row with a branch and no change gets the change
 // whose source is that branch, by settle, once such a change is upserted.
-// `last` goes up on every change (a delete too), so ?since=last is the clients' cheap "anything new?". Bounded: 200 open
-// (a 201st is refused, never dropped: they are the person's), 200 done (the oldest tick goes), title 300 characters, detail 8 KB.
+// `last` goes up on every change (a delete too), so ?since=last is the clients' cheap "anything new?". Bounded: 1000 open
+// (one more is refused, never dropped: they are the person's; only a runaway script gets there; the main session is told once at
+// 150, todosLongSettle), alerts not counted (todoIsAlert), 200 done (the oldest tick goes), title 300 characters, detail 8 KB.
 // Waits (#1953, docs/plans/2026-12-08-todo-dependencies.md): a row may wait on other to-dos and on agents.
 //   blockedBy: [{todo: n} | {agent: "<agents row id>", label, st?: "failed"|"stopped"|"quiet"}], at most 10. Set by
 //     --todo-add --waits-on and the this-Mac-only actions block / unblock. A to-do wait is over while its target is done or
@@ -188,7 +189,9 @@ export {TODO_SOURCE_TAGS, TODO_TABS, TODO_HAND_ACTIONS, TODO_LATER_KINDS, TODO_S
 // prioBy is "user"; "josh" is what state files written before the rename carry, so it still reads as the user's.
 const isUserBy = by => by === "user" || by === "josh";
 
-export const TODOS_OPEN_MAX = 200;
+export const TODOS_OPEN_MAX = 1000; // a guard against a runaway script, not a size to live with (to-do #3582)
+export const TODOS_LONG = 150, TODOS_LONG_AGAIN = 130; // the main session is told once at 150, and again only after the list was under 130
+export const TODO_ALERT_DONE_MAX = 50; // closed alerts kept: their own cap, so they never push out a person's done rows
 export const TODOS_DONE_MAX = 200;
 // A title is stored whole (to-do #2190): the board clamps it at 2 lines and shows it all when the row is opened. Only one
 // past TODO_TITLE_MAX is split (todoTitleSplit), and the rest leads the detail: no word is ever dropped.
@@ -294,8 +297,10 @@ export const TODO_SYNC_ROWS_MAX = 200, TODO_SYNC_REPOS_MAX = 50, TODO_SYNC_DETAI
 const TODO_EXT_RX = /^(issue|plan|ci|question|review):[A-Za-z0-9._:\/#@!+=-]{1,240}$/;
 export const TODO_REVIEW_OPEN_MAX = 100; // open review rows one sync may hold (tools/review-comments.mjs ROWS_MAX)
 export const todoIsExternal = t => !!t && (t.source === "issue" || t.source === "plan" || t.source === "ci" || t.source === "review");
-// The 200-open cap counts every open row but the questions: they have their own caps (20 open cards, 50 note rows), so
-// they never block his own adds or a sync.
+// The open cap counts every open row but the questions (they have their own caps: 20 open cards, 50 note rows) and the
+// alerts, so neither ever blocks his own adds or a sync. An alert is a row a watcher files and takes away by itself: a red
+// check (source ci), or a row watcher's own row (`watch`, e.g. the merge queue's).
+export const todoIsAlert = t => !!t && (t.source === "ci" || !!t.watch);
 // Each served row still carries `tag`, `actions`, `ord`, `tab` and (where shown) `status` (convention audit B1, B2) for
 // the clients that read them (the CLI, Siri, the legacy Swift panels); thin bridge M2: the rules are views/todos.mjs,
 // made there from the served row, and the board makes them itself. tests/served-contract.test.mjs writes
@@ -550,7 +555,17 @@ function staleSet(box, t, body, now) {
 // Counted on the app icon's badge (the board counts the rows a tab lists itself): his own ready for-you rows. Issue, plan, ci and question rows (they carry `ext`)
 // are his backlog, not "waiting on you now". A review row (story #178: someone commented on his change) is: it waits on his reply.
 export const todoWaitsOnHim = (t, waits) => !t.done && todoTurn(t) === "you" && (!t.ext || t.source === "review") && !waits;
-const openCount = box => box.todos.filter(t => !t.done && t.source !== "question").length;
+export const openCount = box => box.todos.filter(t => !t.done && t.source !== "question" && !todoIsAlert(t)).length;
+const alertCount = box => box.todos.filter(t => !t.done && todoIsAlert(t)).length; // held to the same guard, on its own
+// The list is long: one line to the main session when it reaches TODOS_LONG open rows. `clock` is the idle rule's
+// ({longAt}); under TODOS_LONG_AGAIN it is armed again. Answers {clock: it changed, say: the line, or ""}.
+export function todosLongSettle(box, clock, now = Date.now()) {
+  const n = openCount(box);
+  if (+clock.longAt > 0) { if (n >= TODOS_LONG_AGAIN) return {clock: false, say: ""}; delete clock.longAt; return {clock: true, say: ""}; }
+  if (n < TODOS_LONG) return {clock: false, say: ""};
+  clock.longAt = now;
+  return {clock: true, say: "the to-do list is long: " + n + " open rows, alerts not counted. Close what is done or moot and join what belongs together. Nothing is refused before " + TODOS_OPEN_MAX + "."};
+}
 export const todoIsCardQuestion = t => !!t && t.source === "question" && !!t.ask; // answered only through its card
 // The `from` fields' shapes: names a shell would read as anything but a word are refused ("-x", "..", spaces, quotes, $).
 const FROM_RX = {
@@ -770,7 +785,7 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
     const dup = todoDup(box, kind, title, b.from, now, findAgent);
     if (dup) { opts.dup = dup.id; return dup; }
   }
-  if (kind !== "result" && openCount(box) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; mark some done first");
+  if (kind !== "result" && (opts.alert ? alertCount(box) : openCount(box)) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; mark some done first");
   const waits = b.blockedBy == null || kind === "result" ? [] : checkWaits(box, null, parseWaits(b.blockedBy), findAgent, findChange);
   const closes = b.closesOn == null || kind === "result" ? [] : checkCloses(null, parseClosesOn(b.closesOn), findAgent, findChange);
   if (every && closes.length) throw fail(400, REPEAT_NO_CLOSES);
@@ -1258,7 +1273,7 @@ export function watcherRowsApply(box, wid, label, rows, have, note, now = Date.n
       if (!old.done && todoRefresh(box, old.id, r.title, d)) changed = true; // a row he ticked stays ticked while it is still true
       continue;
     }
-    const t = todosAdd(box, {title: r.title, kind: r.kind === "for-claude" ? "for-claude" : "for-you", detail: d}, now, undefined, undefined, {key: r.key, inherit: true}); // for-claude: the merge queue's red PRs (to-do #1042)
+    const t = todosAdd(box, {title: r.title, kind: r.kind === "for-claude" ? "for-claude" : "for-you", detail: d}, now, undefined, undefined, {key: r.key, inherit: true, alert: true}); // for-claude: the merge queue's red PRs (to-do #1042)
     t.watch = {id: wid, key: r.key, ...(p ? {period: p} : {})};
     out[r.key] = t.id; changed = true; filed.push([t.id, r.key]);
   }
@@ -1310,10 +1325,11 @@ function todoTickPlain(box, t, now, by = null) {
   catchUpMark(t);
   t.rev = ++box.last;
   const drop = new Set();
-  for (const [q, max] of [[false, TODOS_DONE_MAX], [true, TODO_QUESTION_DONE_MAX]]) {
+  const cls = x => x.source === "question" ? "question" : x.source === "ci" ? "alert" : "";
+  for (const [q, max] of [["", TODOS_DONE_MAX], ["question", TODO_QUESTION_DONE_MAX], ["alert", TODO_ALERT_DONE_MAX]]) {
     // never the row just ticked (Catch up review)
-    const ticked = box.todos.filter(x => x.done && x !== t && !x.dismissedAt && (x.source === "question") === q).sort((a, b) => (a.unseen ? 1 : 0) - (b.unseen ? 1 : 0) || (a.doneAt || 0) - (b.doneAt || 0) || a.id - b.id); // seen rows go first: Catch up keeps what he has not read
-    for (const x of ticked.slice(0, Math.max(0, ticked.length + ((t.source === "question") === q ? 1 : 0) - max))) drop.add(x.id);
+    const ticked = box.todos.filter(x => x.done && x !== t && !x.dismissedAt && cls(x) === q).sort((a, b) => (a.unseen ? 1 : 0) - (b.unseen ? 1 : 0) || (a.doneAt || 0) - (b.doneAt || 0) || a.id - b.id); // seen rows go first: Catch up keeps what he has not read
+    for (const x of ticked.slice(0, Math.max(0, ticked.length + (cls(t) === q ? 1 : 0) - max))) drop.add(x.id);
   }
   if (drop.size) box.todos = box.todos.filter(x => !drop.has(x.id));
   return t;
@@ -1926,7 +1942,7 @@ function reaches(box, from, to) {
 // one takes the file's title, kind, url, path, line and detail. A row marked done is ticked (one never stored is not
 // added: an old ticked plan line is history). Every open row of that source whose repo is in `repos` and whose ext the
 // file leaves out is ticked (doneBy "source"). A done row the file lists open again is un-ticked (an issue reopened).
-// Bounds: 200 rows, 50 repos a request; title 300 characters, detail 2 KB; the 200-open cap holds (409).
+// Bounds: 200 rows, 50 repos a request; title 300 characters, detail 2 KB; the open cap holds (409).
 // Answers {added, updated, done, reopened} (ids).
 export function todosSync(box, b, now = Date.now()) {
   const sourceDone = (t, note) => { undismiss(t); t.doneBy = "source"; t.doneNote = note; delete t.unseen; delete t.catchUp; t.rev = ++work.last; }; // a dismissed row its source closed: quietly an ordinary source-done row
@@ -1967,14 +1983,14 @@ export function todosSync(box, b, now = Date.now()) {
     rows.push(out);
   });
   const work = structuredClone(box), res = {added: [], updated: [], done: [], reopened: []};
-  const note = source === "issue" ? "closed in its issue" : source === "ci" ? "green again, or its branch is gone" : source === "review" ? "Closed on GitHub or GitLab (answered, resolved, or its change ended)" : "ticked or gone in its plan";
+  const note = source === "issue" ? "closed in its issue" : source === "ci" ? "green again, its change is merged, or its branch is gone" : source === "review" ? "Closed on GitHub or GitLab (answered, resolved, or its change ended)" : "ticked or gone in its plan";
   const covered = t => whole || repos.has(t.repo);
   const byExt = new Map(work.todos.filter(t => t.ext).map(t => [t.ext, t]));
   for (const r of rows) {
     let t = byExt.get(r.ext);
     if (!t) {
       if (r.done) continue;
-      if (openCount(work) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; " + r.ext + " has no room");
+      if ((source === "ci" ? alertCount(work) : openCount(work)) >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; " + r.ext + " has no room");
       t = {id: ++work.next, title: r.title, kind: r.kind, created: now, done: false, source, ext: r.ext, repo: r.repo};
       for (const k of ["url", "path", "line", "detail", "event", "change"]) if (r[k] != null) t[k] = r[k];
       placeTodo(work, t, {inherit: true});

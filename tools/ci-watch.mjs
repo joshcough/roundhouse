@@ -29,6 +29,9 @@
 //      or pulled for a red check and watched) are left to tools/live-merge.mjs, those in the merge queue to
 //      tools/merge-queue.mjs: each reruns a red check once and files its own row; "branches": "default" watches the default branch only.
 //      A push run that is green only because it let main's known fault through (tools/known-red.mjs) ticks nothing.
+//      A red key on a side branch goes when the branch's pull request is merged (one `gh pr list` per repo that has such
+//      keys; one older than that list is asked about by itself once a day), and a run of a merged branch is not filed. A run of
+//      a newer commit, or a pull request open again on that branch, still counts.
 //      A red key whose branch no longer shows in the runs is checked (once an hour) and dropped when the branch is gone.
 //   4. The whole set goes to the bridge each pass with `--todo-sync-file` (source ci, ext
 //      ci:github:<repo>:<workflow id>:<branch>; 50 repos a file): one For Claude row per red key, "CI failed: <repo>
@@ -65,6 +68,7 @@ export const RUNS_LIMIT = 30;
 export const PUSHED_RECENT_MS = 24 * 3600 * 1000;
 export const SWEEP_MS = 60 * 60 * 1000;
 export const BRANCH_CHECK_MS = 60 * 60 * 1000;
+export const PRS_LIMIT = 100, PR_CHECK_MS = 24 * 3600 * 1000;
 export const BACKOFF_MS = 5 * 60 * 1000, BACKOFF_MAX_MS = 120 * 60 * 1000;
 export const RATE_WAIT_MS = 15 * 60 * 1000; // no answer from GitHub about when the limit ends (tools/github-limit.mjs UNKNOWN_WAIT_MS)
 export const SEEN_KEEP_MS = 30 * 24 * 3600 * 1000;
@@ -73,6 +77,12 @@ export const RED = new Set(["failure", "timed_out", "startup_failure"]);
 export const CI_BILLING_EXT = "ci:github:billing";
 export const CI_BILLING_RX = /recent account payments have failed|spending limit/i;
 export {RATE_RX};
+// Is a red run moot: its branch's pull request merged? prs: the branch's pull requests, newest first ({number, state,
+// headRefOid, mergedAt}). An open one: no. A run of another commit that ended after the merge: no (new work on the branch).
+export function mergedPr(prs, run) {
+  if (prs.some(p => p.state === "OPEN")) return null;
+  return prs.find(p => p.state === "MERGED" && ((run.sha && String(p.headRefOid || "").startsWith(run.sha)) || (run.at > 0 && run.at <= Date.parse(p.mergedAt)))) || null;
+}
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const RUN_FIELDS = "databaseId,attempt,conclusion,status,workflowName,workflowDatabaseId,headBranch,headSha,event,url,updatedAt,displayTitle";
 
@@ -316,6 +326,20 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
     const a = run(gh, ["api", `repos/${repo}/actions/runs/${r.databaseId}/artifacts?per_page=100`, "--jq", ".artifacts[].name"]);
     return !a.ok || /^known-red-/m.test(a.out);
   };
+  // The pull requests of a repo's side branches, asked for at most once a pass: {recent} (the newest PRS_LIMIT), {of(branch)}.
+  function prsOf(repo) {
+    const ask = args => {
+      const r = ghj(["pr", "list", "-R", repo, "--state", "all", ...args, "--json", "number,state,headRefName,headRefOid,mergedAt"]);
+      if (r.rate) throw new RateLimited(r.err);
+      return r.ok && Array.isArray(r.j) ? r.j.filter(p => p && typeof p.headRefName === "string") : null; // no answer: nothing is decided
+    };
+    let recent;
+    const pick = (list, branch) => list.filter(p => p.headRefName === branch);
+    return {
+      recent: branch => { if (recent === undefined) recent = ask(["--limit", String(PRS_LIMIT)]); return pick(recent || [], branch); },
+      one: branch => pick(ask(["--head", branch, "--limit", "10"]) || [], branch),
+    };
+  }
   // One repo's runs → its keys moved (red added or updated, green removed). Answers what it did.
   function readRepo(cfg, state, x, now, merger, res) {
     const repo = x.repo, rs = state.repos[repo] = state.repos[repo] || {};
@@ -340,6 +364,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(r);
     }
+    const prs = prsOf(repo);
     let executedAt = 0, billedAt = 0;
     const seenExt = new Set();
     for (const runs of groups.values()) {
@@ -370,6 +395,7 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
         if (s && s.neverRan) { if (s.billing) billedAt = Math.max(billedAt, Date.parse(r.updatedAt) || 0); continue; }
         const at = Date.parse(r.updatedAt) || 0;
         if (!have && at < rs.since && r.headBranch !== def) break; // an old failure on a side branch: not filed
+        if (r.headBranch !== def && mergedPr(prs.recent(r.headBranch), {sha: r.headSha, at})) { decided = "hold"; break; } // merged meanwhile: an old key goes below
         const f = facts(repo, r);
         if (f.unknown) { warn(`ci-watch: ${repo} run ${r.databaseId}: not decided this pass (${f.unknown})`); decided = "hold"; break; }
         if (f.neverRan) {
@@ -391,7 +417,16 @@ export function makeWatcher({gh = ["gh"], bridge = ["node", path.join(HERE, "bri
       if (decided.keep) continue;
       const r = decided.red, row = ciRow(repo, r, decided.f, cfg);
       res.filed.push(`${repo} ${r.workflowName} ${r.headBranch} ${r.databaseId}: ${state.red[ext] ? "updated" : "filed"}`);
-      state.red[ext] = {repo, branch: r.headBranch, run: r.databaseId + "/" + (r.attempt || 1), at: now, checked: true, row};
+      state.red[ext] = {repo, branch: r.headBranch, run: r.databaseId + "/" + (r.attempt || 1), at: now, checked: true, sha: r.headSha, ranAt: Date.parse(r.updatedAt) || 0, row};
+    }
+    // red keys whose pull request is merged: nobody works on that branch any more (to-do #3582)
+    for (const [ext, k] of Object.entries(state.red)) {
+      if (k.repo !== repo || k.branch === def) continue;
+      const run = {sha: k.sha || (/, commit ([0-9a-f]{8}),/.exec((k.row && k.row.detail) || "") || [])[1] || "", at: k.ranAt || k.at}; // a key from before `sha`: its row names the commit
+      let list = prs.recent(k.branch);
+      if (!list.length && !(k.prAt && now - k.prAt < PR_CHECK_MS)) { k.prAt = now; list = prs.one(k.branch); }
+      const p = mergedPr(list, run);
+      if (p) { delete state.red[ext]; res.green.push(`${repo} ${k.branch}: PR #${p.number} is merged`); }
     }
     // red keys whose branch no longer shows: gone from GitHub → dropped (asked once an hour)
     for (const [ext, k] of Object.entries(state.red)) {

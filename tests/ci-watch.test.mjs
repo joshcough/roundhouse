@@ -52,6 +52,7 @@ if (runsPath) { // REST runs, with an ETag; If-None-Match equal to it → 304 (g
 if (a[0] === "run" && a[1] === "view" && a.includes("--log-failed")) { process.stdout.write(w.logs[a[2]] || ""); process.exit(0); }
 if (a[0] === "run" && a[1] === "view" && (w.noJobs || []).includes(+a[2])) { console.error("HTTP 502: Bad Gateway"); process.exit(1); }
 if (a[0] === "run" && a[1] === "view") { console.log(JSON.stringify({jobs: w.jobs[a[2]] || []})); process.exit(0); }
+if (a[0] === "pr" && a[1] === "list" && w.prs && a.includes("all") && !a.includes("number,url")) { const h = a.includes("--head") ? a[a.indexOf("--head") + 1] : ""; console.log(JSON.stringify((w.prs[R] || []).filter(p => h ? p.headRefName === h : !p.old))); process.exit(0); }
 if (a[0] === "pr" && a[1] === "list") { console.log(JSON.stringify([{number: 7, url: "https://github.com/" + R + "/pull/7"}])); process.exit(0); }
 console.error("fake gh: unknown " + a.join(" ")); process.exit(1);
 `);
@@ -60,7 +61,7 @@ console.error("fake gh: unknown " + a.join(" ")); process.exit(1);
 const a = process.argv.slice(2);
 const rec = a[0] === "--todo-sync-file" ? [a[0], JSON.parse(fs.readFileSync(a[1], "utf8"))] : a;
 fs.appendFileSync(${JSON.stringify(cliLog)}, JSON.stringify(rec) + "\\n");
-if (a[0] === "--todo-sync-file") { if (${bridgeFails}) { console.error("HTTP 409: already 200 open to-dos"); process.exit(1); } console.log("ci sync: 0 added"); process.exit(0); }
+if (a[0] === "--todo-sync-file") { if (${bridgeFails}) { console.error("HTTP 409: already 1000 open to-dos"); process.exit(1); } console.log("ci sync: 0 added"); process.exit(0); }
 if (a[0] === "--service-beat") process.exit(0);
 process.exit(1);
 `);
@@ -208,6 +209,42 @@ test("a red key whose branch is gone from GitHub is dropped (asked at most once 
   const res = r.w.pass(CFG, s, {now: T0 + 70 * MIN});
   assert.deepEqual(r.lastSync().rows, []); assert.deepEqual(res.green, ["o/r feature-x: the branch is gone"]);
   assert.equal(r.ghCalls().filter(a => a[0] === "api" && /branches/.test(a[1])).length, 2);
+});
+
+test("a red key goes by itself when its branch's pull request is merged; newer work on the branch, or an open pull request, still counts (to-do #3582)", t => {
+  const SHA = "abcdef1234567", pr = o => ({number: 7, state: "MERGED", headRefName: "feature-x", headRefOid: SHA, mergedAt: iso(T0 + 3 * MIN), ...o});
+  const runs = {"o/r": [runOf(451), runOf(452, {headBranch: "main", event: "push"})]}, jobs = {451: JOBS, 452: JOBS, 453: JOBS};
+  const r = rig(t, {runs, jobs, prs: {"o/r": [pr({state: "OPEN", mergedAt: null})]}});
+  const s = started();
+  r.w.pass(CFG, s, {now: T0 + 2 * MIN});
+  assert.equal(r.lastSync().rows.length, 2, "an open pull request: filed");
+  r.setWorld({runs, jobs, prs: {"o/r": [pr({})]}});
+  let res = r.w.pass(CFG, s, {now: T0 + 7 * MIN});
+  assert.deepEqual(res.green, ["o/r feature-x: PR #7 is merged"]);
+  assert.deepEqual(r.lastSync().rows.map(x => x.title), ["CI failed: o/r tests on main"], "main's own red stays");
+  res = r.w.pass(CFG, s, {now: T0 + 12 * MIN});
+  assert.deepEqual([res.filed, r.lastSync().rows.length], [[], 1], "not filed again, though the run still shows");
+  const late = {"o/r": [runOf(453, {updatedAt: iso(T0 + 9 * MIN)}), runs["o/r"][1]]};
+  r.setWorld({runs: late, jobs, prs: {"o/r": [pr({})]}});
+  r.w.pass(CFG, s, {now: T0 + 17 * MIN});
+  assert.equal(r.lastSync().rows.length, 1, "a run of the merged commit that ended after the merge is moot too");
+  r.setWorld({runs: {"o/r": [runOf(453, {headSha: "9999999aaaaaa", updatedAt: iso(T0 + 9 * MIN)}), runs["o/r"][1]]}, jobs, prs: {"o/r": [pr({})]}});
+  r.w.pass(CFG, s, {now: T0 + 22 * MIN});
+  assert.equal(r.lastSync().rows.length, 2, "a new commit after the merge is new work");
+});
+
+test("a red key filed before this rule goes too: its row names the commit; a pull request past the newest 100 is asked about by itself, once a day", t => {
+  const runs = {"o/r": [runOf(461)]}, jobs = {461: JOBS};
+  const r = rig(t, {runs, jobs, prs: {"o/r": []}});
+  const s = started();
+  r.w.pass(CFG, s, {now: T0 + 2 * MIN});
+  const k = Object.values(s.red)[0]; delete k.sha; delete k.ranAt; k.prAt = T0 + 2 * MIN; k.at = T0 + 6 * MIN;
+  const merged = {number: 7, state: "MERGED", headRefName: "feature-x", headRefOid: "abcdef1234567", mergedAt: iso(T0 + 3 * MIN), old: true};
+  r.setWorld({runs, jobs, prs: {"o/r": [merged]}});
+  r.w.pass(CFG, s, {now: T0 + 7 * MIN});
+  assert.equal(r.lastSync().rows.length, 1, "asked about by itself less than a day ago");
+  r.w.pass(CFG, s, {now: T0 + 25 * HOUR});
+  assert.deepEqual(r.lastSync().rows, []);
 });
 
 test("billing: a run GitHub would not start is not a failure; ONE For You row ci:github:billing, gone when a run executes again", t => {
@@ -391,7 +428,7 @@ test("bridge: a red branch is ONE For Claude row; a red main beside it is one mo
   p = go(); assert.equal(p.status, 0, p.stderr);
   rows = await B.todos();
   assert.deepEqual(rows.map(x => [x.id === id, x.done, x.doneBy || null]).sort(), [[false, false, null], [true, true, "source"]], "the branch is green: its row ticked itself");
-  assert.equal(rows.find(x => x.id === id).doneNote, "green again, or its branch is gone");
+  assert.equal(rows.find(x => x.id === id).doneNote, "green again, its change is merged, or its branch is gone");
 });
 
 test("the command: a --repo --since replay sends no beat; a full pass beats; with watchers.json on, a launch agent's run steps aside", t => {

@@ -54,14 +54,14 @@ struct LaneControls: View {
     var body: some View {
         let l = lanes.layout
         HStack(spacing: 0) {
-            Menu {
-                Button { lanes.move(lane, right: false) } label: { Label("Move left", systemImage: "arrow.left") }
+            ChatMenu {
+                ChatMenuRow("Move left", systemImage: "arrow.left") { lanes.move(lane, right: false) }
                     .disabled(Lanes.move(l, lane, right: false) == l)
                     .accessibilityIdentifier(LanesID.moveLeft(lane))
-                Button { lanes.move(lane, right: true) } label: { Label("Move right", systemImage: "arrow.right") }
+                ChatMenuRow("Move right", systemImage: "arrow.right") { lanes.move(lane, right: true) }
                     .disabled(Lanes.move(l, lane, right: true) == l)
                     .accessibilityIdentifier(LanesID.moveRight(lane))
-                Button { lanes.resetWidth(lane) } label: { Label("Default width", systemImage: "arrow.uturn.backward") }
+                ChatMenuRow("Default width", systemImage: "arrow.uturn.backward") { lanes.resetWidth(lane) }
                     .disabled(l.widths[lane] == nil)
                     .accessibilityIdentifier(LanesID.defaultWidth(lane))
             } label: {

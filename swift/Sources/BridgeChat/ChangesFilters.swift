@@ -99,12 +99,12 @@ public struct ChangesFiltersSection: View {
 
     /// The repos in the panel now, one tap each; "Other…" opens a text field.
     private var addMenu: some View {
-        Menu {
-            ForEach(store.reposToIgnore, id: \.self) { r in
-                Button(r) { Task { await store.setFilters(ChangeFiltersPatch(ignoreAdd: [r])) } }
+        ChatMenu {
+            for r in store.reposToIgnore {
+                ChatMenuRow(r) { Task { await store.setFilters(ChangeFiltersPatch(ignoreAdd: [r])) } }
                     .accessibilityIdentifier(ChangesID.filtersAddRepo(r))
             }
-            Button("Other\u{2026}") { typing = true }.accessibilityIdentifier(ChangesID.filtersOther)
+            ChatMenuRow("Other\u{2026}") { typing = true }.accessibilityIdentifier(ChangesID.filtersOther)
         } label: {
             Label("Ignore a repo", systemImage: "plus.circle").font(.subheadline.weight(.medium))
                 .frame(minHeight: 40)

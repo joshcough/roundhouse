@@ -1670,9 +1670,9 @@ const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel 
 const WATCHERS_HISTORY = path.join(STATE_DIR, WATCHER_HISTORY_FILE); // to-do #710: each watcher's last passes (GET /v1/watchers/<id>)
 const WATCHERS_FILE = path.join(STATE_DIR, "watchers-state.json"); // Watchers (bridge/watchers.mjs): each scheduled job's last pass. Absent until the first beat
 const STORIES_FILE = path.join(STATE_DIR, "stories.json"); // the stories list: bridge/stories-store.mjs. Absent until the Stories watcher's first pass
+const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 try { cardPush(agentsLoad(AGENTS_FILE)); } catch (err) {} // seeds the finished-card watch: a restart never replays
 const STORIES_TALK_FILE = path.join(STATE_DIR, "stories-talk.json"); // the story comments already shown in chat, and Claude's answers still to post
-const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
 // The `changes` hint on GET /v1/todos: kept in memory so a to-do poll reads no extra file. Served while rows exist, or while
 // the filters hide some and a poll reported within 7 days (#1998 review R4 and should-fix 4: the panel must not vanish with

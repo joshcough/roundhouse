@@ -131,13 +131,10 @@ struct TodosButton: View {
 }
 
 /// The ⋯ menu's To-do item (every width; the only way in on a phone).
-struct TodosMenuItem: View {
-    let store: TodosStore
-    var body: some View {
-        Button { store.toggle() } label: {
-            Label(store.isOpen ? "Hide to-dos" : store.forYouCount > 0 ? "To do (\(store.forYouCount))" : "To do", systemImage: "checklist")
-        }
-        .accessibilityIdentifier(TodosID.menuItem)
+@MainActor enum TodosMenuItem {
+    static func row(_ store: TodosStore) -> ChatMenuRow {
+        ChatMenuRow(store.isOpen ? "Hide to-dos" : store.forYouCount > 0 ? "To do (\(store.forYouCount))" : "To do", systemImage: "checklist") { store.toggle() }
+            .accessibilityIdentifier(TodosID.menuItem)
     }
 }
 
@@ -440,29 +437,29 @@ struct TodosPanel: View {
     }
 
     /// The row's long-press menu.
-    @ViewBuilder private func rowMenu(_ t: TodoItem) -> some View {
+    @ChatMenuBuilder private func rowMenu(_ t: TodoItem) -> [ChatMenuItem] {
         if let onAsk = store.onAsk {
-            Button { onAsk(t); if !wide { store.isOpen = false } } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+            ChatMenuRow("Reply", systemImage: "arrowshape.turn.up.left") { onAsk(t); if !wide { store.isOpen = false } }
                 .accessibilityIdentifier(TodosID.askAbout)
         }
         if t.isBlocked && !t.repeatPaused {
-            Button { Task { await store.act(.unblock, t.id) } } label: { Label(t.repeating ? "Run it now" : "Move to ready", systemImage: "arrow.up.to.line") }
+            ChatMenuRow(t.repeating ? "Run it now" : "Move to ready", systemImage: "arrow.up.to.line") { Task { await store.act(.unblock, t.id) } }
                 .accessibilityIdentifier(TodosID.moveToReady)
         }
         if t.handActions.contains("pause") {   // story #324
-            Button { Task { await store.act(.pause, t.id) } } label: { Label("Pause", systemImage: "pause.circle") }
+            ChatMenuRow("Pause", systemImage: "pause.circle") { Task { await store.act(.pause, t.id) } }
                 .accessibilityIdentifier(TodosID.pause)
         }
         if t.handActions.contains("resume") {
-            Button { Task { await store.act(.resume, t.id) } } label: { Label("Resume", systemImage: "play.circle") }
+            ChatMenuRow("Resume", systemImage: "play.circle") { Task { await store.act(.resume, t.id) } }
                 .accessibilityIdentifier(TodosID.resume)
         }
         if t.isOpenItem && t.handActions.contains("foryou") {
-            Button { Task { await store.act(.foryou, t.id) } } label: { Label("Move to For you", systemImage: "arrow.up.circle") }
+            ChatMenuRow("Move to For you", systemImage: "arrow.up.circle") { Task { await store.act(.foryou, t.id) } }
                 .accessibilityIdentifier(TodosID.moveToYou)
         }
         if t.handActions.contains("delete") {
-            Button(role: .destructive) { Task { await store.act(.delete, t.id) } } label: { Label("Delete", systemImage: "trash") }
+            ChatMenuRow("Delete", systemImage: "trash", role: .destructive) { Task { await store.act(.delete, t.id) } }
                 .accessibilityIdentifier(TodosID.delete)
         }
     }
@@ -484,7 +481,7 @@ struct TodosPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { if wide { store.setExpanded(t.id, !open) } else { store.sheetRow = t.id } }
-        .contextMenu { rowMenu(t) }
+        .chatContextMenu { rowMenu(t) }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(TodosID.row(t.id))
         .accessibilityValue(shown ? "expanded" : "collapsed")

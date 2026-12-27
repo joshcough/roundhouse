@@ -153,8 +153,8 @@ public enum Reaction {
     public static func name(_ e: String) -> String {
         switch e { case all[0]: "Heart"; case all[1]: "Thumbs up"; case all[2]: "Thumbs down"; case all[3]: "Exclamation"; case all[4]: "Question"; default: e }
     }
-    /// A menu row on the Mac (#2004): the emoji and its tapback word, "❤️ Love". The Mac's menu drops the palette's
-    /// text-only buttons (an empty row), so there each tapback is a plain row.
+    /// A menu row on the Mac (#2004): the emoji and its tapback word, "❤️ Love". There each tapback
+    /// is a row of its own, with room for its word.
     public static func menuTitle(_ e: String) -> String {
         let word: String = switch e { case all[0]: "Love"; case all[1]: "Like"; case all[2]: "Dislike"; case all[3]: "Important"; case all[4]: "Question"; default: name(e) }
         return "\(e) \(word)"

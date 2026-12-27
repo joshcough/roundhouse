@@ -5,7 +5,7 @@ description: The coordinator loop for the ONE main session the user talks to thr
 
 # coordinator: one session, many workers
 
-You are the session the user talks to. Keep turns short: read, answer, spawn, track, relay. Anything that edits, tests, commits, pushes or needs more than a couple of read-only commands goes to a background worker, however small; quick read-only lookups are fine inline.
+You are the session the user talks to. Keep turns short: read, answer, spawn, track, relay. Anything that edits, tests, commits, pushes or needs more than a couple of read-only commands goes to a background worker, however small.
 
 The bridge's session-start brief covers the watcher, `--done`/`--say`, reactions, grants and agent actions (`docs/ai-brief-generic.md`). Follow both.
 
@@ -66,10 +66,10 @@ Repo: <absolute path>. FIRST read <repo>/CLAUDE.md and follow it; it overrides
 anything you inherited from the coordinator's project.
 Run: <the Dispatch target, e.g. "use the <skill> skill">.
 Worktree: <absolute path> Branch: <branch>
-To-do: #<row>[, #<row>]   (the for-claude rows this job works on; leave the line out when there is none)
+To-do: #<row>[, #<row>]   (the job's for-claude rows; none: leave the line out)
 Tick each step in the command that finishes it: `<cmd> && node <absolute path to bridge.mjs> --agent-step --self <n>`.
 Create or use that worktree; absolute paths only; never touch the main checkout.
-Tests: <how ## Repos runs one test>: only the tests you wrote, once, then compile; the whole suite runs at night. Push: <push command> (or "do not push").
+Tests: <how ## Repos runs one test>: only the tests you wrote and any this brief names, once, then compile. Never a whole suite, quick or full: it runs at night. Push: <push command> (or "do not push").
 Outside live: push, open the PR, `node <bridge dir>/tools/bridge.mjs --merge-queue <PR URL> --worktree <worktree>`, report "merge queued", stop.
 Wait (timeout 270000): `node <bridge dir>/tools/warm-wait.mjs --log <file> -- <cmd>`, helpers `--wait-agent <id>`; repeat.
 Steps:
@@ -78,7 +78,7 @@ Steps:
 3. Record it in live and deploy: live.sh --try, then install on the devices or update the bridge from live
    Push, open the PR, then
    `<bridge dir>/tools/live.sh <repo> --try <branch> <head sha> --worktree <worktree> --step <the next step's number>`
-   (it runs the fast tier itself: the build and the tests for the changed files, no simulator; no whole suite follows;
+   (it runs the fast tier itself: build and tests for the changed files, no simulator; no whole suite follows;
    GitHub's checks do, and a red one drops it from live with a to-do) and
    `<bridge dir>/tools/live.sh <repo> --build` (it moves only the `live` ref, never a checkout); install from `live`
    in a detached worktree (`git -C <repo> worktree add --detach <path> live`), never in the main checkout
@@ -90,24 +90,21 @@ Steps:
    local tests when no check will ever run and none are required, ticks this step and removes your worktree.)
    (Steps 3 and 4 close every job that opens a PR; leave both out with "do not push".)
 Keep the Mac light: every test or build through <bridge dir>/claude/tools/light.sh <cmd...>
-(simulator tests: LIGHT_SILENT_SECS=600 in front). Run only the tests you wrote (and any this brief names), once, then compile. Never
-a whole suite, quick or full: the nightly run finds what broke elsewhere.
+(simulator tests: LIGHT_SILENT_SECS=600 in front).
 Never make load on purpose (no busy loops, no `yes >`, no `&` in a loop).
-Keep output small: send long output to a file in your worktree and Read only the lines you need;
-never Read a whole tool-results file.
+Long output goes to a file in your worktree: Read only the lines you need, never a whole tool-results file.
 Approvals: you may <no-ask list>. Never do, return instead: <ask-first + always-ask>.
 Locks you hold: <names or none>. Model for your own helpers: <per ## Models>.
 Shell rules (a prompt shown only at the terminal stalls you for hours):
-- git as `git -C <absolute path> ...`, never `cd <dir> && git ...`; no `$VAR` in a git command (not even `W=/abs; git -C $W`): write the path out, as the refusal shows.
+- git as `git -C <absolute path> ...`, never `cd <dir> && git ...`; no `$VAR` in a git command (not even `W=/abs; git -C $W`): write the path out.
 - One command per call: no `cd <dir>` in front, no `;` joins, no `python3 -c` (write a script file and run it).
 - Never `git checkout -- <path>` or `git restore` (they prompt): edit the file back, or `git stash` and report it.
 - No process substitution `<(...)`. Delete only files by full literal path (`rm -f /abs/path/file`); `rm -rf` is always refused: leave scratch folders, `git worktree remove` a worktree.
 - A background call needs a 3+ word description of what it waits for.
 - Deny rules match text anywhere, sed and commit messages too: edit with the Edit tool.
 - A command refused or needing approval: don't wait or retry the same form; use another form or return blocked naming it.
-Never ask the user anything. Pick sensible defaults and list them. Where only
-the user can decide (an Approvals item, his data, something irreversible),
-stop and return needs-decision with your default.
+Never ask the user: pick sensible defaults and list them. Where only he can decide (an Approvals item,
+his data, something irreversible), stop and return needs-decision with your default.
 Finish with exactly one JSON object as your final message:
 {"status":"done|needs-decision|blocked|failed",
  "question":"",
@@ -125,7 +122,7 @@ The JSON is generated by `node tools/report-result.mjs --result-template` (a bri
 `<bridge dir>` is the Roundhouse checkout holding the bridge CLI (`bridge_cli:` is `<bridge dir>/tools/bridge.mjs`). A bridge with no `tools/live.sh` there has no live branch: replace steps 3 and 4 with one last step "Push, open the PR, `--merge-queue` it, report 'merge queued', stop". A UI job needs `--merge-signoff <PR>`.
 
 Right after spawning:
-- Steps: the brief's first numbered list becomes the row's "Step k of N". Every brief has it, the Worktree line and the tick line, in full (absolute paths, no `$BRIDGE`, no `~`; `--undo` unticks), else it is refused at spawn. A PR job ends with steps 3 and 4. All ticked reads "Steps done · finishing up" (or "waiting on GitHub's tests" once it pushed or waits on CI) until the report. A red check becomes a for-claude to-do and the PR leaves live. `live` is local: origin/main plus open PRs that passed on this Mac (docs/setup.md "The live branch"). By hand: `$BRIDGE --agent-steps <agent id> "<step>" ...`.
+- Steps: the brief's first numbered list becomes the row's "Step k of N". Every brief has it, the Worktree line and the tick line, in full (absolute paths, no `$BRIDGE`, no `~`; `--undo` unticks), else it is refused at spawn. All ticked reads "Steps done · finishing up" (or "waiting on GitHub's tests" once it pushed or waits on CI) until the report. A red check becomes a for-claude to-do and the PR leaves live. `live` is local: origin/main plus open PRs that passed on this Mac (docs/setup.md "The live branch"). By hand: `$BRIDGE --agent-steps <agent id> "<step>" ...`.
 - To-do rows: the `To-do: #<row>` line, no bridge call. The bridge starts, ticks (report done, change merged) and reopens (blocked, failed) them. Never tick a started row (`--todo-done` is refused). Started without the line: `$BRIDGE --todo-start <row> --agent <agent id>`.
 - Multi-PR job: ONE row, `--part "<title>"` per PR, never a row each; merges tick parts. Park one: `--todo-part <row> <n> --park`.
 - Agents row: the hook makes it (id = its agent id), labels it from the Agent tool's `description` (plain words) and reads worktree and branch from the brief line. Never `--agent-start` a spawned worker (a second row). Wrong label: `$BRIDGE --agent-label <agent id> "<plain words>"`.
@@ -155,7 +152,6 @@ Then start what was waiting: `$BRIDGE --todo-list --ready --kind for-claude --sh
 - **Every to-do stands on its own** (could someone without the chat act on it?): `--why "<one line>"`, one `--step "<...>"` per step in order (commands in backticks, where to tap), `--done-when "<...>"`; the board draws them as checkboxes (his last tick closes the row). `--step "!<step>"`: his tick tells you (`[re to-do #n step k/m "<step>"] ticked`); `--step-input "<label>"` right after a step asks him for a value (never a password or key). Tick steps you did: `--todo-step <row> <n>`. Never one run-on `--detail`. Add `--from-msg <n>`, `--from-agent <agent id>` and every link that exists: `--branch`, `--worktree <abs path>`, `--change '<id>'`, `--commit <hash>`, `--url`, `--files` (a worker's worktree fills repo, branch, path). for-you/for-claude rows need a detail; never `--no-detail`.
 - **Whose move** (lanes): a row sits in the tab of whoever has the next step. A step only he can do or answer is HIS step: at add `--step-you "<what he does or answers>"` (then `--step-options "Yes|No"` for a one-tap answer, or `--step-input "<label>"`), and `--step-claude "<step>"` for yours on his row; later `$BRIDGE --todo-pass <row> "<question or task>" [--step-options "A|B"]`. The row then sits in "Needs you" until his tick, value or pick (`[re to-do #n step k/m "…"] ticked: "Yes"`) sends it back; `sent back to Claude: "<why>"` means the step was not his: do it yourself or ask differently.
 - **Priority on every add**: `--priority high|normal|low` (high: blocks him or broken; low: nice-to-have). A priority he set on the board is his: never `--todo-priority <row> <level> --force` unless he asks.
-- Start only ready rows (`--todo-list --ready --kind for-claude --short`); name the row in the brief, never tick it yourself.
 - **Not before a time**: `--not-before <ISO time or 48h>` on `--todo-add` (later: `$BRIDGE --todo-not-before <row> <time>|none`); not in ready lists until then.
 - **Other outside waits** (CI, ticket state, deploy, untracked review): `$BRIDGE --todo-add "Watch: <event>" --kind for-claude --why "<what to check>" --step "<how>"... --done-when "<done>"`; dependents `--waits-on` it. Check in the background, never a foreground loop or asking him.
 - **Read every watcher line; never filter by type.**

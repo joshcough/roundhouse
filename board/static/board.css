@@ -162,7 +162,7 @@ a { color: var(--accent); }
 .proj-pick.on .proj-word { color: var(--text); }
 /* To-do #3383: the board's own drop-down (Component.Menu, Utils/PickMenu.js), in place of every <select>. One shape for
    the button: a Secondary button with its words, then 12 px, then the arrow, everywhere; a long name is cut with dots before
-   the arrow. The menu is Night Roll's (roundhouse-ui NightRollMenuLook): a raised panel, letters in mono 13, rows a finger
+   the arrow. The menu is the native apps' (roundhouse-ui): a raised panel, letters in mono 13, rows a finger
    high, a tick at the one that is chosen. It is at the end of the page, over every sheet, never over the camera button. */
 .pick { display: inline-flex; min-width: 0; max-width: 100%; min-height: 36px; font-size: 14px; }
 .pick-btn { flex: 1 1 auto; min-width: 0; min-height: inherit; display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 12px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; text-align: left; cursor: pointer; }
@@ -895,6 +895,17 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 }
 @media (max-width: 819px) and (max-height: 499px) { .pic-viewer-count { position: static; transform: none; } }
 .pic-viewer-missing { color: var(--dim); font-size: 14px; }
+/* story #592: from Chat's Pictures: who, when and the words under the picture, and the way to its message */
+.pic-viewer-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.pic-viewer-about { flex: 1; min-width: 0; }
+.pic-viewer-who { font-size: 13px; color: var(--dim); }
+.pic-viewer-words { font-size: 15px; line-height: 1.35; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.pic-viewer-foot .chip { flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 15px; color: var(--text); background: var(--panel2); cursor: pointer; white-space: nowrap; }
+.pic-viewer-foot .chip:disabled { color: var(--dim); cursor: default; }
+@media (max-width: 819px) and (min-height: 500px) {
+  .pic-viewer.with-foot .pic-viewer-stage { margin-bottom: 8px; }
+  .pic-viewer-foot { padding-bottom: calc(max(8px, env(safe-area-inset-bottom)) + 54px); } /* the zoom buttons' row */
+}
 .pic-loading, .pic-missing { font-size: 12px; color: var(--dim); padding: 6px 8px; line-height: 1.3; cursor: default; }
 /* to-do #2291 UI review: a picture of unknown size waits in a picture-sized box, not a one-line one, so the thread
    moves less when the bytes land on a slow link */
@@ -2143,6 +2154,30 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 @media (hover: none) { .star-btn { opacity: 1; } }
 .starred-log { list-style: none; margin: 0; }
 .starred-log > li.empty { list-style: none; }
+.bubble.landed { animation: none; outline: 2px solid var(--gold); outline-offset: 1px; } /* story #592: the message Show in chat went to */
+/* story #592: Chat's Pictures: whose and the search over a grid of small square pictures under their days. A tile's size
+   never depends on its picture, so nothing moves as they load, and a kept place is exact. */
+.pics-view { gap: 0; }
+.pics-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 4px; flex: none; }
+.pics-who { flex: none; }
+.pics-search { position: relative; flex: 1 1 180px; min-width: 0; display: flex; }
+.pics-search .search-box { width: 100%; padding-right: 44px; }
+.pics-clear { position: absolute; right: 0; top: 0; bottom: 0; width: 44px; background: none; border: 0; color: var(--dim); font-size: 15px; cursor: pointer; }
+.pics-clear:hover { color: var(--text); }
+.pics-status { flex: none; margin: 0; padding: 2px 14px 6px; min-height: 1.35em; line-height: 1.35; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.pics-log { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 0 12px 12px; -webkit-overflow-scrolling: touch; }
+.pics-date { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 2px; font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--text); background: var(--bg); }
+.pics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; padding-bottom: 8px; }
+@container pics (min-width: 560px) { .pics-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; } }
+.pics-log { container: pics / inline-size; }
+.pic-tile { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; min-width: 0; padding: 0; overflow: hidden; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; color: var(--dim); cursor: pointer; }
+.pic-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-touch-callout: none; -webkit-user-drag: none; }
+.pic-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pic-tile-word { padding: 4px; font-size: 13px; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.pics-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 14px 4px; font-size: 14px; text-align: center; }
+.pics-foot .chip { min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 14px; }
+.pics-back { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--grid); }
+.pics-back .chip { min-height: 44px; padding: 0 14px; border-radius: 10px; font-size: 14px; color: var(--text); }
 /* story #212: the star is an inline stroke icon sized by the text (Huge makes it bigger); the button keeps its 44 px hit area */
 .star-btn { display: inline-flex; align-items: center; justify-content: center; }
 .star-icon { width: 1.15em; height: 1.15em; display: block; }

@@ -79,6 +79,7 @@ import Test.ThreadViewsSpec as ThreadViews
 import Test.TodoPhoneSpec as TodoPhone
 import Test.ShouldFixSpec as ShouldFix
 import Test.ReactionsSpec as Reactions
+import Test.ChatPicturesSpec as ChatPictures
 import Test.StarsSpec as Stars
 import Test.SearchSpec as SearchSpec
 import Test.LanesSpec as Lanes
@@ -196,6 +197,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   WorkCounts.spec
   FinishedSearch.spec
   Reactions.spec
+  ChatPictures.spec
   Stars.spec
   SearchSpec.spec
   Lanes.spec

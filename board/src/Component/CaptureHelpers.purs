@@ -143,7 +143,7 @@ notTaken text = { take: false, text, shown: true, undo: false }
 
 -- | One panel on screen as the words need it. title: the tab's own word ("PRs" or "MRs"); sub: the To do list's
 -- | sub-tab; open: the open story, epic or ticket by its reference.
-type Panel = { pane :: Pane, title :: String, starred :: Boolean, finished :: Boolean, sub :: String, graph :: Boolean, open :: Maybe String }
+type Panel = { pane :: Pane, title :: String, starred :: Boolean, pictures :: Boolean, finished :: Boolean, sub :: String, graph :: Boolean, open :: Maybe String }
 
 -- | "Chat, Starred", "Work, Now", "To do, Needs you, graph", "Plan, acme/app#12".
 panelWords :: Panel -> String
@@ -151,7 +151,7 @@ panelWords p = joinWith ", " (filter (_ /= "") ([ p.title ] <> extra))
   where
   graph = if p.graph then "graph" else ""
   extra = case p.pane of
-    Chat -> [ if p.starred then "Starred" else "" ]
+    Chat -> [ if p.starred then "Starred" else if p.pictures then "Pictures" else "" ]
     Agents -> [ if p.finished then "Finished" else "Now" ]
     Todos -> [ p.sub, graph ]
     Changes -> [ graph ]

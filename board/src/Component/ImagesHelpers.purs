@@ -6,6 +6,8 @@ module Component.ImagesHelpers
   ( maxImages
   , imagePlan
   , imageLoading
+  , nearestLast
+  , nearImages
   , picBox
   , sizedImage
   ) where
@@ -16,7 +18,8 @@ import Data.Int (round, toNumber)
 import Data.Maybe (Maybe(..))
 import Bridge.Types.Image (Image)
 
-import Data.Array (filter, fromFoldable, nub, takeEnd)
+import Data.Array (filter, findIndex, fromFoldable, mapWithIndex, nub, sortWith, takeEnd)
+import Data.Tuple (Tuple(..), snd)
 import Data.Map (Map)
 import Data.Map as M
 import Data.Set as Set
@@ -39,6 +42,16 @@ imagePlan cap wanted held =
     revoke = filter (\u -> u /= "" && u /= imageLoading) (fromFoldable (M.values (M.filterKeys (\k -> not (Set.member k keepSet)) held)))
   in
     { keep, revoke, fetch: filter (\k -> not (M.member k held)) kept }
+
+-- | Story #592: how many are held far back in a long chat: each one that lands draws thousands of messages again.
+nearImages :: Int
+nearImages = 10
+
+-- | Story #592: the rows with the ones around the first that `is` last (the plan keeps the last ones); none is: as they are.
+nearestLast :: forall a. (a -> Boolean) -> Array a -> Array a
+nearestLast is rows = case findIndex is rows of
+  Nothing -> rows
+  Just at -> map snd (sortWith (\(Tuple i _) -> negate (if i > at then i - at else at - i)) (mapWithIndex Tuple rows))
 
 -- | To-do #2271: the box a picture of w x h px is drawn in, as board.css draws it (.pic img: at most 220 x 160, never
 -- | enlarged, its shape kept). Known before the bytes come, so the note keeps that room from its first paint and

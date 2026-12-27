@@ -37,6 +37,8 @@ import Utils.Quiet (dockLine, placeQuiet)
 import Utils.Capture (canShare, grab, onScreen) as Tab512
 import Utils.Draw (cameraHidden, draw) as Draw
 import Utils.PicViewer as PicViewer
+import Utils.PicGrid as PicGrid
+import Component.ChatPictures as Pics
 import Component.PicViewer as PicViewerView
 import Web.File.File (File, toBlob)
 import Data.String.Regex (test) as R277
@@ -44,7 +46,7 @@ import Data.String.Regex.Flags (noFlags) as R277
 import Data.String.Regex.Unsafe (unsafeRegex) as R277
 import Bridge.Types.Image (Image, imagePath, shotImage)
 import Component.CardsHelpers (Pick, answeredText, armCards, armed, answers, answersOnTap, emptyPick, openOther, toggle, typeOther)
-import Component.ImagesHelpers (imageLoading, imagePlan, maxImages, sizedImage)
+import Component.ImagesHelpers (nearImages, nearestLast, imageLoading, imagePlan, maxImages, sizedImage)
 import Data.Map (Map)
 import Data.Map as M
 import Bridge.Types.Agent (Agent, AgentCounts, decodeAgentsPage, finishTime)
@@ -94,7 +96,9 @@ import Bridge.MonadBridge (dismissFinishedPost) -- to-do #1039
 import Bridge.MonadBridge (chatSeenPost) -- to-do #2424
 import Bridge.MonadBridge (pacePost, pacingPost, pacingPostBody) -- story #191; to-do #1952; story #505
 import Data.Argonaut.Core (toArray, toString) as J1007
-import Data.Array (mapMaybe) as A1007
+import Data.Array (mapMaybe, slice) as A1007
+import Data.Array (reverse)
+import Utils.Time (stamp)
 import Data.Array (tail) as A512
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
 import Bridge.MonadBridge (autofixPost) -- story #327
@@ -420,6 +424,7 @@ type State =
   -- | story #212: the Chat lane shows the Starred list; the list (GET /v1/board/stars) and whether it came; the stars on
   -- | their way ("msg:<id>" / "note:<id>"); a refused one's reason
   , starredOpen :: Boolean
+  , pics :: Pics.State -- story #592: Chat's Pictures
   , stars :: Array Star
   , starsLoaded :: Boolean
   , starring :: Array String
@@ -711,6 +716,7 @@ initialState i =
   , reacting: []
   , reactError: Nothing
   , starredOpen: false
+  , pics: Pics.none
   , stars: []
   , starsLoaded: false
   , starring: []
@@ -831,7 +837,7 @@ draw s =
         <> (if s.search.open then [ Search.sheet (cameraOf s) { search: s.search, now: s.now, tz: s.tz, many: (changeWordsOf s).many } ] else []) -- story #326
         <> (if s.keysOpen then [ keysSheet (cameraOf s) (paneTitle s Changes) (sourceLine s.checkedAt s.now s.changes) ] else [])
         <> (if s.updateOpen then [ updateSheet ] else [])
-        <> maybeOr [] (\v -> [ PicViewerView.render (picturesOf s) v ]) s.picViewer -- to-do #2299
+        <> maybeOr [] (\v -> [ PicViewerView.renderWith (picturesOf s) v (picsExtra s v) ]) s.picViewer -- to-do #2299
         <> (if s.problem == Nothing then maybeOr [] (\l -> [ graphSheet s l ]) s.graphWide else [])
         <> (if s.problem == Nothing then maybeOr [] (\c -> [ WatcherCard.sheet (cameraOf s) { id: c.id, label: watcherLabel s c.id, card: c.card, error: c.error, now: s.now, tz: s.tz, known: map _.id s.todos, loadedAt: c.loadedAt } ]) s.watcherCard else [])
         <> (if s.problem == Nothing then maybeOr [] (\d -> [ DiffPanel.sheet (cameraOf s) { sheet: d, comments: diffComments s d.target } ]) s.diff else [])
@@ -856,7 +862,7 @@ captureLineOf s = Capture.sendLine
 
 -- | Chat is in front of him, with nothing over it.
 chatSeenOf :: State -> Boolean
-chatSeenOf s = chatOn s && not s.starredOpen && isNothing (lookOf s).sheet
+chatSeenOf s = chatOn s && not (chatAside s) && isNothing (lookOf s).sheet
 
 -- | Story #512: what the board showed when the camera button was pressed; the row the message is about; which button it
 -- | was (the focus goes back to it); the note typed so far.
@@ -910,6 +916,7 @@ originOf s size =
     { pane: p
     , title: paneTitle s p
     , starred: s.starredOpen
+    , pictures: s.pics.open
     , finished: s.agentsTab == "finished"
     , sub: TH.tabName s.todoTab
     , graph: maybe false (\l -> graphOn l s.layout) (paneLane p)
@@ -1209,10 +1216,17 @@ projectFace s = maybe "All projects" _.label (find (projectPicked s) (projectEnt
 -- | messages get the other; an iPad and a desktop keep All | Starred in the lane's head.
 chatModeInBar :: forall w. State -> HH.HTML w Action
 chatModeInBar s =
-  HH.span [ cls [ "mode-switch", "bar-chat-mode" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat or your starred messages", testId "board.tabs.chat.mode" ]
-    [ seg (not s.starredOpen) "All" (ChatStarred false) "all" "The whole conversation", seg s.starredOpen "Starred" (ChatStarred true) "starred" "The messages you starred, newest first" ]
+  HH.span [ cls [ "mode-switch", "bar-chat-mode" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat, your starred messages or its pictures", testId "board.tabs.chat.mode" ] (chatModes s "board.tabs.chat.")
+
+-- | Chat's switch: the conversation, the messages he starred (story #212), every picture (story #592).
+chatModes :: forall w. State -> String -> Array (HH.HTML w Action)
+chatModes s id =
+  [ seg (not (chatAside s)) "All" (ChatStarred false) "all" "The whole conversation"
+  , seg s.starredOpen "Starred" (ChatStarred true) "starred" "The messages you starred, newest first"
+  , seg s.pics.open "Pictures" PicsOpen "pictures" "Every picture you and Claude sent, newest first"
+  ]
   where
-  seg on label act tid tip = HH.button [ cls [ "lane-btn", "mode", clsIf on "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> act, testId ("board.tabs.chat." <> tid), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false"), HP.title tip ] [ HH.text label ]
+  seg on label act tid tip = HH.button [ cls [ "lane-btn", "mode", clsIf on "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> act, testId (id <> tid), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false"), HP.title tip ] [ HH.text label ]
 
 skippedLine :: forall w i. State -> HH.HTML w i
 skippedLine s = if s.skipped > 0 then HH.div [ cls [ "skipped" ], testId "board.skipped" ] [ HH.text (show s.skipped <> " rows not understood (a newer bridge?)") ] else HH.text ""
@@ -1362,13 +1376,7 @@ panesView s =
   -- #2026: List | Graph on the lanes that have a graph (To do, MRs), beside ⋯ and ×
   modeSwitch l =
     if l == LChat then
-      -- story #212: the conversation, or the messages he starred
-      let
-        seg on label act tid tip = HH.button [ cls [ "lane-btn", "mode", clsIf on "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> act, testId ("board.lane.chat." <> tid), HP.attr (HH.AttrName "aria-pressed") (if on then "true" else "false"), HP.title tip ] [ HH.text label ]
-      in
-        [ HH.span [ cls [ "mode-switch" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat or your starred messages" ]
-            [ seg (not s.starredOpen) "All" (ChatStarred false) "all" "The whole conversation", seg s.starredOpen "Starred" (ChatStarred true) "starred" "The messages you starred, newest first" ]
-        ]
+      [ HH.span [ cls [ "mode-switch" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat, your starred messages or its pictures" ] (chatModes s "board.lane.chat.") ]
     else if not (elem l graphLanes) || (l == LJira && not s.jira.configured) then [] -- story #363: no graph of the made-up sample
     else
       let
@@ -1424,7 +1432,7 @@ drawLane s = body
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords (projCtx s) s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: inBox && isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: inBox && s.listening, starting: inBox && gettingReady s && not (HF.active s.handsFree), refining: inBox && s.refining, dictNote: if inBox then s.dictNote else "", picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: inBox && isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: not s.atBottom && not (null (unreadNow s)), newCount: length (unreadNow s), unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: inBox && s.listening, starting: inBox && gettingReady s && not (HF.active s.handsFree), refining: inBox && s.refining, dictNote: if inBox then s.dictNote else "", picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, pics: s.pics, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1565,6 +1573,14 @@ graphSheet s l =
 -- | screen; the header button's state wants shown; the unread badge shows while it is not on screen.
 chatShown :: State -> Boolean
 chatShown s = not (elem LChat s.layout.hidden)
+
+-- | Chat shows something else than the conversation: the starred messages, or the pictures.
+chatAside :: State -> Boolean
+chatAside s = s.starredOpen || s.pics.open
+
+-- | Story #592: what the viewer says under a picture opened from Chat's Pictures.
+picsExtra :: State -> PicViewerView.Viewer -> Maybe PicViewerView.Extra
+picsExtra s v = index s.pics.viewing v.at <#> \p -> { total: Pics.countOf s.pics, who: p.who, at: stamp s.tz s.now p.t, words: p.text, gone: p.gone, jumping: s.pics.jumping }
 
 chatOn :: State -> Boolean
 chatOn s = elem Chat (viewOf s).panes
@@ -2649,7 +2665,7 @@ handleAction = case _ of
         let sent = A1007.mapMaybe (\sh -> if isJust sh.file || sh.full == "" then Nothing else (\name -> Tuple name sh.full) <$> (sh.path >>= shotName)) mine
         -- to-do #3253: one open full screen while it waited stays open, under its new name
         let renamed v = v { set = map (\p -> fromMaybe p (find (\sh -> trayId sh.n == p.id && sh.full /= "") mine >>= _.path >>= shotName <#> \name -> p { id = name })) v.set }
-        st' <- H.modify \st -> st { picViewer = map renamed st.picViewer, outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", dictated = Nothing, sendError = Nothing, sendWhenUp = false, atBottom = true, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
+        st' <- H.modify \st -> st { picViewer = map renamed st.picViewer, outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", dictated = Nothing, sendError = Nothing, sendWhenUp = false, atBottom = true, pics = st.pics { back = false }, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
         liftEffect (Prefs.set "draft" "")
         saveOutbox st'
         jumpEnd
@@ -2696,7 +2712,7 @@ handleAction = case _ of
     when (isJust s.picViewer) (handleAction PicViewerClose)
     when (isJust s.diff) (handleAction DiffClose)
     H.modify_ \st -> (closePopovers st) { shotSaid = Nothing, settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, watcherCard = Nothing, graphWide = Nothing, updateOpen = false, keysOpen = false, search = st.search { open = false } }
-    when s.starredOpen (handleAction (ChatStarred false))
+    when (chatAside s) (handleAction (ChatStarred false))
     selectPane Chat
     for_ (s.shotSaid >>= _.undo) \u -> liftEffect (focusById ("shot-open-" <> show u.n)) -- to-do #3266: on the picture, never in the box (a phone's keyboard)
   CaptureTap btn -> do -- story #512: the picture is taken now, before anything opens
@@ -2848,7 +2864,9 @@ handleAction = case _ of
             _ -> case r of
               Left e -> failed e
               Right _ -> H.modify_ _ { threadMore = false }
-  ToBottom -> jumpEnd
+  ToBottom -> do
+    H.modify_ \st -> st { pics = st.pics { back = false } } -- story #592: he is done with that message
+    jumpEnd
   UnreadSeen ids -> do
     s <- H.modify \st -> st { unreadSeen = nub (st.unreadSeen <> ids) }
     markTo (Unread.advance s.seenNoteT s.unreadSeen s.rows)
@@ -2919,9 +2937,26 @@ handleAction = case _ of
   React id e -> react id e
   StarMsg key on -> star key on
   ChatStarred on -> do
-    H.modify_ _ { starredOpen = on, reactOpen = Nothing }
+    H.modify_ \st -> st { starredOpen = on, reactOpen = Nothing, pics = st.pics { open = false, back = false } }
     if on then loadStars else backToPlace -- to-do #2291 UI review: All again is where he was in the chat
   StarJump key -> starJump key
+  PicsOpen -> picsOpen
+  PicsWho w -> do
+    H.modify_ \st -> st { pics = st.pics { who = if w == "mine" then Pics.Mine else if w == "theirs" then Pics.Theirs else Pics.Everyone } }
+    liftEffect PicGrid.top
+    picsLook
+  PicsQuery q -> do
+    H.modify_ \st -> st { pics = st.pics { query = q } }
+    liftEffect PicGrid.top
+    when (q == "") (liftEffect (focusNoScroll "pics-search")) -- the Clear button he pressed is gone
+    picsLook
+  PicsLook -> picsLook
+  PicsRetry -> do
+    loaded <- H.gets _.pics.loaded
+    picsPage (not loaded)
+    picsLook
+  PicsTap uid -> picsTap uid
+  PicsShow -> picsShow
   SearchOpen -> do -- story #326: the last search stays in the box and is asked again
     H.modify_ \st -> (closePopovers st) { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
     liftEffect Search.selectBox -- UI review: the old words selected, so typing replaces them
@@ -3230,7 +3265,7 @@ handleAction = case _ of
   HandsFreeTick -> do
     s <- H.get
     -- Chat off the screen, Settings or Starred over it: as if the app had left
-    if HF.active s.handsFree && (not (chatOn s) || s.settingsOpen || s.starredOpen) then handsFree (HF.Hidden "Chat left the screen")
+    if HF.active s.handsFree && (not (chatOn s) || s.settingsOpen || chatAside s) then handsFree (HF.Hidden "Chat left the screen")
     else do
       handsFree HF.Tick
       st <- H.get
@@ -3738,7 +3773,7 @@ handleAction = case _ of
     s <- H.get
     when (s.status <#> _.macConfirm # fromMaybe false) $ for_ (find (\h -> h.id == id) (openHolds s)) \_ -> decide id allow
   ViewImage set at -> do -- to-do #2299: full screen over the chat; the focus on its Close
-    H.modify_ _ { picViewer = Just { set, at, saving: false, note: Nothing } }
+    H.modify_ \st -> st { picViewer = Just { set, at, saving: false, note: Nothing }, pics = st.pics { viewing = [] } }
     liftEffect (PicViewer.opened at)
     when (length set > 1) loadImages -- to-do #3253: the others of its message too, though the chat had let them go
   PicViewerStep d -> do -- to-do #3253: a swipe, an arrow key or a side button
@@ -3746,11 +3781,13 @@ handleAction = case _ of
     for_ s.picViewer \v -> when (isJust (index v.set (v.at + d))) do
       H.modify_ _ { picViewer = Just v { at = v.at + d, saving = false, note = Nothing } }
       liftEffect (PicViewer.moved (v.at + d))
+      unless (null s.pics.viewing) picsStepped
   PicViewerClose -> do
-    open <- H.gets (isJust <<< _.picViewer)
-    when open do
-      H.modify_ _ { picViewer = Nothing }
+    s <- H.get
+    for_ s.picViewer \v -> do
+      H.modify_ \st -> st { picViewer = Nothing, pics = st.pics { viewing = [], jumping = false } }
       liftEffect PicViewer.closed
+      for_ (index s.pics.viewing v.at) \p -> liftEffect (PicGrid.show p.uid) -- story #592: the grid as he left it, the picture he saw last in it
   PicViewerSave -> do
     s <- H.get
     for_ s.picViewer \v -> for_ (PicViewerView.shown v) \pic -> for_ (M.lookup pic.id (picturesOf s)) \url -> unless (v.saving || url == "" || url == imageLoading) do
@@ -4249,7 +4286,7 @@ loadStars = do
 starJump :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
 starJump key = do
   -- not pinned to the bottom: a poll after the jump must not take the chat back down (review round 2)
-  H.modify_ _ { starredOpen = false, atBottom = false }
+  H.modify_ \st -> st { starredOpen = false, atBottom = false, pics = st.pics { open = false, back = false } }
   let
     loadTo n = do
       s <- H.get
@@ -4263,6 +4300,146 @@ starJump key = do
     H.modify_ _ { atBottom = false }
     jumpRow key
   else H.modify_ _ { rowNote = Just { text: "That message is no longer in the chat", at: s.now } }
+
+-- | Story #592: Chat's Pictures opened (again: at the place he left), the newest page asked for.
+picsOpen :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+picsOpen = do
+  H.modify_ \st -> st { starredOpen = false, reactOpen = Nothing, pics = st.pics { open = true, back = false } }
+  liftEffect PicGrid.restore
+  picsLook
+  picsPage true
+  picsLook
+
+-- | One page of the list: the newest, or the one older than what is held. One at a time.
+picsPage :: forall o m. MonadAff m => MonadBridge m => Boolean -> H.HalogenM State Action () o m Unit
+picsPage newest = do
+  s0 <- H.get
+  unless s0.pics.loading do
+    H.modify_ \st -> st { pics = st.pics { loading = true } }
+    r <- getJson (Pics.pagePath (if newest then Nothing else Pics.oldest s0.pics))
+    now <- liftEffect nowMs
+    case r, either (const Nothing) Pics.decodePage r of
+      Right _, Just page -> do
+        H.modify_ \st -> st
+          { pics = (Pics.merge newest page st.pics) { loading = false }
+          -- his pictures' sizes are known from here on, so the chat keeps their room before they load
+          , shotSizes = foldl (\m p -> if p.mine && p.w > 0 && p.h > 0 && not (M.member p.id m) then M.insert p.id { w: p.w, h: p.h } m else m) st.shotSizes page.pics
+          }
+        when newest (liftEffect PicGrid.restore)
+      Left e, _ -> H.modify_ \st -> st { pics = st.pics { loading = false, failedAt = now, error = Just (Pics.picError e) } }
+      _, _ -> H.modify_ \st -> st { pics = st.pics { loading = false, failedAt = now, error = Just (Pics.picError BadAnswer) } }
+
+-- | What the grid needs now: the small pictures on screen and just past it, and the next page when its end is near or a
+-- | search is on. Called when it is drawn anew, on every scroll, and once a round (what did not come is tried again).
+picsLook :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+picsLook = do
+  s <- H.get
+  when s.pics.open do
+    see <- liftEffect PicGrid.look
+    let n = 3 - s.pics.fetching -- the browser's other connections stay free for the polls
+    when (n > 0 && isJust (nextSmall s see.ids)) do
+      H.modify_ \st -> st { pics = st.pics { fetching = st.pics.fetching + n } }
+      for_ (1 .. n) \_ -> H.fork do
+        smallOnes
+        H.modify_ \st -> st { pics = st.pics { fetching = max 0 (st.pics.fetching - 1) } }
+    when (s.pics.loaded && s.pics.more && not s.pics.loading && isNothing s.pics.error && (see.end || Pics.wantsAll s.pics)) $ void $ H.fork do
+      picsPage false
+      picsLook
+  where
+  nextSmall s ids = head (A1007.mapMaybe (\u -> find (\p -> p.uid == u && not p.gone && not (M.member p.id s.pics.small)) s.pics.pics) ids)
+  -- one after another, the ones in view first, wherever he has scrolled to meanwhile
+  smallOnes = do
+    s <- H.get
+    see <- if s.pics.open then liftEffect PicGrid.look else pure { ids: [], end: false }
+    for_ (nextSmall s see.ids) \p -> do
+      setSmall p.id imageLoading
+      r <- maybe (pure (Left Missing)) getImageUrl (Pics.smallPath p)
+      case r of
+        Right url -> setSmall p.id url
+        Left Missing -> H.modify_ \st -> st { pics = st.pics { small = M.delete p.id st.pics.small, pics = map (\x -> if x.id == p.id then x { gone = true } else x) st.pics.pics } }
+        Left _ -> do
+          now <- liftEffect nowMs
+          H.modify_ \st -> st { pics = st.pics { small = M.insert p.id "" st.pics.small, failedAt = now } }
+      smallOnes
+  setSmall id u = H.modify_ \st -> st { pics = st.pics { small = M.insert id u st.pics.small } }
+
+-- | Once a round while the pictures are open: what did not come is asked for again, at most every 8 s.
+picsRound :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+picsRound = do
+  s <- H.get
+  now <- liftEffect nowMs
+  let failed = isJust s.pics.error || any (_ == "") (M.values s.pics.small)
+  when s.pics.open do
+    when (failed && now - s.pics.failedAt > 8000.0) do
+      H.modify_ \st -> st { pics = st.pics { small = M.filter (_ /= "") st.pics.small, failedAt = now } }
+      when (isJust s.pics.error) (picsPage (not s.pics.loaded))
+    picsLook
+
+-- | A picture of the grid full screen, the found ones a swipe or a button away.
+picsTap :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
+picsTap uid = do
+  s <- H.get
+  let set = Pics.found s.pics
+  for_ (findIndex (\p -> p.uid == uid) set) \at -> do
+    H.modify_ \st -> st { picViewer = Just { set: map (viewerPic st) set, at, saving: false, note: Nothing }, pics = st.pics { viewing = set, jumping = false } }
+    liftEffect (PicViewer.opened at)
+    picsStepped
+
+viewerPic :: State -> Pics.Pic -> PicViewerView.Pic
+viewerPic s p = { id: p.id, label: Pics.picLabel s.tz s.now p }
+
+-- | The viewer shows another of the chat's pictures: it and its neighbours fetched, and near the last one loaded the
+-- | next page, put at the end of the ones he goes through.
+picsStepped :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+picsStepped = do
+  loadImages
+  s <- H.get
+  for_ s.picViewer \v -> when (v.at + 5 > length s.pics.viewing && s.pics.more && not s.pics.loading) $ void $ H.fork do
+    picsPage false
+    st <- H.get
+    let set = Pics.extend st.pics.viewing (Pics.found st.pics)
+    when (isJust st.picViewer && not (null st.pics.viewing) && length set > length st.pics.viewing) do
+      H.modify_ \x -> x { pics = x.pics { viewing = set }, picViewer = map _ { set = map (viewerPic x) set } x.picViewer }
+
+-- | Show in chat: the chat loaded back to the picture's message (all of it before anything is drawn: weeks are many
+-- | pages), then opened there. Until it is there the viewer stays, its button says so, and Close calls it off.
+picsShow :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+picsShow = do
+  s0 <- H.get
+  for_ (s0.picViewer >>= \v -> index s0.pics.viewing v.at) \p -> unless s0.pics.jumping do
+    H.modify_ \st -> st { pics = st.pics { jumping = true }, picViewer = map _ { note = Nothing } st.picViewer }
+    let here rows = any (\r -> starKey r == p.key) rows
+    r <- backTo 200 p here s0.rows s0.threadMore
+    s <- H.get
+    when s.pics.jumping case r of
+      Left e -> H.modify_ \st -> st { pics = st.pics { jumping = false }, picViewer = map _ { note = Just ("Not shown: " <> errorText e <> ".") } st.picViewer }
+      Right got | not (here got.rows) -> H.modify_ \st -> st { pics = st.pics { jumping = false }, picViewer = map _ { note = Just "That message is no longer in the chat." } st.picViewer }
+      Right got -> do
+        -- drawn and scrolled under the viewer (weeks of messages take a second to draw), which goes once it stands there
+        H.modify_ \st -> st { rows = mergeRows got.rows st.rows, threadMore = got.more, atBottom = false, pics = st.pics { open = false, back = true } }
+        liftAff (delay (Milliseconds 50.0))
+        jumpRow p.key
+        H.modify_ \st -> st { searchBack = not st.atBottom, picViewer = Nothing, pics = st.pics { jumping = false, viewing = [] } }
+        liftEffect PicViewer.closed
+        liftEffect (PicGrid.land (domId p.key))
+        loadImages
+  where
+  -- the thread's pages from the oldest row held down to the message's time
+  backTo n p here rows more
+    | here rows || not more || n <= 0 = pure (Right { rows, more })
+    | otherwise = do
+        going <- H.gets _.pics.jumping
+        case oldestT rows of
+          Just t | going && t >= p.t -> do
+            r <- getJson ("../v1/board/thread?before=" <> show (t + 1.0))
+            case r, either (const Nothing) decodeThread r of
+              Right j, Just th -> do
+                liftEffect (History.add j)
+                let next = mergeRows rows th.rows.items
+                if length next == length rows then pure (Right { rows, more: false }) else backTo (n - 1) p here next th.more
+              Left e, _ -> pure (Left e)
+              _, _ -> pure (Left BadAnswer)
+          _ -> pure (Right { rows, more })
 
 -- | Story #326: the search the box holds, if it is still the newest asking (a late answer to older words is dropped).
 searchRun :: forall o m. MonadAff m => MonadBridge m => Int -> H.HalogenM State Action () o m Unit
@@ -4923,16 +5100,19 @@ loadImages :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action
 loadImages = do
   s <- H.get
   bridge <- liftEffect Kept.bridge
+  -- story #592: far back in a long chat the pictures around what he reads are the ones held, not the newest
+  near <- if chatOn s && not (chatAside s) && not s.atBottom && length (noteImages s.rows) > maxImages then liftEffect PicGrid.chatAt else pure ""
   let
     -- to-do #3253: the pictures open full screen come last (the newest are kept), so none of them is let go meanwhile
-    viewing = maybe [] (map _.id <<< _.set) s.picViewer
+    -- story #592: of the chat's pictures (hundreds in one set) only the one shown and two on either side
+    viewing = maybe [] (\v -> map _.id (if null s.pics.viewing then v.set else A1007.slice (max 0 (v.at - 2)) (v.at + 3) v.set)) s.picViewer
 
     wanted :: Array Image
     wanted = let w = partition (\i -> elem i.id viewing) onScreen in w.no <> w.yes <> map (\id -> { id, w: 0, h: 0 }) viewing
     openRows = WorkRows.openIds s.openAgents (workLines s).work s.agents.agents -- once, not for each of the agents
-    onScreen = (if chatOn s then noteImages s.rows <> sentImages s else []) <> concatMap (\a -> if elem a.id openRows then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
-    plan = imagePlan maxImages (map _.id wanted) s.images
-    todo = A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted))
+    onScreen = (if chatOn s then noteImages (nearestLast (\r -> domId (starKey r) == near) s.rows) <> sentImages s else []) <> concatMap (\a -> if elem a.id openRows then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
+    plan = imagePlan (if near == "" then maxImages else nearImages) (map _.id wanted) s.images
+    todo = (if near == "" then identity else reverse) $ A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted))
   -- pictures that left the screen (a row closed, Chat hidden, a note out of the window, past the cap) let their bytes go
   H.modify_ $ settled \st ->
     let
@@ -5173,6 +5353,8 @@ voiceNoteOf s = s.voiceNote >>= \n -> if s.now - n.at < 8000.0 then Just n.text 
 replyTo :: forall o m. MonadAff m => MonadBridge m => Reply -> Boolean -> H.HalogenM State Action () o m Unit
 replyTo r focus = do
   H.modify_ _ { replying = Just r, replyComment = false, reactOpen = Nothing }
+  s0 <- H.get
+  when (chatAside s0) (handleAction (ChatStarred false)) -- the box is under the conversation only
   showChat
   when focus (liftEffect (focusById "composer"))
 
@@ -5237,6 +5419,7 @@ laidOut s0 = do
   when (chatOn s0 && not (chatOn s1)) leaveChat
   when (chatOn s1 && not (chatOn s0)) do
     backToPlace -- to-do #2291: Chat again (another tab and back, or the first open) is where he was
+    when s1.pics.open (liftEffect PicGrid.restore *> picsLook) -- story #592: his place in the pictures too
     drawCards true
   when (chatOn s1 /= chatOn s0) loadImages
   -- R4: Chat made shorter or narrower fires no scroll event; at the bottom it stays at the bottom
@@ -5303,7 +5486,7 @@ markTo t = do
 readHere :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 readHere = do
   s <- H.get
-  when (chatOn s && not s.starredOpen) (markTo (newestNoteT s.rows))
+  when (chatOn s && not (chatAside s)) (markTo (newestNoteT s.rows))
 
 -- | What Utils.Unread watches. Just back, nothing counts as read until the bridge's first answer is in (at most 5 s): what
 -- | is drawn may be only the start of the pile, and the view goes to where the whole of it begins.
@@ -5370,7 +5553,7 @@ arrived st away = do
     had = map rowKey st.rows
     new = filter (\x -> not (elem x.key had)) un
     prior = filter (\x -> elem x.key had) un
-  when (chatOn s && not s.starredOpen) do
+  when (chatOn s && not (chatAside s)) do
     if null new then when (st.atBottom && isNothing s.reactOpen) followEnd
     else do
       there <- liftEffect Unread.stillThere
@@ -5394,7 +5577,7 @@ openPlace = do
   s <- H.get
   let un = unreadNow s
   case head un of
-    Just f | chatOn s && not s.starredOpen -> do
+    Just f | chatOn s && not (chatAside s) -> do
       ok <- maybe (pure false) (liftEffect <<< Kept.restorePlace) s.chatPlace
       H.modify_ \st -> st { chatPlace = Nothing, unreadLines = Unread.startLine un st.unreadLines }
       mid <- liftEffect (Unread.inMiddleOf f.page)
@@ -5823,6 +6006,7 @@ round polls = do
     H.modify_ _ { bridgeRestarting = Nothing }
     when s0.settingsOpen (handleAction BridgeLoad)
   loadImages
+  picsRound -- story #592
 
 roundOnce :: forall o m. MonadAff m => MonadBridge m => State -> Array Poll -> H.HalogenM State Action () o m Boolean
 roundOnce s0 polls = do
@@ -5970,6 +6154,7 @@ applyThread asked j = for_ (decodeThread j) \th -> do
     let rows = mergeRows st.rows (keepStars st.starring st.rows (keepReactions st.reacting st.rows (older <> th.rows.items)))
     H.modify_ _ { rows = rows, rev = th.rev, threadMore = st.threadMore || (th.more && not st.threadLoaded), threadLoaded = true }
     when (live && st.markKnown && st.seenNoteT <= 0.0) (markTo (newestNoteT rows)) -- never opened anywhere: nothing here is new
+    when st.pics.open (void (H.fork (picsPage true))) -- story #592: a new picture shows in the open grid
     when st.starredOpen loadStars -- story #212: a star from another device shows in the open list at the next change
     case st.restoreFromBottom of
       Just fb | not st.threadLoaded -> restoreChat fb *> H.modify_ _ { coldOpen = false } -- #132: back where he was before his Reload

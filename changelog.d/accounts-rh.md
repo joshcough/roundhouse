@@ -1,0 +1,2 @@
+- The status answer to a paired phone names the bridge (`bridge`, a random id kept in the state folder), so two apps that each scanned the code of one Mac know it is one Mac.
+- Swift: `SharedMacs` keeps one entry for a Mac that was scanned in two apps and is reached through the relay only; it asks each pairing once which bridge it reaches. New: `stopSharing`, `startSharing(_:)`, `differences()`, `isPrivate`.

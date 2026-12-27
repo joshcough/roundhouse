@@ -14,6 +14,9 @@ targets:
       path: NoWidget.entitlements
       properties:
         aps-environment: development
+        keychain-access-groups:   # as project.yml: the app's own first
+          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+          - $(AppIdentifierPrefix)shared.accounts
         com.apple.developer.usernotifications.time-sensitive: true
     info:
       properties:

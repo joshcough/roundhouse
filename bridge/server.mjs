@@ -390,7 +390,7 @@ import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} fr
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, deviceKindOf, DEVICE_KIND_HEADER, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
-import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch, watchBook, lanUrls} from "./phonerelay.mjs";
+import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch, watchBook, lanUrls, bridgeId} from "./phonerelay.mjs";
 import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
 import {createAddonJobs, ADDON_ACTIONS} from "./addon-jobs.mjs";
 import {tokenSwitchValues, tokenSwitchChange, tokenSwitchView, writeTokenSwitches, TOKEN_SWITCHES_BODY_MAX} from "./token-switches.mjs";
@@ -6636,9 +6636,10 @@ const server = http.createServer(async (req, res) => {
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null, badge = pushBadge(app);
       iconTrace(req, url, app, badge);
       return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge, activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+        // `bridge` (to-do #3434): this bridge's own id, so two apps that each scanned its code know it is one Mac
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi
-        ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});
+        ...(req.phoneRpc && url.searchParams.get("lan") === "1" ? {bridge: bridgeId(STATE_DIR), lan: {urls: lanUrls({host: HOST, port: PORT, ifaces: os.networkInterfaces()}), token: TOKEN || ""}} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await wholeText(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }

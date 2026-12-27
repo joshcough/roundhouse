@@ -66,6 +66,20 @@ test("every privacy-gated API the app's Swift uses has its usage string in the C
   }
 });
 
+// The keychain groups (nr#117): the app's own first, because everything it saved before is there and an item that names no group
+// goes to the first; then the place the team's apps share, under the name BridgeChat's Accounts reads from Info.plist.
+test("every build of the app has its own keychain group first and the shared one second", () => {
+  const groups = /keychain-access-groups:.*\n\s+- \$\(AppIdentifierPrefix\)\$\(PRODUCT_BUNDLE_IDENTIFIER\)\n\s+- \$\(AppIdentifierPrefix\)shared\.accounts\n/g;
+  assert.equal([...read("app/App/project.yml").matchAll(groups)].length, 2, "the dev app and the TestFlight one");
+  assert.equal([...read("app/App/project-nowidget.yml").matchAll(groups)].length, 1, "the build without the widget");
+  assert.ok(block(read("app/App/project.yml"), "targetTemplates").some(l => /^ {8}AccountsGroup: \$\(AppIdentifierPrefix\)shared\.accounts\b/.test(l)));
+  const own = "<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>", shared = "<string>$(AppIdentifierPrefix)shared.accounts</string>";
+  for (const f of ["DirectInstall", "Prod"]) {
+    const x = read(`app/App/${f}.entitlements`);
+    assert.ok(x.includes(own) && x.indexOf(own) < x.indexOf(shared), `${f}.entitlements`);
+  }
+});
+
 // To-do #316: the unit-test bundle linking BridgeChat (or BridgeChatTestSupport, which pulls it in) made Xcode load a second
 // BridgeChat next to the host app's; the app then read a test-made BridgeClient with the other copy's layout and the test host
 // crashed in DictationRefiner.begin. The bundle gets BridgeChat from the app and compiles the test support sources itself.

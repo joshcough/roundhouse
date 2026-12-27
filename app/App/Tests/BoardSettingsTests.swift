@@ -1,4 +1,5 @@
 import XCTest
+import Accounts
 import BridgeChat
 @testable import RoundhouseChat
 
@@ -377,6 +378,50 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertFalse(started, "no demo profile: no demo server")
         XCTAssertNil(defaults.string(forKey: DemoMode.profileKey))
     }
+
+    // MARK: "Share with my other apps"
+
+    /// The host with a shared place (memory) where another app has already put `macs`.
+    private func sharingHost(_ macs: [MacRecord]) throws -> (BoardSettingsHost, BridgeProfiles, MemoryAccountsStore) {
+        let (h, p) = host(), place = MemoryAccountsStore()
+        try place.write(.macs, JSONEncoder().encode(MacSet(macs: macs))); try place.write(.apps, JSONEncoder().encode(["Another app"]))
+        let m = AppSharing.make(store: place, profiles: p, defaults: defaults)
+        m.start(); h.sharing = m
+        return (h, p, place)
+    }
+    private func shared(_ s: MemoryAccountsStore) throws -> MacSet { try JSONDecoder().decode(MacSet.self, from: XCTUnwrap(s.read(.macs))) }
+    private func keys(_ h: BoardSettingsHost) -> [String] { h.sharePrefs().map(\.key) }
+
+    func testSharingIsOnAndStopsAndAsksWhichSetupCountsWhenItStartsAgain() async throws {
+        defaults.set("http://desk.test:8788", forKey: "bridgeURL"); defaults.set("mine", forKey: "bridgeToken")
+        let (h, p, place) = try sharingHost([MacRecord(name: "Studio", address: "http://studio.test:8788", token: Secret("s"))])
+        XCTAssertEqual(Set(p.profiles.map(\.url)), ["http://desk.test:8788", "http://studio.test:8788"], "theirs is here")
+        XCTAssertEqual(Set(try shared(place).macs.map(\.address)), ["http://desk.test:8788", "http://studio.test:8788"], "and ours is there")
+        XCTAssertEqual(h.sharePrefs().first?.on, true); XCTAssertEqual(h.sharePrefs().first?.status, "Shared with Another app")
+
+        _ = await h.handle(.pref(key: "shareMacs", on: false)) { _ in }
+        XCTAssertEqual(keys(h), ["shareMacs"]); XCTAssertEqual(h.sharePrefs().first?.on, false)
+        let before = try shared(place)
+        p.update(p.activeID, name: nil, url: nil, token: "scanned")
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(try shared(place), before, "what changes while it is off stays here"); XCTAssertEqual(p.profiles.count, 2)
+
+        for (answer, token) in [("shareMacs.cancel", nil), ("shareMacs.mine", "scanned")] as [(String, String?)] {
+            _ = await h.handle(.pref(key: "shareMacs", on: true)) { _ in }
+            XCTAssertEqual(keys(h), ["shareMacs", "shareMacs.ask", "shareMacs.mine", "shareMacs.theirs", "shareMacs.cancel"], "it asks, and is still off")
+            XCTAssertEqual(h.sharePrefs().first?.on, false)
+            _ = await h.handle(.pref(key: answer, on: true)) { _ in }
+            XCTAssertEqual(keys(h), ["shareMacs"]); XCTAssertEqual(h.sharePrefs().first?.on, token != nil)
+            XCTAssertEqual(try shared(place).macs.first { $0.address == "http://desk.test:8788" }?.token, Secret(token ?? "mine"))
+        }
+        // nothing is different now: nothing to ask
+        _ = await h.handle(.pref(key: "shareMacs", on: false)) { _ in }
+        _ = await h.handle(.pref(key: "shareMacs", on: true)) { _ in }
+        XCTAssertEqual(keys(h), ["shareMacs"]); XCTAssertEqual(h.sharePrefs().first?.on, true)
+        XCTAssertEqual(p.profiles.count, 2)
+    }
+
+    func testWithNoSharedPlaceThereIsNoSwitch() { let (h, _) = host(); XCTAssertNil(h.sharing); XCTAssertEqual(keys(h), []) }
 
     func testNoPairingNoAdmin() async {
         let (h, _) = host()

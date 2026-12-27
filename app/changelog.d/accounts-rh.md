@@ -1,0 +1,1 @@
+- The Macs set up in Roundhouse are there in your other apps on the same device, and theirs in Roundhouse, with nothing to scan again. Settings › Connection › "Share with my other apps" turns it off; Roundhouse keeps every Mac it has. Turned on again, it asks which setup counts for a Mac that is set up differently in the two places.

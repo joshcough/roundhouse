@@ -7,7 +7,12 @@ import RoundhouseUI
 /// switch, RelayBoard.link's pairing); BridgeProfiles keeps the rest in the Keychain.
 @MainActor
 enum AppProfiles {
-    static let shared = BridgeProfiles(link: RelayBoard.link, relayKey: RelayBoard.key)
+    static let shared: BridgeProfiles = {
+        readable = AppSharing.listIsReadable()   // before BridgeProfiles, which takes a locked list for an empty one
+        return BridgeProfiles(link: RelayBoard.link, relayKey: RelayBoard.key)
+    }()
+    /// The Keychain could be read when `shared` was made.
+    private(set) static var readable = false
 
     /// Posted when a notification's tap made another profile live (to-do #329): the board's window loads that bridge.
     static let switchedByPush = Notification.Name("AppProfiles.switchedByPush")

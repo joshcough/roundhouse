@@ -56,7 +56,7 @@ import Web.UIEvent.KeyboardEvent as KE
 import Bridge.Types.CodeHost (CodeHost)
 import Bridge.Types.Installs (Installs)
 import Component.Installs as InstallsView
-import Data.String (Pattern(..), joinWith, split)
+import Data.String (Pattern(..), joinWith, split, stripPrefix)
 import Data.Foldable (intercalate)
 import Bridge.Types.Addon (AddonsPage)
 import Component.AddonsSettings (addonsBody)
@@ -194,12 +194,16 @@ sections v =
     <> [ watchersSection v, tokensSection v, addonsSection v, bridgeSection v ]
   where
   notifPrefs = filter (\p -> elem p.key notificationKeys) v.shell.prefs
-  otherPrefs = filter (\p -> not (elem p.key notificationKeys)) v.shell.prefs
+  otherPrefs = filter (\p -> not (elem p.key notificationKeys) && not (isShareKey p.key)) v.shell.prefs
   pushes = filter (isJust <<< _.push) v.shell.profiles
 
 -- | This device's switches that are about notifications and the Lock Screen (story #325); the rest are dictation's.
 notificationKeys :: Array String
 notificationKeys = [ "notifications", "agentNotices" ] <> lockScreenKeys
+
+-- | The app's switch that shares its Macs with the person's other apps, and the question it asks (drawn under Profiles).
+isShareKey :: String -> Boolean
+isShareKey k = k == "shareMacs" || isJust (stripPrefix (Pattern "shareMacs.") k)
 
 -- | Story #325: the Live Activity and the names switch (the app sends them on an iPhone with the widgets), in their own card.
 lockScreenKeys :: Array String
@@ -548,7 +552,12 @@ phoneSection v = { id: "phone", title: if folded then "Devices paired with " <> 
 -- | Connection's profiles (Component.ConnectionSettings, to-do #837): a card for each Mac this device can reach, with
 -- | its address and its relay, and the one sheet that adds or edits one.
 connectionSection :: forall w. SettingsView -> Section w
-connectionSection v = { id: "connection", title: "Profiles", body: connectionBody { shell: v.shell, form: v.profileForm, removing: v.removing, liveRoad: v.liveRoad } }
+connectionSection v = { id: "connection", title: "Profiles", body: connectionBody { shell: v.shell, form: v.profileForm, removing: v.removing, liveRoad: v.liveRoad } <> shareCard }
+  where
+  prefs = filter (\p -> isShareKey p.key) v.shell.prefs
+  shareCard = if null prefs || unpaired v.shell then [] else [ HH.div [ cls [ "settings-card", "share-card" ], testId "board.shareCard" ] (map row prefs) ]
+  -- the question reads as one, in the text colour (a note's grey line is a caption)
+  row p = if p.kind == "note" then HH.p [ cls [ "settings-fact" ], testId ("board.pref." <> p.key), HP.attr (HH.AttrName "role") "status" ] [ HH.text p.label ] else prefRow p
 
 -- | Notifications (the app only), in two cards (to-do #838): "What to notify" holds this device's own switches (the
 -- | app's words; a switch's status from the system is marked "Status:" so it is not read as help), and "From which

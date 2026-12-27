@@ -35,6 +35,8 @@ targetTemplates:
       - package: BridgeChat
         product: BridgeChat
       - package: BridgeChat
+        product: Accounts
+      - package: BridgeChat
         product: BridgeChatDictation
       - package: RoundhouseUI
         product: RoundhouseUI
@@ -48,6 +50,7 @@ targetTemplates:
         CFBundleDisplayName: Roundhouse
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AccountsGroup: $(AppIdentifierPrefix)shared.accounts   # where BridgeChat's Accounts looks for what this team's apps share (the Macs)
         NSCameraUsageDescription: Roundhouse uses the camera so you can take a photo, attach it to a message, and scan the phone relay's pairing code.
         # The phone relay's approve key asks for Face ID (PhoneLink, EnclaveSigner .biometryCurrentSet). Without this key iOS kills
         # the app at its first use, the pairing's own signature (iPad, msg #462). tests/app-project.test.mjs guards it.
@@ -99,6 +102,10 @@ targets:
       path: DirectInstall.entitlements
       properties:
         aps-environment: development   # xcodegen writes the file from here
+        # The app's own group stays first: everything it saved before is there, and an item that names no group goes there.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+          - $(AppIdentifierPrefix)shared.accounts
         # Cards break through a Focus (2026-12-09 plan O5). Automatic signing adds it to the dev App ID. The TestFlight target
         # gets it only after its manual "<id> AppStore" profile is regenerated with Time Sensitive Notifications (to-do from #2006).
         com.apple.developer.usernotifications.time-sensitive: true
@@ -144,6 +151,9 @@ targets:
       path: Prod.entitlements
       properties:
         aps-environment: development
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+          - $(AppIdentifierPrefix)shared.accounts
     info:
       path: Info-Prod.plist
       properties:

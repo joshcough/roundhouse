@@ -9,7 +9,7 @@ import {spawn} from "node:child_process";
 import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {createParts, partRowLabel, cleanRequest, claudeNotes, claudeArgs, claudeFailure, modelMismatch, ID_RE, NOT_INSTALLED, NO_CLAUDE, OTHER_BUSY, CLAUDE_BUSY, RESTARTED, WRITER_SYS, DRUMS_SYS, LOUD_SYS, SETTINGS_HEAD, DECIDES_LINE, NOTES_SCHEMA, promptFor, schemaFor, writerSysFor} from "../bridge/addons/write-part/addon.mjs";
+import {createParts, partRowLabel, cleanRequest, claudeNotes, claudeArgs, claudeFailure, modelMismatch, ID_RE, NOT_INSTALLED, NO_CLAUDE, OTHER_BUSY, CLAUDE_BUSY, RESTARTED, WRITER_SYS, DRUMS_SYS, LOUD_SYS, SETTINGS_HEAD, DECIDES_LINE, NOTES_SCHEMA, promptFor, schemaFor, writerSysFor, SAID_RULES, VARY_HEAD} from "../bridge/addons/write-part/addon.mjs";
 import http from "node:http";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
@@ -138,6 +138,36 @@ test("parts: drums, loudness, settings and decides — bounds, the prompt, the s
   assert.equal(claudeNotes(ans(Array(1000).fill({bar: 5, beat: 1, pitch: "kick", vel: 9})), s).length, 1000, "16 busy bars fit");
 });
 
+test("parts: words about a take and a variation — bounds, the prompt, never cut, only Claude", () => {
+  const clean = b => cleanRequest(b).req, field = b => cleanRequest(b).field, C = (over = {}) => CLAUDE("claude-opus", "", over);
+  const words = "too busy,\nleave room on beat 4", earlier = [{notes: "5|1 C3/1 90\n6|1 D3/1 90"}, {notes: "5|1 E3/1 90", said: words}, {notes: ""}];
+  const r = clean(C({earlier, settings: ["Busy 5 of 5: all of it."]})), p = promptFor(r);
+  assert.equal(r.earlier[1].said, "too busy, leave room on beat 4"); assert.equal(r.earlier[0].notes, "5|1 C3/1 90\n6|1 D3/1 90", "rows stay rows");
+  assert.ok(p.startsWith(r.text) && p.indexOf(SETTINGS_HEAD) < p.indexOf("Take 1:") && p.indexOf("Take 1:") < p.indexOf("Take 2:"), p);
+  assert.ok(p.includes('The person said about take 2: "too busy, leave room on beat 4"') && p.includes("Take 1:\n5|1 C3/1 90\n6|1 D3/1 90\nThe person said nothing about this take."), p);
+  assert.ok(p.includes("left out here, for room") && p.includes(SAID_RULES) && p.includes("the words win") && p.includes("always hold, whatever the words say"), p);
+  assert.ok(promptFor(clean(C({earlier: [{n: 4, notes: "a", said: "no"}]}))).includes("Take 4:\na\nThe person said about take 4"), "the number the person sees");
+  const silent = promptFor(clean(C({earlier: [{notes: "5|1 C3/1 90"}]})));
+  assert.ok(silent.includes("Write a different take from these.") && !silent.includes(SAID_RULES) && !silent.includes("words win"), silent);
+  for (const bad of [[], "x", [null], [{said: "x"}], [{notes: "a", said: 3}], [{notes: "a", said: "x".repeat(1001)}], Array(17).fill({notes: "a"}), [{notes: "a".repeat(60001)}]]) assert.equal(field(C({earlier: bad})), "earlier");
+  assert.equal(clean(C({earlier: [{notes: "a", said: "x".repeat(1000)}]})).earlier[0].said.length, 1000);
+  const v = clean(C({vary: {notes: "5|1 C3/1 90", keep: ["Keep the rhythm."]}})), q = promptFor(v);
+  assert.ok(q.includes(VARY_HEAD + "\n5|1 C3/1 90\nKEEP:\n- Keep the rhythm."), q); assert.ok(!q.includes("EARLIER"), q);
+  for (const bad of [{}, {notes: " ", keep: ["x"]}, {notes: "a", keep: []}, {notes: "a"}, {notes: "a".repeat(20001), keep: ["x"]}, {notes: "a", keep: ["x".repeat(301)]}]) assert.equal(field(C({vary: bad})), "vary");
+  assert.equal(field(REQ({vary: {notes: "a", keep: ["x"]}})), "vary", "the note model can't read it"); assert.equal(field(REQ({earlier})), "earlier");
+  assert.equal(promptFor(clean(C())), clean(C()).text, "a plain request is what it was"); assert.deepEqual(schemaFor(clean(C())), NOTES_SCHEMA);
+});
+
+test("parts: two takes with words — the second sees the first in the same list, and the words", async t => {
+  const b = await bridge(t);
+  assert.equal((await b.req("POST", "/v1/parts/" + ID("word"), CLAUDE("claude-opus", "", {takes: 2, loudness: true, earlier: [{n: 3, notes: "5|1 C3/1 90", said: "too busy"}]}))).status, 200);
+  const j = await b.poll(ID("word"), x => x.status !== "running");
+  assert.equal(j.status, "done", JSON.stringify(j)); assert.equal(j.done.length, 2);
+  const call = n => JSON.parse(readFileSync(path.join(b.partsDir, ID("word"), `call-${n}.json`), "utf8")).stdin;
+  assert.ok(call(1).includes('about take 3: "too busy"') && !call(1).includes("Take 4:"), call(1));
+  assert.ok(call(2).includes("Take 4:") && call(2).indexOf("Take 4:") < call(2).indexOf(SAID_RULES) && !call(2).includes("Write a different take"), call(2));
+});
+
 test("parts: a drum job end to end — the child gets the drum words, the shape and the requirements; names and loudness come back", async t => {
   const b = await bridge(t, {BRIDGE_PARTS_CLAUDE_MS: "30000"});
   assert.equal((await b.req("POST", "/v1/parts/" + ID("drum"), CLAUDE("claude-opus", "DRUMS", {target: {index: 2}, loudness: true, settings: ["Busy 5 of 5: all of it."], name: "drums, bars 5 through 8"}))).status, 200);
@@ -160,7 +190,7 @@ test("parts: routes — x-nr-app, bad id, bad body naming the field, GET /v1/par
   assert.equal((await b.req("POST", "/v1/parts/" + ID(), "x".repeat(257 * 1024))).status, 413);
   assert.equal((await b.req("GET", "/v1/parts/" + ID())).status, 404, "a refused POST leaves no job");
   const g = await b.req("GET", "/v1/parts");
-  assert.deepEqual(g.body, {installed: true, claude: true, writers: ["amt", "claude-sonnet", "claude-opus", "claude-fable"], can: ["drums", "loudness", "settings", "decides"], running: []});
+  assert.deepEqual(g.body, {installed: true, claude: true, writers: ["amt", "claude-sonnet", "claude-opus", "claude-fable"], can: ["drums", "loudness", "settings", "decides", "feedback", "vary"], running: []});
   assert.equal((await (await fetch(b.B + "/v1/jobs")).json()).parts, true);
   assert.equal((await b.req("PUT", "/v1/parts/" + ID())).status, 405);
 });

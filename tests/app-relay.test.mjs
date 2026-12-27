@@ -283,7 +283,7 @@ test("a real bridge: Write part through its /relay (to-do #443) — the list, a 
   const f = A.relayFetch(link, {base: BASE, app: "music"});
   const list = await f(BASE + "/v1/parts", {headers: H, cache: "no-store"});
   assert.equal(list.status, 200);
-  assert.deepEqual(await list.json(), {installed: true, claude: false, writers: ["amt", "claude-sonnet", "claude-opus", "claude-fable"], can: ["drums", "loudness", "settings", "decides"], running: []});
+  assert.deepEqual(await list.json(), {installed: true, claude: false, writers: ["amt", "claude-sonnet", "claude-opus", "claude-fable"], can: ["drums", "loudness", "settings", "decides", "feedback", "vary"], running: []});
   // a start longer than one message (and than the board's 64 KB): the other parts' notes, in pieces
   const notes = Array.from({length: 3990}, (_, i) => [+(10 + i * 0.0213).toFixed(3), 0.125, 60 + (i % 12)]);
   const req = {writer: "amt", takes: 2, seed: 0, name: "triangle, bars 5 through 8", song: "Test", system: "nes", span: {start: 2, end: 6, bars: 4}, barStarts: [0, 1, 2, 3, 4, 5, 6],

@@ -1,0 +1,1 @@
+- Write part: an app can send what a person said about the takes so far, and Claude writes the next one with it; or it sends the notes that are there now and what to keep, for a variation. `GET /v1/parts` says so in `can` (`feedback`, `vary`). Older apps see no change.

@@ -36,7 +36,7 @@ python 3.13.1, torch 2.15.0, transformers 4.57.6, MPS.
 
 | route | does |
 |---|---|
-| `GET /v1/parts` | `{installed, claude, writers: ["amt","claude-sonnet","claude-opus","claude-fable"], can: ["drums","loudness","settings","decides"], running: [{id, writer, name, pct}]}` |
+| `GET /v1/parts` | `{installed, claude, writers: ["amt","claude-sonnet","claude-opus","claude-fable"], can: ["drums","loudness","settings","decides","feedback","vary"], running: [{id, writer, name, pct}]}` |
 | `POST /v1/parts/<id>` | body = the request (below), ≤ 256 KB. Starts ONE job for ONE writer → `200 {id, status: "running"}`. An id is used once (409). |
 | `GET /v1/parts/<id>[?wait=N]` | the job view (below) with the finished takes inline; `wait` ≤ 30 s long-polls the next change |
 | `DELETE /v1/parts/<id>` | cancel: SIGTERM the process group, SIGKILL after 5 s → `{ok, status}` |
@@ -163,6 +163,20 @@ drum target with a 400. A request with none of these gets the prompt, the shape 
   write stays in `text`, and the app enforces it when the take comes back.
 
 A take has twice the time limit then (Opus: 6 minutes), since a busy drum part is several times the answer of a bass line.
+
+### Words about a take, and a variation
+
+Optional, for the Claude writers only (`can` has `feedback` and `vary`); the note model gets a 400 for them. Nothing here is ever cut: over a
+limit is a 400.
+
+- **`earlier: [{"n": 2, "notes": "5|1 kick 112, 2 snare 100", "said": "too busy, leave room on beat 4"}, ...]`** (1 to 16, oldest first; `said` at most
+  1,000 characters; 60,000 in all): the takes so far as text rows in the app's own format, each with what the person said about it, or without; `n` = the number the person sees.
+  `notes` may be empty (left out for room). They come last in the prompt, with the rule: start from the take the words are about, do what they
+  ask, keep the rest; the words win over a setting they clash with, the other settings still hold. No words at all: a different take from these.
+- **`vary: {"notes": "...", "keep": ["Keep the rhythm: ..."]}`** (notes at most 20,000 characters, 1 to 4 lines of what to keep): the notes that
+  are in the bars now, to be varied and not replaced by a new part.
+
+Both double the time limit, as above.
 
 ## The note model — `bridge/addons/write-part/note_model.py`
 

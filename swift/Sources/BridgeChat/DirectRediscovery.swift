@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 
 /// Back to the Mac's address after it moved (to-do #1954: "my laptop IP changed [and] I'm on the relay"): a new hotel or a
@@ -69,8 +70,8 @@ public enum DirectRediscovery {
     public static let verifiedProbe: Probe = { config, timeout in
         var r = BridgeClient(config: config, direct: true).request("GET", "/v1/status?app=\(config.appId)", timeout: timeout)
         r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = timeout; c.timeoutIntervalForResource = timeout; c.waitsForConnectivity = false
+        let c = PrivateWeb.configuration()
+        c.timeoutIntervalForRequest = timeout; c.timeoutIntervalForResource = timeout
         let s = URLSession(configuration: c)
         defer { s.finishTasksAndInvalidate() }
         guard let (data, resp) = try? await s.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }

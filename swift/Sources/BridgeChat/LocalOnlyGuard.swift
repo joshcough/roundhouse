@@ -1,4 +1,5 @@
 #if DEBUG
+import Accounts
 import Foundation
 import ObjectiveC
 
@@ -6,7 +7,7 @@ import ObjectiveC
 /// `refused`. Loopback addresses (a stub server) and non-network URLs pass. Unit tests call `allowOnlyThisMachine()`
 /// (BridgeChatTestSupport); a UI test sets `Seed.localOnly`, and the app stops at the first such request.
 ///
-/// It covers URLSession.shared and every session made from a `.default` or `.ephemeral` configuration read after `install()`.
+/// It covers URLSession.shared, PrivateWeb.session and every session made from a `.default` or `.ephemeral` configuration read after `install()`.
 /// Not covered: sessions made earlier, background sessions, web views and raw sockets. Debug builds only.
 public final class LocalOnlyGuard: URLProtocol {
     private static let lock = NSLock()
@@ -26,6 +27,7 @@ public final class LocalOnlyGuard: URLProtocol {
         reset()
         locked { on = true; stopsApp = stopApp }
         URLProtocol.registerClass(LocalOnlyGuard.self)   // URLSession.shared
+        PrivateWeb.forgetSession()
     }
     public static func uninstall() {
         URLProtocol.unregisterClass(LocalOnlyGuard.self)

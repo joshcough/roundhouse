@@ -1,0 +1,1 @@
+- `PrivateWeb` (Accounts): the one place the Swift library makes web sessions, with no cache, cookies or sign-ins kept. Before, the key or token of a request could be written in plain text to the web cache file of an app. An app calls `PrivateWeb.emptyOldCaches()` first thing at its start to delete what earlier versions left (to-do #3622).

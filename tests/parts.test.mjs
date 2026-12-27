@@ -9,7 +9,7 @@ import {spawn} from "node:child_process";
 import {mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {createParts, partRowLabel, cleanRequest, claudeNotes, claudeArgs, claudeFailure, modelMismatch, ID_RE, NOT_INSTALLED, NO_CLAUDE, OTHER_BUSY, CLAUDE_BUSY, RESTARTED, WRITER_SYS} from "../bridge/addons/write-part/addon.mjs";
+import {createParts, partRowLabel, cleanRequest, claudeNotes, claudeArgs, claudeFailure, modelMismatch, ID_RE, NOT_INSTALLED, NO_CLAUDE, OTHER_BUSY, CLAUDE_BUSY, RESTARTED, WRITER_SYS, DRUMS_SYS, LOUD_SYS, SETTINGS_HEAD, DECIDES_LINE, NOTES_SCHEMA, promptFor, schemaFor, writerSysFor} from "../bridge/addons/write-part/addon.mjs";
 import http from "node:http";
 import {testPort} from "./helpers/port.mjs";
 import {BRIDGE_START_MS} from "./helpers/bridge-proc.mjs";
@@ -77,7 +77,7 @@ test("parts: pure helpers — the request bounds, the Claude answer reduced to f
   assert.equal(field(REQ({span: {start: 0, end: 61, bars: 4}})), "span");
   assert.equal(field(REQ({span: {start: 5, end: 4}})), "span");
   assert.equal(field(REQ({target: {index: 7}})), "target");
-  assert.equal(field(REQ({target: {index: 2}})), "target", "a drum track is never the target");
+  assert.equal(field(REQ({target: {index: 2}})), "target", "a drum track is never the note model's target");
   assert.equal(field(REQ({target: {index: 1, lo: 90, hi: 30}})), "target");
   assert.equal(field(REQ({tracks: Array.from({length: 33}, () => ({notes: []}))})), "tracks");
   assert.equal(field(REQ({tracks: [{notes: [[0, 0, 60]]}, {notes: []}]})), "tracks[0].notes", "d must be > 0");
@@ -111,6 +111,44 @@ test("parts: pure helpers — the request bounds, the Claude answer reduced to f
   assert.equal(modelMismatch(JSON.stringify({result: ""}), "fable"), null, "nothing to check");
 });
 
+// drums, a loudness per note, the person's settings as requirements, or none of them (decides): all added, a plain request stays what it was
+test("parts: drums, loudness, settings and decides — bounds, the prompt, the shape, the answer; a plain request is unchanged", () => {
+  const D = (over = {}) => CLAUDE("claude-opus", "", {target: {index: 2}, loudness: true, ...over}), clean = b => cleanRequest(b).req, field = b => cleanRequest(b).field;
+  const before = clean(CLAUDE("claude-sonnet", "x"));
+  assert.deepEqual(Object.keys(before).filter(k => ["drums", "loudness", "settings", "decides"].includes(k)), []);
+  assert.equal(promptFor(before), before.text); assert.equal(schemaFor(before), NOTES_SCHEMA); assert.equal(writerSysFor(before), WRITER_SYS); assert.equal(writerSysFor(before, "own"), "own");
+  assert.equal(field(REQ({target: {index: 2}, settings: ["x"]})), "target", "the note model still writes no drums");
+  const s = clean(D({settings: ["Busy 5 of 5: as many hits as the style allows.", "Hard 5 of 5: loud\u0007 throughout."]}));
+  assert.ok(s.drums && s.loudness); assert.equal(s.decides, undefined);
+  assert.ok(promptFor(s).endsWith(SETTINGS_HEAD + "\n- Busy 5 of 5: as many hits as the style allows.\n- Hard 5 of 5: loud  throughout."), promptFor(s));
+  assert.match(SETTINGS_HEAD, /requirements, not suggestions/);
+  const free = clean(D({decides: true}));
+  assert.equal(promptFor(free), free.text + "\n\n" + DECIDES_LINE); assert.ok(!promptFor(free).includes("REQUIREMENTS"));
+  assert.equal(field(D({decides: true, settings: ["x"]})), "settings", "never both");
+  for (const bad of [[], "x", [1], [" "], ["x".repeat(301)], Array(25).fill("x")]) assert.equal(field(D({settings: bad})), "settings");
+  assert.equal(writerSysFor(s, "own"), DRUMS_SYS + LOUD_SYS);
+  const item = schemaFor(s).properties.notes.items;
+  assert.deepEqual(item.required, ["bar", "beat", "pitch", "vel"]); assert.ok(item.properties.pitch.enum.includes("closed hat"));
+  const bass = clean(CLAUDE("claude-opus", "", {loudness: true, settings: ["x"]}));
+  assert.deepEqual(schemaFor(bass).properties.notes.items.required, ["bar", "beat", "dur_beats", "pitch", "vel"]);
+  const ans = notes => JSON.stringify({structured_output: {notes}});
+  assert.deepEqual(claudeNotes(ans([{bar: 5, beat: 1, pitch: "Kick", vel: 200, why: "x"}, {bar: 5, beat: 2, pitch: "C3", vel: 9}, {bar: 5, beat: 2.5, pitch: "snare"}]), s), [{bar: 5, beat: 1, pitch: "kick", vel: 127}, {bar: 5, beat: 2.5, pitch: "snare"}]);
+  assert.deepEqual(claudeNotes(ans([{bar: 5, beat: 1, dur_beats: 1, pitch: "A2", vel: 70}]), bass), [{bar: 5, beat: 1, dur_beats: 1, pitch: "A2", vel: 70}]);
+  assert.deepEqual(claudeNotes(ans([{bar: 5, beat: 1, dur_beats: 1, pitch: "A2", vel: 70}])), [{bar: 5, beat: 1, dur_beats: 1, pitch: "A2"}], "four fields without the ask");
+  assert.equal(claudeNotes(ans(Array(1000).fill({bar: 5, beat: 1, pitch: "kick", vel: 9})), s).length, 1000, "16 busy bars fit");
+});
+
+test("parts: a drum job end to end — the child gets the drum words, the shape and the requirements; names and loudness come back", async t => {
+  const b = await bridge(t, {BRIDGE_PARTS_CLAUDE_MS: "30000"});
+  assert.equal((await b.req("POST", "/v1/parts/" + ID("drum"), CLAUDE("claude-opus", "DRUMS", {target: {index: 2}, loudness: true, settings: ["Busy 5 of 5: all of it."], name: "drums, bars 5 through 8"}))).status, 200);
+  const j = await b.poll(ID("drum"), x => x.status !== "running");
+  assert.equal(j.status, "done", JSON.stringify(j));
+  assert.deepEqual(j.done[0].notes, [{bar: 5, beat: 1, pitch: "kick", vel: 112}, {bar: 5, beat: 1.5, pitch: "closed hat", vel: 40}]);
+  const c = JSON.parse(readFileSync(path.join(b.partsDir, ID("drum"), "call-1.json"), "utf8")), arg = f => c.args[c.args.indexOf(f) + 1];
+  assert.equal(arg("--model"), "opus"); assert.equal(arg("--system-prompt"), DRUMS_SYS + LOUD_SYS); assert.match(arg("--json-schema"), /"closed hat"/);
+  assert.match(c.stdin, /requirements, not suggestions[^\n]*\n- Busy 5 of 5: all of it\.$/);
+});
+
 test("parts: routes — x-nr-app, bad id, bad body naming the field, GET /v1/parts, /v1/jobs and the banner", async t => {
   const b = await bridge(t);
   assert.match(b.out, /parts:\s+.*note model installed; Claude writers yes/);
@@ -122,7 +160,7 @@ test("parts: routes — x-nr-app, bad id, bad body naming the field, GET /v1/par
   assert.equal((await b.req("POST", "/v1/parts/" + ID(), "x".repeat(257 * 1024))).status, 413);
   assert.equal((await b.req("GET", "/v1/parts/" + ID())).status, 404, "a refused POST leaves no job");
   const g = await b.req("GET", "/v1/parts");
-  assert.deepEqual(g.body, {installed: true, claude: true, writers: ["amt", "claude-sonnet", "claude-opus", "claude-fable"], running: []});
+  assert.deepEqual(g.body, {installed: true, claude: true, writers: ["amt", "claude-sonnet", "claude-opus", "claude-fable"], can: ["drums", "loudness", "settings", "decides"], running: []});
   assert.equal((await (await fetch(b.B + "/v1/jobs")).json()).parts, true);
   assert.equal((await b.req("PUT", "/v1/parts/" + ID())).status, 405);
 });

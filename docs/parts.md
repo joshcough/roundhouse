@@ -36,7 +36,7 @@ python 3.13.1, torch 2.15.0, transformers 4.57.6, MPS.
 
 | route | does |
 |---|---|
-| `GET /v1/parts` | `{installed, claude, writers: ["amt","claude-sonnet","claude-opus","claude-fable"], running: [{id, writer, name, pct}]}` |
+| `GET /v1/parts` | `{installed, claude, writers: ["amt","claude-sonnet","claude-opus","claude-fable"], can: ["drums","loudness","settings","decides"], running: [{id, writer, name, pct}]}` |
 | `POST /v1/parts/<id>` | body = the request (below), ≤ 256 KB. Starts ONE job for ONE writer → `200 {id, status: "running"}`. An id is used once (409). |
 | `GET /v1/parts/<id>[?wait=N]` | the job view (below) with the finished takes inline; `wait` ≤ 30 s long-polls the next change |
 | `DELETE /v1/parts/<id>` | cancel: SIGTERM the process group, SIGKILL after 5 s → `{ok, status}` |
@@ -65,7 +65,7 @@ Times are seconds from the window's start (the app reads them through the song's
 `writer` in the list; `takes` 1–3 (clamped); `seed` uint32 (0 = random); `name`/`hint` ≤ 120 chars, `song` (the song's title, for the Agents row) ≤ 80, control
 characters stripped; `system` in `nes|gb|snes|other` (else `other`); 1–32 tracks; ≤ 4,000 notes in all, each
 `[t, d, p]` with `0 ≤ t ≤ 100`, `0 < d ≤ 100`, `0 ≤ p ≤ 127`; `0 ≤ span.start < span.end ≤ 95`, `end − start ≤ 60`;
-`target.index` a track that is not drums, `lo ≤ hi`; `text` required and ≤ 60,000 chars for Claude writers, dropped
+`target.index` a track that is not drums (a Claude writer may take a drum track, below), `lo ≤ hi`; `text` required and ≤ 60,000 chars for Claude writers, dropped
 for the note model. A bad body is `400 {error: {message: "bad request: <field> (…)"}, field}`. The cleaned request
 is stored as `<id>/request.json` (the user's notes, on this Mac only).
 
@@ -148,6 +148,21 @@ dropped, and anything else in the answer — a key, a chord, words — never rea
 Measured: an 8-bar triangle part with the other three parts as text (~4,000 characters): **Sonnet 18–19 s per take,
 71 notes**; about 3,200 output tokens and ~4,700 input tokens (mostly cache write on the first call, part cache read on
 the second).
+
+### Drums, loudness and settings
+
+Optional, for the Claude writers only. An app reads `can` from `GET /v1/parts` first: a bridge without `can` is older and answers a
+drum target with a 400. A request with none of these gets the prompt, the shape and the four fields described above, unchanged.
+
+- **A drum track as `target`**: the writer answers with a drum's name per hit (`DRUMS` in addon.mjs: kick, snare, closed hat, ...) and no
+  `dur_beats`; at most 1,200 hits. The system prompt is `DRUMS_SYS` (an app's own `sys.part` is for pitched parts).
+- **`loudness: true`**: each note also has `vel`, 1 to 127. A note without one comes back without; the app then sets its own.
+- **`settings: ["Busy 5 of 5: ...", ...]`** (1 to 24 lines, 300 characters each): what the person chose, in plain words. The bridge puts them
+  after `text` as requirements, not suggestions (`SETTINGS_HEAD`).
+- **`decides: true`**: the person leaves the how to the writer; one line says so and no setting is sent. Beside `settings` it is a 400. Where to
+  write stays in `text`, and the app enforces it when the take comes back.
+
+A take has twice the time limit then (Opus: 6 minutes), since a busy drum part is several times the answer of a bass line.
 
 ## The note model — `bridge/addons/write-part/note_model.py`
 

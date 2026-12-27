@@ -83,6 +83,9 @@ public final class NativeRelay: @unchecked Sendable {
         guard let p = parts, road.guess(p.mode, paired: p.paired) == .relay else { return nil }
         return p.via
     }
+    /// The relay of the live profile's pairing, whichever road its calls take now (to-do #3653: the app's key is asked for
+    /// over it); nil: no pairing.
+    var pairedVia: Via? { parts.flatMap { $0.paired ? $0.via : nil } }
     public var isOn: Bool { active != nil }
     /// The live profile picks its road per call (auto, with a pairing): a call that fails on the address may go again
     /// through the relay.
@@ -96,7 +99,7 @@ public final class NativeRelay: @unchecked Sendable {
     /// bridge/board.mjs APP_NATIVE_RELAY_ROUTES, written out (tests/fixtures/parity/app-native-routes.json holds both to it).
     /// The native chat window's (to-do #349): a chat turn, its job's reads, the model list, the Worker inbox, the Front Desk.
     static let routes: Set<String> = ["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe", "GET /v1/transcribe/words",
-                                      "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]
+                                      "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts", "POST /v1/app-key"]
     /// bridge/board.mjs APP_NATIVE_RELAY_ID_ROUTES, whole-string, ASCII only (as BoardRelay.idRoutes).
     static let idRoutes: [(method: String, re: NSRegularExpression)] = [
         ("POST", #"\A/v1/transcribe/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}/sent\z"#),

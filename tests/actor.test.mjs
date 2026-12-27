@@ -10,10 +10,11 @@ import * as httpx from "./helpers/http-request.mjs";
 import {spawn} from "node:child_process";
 import {readFileSync, existsSync, statSync} from "node:fs";
 import path from "node:path";
-import {actorOf, allows, RULES, ACTORS, appKeyIssue, appKeyMatches, hashKey, pairText, APP_KEYS_MAX} from "../bridge/actor.mjs";
+import {actorOf, allows, RULES, ACTORS, appKeyIssue, appKeyMatches, appKeyProof, hostIsHere, keyProof, hashKey, pairText, APP_KEYS_MAX} from "../bridge/actor.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {pairedApp} from "./helpers/app-key.mjs";
 
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
 const FAKE_CONFIRM = new URL("./helpers/fake-confirm.mjs", import.meta.url).pathname;
@@ -174,4 +175,52 @@ test("the table, on a real bridge: each endpoint × the board, a paired app, the
   const q = await b.question();
   const no = await callers["forged app headers"].send("POST", `/v1/todos/${q.id}/action`, {action: "done"});
   assert.deepEqual([no.status, no.json.error.code], [403, "person-proof"]);
+});
+
+// ---- to-do #3653: the Mac's address changed
+test("keyProof: the words the app checks (the same vector as swift AppKeyTests); another device, address or question is another proof; nothing for an unknown device", () => {
+  const key = "k-0123456789abcdef", nonce = "A".repeat(22), at = "192.168.7.31:8788";
+  assert.equal(keyProof(hashKey(key), "ipad-1", at, nonce), "asSAMmbvKGu5WvG2K-9mU6WSzNsBXyHDqhtBbfv9QNQ");
+  const box = {devices: {"ipad-1": {hash: hashKey(key)}}}, good = appKeyProof(box, "ipad-1", at, nonce);
+  assert.equal(good, keyProof(hashKey(key), "ipad-1", at, nonce));
+  assert.notEqual(appKeyProof(box, "ipad-1", "192.168.1.20:8788", nonce), good); assert.notEqual(appKeyProof(box, "ipad-1", at, "B".repeat(22)), good);
+  for (const [d, h, n] of [["ipad-2", at, nonce], ["__proto__", at, nonce], ["ipad-1", "", nonce], ["ipad-1", at, "short"], ["ipad-1", at, null]]) assert.equal(appKeyProof(box, d, h, n), "");
+});
+test("hostIsHere: an IP address only when the call arrived at it", () => {
+  for (const [host, at, want] of [["192.168.7.31:8788", "192.168.7.31", true], ["192.168.7.31:8788", "::ffff:192.168.7.31", true], ["192.168.7.66:8788", "192.168.7.31", false], ["[fd12::9]:8788", "fd12::9", true],
+    ["[fd12::8]:8788", "fd12::9", false], ["localhost:8788", "127.0.0.1", true], ["localhost:8788", "192.168.7.31", false], ["mac.example", "192.168.7.31", true], ["", "192.168.7.31", false]]) assert.equal(hostIsHere(host, at), want, host + " at " + at);
+});
+test("the proof on a real bridge: answered with no token and no key, for a known device at this address only; a Host that is another address gets none", async t => {
+  const b = await bridge(t, {macConfirm: true, env: {BRIDGE_TOKEN: "tok"}}), n = "N".repeat(22), auth = {authorization: "Bearer tok"};
+  const key = (await b.req("POST", "/v1/app-key", b.local({...APP, ...auth}), {})).json.key;
+  const ask = (h, q = n) => b.req("GET", "/v1/app-key/proof?nonce=" + q, {"x-nr-device": "ipad-1", ...h});
+  assert.equal((await b.req("GET", "/v1/app-key", APP)).status, 401, "this bridge wants its token");
+  const r = await ask();
+  assert.deepEqual([r.status, r.json], [200, {proof: keyProof(hashKey(key), "ipad-1", "127.0.0.1:" + b.port, n)}]);
+  assert.equal((await ask({host: "192.168.7.66:" + b.port})).status, 404, "passed on by somebody at another address");
+  assert.equal((await ask({"x-nr-device": "ipad-2"})).status, 404); assert.equal((await ask({}, "short")).status, 404);
+});
+test("a device that is not approved is told so in its owner's words, with a notice that has a button; Ask for approval asks at once after a refusal; approved, both are gone", async t => {
+  const b = await bridge(t, {macConfirm: true, env: {FAKE_CONFIRM_OUT: "button returned:Deny, gave up:false"}});
+  const phone = {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-device": "ipad-1", "x-nr-device-kind": "iPhone"}, post = (p, body, h = phone) => b.req("POST", p, b.local(h), body);
+  const note = (await b.req("POST", "/v1/inbox", b.local(), {text: "QUESTION: shall we go? Options: Yes (recommended) | No", app: "chat"})).json.id, row = (await b.req("GET", "/v1/todos", b.local())).json.todos.find(x => x.source === "question");
+  for (const [p, body] of [["/v1/board/star", {kind: "note", id: note, on: true}], ["/v1/board/tabs", {hidden: []}], ["/v1/board/dismissed", {id: "x"}], ["/v1/board/seen", {t: 1}], [`/v1/todos/${row.id}/action`, {action: "done"}]]) {
+    const r = await post(p, body);
+    assert.deepEqual([r.status, r.json.error], [403, {message: "this iPhone is not approved on your Mac yet", code: "person-proof"}], p);
+  }
+  assert.equal((await b.req("GET", "/v1/board/transcript", phone)).json.error.message, "this iPhone is not approved on your Mac yet");
+  assert.match((await b.req("POST", "/v1/board/star", b.local(), {kind: "note", id: note, on: true})).json.error.message, /never the CLI/, "a program still reads why");
+  const said = await post("/v1/terminal", {text: "Yes", replyTo: {kind: "todo", id: row.id}});
+  assert.deepEqual([said.status, said.json.notCounted], [200, "this iPhone is not approved on your Mac yet"], "the words arrive, the question stays open");
+  const st = (await b.req("GET", "/v1/status", phone)).json, n = st.notices.find(x => x.id === "not-approved");
+  assert.equal(st.approved, false); assert.match(n.text, /^This iPhone is not approved on your Mac/); assert.deepEqual(n.action, {kind: "approve", label: "Ask for approval"});
+  assert.ok(!(await b.keyed("GET", "/v1/status")).json.notices.some(x => x.id === "not-approved"), "never on the Mac's own board");
+  assert.equal((await b.req("GET", "/v1/status", phone)).json.notices.find(x => x.id === "not-approved").since, n.since, "since when, whoever asks in between");
+  assert.equal((await post("/v1/app-key", {}, APP)).status, 403);
+  assert.equal((await post("/v1/app-key", {}, APP)).status, 429, "by itself: not again soon");
+  assert.equal((await post("/v1/app-key", {asked: true}, APP)).status, 403, "the person pressed the button: the window opened again"); assert.equal(b.dialogs().length, 2);
+  const ok = {...phone, "x-nr-app-key": pairedApp(path.join(b.dir, "jobs", "state"))["x-nr-app-key"]}, st2 = (await b.req("GET", "/v1/status", ok)).json;
+  assert.equal(st2.approved, true); assert.ok(!st2.notices.some(x => x.id === "not-approved"));
+  const yes = await post("/v1/terminal", {text: "Yes", replyTo: {kind: "todo", id: row.id}}, ok);
+  assert.equal(yes.json.notCounted, undefined); assert.equal((await b.row(row.id)).done, true, "his Yes closes the question");
 });

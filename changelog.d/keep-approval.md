@@ -1,0 +1,3 @@
+- An iPhone or iPad stays approved when the Mac gets another Wi-Fi address: its key moves along once the new address has proved to be the same Mac.
+- A device paired through the relay is approved on the direct road too, with no window on the Mac.
+- A tap from a device that is not approved says so, with an "Ask for approval" button; a question answered from one says that it is still open.

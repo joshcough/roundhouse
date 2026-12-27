@@ -1,0 +1,1 @@
+- The app stays approved when the Mac gets another Wi-Fi address, and says plainly when it is not, with an "Ask for approval" button.

@@ -78,17 +78,46 @@ export function appKeyMatches(box, device, key) {
   if (!rec || typeof rec.hash !== "string" || rec.hash.length !== 64) return false;
   return crypto.timingSafeEqual(Buffer.from(hashKey(key)), Buffer.from(rec.hash));
 }
+// Whether the device's record still stands. A key given over the relay (rec.phone: that pairing's id) is good only while
+// that phone is paired: forgetting the phone ends its key too. phoneThere(pid): is it paired now.
+export const appKeyStands = (box, device, phoneThere) => {
+  const rec = box && box.devices && Object.prototype.hasOwnProperty.call(box.devices, device) ? box.devices[device] : null;
+  return !!rec && (!rec.phone || !!phoneThere(rec.phone));
+};
+// To-do #3653: "is this address my Mac?", asked by a paired app before it sends its key to an address that is new to it
+// (GET /v1/app-key/proof?nonce=, no key and no token in the request). The answer is made with the hash this bridge keeps
+// of that device's key, which only this Mac and the app (from its key) have; the address the app called is in it, so an
+// answer fetched from the real Mac by somebody at another address does not fit. The hash never leaves. "" : no such device.
+const NONCE_RE = /^[A-Za-z0-9_-]{22,64}$/;
+export const validNonce = n => typeof n === "string" && NONCE_RE.test(n);
+export const keyProof = (hash, device, host, nonce) => crypto.createHmac("sha256", String(hash)).update(["roundhouse app key", device, String(host).toLowerCase(), nonce].join("\n")).digest("base64url");
+export function appKeyProof(box, device, host, nonce) {
+  if (!validDevice(device) || !validNonce(nonce) || !host) return "";
+  const rec = box && box.devices && Object.prototype.hasOwnProperty.call(box.devices, device) ? box.devices[device] : null;
+  return rec && typeof rec.hash === "string" && rec.hash.length === 64 ? keyProof(rec.hash, device, host, nonce) : "";
+}
+// Is `host` (a Host header) an address of ours for a call that arrived at `localAddress`? An IP address must be the very
+// one the call arrived at: a Host of somebody else's address is a call passed on. A name passed the bridge's Host rule.
+export function hostIsHere(host, localAddress) {
+  const h = String(host || "").trim().toLowerCase(), name = h.startsWith("[") ? h.slice(1, h.indexOf("]")) : h.replace(/:\d+$/, "");
+  const at = String(localAddress || "").toLowerCase().replace(/^::ffff:/, "");
+  if (name === "localhost") return at === "::1" || /^127\./.test(at);
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(name) || name.includes(":") ? name === at : !!name;
+}
 // A new key for the device (replacing any it had); returns the key itself, which is never stored. kind: iPad, iPhone or
 // Mac when the app said so (bridge/board.mjs deviceKindOf, checked by the caller), kept for its messages' origin.
-export function appKeyIssue(box, {device, app, name, kind}, now) {
+export function appKeyIssue(box, {device, app, name, kind, phone}, now) {
   if (!validDevice(device)) throw Object.assign(new Error("x-nr-device must be 1 to 64 of letters, digits, . : _ -"), {code: 400});
   const key = crypto.randomBytes(32).toString("base64url");
-  box.devices[device] = {hash: hashKey(key), app: clean(app, 40), name: clean(name, 60), at: now, ...(kind ? {kind} : {})};
+  box.devices[device] = {hash: hashKey(key), app: clean(app, 40), name: clean(name, 60), at: now, ...(kind ? {kind} : {}), ...(phone ? {phone} : {})};
   const ids = Object.keys(box.devices).sort((a, b) => (box.devices[b].at || 0) - (box.devices[a].at || 0));
   for (const id of ids.slice(APP_KEYS_MAX)) delete box.devices[id];
   return key;
 }
 const clean = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029"\u201c\u201d]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+
+// What a person reads when a tap from a device that is not approved is refused. It follows "Star not saved: ".
+export const notApprovedText = kind => `this ${kind || "device"} is not approved on your Mac yet`;
 
 // The Mac dialog's words for a pairing, from the request's device, app and name, cleaned and one line each.
 export function pairText({device, app, name}) {

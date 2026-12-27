@@ -66,6 +66,9 @@ enum AppProfiles {
         guard let a = try? await RelayBoard.link.rpc(method: "GET", path: "/v1/status?app=chat&lan=1", app: "chat", body: nil), a.status == 200,
               let lan = BridgeProfiles.lanAddresses(status: a.body), shared.active.id == p.id else { return }
         if let u = await DirectRediscovery.pick(urls: lan.urls, token: lan.token, prefer: shared.active.url), shared.active.id == p.id {
+            // the key first, so no tap from the new address goes without it (to-do #3653)
+            if let base = URL(string: u) { await BridgeAppKey.shared.carry(to: BridgeClient(config: BridgeConfig(baseURL: base, sessionKey: "rediscover"), direct: true)) }
+            guard shared.active.id == p.id else { return }
             if shared.learnAddress(u, token: lan.token, verified: true) { BoardShell.log.notice("the bridge's address on this network: found and kept") }
             // it answered just now: the next call goes direct (and the connection chip says so) without another probe
             if RelayBoard.mode() == .auto, shared.active.url == u { NativeRelay.shared.road.directWorked(BoardShell.relayConfig()) }

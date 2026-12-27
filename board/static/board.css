@@ -3172,3 +3172,6 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 /* Huge text in the narrowest lane: the bar gives its room to the words (the count says the same) */
 @container work-rows (max-width: 15em) { .slim > .slim-btn .pbar { display: none; } .row.slim > .slim-btn > .slim-facts { grid-column: 1 / -1; } .slim-facts { flex-wrap: wrap; } }
 @container work-rows (max-width: 480px) { .bg-jobs-hint { display: none; } }
+/* to-do #3653: "Ask for approval" beside the words of a tap that was not saved */
+.ask-approval { white-space: nowrap; flex: none; color: #7D95F0; }
+@media (pointer: coarse) { .ask-approval { min-height: 44px; } }

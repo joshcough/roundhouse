@@ -20,7 +20,7 @@ module Bridge.Types.Status
 
 import Prelude
 
-import Data.Argonaut.Core (Json)
+import Data.Argonaut.Core (Json, toBoolean)
 import Data.Array (length, mapMaybe, null)
 import Data.Maybe (Maybe(..), fromMaybe)
 import Bridge.Types.Notice (Notice, decodeNotices)
@@ -100,6 +100,8 @@ type Status =
   , listenNotice :: Maybe String
   -- | The bridge's notices (to-do #309, bridge/served.mjs noticesOf): the header's line. [] from an older bridge.
   , notices :: Array Notice
+  -- | To-do #3653: do this device's taps count as his? Served to the app's board only; Nothing from an older bridge.
+  , approved :: Maybe Boolean
   , compact :: Maybe Compact
   -- | Story #364: how much of the Claude plan is used (Bridge.Types.PlanUsage); Nothing with no reading or an older bridge.
   , plan :: Maybe PlanUsage
@@ -170,6 +172,7 @@ decodeStatus j = do
     , listenNotice: do
         w <- field o "watcher" >>= obj
         if boolOr false w "notListening" then str w "notice" else Nothing
+    , approved: field o "approved" >>= toBoolean
     , notices: case field o "notices" of
         Just _ -> decodeNotices o
         Nothing -> legacyNotices o

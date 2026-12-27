@@ -810,6 +810,12 @@ struct BoardShellView: View {
                 case .leaveCard(let id): leaveCard(id)   // to-do #3071
                 case .attach: openAttachMenu()
                 case .capture: p.capture(screenNow())   // story #512: the board's camera button
+                case .approve:   // to-do #3653
+                    Task { @MainActor [weak p] in
+                        let c = BridgeClient(config: ChatAppHost.config())
+                        let o = await BridgeAppKey.shared.ask(c, decideUrl: (try? await c.status())?.decideUrl)
+                        p?.evaluate(BoardNative.approvalScript(o))
+                    }
                 case .share(let name, let text): p.share(name: name, text: text)   // story #152: Save transcript
                 case .sharePicture(let name, let data): p.share(name: name, data: data, kind: "sharePicture")   // to-do #2299
                 case .dictation(let a, let draft, let send): d.handle(a, draft: draft, send: send)

@@ -245,7 +245,8 @@ export const appBoardRouteOk = (method, pathname) => APP_BOARD_ROUTES.has(String
 // too; a start's JSON goes in pieces up to the parts' own body cap (bridge/phonerelay.mjs RPC_WRITE_PART_MAX). The relay
 // carries GET, POST and, only here, DELETE.
 export const APP_NATIVE_RELAY_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe", "GET /v1/transcribe/words",
-  "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]);
+  "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts",
+  "POST /v1/app-key"]); // to-do #3653: this app's own key for the direct road (server.mjs pairRoute: only for the signed call of a paired app)
 export const PARTS_JOB_RE = /^\/v1\/parts\/\d{8}-\d{6}-[a-z0-9]{4}$/; // a Write part job (bridge/addons/write-part/addon.mjs ID_RE)
 export const APP_NATIVE_RELAY_ID_ROUTES = [
   ["POST", /^\/v1\/transcribe\/\d{8}-\d{6}-[a-z0-9]{4}\/sent$/], // keep the clip of a dictation that was sent (bridge/addons/dictation/addon.mjs CLIP_RE)
@@ -270,7 +271,7 @@ export const APP_NATIVE_DIRECT_ONLY = Object.freeze({
   "/v1/agents/w-1/action": "the native Agents panel (BridgeChat's other apps); its pause / stop go to the decision listener (decideUrl), a tailnet address the relay cannot reach; the board's Work rows use /wrong",
   "/v1/changes/filters": "the native Changes panel's filter editor (BridgeChat's other apps); the board does not edit filters",
   "/v1/changes/filters/dry-run": "the native Changes panel's filter editor (BridgeChat's other apps); the board does not edit filters",
-  "/v1/app-key": "pairing an app key needs the tailnet decision listener or the Mac's dialog; through the relay the phone's device key already signs every call (actor person)",
+  "/v1/app-key/proof": "asks one address whether it is this Mac, so it is always called at that address",
   "/v1/messages": "an AI company's own chat route (Anthropic, a key the person pasted: Connect your AI): sent from the device straight to the company, never to the bridge and never through the relay",
   "/v1/board/notices": "the 35 s long poll for agent notices (off by default): through the relay the bridge's APNs push (POST /v1/apns/register, relayed) and the board's own lanes carry them",
 });

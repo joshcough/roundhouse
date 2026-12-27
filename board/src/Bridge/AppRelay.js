@@ -21,7 +21,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 // bridge/board.mjs APP_NATIVE_RELAY_ROUTES and APP_NATIVE_RELAY_ID_ROUTES, written out.
 export const NATIVE_ROUTES = new Set(["GET /v1/jobs", "POST /v1/apns/register", "POST /v1/transcribe", "GET /v1/transcribe/words",
-  "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts"]);
+  "POST /v1/chat/completions", "GET /v1/models", "GET /v1/inbox", "GET /v1/desk", "GET /v1/parts", "POST /v1/app-key"]);
 const PARTS_JOB_RE = /^\/v1\/parts\/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/;
 export const NATIVE_ID_ROUTES = [
   ["POST", /^\/v1\/transcribe\/[0-9]{8}-[0-9]{6}-[a-z0-9]{4}\/sent$/],

@@ -5,8 +5,11 @@ module Test.NativeChatSpec where
 
 import Prelude
 
+import Bridge.Api (isNotApproved)
 import Bridge.Native as Native
-import Bridge.NativeHelpers (HandsFreeEvent(..), attachMessage, cardsMessage, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, dictationSend, handsFreeEnd, handsFreeMessage, handsFreeSpeak, maxDraft)
+import Bridge.NativeHelpers (HandsFreeEvent(..), approveMessage, attachMessage, cardsMessage, decodeApprovalEvent, decodeAttachEvent, decodeCardsEvent, leaveCardMessage, decodeHandsFreeEvent, decodeNativeEvent, decodeRoadEvent, dictationMessage, dictationSend, handsFreeEnd, handsFreeMessage, handsFreeSpeak, maxDraft)
+import Bridge.Types.Notice (decodeNotice)
+import Bridge.Types.Status (decodeStatus)
 import Component.ChatHelpers (SendPlan(..), VoicePlan(..), dictatedDraft, sendPlan, sendWaitMs, sendsAgain, voiceBusy, voiceGoing, voiceLong, voiceOffered, voicePlan)
 import Data.Argonaut.Core (Json, jsonNull, stringify)
 import Data.Argonaut.Parser (jsonParser)
@@ -49,6 +52,18 @@ spec = describe "the app's native chat pieces (step 4)" do
     decodeCardsEvent (j "{\"kind\":\"cards\"}") `shouldEqual` Just { road: "", device: "", left: [] }
     decodeCardsEvent (j "{\"kind\":\"road\",\"road\":\"direct\"}") `shouldEqual` Nothing
     stringify (leaveCardMessage "ask-1") `shouldEqual` "{\"v\":1,\"op\":\"cards\",\"leave\":\"ask-1\"}"
+  it "to-do #3653: Ask for approval, what came of it, and which refusals get the button" do
+    stringify approveMessage `shouldEqual` "{\"v\":1,\"op\":\"approve\"}"
+    let ev s = decodeApprovalEvent (j ("{\"kind\":\"approval\",\"device\":\"iPhone\",\"state\":\"" <> s <> "\"}"))
+    map _.ok (ev "approved") `shouldEqual` Just true
+    map _.ok (ev "refused") `shouldEqual` Just false
+    map _.ok (ev "something new") `shouldEqual` Just false
+    decodeApprovalEvent (j "{\"kind\":\"road\"}") `shouldEqual` Nothing
+    isNotApproved "Star not saved: this iPhone is not approved on your Mac yet" `shouldEqual` true
+    isNotApproved "the bridge is not answering" `shouldEqual` false
+    map _.action (decodeNotice (j "{\"id\":\"not-approved\",\"text\":\"x\",\"action\":{\"kind\":\"approve\",\"label\":\"Ask for approval\"}}")) `shouldEqual` Just (Just { kind: "approve", label: "Ask for approval" })
+    map _.approved (decodeStatus (j "{\"approved\":false}")) `shouldEqual` Just (Just false)
+    map _.approved (decodeStatus (j "{}")) `shouldEqual` Just Nothing
   it "the messages: a start carries the box, stop and cancel do not, the cards message is only an op" do
     stringify (dictationMessage "start" "hello") `shouldEqual` "{\"v\":1,\"op\":\"dictation\",\"action\":\"start\",\"draft\":\"hello\"}"
     stringify (dictationMessage "stop" "hello") `shouldEqual` "{\"v\":1,\"op\":\"dictation\",\"action\":\"stop\"}"

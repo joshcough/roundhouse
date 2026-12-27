@@ -191,9 +191,19 @@ that may not go is answered 403 on the phone and sent nowhere):
 These native routes (`APP_NATIVE_RELAY_ROUTES` in `bridge/board.mjs`, the Swift copy in `NativeRelay.swift`) are open
 only to the paired phone's rpc: the bridge's app-board gate takes them only with its own `x-nr-rpc` secret, so the
 board's page never reaches them. Everything else the BridgeChat package can call (a session's Clear and compact, the
-Agents and Changes panels, app-key pairing, notices) is named in `APP_NATIVE_DIRECT_ONLY` with why: none of it is in the
+Agents and Changes panels, notices) is named in `APP_NATIVE_DIRECT_ONLY` with why: none of it is in the
 Roundhouse app. `tests/relay-parity.test.mjs` reads every `/v1/...` in the Swift code and fails on any call that is in
 neither list, and on any file but a named few that opens its own URLSession.
+
+**The app's key for the direct road (to-do #3653).** On the Mac's own address a tap counts as its owner's only with the
+app's key (`bridge/actor.mjs`). `POST /v1/app-key` with `{device, name}` over the relay gives a paired app that key with
+no window on the Mac: the call is signed by the phone's device key and its taps count already, so the key allows nothing
+new. It names the pairing and ends when the phone is forgotten; a paired browser gets none; the same request at the
+bridge's address is refused. When the Mac's address changes the app keeps its key, but first the new address must prove it
+is that Mac: `GET /v1/app-key/proof?nonce=` answers with an HMAC made from the hash the bridge keeps of that key, the
+device, the address that was called and the question. The app's request holds no key and no token. The bridge signs only
+for the address the call arrived at, so somebody at another address cannot pass on the real Mac's answer. What this does
+not stop: somebody who takes over the Mac's own address on the network, as for every call over plain http.
 
 ### Every app over the relay (to-do #349)
 

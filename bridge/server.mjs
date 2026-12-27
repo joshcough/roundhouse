@@ -401,7 +401,7 @@ import {readPacing, writePacing, pacingChange, pacingLimit, finishOver, countCha
 import {restartWords, dayClock} from "../views/plan-usage.mjs";
 import {fromRateLimitEvent, recordUsage, readUsage, writeUsage, usageView, quotaCompat, markRestart, undoRestart} from "./plan-usage.mjs";
 import {SETTINGS_FILE, SETTINGS_BODY_MAX, RESTART_EXIT, PRECEDENCE, readSettingsFile, writeSettingsFile, flagValues, resolveSettings, settingsChange, settingsView, supervisor} from "./settings.mjs";
-import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
+import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, appKeyStands, appKeyProof, hostIsHere, validDevice, pairText, notApprovedText} from "./actor.mjs";
 import {cardChanges, cardPushes} from "./cards.mjs";
 import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
 import {proofRefusal} from "./proof-note.mjs";
@@ -5093,9 +5093,11 @@ const appKeys = () => { // read again only when the file changed (a pairing writ
   if (!appKeysBox || at !== appKeysAt) { appKeysBox = appKeysLoad(APP_KEYS_FILE); appKeysAt = at; }
   return appKeysBox;
 };
+const phoneThere = pid => !!(PHONE && PHONE.device(pid));
 function appKeyOk(req) {
   const key = req.headers[APP_KEY_HEADER];
-  return typeof key === "string" && appKeyMatches(appKeys(), String(req.headers["x-nr-device"] || ""), key);
+  const device = String(req.headers["x-nr-device"] || "");
+  return typeof key === "string" && appKeyMatches(appKeys(), device, key) && appKeyStands(appKeys(), device, phoneThere);
 }
 function actor(req) {
   if (!req.actorIs) req.actorIs = actorOf({board: !!req.board, appKey: !req.board && (!!req.phoneRpc || appKeyOk(req)), local: fromThisMac(req)}); // phoneRpc: the paired phone's device key signed the call
@@ -5118,16 +5120,54 @@ function pairedPhone(req, b) {
   rec.kind = "iPhone";
   try { appKeysSave(APP_KEYS_FILE, box); } catch (err) { console.log("app key: the kind of device was not kept: " + err.message); }
 }
-const personRefused = (res, message) => json(res, 403, {error: {message, code: "person-proof"}});
+// To-do #3653: a tap from a device that is not approved is told so in its owner's words; `message` is for a program.
+const fromDevice = req => !!req && (!!req.appBoard || req.headers["x-nr-device"] != null);
+const deviceWord = req => deviceKindOf(req.headers[DEVICE_KIND_HEADER]) || "device";
+const personRefused = (res, message) => json(res, 403, {error: {message: fromDevice(res.req) ? notApprovedText(deviceWord(res.req)) : message, code: "person-proof"}});
+const canApprove = () => !!(MAC_CONFIRM || DECIDE_ADDR);
+// The device a status notice is about: the app's own board, not approved here, on a bridge that can approve it.
+const unapprovedAt = new Map(); // device → since when its board has been told so
+function unapproved(req) {
+  const device = String(req.headers["x-nr-device"] || "");
+  if (!req.appBoard || !canApprove() || actor(req) === "person") { unapprovedAt.delete(device); return null; }
+  if (!unapprovedAt.has(device)) { if (unapprovedAt.size > 50) unapprovedAt.clear(); unapprovedAt.set(device, Date.now()); }
+  return {device: deviceWord(req), since: unapprovedAt.get(device)};
+}
+// GET /v1/app-key/proof?nonce= (bridge/actor.mjs keyProof): answered before the token is asked for, because the app does
+// not know yet whether it may tell this address anything.
+function keyProofRoute(req, res, url) {
+  const why = hostError(req); if (why) return json(res, why[0], {error: {message: why[1]}});
+  const device = String(req.headers["x-nr-device"] || ""), host = String(req.headers.host || "");
+  const proof = hostIsHere(host, req.socket.localAddress) && appKeyStands(appKeys(), device, phoneThere) ? appKeyProof(appKeys(), device, host, url.searchParams.get("nonce")) : "";
+  return proof ? json(res, 200, {proof}) : json(res, 404, {error: {message: "no proof for this device at this address", code: "no-proof"}});
+}
 // Pairing an app (POST /v1/app-key {name}, x-nr-app and x-nr-device required): a person proves it once, then the app sends
 // x-nr-app-key with every request. The proof: the approver's device on the tailnet decision listener, or his Allow in the
 // bridge's own Mac dialog (--mac-confirm; one dialog at a time with the card decisions, CONFIRMS_PER_MIN a minute, and a
 // refused device is not asked about again for PAIR_DENY_MS). GET /v1/app-key says whether this device's key is good.
-const pairDenied = new Map(); // device → until
+const pairDenied = new Map(); // device → until; `asked: true` (the person pressed Ask for approval) asks all the same
+// To-do #3653: an app that is paired through the relay asks for its key for the direct road, {device, name}, with no window
+// on the Mac. The call is signed by that phone's own device key and its taps count as the person's already (actor()), so
+// the key gives it nothing new; it names the pairing (`phone`), so forgetting the phone ends it. A paired browser has no
+// direct road and gets none, and no phone takes over a device id that another paired phone holds.
+async function relayKey(req, res) {
+  const phone = req.phoneDevice;
+  if (!phone || phone.kind === "browser") return json(res, 403, {error: {message: "only a paired app gets a key this way", code: "pair-off"}});
+  let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch { return json(res, 400, {error: {message: "bad JSON"}}); }
+  const device = String(b && b.device || "");
+  if (!validDevice(device)) return json(res, 400, {error: {message: "device must be 1 to 64 of letters, digits, . : _ -"}});
+  const box = appKeys(), had = Object.prototype.hasOwnProperty.call(box.devices, device) ? box.devices[device] : null;
+  if (had && had.phone && had.phone !== phone.pid && phoneThere(had.phone)) return json(res, 409, {error: {message: "another paired phone has this device id", code: "pair-taken"}});
+  const key = appKeyIssue(box, {device, app: String(req.headers["x-nr-app"] || ""), name: b.name || phone.name, kind: deviceKindOf(req.headers[DEVICE_KIND_HEADER]), phone: phone.pid}, Date.now());
+  appKeysSave(APP_KEYS_FILE, box); pairDenied.delete(device);
+  console.log(`app key: paired ${req.headers["x-nr-app"]} on device ${device} (its signed call through the relay)`);
+  return json(res, 200, {key, device, bridge: bridgeId(STATE_DIR)});
+}
 async function pairRoute(req, res) {
   const device = String(req.headers["x-nr-device"] || ""), app = String(req.headers["x-nr-app"] || "").trim();
   if (req.method === "GET") return json(res, 200, {paired: appKeyOk(req), pairing: DECIDE_ADDR ? (MAC_CONFIRM ? "tailnet+mac-confirm" : "tailnet") : MAC_CONFIRM ? "mac-confirm" : "off"});
   if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
+  if (req.phoneRpc) return relayKey(req, res);
   if (req.board || req.appBoard) return json(res, 403, {error: {message: "the board pairs nothing: it is already his"}});
   if (!app) return json(res, 400, {error: {message: "x-nr-app header is required"}});
   if (!validDevice(device)) return json(res, 400, {error: {message: "x-nr-device must be 1 to 64 of letters, digits, . : _ -"}});
@@ -5137,7 +5177,7 @@ async function pairRoute(req, res) {
   const issue = how => { const box = appKeys(); const key = appKeyIssue(box, who, Date.now()); appKeysSave(APP_KEYS_FILE, box); pairDenied.delete(device); console.log(`app key: paired ${app} on device ${device} (${how})`); return json(res, 200, {key, device}); };
   if (req.decideListener) { const why = approverError(req); if (why) { console.log(`app key refused (403): ${why}`); return json(res, 403, {error: {message: why}}); } return issue("approver's device"); }
   if (!MAC_CONFIRM) return json(res, 403, {error: {message: DECIDE_ADDR ? "pair on the decision listener (decideUrl) from the approver's device" : "this bridge pairs no apps: it has neither a decision listener nor --mac-confirm", code: "pair-off"}});
-  if ((pairDenied.get(device) || 0) > Date.now()) return json(res, 429, {error: {message: "this device's pairing was refused a moment ago: try again later"}});
+  if ((pairDenied.get(device) || 0) > Date.now() && !(b && b.asked === true)) return json(res, 429, {error: {message: "this device's pairing was refused a moment ago: try again later"}});
   if (confirmOpen) return json(res, 409, {error: {code: "already-open", message: "a Mac confirmation is already open: answer it first"}});
   if (!confirmOk()) { refusedLog(`app key refused (429): more than ${CONFIRMS_PER_MIN} confirmations a minute`); return json(res, 429, {error: {message: `slow down: at most ${CONFIRMS_PER_MIN} Mac confirmations a minute`}}); }
   confirmOpen = "pair:" + device;
@@ -5157,6 +5197,7 @@ const server = http.createServer(async (req, res) => {
     let u; try { u = new URL(req.url, "http://x"); } catch { res.writeHead(400); return res.end(); }
     return void PHONE.local.handle(req, res, u).catch(err => { console.log("local relay: " + err.message); try { res.writeHead(500); res.end(); } catch { /* answered */ } });
   }
+  if (req.method === "GET" && /^\/v1\/app-key\/proof(\?|$)/.test(String(req.url))) return keyProofRoute(req, res, new URL(req.url, "http://x"));
   if (req.headers[APP_BOARD_HEADER] != null && appBoardGate(req, res)) return;
   if (BOARD_ON && boardGate(req, res)) return;
   if (WEB === "none" && !req.board) { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
@@ -5724,7 +5765,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {last: box.last, seen: ids});
   }
   if (url.pathname === "/v1/todos/later" && req.method === "POST") { // story #358: a group's "Move all to Later" / "Bring all back" {ids, later: true|false}; the same rule as each row's own Later
-    if (req.appBoard && !allows("tick-by-him", actor(req))) return personRefused(res, "the app's board may not move a whole group until this app is paired with the bridge"); // to-do #1825: "app's board may not" makes the board send each row's own later / back instead (Board.purs routeClosed)
+    if (req.appBoard && !allows("tick-by-him", actor(req))) return json(res, 403, {error: {message: "the app's board may not move a whole group until this app is paired with the bridge", code: "person-proof"}}); // to-do #1825: "app's board may not" makes the board send each row's own later / back instead (Board.purs routeClosed)
     let raw; try { raw = await readBodyCapped(req, 8 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
     let b; try { b = JSON.parse(raw || "{}"); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
@@ -6506,6 +6547,7 @@ const server = http.createServer(async (req, res) => {
       const state = quiet ? (terminalReachable(null) ? "live" : aiStateOf()) : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : aiListening(state); // busy routes like live, deaf like offline // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
+      const notCounted = fromApp && fromDevice(req) && b.replyTo != null && b.answers !== false && !allows("reply-answers", actor(req)); // to-do #3653: the words arrive, but the question they answer stays open: the board says so
       const qa = fromApp && allows("reply-answers", actor(req)) ? questionReplied(replyRef(b.replyTo), String(b.text || ""), typeof b.answers === "boolean" ? b.answers : undefined, to) : {re: replyRef(b.replyTo), followUps: [], answered: []}; // his own reply to a note's question (or to its To do row) answers that row when it picks an option (to-do #683) or the board says it answers (story #361); a plain message answers the lone open question with an option's words; its follow-up rows (to-do #1052) and the rows it answered ride on the message
       const re = qa.re && procFacts ? {...qa.re, facts: procFacts} : qa.re, followUps = qa.followUps, extra = {...(followUps.length ? {followUps} : {}), ...(qa.answered.length ? {answered: qa.answered} : {}), ...(qa.stillOpen && qa.stillOpen.length ? {stillOpen: qa.stillOpen} : {})};
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, tap: fromApp && b.tap === true, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, story: askedStory(b.text), replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
@@ -6518,7 +6560,7 @@ const server = http.createServer(async (req, res) => {
       if (fromDesk && to !== FRONT_DESK) inboxAdd("\u2192 handed to the " + workerName(to) + " Worker: " + m.text.slice(0, 120), FRONT_DESK, FRONT_DESK);
       console.log(`terminal #${m.id} [${m.app}]${req.board ? " (board)" : req.appBoard ? " (app board)" + (m.via ? " (via " + m.via + ")" : "") : ""}${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (" + (state || "offline") + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
       terminalNotify();
-      return json(res, 200, {...m, now: statusAll(m.app).now, ...(live === undefined ? {} : {live, aiState: state, aiText: aiText(state)}), ...(ack ? {ack} : {})});
+      return json(res, 200, {...m, now: statusAll(m.app).now, ...(live === undefined ? {} : {live, aiState: state, aiText: aiText(state)}), ...(ack ? {ack} : {}), ...(notCounted ? {notCounted: notApprovedText(deviceWord(req))} : {})});
     }
   }
   if (url.pathname === "/v1/board/notices") { // a board tab that shows notifications (board/static/notify.js), or an app (x-nr-app: BridgeChat AgentNotices), long-polls here: ?since=N&wait=S (S <= 25)
@@ -6637,7 +6679,7 @@ const server = http.createServer(async (req, res) => {
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       const watcher = watcherInfo(), offRefusal = approvalsOffRefusal(), phoneSt = PHONE ? PHONE.status() : null, badge = pushBadge(app);
       iconTrace(req, url, app, badge);
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage})), asks: openAsks(), cards: openCards(), badge, activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, watcher, notices: stampNotices(noticesOf({aiState: aiStateOf(), watcher, approvalsOffRefusal: offRefusal, usage: phoneSt && phoneSt.usage, unapproved: unapproved(req)})), ...(req.appBoard ? {approved: actor(req) === "person"} : {}), asks: openAsks(), cards: openCards(), badge, activity: activityState(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(offRefusal ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), ...(phoneSt && req.board ? {phone: phoneSt} : {}), ...(boardish(req) && compactStatus() ? {compact: compactStatus(), session: sessionStatus()} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: quotaCompat(planUsageNow(), Date.now()), plan: planStatus(), transcribe: transcribeStatus(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {}),
         // `bridge` (to-do #3434): this bridge's own id, so two apps that each scanned its code know it is one Mac
         // to-do #1318: the paired phone, through the relay only (never a LAN or browser caller), asks where this bridge
         // listens on the LAN and its token (bridge/phonerelay.mjs lanUrls), so the app goes direct on the same Wi-Fi

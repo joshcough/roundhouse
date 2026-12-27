@@ -8,10 +8,12 @@ module Component.Notices
   , line
   , list
   , sign
+  , askApproval
   ) where
 
 import Prelude
 
+import Bridge.Api (isNotApproved)
 import Bridge.Types.Notice (Notice, noticeLine, sortNotices)
 import CSS.Class (cls)
 import Component.Action (Action(..))
@@ -125,6 +127,12 @@ list p =
 
 actionButton :: forall w. String -> { kind :: String, label :: String } -> HH.HTML w Action
 actionButton id a = HH.button [ cls [ "lane-btn", "notice-act" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> NoticeAct a.kind, testId id ] [ HH.text a.label ]
+
+-- | To-do #3653: the button beside a refusal's words, when what was refused needs this device's approval.
+askApproval :: forall w. String -> String -> Array (HH.HTML w Action)
+askApproval id text
+  | isNotApproved text = [ HH.button [ cls [ "linkish", "ask-approval" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> NoticeAct "approve", testId id ] [ HH.text "Ask for approval" ] ]
+  | otherwise = []
 
 -- | The level's sign (a state colour never carries meaning alone): a circle with "!" (error), a triangle with "!"
 -- | (warning), a circle with "i" (info); the word is for a screen reader.

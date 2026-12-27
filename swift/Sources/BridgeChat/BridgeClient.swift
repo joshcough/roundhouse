@@ -37,7 +37,7 @@ public enum BridgeDevice {
 
 public final class BridgeClient: Sendable {
     public let config: BridgeConfig
-    private let transport: ChatTransport
+    let transport: ChatTransport
     /// Always this config's own address, never the phone relay the live profile may be on (to-do #329: a call to another
     /// profile's bridge, such as Allow from its notification or its push registration).
     public let direct: Bool

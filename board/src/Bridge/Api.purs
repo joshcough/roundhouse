@@ -5,6 +5,7 @@ module Bridge.Api
   ( Env
   , ApiError(..)
   , errorText
+  , isNotApproved
   , browserOnline
   , answerOf
   , forgetToken
@@ -25,6 +26,7 @@ import Data.Either (Either(..))
 import Data.Generic.Rep (class Generic)
 import Data.Show.Generic (genericShow)
 import Data.Maybe (Maybe(..), fromMaybe)
+import Data.String (Pattern(..), contains)
 import Effect (Effect)
 import Control.Alt ((<|>))
 import Data.Time.Duration (Milliseconds(..))
@@ -72,6 +74,11 @@ errorText = case _ of
   Failed _ m -> m
   AlreadyOpen m -> m
   BadAnswer -> "the bridge's answer was not understood"
+
+-- | To-do #3653: the bridge's words for a tap from a device that is not approved (bridge/actor.mjs notApprovedText): they
+-- | get the "Ask for approval" button wherever they are shown.
+isNotApproved :: String -> Boolean
+isNotApproved = contains (Pattern "is not approved on your Mac")
 
 -- | A 401 on a keyed request (review R1): the token this browser kept is wrong (or the bridge's changed), so it is
 -- | dropped, from memory and from storage, before the form asks again; a wrong token is never sent twice.

@@ -432,6 +432,7 @@ import {chatReadLoad, chatReadChange, chatReadSave, chatUnread, readLine, iconSa
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
 import {createArchive, threadPage, CACHE_ALL_FILES} from "./history.mjs"; // story #213: older chat pages from the archive
 import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript.mjs"; // story #152: Save transcript
+import {pictureRows, picturesPage, SHOT_NAME} from "./pictures.mjs"; // story #592: every picture of the conversation
 import {parseQuery as searchQuery, searchAll, chatRows as searchChatRows} from "./search.mjs"; // story #326: search everything
 import {agentsArchivePath} from "./agents.mjs"; // story #326: finished workers are searched too
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
@@ -1716,23 +1717,26 @@ const IMAGE_ID = /^img_[a-z0-9]{6,40}$/;
 // no smaller, or no sips (not macOS): the picture itself. BRIDGE_THUMB_MIN: tests only.
 const THUMBS_DIR = path.join(STATE_DIR, "thumbs"), THUMB_SIDE = 1024, THUMB_QUALITY = 50, THUMB_MIN = +process.env.BRIDGE_THUMB_MIN || 96 * 1024;
 const execFileAsync = promisify(execFile);
-async function thumbOf(f) {
+// ?thumb=2 (story #592): a small one for the board's Pictures grid, at most TILE_SIDE.
+const TILE_SIDE = 400, TILE_QUALITY = 60, TILE_MIN = 24 * 1024;
+async function thumbOf(f, tile = false) {
+  const side = tile ? TILE_SIDE : THUMB_SIDE;
   let st; try { st = fs.statSync(f); } catch { return f; }
-  if (st.size <= THUMB_MIN) return f;
-  const t = path.join(THUMBS_DIR, path.basename(f).replace(/\.(png|jpg)$/, "") + ".t" + THUMB_SIDE + ".jpg");
+  if (st.size <= (tile ? TILE_MIN : THUMB_MIN)) return f;
+  const t = path.join(THUMBS_DIR, path.basename(f).replace(/\.(png|jpg)$/, "") + ".t" + side + ".jpg");
   try { if (fs.statSync(t).mtimeMs >= st.mtimeMs) return fs.statSync(t).size < st.size ? t : f; } catch { /* not made yet */ }
   const tmp = t + "." + process.pid + "." + crypto.randomBytes(4).toString("hex") + ".tmp.jpg";
   try {
     fs.mkdirSync(THUMBS_DIR, {recursive: true});
-    await execFileAsync("sips", ["-Z", String(THUMB_SIDE), "-s", "format", "jpeg", "-s", "formatOptions", String(THUMB_QUALITY), f, "--out", tmp], {timeout: 20000});
+    await execFileAsync("sips", ["-Z", String(side), "-s", "format", "jpeg", "-s", "formatOptions", String(tile ? TILE_QUALITY : THUMB_QUALITY), f, "--out", tmp], {timeout: 20000});
     const b = fs.readFileSync(tmp);
     if (b[0] !== 0xFF || b[1] !== 0xD8) throw new Error("not a JPEG");
     fs.renameSync(tmp, t);
     return b.length < st.size ? t : f;
   } catch { try { fs.rmSync(tmp, {force: true}); } catch { /* gone */ } return f; }
 }
-async function sendPicture(req, res, url, f) { // one stored picture, or its thumbnail (?thumb=1)
-  const g = url.searchParams.get("thumb") === "1" ? await thumbOf(f) : f;
+async function sendPicture(req, res, url, f) { // one stored picture, or its thumbnail (?thumb=1, or 2 for a small one)
+  const th = url.searchParams.get("thumb"), g = th === "1" || th === "2" ? await thumbOf(f, th === "2") : f;
   cors(res);
   res.writeHead(200, {"content-type": g.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(g).size, "cache-control": req.board ? "no-store" : "private, max-age=31536000, immutable", ...(req.board ? {"x-content-type-options": "nosniff"} : {})}); // the board's keyed answers are never cached
   return fs.createReadStream(g).pipe(res);
@@ -2181,6 +2185,19 @@ function imageFile(id) { // the stored file for an image id, or null
   if (!IMAGE_ID.test(String(id || ""))) return null;
   for (const ext of [".png", ".jpg"]) { const f = path.join(IMAGES_DIR, id + ext); if (fs.existsSync(f)) return f; }
   return null;
+}
+// A stored picture's size (his or the AI's, by its name or id), or null when its file is gone (story #592). A picture never
+// changes, so its size is read once, from the head of the file.
+const pictureSizes = new Map();
+function pictureLook(id) {
+  const f = SHOT_NAME.test(id) ? path.join(SHOTS_DIR, id) : imageFile(id);
+  if (!f || !fs.existsSync(f)) return null;
+  if (!pictureSizes.has(id)) {
+    let d = null, fd = null;
+    try { fd = fs.openSync(f, "r"); const b = Buffer.alloc(256 * 1024); d = imageDims(b.subarray(0, fs.readSync(fd, b, 0, b.length, 0))); } catch { /* size not known */ } finally { if (fd !== null) fs.closeSync(fd); }
+    pictureSizes.set(id, d || {w: 0, h: 0});
+  }
+  return pictureSizes.get(id);
 }
 function imageRefs(ids) { // a note's `images` from the ids a POST named: [{id, w, h}] for each stored one; throws on an unknown id
   if (ids === undefined || ids === null) return [];
@@ -5518,6 +5535,11 @@ const server = http.createServer(async (req, res) => {
     const r = searchAll({chat: searchChatRows(threadArchive, terminalAll(), inboxAll(), app), todos: tbox.todos || [], agents: [...abox.agents, ...searchAgentsArchive()], changes: (cbox && cbox.changes) || []}, p.words);
     console.log(`search [${app}]: ${p.q.length} characters, ${r.groups.map(g => g.kind + " " + g.total).join(", ") || "no hits"} (${Date.now() - t0} ms)`); // never the words
     return json(res, 200, {app, q: p.q, ...r});
+  }
+  if (url.pathname === "/v1/board/pictures" && req.method === "GET") { // story #592 (bridge/pictures.mjs): the messages with pictures of the board's own thread, archive too, newest first; ?before=<t>&limit=. Reads only
+    if (!boardish(req)) return json(res, 403, {error: {message: "the pictures are listed only for the board's own page"}});
+    const app = boardAppFor(req);
+    return json(res, 200, {app, ...picturesPage(pictureRows(threadArchive, terminalAll(), inboxAll(), app), {before: url.searchParams.get("before"), limit: url.searchParams.get("limit"), look: pictureLook})});
   }
   if (url.pathname === "/v1/board/transcript" && req.method === "GET") { // story #152: Save transcript (bridge/transcript.mjs): the board's conversation as Markdown, only the rows after ?after=<cursor>; his own tap only (actor rule "transcript"). Reads only
     if (!allows("transcript", actor(req))) { console.log(`transcript refused (403): not his tap (${actor(req)})`); return personRefused(res, "the transcript is saved by the user's own tap on the board or in a paired app, never the CLI"); }

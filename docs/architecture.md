@@ -108,6 +108,7 @@ of the Mac cannot be added without a test being edited.
 | `bridge/workcheck.mjs` | The Work check: names stuck jobs every 10 minutes |
 | `bridge/board.mjs` | The board's routes, its key and the app-board gate |
 | `bridge/search.mjs` | Search everything: one scan over the thread, to-dos, workers and MRs, grouped, newest first |
+| `bridge/pictures.mjs` | Every picture of the chat, both ways, for the board's Pictures view |
 | `bridge/phonerelay.mjs`, `bridge/localrelay.mjs` | The relay link and the bridge's own small relay for a browser paired by address |
 | `bridge/apns.mjs` | Apple Push |
 | `bridge/peer.mjs` | The peer mailbox between two bridges on one Mac (files, never HTTP) |
@@ -156,6 +157,7 @@ from a process on this Mac. The board's routes need its key; the app's routes ne
 | `/v1/shot`, `/v1/images`, `/v1/file` | apps | Pictures and files sent with a message |
 | `/v1/addons`, `/v1/transcribe`, `/v1/parts` | board, apps | Add-ons: dictation, writers |
 | `GET /v1/board/search?q=` | board, apps | Search everything: the board's own thread (archive too), to-dos, workers and MRs (`bridge/search.mjs`) |
+| `GET /v1/board/pictures?before=&limit=` | board, apps | Every picture of the board's own thread, archive too, newest first: the messages that carry them, with their words (`bridge/pictures.mjs`); the pictures come from `/v1/images/<id>` and `/v1/shots/<name>` (`?thumb=1` 1024 px, `?thumb=2` 400 px) |
 | `GET /board/` | browser | The board, with its key written into the page |
 
 ### The hook
@@ -198,6 +200,10 @@ each merge (`tools/regen-main.sh`); branches never commit the built files.
 - `board/src/Bridge/`: the only code that talks to a bridge. `Api.purs` is the typed API, `MonadBridge.purs` the
   interface, `MockBridge.purs` the made-up bridge for tests and screenshots. `Link.js` is the relay channel for a
   browser or the Android app; `Native.js` sends every call to the native app instead when the board runs inside it.
+- Chat has three views (All, Starred, Pictures). Pictures (`Component/ChatPictures.purs`) lists every picture sent either
+  way from `GET /v1/board/pictures`; the days, Mine / Claude's and the search are the board's. A grid tile is fetched
+  (`?thumb=2`) only as it comes near the screen (`Utils/PicGrid.js`). `board/tools/chat-pictures.mjs` walks it with 500
+  made-up pictures.
 - One board, three hosts: a browser on the Mac (keyed HTTP), the native app (calls go through the app's BoardRelay),
   the Android app (calls go through `Link.js`). Features go in the board; the shells add only what a page cannot do.
 - An open board downloads only what changed (`?since=` and etags) and keeps its rows when reopened; it never reloads

@@ -1,0 +1,2 @@
+- Pictures, beside All and Starred in Chat: every picture you and Claude sent, newest first, under the day it was sent, also the ones from weeks ago. Show all, only yours or only Claude's, or search the words sent with them. A tap opens one full screen with the next and the previous one, and Show in chat goes to its message; Back to pictures returns to where you were (story #592).
+- Far back in a long chat the pictures of the messages on screen load; before, only the newest 48 of the whole chat did.

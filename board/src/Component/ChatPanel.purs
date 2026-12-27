@@ -26,6 +26,7 @@ import Prelude
 
 import Bridge.Types.Status (Hold, QuestionCard)
 import Bridge.Types.Image (Image)
+import Component.ChatPictures as Pictures
 import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
 import Component.Markdown as Markdown
 import Component.Refs (RefCtx, msgRefs, target)
@@ -133,6 +134,7 @@ type Props =
   , follow :: Boolean
   -- | story #212: the Starred list is shown instead of the conversation; the list; whether it came; stars on their way
   , starredOpen :: Boolean
+  , pics :: Pictures.State -- story #592: the chat's pictures, shown instead of the conversation
   , sizes :: M.Map String { w :: Int, h :: Int } -- to-do #2271: his pictures' sizes, known before they load
   , stars :: Array Star
   , starsLoaded :: Boolean
@@ -197,6 +199,7 @@ handsFreeIcon on =
 
 render :: forall m. Props -> H.ComponentHTML Action () m
 render p | p.starredOpen = starredView p
+render p | p.pics.open = Pictures.view { pics: p.pics, now: p.now, tz: p.tz }
 render p =
   let
     hfOn = maybe false _.on p.handsFree
@@ -208,7 +211,8 @@ render p =
     , HE.handler (EventType "dragleave") ChatDragLeave
     , HE.handler (EventType "drop") ChatDrop
     ]
-    [ HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log", HP.attr (HH.AttrName "data-follow") (if p.follow then "1" else "0") ]
+    [ if p.pics.back then HH.div [ cls [ "pics-back" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PicsOpen, testId "ai.chat.pictures.back" ] [ HH.text "‹ Back to pictures" ] ] else HH.text "" -- story #592
+    , HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log", HP.attr (HH.AttrName "data-follow") (if p.follow then "1" else "0") ]
         -- to-do #1290: the cards are the log's last item, not a strip of their own over the box. On a phone that strip
         -- left the log 190 px, and a drag that began on a card moved nothing; in the log it scrolls with it. The notes
         -- have a box of their own so the cards stay the log's second child: a note landing never redraws a card (its

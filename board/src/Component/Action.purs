@@ -255,6 +255,16 @@ data Action
   | StarMsg String Boolean
   | ChatStarred Boolean
   | StarJump String
+  -- | Story #592 (Component.ChatPictures): the Chat lane's Pictures: opened; whose ("all", "mine", "theirs"); the search's
+  -- | words; the grid scrolled (which small ones to fetch); Try again; a picture tapped (its uid); in the viewer, Show in
+  -- | chat; the way back from there
+  | PicsOpen
+  | PicsWho String
+  | PicsQuery String
+  | PicsLook
+  | PicsRetry
+  | PicsTap String
+  | PicsShow
   -- | Story #326 (Component.Search): the search sheet opens (/ or the header's button), its words change, a fetch after
   -- | the typing pause (its sequence number), the box's keys, a hit chosen (its row key), the sheet closes
   | SearchOpen

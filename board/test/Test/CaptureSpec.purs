@@ -40,7 +40,7 @@ none :: Secrets
 none = { settings: true, qr: false, code: false, pairing: "", token: "", askToken: "" }
 
 panel :: Pane -> String -> Panel
-panel pane title = { pane, title, starred: false, finished: false, sub: "Needs you", graph: false, open: Nothing }
+panel pane title = { pane, title, starred: false, pictures: false, finished: false, sub: "Needs you", graph: false, open: Nothing }
 
 work :: Origin
 work = { sheet: Nothing, lanes: [ "Work, Now" ], project: Nothing, open: [], w: 390, h: 844, text: Nothing }
@@ -118,6 +118,7 @@ spec = describe "a screenshot from any screen (story #512)" do
   it "the panel's words: the tab's own word, its sub-tab, the graph, the open story by its reference" do
     panelWords (panel Chat "Chat") `shouldEqual` "Chat"
     panelWords (panel Chat "Chat") { starred = true } `shouldEqual` "Chat, Starred"
+    panelWords (panel Chat "Chat") { pictures = true } `shouldEqual` "Chat, Pictures"
     panelWords (panel Agents "Work") `shouldEqual` "Work, Now"
     panelWords (panel Agents "Work") { finished = true } `shouldEqual` "Work, Finished"
     panelWords (panel Todos "To do") `shouldEqual` "To do, Needs you"

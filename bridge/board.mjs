@@ -141,6 +141,7 @@ export const BOARD_ROUTES = new Set([
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/seen", // to-do #2424: the chat seen up to a note's time, so the icon's unread badge drops (actor rule "chat-seen")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
+  "GET /v1/board/pictures", // story #592: every picture of the caller's own thread, paged (bridge/pictures.mjs)
   "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
   "GET /v1/diff", // story #322: Changes on a Work or MRs row (bridge/diff.mjs): read only, from git, only when he taps
   "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)
@@ -206,6 +207,7 @@ export const APP_BOARD_ROUTES = new Set([
   "POST /v1/board/dismissed", // to-do #1039: Dismiss on a Just finished row, his own tap (actor rule "dismiss-finished")
   "POST /v1/board/seen", // to-do #2424: the chat seen up to a note's time, so the icon's unread badge drops (actor rule "chat-seen")
   "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message, his own tap (actor rule "star"); the Starred list (bridge/stars.mjs)
+  "GET /v1/board/pictures", // story #592: every picture of the caller's own thread, paged (bridge/pictures.mjs)
   "GET /v1/board/transcript", // story #152: Save transcript (Settings > General), his own tap (actor rule "transcript"; bridge/transcript.mjs)
   "GET /v1/diff", // story #322: Changes on a Work or MRs row (bridge/diff.mjs): read only, from git, only when he taps
   "POST /v1/session/compact", // to-do #516: Compact, his own tap (actor rule "compact"; bridge/compact.mjs); the app's board too (#1492)

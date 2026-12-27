@@ -476,15 +476,38 @@ tools/install-nightly-suites.sh                                           # the 
   lock folders `<lock>/pid` to free when a suite that held one is stopped) and `repos`: `name`, `path`, `command` (the
   whole suite, from the repo's CLAUDE.md), and if needed `branch` (default main), `dir`, `prepare` (`npm ci`), `env`
   (`{root}` is the folder of its worktrees, `{run}` a number of this run), `beside` (repos it needs next to it;
-  `"watch": false`: a change there is no reason to run), `timeoutMinutes` (default 60) and `lane` (see `tools/light.sh`).
+  `"watch": false`: a change there is no reason to run), `timeoutMinutes` (default 60), `lane` (see `tools/light.sh`) and `parts` (below).
 - One repo after another, each at origin's branch in a worktree of its own that is removed afterwards. One with nothing
-  new since its last green run is skipped; the one tried longest ago goes first, so a night that is cut short goes on
-  where it stopped. Simulators must start through `tools/sim-silent.sh` in the repo's own test script, and that script
+  new since its last green run is skipped. Simulators must start through `tools/sim-silent.sh` in the repo's own test script, and that script
   must print `created simulator <name> (<udid>)` for each one it makes: only those are deleted.
-- A red repo is one For Claude row with what broke and what landed since it was green. It is updated while the repo stays
+- The order: the suite whose last turn is the most nights ago goes first, and of those the shortest. A suite that is cut
+  short had no turn, unless it went first that night. So a suite that gets none tonight is among the first tomorrow, and
+  a long one cannot keep the others waiting for more than two nights.
+- A suite too long for one night runs in parts. `parts` is a command, run in its worktree, that prints one part a line:
+  `<name> <minutes, a guess> <file or folder/> ...`. `command` then runs the parts named in `$NIGHTLY_PARTS`, as many as
+  fit in 80% of its time: first the red ones and those whose files changed since their last result, for at most half of
+  it, then whichever waited longest. A part's result is a line `nightly-part <name> green|red <minutes> [<its log>]` in
+  the output, or, for a part named like an XCTest class, what the test log says of that class. The time limit is not red
+  as long as one part got through. One red part makes the suite red. It is green when every part's last result is green
+  and none of its files changed since; the row and the watcher's line say how old the oldest result is.
+- The full test logs (every `test-results/*.log` in the worktree) are copied to `nightly-suites-logs/<suite>@<when>.d`
+  before the worktree goes, also when the suite was stopped. Kept: 10 runs of each suite, 14 days, 1 GB in all.
+- A red repo is one For Claude row with the failing tests, the logs, and what landed since it was green. It is updated while the repo stays
   red and ticks itself when it is green. No chat note. Settings > Watchers > Nightly tests has the switch and says how
   the last night went; off means nothing runs. The results: `<bridge state>/nightly-suites-state.json` and
   `nightly-suites-logs/`.
+- What three nights of six hours look like with 16 suites, worked out from a first night (four suites took 4 to 13
+  minutes; the long one, about 350 minutes in all, has 240 a night; the others are guesses from their number of tests):
+
+  | Night | Suites that get their turn | The long suite |
+  | --- | --- | --- |
+  | 1 (as it was, listed order) | 5, and a sixth cut short | cut off at 240 minutes, two thirds done, log lost |
+  | 2 | the 10 that never ran | waits |
+  | 3 | the sixth, then all of the first night's | 240 minutes: about half of its screen tests |
+  | 4 | the 10 of night 2, then the short ones | waits |
+
+  So every suite runs at least every second night, and the long one is through all its parts in two or three
+  turns, so four to six nights; sooner when suites with nothing new are skipped.
 - It replaces the nightly Swift run (`tools/swift-nightly.sh`), which its installer removes.
 - A retired outside job's line goes with `POST /v1/watchers/<id>` `{"delete": true}` from a program on this Mac.
 

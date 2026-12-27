@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {configCheck, hoursEnd, quietOn, inOrder, whatBroke, madeSims, report, switchOff} from "../tools/nightly-suites.mjs";
+import {configCheck, hoursEnd, quietOn, inOrder, planParts, partsList, partResults, pruneLogs, testClasses, whatBroke, madeSims, report, switchOff} from "../tools/nightly-suites.mjs";
 import {watcherResultParse} from "../bridge/watchers.mjs";
 import {watcherRowsApply} from "../bridge/todos.mjs";
 import {tempDir, stopFirst} from "./helpers/temp.mjs";
@@ -137,7 +137,7 @@ test("somebody touches the Mac in the middle: the suite and all it started end, 
   const rep = w.pass();
   assert.deepEqual(rep.rows, []);
   assert.match(rep.note, /: 1 not finished, 1 not run; stopped because somebody used the Mac$/);
-  // b was never tried, so it goes first the next night
+  // a went first and was cut short: that was its turn, so b goes first the next night
   const c = configCheck(JSON.parse(fs.readFileSync(path.join(w.state, "nightly-suites.json"), "utf8")));
   assert.deepEqual(inOrder(c.repos, w.st()).map(r => r.name), ["b", "a"]);
 });
@@ -235,4 +235,146 @@ test("what broke, by name, in every runner's words; the created simulators by fu
   const c = {repos: [{name: "a"}]};
   assert.equal(report(c, {}).note, "no night has run yet");
   assert.match(report(c, {repos: {}, last: {startedAt: 0, ran: [], notRun: ["a"], ended: "it was 07:00"}}, 1e12).note, /^nothing ran last night; before that, .*1 not run; stopped because it was 07:00$/);
+});
+
+// ---------------------------------------------------------------- turns, parts and kept logs
+const DAY = 864e5, NIGHT1 = new Date(2030, 0, 5, 2).getTime();
+/** Nights on paper: suites {name, takes, limit}, one after another in inOrder's order until the hours are over.
+ *  Answers the names that got their turn, a list a night. */
+function nights(suites, count, hours = 360) {
+  const repos = suites.map(s => ({name: s.name, timeoutMinutes: s.limit ?? 60})), st = {repos: {}}, out = [];
+  for (let n = 0; n < count; n++) {
+    const at = NIGHT1 + n * DAY; let left = hours; out.push([]);
+    for (const r of inOrder(repos, st)) {
+      if (left <= 0) break;
+      const s = suites.find(x => x.name === r.name), e = st.repos[r.name] ||= {}, takes = Math.min(s.takes, r.timeoutMinutes);
+      if (takes > left) { if (left === hours) e.turn = at; break; }
+      left -= takes; e.turn = at; e.minutes = takes; out[n].push(r.name);
+    }
+  }
+  return out;
+}
+
+test("turns: who got none comes first the next night; of equals the shortest; the state file of before is understood", () => {
+  const at = n => NIGHT1 + n * DAY, repos = ["a", "b", "c", "d"].map(name => ({name, timeoutMinutes: 60}));
+  const order = r => inOrder(repos, {repos: r}).map(x => x.name).join("");
+  assert.equal(order({}), "abcd", "all equal: as listed");
+  assert.equal(order({a: {turn: at(0), minutes: 5}, b: {turn: at(0) + 36e5, minutes: 200}, d: {turn: at(0) + 72e5, minutes: 9}}), "cadb", "c never ran; the rest ran in the same night: shortest first");
+  assert.equal(order({a: {turn: at(1), minutes: 1}, b: {turn: at(0), minutes: 200}, c: {turn: at(1), minutes: 2}, d: {turn: at(1), minutes: 3}}), "bacd", "an earlier night goes before shortness");
+  assert.equal(order({a: {triedAt: at(0), result: "stopped"}, b: {triedAt: at(0), result: "red"}, c: {triedAt: at(0), result: "green"}}), "adbc", "the state file of before");
+});
+
+test("one long suite never keeps the others from running for more than two nights, not even one that never gets through", () => {
+  for (const long of [{takes: 240, limit: 240}, {takes: 500, limit: 500}]) {
+    const suites = [{name: "long", ...long}, ...Array.from({length: 15}, (_, i) => ({name: "s" + i, takes: 10 + i * 3}))];
+    const out = nights(suites, 12);
+    for (const s of suites.slice(1)) for (let n = 0; n + 2 < 12; n++)
+      assert.ok(out.slice(n, n + 3).some(x => x.includes(s.name)), `${s.name} ran in nights ${n + 1} to ${n + 3}: ${JSON.stringify(out)}`);
+    if (long.takes === 240) for (let n = 0; n + 2 < 12; n++) assert.ok(out.slice(n, n + 3).some(x => x.includes("long")), "and the long one gets its turn too");
+  }
+});
+
+test("a night cut short by the clock on the real run: the next night begins with the suites that got no turn", async t => {
+  const w = world(t), a = w.repo("a");
+  const say = n => ({name: n, path: a.at, command: `echo ${n} >> "$OUT/order"; [ -f "$OUT/all" ] || [ ${n} != b ] || exec sleep 300; exit 1`});
+  w.conf(["a", "b", "c", "d"].map(say));
+  const p = w.start(); await wait(() => /b/.test(w.said("order")), "b"); fs.writeFileSync(w.idle, "0\n"); await p.done;
+  const f = path.join(w.state, "nightly-suites-state.json"), s = w.st();
+  assert.ok(s.repos.a.turn && !s.repos.b.turn, "b was cut short and did not go first: that was no turn");
+  for (const e of Object.values(s.repos)) if (e.turn) e.turn -= DAY;
+  fs.writeFileSync(f, JSON.stringify(s)); fs.writeFileSync(w.idle, "999999\n"); fs.writeFileSync(path.join(w.out, "all"), ""); fs.rmSync(path.join(w.out, "order"));
+  w.go();
+  assert.equal(w.said("order"), "b\nc\nd\na\n");
+});
+
+test("tonight's parts: red ones and changed ones first for at most half the time, then whichever waited longest; green on this code is left out", () => {
+  const list = partsList("a 10 T/a.swift\nb 10 T/b.swift\nc 10\nd 10 Core/\n\ne 10\nf 10\n"), g = (at, more) => ({at, key: "old", result: "green", ...more});
+  assert.deepEqual(list[0], {name: "a", minutes: 10, files: ["T/a.swift"]});
+  const plan = (had, minutes, changed = []) => planParts(list, had, {key: "k", minutes, changed: p => changed.includes(p.name)}).join("");
+  assert.equal(plan({}, 1000), "abcdef");
+  assert.equal(plan({a: g(5), b: g(4), c: g(3), d: g(2), e: g(1), f: g(6)}, 30), "edc");
+  assert.equal(plan({a: g(5), b: g(4), c: g(3), d: g(2), e: g(1), f: g(6)}, 40, ["a", "b", "f"]), "baed", "half the time for the changed ones, the oldest of them first");
+  assert.equal(plan({a: g(5), b: g(4, {result: "red"}), c: g(3), d: g(2), e: g(1), f: g(6, {key: "k"})}, 1000), "bedca", "f is green on this code");
+  assert.equal(plan({a: g(1, {minutes: 500}), b: g(2)}, 30), "cde", "what never ran waited longest");
+  assert.equal(plan(Object.fromEntries("abcdef".split("").map((n, i) => [n, g(i + 1, {minutes: 500})])), 30), "a", "one that never fits still gets its turn");
+  assert.throws(() => partsList("a 1\na 2"), /twice: a/); assert.throws(() => partsList("a"), /no part/); assert.throws(() => partsList("\n"), /no part/);
+});
+
+const xc = (cls, name, how) => `Test Case '-[UITests.${cls} ${name}]' started.\n` + (how ? `Test Case '-[UITests.${cls} ${name}]' ${how} (30.0 seconds).\n` : "");
+test("an XCTest log: what each class came to, a crash, and a log that was cut off", () => {
+  const text = xc("A", "testOne", "passed") + xc("A", "testTwo", "failed") + "Test Suite 'A' failed at 2030-01-05.\n" + xc("B", "testCrash") + "Restarting after unexpected exit, crash, or test timeout in B/testCrash(); summary will include totals from previous launches.\n" + xc("B", "testAfter", "passed") + xc("C", "testSkip", "skipped") + xc("C", "testRunning");
+  const r = Object.fromEntries(testClasses(text));
+  assert.deepEqual(r.A, {done: true, sec: 60, red: ["A/testTwo"]});
+  assert.deepEqual(r.B, {done: true, sec: 30, red: ["B/testCrash (crash)"]});
+  assert.deepEqual([r.C.done, r.C.red], [false, []], "cut off in the middle: no result, not red");
+  assert.deepEqual(testClasses(text + "** TEST FAILED **\n").get("C"), {done: true, sec: 30, red: ["C/testRunning (crash)"]});
+});
+
+test("a suite in parts over several nights: cut off by its time limit it is not red, the rest goes on the next night; a red part makes the row, green only when all are; the test logs outlive the worktree", t => {
+  const w = world(t), a = w.repo("a");
+  a.push("parts.txt", "core 0 Core/\nA 0 A.swift\nB 0 B.swift\nC 0\n", "parts");
+  // a pretend xcodebuild: writes its log where every app's test script does; hangs before the class named in $OUT/hang
+  a.push("run.sh", `d=App/build/test-results; mkdir -p $d; echo "$NIGHTLY_PARTS" >> "$OUT/ran"
+for p in $NIGHTLY_PARTS; do
+  [ "$p" = "$(cat "$OUT/hang" 2>/dev/null)" ] && { echo "Test Case '-[UI.$p testX]' started." >> $d/ui-1.log; exec sleep 300; }
+  [ $p = core ] && { echo "nightly-part core green 0"; continue; }
+  how=passed; grep -q $p "$OUT/red" 2>/dev/null && how=failed
+  printf "Test Case '-[UI.%s testX]' started.\\nTest Case '-[UI.%s testX]' $how (0.1 seconds).\\nTest Suite '%s' $how at x\\n" $p $p $p >> $d/ui-1.log
+done
+! grep -q failed $d/ui-1.log\n`, "runner");
+  w.conf([{name: "a", path: a.at, parts: "cat parts.txt", command: "bash run.sh", timeoutMinutes: 0.05}]);
+  const file = path.join(w.state, "nightly-suites-state.json"), put = (f, x) => fs.writeFileSync(path.join(w.out, f), x);
+  put("hang", "B"); put("red", "A");
+  assert.equal(w.go().status, 1);
+  let e = w.st().repos.a;
+  assert.deepEqual(Object.entries(e.parts).map(([n, p]) => [n, p.result]).sort(), [["A", "red"], ["core", "green"]]);
+  let row = w.pass().rows[0].detail;
+  assert.match(row, /is red at [0-9a-f]{9}: 1 of its 4 parts is red\.\nIn parts: 1 of 4 parts green, 2 never run, oldest result /);
+  assert.match(row, /\nFailing tests \(1\): A\/testX\n/);
+  assert.match(fs.readFileSync(path.join(e.red.testLogs, "ui-1.log"), "utf8"), /UI\.A testX\]' failed[\s\S]*UI\.B testX\]' started/, "the log of the run that was cut off");
+  assert.ok(row.includes(e.red.testLogs), row);
+  nothingLeft(w, a);
+  // the next night: the red one first, then those that never ran; core, green on this code, is left out
+  put("hang", ""); put("red", "");
+  assert.equal(w.go().status, 0);
+  assert.deepEqual(w.said("ran").trim().split("\n"), ["core A B C", "A B C"]);
+  assert.equal(w.st().repos.a.result, "green"); assert.deepEqual(w.pass().rows, []);
+  assert.match(w.pass().note, /; a: 4 of 4 parts green, oldest result \d{4}-\d\d-\d\d at [0-9a-f]{9}$/);
+  w.go(); assert.equal(w.said("ran").trim().split("\n").length, 2, "nothing new: skipped");
+  // B's file changes and the night ends before B: not green, not red
+  a.push("B.swift", "new\n", "b moves"); put("hang", "B");
+  const s = w.st(); s.repos.a.parts.B.at += 1e9; fs.writeFileSync(file, JSON.stringify(s));
+  w.go();
+  assert.match(w.said("ran"), /\nB core A C\n$/, "the changed one first, however late it ran");
+  assert.equal(w.st().repos.a.result, "red", "nothing got through in the whole time: that is red");
+  put("hang", "C"); w.go();
+  assert.equal(w.st().repos.a.result, "green", "C waits, but nothing of its own changed: its older green stands");
+  assert.equal(w.st().repos.a.good.key, "", "and it is not skipped the next night");
+});
+
+test("a part that ran no test is red; a suite without parts names its failing tests from the log it kept", t => {
+  const w = world(t), a = w.repo("a");
+  w.conf([{name: "a", path: a.at, parts: "echo Gone 1", command: "true"}, {name: "b", path: a.at, command: `mkdir -p build/test-results; echo "Test Case '-[UI.K testY]' failed (1.0 seconds)." > build/test-results/ui.log; exit 1`}, {name: "c", path: a.at, parts: "false", command: "true"}]);
+  w.go();
+  const rows = Object.fromEntries(w.pass().rows.map(r => [r.key, r.detail]));
+  assert.match(rows.a, /Failing tests \(1\): Gone \(ran no test\)/);
+  assert.match(rows.b, /Failing tests \(1\): K\/testY\n/);
+  assert.match(rows.c, /could not be set up: "parts" failed/);
+});
+
+test("old logs go: by number, age and size, a run's folder with its log; the newest run stays", t => {
+  const d = tempDir(t, "nightly-logs-"), now = Date.now(), left = () => fs.readdirSync(d).sort().join(" ");
+  const make = (n, day) => { fs.writeFileSync(path.join(d, `${n}@2030-01-0${day}T0200-1.log`), "x".repeat(100)); const k = path.join(d, `${n}@2030-01-0${day}T0200-1.d`); fs.mkdirSync(k); fs.writeFileSync(path.join(k, "ui.log"), "x".repeat(900)); };
+  for (const day of [1, 2, 3, 4]) make("a", day);
+  make("b", 1); fs.writeFileSync(path.join(d, "notes.txt"), "mine");
+  pruneLogs(d, {keep: 3, now}); assert.equal(left(), [2, 3, 4].flatMap(n => [`a@2030-01-0${n}T0200-1.d`, `a@2030-01-0${n}T0200-1.log`]).join(" ") + " b@2030-01-01T0200-1.d b@2030-01-01T0200-1.log notes.txt");
+  pruneLogs(d, {bytes: 2500, now}); assert.equal(left(), "a@2030-01-03T0200-1.d a@2030-01-03T0200-1.log a@2030-01-04T0200-1.d a@2030-01-04T0200-1.log notes.txt");
+  pruneLogs(d, {now: now + 30 * DAY}); assert.equal(left(), "a@2030-01-04T0200-1.d a@2030-01-04T0200-1.log notes.txt");
+});
+
+test("part results from the output and the logs: only tonight's parts, only finished ones, the failing tests of the part's own log", t => {
+  const d = tempDir(t, "nightly-parts-"), f = (n, x) => { fs.writeFileSync(path.join(d, n), x); return path.join(d, n); };
+  const kept = [f("unit-1.log", xc("Model", "testAdd", "failed")), f("ui-1.log", xc("A", "testX", "passed") + xc("B", "testX", "passed") + xc("C", "testX"))];
+  assert.deepEqual(partResults(["unit", "A", "C"], "nightly-part unit red 19.2 unit-1.log\nnightly-part other green 1\n", kept),
+    {A: {result: "green", minutes: 0.5, tests: []}, unit: {result: "red", minutes: 19.2, tests: ["Model/testAdd"]}});
 });

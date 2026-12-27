@@ -8,6 +8,6 @@
   {"name": "web", "path": "~/src/web", "prepare": "npm ci", "command": "npm test", "lane": "small"},
   {"name": "ui-kit", "path": "~/src/ui-kit", "branch": "master", "command": "swift test"},
   {"name": "ipad-app", "path": "~/src/ipad-app", "beside": ["~/src/ui-kit", {"path": "~/src/web", "watch": false}],
-   "env": {"SIM_NAME": "Nightly iPad {run}", "WEB_REPO": "{root}/web"}, "command": "tools/test.sh full", "timeoutMinutes": 240}
+   "env": {"SIM_NAME": "Nightly iPad {run}", "WEB_REPO": "{root}/web"}, "parts": "node tools/nightly-parts.mjs list", "command": "node tools/nightly-parts.mjs run $NIGHTLY_PARTS", "timeoutMinutes": 240}
  ]
 }

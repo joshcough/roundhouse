@@ -7,13 +7,25 @@
 // `plain` (a Set of offsets) holds the looks an undo took back: a mark that starts there stays plain characters.
 
 const FENCE = "```";
-const isFence = l => l.trim().startsWith(FENCE);
+const isFence = l => /^\s*```[^`]*$/.test(l); // "```one line```" is words with backticks in them, no fence
 const isRule = l => { const t = l.replaceAll(" ", ""); return t.length >= 3 && /^(-+|\*+|_+)$/.test(t); };
 const BULLET = /^(\s*)[-*+] /, NUMBER = /^(\s*)(\d{1,9})([.)]) /;
 const tight = t => t !== "" && !t.startsWith(" ") && !t.endsWith(" ");
 const NONE = new Set();
+const PUNCT = /^[\p{P}\p{S}]/u;
 // a letter or digit right before a star: the star is his own (2*3*4), not a mark; scripts written with no spaces excepted
 const inWord = (s, i) => { const c = s.slice(0, i).match(/.$/su); return !!c && /[\p{L}\p{N}]/u.test(c[0]) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c[0]); };
+
+// May the stars at i and j (m of them each) be a pair of marks? Not when they are a file pattern's, a sum's, a call's or
+// a regular expression's: src/*.js, **/*.ts, count(*), a.*b.*c, %*d.
+const pair = (s, i, j, m) => {
+  const words = s.slice(i + m, j), before = s[i - 1] || "", last = words.slice(-1), next = s.slice(j + m, j + m + 2);
+  if (!tight(words) || inWord(s, i) || /[/\\.$=%)\]}]/.test(before)) return false;
+  if (/^[)\]},;:]/.test(words) || /^\.[\p{L}\p{N}*]/u.test(words) || /[([{\\]/.test(last)) return false;
+  if (last === "/" && (m === 1 || words[0] === "/")) return false;
+  if (PUNCT.test(last) && (next[0] === "/" || m === 1 && /^[*\p{L}\p{N}]/u.test(next))) return false;
+  return !(m === 1 && /^\.[\p{L}\p{N}]/u.test(next));
+};
 
 export const normal = s => String(s == null ? "" : s).replace(/\r\n?/g, "\n");
 
@@ -36,10 +48,10 @@ export function inline(s, base = 0, plain = NONE) {
       if (!off && j > i + 1) piece("code", 1, j + 1); else i++;
     } else if (c === "*" && s[i + 1] === "*") {
       const j = s.indexOf("**", i + 2);
-      if (!off && j > i + 2 && !inWord(s, i) && tight(s.slice(i + 2, j))) piece("strong", 2, j + 2); else i += 2;
+      if (!off && j > i + 2 && pair(s, i, j, 2)) piece("strong", 2, j + 2); else i += 2;
     } else if (c === "*") {
       const j = s.indexOf("*", i + 1);
-      if (!off && j > i + 1 && !inWord(s, i) && tight(s.slice(i + 1, j))) piece("em", 1, j + 1); else i++;
+      if (!off && j > i + 1 && pair(s, i, j, 1)) piece("em", 1, j + 1); else i++;
     } else if (c === "[" && /^\[[^\]]+\]\(https?:\/\/[^\s"<>)]+\)/i.test(s.slice(i))) {
       i += s.slice(i).match(/^\[[^\]]+\]\([^)]*\)/)[0].length; // a link stays as written; a * in it is no mark
     } else if ((c === "h" || c === "H") && /^https?:\/\/\S/i.test(s.slice(i, i + 9))) {
@@ -70,7 +82,7 @@ export function parse(text, plain = NONE) {
     for (let i = open; i <= close; i++) lines[i].block = block;
   }
   for (const l of lines) {
-    if (l.kind !== "text" || l.fence) { l.nodes = l.src === "" ? [] : [{k: "text", a: l.at, b: l.end}]; continue; }
+    if (l.kind !== "text" || l.src.trim().startsWith(FENCE)) { l.nodes = l.src === "" ? [] : [{k: "text", a: l.at, b: l.end}]; continue; }
     const m = isRule(l.src) || plain.has(l.at) ? null : l.src.match(BULLET) || l.src.match(NUMBER);
     if (m) {
       l.kind = m[2] ? "number" : "bullet"; l.indent = m[1]; l.mark = m[0].slice(m[1].length); l.body = l.at + m[0].length;
@@ -306,6 +318,53 @@ export function view(p, i) {
 }
 export const shape = v => v.cls + "|" + v.nest + "|" + v.info + "|" + shapeKids(v.kids);
 export const shapeKids = kids => kids.map(k => typeof k === "string" ? k : "\u0001" + k.cls + "\u0002" + shapeKids(k.kids) + "\u0003").join("");
+
+// ---- a message that was sent (Component.OwnWords)
+
+// Lines pasted from a terminal or a diff hold stars and dashes that are no marks: a prompt, columns set apart with
+// spaces, a diff's - and + lines, `git branch`. `ls`: the lines between two blank ones.
+const PASTED = /^\s*[$%] \S|^\S+@\S+.*[$%#] |\S.*(?: {3}|\t)|^(?:@@ |\+\+\+ |--- \S|diff --git )/;
+const pasted = ls => ls.some(l => PASTED.test(l)) || ls.some(l => l.startsWith("- ")) && ls.some(l => l.startsWith("+ ")) ||
+  ls.length > 1 && ls.every(l => /^[*+ ] \S+$/.test(l)) && ls.some(l => l[0] === " ");
+const CRON = /^\s*\*(?: [\d*/,-]+){4}(?: |$)/;
+
+// The text as its bubble draws it, by the box's own rules, in rows: words (lines of text, their line ends in them), a
+// list's lines, a code block. Every mark is kept in its row, to be hidden and still copied: joined, a row's strings are
+// the text again. Stays as typed: what is `pasted`, a list's mark with no words after it, a block whose last fence has words.
+export function sentWith(make, text) {
+  const p = parse(normal(text)), t = p.text, n = p.lines.length, rows = [];
+  let words = [], list = [], said = "";
+  const flat = () => { if (said !== "") words.push(make.text(said)); said = ""; };
+  const shut = () => { flat(); if (words.length) rows.push(make.words(words)); if (list.length) rows.push(make.list(list)); words = []; list = []; };
+  const node = x => x.k === "text" ? make.text(t.slice(x.a, x.b)) : make.look(x.k)(t.slice(x.a, x.a + x.m))(x.kids.map(node));
+  const raw = new Set();
+  for (let i = 0; i < n; i++) {
+    let z = i;
+    while (z < n && !p.lines[z].block && p.lines[z].src.trim() !== "") z++;
+    if (z > i && pasted(p.lines.slice(i, z).map(l => l.src))) for (let k = i; k < z; k++) raw.add(k);
+    if (z > i) i = z - 1;
+  }
+  for (let i = 0; i < n; i++) {
+    const l = p.lines[i], end = i < n - 1 ? "\n" : "";
+    if (l.kind === "open" && p.lines[l.block.close].src.trim() === FENCE) {
+      const {close, info} = l.block;
+      shut();
+      rows.push(make.block({info, open: l.src, body: p.lines.slice(i + 1, close).map(x => x.src).join("\n"), close: p.lines[close].src, end: close < n - 1 ? "\n" : ""}));
+      i = close;
+    } else if ((l.kind === "bullet" || l.kind === "number") && !raw.has(i) && t.slice(l.body, l.end).trim() !== "" && !CRON.test(l.src)) {
+      if (!list.length) shut();
+      list.push({bullet: l.kind === "bullet", nest: l.kind === "bullet" ? Math.min(l.nest, 6) : 0, mark: t.slice(l.at, l.body), words: l.nodes.map(node), end});
+    } else {
+      if (list.length) shut();
+      if (l.block || l.fence || raw.has(i) || l.kind !== "text") said += l.src;
+      else for (const x of l.nodes) if (x.k === "text") said += t.slice(x.a, x.b); else { flat(); words.push(node(x)); }
+      said += end;
+    }
+  }
+  shut();
+  return rows;
+}
+export const sentImpl = make => text => sentWith(make, text);
 
 // Undo and redo: whole states ({text, a, b, plain}), one typing run a step (`gap`: a pause this long, in ms, ends one).
 // `group` null: a step of its own.

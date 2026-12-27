@@ -29,6 +29,7 @@ import Bridge.Types.Image (Image)
 import Component.ChatPictures as Pictures
 import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
 import Component.Markdown as Markdown
+import Component.OwnWords (ownWords)
 import Component.Refs (RefCtx, msgRefs, target)
 import Data.Map (Map)
 import Data.Map as M
@@ -47,13 +48,13 @@ import Component.ShotHelpers (FileRef, Shot, fileType, outgoingShots, room, shot
 import Data.Int (floor) as I
 import Component.NoteQuestions (NoteQ, QLook(..), withoutQuestionLines)
 import Web.Event.Event (EventType(..))
-import Utils.DataFold (quoteText, segments, Seg(..))
+import Utils.DataFold (quoteText)
 import Utils.Details (foldNote)
 import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (DictIn(..), Reply, sameReply, Item(..), LocalTrace, Piece(..), agentWords, pillWords, isAwayNote, itemsWith, maxChars, pieces, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (DictIn(..), Reply, sameReply, Item(..), LocalTrace, agentWords, pillWords, isAwayNote, itemsWith, maxChars, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, pictures, testId)
 import Component.ImagesHelpers (sizedImage)
@@ -517,7 +518,7 @@ render p =
       [ case o.chip of
           Just c -> HH.div [ cls [ "quote", "dim", "small" ] ] [ HH.text c ]
           Nothing -> HH.text ""
-      , if o.words == "" then HH.text "" else HH.div [ cls [ "text" ] ] [ HH.text o.words ]
+      , if o.words == "" then HH.text "" else ownWords o.words
       -- to-do #2291: his pictures in the box the sent message gives them (the same size), so the swap to it grows nothing
       , pictures ("ai.chat.pending." <> show o.key <> ".pics") p.images "Your picture" o.shots
       , fromCaption ("ai.chat.pending." <> show o.key) o.shotFrom
@@ -586,11 +587,7 @@ itemView c = case c.it of
       HH.div [ cls [ "bubble", "mine", clsIf x.starred "starred" ], testId ("ai.chat.msg." <> show x.id), HP.id (domId ("msg:" <> show x.id)) ]
         [ quote ("ai.chat.msg." <> show x.id) x.replyTo
         , if x.text == "" then HH.text ""
-          else HH.div [ cls [ "text" ] ]
-            ( segments x.text >>= \sg -> case sg of
-                Words w -> map piece (pieces w)
-                Data d -> [ Markdown.dataBlock d ]
-            )
+          else ownWords x.text
         , pictures ("ai.chat.msg." <> show x.id <> ".pics") c.images "Your picture" x.shots
         , fromCaption ("ai.chat.msg." <> show x.id) x.shotFrom
         , if null x.files then HH.text "" else HH.div [ cls [ "files" ], testId ("ai.chat.msg." <> show x.id <> ".files") ] (map (\(f :: FileRef) -> HH.div [ cls [ "file-sent" ], HP.title f.path ] [ fileChip f.name f.size ]) x.files)
@@ -722,9 +719,6 @@ itemView c = case c.it of
         , testId (nid <> ".react." <> show k)
         ]
         [ HH.text e ]
-  piece = case _ of
-    Text t -> HH.text t
-    Link u -> HH.a [ HP.href (Links.href u), HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ]
 
 -- | A card's "Other…" field (to-do #1290: focused and brought into view when it opens).
 otherId :: String -> Int -> String

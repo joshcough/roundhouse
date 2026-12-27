@@ -37,8 +37,10 @@ public struct MacRecord: Codable, Equatable, Identifiable, Sendable, CustomStrin
     /// The relay pairing as the chat library writes it. It holds keys, so it never prints either.
     public var pairing: Data?
     public var changed: Date
-    public init(id: UUID = UUID(), name: String, address: String, token: Secret, pairing: Data? = nil, changed: Date = Date()) {
-        self.id = id; self.name = name; self.address = address; self.token = token; self.pairing = pairing; self.changed = changed
+    /// Which Mac the pairing reaches, by the id its bridge gives. Not a secret. nil: nobody has asked it yet.
+    public var mac: String?
+    public init(id: UUID = UUID(), name: String, address: String, token: Secret, pairing: Data? = nil, changed: Date = Date(), mac: String? = nil) {
+        self.id = id; self.name = name; self.address = address; self.token = token; self.pairing = pairing; self.changed = changed; self.mac = mac
     }
 
     public var description: String { "MacRecord(\(name), \(address), token \(token), pairing \(pairing == nil ? "none" : Secret.dots), changed \(changed))" }

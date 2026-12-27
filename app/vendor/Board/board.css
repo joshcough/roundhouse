@@ -1687,6 +1687,7 @@ svg.graph { zoom: var(--ts, 1); }
    colour; help is dim at 13 px; a fact about now is in the text colour; a state is a word with a dot in its tone */
 .settings-card { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 12px 16px; margin: 0 0 12px; }
 .settings-card.gated .bridge-setting { opacity: .55; }
+.settings-actions + .share-card { margin-top: 16px; } /* the buttons above it are the profiles' */
 .settings-card-title { margin: 0 0 4px; font-size: calc(15px * var(--ts, 1)); font-weight: 600; color: var(--text); }
 .settings-intro { margin: 0 0 12px; color: var(--dim); font-size: calc(15px * var(--ts, 1)); }
 .settings-about { margin: 0 0 12px; font-size: calc(15px * var(--ts, 1)); }

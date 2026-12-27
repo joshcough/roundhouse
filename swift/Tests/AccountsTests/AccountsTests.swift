@@ -7,29 +7,31 @@ private final class FakeKeychain: Keychain, @unchecked Sendable {
     private let lock = NSLock()
     var items: [String: Item] = [:]
     var locked: Set<String> = []          // accounts that cannot be read now
+    var refusal = errSecInteractionNotAllowed, writesWork = false
     var refusesGroups = false
     var queries: [[String: Any]] = []
 
     private func key(_ q: [String: Any]) -> String {
         [q[kSecAttrAccessGroup as String], q[kSecAttrService as String], q[kSecAttrAccount as String]].map { $0 as? String ?? "own" }.joined(separator: "|")
     }
-    private func refused(_ q: [String: Any]) -> OSStatus? {
+    private func refused(_ q: [String: Any], write: Bool = false) -> OSStatus? {
         queries.append(q)
         if refusesGroups, q[kSecAttrAccessGroup as String] != nil { return errSecMissingEntitlement }
-        return locked.contains(q[kSecAttrAccount as String] as? String ?? "") ? errSecInteractionNotAllowed : nil
+        if write, writesWork { return nil }
+        return locked.contains(q[kSecAttrAccount as String] as? String ?? "") ? refusal : nil
     }
     func copy(_ q: [String: Any]) -> (status: OSStatus, data: Data?) { lock.withLock {
         if let s = refused(q) { return (s, nil) }
         return items[key(q)].map { (errSecSuccess, $0.data) } ?? (errSecItemNotFound, nil)
     } }
     func add(_ q: [String: Any]) -> OSStatus { lock.withLock {
-        if let s = refused(q) { return s }
+        if let s = refused(q, write: true) { return s }
         if items[key(q)] != nil { return errSecDuplicateItem }
         items[key(q)] = Item(data: q[kSecValueData as String] as! Data, protection: q[kSecAttrAccessible as String] as! String)
         return errSecSuccess
     } }
     func update(_ q: [String: Any], _ c: [String: Any]) -> OSStatus { lock.withLock {
-        if let s = refused(q) { return s }
+        if let s = refused(q, write: true) { return s }
         if items[key(q)] == nil { return errSecItemNotFound }
         items[key(q)] = Item(data: c[kSecValueData as String] as! Data, protection: c[kSecAttrAccessible as String] as! String)
         return errSecSuccess
@@ -247,6 +249,20 @@ final class AccountsTests: XCTestCase {
 
         k.locked = ["ai"]; a.reload()
         XCTAssertEqual(a.state, .lockedForNow); XCTAssertEqual(a.ai?.key.reveal(), "k", "locked is not signed out")
+    }
+
+    /// To-do #3588: any failure to read counts, not only a locked device.
+    func testAReadThatFailsIsNeverNothing() throws {
+        let k = FakeKeychain(), store = KeychainAccountsStore(group: group, keychain: k)
+        _ = open(store, "One", nil, FakeNotice()); try open(store, "Two", nil, FakeNotice()).saveAI(AIAccount(company: "acme", key: Secret("k"), addedIn: "Two"))
+        let items = k.items.mapValues(\.data)
+        k.locked = Set(AccountSlot.allCases.map(\.rawValue)); k.refusal = errSecIO; k.writesWork = true
+        let a = open(store, "Three", nil, FakeNotice())
+        XCTAssertEqual(a.state, .lockedForNow); XCTAssertEqual(k.items.mapValues(\.data), items, "the other apps' names and the key are as they were")
+        XCTAssertThrowsError(try a.changeMacs { $0.macs = [mac("http://desk")] }); a.meetAnswerer(.mac)
+        XCTAssertEqual(k.items.mapValues(\.data), items)
+        k.locked = []; a.reload()
+        XCTAssertEqual(a.usedBy, ["One", "Two", "Three"]); XCTAssertEqual(a.ai?.key.reveal(), "k"); XCTAssertEqual(a.state, .ready)
     }
 
     func testMoveInJoinsTheMacs() throws {

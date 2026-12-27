@@ -1,3 +1,5 @@
+import Accounts
+import Combine
 import Foundation
 import Security
 import SwiftUI
@@ -70,29 +72,20 @@ public struct BridgeProfileList: Codable, Equatable {
 }
 
 public protocol BridgeProfileStore {
-    func load() -> BridgeProfileList?
+    /// nil: nothing was ever saved. A list that is there and cannot be read now throws: never take that for "no Macs".
+    func load() throws -> BridgeProfileList?
     func save(_ l: BridgeProfileList) throws
 }
 
 /// The profiles in the Keychain (tokens and pairing keys are secrets): this device only, readable while unlocked, never
 /// in a backup. The live profile's pairing also sits where PhoneLink reads it (KeychainPhoneLinkStore).
 public struct KeychainBridgeProfileStore: BridgeProfileStore {
-    let service = "roundhouse.profiles", account = "profiles"
-    public init() {}
-    var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] }
-    public func load() -> BridgeProfileList? {
-        var q = query; q[kSecReturnData as String] = true
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return try? JSONDecoder().decode(BridgeProfileList.self, from: d)
-    }
-    public func save(_ l: BridgeProfileList) throws {
-        SecItemDelete(query as CFDictionary)
-        var q = query; q[kSecValueData as String] = try JSONEncoder().encode(l); q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let st = SecItemAdd(q as CFDictionary, nil)
-        guard st == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(st)) }
-    }
-    public func clear() { SecItemDelete(query as CFDictionary) }
+    let item: KeychainItem
+    public init() { self.init(keychain: SystemKeychain()) }
+    init(keychain: Keychain) { item = KeychainItem(service: "roundhouse.profiles", account: "profiles", protection: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, keychain: keychain) }
+    public func load() throws -> BridgeProfileList? { try item.read(BridgeProfileList.self) }
+    public func save(_ l: BridgeProfileList) throws { try item.write(try JSONEncoder().encode(l)) }
+    public func clear() { item.remove() }
 }
 
 /// The app's profiles (to-do #307). The live profile's settings are where the rest of the app already reads them
@@ -101,10 +94,20 @@ public struct KeychainBridgeProfileStore: BridgeProfileStore {
 /// settings in the profile it leaves, then puts the other profile's in their place; the caller reloads its page.
 /// The first run makes one profile from what was there (migration), so nothing he set up is lost. Of dictation, only what
 /// the bridge said about the add-on is a profile's (story #240); the choice is the device's (to-do #1273).
+///
+/// To-do #3588: iOS can start the app while the device is locked, and then the saved list cannot be read. `unread` says so;
+/// until it was read (`readAgain`: at the unlock, when the app comes to the front, before every change) a stand-in is
+/// shown, no other profile can become live and nothing is saved.
 @MainActor
 public final class BridgeProfiles: ObservableObject {
     @Published public private(set) var list: BridgeProfileList
     @Published public private(set) var error: String?
+    /// The saved list is there, or may be, and could not be read yet: `list` is a stand-in.
+    public private(set) var unread = false
+    /// The saved list was read after all: every profile may be another now, the live one too.
+    public let wasRead = PassthroughSubject<Void, Never>()
+    private var standIn: UUID?
+    private var watch: UnlockWatch?
 
     let store: BridgeProfileStore
     let defaults: UserDefaults
@@ -115,16 +118,43 @@ public final class BridgeProfiles: ObservableObject {
     /// `relayKey`: the app's "Use the relay for the board" switch (UserDefaults bool).
     public init(store: BridgeProfileStore = KeychainBridgeProfileStore(), defaults: UserDefaults = .standard, link: PhoneLink, relayKey: String = "boardViaRelay") {
         self.store = store; self.defaults = defaults; self.link = link; self.relayKey = relayKey
-        if let l = store.load(), l.profiles.contains(where: { $0.id == l.active }) {
-            list = l
-            Self.restoreLive(list, defaults, relayKey: relayKey)
-        } else {   // migration: the one connection and pairing there was become the first profile
-            let first = BridgeProfile(name: Self.firstName(url: defaults.string(forKey: Self.urlKey) ?? "", paired: link.paired != nil), url: "")
-            list = BridgeProfileList(profiles: [first], active: first.id)
+        let first = BridgeProfile(name: Self.firstName(url: defaults.string(forKey: Self.urlKey) ?? "", paired: link.paired != nil), url: "")
+        list = BridgeProfileList(profiles: [first], active: first.id)   // migration: the one connection and pairing there was become the first profile
+        do { adopt(try store.load()) } catch {
+            unread = true; standIn = first.id
+            watch = UnlockWatch { [weak self] in self?.readAgain() }
         }
-        Self.moveDictationChoiceOut(&list, defaults)
         capture()
     }
+
+    /// What was saved, in the place of the stand-in.
+    private func adopt(_ saved: BridgeProfileList?) {
+        if let l = saved {
+            if l.profiles.contains(where: { $0.id == l.active }) {
+                // one added while the list could not be read goes along
+                list = BridgeProfileList(profiles: l.profiles + (standIn == nil ? [] : list.profiles.filter { $0.id != standIn }), active: l.active)
+                Self.restoreLive(list, defaults, relayKey: relayKey)
+            } else { list.profiles = l.profiles + list.profiles }   // it names no live one: its Macs stay all the same
+        }
+        Self.moveDictationChoiceOut(&list, defaults)
+    }
+
+    /// Reads the saved list when it could not be read before. Returns whether it has been read: only then is anything saved.
+    @discardableResult
+    public func readAgain() -> Bool {
+        link.readAgain()
+        guard unread else { return true }
+        let saved: BridgeProfileList?
+        do { saved = try store.load() } catch { return false }
+        unread = false; watch = nil; error = nil
+        adopt(saved)
+        standIn = nil
+        capture()
+        NativeRelay.shared.road.addressChanged()
+        wasRead.send()
+        return true
+    }
+    private static let unreadWords = "Your saved Macs could not be read from the Keychain, so nothing is changed. Unlock this device and try again."
 
     /// To-do #1318: the app was deleted and installed again. Its settings went with it, but the profiles (Keychain) and
     /// the pairing stayed; `capture()` would copy the empty settings over the live profile, losing its address, token
@@ -166,19 +196,24 @@ public final class BridgeProfiles: ObservableObject {
 
     /// What came from the person's other apps (SharedMacs). The live profile stays the live one; its new address, token or
     /// pairing go where the app reads them. Never told to `onEdit`.
-    func take(_ edit: (inout BridgeProfileList) -> Void) {
+    /// False: it could not be kept (the device was locked), and nothing changed.
+    @discardableResult
+    func take(_ edit: (inout BridgeProfileList) -> Void) -> Bool {
+        guard readAgain() else { return false }
         let was = active
         var next = list
         edit(&next)
         next.active = was.id
-        guard next != list, let p = next.profiles.first(where: { $0.id == was.id }) else { return }
+        guard next != list, let p = next.profiles.first(where: { $0.id == was.id }) else { return true }
+        if p.pairing != was.pairing { do { try link.adopt(p.pairing) } catch { self.error = Self.pairingWords(p); return false } }
         list = next
         if p.url != was.url { set(Self.urlKey, p.url) }
         if p.token != was.token { set(Self.tokenKey, p.token) }
-        if p.pairing != was.pairing { do { try link.adopt(p.pairing) } catch { self.error = "The pairing for \(p.name) could not be read: pair again." } }
         save()
         if (p.url, p.token) != (was.url, was.token) { NativeRelay.shared.road.addressChanged() }
+        return true
     }
+    private static func pairingWords(_ p: BridgeProfile) -> String { "The pairing for \(p.name) could not be saved to the Keychain. Try again." }
 
     public var profiles: [BridgeProfile] { list.profiles }
     public var activeID: UUID { list.active }
@@ -187,28 +222,38 @@ public final class BridgeProfiles: ObservableObject {
     /// The live settings into the live profile's copy (and the Keychain). Call it whenever Settings or the relay sheet may
     /// have changed them; a switch calls it first.
     public func capture() {
+        readAgain()
         guard let i = list.profiles.firstIndex(where: { $0.id == list.active }) else { return }
         var p = list.profiles[i]
         p.url = (defaults.string(forKey: Self.urlKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.token = (defaults.string(forKey: Self.tokenKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.viaRelay = defaults.bool(forKey: relayKey)
-        p.pairing = link.paired
+        if !link.unread { p.pairing = link.paired }
         p.road = defaults.string(forKey: RoadMode.key).flatMap(RoadMode.init(rawValue:))
         p.dictation = DictationPrivacy.profileValues(defaults)
         // a new address or token (Settings, the board's Edit): the automatic road probes it at the next call instead of
         // keeping a relay it picked before the address existed
         if (p.url, p.token) != (list.profiles[i].url, list.profiles[i].token) { NativeRelay.shared.road.addressChanged() }
-        if p != list.profiles[i] || store.load() != list { list.profiles[i] = p; persist() }
+        if p != list.profiles[i] { list.profiles[i] = p; if !unread { persist() } }
+        else if !unread, isSavedOtherwise { persist() }
     }
+
+    /// The keychain holds another list than this one (or none). One that cannot be read now says nothing.
+    private var isSavedOtherwise: Bool { do { return try store.load() != list } catch { return false } }
 
     /// Makes `id` live: the address, token, relay switch and pairing in place of the old ones. No restart: the caller
     /// reloads its page and decides its window again. Returns whether the live profile changed.
     @discardableResult
     public func switchTo(_ id: UUID) -> Bool {
+        guard readAgain() else { error = Self.unreadWords; return false }
         guard id != list.active, let p = list.profiles.first(where: { $0.id == id }) else { return false }
         capture()
         let left = active
-        do { try link.adopt(p.pairing) } catch { self.error = "The pairing for \(p.name) could not be read: pair again."; try? link.adopt(nil) }
+        // Locked just now: a switch kept only in part would put this profile's settings on the other one at the next start.
+        do { try store.save(BridgeProfileList(profiles: list.profiles, active: id)) }
+        catch let e as KeychainFailure where e.isLocked { error = Self.unreadWords; return false }
+        catch {}
+        do { try link.adopt(p.pairing) } catch { self.error = Self.pairingWords(p); try? store.save(list); return false }
         set(Self.urlKey, p.url); set(Self.tokenKey, p.token)
         defaults.set(p.viaRelay, forKey: relayKey)
         if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) } else { defaults.removeObject(forKey: RoadMode.key) }
@@ -248,6 +293,7 @@ public final class BridgeProfiles: ObservableObject {
     /// Any profile's road (to-do #544, Settings › Connection): the live one's as `setRoad(_:)`, another's in its copy,
     /// its relay switch following the same way.
     public func setRoad(_ id: UUID, _ m: RoadMode) {
+        readAgain()
         if id == list.active { setRoad(m); return }
         guard let i = list.profiles.firstIndex(where: { $0.id == id }) else { return }
         list.profiles[i].road = m; list.profiles[i].viaRelay = m == .relay; persist()
@@ -266,7 +312,7 @@ public final class BridgeProfiles: ObservableObject {
     @discardableResult
     public func learnAddress(_ url: String, token: String, verified: Bool = false) -> Bool {
         capture()
-        guard let i = list.profiles.firstIndex(where: { $0.id == list.active }), list.profiles[i].pairing != nil else { return false }
+        guard !unread, let i = list.profiles.firstIndex(where: { $0.id == list.active }), list.profiles[i].pairing != nil else { return false }
         let u = url.trimmingCharacters(in: .whitespacesAndNewlines), t = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsed = URL(string: u), parsed.host != nil, ["http", "https"].contains(parsed.scheme ?? "") else { return false }
         let p = list.profiles[i]
@@ -295,6 +341,7 @@ public final class BridgeProfiles: ObservableObject {
     /// A profile's notifications switch (to-do #329). Returns whether it changed (the caller tells that bridge).
     @discardableResult
     public func setPush(_ id: UUID, on: Bool) -> Bool {
+        readAgain()
         guard let i = list.profiles.firstIndex(where: { $0.id == id }), list.profiles[i].push != on else { return false }
         list.profiles[i].push = on; persist()
         return true
@@ -313,6 +360,7 @@ public final class BridgeProfiles: ObservableObject {
     }
 
     public func rename(_ id: UUID, to name: String) {
+        readAgain()
         guard let i = list.profiles.firstIndex(where: { $0.id == id }) else { return }
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, n != list.profiles[i].name else { return }
@@ -321,6 +369,7 @@ public final class BridgeProfiles: ObservableObject {
 
     /// Deletes a profile that is not live (switch first); its pairing keys go with it.
     public func remove(_ id: UUID) {
+        readAgain()
         guard id != list.active else { return }
         list.profiles.removeAll { $0.id == id }; persist(deleted: id)
     }
@@ -330,6 +379,7 @@ public final class BridgeProfiles: ObservableObject {
     /// whether the live profile's address or token changed (the caller reloads its page).
     @discardableResult
     public func update(_ id: UUID, name: String?, url: String?, token: String?) -> Bool {
+        readAgain()
         guard let i = list.profiles.firstIndex(where: { $0.id == id }) else { return false }
         if let name { rename(id, to: name) }
         let u = url?.trimmingCharacters(in: .whitespacesAndNewlines), t = token?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -358,7 +408,10 @@ public final class BridgeProfiles: ObservableObject {
     private func set(_ key: String, _ v: String) { if v.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(v, forKey: key) } }
     private func persist(deleted: UUID? = nil) { save(); onEdit?(deleted) }
     private func save() {
-        do { try store.save(list); error = nil } catch { self.error = "Profiles not saved to the Keychain (\((error as NSError).code)): they last until the app quits." }
+        guard !unread else { error = Self.unreadWords; return }   // never over a list nobody has seen
+        do { try store.save(list); error = nil } catch {
+            self.error = "Profiles not saved to the Keychain (\((error as? KeychainFailure).map { Int($0.status) } ?? (error as NSError).code)): they last until the app quits."
+        }
     }
 }
 

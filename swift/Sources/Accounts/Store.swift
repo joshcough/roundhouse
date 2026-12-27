@@ -43,22 +43,23 @@ public enum AccountsError: Error, Equatable, LocalizedError {
 }
 
 /// The four keychain calls, so tests can play the keychain.
-protocol Keychain: Sendable {
+package protocol Keychain: Sendable {
     func copy(_ query: [String: Any]) -> (status: OSStatus, data: Data?)
     func add(_ item: [String: Any]) -> OSStatus
     func update(_ query: [String: Any], _ changes: [String: Any]) -> OSStatus
     func delete(_ query: [String: Any]) -> OSStatus
 }
 
-struct SystemKeychain: Keychain {
-    func copy(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
+package struct SystemKeychain: Keychain {
+    package init() {}
+    package func copy(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
         var out: CFTypeRef?
         let s = SecItemCopyMatching(query as CFDictionary, &out)
         return (s, out as? Data)
     }
-    func add(_ item: [String: Any]) -> OSStatus { SecItemAdd(item as CFDictionary, nil) }
-    func update(_ query: [String: Any], _ changes: [String: Any]) -> OSStatus { SecItemUpdate(query as CFDictionary, changes as CFDictionary) }
-    func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
+    package func add(_ item: [String: Any]) -> OSStatus { SecItemAdd(item as CFDictionary, nil) }
+    package func update(_ query: [String: Any], _ changes: [String: Any]) -> OSStatus { SecItemUpdate(query as CFDictionary, changes as CFDictionary) }
+    package func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
 }
 
 /// The shared place: one generic password per slot in a keychain access group that every app of the team is signed for.

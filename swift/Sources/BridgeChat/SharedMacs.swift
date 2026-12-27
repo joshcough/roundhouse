@@ -72,7 +72,9 @@ public final class SharedMacs {
     /// The profiles as they were after the last joining; nil: not joined since this start.
     private var seen: [UUID: BridgeProfile]?
     private var started = false, joining = false, queued = false
-    private var pairingWatch: AnyCancellable?
+    private var pairingWatch: AnyCancellable?, readWatch: AnyCancellable?
+    /// The joining of this start waits for the app's own list to be readable (to-do #3588).
+    private var startOwed = false
     private var askedAt: [String: Date] = [:]
     static let askAgain: TimeInterval = 600
 
@@ -97,6 +99,7 @@ public final class SharedMacs {
         // a scan (or "Forget this Mac") changes the pairing without touching the list: it goes to the others at once, because
         // the Mac drops the old pairing the moment it takes the new one
         if withPairing { pairingWatch = profiles.link.$paired.dropFirst().removeDuplicates().sink { [weak self] _ in self?.edited(deleted: nil) } }
+        readWatch = profiles.wasRead.sink { [weak self] in self?.accounts.reload(); self?.join() }
         accounts.reload()
         join(starting: true)
     }
@@ -221,13 +224,16 @@ public final class SharedMacs {
         joining = true
         defer { joining = false }
         profiles.capture()   // the live one's settings may have been edited where the app keeps them
+        let starting = starting || startOwed
+        startOwed = starting && profiles.unread
+        guard !profiles.unread else { return }   // its Macs are not known: nothing to join, and nothing was deleted
         noteEdits()
         if side != nil { book.edits = [:] }   // the answer decides, not the clock
         let t = now(), mine = profiles.profiles
         var pass: Pass?
         do { try accounts.changeMacs { pass = self.run(&$0, mine, at: t, side) } } catch { return }
         guard let pass else { return }
-        apply(pass, starting: starting)
+        guard apply(pass, starting: starting) else { return }
         seen = Dictionary(uniqueKeysWithValues: profiles.profiles.map { ($0.id, $0) })
         identify()
     }
@@ -390,12 +396,13 @@ public final class SharedMacs {
         return link(r)
     }
 
-    private func apply(_ pass: Pass, starting: Bool) {
+    /// False: this app's list could not be kept now, and nothing is noted as joined.
+    private func apply(_ pass: Pass, starting: Bool) -> Bool {
         let before = profiles.active
         let noMac = !builtInMac && profiles.profiles.allSatisfy { (isPrivate($0) && $0.id != before.id) || ($0.url.isEmpty && $0.token.isEmpty && $0.pairing == nil) }
         var links = pass.links
         var added: [(profile: UUID, changed: Date)] = []
-        profiles.take { l in
+        let kept = profiles.take { l in
             for u in pass.update {
                 guard let i = l.profiles.firstIndex(where: { $0.id == u.profile }) else { continue }
                 let r = u.record, was = l.profiles[i]
@@ -413,6 +420,7 @@ public final class SharedMacs {
                 added.append((p.id, r.changed))
             }
         }
+        guard kept else { return false }
         if noMac, let newest = added.max(by: { $0.changed < $1.changed }) { profiles.switchTo(newest.profile) }
         leave(pass.gone, starting: starting, &links)
         // not `onForgotten`: the Mac still has this device, by the entry that stays
@@ -421,6 +429,7 @@ public final class SharedMacs {
         book = Book(links: links, reaches: book.reaches?.filter { pids.contains($0.key) })
         let after = profiles.active
         if after.id != before.id || after.url != before.url || after.token != before.token || after.pairing != before.pairing { onLiveChanged?() }
+        return true
     }
 
     /// Takes out the profiles whose Mac was forgotten in another app. The live one stays until the next start, and then the

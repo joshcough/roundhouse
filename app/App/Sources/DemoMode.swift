@@ -33,7 +33,7 @@ enum DemoMode {
     @discardableResult
     static func enter(_ profiles: BridgeProfiles = AppProfiles.shared, defaults: UserDefaults = .standard,
                       start: () throws -> String = { try DemoBridge.shared.start() }) -> Bool {
-        guard let url = try? start() else { return false }
+        guard profiles.readAgain(), let url = try? start() else { return false }
         Shell.remember(true, for: URL(string: url)!, defaults: defaults)
         if let id = profileID(profiles, defaults: defaults) {
             if profiles.profiles.first(where: { $0.id == id })?.url != url { profiles.update(id, name: nil, url: url, token: "") }
@@ -48,6 +48,7 @@ enum DemoMode {
     /// the app), at the address its profile names when that port is free, else its profile follows the new one.
     static func resume(_ profiles: BridgeProfiles = AppProfiles.shared, defaults: UserDefaults = .standard,
                        start: () throws -> String = { try DemoBridge.shared.start() }) {
+        guard profiles.readAgain() else { return }   // the device is locked: the demo may well be there (to-do #3588)
         guard let id = profileID(profiles, defaults: defaults) else { defaults.removeObject(forKey: profileKey); return }
         guard let url = try? start() else { return }
         Shell.remember(true, for: URL(string: url)!, defaults: defaults)

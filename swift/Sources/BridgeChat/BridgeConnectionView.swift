@@ -13,18 +13,18 @@ public enum AppRelay {
 
     /// The live profile's road (to-do #477): his choice, else automatic when it is paired and has an address.
     nonisolated public static func mode(defaults: UserDefaults = .standard) -> RoadMode {
-        RoadMode.live(defaults: defaults, relayKey: key, paired: KeychainPhoneLinkStore().load() != nil)
+        RoadMode.live(defaults: defaults, relayKey: key, paired: KeychainPhoneLinkStore().isPaired)
     }
     /// Whether bridge calls go through the relay now (without waiting: "auto" says what the address did last).
     nonisolated public static func on(defaults: UserDefaults = .standard) -> Bool {
-        let paired = KeychainPhoneLinkStore().load() != nil
+        let paired = KeychainPhoneLinkStore().isPaired
         return NativeRelay.shared.road.guess(RoadMode.live(defaults: defaults, relayKey: key, paired: paired), paired: paired) == .relay
     }
 
     /// Once at launch: every BridgeClient call takes the live profile's road (NativeRelay, BridgeRoad): the address, the
     /// relay, or (auto) the address while this network reaches it, else the relay.
     public static func install() {
-        NativeRelay.shared.install(link: link, mode: { mode() }, paired: { KeychainPhoneLinkStore().load() != nil })
+        NativeRelay.shared.install(link: link, mode: { mode() }, paired: { KeychainPhoneLinkStore().isPaired })
     }
 }
 

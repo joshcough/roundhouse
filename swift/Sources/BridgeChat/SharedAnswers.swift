@@ -38,7 +38,7 @@ public final class SharedAnswers {
     public func heard() {
         bring()
         // once per app: what it used before the choice was shared (a device that answers only because nobody was chosen is no choice)
-        if accounts.state != .lockedForNow, !accounts.unreadable.contains(.answers) { accounts.meetAnswerer(now(chosen: true)) }
+        if accounts.state != .lockedForNow, !accounts.unreadable.contains(.answers), !(AIConnect.defaults.bool(forKey: AIConnect.inUseKey) && AIConnect.keyUnreadable) { accounts.meetAnswerer(now(chosen: true)) }
         settle()
     }
 

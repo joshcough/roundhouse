@@ -790,7 +790,7 @@ struct BoardShellView: View {
             .onDisappear { openCard = nil }
         }
         // to-do #329: a notification's tap made another profile live: the page loads that bridge
-        .onReceive(NotificationCenter.default.publisher(for: AppProfiles.switchedByPush)) { _ in reloadIfChanged() }
+        .onReceive(NotificationCenter.default.publisher(for: AppProfiles.switchedByPush)) { n in reloadIfChanged(inSettings: n.object != nil) }
         // story #512: he pressed the device's screenshot buttons (the system's own picture goes to Photos as always)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in takeScreenshot() }
         .onChange(of: handsFree?.on == true || dictation?.listening == true) { _, on in micSign.microphone(on: on) }

@@ -44,7 +44,9 @@ enum BoardSettings {
     static let handsFreeLogKey = "handsFreeLog"
     /// This device's switches the board may set: notifications, and the dictation choice's options (DictationSetting; the
     /// old switch names left with to-do #836, and a pick from the board was dropped here until to-do #1273).
-    static let prefKeys: Set<String> = ["notifications", "agentNotices", LiveActivityHost.onKey, LiveActivityHost.detailsKey, DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey, handsFreeLogKey]
+    /// The Macs shared with the person's other apps: the switch, and while it asks which side counts, its line and its answers.
+    static let shareKey = "shareMacs", shareAskKey = "shareMacs.ask", shareMineKey = "shareMacs.mine", shareTheirsKey = "shareMacs.theirs", shareCancelKey = "shareMacs.cancel"
+    static let prefKeys: Set<String> = [shareKey, shareMineKey, shareTheirsKey, shareCancelKey, "notifications", "agentNotices", LiveActivityHost.onKey, LiveActivityHost.detailsKey, DictationSetting.deviceKey, DictationSetting.macKey, DictationSetting.appleKey, handsFreeLogKey]
 
     /// An address the app can use: http or https with a host.
     static func usableURL(_ s: String) -> Bool {
@@ -186,7 +188,7 @@ enum BoardSettings {
     /// The same for the live profile now.
     @MainActor static func road() -> [String: Any] {
         if DemoMode.isLive() { return ["kind": "road", "road": "demo", "host": ""] }   // the header says Demo
-        let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().load() != nil, road = NativeRelay.shared.road
+        let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().isPaired, road = NativeRelay.shared.road
         return Self.road(mode: mode, paired: paired, inUse: road.road, guess: road.guess(mode, paired: paired), host: BoardShell.relayConfig().baseURL.host,
                          net: road.network, tried: road.lastDirectTry)
     }
@@ -231,6 +233,12 @@ final class BoardSettingsHost {
     let admin: BridgeAdminModel
     let defaults: UserDefaults
     var note = ""
+    /// The joining with the person's other apps; nil: this launch has none. Tests set their own.
+    lazy var sharing: SharedMacs? = AppSharing.macs
+    /// The Macs set up differently here and there, while the switch waits for which side counts.
+    private var shareAsk: [String]?
+    /// What the last answer did, until Settings is opened again.
+    private var shareSaid = ""
     /// The seam that tells a profile's bridge about this device's notifications (AppProfiles.tellBridge; tests swap it).
     var tellBridge: (BridgeProfile, _ forget: Bool) async -> Bool = { p, forget in await AppProfiles.tellBridge(p, forget: forget) }
     /// The test seam for Test (the live bridge's model list). to-do #837: the answer says which way it came, in the
@@ -258,6 +266,7 @@ final class BoardSettingsHost {
         var effect = BoardSettingsEffect.none
         switch op {
         case .hello:
+            shareAsk = nil; shareSaid = ""   // Settings opened anew: a question left open is over, and sharing is off
             send(BoardSettings.road())   // the header's connection label
             // story #240: the Mac's dictation option shows only once the bridge says it has the add-on; ask, and send
             // the rows again when the answer changes them
@@ -370,6 +379,7 @@ final class BoardSettingsHost {
         let notices = await AgentNotices.shared.refreshStatus()
         out.append(.init(key: "agentNotices", label: "Notify me when a worker finishes or Claude asks", help: "This \(DictationPrivacy.deviceWord)'s own notification.",
                          on: AgentNotices.shared.on, status: notices == .off ? "" : notices.words))
+        out += sharePrefs()
         out += await LiveActivityHost.shared.prefs()   // story #325: the Lock Screen (iPhone with the widgets only)
         // where his voice goes (to-do #836): the shared rows, the same words as every app's own Settings
         out += DictationSetting.rows(defaults, speech: dictationOffered()).map {
@@ -387,8 +397,48 @@ final class BoardSettingsHost {
         return out
     }
 
+    /// "Share with my other apps", under the profiles.
+    func sharePrefs() -> [BoardSettings.Pref] {
+        guard let sharing else { return [] }
+        let device = DictationPrivacy.deviceWord
+        guard sharing.canShare else {
+            return [.init(key: BoardSettings.shareAskKey, label: "This build of Roundhouse cannot share its Macs with your other apps.", help: "", on: false, status: "", kind: "note")]
+        }
+        let on = sharing.isSharing, others = sharing.otherApps, asks = !on && shareAsk != nil
+        var out = [BoardSettings.Pref(key: BoardSettings.shareKey, label: "Share with my other apps",
+                                      help: asks ? "Not sharing yet. Choose below to start." : on ? "Your other apps on this \(device) can use the Macs above, and Roundhouse can use theirs."
+                                          : "Off: Roundhouse keeps the Macs above to itself. Your other apps keep the ones they have.",
+                                      on: on || asks, status: on && !shareSaid.isEmpty ? shareSaid : on && !others.isEmpty ? "Shared with \(others.formatted(.list(type: .and)))" : "")]
+        guard let macs = shareAsk, !on else { return out }
+        out.append(.init(key: BoardSettings.shareAskKey, label: "\(macs.formatted(.list(type: .and))) \(macs.count == 1 ? "is" : "are") set up differently in Roundhouse than in your other apps. Which setup should all of them use? No Mac is removed.",
+                         help: "", on: false, status: "", kind: "note"))
+        out.append(.init(key: BoardSettings.shareMineKey, label: "The setup in Roundhouse", help: "Your other apps change to it.", on: false, status: "Use Roundhouse's", kind: "button"))
+        out.append(.init(key: BoardSettings.shareTheirsKey, label: "The setup in my other apps", help: "Roundhouse changes to it.", on: false, status: "Use theirs", kind: "button"))
+        out.append(.init(key: BoardSettings.shareCancelKey, label: "Not now", help: "Nothing changes.", on: false, status: "Keep it off", kind: "button"))
+        return out
+    }
+
+    private func share(_ side: SharedMacs.Side) {
+        let names = (shareAsk ?? []).formatted(.list(type: .and))
+        shareSaid = names.isEmpty ? "" : side == .mine ? "Your other apps now use Roundhouse's setup for \(names)" : "Roundhouse now uses your other apps' setup for \(names)"
+        shareAsk = nil
+        AppSharing.fromSettings = true
+        sharing?.startSharing(side)
+        AppSharing.fromSettings = false
+    }
+
     func setPref(_ key: String, _ on: Bool) async {
         switch key {
+        case BoardSettings.shareKey:
+            shareAsk = nil; shareSaid = ""
+            guard let sharing else { break }
+            guard on else { sharing.stopSharing(); break }
+            // it asks when an answer changes something; else both lists are simply joined
+            let differ = sharing.differences()
+            if differ.isEmpty { share(.shared) } else { shareAsk = differ }
+        case BoardSettings.shareMineKey: if shareAsk != nil { share(.mine) }
+        case BoardSettings.shareTheirsKey: if shareAsk != nil { share(.shared) }
+        case BoardSettings.shareCancelKey: shareAsk = nil
         case "notifications": await BridgePush.shared.setNotifications(on: on)
         case "agentNotices": await AgentNotices.shared.setOn(on)
         case BoardSettings.handsFreeLogKey: if let t = HandsFreeLog.text(defaults) { copy(t); copiedLog = true }

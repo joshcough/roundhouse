@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import BridgeChat
 import RoundhouseUI
@@ -7,7 +8,13 @@ import RoundhouseUI
 /// switch, RelayBoard.link's pairing); BridgeProfiles keeps the rest in the Keychain.
 @MainActor
 enum AppProfiles {
-    static let shared = BridgeProfiles(link: RelayBoard.link, relayKey: RelayBoard.key)
+    static let shared: BridgeProfiles = {
+        let p = BridgeProfiles(link: RelayBoard.link, relayKey: RelayBoard.key)
+        // iOS started the app while the device was locked, and now the Macs are known: the window decides again
+        read = p.wasRead.sink { NotificationCenter.default.post(name: switchedByPush, object: nil) }
+        return p
+    }()
+    private static var read: AnyCancellable?
 
     /// Posted when a notification's tap made another profile live (to-do #329): the board's window loads that bridge.
     static let switchedByPush = Notification.Name("AppProfiles.switchedByPush")
@@ -17,6 +24,7 @@ enum AppProfiles {
     /// not the live one goes to that profile's own address.
     static func installPush() {
         BridgePush.shared.profile = { shared.active.pushProfile }
+        BridgePush.shared.profilesUnread = { shared.unread }
         BridgePush.shared.liveConfig = { ChatAppHost.config() }   // to-do #3120: the icon's number as he leaves is the live bridge's
         BridgePush.shared.profileConfig = { id in UUID(uuidString: id).flatMap { shared.directConfig($0) } }
         shared.onSwitch = { left in if LiveActivityHost.shared.offersActivity { Task { await leftBridge(left) } } }

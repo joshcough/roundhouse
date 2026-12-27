@@ -184,6 +184,8 @@ public struct PushOpenCard: Equatable, Sendable {
     public private(set) var openCard: PushOpenCard?
     /// The app's live profile (to-do #329), read at every registration; nil: an app with no profiles (no profile fields).
     public var profile: (@MainActor () -> PushProfile?)?
+    /// The app does not know its profiles yet (the device was locked, to-do #3588): no bridge is told anything until it does.
+    public var profilesUnread: (@MainActor () -> Bool)?
     /// A profile's own bridge, by the id a push carries, for Allow / Deny from a profile that is not the live one; nil:
     /// the live one's (as saved by the last poll).
     public var profileConfig: (@MainActor (String) -> BridgeConfig?)?
@@ -601,6 +603,7 @@ public struct PushOpenCard: Equatable, Sendable {
     /// Whether the bridge has this registration now (true too when there is nothing to send).
     @discardableResult
     private func post(_ c: BridgeConfig) async -> Bool {
+        if profilesUnread?() == true { return false }
         let p = profile?()
         let la = registrationExtra?()
         guard let body = registrationBody(c, profile: p, la: la) else { return true }

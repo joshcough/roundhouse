@@ -132,6 +132,15 @@ test("bridge: --service-beat stores a beat; GET /v1/watchers serves it with its 
   const bad = await raw(B.port, "POST", "/v1/watchers", {}, {id: "x", label: "X", everySec: 1});
   assert.equal(bad.status, 400); assert.match(bad.json.error.message, /every is/);
   assert.equal((await raw(B.port, "GET", "/v1/watchers")).json.watchers.length, WATCHER_TABLE.length + 2, "a refused beat changes nothing (WATCHER_TABLE.length of the bridge's own, 2 beats)");
+  // a retired job's line goes with {delete: true}, from this Mac only; the bridge's own watchers have no such thing
+  const local = {"content-type": "application/json"};
+  assert.equal((await raw(B.port, "POST", "/v1/watchers/ci-watch", {origin: "https://evil.example"}, {delete: true})).status, 403);
+  assert.equal((await raw(B.port, "POST", "/v1/watchers/ci-watch", local, {on: false})).status, 400);
+  assert.deepEqual((await raw(B.port, "POST", "/v1/watchers/ci-watch", local, {delete: true})).json, {deleted: "ci-watch"});
+  assert.equal((await raw(B.port, "POST", "/v1/watchers/ci-watch", local, {delete: true})).status, 404);
+  assert.equal((await raw(B.port, "POST", "/v1/watchers/__proto__", local, {delete: true})).status, 404);
+  assert.notEqual((await raw(B.port, "POST", "/v1/watchers/ci", local, {delete: true})).status, 200);
+  assert.equal((await raw(B.port, "GET", "/v1/watchers")).json.watchers.length, WATCHER_TABLE.length + 1);
   const m = await cli(B.port, "--service-beat", "x");
   assert.equal(m.code, 2); assert.match(m.out, /needs the watcher's id and --label/);
 });

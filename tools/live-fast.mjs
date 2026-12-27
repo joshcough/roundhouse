@@ -1,5 +1,5 @@
 // tools/live-fast.mjs — the fast tier (to-do #545): what `tools/live.sh <repo> --try` needs before a branch goes into live
-// as "trying". No simulator and not the whole suite: the full suite runs queued after (tools/live-suite.mjs).
+// as passed. No simulator and not the whole suite: that runs once a night, on main (tools/nightly-suites.mjs).
 //   node tools/live-fast.mjs <checkout> [--base <ref>]      run it on the checkout's HEAD; exit 0 and a stamp when it passed
 // The tier, from the files changed since the merge base with <ref> (default origin/main):
 //   - board/ or a shared views/*.mjs changed (the board bundles them, to-do #2031): the board build (board/: npm run build; npm ci first when board/node_modules is missing), then the

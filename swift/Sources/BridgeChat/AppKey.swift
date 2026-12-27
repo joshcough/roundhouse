@@ -1,9 +1,11 @@
+import Accounts
 import Foundation
 import Security
 
 /// Where a paired app keeps the key a bridge gave it (bridge/actor.mjs). One key per bridge address.
 public protocol AppKeyStore: AnyObject, Sendable {
-    func key(for bridge: String) -> String?
+    /// nil: never paired. A key that is there and cannot be read now throws.
+    func key(for bridge: String) throws -> String?
     func set(_ key: String?, for bridge: String)
 }
 
@@ -11,25 +13,15 @@ public protocol AppKeyStore: AnyObject, Sendable {
 /// app's UserDefaults plist.
 public final class KeychainAppKeyStore: AppKeyStore, @unchecked Sendable {
     static let service = "BridgeChat.appKey"
-    public init() {}
-    private func query(_ bridge: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: bridge]
+    let keychain: Keychain
+    public convenience init() { self.init(keychain: SystemKeychain()) }
+    init(keychain: Keychain) { self.keychain = keychain }
+    private func item(_ bridge: String) -> KeychainItem {
+        KeychainItem(service: Self.service, account: bridge, protection: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, keychain: keychain)
     }
-    public func key(for bridge: String) -> String? {
-        var q = query(bridge)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
-    }
+    public func key(for bridge: String) throws -> String? { try item(bridge).read().flatMap { String(data: $0, encoding: .utf8) } }
     public func set(_ key: String?, for bridge: String) {
-        SecItemDelete(query(bridge) as CFDictionary)
-        guard let key, !key.isEmpty else { return }
-        var q = query(bridge)
-        q[kSecValueData as String] = Data(key.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
+        if let key, !key.isEmpty { try? item(bridge).write(Data(key.utf8)) } else { item(bridge).remove() }
     }
 }
 
@@ -58,7 +50,7 @@ public final class MemoryAppKeyStore: AppKeyStore, @unchecked Sendable {
         while s.hasSuffix("/") { s.removeLast() }
         return s
     }
-    nonisolated public static func key(for base: URL) -> String? { store.key(for: account(base)) }
+    nonisolated public static func key(for base: URL) -> String? { try? store.key(for: account(base)) }
 
     /// A pairing that failed is not tried again for this long (the bridge also refuses a refused device for 10 minutes).
     static let retryAfter: TimeInterval = 10 * 60
@@ -74,6 +66,7 @@ public final class MemoryAppKeyStore: AppKeyStore, @unchecked Sendable {
         let acct = Self.account(client.config.baseURL)
         guard !busy, !checked.contains(acct) else { return }
         if let t = lastTry[acct], clock().timeIntervalSince(t) < Self.retryAfter { return }
+        do { _ = try Self.store.key(for: acct) } catch { return }   // there but not readable now (to-do #3588): no new pairing over it, the next poll looks again
         busy = true; defer { busy = false }
         lastTry[acct] = clock()
         guard let state = try? await client.appKeyState() else { return }      // an older bridge (404) or offline: nothing to do

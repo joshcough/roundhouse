@@ -687,10 +687,13 @@ test("rpc ON (to-do #1318): the paired phone asks over the relay where the bridg
   assert.equal(s1.status, 200, JSON.stringify(s1.json));
   assert.equal(s1.json.lan.token, "lan-tok-1");
   assert.deepEqual(s1.json.lan.urls, [], "this test bridge listens on 127.0.0.1 only: no address another machine reaches");
+  assert.match(s1.json.bridge, /^[\w-]{16,64}$/, "and which bridge this is (to-do #3434)");
+  const again = await rpcCall(relay, phone, {method: "GET", path: "/v1/status?app=chat&lan=1"});
+  assert.equal((await until(() => rpcReply(relay, phone, again))).json.bridge, s1.json.bridge, "always the same id");
   const r2 = await rpcCall(relay, phone, {method: "GET", path: "/v1/status?app=chat"});
   assert.equal((await until(() => rpcReply(relay, phone, r2))).json.lan, undefined, "only when asked");
   const plain = await b.req("GET", "/v1/status?app=chat&lan=1");
-  assert.equal(plain.status, 200); assert.equal(plain.json.lan, undefined, "a caller that is not the paired phone through the relay");
+  assert.equal(plain.status, 200); assert.equal(plain.json.bridge, undefined); assert.equal(plain.json.lan, undefined, "a caller that is not the paired phone through the relay");
 });
 
 async function rpcLongCall(relay, phone, method, p, buf, type, {mutate} = {}) {

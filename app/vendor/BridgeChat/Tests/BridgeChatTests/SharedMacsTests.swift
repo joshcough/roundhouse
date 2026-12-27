@@ -17,6 +17,8 @@ final class SharedMacsTests: XCTestCase {
         let name: String, defaults: UserDefaults, list = ListStore(), pairing = PairStore()
         let store: AccountsStore, clock: () -> Date
         var withPairing = false, builtIn = false
+        /// The Mac each pairing reaches, as its bridge says it; one that is not here does not answer.
+        var bridges: [String: String] = [:]
         var profiles: BridgeProfiles!, macs: SharedMacs!, accounts: Accounts!
         var reloads = 0, forgotten: [String] = []
         init(_ name: String, _ suite: String, _ store: AccountsStore, _ clock: @escaping () -> Date) {
@@ -25,7 +27,7 @@ final class SharedMacsTests: XCTestCase {
         @discardableResult func launch() -> App {
             profiles = BridgeProfiles(store: list, defaults: defaults, link: PhoneLink(store: pairing))
             accounts = Accounts(store: store, words: AppWords(app: name, suite: "Test"), defaults: defaults)
-            macs = SharedMacs(accounts: accounts, profiles: profiles, builtInMac: builtIn, withPairing: withPairing, now: clock)
+            macs = SharedMacs(accounts: accounts, profiles: profiles, builtInMac: builtIn, withPairing: withPairing, now: clock, whichMac: { [weak self] in self?.bridges[$0.pairing?.channel.pid ?? ""] })
             macs.onLiveChanged = { [unowned self] in reloads += 1 }
             macs.onForgotten = { [unowned self] in forgotten.append($0.name) }
             macs.start()
@@ -220,6 +222,124 @@ final class SharedMacsTests: XCTestCase {
         two.profiles.switchTo(two.profiles.profiles[0].id); two.profiles.remove(studio.id)
         await settle()
         XCTAssertEqual(try records(), before)
+    }
+
+    // MARK: one Mac, scanned in two apps (to-do #3434)
+
+    /// Two apps that each scanned the code of one Mac with no address.
+    private func scannedTwice() -> (App, App) {
+        let one = app("One"), two = app("Two")
+        for (a, tag) in [(one, UInt8(1)), (two, 2)] {
+            a.withPairing = true; a.pairing.saved = stored(tag); a.defaults.set(true, forKey: "boardViaRelay")
+            a.bridges = ["pid1": "the-same-bridge-id", "pid2": "the-same-bridge-id", "pid9": "another-bridge-id-"]
+        }
+        return (one, two)
+    }
+
+    func testOneRelayOnlyMacScannedInTwoAppsIsOneEntry() async throws {
+        let (one, two) = scannedTwice()
+        one.launch(); await settle(); two.launch(); await settle()
+        one.macs.join(); await settle(); two.macs.join(); await settle()
+        XCTAssertEqual(try records().macs.count, 1)
+        XCTAssertEqual([one, two].map(\.profiles.profiles.count), [1, 1])
+        XCTAssertEqual([one, two].map(\.pairing.saved), [stored(1), stored(2)], "each keeps the pairing it scanned")
+        XCTAssertEqual(one.forgotten + two.forgotten, [], "the Mac is not told to drop this device")
+        XCTAssertEqual(try records().forgotten.count, 0)
+        let before = try records()
+        one.launch(); two.launch(); await settle()
+        XCTAssertEqual(try records(), before, "and it stays so")
+        // a new app gets it once; a later scan is everybody's
+        let three = app("Three"); three.withPairing = true; three.bridges = one.bridges; three.launch(); await settle()
+        XCTAssertEqual(three.profiles.profiles.filter { $0.pairing != nil }.count, 1)
+        later(); two.bridges["pid3"] = "the-same-bridge-id"; try two.profiles.link.adopt(stored(3)); await settle()
+        one.macs.join(); three.macs.join()
+        XCTAssertEqual([one, three].map(\.pairing.saved), [stored(3), stored(3)])
+    }
+
+    func testTwoEntriesFromBeforeTheMacSaidWhichOneItIsBecomeOne() async throws {
+        let (one, two) = scannedTwice()
+        let ids = one.bridges
+        one.bridges = [:]; two.bridges = [:]   // an older bridge: it does not say
+        one.launch(); two.launch(); one.macs.join(); await settle()
+        XCTAssertEqual([one, two].map(\.profiles.profiles.count), [2, 2]); XCTAssertEqual(try records().macs.count, 2)
+        one.bridges = ids; two.bridges = ids
+        one.launch(); await settle(); two.launch(); await settle(); one.macs.join()
+        XCTAssertEqual([one, two].map(\.profiles.profiles.count), [1, 1]); XCTAssertEqual(try records().macs.count, 1)
+        XCTAssertEqual([one, two].map(\.pairing.saved), [stored(1), stored(2)])
+    }
+
+    func testTheEntryInUseAndTwoRealMacsStay() async throws {
+        let (one, two) = scannedTwice()
+        let ids = one.bridges
+        one.bridges = [:]; two.bridges = [:]
+        one.launch(); two.launch(); one.macs.join(); await settle()
+        // he uses the entry that came from the other app: it stays while he does, and so does the one made here
+        let own = one.profiles.activeID, came = try XCTUnwrap(one.profiles.profiles.first { $0.id != own })
+        one.profiles.switchTo(came.id)
+        one.bridges = ids; one.launch(); await settle()
+        XCTAssertEqual(Set(one.profiles.profiles.map(\.id)), [own, came.id])
+        one.profiles.switchTo(own); await settle()
+        XCTAssertEqual(one.profiles.profiles.map(\.id), [own])
+        // another bridge is another Mac
+        let four = app("Four"); four.withPairing = true; four.bridges = ids; four.pairing.saved = stored(9); four.launch(); await settle()
+        XCTAssertEqual(four.profiles.profiles.count, 2)
+    }
+
+    // MARK: the person's switch
+
+    /// Nothing saved in this app is lost, whatever the switch does.
+    func testTheSwitchNeverCostsThisAppAMac() async throws {
+        for side in [SharedMacs.Side.shared, .mine] {
+            shared = Racing()
+            let one = app("One", at: "http://desk:8788", token: "mine"); one.withPairing = true; one.pairing.saved = stored(1); one.launch()
+            one.profiles.addDirect(name: "Studio", url: "http://studio:8788", token: "s"); await settle()
+            let two = app("Two").launch(), saved = one.list.saved
+            one.macs.stopSharing()
+            XCTAssertFalse(one.macs.isSharing); XCTAssertEqual(one.list.saved, saved, "off changes nothing here")
+            // while it is off: the other app forgets one Mac and changes the other; a scan here is this app's alone
+            let before = try records()
+            later()
+            one.profiles.switchTo(try XCTUnwrap(one.mac("http://desk:8788")).id); try one.profiles.link.adopt(stored(5)); await settle()
+            XCTAssertEqual(try records(), before, "a scan while off does not replace the shared one")
+            let studio = try XCTUnwrap(two.mac("http://studio:8788")), desk = try XCTUnwrap(two.mac("http://desk:8788"))
+            two.profiles.switchTo(desk.id); two.profiles.remove(studio.id); await settle()
+            two.profiles.update(desk.id, name: nil, url: nil, token: "theirs"); two.macs.join()
+            one.launch(); await settle()
+            XCTAssertEqual(one.urls, ["http://desk:8788", "http://studio:8788"]); XCTAssertEqual(one.pairing.saved, stored(5)); XCTAssertEqual(one.profiles.active.token, "mine")
+            XCTAssertEqual(one.macs.differences(), [one.profiles.active.name])
+
+            later(); one.macs.startSharing(side); two.macs.join(); await settle()
+            XCTAssertEqual(one.urls, ["http://desk:8788", "http://studio:8788"], "every Mac is still here")
+            XCTAssertEqual(two.urls, one.urls, "and in the other app")
+            let token = side == .mine ? "mine" : "theirs"
+            XCTAssertEqual([one, two].map { $0.mac("http://desk:8788")?.token }, [token, token])
+            XCTAssertEqual(one.pairing.saved, side == .mine ? stored(5) : stored(1))
+            XCTAssertEqual(one.macs.differences(), [])
+            one.launch(); two.launch(); one.macs.join()
+            XCTAssertEqual(one.urls.count, 2); XCTAssertEqual(two.urls.count, 2)
+        }
+    }
+
+    /// The other side's setup never takes a way to the Mac that only this app has.
+    func testTheirSetupLeavesWhatTheyDoNotHave() async throws {
+        let one = app("One", at: "http://desk:8788", token: "t"); one.withPairing = true; one.pairing.saved = stored(1)
+        one.launch(); one.macs.stopSharing()
+        try shared.inner.write(.macs, JSONEncoder().encode(MacSet(macs: [MacRecord(name: "Desk", address: "http://desk:8788", token: Secret(""))])))
+        one.macs.startSharing(.shared); await settle()
+        XCTAssertEqual(one.profiles.active.url, "http://desk:8788"); XCTAssertEqual(one.profiles.active.token, "t"); XCTAssertEqual(one.pairing.saved, stored(1))
+        XCTAssertEqual(try records().macs.count, 1)
+    }
+
+    func testADemoIsNeverShared() async throws {
+        let one = app("One", at: "http://desk:8788").launch()
+        one.macs.isPrivate = { $0.name == "Demo" }
+        one.profiles.addDirect(name: "Demo", url: "http://127.0.0.1:9"); await settle()
+        XCTAssertEqual(try records().macs.map(\.address), ["http://desk:8788"]); XCTAssertEqual(one.profiles.active.name, "Demo")
+    }
+
+    func testTheBridgesIdIsReadFromItsStatus() {
+        XCTAssertEqual(SharedMacs.bridgeID(status: Data(#"{"bridge":"abcdefghijklmnopqrstuv"}"#.utf8)), "abcdefghijklmnopqrstuv")
+        for s in ["{}", #"{"bridge":""}"#, #"{"bridge":7}"#, "no"] { XCTAssertNil(SharedMacs.bridgeID(status: Data(s.utf8))) }
     }
 
     func testAnAppWithoutSharingIsAsBefore() {

@@ -77,7 +77,7 @@ const stampWhole = (repo, sha) => { const f = testedFile(repo, sha); mkdirSync(p
 const at = i => new Date(Date.UTC(2026, 11, 15, 10, i));
 const deadPid = () => spawnSync(process.execPath, ["-e", "0"]).pid;
 
-test("--try runs the fast tier in the worktree at that head, records it trying, starts the full suite; a failed tier records nothing", () => {
+test("--try runs the fast tier in the worktree at that head and records it passed, with no whole suite after it (#2770); --suite records it trying and starts one; a failed tier records nothing", () => {
   const {dir, repo} = world();
   const {sha, wt} = feature(dir, repo, "feat");
   const ran = [], spawned = [];
@@ -87,7 +87,9 @@ test("--try runs the fast tier in the worktree at that head, records it trying, 
   assert.deepEqual(spawned, []);
   const {rec} = liveTry(repo, "feat", sha, {worktree: wt, step: 5, now: at(1), fast: d => { ran.push(d); stampFast(repo, sha); return {ok: true}; }, spawn: (r, b, s) => spawned.push([b, s])});
   assert.deepEqual(ran, [wt, wt], "the tier ran where that commit is checked out");
-  assert.deepEqual(rec, {sha, at: at(1).toISOString(), state: "trying", worktree: wt, step: 5});
+  assert.deepEqual(rec, {sha, at: at(1).toISOString(), worktree: wt, step: 5}, "passed: live-merge lands it once GitHub agrees");
+  assert.deepEqual(spawned, [], "no whole suite in the background");
+  assert.deepEqual(liveTry(repo, "feat", sha, {worktree: wt, step: 5, now: at(1), suite: true, spawn: (r, b, s) => spawned.push([b, s])}).rec.state, "trying");
   assert.deepEqual(spawned, [["feat", sha]]);
   // a second --try on the same stamped head does not run the tier again
   liveTry(repo, "feat", sha, {worktree: wt, fast: () => assert.fail("no second tier run"), spawn: () => {}});
@@ -112,7 +114,7 @@ test("--build merges trying branches like passed ones; --list shows which is whi
   stampWhole(repo, a.sha);
   livePassed(repo, "a", a.sha, {now: at(1)});
   stampFast(repo, b.sha);
-  liveTry(repo, "b", b.sha, {now: at(2), spawn: () => {}});
+  liveTry(repo, "b", b.sha, {now: at(2), suite: true, spawn: () => {}});
   setGh({prs: {a: {number: 1, state: "OPEN", headRefOid: a.sha}, b: {number: 2, state: "OPEN", headRefOid: b.sha}}});
   const lines = [];
   const r = liveBuild(repo, {fetch: false, log: s => lines.push(s)});
@@ -130,8 +132,8 @@ test("the full suite: a pass makes the record passed; a failure drops it, rebuil
   const {dir, repo} = world();
   const a = feature(dir, repo, "a"), b = feature(dir, repo, "b");
   stampFast(repo, a.sha); stampFast(repo, b.sha);
-  liveTry(repo, "a", a.sha, {worktree: a.wt, step: 4, spawn: () => {}});
-  liveTry(repo, "b", b.sha, {spawn: () => {}});
+  liveTry(repo, "a", a.sha, {worktree: a.wt, step: 4, suite: true, spawn: () => {}});
+  liveTry(repo, "b", b.sha, {suite: true, spawn: () => {}});
   rmSync(BRIDGE_LOG, {force: true});
   const built = [];
   const pass = runSuite(repo, "a", a.sha, {bridge: FAKE_BRIDGE, runSuite: (r, s) => { stampWhole(r, s); return {ok: true, out: "ok"}; }, build: r => built.push(r)});
@@ -156,7 +158,7 @@ test("one full suite at a time: a second runner waits on the suite lock and give
   const {dir, repo} = world();
   const a = feature(dir, repo, "a");
   stampFast(repo, a.sha);
-  liveTry(repo, "a", a.sha, {spawn: () => {}});
+  liveTry(repo, "a", a.sha, {suite: true, spawn: () => {}});
   const lock = path.join(repo, ".git", "live", "suite.lock");
   writeFileSync(lock, JSON.stringify({pid: process.ppid, at: new Date().toISOString(), what: "suite other"}));
   try {
@@ -169,8 +171,8 @@ test("live-merge: a trying PR is never merged on green, is dropped on red CI wit
   const {dir, repo} = world();
   const a = feature(dir, repo, "a"), b = feature(dir, repo, "b"), c = feature(dir, repo, "c");
   for (const x of [a, b]) stampFast(repo, x.sha);
-  liveTry(repo, "a", a.sha, {now: at(1), spawn: () => {}});
-  liveTry(repo, "b", b.sha, {now: at(2), spawn: () => {}});
+  liveTry(repo, "a", a.sha, {now: at(1), suite: true, spawn: () => {}});
+  liveTry(repo, "b", b.sha, {now: at(2), suite: true, spawn: () => {}});
   stampWhole(repo, c.sha);
   livePassed(repo, "c", c.sha, {now: at(3)});
   // a's runner is dead (a reboot); b's is this process (alive)
@@ -229,14 +231,14 @@ test("the merge queue never merges a branch that is trying in live or was droppe
   const held = why => { const [status, state, w] = pass(); assert.deepEqual([status, state], ["queued", "held"]); assert.match(w, why); assert.deepEqual(merges, []); };
 
   stampFast(repo, a.sha);
-  liveTry(repo, "a", a.sha, {spawn: () => {}});
+  liveTry(repo, "a", a.sha, {suite: true, spawn: () => {}});
   held(/full suite has not passed/);
   assert.equal(runSuite(repo, "a", a.sha, {bridge: FAKE_BRIDGE, runSuite: () => ({ok: false, out: "not ok 1 - x"}), build: () => {}}), "failed");
   held(/dropped from live: .*full suite failed/);
   head.sha = commit(a.wt, "a2.txt", "2\n", "a newer head nobody tested");
   held(/dropped from live/);
   head.sha = a.sha;
-  liveTry(repo, "a", a.sha, {spawn: () => {}});
+  liveTry(repo, "a", a.sha, {suite: true, spawn: () => {}});
   held(/full suite has not passed/);
   const log = console.log; console.log = () => {};
   try { assert.equal(liveMain([repo, "--drop", "a"]), 0); } finally { console.log = log; }
@@ -330,7 +332,7 @@ function sleepyRun(runs, {noLog = false} = {}) {
   const {dir, repo} = world();
   const a = feature(dir, repo, "a");
   stampFast(repo, a.sha);
-  liveTry(repo, "a", a.sha, {spawn: () => {}});
+  liveTry(repo, "a", a.sha, {suite: true, spawn: () => {}});
   rmSync(BRIDGE_LOG, {force: true}); rmSync(PMSET, {force: true});
   if (!noLog) writeFileSync(PMSET, sleepLine(new Date(Date.now() - 3600e3)));
   const did = [];
@@ -372,7 +374,7 @@ test("slept and failed twice: dropped, one to-do; one such rerun per commit, als
   assert.equal(w.todos().length, 1);
   assert.equal(w.todos()[0][1], "a failed the full suite after --try: run 2");
   assert.match(w.todos()[0][5], /the Mac slept during the first run/);
-  liveTry(w.repo, "a", w.a.sha, {spawn: () => {}});
+  liveTry(w.repo, "a", w.a.sha, {suite: true, spawn: () => {}});
   assert.equal(w.go(), "failed");
   assert.equal(w.did.length, 3, "no second rerun at this commit");
 });

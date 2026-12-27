@@ -10,6 +10,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import zlib from "node:zlib";
 import {appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, deviceKindOf, BOARD_BODY_MAX, PARTS_JOB_RE} from "./board.mjs";
 import {createLocalRelay} from "./localrelay.mjs";
@@ -904,4 +905,20 @@ export function lanUrls({host, port, ifaces = {}}) {
     .filter(a => /^[0-9a-f:.]+$/i.test(a) && a.includes(":") && !/^fe[89ab]/i.test(a) && a !== "::1" && !/^::ffff:/i.test(a));
   return [...new Set([...v4.filter(priv), ...v4.filter(a => !priv(a))])].map(a => `http://${a}:${p}`)
     .concat([...new Set(v6.map(a => a.toLowerCase()))].map(a => `http://[${a}]:${p}`));
+}
+
+// ---- which bridge this is (to-do #3434). Every scan makes a new pairing with new keys, so two apps of one device that each
+// scanned this bridge's code could not tell that it is one Mac. The paired phone is told this id with `lan`. It is random,
+// says nothing about the Mac and opens nothing; two bridges on one Mac have two. "" when the folder cannot be written.
+export function bridgeId(dir) {
+  const file = path.join(dir, "bridge-id"), read = () => { try { const s = fs.readFileSync(file, "utf8").trim(); return /^[\w-]{16,64}$/.test(s) ? s : ""; } catch { return ""; } };
+  const there = read();
+  if (there) return there;
+  try {
+    fs.mkdirSync(dir, {recursive: true});
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, crypto.randomBytes(16).toString("base64url") + "\n", {mode: 0o600});
+    fs.renameSync(tmp, file);
+  } catch { return ""; }
+  return read();
 }

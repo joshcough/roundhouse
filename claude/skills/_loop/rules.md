@@ -74,9 +74,8 @@ The default landing step, once the gate passes and the branch is pushed with its
     <roundhouse>/tools/live.sh <repo> --build
 
 `--try` runs the fast tier itself (the build and the tests for the changed files, never a simulator) and puts the
-branch in `live` as "trying", so the user can try it at once. Then finish: the whole suite runs queued in the
-background and GitHub's checks run as usual; either one failing drops the branch from `live` and files a to-do, and
-the merger lands it once both pass. Never wait on them, and never run the whole suite yourself just to use
-`--passed` instead. A brief whose own steps say how to record the branch in `live` wins over this; `--step` is the
+branch in `live`, so the user can try it at once. Then finish: GitHub's checks run as usual; a red one drops the
+branch from `live` and files a to-do, and the merger lands it once they pass. Never wait on them, and never run the
+whole suite yourself: it runs once a night, on main, and that is where a change that broke something elsewhere shows. A brief whose own steps say how to record the branch in `live` wins over this; `--step` is the
 brief's "GitHub's tests and merge" step when it has one. A `--try` the fast tier refuses is a failed check: fix it in
 a new round, never by loosening a test.

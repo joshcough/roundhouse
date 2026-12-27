@@ -69,7 +69,7 @@ Worktree: <absolute path> Branch: <branch>
 To-do: #<row>[, #<row>]   (the for-claude rows this job works on; leave the line out when there is none)
 Tick each step in the command that finishes it: `<cmd> && node <absolute path to bridge.mjs> --agent-step --self <n>`.
 Create or use that worktree; absolute paths only; never touch the main checkout.
-Tests: <test command from ## Repos>. Push: <push command> (or "do not push").
+Tests: <how ## Repos runs one test>: only the tests you wrote, once, then compile; the whole suite runs at night. Push: <push command> (or "do not push").
 Outside live: push, open the PR, `node <bridge dir>/tools/bridge.mjs --merge-queue <PR URL> --worktree <worktree>`, report "merge queued", stop.
 Wait (timeout 270000): `node <bridge dir>/tools/warm-wait.mjs --log <file> -- <cmd>`, helpers `--wait-agent <id>`; repeat.
 Steps:
@@ -78,8 +78,8 @@ Steps:
 3. Record it in live and deploy: live.sh --try, then install on the devices or update the bridge from live
    Push, open the PR, then
    `<bridge dir>/tools/live.sh <repo> --try <branch> <head sha> --worktree <worktree> --step <the next step's number>`
-   (it runs the fast tier itself: the build and the tests for the changed files, no simulator; the whole suite and
-   GitHub's checks follow in the background and drop it from live with a to-do if they fail) and
+   (it runs the fast tier itself: the build and the tests for the changed files, no simulator; no whole suite follows;
+   GitHub's checks do, and a red one drops it from live with a to-do) and
    `<bridge dir>/tools/live.sh <repo> --build` (it moves only the `live` ref, never a checkout); install from `live`
    in a detached worktree (`git -C <repo> worktree add --detach <path> live`), never in the main checkout
    (no app: "update the bridge from live").
@@ -90,7 +90,8 @@ Steps:
    local tests when no check will ever run and none are required, ticks this step and removes your worktree.)
    (Steps 3 and 4 close every job that opens a PR; leave both out with "do not push".)
 Keep the Mac light: every test or build through <bridge dir>/claude/tools/light.sh <cmd...>
-(simulator tests: LIGHT_SILENT_SECS=600 in front). Run only the tests your change touches, one file at a time.
+(simulator tests: LIGHT_SILENT_SECS=600 in front). Run only the tests you wrote (and any this brief names), once, then compile. Never
+a whole suite, quick or full: the nightly run finds what broke elsewhere.
 Never make load on purpose (no busy loops, no `yes >`, no `&` in a loop).
 Keep output small: send long output to a file in your worktree and Read only the lines you need;
 never Read a whole tool-results file.
@@ -193,7 +194,7 @@ Place every action, yours or a worker's, in `## Approvals`: **no-ask**: do it. *
 ## 6. Proof before done; cleanup
 
 - No "done" or "fixed" without "proved by: <test + count | screenshot | measured value | file reloaded | commit on remote>"; else "not proved: <what>".
-- Push command `pr-ship.sh` (local gate, then it merges the PR; no CI per PR): done when it printed the URL and `gh pr view <url> --json state` says MERGED. A red gate or a conflict with main goes back to the same worker (`SendMessage`). The full suite runs nightly; a red night is a "CI red" to-do. Squash merges leave `git log HEAD --not --remotes` non-empty: check the PR state for cleanup.
+- Push command `pr-ship.sh` (local gate, then it merges the PR; no CI per PR): done when it printed the URL and `gh pr view <url> --json state` says MERGED. A red gate or a conflict with main goes back to the same worker (`SendMessage`). The full suite runs nightly; a red night is one for-claude to-do per repo ("Nightly tests red: <repo>"). Squash merges leave `git log HEAD --not --remotes` non-empty: check the PR state for cleanup.
 - `Closes <ref>` merged: confirm the story closed; name what it freed (`STORIES list --ready`).
 - Merged and pushed: `git -C <repo> worktree remove <path>` (only when `git -C <path> status --porcelain --untracked-files=no` is empty and `git -C <path> log HEAD --not --remotes` prints nothing), delete simulators or build folders it made, stop the agent.
 - Send commands print their receipt (`note #N delivered`); never cut it with `| head` or `| tail`.

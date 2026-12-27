@@ -193,13 +193,14 @@ enum ChatMenuPlacement {
     static let gap: CGFloat = 4
     /// `bounds`: the part of the window a menu may use (inside the safe area and above the on-screen keyboard).
     /// `stay`: the side it opened on (true = below), so a submenu that unfolds never makes the menu jump over its button.
-    static func frame(anchor real: CGRect, size: CGSize, in bounds: CGRect, stay: Bool? = nil) -> CGRect {
+    /// `trailing`: it hangs from the button's right side (a button at the right end of its column or sheet, so the menu stays in there).
+    static func frame(anchor real: CGRect, size: CGSize, in bounds: CGRect, stay: Bool? = nil, trailing: Bool = false) -> CGRect {
         // a button half off the screen counts where it can be seen
         let top = min(max(real.minY, bounds.minY), bounds.maxY), bottom = min(max(real.maxY, bounds.minY), bounds.maxY)
         let anchor = CGRect(x: real.minX, y: top, width: real.width, height: bottom - top)
         let w = min(size.width, bounds.width)
         var x = anchor.minX
-        if x + w > bounds.maxX { x = anchor.maxX - w }   // hangs from the button's right side
+        if trailing || x + w > bounds.maxX { x = anchor.maxX - w }   // hangs from the button's right side
         x = min(max(x, bounds.minX), bounds.maxX - w)
         let below = bounds.maxY - anchor.maxY - gap, above = anchor.minY - gap - bounds.minY
         let h: CGFloat, y: CGFloat
@@ -223,9 +224,10 @@ enum ChatMenuPlacement {
             .max { min($0.width, $0.height) < min($1.width, $1.height) } ?? .zero
     }
 
-    /// A held thing's menu hangs from the thing when it is about a button's size, else from the finger.
+    /// A held thing's menu goes under or over the whole thing, so it never hides what it is about; one that takes much of the screen, and
+    /// a wide row from side to side: from the finger.
     static func anchor(held frame: CGRect, at finger: CGPoint) -> CGRect {
-        CGRect(x: frame.width > 300 ? finger.x - 20 : frame.minX, y: frame.height > 90 ? finger.y - 14 : frame.minY,
-               width: frame.width > 300 ? 40 : frame.width, height: frame.height > 90 ? 28 : frame.height)
+        CGRect(x: frame.width > 300 ? finger.x - 20 : frame.minX, y: frame.height > 240 ? finger.y - 14 : frame.minY,
+               width: frame.width > 300 ? 40 : frame.width, height: frame.height > 240 ? 28 : frame.height)
     }
 }

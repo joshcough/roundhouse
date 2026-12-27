@@ -47,7 +47,7 @@ enum ChatMenuLook {
             }
             if l.checkColumn { w += checkWidth * scale }
             if l.iconColumn { w += iconWidth * scale }
-            if it.kind == .submenu { w += 18 * scale }
+            if it.kind == .submenu { w += l.iconColumn ? 12 + 12 * scale : 18 * scale }   // the triangle, and its gap when it stands at the end
             return w + width(of: it.title, size: letters * scale) + 2
         }.max() ?? 0
         return min(max(widest + padding * 2, minWidth), maxWidth * max(1, scale), room)
@@ -159,8 +159,8 @@ private struct ChatMenuLine: View {
             }
             if it.kind == .submenu, !line.iconColumn { Text(model.open.contains(line.id) ? "\u{25BE}" : "\u{25B8}").frame(width: 18 * scale, alignment: .leading) }
             if line.iconColumn {
-                Group {
-                    if let s = it.systemImage { Image(systemName: s).font(.system(size: 14 * scale)) }
+                Group {   // over an empty letter: every symbol stands on the middle of the words, and none makes its row taller
+                    if let s = it.systemImage { Text(" ").overlay { Image(systemName: s).font(.system(size: 14 * scale)).fixedSize() } }
                     else { Text(it.checked == true && !line.checkColumn ? "\u{2713}" : "").font(Look.font(16, scale, weight: .bold)).foregroundStyle(Look.check) }
                 }
                     .frame(width: Look.iconWidth * scale, alignment: .leading)
@@ -193,6 +193,8 @@ private struct ChatMenuLine: View {
 struct ChatMenuLayer: View {
     @ObservedObject var model: ChatMenuModel
     let anchor: CGRect
+    var held: CGRect?
+    var trailing = false
     let bounds: CGRect
     let scale: CGFloat
     @State private var height: CGFloat = 0
@@ -203,12 +205,13 @@ struct ChatMenuLayer: View {
 
     var body: some View {
         let w = max(width, ChatMenuLook.width(of: model.lines, scale: scale, room: bounds.width))
-        let f = ChatMenuPlacement.frame(anchor: anchor, size: CGSize(width: w, height: height == 0 ? 200 : height), in: bounds, stay: side)
+        let f = ChatMenuPlacement.frame(anchor: anchor, size: CGSize(width: w, height: height == 0 ? 200 : height), in: bounds, stay: side, trailing: trailing)
         let up = f.midY < anchor.midY
         ZStack(alignment: .topLeading) {
             Color.black.opacity(0.001).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { _ in model.close() })   // the finger going down is enough, as with the board's
                 .accessibilityHidden(true)
+            if let held { HeldMark(held: held).opacity(shown ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true) }
             ChatMenuPanel(model: model, scale: scale, maxHeight: height == 0 ? bounds.height : f.height) { height = $0 }
                 .frame(width: f.width)
                 .scaleEffect(shown || still ? 1 : 0.97, anchor: up ? .bottomLeading : .topLeading)
@@ -229,5 +232,18 @@ struct ChatMenuLayer: View {
         .onChange(of: height > 0) { _, on in if on { side = f.minY >= anchor.maxY ? true : f.maxY <= anchor.minY ? false : nil; withAnimation(.easeOut(duration: still ? 0.05 : 0.12)) { shown = true } } }
         .accessibilityAction(.escape) { model.close() }
         .environment(\.colorScheme, .dark)
+    }
+}
+
+/// What a held menu is about: ringed and bright, all else dimmed (the menu itself often lies over the rows beside it).
+private struct HeldMark: View {
+    private let held: CGRect
+    init(held: CGRect) { self.held = held.insetBy(dx: -4, dy: -4) }   // the ring stands off the words
+    var body: some View {
+        let hole = RoundedRectangle(cornerRadius: 12)
+        ZStack(alignment: .topLeading) {
+            Color.black.opacity(0.35).overlay(alignment: .topLeading) { hole.frame(width: held.width, height: held.height).offset(x: held.minX, y: held.minY).blendMode(.destinationOut) }.compositingGroup()
+            hole.strokeBorder(ChatMenuLook.lit, lineWidth: 2).frame(width: held.width, height: held.height).offset(x: held.minX, y: held.minY)
+        }
     }
 }

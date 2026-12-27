@@ -27,8 +27,9 @@ import UIKit
         ]
     }
 
+    /// `held`: the thing the menu is about, when no button says so: it stays bright, with a ring, while the rest is dimmed.
     /// `anchor`: in `source`'s window. `textSize`: the button's own. An empty menu does not open. `closed` runs when it is gone, picked or not.
-    func open(from source: UIView, anchor: CGRect, textSize: DynamicTypeSize, closed: (() -> Void)? = nil, content: @escaping () -> [ChatMenuItem]) {
+    func open(from source: UIView, anchor: CGRect, held: CGRect? = nil, trailing: Bool = false, textSize: DynamicTypeSize, closed: (() -> Void)? = nil, content: @escaping () -> [ChatMenuItem]) {
         guard model == nil, let under = source.window, let scene = under.windowScene else { return }
         let m = ChatMenuModel(content: content)
         guard !m.lines.isEmpty else { return }
@@ -45,7 +46,7 @@ import UIKit
         w.overrideUserInterfaceStyle = .dark
         w.accessibilityViewIsModal = true
         w.rootViewController = MenuController(model: m, size: under.bounds.size, status: scene.statusBarManager,
-                                              root: AnyView(ChatMenuLayer(model: m, anchor: anchor, bounds: bounds, scale: scale)))
+                                              root: AnyView(ChatMenuLayer(model: m, anchor: anchor, held: held, trailing: trailing, bounds: bounds, scale: scale)))
         m.onClose = { [weak self] action in self?.close(then: action) }
         model = m; window = w; self.closed = closed
         if typing { w.isHidden = false }   // the on-screen keyboard stays up, as under a system menu
@@ -138,7 +139,7 @@ private final class MenuController: UIHostingController<AnyView> {
 final class ChatMenuProbe: UIView, UIGestureRecognizerDelegate {
     enum Use { case button, held }
     var use = Use.button
-    var active = true
+    var active = true, trailing = false
     var content: () -> [ChatMenuItem] = { [] }
     var closed: (() -> Void)?
     /// The text size around the button: the chat has its own setting.
@@ -181,7 +182,7 @@ final class ChatMenuProbe: UIView, UIGestureRecognizerDelegate {
         guard let w = window else { return }
         let f = convert(bounds, to: w)
         let anchor = use == .held ? finger.map { ChatMenuPlacement.anchor(held: f, at: $0) } ?? f : f
-        ChatMenuPresenter.shared.open(from: self, anchor: anchor, textSize: textSize, closed: closed, content: content)
+        ChatMenuPresenter.shared.open(from: self, anchor: anchor, held: use == .held ? f : nil, trailing: trailing, textSize: textSize, closed: closed, content: content)
     }
 
     // only a touch on this button, and only when nothing (a window of the app, a panel, a sheet) lies over it here

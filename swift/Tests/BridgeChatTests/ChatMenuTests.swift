@@ -130,6 +130,13 @@ import XCTest
         XCTAssertEqual(open { ChatMenuRow("a", systemImage: "gear", checked: true) {}; ChatMenuRow("b") {} }.lines.map(label), [48, 48], "a row with both: two columns")
     }
 
+    func testTheWidthCountsAGroupsTriangleAndItsGap() {
+        let m = open { ChatSubmenu("Builders: Sonnet") { ChatMenuRow("a") {} }; ChatMenuRow("Work", systemImage: "gear") {} }
+        let L = ChatMenuLook.self
+        let text = L.iconWidth + L.width(of: "Builders: Sonnet", size: L.letters) + L.side(1) * 2 + L.padding * 2
+        XCTAssertGreaterThanOrEqual(L.width(of: m.lines, scale: 1, room: 1000), text + 12 + L.width(of: "\u{25B8}", size: L.letters), "else the title wraps")
+    }
+
     // MARK: where it goes
 
     private let screen = CGRect(x: 8, y: 30, width: 1000, height: 700)
@@ -170,6 +177,14 @@ import XCTest
         XCTAssertEqual(ChatMenuPlacement.anchor(held: chip, at: CGPoint(x: 150, y: 120)), chip)
         let row = ChatMenuPlacement.anchor(held: CGRect(x: 0, y: 100, width: 900, height: 50), at: CGPoint(x: 500, y: 120))
         XCTAssertEqual(row, CGRect(x: 480, y: 100, width: 40, height: 50))
+        let note = ChatMenuPlacement.anchor(held: CGRect(x: 8, y: 100, width: 280, height: 150), at: CGPoint(x: 60, y: 120))
+        XCTAssertEqual(ChatMenuPlacement.frame(anchor: note, size: CGSize(width: 200, height: 200), in: screen).minY, 254, "under the whole note, not over its last lines")
+    }
+
+    func testAButtonAtTheRightEndOfAColumnKeepsItsMenuInThere() {
+        let f = ChatMenuPlacement.frame(anchor: CGRect(x: 300, y: 60, width: 44, height: 44), size: CGSize(width: 200, height: 140), in: screen, trailing: true)
+        XCTAssertEqual(f.maxX, 344)
+        XCTAssertEqual(ChatMenuPlacement.frame(anchor: CGRect(x: 40, y: 60, width: 44, height: 44), size: CGSize(width: 200, height: 140), in: screen, trailing: true).minX, screen.minX, "never off the left edge")
     }
 
     func testVoiceOversWayOutNeverLiesOverARow() {

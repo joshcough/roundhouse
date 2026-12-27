@@ -459,6 +459,7 @@ struct TodosPanel: View {
                 .accessibilityIdentifier(TodosID.moveToYou)
         }
         if t.handActions.contains("delete") {
+            if store.onAsk != nil { ChatMenuDivider() }
             ChatMenuRow("Delete", systemImage: "trash", role: .destructive) { Task { await store.act(.delete, t.id) } }
                 .accessibilityIdentifier(TodosID.delete)
         }

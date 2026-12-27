@@ -54,7 +54,7 @@ struct LaneControls: View {
     var body: some View {
         let l = lanes.layout
         HStack(spacing: 0) {
-            ChatMenu {
+            ChatMenu(trailing: true) {
                 ChatMenuRow("Move left", systemImage: "arrow.left") { lanes.move(lane, right: false) }
                     .disabled(Lanes.move(l, lane, right: false) == l)
                     .accessibilityIdentifier(LanesID.moveLeft(lane))

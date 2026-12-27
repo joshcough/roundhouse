@@ -15,6 +15,7 @@ import SwiftUI
 private struct ProbeView: UIViewRepresentable {
     let handle: ChatMenuHandle
     let use: ChatMenuProbe.Use
+    var trailing = false
     let content: () -> [ChatMenuItem]
     var closed: (() -> Void)?
     @Environment(\.isEnabled) private var enabled
@@ -22,14 +23,14 @@ private struct ProbeView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> ChatMenuProbe { let v = ChatMenuProbe(); set(v); return v }
     func updateUIView(_ v: ChatMenuProbe, context: Context) { set(v) }
-    private func set(_ v: ChatMenuProbe) { v.use = use; v.content = content; v.active = enabled; v.closed = closed; v.textSize = textSize; handle.probe = v }
+    private func set(_ v: ChatMenuProbe) { v.use = use; v.content = content; v.active = enabled; v.closed = closed; v.textSize = textSize; v.trailing = trailing; handle.probe = v }
 }
 #endif
 
 private extension View {
-    @ViewBuilder func menuProbe(_ handle: ChatMenuHandle, held: Bool, closed: (() -> Void)? = nil, content: @escaping () -> [ChatMenuItem]) -> some View {
+    @ViewBuilder func menuProbe(_ handle: ChatMenuHandle, held: Bool, trailing: Bool = false, closed: (() -> Void)? = nil, content: @escaping () -> [ChatMenuItem]) -> some View {
         #if canImport(UIKit)
-        overlay { ProbeView(handle: handle, use: held ? .held : .button, content: content, closed: closed).accessibilityHidden(true) }
+        overlay { ProbeView(handle: handle, use: held ? .held : .button, trailing: trailing, content: content, closed: closed).accessibilityHidden(true) }
         #else
         modifier(MacMenu(handle: handle, held: held, content: content))
         #endif
@@ -75,18 +76,20 @@ private struct MacMenu: ViewModifier {
 struct ChatMenu<Label: View>: View {
     private let content: () -> [ChatMenuItem]
     private let label: Label
+    private let trailing: Bool
     @StateObject private var handle = ChatMenuHandle()
     @AccessibilityFocusState private var here: Bool
 
-    init(@ChatMenuBuilder content: @escaping () -> [ChatMenuItem], @ViewBuilder label: () -> Label) {
-        self.content = content; self.label = label()
+    /// `trailing`: the button stands at the right end of its column, so the menu hangs from its right side.
+    init(trailing: Bool = false, @ChatMenuBuilder content: @escaping () -> [ChatMenuItem], @ViewBuilder label: () -> Label) {
+        self.trailing = trailing; self.content = content; self.label = label()
     }
 
     var body: some View {
         Button { handle.open() } label: { label }
             .accessibilityHint("Opens a menu")
             .accessibilityFocused($here)
-            .menuProbe(handle, held: false, closed: { here = true }, content: content)
+            .menuProbe(handle, held: false, trailing: trailing, closed: { here = true }, content: content)
     }
 }
 
@@ -134,7 +137,7 @@ struct ChatMenuPicker<Value: Hashable>: View {
                 .padding(.horizontal, 12).frame(minHeight: 36)
                 .background(ChatMenuLook.fill, in: RoundedRectangle(cornerRadius: ChatMenuLook.radius))
                 .overlay(RoundedRectangle(cornerRadius: ChatMenuLook.radius).strokeBorder(ChatMenuLook.line, lineWidth: 1))
-                .menuProbe(handle, held: false, closed: { here = true }) { ChatMenuChoices(selection: $selection, options: options, id: id).menuItems }
+                .menuProbe(handle, held: false, trailing: true, closed: { here = true }) { ChatMenuChoices(selection: $selection, options: options, id: id).menuItems }
                 .frame(minHeight: 44)
             }
             .contentShape(Rectangle())

@@ -302,11 +302,11 @@ struct AIWindowContent: View {
                     }
                     if let local = model.host.localBackend {
                         let why: String? = { if case .unavailable(let w) = local.availability { return w }; return nil }()
-                        ChatMenuRow("On this iPad" + (why.map { " \u{2014} \($0)" } ?? ""), checked: !model.connectActive && shownModel == BridgeConfig.onDeviceModel) { modelName = BridgeConfig.onDeviceModel; if model.host.offersConnect { AIConnect.pick(.device) } }
+                        ChatMenuRow("On this \(AccountsModel.device)" + (why.map { " \u{2014} \($0)" } ?? ""), checked: !model.connectActive && shownModel == BridgeConfig.onDeviceModel) { modelName = BridgeConfig.onDeviceModel; if model.host.offersConnect { AIConnect.pick(.device) } }
                             .disabled(why != nil)
                     }
                 } label: {
-                    Text(model.connectActive ? model.connectLabel : shownModel == BridgeConfig.onDeviceModel ? "On this iPad"
+                    Text(model.connectActive ? model.connectLabel : shownModel == BridgeConfig.onDeviceModel ? "On this \(AccountsModel.device)"
                          : model.singleAI && model.localOffered ? "Claude" : shownModel.replacingOccurrences(of: "claude-code-", with: ""))
                         .scaledFont(size: 17, weight: .semibold).lineLimit(1).fixedSize()   // never wraps: Clear chat gives way instead
                         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -590,10 +590,12 @@ struct AIWindowContent: View {
                         .accessibilityIdentifier(BridgeChatID.builders)
                 }
                 if model.monitor.caps.bridge {
+                    if prefsOffered { ChatMenuDivider() }
                     ChatMenuRow("Recent activity", checked: recentOpen) { recentOpen.toggle() }
                         .accessibilityIdentifier(BridgeChatID.recent)
                 }
                 if !lanesOn {   // a lanes window has the lane bar (these would open the sheets a compact window then shows)
+                    ChatMenuDivider()   // from here on: places to go
                     AgentsMenuItem.row(model.agents)   // #1503
                     if !model.onDeviceOnly { TodosMenuItem.row(model.todos) }   // #1856
                     if !model.onDeviceOnly { ChangesMenuItem.row(model.changes, todos: model.todos, wide: wideWindow) }   // #1977: only while the bridge holds changes

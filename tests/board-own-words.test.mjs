@@ -35,7 +35,7 @@ const RAW = [
   "src/*.js and lib/*.js", "src/*.js,lib/*.ts", "**/*.js lib/**", "src/**/*.js test/**/*.js", "**/node_modules/**", "*.js,*.ts", "count(*), sum(*)", "a.*b.*c", "(.*)-(.*)", "%*s %*d", "f(*args,**kwargs)", "(*p)+(*q)",
   "0 */2 * * *", "* 5 * * *", "*/5,*/10 * * * *", "# a heading stays words", "> a quote too", "---", "* * *", "```one line```", "```a```\nb\n```c```", "```\nnot closed\n", "```\nx\n``` and more",
   "[t](https://a.b/c) https://a.b/x*y*z", "<b>no</b> <img src=x onerror=alert(1)>", "+1 from me", "-5 degrees", "10.5 miles",
-  "$ npm test **now**\n- one", "josh@mac ~ % ls *a* *b*", "  PASS   **a**\n  FAIL   `b`", "NAME\tSTATE\n- x\ty", // a terminal's
+  "$ npm test **now**\n- one", "me@mac ~ % ls *a* *b*", "  PASS   **a**\n  FAIL   `b`", "NAME\tSTATE\n- x\ty", // a terminal's
   "- old line\n+ new line", "@@ -1,2 +1,2 @@\n- old\n context", "* main\n  dev", "  dev\n* main\n  other",
 ];
 test("#527: text that only happens to hold stars, dashes or numbers stays as typed", () => { for (const t of RAW) assert.equal(show(t), t); });

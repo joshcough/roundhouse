@@ -237,6 +237,8 @@ final class BoardSettingsHost {
     lazy var sharing: SharedMacs? = AppSharing.macs
     /// The Macs set up differently here and there, while the switch waits for which side counts.
     private var shareAsk: [String]?
+    /// What the last answer did, until Settings is opened again.
+    private var shareSaid = ""
     /// The seam that tells a profile's bridge about this device's notifications (AppProfiles.tellBridge; tests swap it).
     var tellBridge: (BridgeProfile, _ forget: Bool) async -> Bool = { p, forget in await AppProfiles.tellBridge(p, forget: forget) }
     /// The test seam for Test (the live bridge's model list). to-do #837: the answer says which way it came, in the
@@ -264,7 +266,7 @@ final class BoardSettingsHost {
         var effect = BoardSettingsEffect.none
         switch op {
         case .hello:
-            shareAsk = nil   // Settings opened anew: a question left open is over, and sharing is off
+            shareAsk = nil; shareSaid = ""   // Settings opened anew: a question left open is over, and sharing is off
             send(BoardSettings.road())   // the header's connection label
             // story #240: the Mac's dictation option shows only once the bridge says it has the add-on; ask, and send
             // the rows again when the answer changes them
@@ -402,21 +404,23 @@ final class BoardSettingsHost {
         guard sharing.canShare else {
             return [.init(key: BoardSettings.shareAskKey, label: "This build of Roundhouse cannot share its Macs with your other apps.", help: "", on: false, status: "", kind: "note")]
         }
-        let on = sharing.isSharing, others = sharing.otherApps
+        let on = sharing.isSharing, others = sharing.otherApps, asks = !on && shareAsk != nil
         var out = [BoardSettings.Pref(key: BoardSettings.shareKey, label: "Share with my other apps",
-                                      help: on ? "Your other apps on this \(device) can use the Macs above, and Roundhouse can use theirs."
+                                      help: asks ? "Not sharing yet. Choose below to start." : on ? "Your other apps on this \(device) can use the Macs above, and Roundhouse can use theirs."
                                           : "Off: Roundhouse keeps the Macs above to itself. Your other apps keep the ones they have.",
-                                      on: on, status: on && !others.isEmpty ? "Shared with \(others.formatted(.list(type: .and)))" : "")]
+                                      on: on || asks, status: on && !shareSaid.isEmpty ? shareSaid : on && !others.isEmpty ? "Shared with \(others.formatted(.list(type: .and)))" : "")]
         guard let macs = shareAsk, !on else { return out }
-        out.append(.init(key: BoardSettings.shareAskKey, label: "\(macs.formatted(.list(type: .and))) \(macs.count == 1 ? "is" : "are") set up differently in Roundhouse and in your other apps. Which setup should they all use? No Mac is removed.",
+        out.append(.init(key: BoardSettings.shareAskKey, label: "\(macs.formatted(.list(type: .and))) \(macs.count == 1 ? "is" : "are") set up differently in Roundhouse than in your other apps. Which setup should all of them use? No Mac is removed.",
                          help: "", on: false, status: "", kind: "note"))
-        out.append(.init(key: BoardSettings.shareMineKey, label: "The setup in Roundhouse", help: "Your other apps change to it.", on: false, status: "Use this", kind: "button"))
-        out.append(.init(key: BoardSettings.shareTheirsKey, label: "The setup in my other apps", help: "Roundhouse changes to it.", on: false, status: "Use this", kind: "button"))
-        out.append(.init(key: BoardSettings.shareCancelKey, label: "Not now", help: "Sharing stays off.", on: false, status: "Cancel", kind: "button"))
+        out.append(.init(key: BoardSettings.shareMineKey, label: "The setup in Roundhouse", help: "Your other apps change to it.", on: false, status: "Use Roundhouse's", kind: "button"))
+        out.append(.init(key: BoardSettings.shareTheirsKey, label: "The setup in my other apps", help: "Roundhouse changes to it.", on: false, status: "Use theirs", kind: "button"))
+        out.append(.init(key: BoardSettings.shareCancelKey, label: "Not now", help: "Nothing changes.", on: false, status: "Keep it off", kind: "button"))
         return out
     }
 
     private func share(_ side: SharedMacs.Side) {
+        let names = (shareAsk ?? []).formatted(.list(type: .and))
+        shareSaid = names.isEmpty ? "" : side == .mine ? "Your other apps now use Roundhouse's setup for \(names)" : "Roundhouse now uses your other apps' setup for \(names)"
         shareAsk = nil
         AppSharing.fromSettings = true
         sharing?.startSharing(side)
@@ -426,7 +430,7 @@ final class BoardSettingsHost {
     func setPref(_ key: String, _ on: Bool) async {
         switch key {
         case BoardSettings.shareKey:
-            shareAsk = nil
+            shareAsk = nil; shareSaid = ""
             guard let sharing else { break }
             guard on else { sharing.stopSharing(); break }
             // it asks when an answer changes something; else both lists are simply joined

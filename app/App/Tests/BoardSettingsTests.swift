@@ -408,8 +408,8 @@ final class BoardSettingsTests: XCTestCase {
 
         for (answer, token) in [("shareMacs.cancel", nil), ("shareMacs.mine", "scanned")] as [(String, String?)] {
             _ = await h.handle(.pref(key: "shareMacs", on: true)) { _ in }
-            XCTAssertEqual(keys(h), ["shareMacs", "shareMacs.ask", "shareMacs.mine", "shareMacs.theirs", "shareMacs.cancel"], "it asks, and is still off")
-            XCTAssertEqual(h.sharePrefs().first?.on, false)
+            XCTAssertEqual(keys(h), ["shareMacs", "shareMacs.ask", "shareMacs.mine", "shareMacs.theirs", "shareMacs.cancel"], "it asks")
+            XCTAssertEqual(h.sharing?.isSharing, false, "and nothing is shared before the answer"); XCTAssertEqual(h.sharePrefs().first?.on, true, "the switch stays where he put it")
             _ = await h.handle(.pref(key: answer, on: true)) { _ in }
             XCTAssertEqual(keys(h), ["shareMacs"]); XCTAssertEqual(h.sharePrefs().first?.on, token != nil)
             XCTAssertEqual(try shared(place).macs.first { $0.address == "http://desk.test:8788" }?.token, Secret(token ?? "mine"))

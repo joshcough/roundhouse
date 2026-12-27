@@ -41,13 +41,13 @@ final class SharingUITests: XCTestCase {
         if tab.waitForExistence(timeout: 5), tab.isHittable { tab.tap() }
         XCTAssertTrue(web(app, "Use Laptop").waitForExistence(timeout: 10), "the other app's Mac is in the list")
         shot("share-1-top")
-        let share = app.webViews.switches.firstMatch.exists ? app.webViews.switches.firstMatch : web(app, "Share with my other apps")
-        reach(app, share); shot("share-2-on")
+        let share = app.webViews.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Share with my other apps")).firstMatch
+        reach(app, share); app.webViews.firstMatch.swipeUp(); sleep(1); shot("share-2-on")
         share.tap(); sleep(1); reach(app, share); shot("share-3-off")
         XCTAssertTrue(web(app, "Off: Roundhouse keeps").waitForExistence(timeout: 5))
         share.tap()
-        let mine = web(app, "Use this: The setup in Roundhouse")
-        XCTAssertTrue(mine.waitForExistence(timeout: 5), "it asks"); reach(app, web(app, "Cancel: Not now")); sleep(1); shot("share-4-asks")
+        let mine = web(app, "Use Roundhouse's: The setup in Roundhouse")
+        XCTAssertTrue(mine.waitForExistence(timeout: 5), "it asks"); reach(app, web(app, "Keep it off: Not now")); sleep(1); shot("share-4-asks")
         mine.tap()
         XCTAssertTrue(web(app, "Your other apps on this").waitForExistence(timeout: 10), "on again"); XCTAssertFalse(mine.exists)
         reach(app, share); shot("share-5-on-again")

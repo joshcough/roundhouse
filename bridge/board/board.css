@@ -162,7 +162,7 @@ a { color: var(--accent); }
 .proj-pick.on .proj-word { color: var(--text); }
 /* To-do #3383: the board's own drop-down (Component.Menu, Utils/PickMenu.js), in place of every <select>. One shape for
    the button: a Secondary button with its words, then 12 px, then the arrow, everywhere; a long name is cut with dots before
-   the arrow. The menu is Night Roll's (roundhouse-ui NightRollMenuLook): a raised panel, letters in mono 13, rows a finger
+   the arrow. The menu is the native apps' (roundhouse-ui): a raised panel, letters in mono 13, rows a finger
    high, a tick at the one that is chosen. It is at the end of the page, over every sheet, never over the camera button. */
 .pick { display: inline-flex; min-width: 0; max-width: 100%; min-height: 36px; font-size: calc(14px * var(--ts, 1)); }
 .pick-btn { flex: 1 1 auto; min-width: 0; min-height: inherit; display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 12px; background: var(--panel2); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; font: inherit; text-align: left; cursor: pointer; }

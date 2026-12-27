@@ -1,0 +1,1 @@
+- The GitHub sign-in copies its code through the one shared copy helper; nothing changes on screen.

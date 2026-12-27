@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 import Network
 
@@ -292,8 +293,8 @@ public final class BridgeRoad: @unchecked Sendable {
     public static let statusProbe: Probe = { config, timeout in
         var r = BridgeClient(config: config, direct: true).request("GET", "/v1/status?app=\(config.appId)", timeout: timeout)
         r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = timeout; c.timeoutIntervalForResource = timeout; c.waitsForConnectivity = false
+        let c = PrivateWeb.configuration()
+        c.timeoutIntervalForRequest = timeout; c.timeoutIntervalForResource = timeout
         let s = URLSession(configuration: c)
         defer { s.finishTasksAndInvalidate() }
         guard let (_, resp) = try? await s.data(for: r) else { return false }

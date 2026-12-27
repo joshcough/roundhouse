@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 import CryptoKit
 import Security
@@ -341,7 +342,7 @@ public struct RelayHeartbeat: Equatable, Sendable {
 public struct PhoneRelayClient: RelayTransport {
     public let base: String
     public let session: URLSession
-    public init(base: String, session: URLSession = .shared) { self.base = base; self.session = session }
+    public init(base: String, session: URLSession = PrivateWeb.session) { self.base = base; self.session = session }
     public func post(_ topic: String, _ body: String) async throws {
         var r = URLRequest(url: URL(string: base + "/" + topic)!, timeoutInterval: 8)
         r.httpMethod = "POST"; r.httpBody = Data(body.utf8)

@@ -7,7 +7,7 @@ import AVFoundation
 /// The settings page "Who should answer you?", the same in every app of the team. Connected: one calm line that says who
 /// answers and what it is used for. Not connected: the question and a few big choices, one line each. Everything technical
 /// is folded under the choice it belongs to. The app's own technical rows for a choice come in with `extras`.
-public struct AccountsView: View {
+public struct AccountsView: View, NightPage {
     @State private var model: AccountsModel
     let extras: (Answerer) -> AnyView?
     @State private var details = false
@@ -380,8 +380,6 @@ public struct AccountsView: View {
 
     // MARK: pieces
 
-    private func words(_ s: String) -> some View { Text(s).font(.body).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true) }
-
     private func ask(_ q: String, _ yes: String, _ act: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(q).font(.body).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(AccountsID.question)
@@ -390,16 +388,6 @@ public struct AccountsView: View {
                 Button(yes) { question = nil; act() }.buttonStyle(NightButton(kind: .destructive)).accessibilityIdentifier(AccountsID.yes)
             }
         }
-    }
-    private func flow<C: View>(@ViewBuilder _ c: () -> C) -> some View {
-        ViewThatFits(in: .horizontal) { HStack(spacing: 10) { c() }; VStack(alignment: .leading, spacing: 10) { c() } }
-            .fixedSize(horizontal: false, vertical: true)
-    }
-    private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) { c() }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Night.bg, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Night.grid, lineWidth: 1))
     }
     private func fold<C: View>(_ title: String, _ open: Binding<Bool>, id: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 12) {

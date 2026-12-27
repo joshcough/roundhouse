@@ -1,4 +1,4 @@
--- | To-do #3383: the board's one drop-down, in place of the browser's <select>: Night Roll's look, and part of the page, so
+-- | To-do #3383: the board's one drop-down, in place of the browser's <select>: the native apps' look, and part of the page, so
 -- | a picture can be taken while it is open. How it behaves is Utils/PickMenu.js's.
 module Component.Menu
   ( Pick

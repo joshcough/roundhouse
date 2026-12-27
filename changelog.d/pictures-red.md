@@ -1,0 +1,1 @@
+- Tests: the phone bar check knows Pictures; the app-word check reads the board stylesheet at its source, not the built copy; a product name is out of the drop-down notes (to-do #3272).

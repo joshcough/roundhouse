@@ -1,5 +1,5 @@
 // To-do #3383: the board's own drop-down, a custom element `pick-menu` that answers as a <select> does (`value`, a
-// `change` event) and looks as Night Roll's menus do (roundhouse-ui NightRollMenu). Component.Menu draws it; the button is
+// `change` event) and looks as the native apps' menus do (roundhouse-ui). Component.Menu draws it; the button is
 // in the element, the open menu at the end of <body>, over every sheet. It is part of the page, so the camera button's
 // picture has it in it (Utils/Draw.js, and the app's own picture of the screen).
 //

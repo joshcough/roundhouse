@@ -12,9 +12,9 @@ const walk = d => readdirSync(d).flatMap(f => { const p = join(d, f); return sta
 
 test("library code carries no app vocabulary", () => {
   const hits = [];
-  for (const dir of ["web", "bridge"]) {
+  for (const dir of ["web", "bridge", "board/static"]) {
     let files = []; try { files = walk(new URL("../" + dir, import.meta.url).pathname); } catch { continue; }
-    for (const f of files.filter(f => /\.(m?js|css)$/.test(f) && !f.endsWith("/bridge/board/board.js"))) { // board.js: the web board's built bundle (compiled PureScript + libraries, minified); its source is board/src, the page's own words
+    for (const f of files.filter(f => /\.(m?js|css)$/.test(f) && !f.includes("/bridge/board/"))) { // built on main only (tools/built-files.mjs), so its stylesheet is read at the source, board/static: a fix there is not red until the rebuild. board.js is compiled PureScript and libraries, the page's own words
       readFileSync(f, "utf8").split("\n").forEach((l, i) => {
         if (FORBIDDEN.test(l.replace(/x-nr-[\w-]+/g, ""))) hits.push(`${f}:${i + 1}: ${l.trim()}`);
       });

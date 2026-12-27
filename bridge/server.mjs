@@ -5597,6 +5597,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "POST" || (sub != null && sub !== "run")) return json(res, 405, {error: {message: "POST /v1/watchers/<id> or /v1/watchers/<id>/run"}});
     if (id === "own" || isOwnId(id)) return ownWatcherPost(req, res, id, sub);
     if (!req.board) { const why = localCallerError(req); if (why) { console.log(`watcher change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: req.appBoard ? "watchers are changed from the board on this Mac" : why[1]}}); } }
+    if (!WATCHER_TABLE.some(t => t.id === id) && sub == null) { // a job outside the bridge that was retired (to-do #2770): {delete: true} drops its line, which would read "late" for ever; its next beat would bring it back
+      const box = watchersLoad(WATCHERS_FILE);
+      if (Object.hasOwn(box.watchers, id) && box.watchers[id].by !== "bridge") {
+        let b; try { b = JSON.parse(await readBodyCapped(req, WATCHERS_CONFIG_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+        if (!b || b.delete !== true || Object.keys(b).length !== 1) return json(res, 400, {error: {message: "a job outside the bridge takes {delete: true} only: its line goes"}});
+        const now = watchersLoad(WATCHERS_FILE); delete now.watchers[id]; watchersSave(WATCHERS_FILE, now);
+        console.log(`watcher ${id}: its line removed (outside job)`);
+        return json(res, 200, {deleted: id});
+      }
+    }
     if (!WATCHER_TABLE.some(t => t.id === id)) return json(res, 404, {error: {message: "no watcher " + JSON.stringify(String(id).slice(0, 40)) + " (" + WATCHER_TABLE.map(t => t.id).join(", ") + ")"}});
     { const h = codeHostLoad(STATE_DIR).host; if (!watcherOnHost(id, h)) return json(res, 409, {error: {message: offHostText(id, h) + " (Settings > General)"}}); } // story #175
     let b; try { b = JSON.parse(await readBodyCapped(req, WATCHERS_CONFIG_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }

@@ -2,16 +2,17 @@
 // branch whose head passed the repo's tests on this Mac. It lives only in the local repo: nothing here pushes, force-pushes
 // or merges a PR (tools/live-merge.mjs does the merging, through gh, once GitHub's checks pass).
 //   node tools/live.mjs <repo> --passed <branch> <sha> [--worktree <abs path>] [--step <n>]   record a pass
-//   node tools/live.mjs <repo> --try <branch> <sha> [--worktree <abs path>] [--step <n>]      in live on the fast tier
+//   node tools/live.mjs <repo> --try <branch> <sha> [--worktree <abs path>] [--step <n>] [--suite]   in live on the fast tier
 //   node tools/live.mjs <repo> --drop <branch>                                                forget a branch
 //   node tools/live.mjs <repo> --build [--no-fetch]                                           rebuild live
 //   node tools/live.mjs <repo> --list                                                         show the records
 // Records: <git common dir>/live/passed.json, {"branches": {"<branch>": {sha, at, worktree?, step?, state?}}}.
 // --try (to-do #545): the fast tier (tools/live-fast.mjs: the build and the tests for the changed files, no simulator) is
-// enough to put a head in live: its record says state "trying", --build merges it like a passed one, and the whole suite
-// then runs queued in the background (tools/live-suite.mjs): a pass makes it "passed" (no state), a failure drops it,
-// rebuilds live and adds a for-claude to-do. live-merge merges only passed records and drops either kind when GitHub's
-// checks fail. A head that already has the whole-suite stamp is recorded passed at once.
+// enough to record a head passed. No whole suite follows (to-do #2770): the nightly run (tools/nightly-suites.mjs) finds
+// what a change broke elsewhere, on main. With --suite the old way: the record says state "trying", --build merges it like
+// a passed one, and the whole suite runs queued in the background (tools/live-suite.mjs): a pass makes it "passed" (no
+// state), a failure drops it, rebuilds live and adds a for-claude to-do. live-merge merges only passed records and drops
+// either kind when GitHub's checks fail.
 // --build: fetch origin; start from origin/main; for each record, oldest first, ask gh for the branch's PR: merged or closed
 // drops the record (main has it, or it is gone); open with that head sha merges it in (git merge-tree, no working tree
 // touched); any other head, no PR, or a conflict skips it and says why. Then refs/heads/live points at the result.
@@ -163,10 +164,10 @@ export function runLocalChecks(dir, checks, {log = () => {}, spawn = spawnSync} 
   }
   return {ok: true, tail};
 }
-// --try: answers {rec, fast?} (rec.state "trying", or no state when the head needs no suite run). When the head has no fast
+// --try: answers {rec, fast?} (rec.state "trying" with suite, else none: passed). When the head has no fast
 // stamp yet, it runs the fast tier in the worktree (or the repo) whose HEAD is that commit, then records. fast(dir) and
 // spawn(repo, branch, sha) replace the tier and the background suite (the tests).
-export function liveTry(repo, branch, sha, {worktree, step, now = new Date(), log = () => {}, runChecks = runLocalChecks, fast = dir => fastTier(dir, {log}), spawn = (r, b, s) => spawnSuite(r, b, s)} = {}) {
+export function liveTry(repo, branch, sha, {worktree, step, suite = false, now = new Date(), log = () => {}, runChecks = runLocalChecks, fast = dir => fastTier(dir, {log}), spawn = (r, b, s) => spawnSuite(r, b, s)} = {}) {
   if (!branch || !sha) throw new Error("--try needs <branch> <sha>");
   const full = must(git(repo, "rev-parse", "--verify", sha + "^{commit}"), "no commit " + sha);
   // a repo with local checks in .roundhouse.json: they run on this exact head, then it is recorded passed (no suite follows)
@@ -194,12 +195,12 @@ export function liveTry(repo, branch, sha, {worktree, step, now = new Date(), lo
     if (!tier.ok) throw new Error(`the fast tier failed on ${full.slice(0, 9)}: ${tier.why}; nothing recorded`);
     if (!fastStamp(repo, full)) throw new Error(`the fast tier left no stamp for ${full.slice(0, 9)}`);
   }
-  const rec = {sha: full, at: now.toISOString(), state: "trying"};
+  const rec = {sha: full, at: now.toISOString(), ...(suite ? {state: "trying"} : {})};
   if (worktree) rec.worktree = worktree;
   if (step != null) { const n = Number(step); if (!Number.isInteger(n) || n < 1) throw new Error("--step needs a step number from 1"); rec.step = n; }
   withLiveLock(repo, "--try " + branch, () => { const all = readRecords(repo); all[branch] = rec; writeRecords(repo, all); clearOut(repo, branch); });
   try { registerRepo(repo, {now}); } catch { /* as --passed */ }
-  try { spawn(repo, branch, full); } catch (e) { log(`could not start the full suite (${e.message}); live-merge starts it on its next pass`); }
+  if (suite) try { spawn(repo, branch, full); } catch (e) { log(`could not start the full suite (${e.message}); live-merge starts it on its next pass`); }
   return {rec: readRecords(repo)[branch] || rec, fast: tier};
 }
 export function liveDrop(repo, branch) {
@@ -268,7 +269,7 @@ function buildLive(repo, {fetch = true, base = "origin/main", log = () => {}} = 
   return {live: cur, merged, skipped, dropped, built};
 }
 
-const USAGE = "usage: live.sh <repo> --passed|--try <branch> <sha> [--worktree <path>] [--step <n>] | --drop <branch> | --build [--no-fetch] | --list";
+const USAGE = "usage: live.sh <repo> --passed|--try <branch> <sha> [--worktree <path>] [--step <n>] [--suite] | --drop <branch> | --build [--no-fetch] | --list";
 export function main(argv) {
   const [repoArg, cmd, ...rest] = argv;
   if (!repoArg || !cmd) { console.error(USAGE); return 2; }
@@ -280,10 +281,10 @@ export function main(argv) {
       const rec = livePassed(repo, pos[0], pos[1], {worktree: opt("--worktree"), step: opt("--step")});
       console.log(`recorded ${pos[0]} passed at ${rec.sha.slice(0, 9)}; run --build to put it in live`);
     } else if (cmd === "--try") {
-      const {rec} = liveTry(repo, pos[0], pos[1], {worktree: opt("--worktree"), step: opt("--step"), log: s => console.log(s)});
+      const {rec} = liveTry(repo, pos[0], pos[1], {worktree: opt("--worktree"), step: opt("--step"), suite: rest.includes("--suite"), log: s => console.log(s)});
       console.log(rec.state === "trying"
         ? `recorded ${pos[0]} trying at ${rec.sha.slice(0, 9)} (fast tier passed); the full suite runs queued in the background${rec.suitePid ? ` (pid ${rec.suitePid})` : ""}. Run --build to put it in live`
-        : `recorded ${pos[0]} passed at ${rec.sha.slice(0, 9)} (the whole suite had already passed on it); run --build to put it in live`);
+        : `recorded ${pos[0]} passed at ${rec.sha.slice(0, 9)} (the build and the tests for its changes; the nightly run tests the rest); run --build to put it in live`);
     } else if (cmd === "--drop") {
       if (!pos[0]) throw new Error("--drop needs <branch>");
       const rec = readRecords(repo)[pos[0]];

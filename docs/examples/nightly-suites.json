@@ -1,0 +1,13 @@
+{
+ "start": "02:00",
+ "end": "07:00",
+ "quiet": {"idleMinutes": 30, "power": true, "until": "2030-01-31"},
+ "root": "~/.cache/nightly-suites",
+ "locks": ["~/.my-tests/test.lock"],
+ "repos": [
+  {"name": "web", "path": "~/src/web", "prepare": "npm ci", "command": "npm test", "lane": "small"},
+  {"name": "ui-kit", "path": "~/src/ui-kit", "branch": "master", "command": "swift test"},
+  {"name": "ipad-app", "path": "~/src/ipad-app", "beside": ["~/src/ui-kit", {"path": "~/src/web", "watch": false}],
+   "env": {"SIM_NAME": "Nightly iPad {run}", "WEB_REPO": "{root}/web"}, "command": "tools/test.sh full", "timeoutMinutes": 240}
+ ]
+}

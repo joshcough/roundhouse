@@ -197,7 +197,10 @@ extension Accounts {
             throw GitHubTrouble.signInAgain
         } catch { if alive { return a.token }; throw error }
 
-        guard let there = try? load(.github, GitHubAccount.self) ?? nil else { throw GitHubTrouble.notSignedIn }   // signed out in another app meanwhile
+        // Not readable at this moment is not "signed out": the old refresh token is used up, so the new one must be kept.
+        let kept: GitHubAccount?
+        do { kept = try load(.github, GitHubAccount.self) } catch { kept = a }
+        guard let there = kept else { throw GitHubTrouble.notSignedIn }   // signed out in another app meanwhile
         if there.token != a.token { github = there; return there.token }                                         // signed in anew there
         let next = new.account(there.login, now: gitHubWire.now())
         try await keep(next)

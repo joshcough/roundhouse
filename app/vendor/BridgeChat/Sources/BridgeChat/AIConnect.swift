@@ -5,7 +5,8 @@ import Security
 
 /// Where a pasted AI key lives: the Keychain only. Never UserDefaults, a file, a log or a request to the bridge.
 public protocol AIKeyStore: AnyObject, Sendable {
-    func get() -> String?
+    /// nil: no key. One that is there and cannot be read now throws.
+    func get() throws -> String?
     func set(_ value: String) throws
     func remove() throws
 }
@@ -23,12 +24,14 @@ public final class KeychainAIKeyStore: AIKeyStore, @unchecked Sendable {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
          kSecAttrSynchronizable as String: false]
     }
-    public func get() -> String? {
+    public func get() throws -> String? {
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        let s = SecItemCopyMatching(q as CFDictionary, &out)
+        if s == errSecItemNotFound || s == errSecMissingEntitlement { return nil }   // none, or a build with no keychain
+        guard s == errSecSuccess, let d = out as? Data else { throw AIKeyError(status: s == errSecSuccess ? errSecDecode : s) }
         return String(data: d, encoding: .utf8)
     }
     public func set(_ value: String) throws {
@@ -99,7 +102,12 @@ public enum AIConnect {
     nonisolated(unsafe) static var picked: (@MainActor (Answerer) -> Void)?
     /// A pick in the chat's own menu. The app writes its model itself.
     @MainActor public static func pick(_ who: Answerer) { setInUse(who == .key); picked?(who) }
-    static var currentKey: String? { sharedKey.map(\.key) ?? keyStore.get() }
+    static var currentKey: String? { sharedKey.map(\.key) ?? (try? keyStore.get()) }
+    /// This app's own key is there, or may be, and cannot be read now (to-do #3588): that is no reason to stop using it.
+    static var keyUnreadable: Bool {
+        guard sharedKey == nil else { return false }
+        do { _ = try keyStore.get(); return false } catch { return true }
+    }
     private static var currentCompany: String? { sharedKey.map(\.company) ?? defaults.string(forKey: providerKey) }
 
     /// The app may set its own store (tests: `MemoryAIKeyStore`) before any chat is made.
@@ -190,7 +198,7 @@ public enum AIConnect {
     /// Use the saved key (true) or not (false: this device, another server, a bridge model). The key stays either way.
     public static func setInUse(_ on: Bool) {
         defaults.removeObject(forKey: serverInUseKey)
-        if on && saved == nil { defaults.removeObject(forKey: inUseKey) }
+        if on && saved == nil && !keyUnreadable { defaults.removeObject(forKey: inUseKey) }
         else if on { defaults.set(true, forKey: inUseKey) }
         else { defaults.removeObject(forKey: inUseKey) }
         AIConnectStamp.shared.bump()

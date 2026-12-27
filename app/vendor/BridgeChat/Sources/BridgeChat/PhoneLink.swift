@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 import CryptoKit
 import Security
@@ -25,6 +26,9 @@ public final class PhoneLink: ObservableObject {
     struct Pending { let payload: PhoneRelay.Payload; let pair: (key: SymmetricKey, topic: String); let stored: Stored; var cursor: String }
 
     @Published public private(set) var paired: Stored?
+    /// The saved pairing is there, or may be, and could not be read yet (to-do #3588): `paired` is nil and says nothing.
+    public private(set) var unread = false
+    private var watch: UnlockWatch?
     @Published public private(set) var prompts: [PhoneRelay.Prompt] = []
     @Published public private(set) var pairingCode: String?   // shown while the Mac waits for it to be typed
     @Published public var note: String = ""
@@ -97,8 +101,18 @@ public final class PhoneLink: ObservableObject {
                 transport: @escaping (String) -> RelayTransport = { PhoneRelayClient(base: $0) },
                 now: @escaping () -> Date = Date.init) {
         self.store = store; self.makeSigner = makeSigner; self.loadSigner = loadSigner; self.transport = transport; self.now = now
-        paired = store.load()
+        do { paired = try store.load() } catch {
+            unread = true
+            watch = UnlockWatch { [weak self] in self?.readAgain() }
+        }
     }
+
+    /// Reads the saved pairing when it could not be read before (at the unlock, and before the profiles look at it).
+    public func readAgain() {
+        guard unread else { return }
+        do { let saved = try store.load(); known(); paired = saved } catch {}
+    }
+    private func known() { unread = false; watch = nil }
 
     /// Scanned: make the keys, send the pairing message, and show the code he must type at the Mac. The pairing is
     /// stored only when the bridge answers "paired" with this code (refresh()).
@@ -134,7 +148,7 @@ public final class PhoneLink: ObservableObject {
                 for m in try await transport(p.stored.relay).poll(p.pair.topic, since: p.cursor) {
                     p.cursor = m.id
                     if case .paired(let code, let pid)? = PhoneRelay.read(p.pair.key, m.message), code == p.stored.code, pid == p.stored.channel.pid {
-                        try store.save(p.stored); paired = p.stored; pending = nil; pairingCode = nil; cursor = nil; note = ""
+                        try store.save(p.stored); known(); paired = p.stored; pending = nil; pairingCode = nil; cursor = nil; note = ""
                         return
                     }
                 }
@@ -459,22 +473,27 @@ public final class PhoneLink: ObservableObject {
     /// A profile switch (BridgeProfiles, to-do #307): this pairing, or none, becomes the live one. Everything the old one
     /// held (prompts, cursor, cached reads, a pairing under way, calls waiting) goes; nothing is sent to either bridge.
     public func adopt(_ s: Stored?) throws {
-        forget()
+        guard let s else { forget(); listenRetryAt = .distantPast; return }
+        try store.save(s)   // first, over the old one: when it cannot be saved the old one stays, here and in the keychain
+        drop()
         listenRetryAt = .distantPast   // the old relay's back-off is not the new one's
-        guard let s else { return }
-        try store.save(s); paired = s
+        paired = s
     }
 
-    public func forget() {
+    public func forget() { store.clear(); drop() }
+
+    private func drop() {
+        known()
         stopListening(); watchSentAt = .distantPast; early = [:]; trouble = nil; reconnecting = false
-        store.clear(); paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil; updateNeeded = false
+        paired = nil; pending = nil; pairingCode = nil; prompts = []; cursor = nil; rpcCache = [:]; deviceSigner = nil; updateNeeded = false
         for (_, w) in rpcWaiting { w.cont.resume(throwing: PhoneRelay.Failure.notPaired) }
         rpcWaiting = [:]
     }
 }
 
 public protocol PhoneLinkStore {
-    func load() -> PhoneLink.Stored?
+    /// nil: not paired. A pairing that is there and cannot be read now throws: never take that for "not paired".
+    func load() throws -> PhoneLink.Stored?
     func save(_ s: PhoneLink.Stored) throws
     func clear()
 }
@@ -490,19 +509,12 @@ public final class MemoryPhoneLinkStore: PhoneLinkStore {
 }
 
 public struct KeychainPhoneLinkStore: PhoneLinkStore {
-    let service = "roundhouse.phone-relay", account = "pairing"
-    public init() {}
-    var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] }
-    public func load() -> PhoneLink.Stored? {
-        var q = query; q[kSecReturnData as String] = true
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return try? JSONDecoder().decode(PhoneLink.Stored.self, from: d)
-    }
-    public func save(_ s: PhoneLink.Stored) throws {
-        clear()
-        var q = query; q[kSecValueData as String] = try JSONEncoder().encode(s); q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw PhoneRelay.Failure.signing }
-    }
-    public func clear() { SecItemDelete(query as CFDictionary) }
+    let item: KeychainItem
+    public init() { self.init(keychain: SystemKeychain()) }
+    init(keychain: Keychain) { item = KeychainItem(service: "roundhouse.phone-relay", account: "pairing", protection: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, keychain: keychain) }
+    public func load() throws -> PhoneLink.Stored? { try item.read(PhoneLink.Stored.self) }
+    /// There is a pairing and it can be used now (a locked device: not now).
+    public var isPaired: Bool { (try? load()) != nil }
+    public func save(_ s: PhoneLink.Stored) throws { do { try item.write(try JSONEncoder().encode(s)) } catch { throw PhoneRelay.Failure.signing } }
+    public func clear() { item.remove() }
 }

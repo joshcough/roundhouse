@@ -48,7 +48,7 @@ export function partRowLabel({writer, name, song}) {
   return `${who} writing ${what}${song ? ` (${song})` : ""}`;
 }
 // What a Claude writer can do beyond the plain request: an app reads it from GET /v1/parts before it offers any of it (a bridge without `can` is an older one).
-export const CAN = ["drums", "loudness", "settings", "decides"];
+export const CAN = ["drums", "loudness", "settings", "decides", "feedback", "vary"];
 export const DRUMS = ["kick", "snare", "side stick", "clap", "electric snare", "closed hat", "pedal hat", "open hat", "low floor tom", "high floor tom", "low tom", "low-mid tom", "high-mid tom", "high tom",
   "crash", "crash 2", "ride", "ride 2", "ride bell", "china", "splash", "tambourine", "cowbell"];
 const PITCH_RE = /^[A-Ga-g][#b]?-?\d{1,2}$/;
@@ -64,7 +64,21 @@ export const LOUD_SYS = " Give every note its loudness as vel, 1 to 127 (about 3
 export const SETTINGS_HEAD = "REQUIREMENTS. The person chose these settings. They are requirements, not suggestions: follow every one in every bar, also where you would have chosen otherwise.";
 export const DECIDES_LINE = "The person leaves how it is played to you: write whatever you think is best for these bars.";
 const DRUM_NOTES_MAX = 1200; // 16 busy bars are about 450 hits
-export const plain = req => !req || !(req.drums || req.loudness || req.settings || req.decides);
+// What the person said about earlier takes, and the part to vary (docs/parts.md "Words about a take, and a variation").
+export const SAID_MAX = 1000, EARLIER_MAX = 16, EARLIER_CHARS = 60000, VARY_CHARS = 20000;
+export const VARY_HEAD = "VARY THIS PART. These notes are in the bars to write now. Write a variation of them, not a new part: someone who knows this part must still recognise it, and must hear that something changed.";
+export const EARLIER_HEAD = "EARLIER TAKES for these bars, oldest first.";
+export const SAID_RULES = "What the person said is what matters most for the new take. Start from the take the words are about, change everything they ask for, in every bar, and keep what they do not mention. Where the person said different things, the later words count more.";
+export const plain = req => !req || !(req.drums || req.loudness || req.settings || req.decides || req.earlier || req.vary);
+function varyFor(v) { return "\n\n" + VARY_HEAD + "\n" + v.notes + "\nKEEP:\n" + v.keep.map(s => "- " + s).join("\n"); }
+function earlierFor(req) {
+  const said = req.earlier.some(t => t.said);
+  const no = (t, i) => t.n || i + 1; // the number the person sees, so "like take 2" means take 2
+  const takes = req.earlier.map((t, i) => `Take ${no(t, i)}:\n${t.notes || "(its notes are left out here, for room)"}\n${t.said ? "The person said about take " + no(t, i) + ": " + JSON.stringify(t.said) : "The person said nothing about this take."}`);
+  const clash = req.settings ? " Where the person's words clash with one of the REQUIREMENTS above, the words win: they are about this take. Every requirement the words do not touch still holds." : req.decides ? " Where the person's words say how it is played, follow the words." : "";
+  return "\n\n" + EARLIER_HEAD + "\n\n" + takes.join("\n\n") + "\n\n" + (said ? SAID_RULES + clash : "Write a different take from these.")
+    + (req.vary ? " The KEEP lines above still hold, unless the words say otherwise." : "") + " The bars, the beats, the instrument and the pitches or drums that may be written always hold, whatever the words say.";
+}
 export function writerSysFor(req, sys = WRITER_SYS) { return plain(req) ? sys : (req.drums ? DRUMS_SYS : sys) + (req.loudness ? LOUD_SYS : ""); }
 export function schemaFor(req) {
   if (plain(req)) return NOTES_SCHEMA;
@@ -72,8 +86,8 @@ export function schemaFor(req) {
   return {type: "object", required: ["notes"], additionalProperties: false, properties: {notes: {type: "array", maxItems: req.drums ? DRUM_NOTES_MAX : 400, items: {type: "object", required: Object.keys(p), additionalProperties: false, properties: p}}}};
 }
 export function promptFor(req) {
-  if (req.decides) return req.text + "\n\n" + DECIDES_LINE;
-  return req.settings ? req.text + "\n\n" + SETTINGS_HEAD + "\n" + req.settings.map(s => "- " + s).join("\n") : req.text;
+  const how = req.decides ? "\n\n" + DECIDES_LINE : req.settings ? "\n\n" + SETTINGS_HEAD + "\n" + req.settings.map(s => "- " + s).join("\n") : "";
+  return req.text + (req.vary ? varyFor(req.vary) : "") + how + (req.earlier ? earlierFor(req) : ""); // the person's words come last
 }
 
 export function claudeArgs(model, sys = WRITER_SYS, schema = NOTES_SCHEMA) {
@@ -82,6 +96,7 @@ export function claudeArgs(model, sys = WRITER_SYS, schema = NOTES_SCHEMA) {
     "--disable-slash-commands", "--json-schema", JSON.stringify(schema), "--system-prompt", sys];
 }
 
+const rows = v => v.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim(); // lines stay lines
 const text = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
 const fin = v => typeof v === "number" && Number.isFinite(v);
 
@@ -137,7 +152,20 @@ export function cleanRequest(b) {
       req.settings = b.settings.map(x => text(x, 300));
     }
     if (b.decides === true) req.decides = true;
+    if (b.earlier != null) { // over a limit is refused, never cut: these are the person's own words
+      const e = b.earlier;
+      if (!Array.isArray(e) || !e.length || e.length > EARLIER_MAX || !e.every(t => t && typeof t === "object" && typeof t.notes === "string" && (t.said == null || (typeof t.said === "string" && t.said.length <= SAID_MAX)))) return bad("earlier", `1 to ${EARLIER_MAX} takes, each {notes, said} with at most ${SAID_MAX} characters said`);
+      if (e.reduce((n, t) => n + t.notes.length + (t.said || "").length, 0) > EARLIER_CHARS) return bad("earlier", `at most ${EARLIER_CHARS} characters in all`);
+      req.earlier = e.map(t => { const said = text(t.said, SAID_MAX); return {...(Number.isInteger(t.n) && t.n > 0 && t.n < 1000 ? {n: t.n} : {}), notes: rows(t.notes), ...(said ? {said} : {})}; });
+    }
+    if (b.vary != null) {
+      const v = b.vary;
+      if (!v || typeof v !== "object" || typeof v.notes !== "string" || !v.notes.trim() || v.notes.length > VARY_CHARS) return bad("vary", `notes, at most ${VARY_CHARS} characters`);
+      if (!Array.isArray(v.keep) || !v.keep.length || v.keep.length > 4 || !v.keep.every(x => typeof x === "string" && x.trim() && x.length <= 300)) return bad("vary", "keep: 1 to 4 lines of at most 300 characters");
+      req.vary = {notes: rows(v.notes), keep: v.keep.map(x => text(x, 300))};
+    }
   }
+  else if (b.earlier != null || b.vary != null) return bad(b.vary != null ? "vary" : "earlier", "only a Claude writer reads it");
   return {req};
 }
 
@@ -346,8 +374,10 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     (async () => {
       for (let k = 1; k <= job.takes; k++) {
         job.take = k; save(job);
-        const earlier = job.done.map(t => JSON.stringify(t.notes)).join("\n");
-        const prompt = promptFor(req) + (earlier ? "\n\nWrite a different take from these:\n" + earlier : "");
+        const last = req.earlier ? req.earlier.reduce((n, t, i) => Math.max(n, t.n || i + 1), 0) : 0;
+        const more = req.earlier && job.done.length ? {...req, earlier: req.earlier.concat(job.done.map((t, i) => ({n: last + 1 + i, notes: JSON.stringify(t.notes)})))} : null; // one list of takes, the words still about the ones the person heard
+        const earlier = more ? "" : job.done.map(t => JSON.stringify(t.notes)).join("\n");
+        const prompt = promptFor(more || req) + (earlier ? "\n\nWrite a different take from these:\n" + earlier : "");
         let r = await runOnce(prompt), secs = r.secs || 0;
         if (!r.stop && !r.error && !r.notes) { log(`parts ${job.id}: ${label} answered without notes; one retry`); r = await runOnce(prompt); secs += r.secs || 0; }
         if (r.stop || job.status !== "running") return job.status === "running" && end(job, "cancelled");

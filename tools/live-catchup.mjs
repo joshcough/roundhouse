@@ -15,7 +15,7 @@
 //     (bridge.mjs --todo-add, --detail naming the branch, the files and the PR), nothing pushed;
 //   - the fast tier (tools/live-fast.mjs) on the merge; it fails: one to-do, nothing pushed;
 //   - push it (a fast-forward of the branch: never --force) and re-land it with --try (the record keeps the worker's
-//     worktree and step; the full suite then runs behind, as for any --try). Then live is rebuilt.
+//     worktree and step). Then live is rebuilt.
 // Rate limits: one try per head and branch that ended in a result (landed, a to-do), so the same sha is never tried in a
 // loop; a try that failed for no reason of the code (a fetch, a refused push) again after RETRY_WAIT_MS, at most
 // MAX_TRIES times for one head; at most MAX_PER_HOUR new heads per repo an hour (a retry at the same head is not one,
@@ -146,7 +146,7 @@ export function autoCatchUp(repo, branch, {skip = {}, bridge = path.join(HERE, "
     return {state: "failed", why: `pushed ${short(commit)}, but --try failed: ${e.message}`, commit};
   }
   markTry(repo, branch, sha, "landed", {commit, note}, now);
-  say(`caught up: pushed ${short(commit)} (${note}), ${landed && landed.rec && landed.rec.state === "trying" ? "--try: in live, the full suite runs behind" : "recorded for live"}`);
+  say(`caught up: pushed ${short(commit)} (${note}), recorded for live`);
   return {state: "landed", commit, note, pr: pr.number};
 }
 

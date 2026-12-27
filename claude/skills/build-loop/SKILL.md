@@ -49,7 +49,7 @@ Read `~/.claude/skills/_loop/rules.md` first; it holds the tools, roles and stop
    review-loop runs next on this branch (it lands), when the brief says "do not push", or when the status is not done.
 8. Report: `LEDGER report` gives `proof`, `not_done` and the status. Copy them into your JSON report, add the
    `--try` output (the fast tier) to `proof`, and list the defaults you took (the ledger's config notes, criteria you
-   decided without the user). Then finish: never wait for the full suite or GitHub.
+   decided without the user). Then finish: never wait for GitHub, never run the whole suite.
 
 After build-loop the brief usually runs `review-loop` on the same branch; that loop then lands the branch.
 

@@ -102,8 +102,8 @@ met. The report's `status` is `done`, `needs-decision`, `failed` or `in-progress
 Both loops end, once the gate passes, by landing the branch the fast way (to-do #545; `claude/skills/_loop/rules.md`
 "Landing"): push, open the PR, `tools/live.sh <repo> --try <branch> <sha> --worktree <worktree>`, `--build`, then
 finish. `--try` runs only the fast tier (the build and the tests for the changed files, no simulator) and puts the
-branch in `live` as "trying"; the whole suite then runs queued in the background and GitHub's checks run as usual.
-Either failing drops the branch from `live` and files a to-do; the merger lands it only once both passed.
+branch in `live`; GitHub's checks run as usual. A red one drops the branch from `live` and files a to-do; the merger
+lands it once they pass. The whole suite runs once a night, on main (docs/setup.md "The nightly run").
 build-loop leaves the landing to review-loop when that runs next on the branch; `--review-only` never lands.
 docs/setup.md "The live branch" has the details.
 

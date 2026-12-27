@@ -48,7 +48,7 @@ Read `~/.claude/skills/_loop/rules.md` first; it holds the tools, roles and stop
 8. Report: `LEDGER report` (`LEDGER` here carries `--kind review`; after build-loop, run `report` without `--kind`
    once to get both ledgers in one line) gives `proof`, `not_done`
    and the status; copy them into your JSON report, with the `--try` output (the fast tier) in `proof`. Then
-   finish: never wait for the full suite or GitHub.
+   finish: never wait for GitHub, never run the whole suite.
 
 ## Stops
 

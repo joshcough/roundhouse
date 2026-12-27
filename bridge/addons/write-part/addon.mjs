@@ -47,6 +47,10 @@ export function partRowLabel({writer, name, song}) {
   const what = m ? `a ${m[1]} part, ${m[2]}` : (name && name !== "part" ? name : "a part");
   return `${who} writing ${what}${song ? ` (${song})` : ""}`;
 }
+// What a Claude writer can do beyond the plain request: an app reads it from GET /v1/parts before it offers any of it (a bridge without `can` is an older one).
+export const CAN = ["drums", "loudness", "settings", "decides"];
+export const DRUMS = ["kick", "snare", "side stick", "clap", "electric snare", "closed hat", "pedal hat", "open hat", "low floor tom", "high floor tom", "low tom", "low-mid tom", "high-mid tom", "high tom",
+  "crash", "crash 2", "ride", "ride 2", "ride bell", "china", "splash", "tambourine", "cowbell"];
 const PITCH_RE = /^[A-Ga-g][#b]?-?\d{1,2}$/;
 
 // The Claude writer's default system prompt and answer shape (docs/parts.md "the Claude writer"). An app's own rules
@@ -54,10 +58,28 @@ const PITCH_RE = /^[A-Ga-g][#b]?-?\d{1,2}$/;
 export const WRITER_SYS = "You write ONE instrument part for an existing piece. You get the other parts for some bars as text and the bars to fill. Answer with the notes only, in the given JSON shape: bar (whole number), beat (1 = the bar's first beat, fractions allowed), dur_beats, pitch like C3 or F#4 (C4 = middle C). Stay inside the bars asked for and inside the pitch range given. One note at a time when the prompt says the part is one voice. Name no key, time signature, harmony, scale or other theory term, and write no explanation.";
 export const NOTES_SCHEMA = {type: "object", required: ["notes"], additionalProperties: false, properties: {notes: {type: "array", maxItems: 400, items: {type: "object", required: ["bar", "beat", "dur_beats", "pitch"], additionalProperties: false, properties: {bar: {type: "integer"}, beat: {type: "number"}, dur_beats: {type: "number"}, pitch: {type: "string"}}}}}};
 
-export function claudeArgs(model, sys = WRITER_SYS) {
+// The drum writer, the loudness of each note, and how the person's settings bind (docs/parts.md "Drums, loudness and settings").
+export const DRUMS_SYS = "You write ONE drum part for an existing piece. You get the other parts for some bars as text and the bars to fill. Answer with the hits only, in the given JSON shape: bar (whole number), beat (1 = the bar's first beat, fractions allowed), pitch = the drum's name from the list in the shape. Stay inside the bars, beats and drums asked for. Hits that the text says stay are already there: write around them, never again. Write a part a good drummer would play with these other parts, not one bar copied over and over. Name no key, time signature, harmony, scale or other theory term, and write no explanation.";
+export const LOUD_SYS = " Give every note its loudness as vel, 1 to 127 (about 30 a ghost note, 64 medium, 100 loud, 120 an accent), and vary it as a player does.";
+export const SETTINGS_HEAD = "REQUIREMENTS. The person chose these settings. They are requirements, not suggestions: follow every one in every bar, also where you would have chosen otherwise.";
+export const DECIDES_LINE = "The person leaves how it is played to you: write whatever you think is best for these bars.";
+const DRUM_NOTES_MAX = 1200; // 16 busy bars are about 450 hits
+export const plain = req => !req || !(req.drums || req.loudness || req.settings || req.decides);
+export function writerSysFor(req, sys = WRITER_SYS) { return plain(req) ? sys : (req.drums ? DRUMS_SYS : sys) + (req.loudness ? LOUD_SYS : ""); }
+export function schemaFor(req) {
+  if (plain(req)) return NOTES_SCHEMA;
+  const p = {bar: {type: "integer"}, beat: {type: "number"}, ...(req.drums ? {} : {dur_beats: {type: "number"}}), pitch: req.drums ? {type: "string", enum: DRUMS} : {type: "string"}, ...(req.loudness ? {vel: {type: "integer"}} : {})};
+  return {type: "object", required: ["notes"], additionalProperties: false, properties: {notes: {type: "array", maxItems: req.drums ? DRUM_NOTES_MAX : 400, items: {type: "object", required: Object.keys(p), additionalProperties: false, properties: p}}}};
+}
+export function promptFor(req) {
+  if (req.decides) return req.text + "\n\n" + DECIDES_LINE;
+  return req.settings ? req.text + "\n\n" + SETTINGS_HEAD + "\n" + req.settings.map(s => "- " + s).join("\n") : req.text;
+}
+
+export function claudeArgs(model, sys = WRITER_SYS, schema = NOTES_SCHEMA) {
   return ["-p", "--model", model, "--output-format", "json", "--tools", "", "--safe-mode", "--no-session-persistence",
     "--settings", '{"autoMemoryEnabled":false}', "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-    "--disable-slash-commands", "--json-schema", JSON.stringify(NOTES_SCHEMA), "--system-prompt", sys];
+    "--disable-slash-commands", "--json-schema", JSON.stringify(schema), "--system-prompt", sys];
 }
 
 const text = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
@@ -99,20 +121,29 @@ export function cleanRequest(b) {
   if (!g || !Number.isInteger(g.index) || g.index < 0 || g.index >= tracks.length) return bad("target", "index of a track");
   const lo = Number.isInteger(g.lo) ? Math.min(127, Math.max(0, g.lo)) : 0, hi = Number.isInteger(g.hi) ? Math.min(127, Math.max(0, g.hi)) : 127;
   if (lo > hi) return bad("target", "lo ≤ hi");
-  if (tracks[g.index].drums) return bad("target", "a drum track");
+  const drums = tracks[g.index].drums;
+  if (drums && b.writer === "amt") return bad("target", "a drum track");
   const req = {writer: b.writer, takes, seed, name: text(b.name, 120) || "part", song: text(b.song, 80), system: SYSTEMS.includes(b.system) ? b.system : "other",
     span: {start: s.start, end: s.end, bars}, barStarts, target: {index: g.index, lo, hi}, tracks, hint: text(b.hint, 120)};
   if (b.writer !== "amt") {
     if (typeof b.text !== "string" || !b.text.trim()) return bad("text", "the bars as text, for a Claude writer");
     if (b.text.length > 60000) return bad("text", "at most 60,000 characters");
     req.text = b.text;
+    if (drums) req.drums = true;
+    if (b.loudness === true) req.loudness = true;
+    if (b.settings != null) {
+      if (!Array.isArray(b.settings) || !b.settings.length || b.settings.length > 24 || !b.settings.every(x => typeof x === "string" && x.trim() && x.length <= 300)) return bad("settings", "1 to 24 lines of at most 300 characters");
+      if (b.decides === true) return bad("settings", "none beside decides");
+      req.settings = b.settings.map(x => text(x, 300));
+    }
+    if (b.decides === true) req.decides = true;
   }
   return {req};
 }
 
-// A Claude answer → its notes, four fields each. Reads the CLI's json result: `structured_output` (where --json-schema
+// A Claude answer → its notes, four fields each (drums: a name from DRUMS and no length; vel when loudness was asked for). Reads the CLI's json result: `structured_output` (where --json-schema
 // puts it), else the first JSON object in `result`. null = no usable answer (the caller retries once, then errors).
-export function claudeNotes(stdout) {
+export function claudeNotes(stdout, req = null) {
   let r; try { r = JSON.parse(String(stdout).trim()); } catch (err) { return null; }
   if (!r || typeof r !== "object") return null;
   let ans = r.structured_output && typeof r.structured_output === "object" ? r.structured_output : null;
@@ -122,11 +153,15 @@ export function claudeNotes(stdout) {
   }
   if (!ans || !Array.isArray(ans.notes)) return null;
   const notes = [];
-  for (const n of ans.notes.slice(0, 400)) {
+  const drums = !!(req && req.drums), loud = !!(req && req.loudness);
+  for (const n of ans.notes.slice(0, drums ? DRUM_NOTES_MAX : 400)) {
     if (!n || typeof n !== "object") continue;
     const p = String(n.pitch == null ? "" : n.pitch).trim();
-    if (!Number.isInteger(n.bar) || !fin(n.beat) || !fin(n.dur_beats) || !PITCH_RE.test(p)) continue;
-    notes.push({bar: n.bar, beat: n.beat, dur_beats: n.dur_beats, pitch: p});
+    const vel = loud && fin(n.vel) ? {vel: Math.min(127, Math.max(1, Math.round(n.vel)))} : {};
+    if (!Number.isInteger(n.bar) || !fin(n.beat)) continue;
+    if (drums) { if (DRUMS.includes(p.toLowerCase())) notes.push({bar: n.bar, beat: n.beat, pitch: p.toLowerCase(), ...vel}); continue; }
+    if (!fin(n.dur_beats) || !PITCH_RE.test(p)) continue;
+    notes.push({bar: n.bar, beat: n.beat, dur_beats: n.dur_beats, pitch: p, ...vel});
   }
   return notes;
 }
@@ -278,11 +313,11 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
 
   // A Claude writer: one child per take, in turn; ONE silent retry of the same prompt when the answer has no notes.
   function startClaude(job, req) {
-    const model = job.writer.replace(/^claude-/, ""), label = "Claude " + MODEL_NAME[model], ms = claudeMs[model] || 120000;
+    const model = job.writer.replace(/^claude-/, ""), label = "Claude " + MODEL_NAME[model], ms = (claudeMs[model] || 120000) * (plain(req) ? 1 : 2); // drums with a loudness each are several times the answer of a line
     const runOnce = prompt => new Promise(resolve => {
       if (job.status !== "running" || job.cancelling) return resolve({stop: true});
       // childEnv: the bridge's profile (to-do #2228); it throws when none is set on a Mac with two, and that is this take's error
-      let child; try { const env = {...childEnv(), NR_BRIDGE_CHILD: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"}; child = spawnGroup(job, claudeBin, claudeArgs(model, writerSys), {cwd: jobDir(job.id), stdio: ["pipe", "pipe", "pipe"], env}); } catch (err) { return resolve({error: "could not start Claude: " + err.message}); }
+      let child; try { const env = {...childEnv(), NR_BRIDGE_CHILD: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"}; child = spawnGroup(job, claudeBin, claudeArgs(model, writerSysFor(req, writerSys), schemaFor(req)), {cwd: jobDir(job.id), stdio: ["pipe", "pipe", "pipe"], env}); } catch (err) { return resolve({error: "could not start Claude: " + err.message}); }
       save(job);
       let out = "", errText = "", settled = false;
       const t0 = now();
@@ -302,7 +337,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
         if (other) return finish({error: `${label} was asked, but ${other} answered`});
         const usage = r && r.usage ? {in: r.usage.input_tokens, out: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens, cacheWrite: r.usage.cache_creation_input_tokens} : null;
         log(`parts ${job.id}: ${label} answered in ${r && r.structured_output && typeof r.structured_output === "object" ? "structured_output" : r ? "result" : "no json"}`); // where the CLI put the schema answer (docs/parts.md)
-        finish({notes: claudeNotes(out), usage});
+        finish({notes: claudeNotes(out, req), usage});
       });
     });
     job.stage = "write";
@@ -312,7 +347,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
       for (let k = 1; k <= job.takes; k++) {
         job.take = k; save(job);
         const earlier = job.done.map(t => JSON.stringify(t.notes)).join("\n");
-        const prompt = req.text + (earlier ? "\n\nWrite a different take from these:\n" + earlier : "");
+        const prompt = promptFor(req) + (earlier ? "\n\nWrite a different take from these:\n" + earlier : "");
         let r = await runOnce(prompt), secs = r.secs || 0;
         if (!r.stop && !r.error && !r.notes) { log(`parts ${job.id}: ${label} answered without notes; one retry`); r = await runOnce(prompt); secs += r.secs || 0; }
         if (r.stop || job.status !== "running") return job.status === "running" && end(job, "cancelled");
@@ -375,7 +410,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     const [, id, sub] = m;
     if (!id) {
       if (req.method !== "GET") { json(res, 405, {error: {message: "GET only"}}); return true; }
-      json(res, 200, {installed: installed(), claude: !!claudeOk(), writers: WRITERS, running: runningOf(() => true).map(j => ({id: j.id, writer: j.writer, name: j.name, label: j.label || j.name, pct: j.pct == null ? null : j.pct}))});
+      json(res, 200, {installed: installed(), claude: !!claudeOk(), writers: WRITERS, can: CAN, running: runningOf(() => true).map(j => ({id: j.id, writer: j.writer, name: j.name, label: j.label || j.name, pct: j.pct == null ? null : j.pct}))});
       return true;
     }
     if (!ID_RE.test(id)) { json(res, 400, {error: {message: "bad id (yyyymmdd-hhmmss-xxxx)"}}); return true; }

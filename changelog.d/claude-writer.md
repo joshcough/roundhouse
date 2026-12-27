@@ -1,0 +1,1 @@
+- Write part: Claude can write drums, with a loudness for each hit, and gets the settings a person chose in the app as requirements, or is told to write what it thinks is best. `GET /v1/parts` says what the bridge can do (`can`), so an app knows an older bridge. Older apps see no change.

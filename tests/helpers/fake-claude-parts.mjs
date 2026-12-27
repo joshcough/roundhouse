@@ -6,6 +6,7 @@
 //   LIMIT   → is_error with a usage-limit line, exit 1   HANG    → never answers
 //   RESULTONLY → the notes as JSON inside `result` (no structured_output)
 //   SOFTLIMIT → is_error with a usage-limit line, exit 0     OTHERMODEL → modelUsage names another model
+//   DRUMS → drum hits by name with a loudness (and one the bridge must drop)
 //   anything else → structured_output with notes, each with extra fields (a key, a chord) the bridge must drop
 import fs from "node:fs";
 import path from "node:path";
@@ -16,7 +17,8 @@ process.stdin.on("data", d => { stdin += d; });
 process.stdin.on("end", () => {
   const n = fs.readdirSync(process.cwd()).filter(f => /^call-\d+\.json$/.test(f)).length + 1;
   fs.writeFileSync(path.join(process.cwd(), `call-${n}.json`), JSON.stringify({args, stdin, env: {NR_BRIDGE_CHILD: process.env.NR_BRIDGE_CHILD || null, CLAUDE_CODE_DISABLE_AUTO_MEMORY: process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY || null, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR || null}}));
-  const notes = [{bar: 5, beat: 1, dur_beats: 1, pitch: "A2", key: "A minor", chord: "Am"}, {bar: 5, beat: 2.5, dur_beats: 0.5, pitch: "E3", why: "because"}, {bar: 6, beat: 1, dur_beats: 2, pitch: "H9"}];
+  const notes = /DRUMS/.test(stdin) ? [{bar: 5, beat: 1, pitch: "kick", vel: 112, why: "x"}, {bar: 5, beat: 1.5, pitch: "closed hat", vel: 40}, {bar: 5, beat: 2, pitch: "gong", vel: 40}]
+    : [{bar: 5, beat: 1, dur_beats: 1, pitch: "A2", key: "A minor", chord: "Am"}, {bar: 5, beat: 2.5, dur_beats: 0.5, pitch: "E3", why: "because"}, {bar: 6, beat: 1, dur_beats: 2, pitch: "H9"}];
   const usage = {input_tokens: 1200, output_tokens: 300, cache_read_input_tokens: 0, cache_creation_input_tokens: 0};
   const model = args[args.indexOf("--model") + 1];
   const modelUsage = {[/OTHERMODEL/.test(stdin) ? "claude-haiku-9-9" : `claude-${model}-9-9`]: {outputTokens: 300}, "claude-haiku-9-9": {outputTokens: 5}};

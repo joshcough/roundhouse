@@ -34,6 +34,16 @@ public struct AccountsHost {
     public struct GitHub {
         public var signedIn: Bool, words: String, open: () -> Void
         public init(signedIn: Bool, words: String, open: @escaping () -> Void) { self.signedIn = signedIn; self.words = words; self.open = open }
+        /// The words of the GitHub card (`GitHubCard`), when the app shows that one behind `open`.
+        @MainActor public init(_ g: GitHubSignIn, open: @escaping () -> Void) {
+            switch g.card {
+            case .signedIn(let n): self.init(signedIn: true, words: n.isEmpty ? "Signed in." : "Signed in as \(n).", open: open)
+            case .pasted(_, false, _): self.init(signedIn: true, words: "Connected with a token you pasted.", open: open)
+            case .pasted: self.init(signedIn: false, words: "GitHub refused the token you pasted.", open: open)
+            case .over: self.init(signedIn: false, words: "GitHub asks you to sign in again.", open: open)
+            case .out, .notReady: self.init(signedIn: false, words: "Not signed in.", open: open)
+            }
+        }
     }
     public var gitHub: (() -> GitHub)?
 

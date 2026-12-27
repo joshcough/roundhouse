@@ -1,0 +1,366 @@
+import Foundation
+import Observation
+
+/// What the apps are called at GitHub. All three are public: the client id is no secret, and there is none to keep (the
+/// sign-in with a code needs no other).
+public struct GitHubApp: Equatable, Sendable {
+    public var clientID: String
+    /// Its page: github.com/apps/<slug>.
+    public var slug: String
+    /// The name GitHub shows when it asks the person.
+    public var name: String
+    public init(clientID: String, slug: String, name: String) { self.clientID = clientID; self.slug = slug; self.name = name }
+
+    /// The Info.plist key with a dictionary of `clientID`, `slug` and `name`. The build writes it, so no source names the app.
+    public static let infoKey = "AccountsGitHubApp"
+    /// nil: this build was made before the app was registered at GitHub.
+    public static func ofThisApp(_ bundle: Bundle = .main) -> GitHubApp? { read(bundle.object(forInfoDictionaryKey: infoKey)) }
+    static func read(_ info: Any?) -> GitHubApp? {
+        guard let d = info as? [String: String], let id = d["clientID"], let slug = d["slug"], let name = d["name"] else { return nil }
+        let a = GitHubApp(clientID: id, slug: slug, name: name)
+        return a.isReady ? a : nil
+    }
+    /// A build variable that was never filled in is no client id.
+    var isReady: Bool { !clientID.isEmpty && !clientID.contains("$(") && !slug.isEmpty }
+    /// GitHub's page on which the person lets the apps into their account, and later adds a repo.
+    public var reposPage: URL { URL(string: "https://github.com/apps/\(slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "")/installations/new")! }
+}
+
+/// GitHub's pages for things only the person can do there.
+public enum GitHubPages {
+    /// Where the person puts in the code.
+    public static let code = URL(string: "https://github.com/login/device")!
+    /// The list with "Revoke".
+    public static let signIns = URL(string: "https://github.com/settings/apps/authorizations")!
+    /// The tokens the person made: one with chosen repos, and the older kind.
+    public static let tokens = URL(string: "https://github.com/settings/personal-access-tokens")!
+    public static let oldTokens = URL(string: "https://github.com/settings/tokens")!
+    public static let newAccount = URL(string: "https://github.com/signup")!
+}
+
+/// Why GitHub gave nothing. Made from GitHub's one-word reason or the status: never its own sentences, which can repeat what was sent.
+public enum GitHubTrouble: Error, Equatable, Sendable, LocalizedError {
+    /// The person pressed Cancel at GitHub.
+    case denied
+    /// Nobody put the code in within its time.
+    case expired
+    /// This app is not registered at GitHub yet, or signing in with a code is off there: nothing the person did.
+    case notReady
+    case offline
+    case notSignedIn
+    /// The sign-in is over: not used for six months, or ended at GitHub.
+    case signInAgain
+    /// GitHub refused the token the person pasted.
+    case tokenRefused
+    /// GitHub has a bad moment, or wants fewer questions.
+    case busy
+    case odd(Int)
+    /// The answer came and could not be kept.
+    case notSaved
+
+    public var errorDescription: String? {
+        switch self {
+        case .denied: return "You said no at GitHub, so nothing was connected."
+        case .expired: return "The code ran out. A code works for 15 minutes."
+        case .notReady: return "Signing in to GitHub is not ready in this version of the app. An update brings it."
+        case .offline: return "GitHub cannot be reached. Is this device online?"
+        case .notSignedIn: return "Not signed in to GitHub."
+        case .signInAgain: return "GitHub asks you to sign in again."
+        case .tokenRefused: return "GitHub refused the token you pasted. It may have run out."
+        case .busy: return "GitHub is busy right now. Try again in a minute."
+        case .odd(let s): return "GitHub answered in a way this app does not know (\(s)). Try again."
+        case .notSaved: return "GitHub said yes, but it could not be saved on this device. Try again."
+        }
+    }
+}
+
+/// The way to GitHub, the clock and the waiting, so a test can play all three.
+struct GitHubWire: Sendable {
+    /// Status and body. It throws when nothing answered.
+    var send: @Sendable (URLRequest) async throws -> (Int, Data) = { r in
+        let (d, a) = try await GitHubWire.session.data(for: r)
+        return ((a as? HTTPURLResponse)?.statusCode ?? 0, d)
+    }
+    var now: @Sendable () -> Date = { Date() }
+    var sleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
+
+    /// No cache, no cookies: nothing of an answer reaches a file.
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil; c.httpCookieStorage = nil; c.httpShouldSetCookies = false; c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.timeoutIntervalForRequest = 20
+        return URLSession(configuration: c)
+    }()
+
+    /// A question of the sign-in. What is sent goes in the body: an address can end up in a log.
+    func ask<T: Decodable & Sendable>(_ path: String, _ values: [String: String], _ type: T.Type) async throws -> T {
+        var r = URLRequest(url: URL(string: "https://github.com/login/" + path)!)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var plain = CharacterSet.alphanumerics; plain.insert(charactersIn: "-._~")
+        r.httpBody = Data(values.sorted { $0.key < $1.key }.map { $0.key + "=" + ($0.value.addingPercentEncoding(withAllowedCharacters: plain) ?? "") }.joined(separator: "&").utf8)
+        let (status, data) = try await reach(r)
+        if let no = try? JSONDecoder().decode(Refusal.self, from: data) { throw Refused(why: no.error, interval: no.interval) }   // GitHub says no with a 200 too
+        guard status == 200, let v = try? JSONDecoder().decode(type, from: data) else { throw Self.trouble(status) }
+        return v
+    }
+    private struct Refusal: Decodable { let error: String; let interval: Double? }
+    struct Refused: Error { let why: String; let interval: Double? }
+
+    func get<T: Decodable & Sendable>(_ path: String, _ token: Secret, _ type: T.Type) async throws -> T {
+        var r = URLRequest(url: URL(string: "https://api.github.com/" + path)!)
+        r.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        r.setValue("Bearer " + token.reveal(), forHTTPHeaderField: "Authorization")
+        let (status, data) = try await reach(r)
+        if status == 401 { throw GitHubTrouble.tokenRefused }
+        guard status == 200, let v = try? JSONDecoder().decode(type, from: data) else { throw Self.trouble(status) }
+        return v
+    }
+    private func reach(_ r: URLRequest) async throws -> (Int, Data) {
+        do { return try await send(r) }
+        catch { if Task.isCancelled { throw CancellationError() }; throw GitHubTrouble.offline }   // never the system's error: it carries the request
+    }
+    private static func trouble(_ status: Int) -> GitHubTrouble { status == 403 || status == 429 || status >= 500 ? .busy : .odd(status) }
+}
+
+/// GitHub's answer when it gives a token.
+private struct Granted: Decodable {
+    let access_token: Secret
+    let expires_in: Double?
+    let refresh_token: Secret?
+    let refresh_token_expires_in: Double?
+    func account(_ login: String, now: Date) -> GitHubAccount {
+        GitHubAccount(login: login, kind: .app, token: access_token, tokenEnds: expires_in.map { now + $0 }, refresh: refresh_token, refreshEnds: refresh_token_expires_in.map { now + $0 })
+    }
+}
+
+extension GitHubAccount {
+    /// Signed in once, and only a new sign-in helps now. The name stays, so the page can say whose it was.
+    func isOver(_ now: Date) -> Bool {
+        guard kind == .app, let ends = tokenEnds, ends <= now else { return false }
+        return refresh == nil || refreshEnds.map { $0 <= now } == true
+    }
+    mutating func end() { refresh = nil; refreshEnds = nil; tokenEnds = .distantPast }
+}
+
+// MARK: the token
+
+extension Accounts {
+    /// The token for a call to GitHub. Ask for it before every call and never keep it: a renewal in another app ends the old
+    /// one at once. When GitHub answers a call with 401, ask again with `refused:` and do the call once more; only if this
+    /// throws is the person needed.
+    public func githubToken(refused: Secret? = nil) async throws -> Secret {
+        guard use(.github), let a = try stored() else { throw GitHubTrouble.notSignedIn }
+        if a.kind == .pasted {
+            if a.token == refused { refusedToken = refused; throw GitHubTrouble.tokenRefused }
+            return a.token
+        }
+        // five minutes before the end, so a call begun now is still answered
+        if a.token != refused, a.tokenEnds.map({ $0 > gitHubWire.now() + 300 }) ?? true { return a.token }
+        if let r = renewing { return try await r.value }
+        let t = Task { try await self.renew(a, refused: a.token == refused) }
+        renewing = t
+        defer { renewing = nil }
+        return try await t.value
+    }
+
+    private func stored() throws -> GitHubAccount? {
+        let a = try load(.github, GitHubAccount.self)
+        if github != a { github = a }
+        return a
+    }
+
+    /// Two apps may do this in the same second, and a refresh token works once: the loser waits for what the winner writes.
+    private func renew(_ a: GitHubAccount, refused: Bool) async throws -> Secret {
+        let now = gitHubWire.now(), alive = !refused && a.tokenEnds.map { $0 > now } ?? true
+        guard let refresh = a.refresh, a.refreshEnds.map({ $0 > now }) ?? true else {
+            if alive { return a.token }
+            try over(a); throw GitHubTrouble.signInAgain
+        }
+        guard let app = gitHubApp, app.isReady else { if alive { return a.token }; throw GitHubTrouble.notReady }
+        let new: Granted
+        let held = KeepAwake(); defer { held.end() }   // an app put to sleep between GitHub's answer and the keychain would lose the sign-in
+        do { new = try await gitHubWire.ask("oauth/access_token", ["client_id": app.clientID, "grant_type": "refresh_token", "refresh_token": refresh.reveal()], Granted.self) }
+        catch let no as GitHubWire.Refused {
+            // GitHub does not list its reasons here ("bad_refresh_token" is the one it gives): only one about the token ends the sign-in
+            guard no.why == "access_denied" || no.why.contains("_token") || no.why == "invalid_grant" else {
+                if alive { return a.token }
+                throw ["incorrect_client_credentials", "device_flow_disabled", "Not Found"].contains(no.why) ? GitHubTrouble.notReady : .busy
+            }
+            for i in 0..<8 {
+                if i > 0 { try await gitHubWire.sleep(0.5) }
+                guard let there = try stored() else { throw GitHubTrouble.notSignedIn }
+                if there.token != a.token { return there.token }
+            }
+            try over(a)
+            throw GitHubTrouble.signInAgain
+        } catch { if alive { return a.token }; throw error }
+
+        guard let there = try? load(.github, GitHubAccount.self) ?? nil else { throw GitHubTrouble.notSignedIn }   // signed out in another app meanwhile
+        if there.token != a.token { github = there; return there.token }                                         // signed in anew there
+        let next = new.account(there.login, now: gitHubWire.now())
+        try await keep(next)
+        return next.token
+    }
+    private func over(_ a: GitHubAccount) throws {
+        guard var there = try stored(), there.token == a.token, !there.isOver(gitHubWire.now()) || there.refresh != nil else { return }
+        there.end()
+        try putGitHub(there)
+    }
+    /// The old token is dead by now, so this one must be kept: a keychain with a bad moment gets three tries.
+    private func keep(_ a: GitHubAccount) async throws {
+        for i in 0..<3 {
+            if i > 0 { try await gitHubWire.sleep(0.3) }
+            if (try? putGitHub(a)) != nil { return }
+        }
+        throw GitHubTrouble.notSaved
+    }
+    fileprivate func signedIn(_ g: Granted) async throws { refusedToken = nil; try await keep(g.account("", now: gitHubWire.now())); settleOld(.github) }
+    fileprivate func name(_ login: String, for token: Secret) { if var a = try? stored(), a.token == token, a.login != login { a.login = login; try? putGitHub(a) } }
+}
+
+/// The system lets the app finish when it goes to the background.
+private final class KeepAwake: @unchecked Sendable {
+    private let done = DispatchSemaphore(value: 0)
+    init() {
+        #if os(iOS)
+        let done = done
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "sign-in") { expired in if expired { done.signal() } else { done.wait() } }
+        #endif
+    }
+    func end() { done.signal() }
+}
+
+// MARK: signing in
+
+/// The GitHub card's knowledge, and the sign-in with a code: the app shows a code, the person puts it in at GitHub, and the
+/// token comes here by itself. No password and no token is ever typed in an app.
+@MainActor @Observable
+public final class GitHubSignIn {
+    public enum Step: Equatable, Sendable {
+        case none
+        /// Getting a code.
+        case asking
+        /// The code to put in at GitHub, until `ends`.
+        case code(String, URL, ends: Date)
+        case failed(GitHubTrouble)
+        case done
+    }
+    /// Where a sign-in is.
+    public private(set) var step = Step.none
+    /// Whether the apps are let into the account at GitHub, once asked. false: signed in, and no repo is open to them yet.
+    public private(set) var letIn: Bool?
+    /// The account could not be looked at just now: what is here stays.
+    public private(set) var silent: GitHubTrouble?
+
+    public let accounts: Accounts
+    @ObservationIgnored private var run: Task<Void, Never>?
+    @ObservationIgnored private var looking = false
+
+    public init(_ accounts: Accounts) { self.accounts = accounts }
+
+    /// What the card shows.
+    public enum Card: Equatable, Sendable {
+        /// Nothing here, and this build cannot sign in.
+        case notReady
+        case out
+        /// Signed in with a code. The name is empty until GitHub was asked.
+        case signedIn(String)
+        /// It was signed in and GitHub wants the person again.
+        case over(String)
+        /// A token the person made. `everywhere`: the older kind, which reaches every repo of theirs.
+        case pasted(String, refused: Bool, everywhere: Bool)
+    }
+    public var card: Card {
+        guard let a = accounts.github else { return canSignIn ? .out : .notReady }
+        if a.kind == .pasted { return .pasted(a.login, refused: accounts.refusedToken == a.token, everywhere: a.token.reveal().hasPrefix("ghp_")) }
+        return a.isOver(accounts.gitHubWire.now()) ? .over(a.login) : .signedIn(a.login)
+    }
+    public var canSignIn: Bool { accounts.gitHubApp?.isReady == true }
+
+    /// Gets a code and waits until the person has put it in. A second call while one runs begins anew.
+    public func start() {
+        run?.cancel()
+        guard let app = accounts.gitHubApp, app.isReady else { step = .failed(.notReady); return }
+        step = .asking
+        run = Task { [weak self] in
+            let end = await self?.signIn(app)
+            guard let self, !Task.isCancelled, let end else { return }
+            self.step = end
+            if end == .done { await self.look() }
+        }
+    }
+    /// The person closed the sheet: the code is forgotten here and runs out at GitHub.
+    public func stop() { run?.cancel(); run = nil; step = .none }
+
+    private struct Code: Decodable { let device_code: Secret; let user_code: String; let verification_uri: String?; let expires_in: Double?; let interval: Double? }
+
+    private func signIn(_ app: GitHubApp) async -> Step? {
+        let wire = accounts.gitHubWire
+        let held = KeepAwake(); defer { held.end() }      // the person is in the browser: the answer is fetched there as long as the system allows
+        do {
+            // offline_access: a token that ends and renews itself, however the app is set at GitHub
+            let c = try await wire.ask("device/code", ["client_id": app.clientID, "scope": "offline_access"], Code.self)
+            if Task.isCancelled { return nil }
+            let ends = wire.now() + (c.expires_in ?? 900)
+            var page = GitHubPages.code
+            if let u = c.verification_uri.flatMap(URL.init(string:)), u.scheme == "https", u.host == "github.com" { page = u }
+            step = .code(c.user_code, page, ends: ends)
+            var pause = max(c.interval ?? 5, 1)
+            while true {
+                try await wire.sleep(pause)
+                guard wire.now() < ends else { return .failed(.expired) }
+                do {
+                    let g = try await wire.ask("oauth/access_token", ["client_id": app.clientID, "device_code": c.device_code.reveal(), "grant_type": "urn:ietf:params:oauth:grant-type:device_code"], Granted.self)
+                    if Task.isCancelled { return nil }
+                    try await accounts.signedIn(g)
+                    return .done
+                } catch let no as GitHubWire.Refused {
+                    switch no.why {
+                    case "authorization_pending": break
+                    case "slow_down": pause = max(no.interval ?? 0, pause + 5)
+                    default: throw no
+                    }
+                } catch GitHubTrouble.offline { }      // the person is in the browser and the app sleeps, or the Wi-Fi blinks: the code still counts
+                catch GitHubTrouble.busy { pause += 5 }
+            }
+        } catch let no as GitHubWire.Refused {
+            switch no.why {
+            case "access_denied": return .failed(.denied)
+            case "expired_token", "incorrect_device_code", "bad_verification_code": return .failed(.expired)
+            default: return .failed(.notReady)          // the client id or the app's own settings at GitHub
+            }
+        } catch let t as GitHubTrouble { return .failed(t) }
+        catch { return Task.isCancelled ? nil : .failed(.notSaved) }
+    }
+
+    /// Asks GitHub whose account this is and whether the apps are let in. Call it when the card appears and when the app
+    /// comes back to the front. It never costs the person their sign-in: with no answer everything stays.
+    public func look() async {
+        guard !looking, let a = accounts.github, a.kind == .pasted || !a.isOver(accounts.gitHubWire.now()) else { return }
+        looking = true; defer { looking = false }
+        do {
+            struct Who: Decodable { let login: String }
+            struct Installed: Decodable { let total_count: Int }
+            let (who, token) = try await get("user", Who.self)
+            accounts.name(who.login, for: token)
+            if a.kind == .app { letIn = try await get("user/installations?per_page=1", Installed.self).0.total_count > 0 } else { letIn = nil }
+            silent = nil
+            if accounts.refusedToken == token { accounts.refusedToken = nil }
+        } catch let t as GitHubTrouble { silent = [.signInAgain, .tokenRefused, .notSignedIn].contains(t) ? nil : t }   // those three the card says itself
+        catch {}
+    }
+    /// One question with the token, asked once more with a renewed one when GitHub refuses it.
+    private func get<T: Decodable & Sendable>(_ path: String, _ type: T.Type) async throws -> (T, Secret) {
+        let t = try await accounts.githubToken()
+        do { return (try await accounts.gitHubWire.get(path, t, type), t) }
+        catch GitHubTrouble.tokenRefused {
+            let n = try await accounts.githubToken(refused: t)
+            return (try await accounts.gitHubWire.get(path, n, type), n)
+        }
+    }
+
+    /// Out of every app of the team on this device. GitHub's own list keeps the sign-in until the person ends it there.
+    public func signOut() throws { stop(); try accounts.signOutGitHub(); letIn = nil; silent = nil }
+}

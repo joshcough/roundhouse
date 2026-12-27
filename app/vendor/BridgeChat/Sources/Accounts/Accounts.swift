@@ -4,7 +4,7 @@ import Observation
 /// The sign-ins every app of the team shares on one device: the AI key, GitHub and the Macs, and this app's own switch for
 /// each. Make one per app, with `AccountsStores.forThisApp()`, and call `moveIn` once at the start.
 ///
-/// GitHub's sign-in and repos, and the joining of the Macs with an app's own list, are built on this in later steps.
+/// GitHub's sign-in and the renewing of its token are in GitHub.swift.
 @MainActor @Observable
 public final class Accounts {
     public enum State: Equatable, Sendable {
@@ -16,7 +16,7 @@ public final class Accounts {
     }
 
     public private(set) var ai: AIAccount?
-    public private(set) var github: GitHubAccount?
+    public internal(set) var github: GitHubAccount?
     public private(set) var macs = MacSet()
     /// The person's other AI server, beside the Macs.
     public private(set) var server: ServerAccount?
@@ -34,6 +34,15 @@ public final class Accounts {
     public internal(set) var different: [OldDifference] = []
 
     public let words: AppWords
+    /// This app's name at GitHub, for signing in and for renewing. Set it once at the start; nil or without a client id:
+    /// nothing asks GitHub for a sign-in, and a pasted token works all the same.
+    @ObservationIgnored public var gitHubApp: GitHubApp?
+    /// How GitHub is reached; tests play it.
+    @ObservationIgnored var gitHubWire = GitHubWire()
+    /// One renewal at a time in this app, whoever asks.
+    @ObservationIgnored var renewing: Task<Secret, Error>?
+    /// The pasted token GitHub refused, as long as it is the one in use.
+    var refusedToken: Secret?
     let defaults: UserDefaults
     @ObservationIgnored private(set) var store: AccountsStore
     @ObservationIgnored private let notice: AccountsNotice?
@@ -173,7 +182,7 @@ public final class Accounts {
     public func removeServer() throws { try clear(.server); server = nil }
 
     /// A token the person made at GitHub and pasted in this app.
-    public func savePastedGitHub(_ token: Secret) throws { try putGitHub(GitHubAccount(login: "", kind: .pasted, token: token)); settleOld(.github) }
+    public func savePastedGitHub(_ token: Secret) throws { refusedToken = nil; try putGitHub(GitHubAccount(login: "", kind: .pasted, token: token)); settleOld(.github) }
     func putGitHub(_ a: GitHubAccount) throws { try save(.github, a); github = a }
     /// Takes GitHub out of every app. GitHub itself still lists the sign-in until the person revokes it there.
     public func signOutGitHub() throws { try clear(.github); github = nil; settleOld(.github) }

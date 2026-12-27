@@ -227,6 +227,25 @@ final class GitHubTests: XCTestCase {
 
     // MARK: a pasted token, and out
 
+    /// To-do #3588: the keychain has a bad moment right after GitHub took the old refresh token. That is not "signed out".
+    func testARenewalIsKeptWhenTheKeychainCannotBeReadRightAfterIt() async throws {
+        final class Hiccup: AccountsStore, @unchecked Sendable {
+            let inner: MemoryAccountsStore; var good = Int.max
+            init(_ s: MemoryAccountsStore) { inner = s }
+            func read(_ s: AccountSlot) throws -> Data? { if s == .github { good -= 1; if good < 0 { throw AccountsError.locked } }; return try inner.read(s) }
+            func write(_ s: AccountSlot, _ d: Data) throws { try inner.write(s, d) }
+            func remove(_ s: AccountSlot) throws { try inner.remove(s) }
+        }
+        _ = await signedIn()
+        let h = Hiccup(store), n = "github-test-\(UUID().uuidString)"; suites.append(n)
+        let a = Accounts(store: h, words: AppWords(app: "One", suite: "Test"), defaults: UserDefaults(suiteName: n)!, notice: nil)
+        a.gitHubWire = hub.wire; a.gitHubApp = GitHubApp(clientID: "id1", slug: "test-apps", name: "Test Apps")
+        late(); h.good = 1
+        let t = try await a.githubToken()
+        XCTAssertTrue(hub.goodTokens.contains(t.reveal())); h.good = .max; a.reload()
+        XCTAssertEqual(a.github?.token, t); XCTAssertEqual(a.github?.login, "someone"); XCTAssertTrue(hub.goodRefresh.contains(a.github?.refresh?.reveal() ?? ""))
+    }
+
     func testAPastedTokenGetsItsNameAndSaysWhenItIsRefused() async throws {
         hub.goodTokens = ["github_pat_secret"]; installedNone()
         let a = app(); a.moveIn(OldItems([.gitHub("token", token: { "github_pat_secret" })]))

@@ -342,6 +342,20 @@ final class SharedMacsTests: XCTestCase {
         for s in ["{}", #"{"bridge":""}"#, #"{"bridge":7}"#, "no"] { XCTAssertNil(SharedMacs.bridgeID(status: Data(s.utf8))) }
     }
 
+    /// To-do #3588: iOS started the app while the device was locked. Its own list reads as nothing known, not as "no Macs".
+    func testALockedStartJoinsNothingAndTheUnlockDoes() async throws {
+        let one = app("One", at: "http://desk:8788").launch(), two = app("Two", at: "http://office:8788").launch()
+        one.profiles.addDirect(name: "Studio", url: "http://studio:8788", token: "s"); await settle(); two.macs.join(); one.macs.join()
+        let list = one.list.saved, before = try records(), book = one.defaults.data(forKey: SharedMacs.bookKey)
+        one.list.locked = true
+        one.launch(); one.macs.join(); await settle()
+        XCTAssertEqual(one.list.saved, list); XCTAssertEqual(try records(), before); XCTAssertEqual(one.defaults.data(forKey: SharedMacs.bookKey), book)
+        later(); two.profiles.remove(try XCTUnwrap(two.mac("http://studio:8788")).id); await settle()
+        one.list.locked = false; one.profiles.readAgain(); await settle()
+        XCTAssertEqual(one.urls, ["http://desk:8788", "http://office:8788"], "joined at the unlock, with what happened meanwhile")
+        XCTAssertEqual(try records().macs.count, 2)
+    }
+
     func testAnAppWithoutSharingIsAsBefore() {
         let a = app("Alone", at: "http://desk:8788"), p = BridgeProfiles(store: a.list, defaults: a.defaults, link: PhoneLink(store: a.pairing))
         p.addDirect(name: "Studio", url: "http://studio:8788"); p.remove(p.profiles[0].id)
@@ -351,7 +365,8 @@ final class SharedMacsTests: XCTestCase {
 
 private final class ListStore: BridgeProfileStore {
     var saved: BridgeProfileList?
-    func load() -> BridgeProfileList? { saved }
+    var locked = false
+    func load() throws -> BridgeProfileList? { if locked { throw AccountsError.locked }; return saved }
     func save(_ l: BridgeProfileList) throws { saved = l }
 }
 private final class PairStore: PhoneLinkStore {

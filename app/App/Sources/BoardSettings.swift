@@ -188,7 +188,7 @@ enum BoardSettings {
     /// The same for the live profile now.
     @MainActor static func road() -> [String: Any] {
         if DemoMode.isLive() { return ["kind": "road", "road": "demo", "host": ""] }   // the header says Demo
-        let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().load() != nil, road = NativeRelay.shared.road
+        let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().isPaired, road = NativeRelay.shared.road
         return Self.road(mode: mode, paired: paired, inUse: road.road, guess: road.guess(mode, paired: paired), host: BoardShell.relayConfig().baseURL.host,
                          net: road.network, tried: road.lastDirectTry)
     }

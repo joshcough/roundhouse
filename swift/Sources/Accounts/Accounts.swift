@@ -124,7 +124,7 @@ public final class Accounts {
             do { set(try load(slot, type)) }
             catch AccountsError.locked { locked = true }   // what is on the screen stays
             catch AccountsError.unreadable { unreadable.insert(slot); set(nil) }
-            catch {}                                       // a keychain hiccup: what was read before stays
+            catch { locked = true }                        // a keychain hiccup: the same, never "nothing there"
         }
         take(.ai, AIAccount.self) { if ai != $0 { ai = $0 } }
         take(.github, GitHubAccount.self) { if github != $0 { github = $0 } }

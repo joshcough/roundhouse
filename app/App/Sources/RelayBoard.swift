@@ -14,17 +14,17 @@ enum RelayBoard {
 
     /// The live profile's road (to-do #477; BridgeChat BridgeRoad): Automatic, Address only or Relay only.
     nonisolated static func mode(defaults: UserDefaults = .standard) -> RoadMode {
-        RoadMode.live(defaults: defaults, relayKey: key, paired: KeychainPhoneLinkStore().load() != nil)
+        RoadMode.live(defaults: defaults, relayKey: key, paired: KeychainPhoneLinkStore().isPaired)
     }
     /// Whether the relay can carry the board (paired, and not "Address only"): the window shows the board even when the
     /// address does not answer here.
     nonisolated static func ready(defaults: UserDefaults = .standard) -> Bool {
-        KeychainPhoneLinkStore().load() != nil && mode(defaults: defaults) != .direct
+        KeychainPhoneLinkStore().isPaired && mode(defaults: defaults) != .direct
     }
     /// Whether the board goes through the relay now (read without the main actor: the window's decision). Automatic says
     /// what the address did last, without waiting.
     nonisolated static func on(defaults: UserDefaults = .standard) -> Bool {
-        let paired = KeychainPhoneLinkStore().load() != nil
+        let paired = KeychainPhoneLinkStore().isPaired
         return NativeRelay.shared.road.guess(RoadMode.live(defaults: defaults, relayKey: key, paired: paired), paired: paired) == .relay
     }
 
@@ -65,7 +65,7 @@ enum RelayBoard {
     /// bridge's address. Called once at launch.
     static func installNative() {
         // BridgeChat's one relay road, shared with every app (to-do #349), on the live profile's road (to-do #477)
-        NativeRelay.shared.install(link: link, mode: { mode() }, paired: { KeychainPhoneLinkStore().load() != nil })
+        NativeRelay.shared.install(link: link, mode: { mode() }, paired: { KeychainPhoneLinkStore().isPaired })
     }
 
     /// How often the shell's status pump reads the bridge's status through the relay (push registration, the badge):

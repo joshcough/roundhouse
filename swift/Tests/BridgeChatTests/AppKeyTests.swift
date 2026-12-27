@@ -51,6 +51,21 @@ final class AppKeyTests: XCTestCase {
         XCTAssertEqual(net.seen.last?.url, "http://100.64.0.10:8790/v1/app-key")
     }
 
+    /// To-do #3588: a key that cannot be read now is no reason to pair again.
+    func testAKeyThatCannotBeReadIsNotPairedOver() async {
+        final class Locked: AppKeyStore, @unchecked Sendable {
+            var sets = 0
+            func key(for bridge: String) throws -> String? { throw AIKeyError(status: errSecInteractionNotAllowed) }
+            func set(_ key: String?, for bridge: String) { sets += 1 }
+        }
+        let store = Locked(), net = PairBridge(), k = BridgeAppKey(); BridgeAppKey.store = store
+        await k.ensure(client(net), decideUrl: nil)
+        XCTAssertEqual(net.seen.count, 0); XCTAssertEqual(store.sets, 0)
+        BridgeAppKey.store = MemoryAppKeyStore()
+        await k.ensure(client(net), decideUrl: nil)
+        XCTAssertEqual(net.seen.count, 2, "the next poll looks again, at once")
+    }
+
     func testPairedOffOrRefusedAsksNoMore() async {
         let paired = PairBridge(); paired.state = #"{"paired":true,"pairing":"mac-confirm"}"#
         await BridgeAppKey().ensure(client(paired), decideUrl: nil)

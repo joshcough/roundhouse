@@ -61,6 +61,7 @@ xcodebuild -project RoundhouseChat.xcodeproj -scheme RoundhouseChatProd -configu
 # the archived (signed) .app itself, before anything is exported or uploaded
 APP="$ARCHIVE/Products/Applications/RoundhouseChatProd.app"
 ../tools/check-release.sh $STORE --app "$APP"
+../tools/check-groups.sh "$APP"
 GOT="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")"
 [ "$GOT" = "$BUILD" ] || { echo "the archive's build number is \"$GOT\", not $BUILD" >&2; exit 1; }
 EXPORT_OPTS=build/ExportOptions.plist

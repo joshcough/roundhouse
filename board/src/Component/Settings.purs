@@ -386,15 +386,15 @@ transcriptSection v =
             , HH.p [ cls [ "dim", "settings-note" ], testId "board.transcriptLine" ] [ HH.text (if v.transcript.line == "" then "Checking…" else v.transcript.line) ]
             , HH.div [ cls [ "settings-actions" ] ]
                 ( [ HH.button
-                    [ cls [ "send" ]
-                    , HP.type_ HP.ButtonButton
-                    , HE.onClick \_ -> SaveTranscript false
-                    , HP.disabled v.transcript.busy
-                    , testId "board.transcriptSave"
-                    ]
-                    [ HH.text (if v.transcript.busy then "Saving…" else "Save transcript") ]
+                      [ cls [ "send" ]
+                      , HP.type_ HP.ButtonButton
+                      , HE.onClick \_ -> SaveTranscript false
+                      , HP.disabled v.transcript.busy
+                      , testId "board.transcriptSave"
+                      ]
+                      [ HH.text (if v.transcript.busy then "Saving…" else "Save transcript") ]
                   ]
-                  <> (if v.transcript.saved then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SaveTranscript true, HP.disabled v.transcript.busy, testId "board.transcriptWhole" ] [ HH.text "Save whole conversation" ] ] else [])
+                    <> (if v.transcript.saved then [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> SaveTranscript true, HP.disabled v.transcript.busy, testId "board.transcriptWhole" ] [ HH.text "Save whole conversation" ] ] else [])
                 )
             ]
               <> maybe []
@@ -785,22 +785,31 @@ codeHostSection v = { id: "codehost", title: "", body: [ HH.div [ cls [ "setting
     | otherwise =
         [ HH.div [ cls [ "settings-add" ], testId "board.gitlabHost" ]
             ( [ HH.label [ cls [ "settings-add-label" ], HP.for "gitlab-host" ] [ HH.text "GitLab host" ]
-            , HH.div [ cls [ "settings-add-row", "settings-add-wrap" ] ]
-                [ HH.input
-                    [ HP.id "gitlab-host", cls [ "settings-input" ], HP.type_ HP.InputText, HP.value gitlabText, HP.placeholder "gitlab.example.com"
-                    , HP.attr (HH.AttrName "autocomplete") "off", HP.attr (HH.AttrName "autocapitalize") "off", HP.attr (HH.AttrName "spellcheck") "false", HP.attr (HH.AttrName "inputmode") "url"
-                    , HE.onValueInput GitlabHostInput, HE.onKeyDown (\k -> if KE.key k == "Enter" then GitlabHostCheck else GitlabHostInput gitlabText)
-                    , HP.attr (HH.AttrName "aria-describedby") "gitlab-host-note", HP.attr (HH.AttrName "aria-invalid") (if isJust v.gitlabHost.error then "true" else "false")
-                    , testId "board.gitlabHostInput"
-                    ]
-                , HH.button [ cls [ "chip", "settings-add-btn" ], HP.type_ HP.ButtonButton, HP.disabled v.gitlabHost.checking, HE.onClick \_ -> GitlabHostCheck, testId "board.gitlabHostCheck" ] [ HH.text (if v.gitlabHost.checking then "Checking…" else "Save and check") ]
-                ]
+              , HH.div [ cls [ "settings-add-row", "settings-add-wrap" ] ]
+                  [ HH.input
+                      [ HP.id "gitlab-host"
+                      , cls [ "settings-input" ]
+                      , HP.type_ HP.InputText
+                      , HP.value gitlabText
+                      , HP.placeholder "gitlab.example.com"
+                      , HP.attr (HH.AttrName "autocomplete") "off"
+                      , HP.attr (HH.AttrName "autocapitalize") "off"
+                      , HP.attr (HH.AttrName "spellcheck") "false"
+                      , HP.attr (HH.AttrName "inputmode") "url"
+                      , HE.onValueInput GitlabHostInput
+                      , HE.onKeyDown (\k -> if KE.key k == "Enter" then GitlabHostCheck else GitlabHostInput gitlabText)
+                      , HP.attr (HH.AttrName "aria-describedby") "gitlab-host-note"
+                      , HP.attr (HH.AttrName "aria-invalid") (if isJust v.gitlabHost.error then "true" else "false")
+                      , testId "board.gitlabHostInput"
+                      ]
+                  , HH.button [ cls [ "chip", "settings-add-btn" ], HP.type_ HP.ButtonButton, HP.disabled v.gitlabHost.checking, HE.onClick \_ -> GitlabHostCheck, testId "board.gitlabHostCheck" ] [ HH.text (if v.gitlabHost.checking then "Checking…" else "Save and check") ]
+                  ]
               ]
                 <> result
                 <>
                   [ case v.gitlabHost.error of
-                Just e -> HH.p [ cls [ "settings-warn", "settings-add-error" ], HP.id "gitlab-host-note", HP.attr (HH.AttrName "role") "alert", testId "board.gitlabHostError" ] [ HH.text e ]
-                Nothing -> HH.div [ cls [ "dim", "bridge-note" ], HP.id "gitlab-host-note" ] [ HH.text (if picking then "glab is signed in to more than one host: type the one this bridge uses. glab is GitLab's command-line tool on the Mac; this bridge uses its sign-in." else "Where your GitLab lives, like gitlab.example.com. Leave it empty to use the host glab is signed in to. glab is GitLab's command-line tool on the Mac; this bridge uses its sign-in.") ]
+                      Just e -> HH.p [ cls [ "settings-warn", "settings-add-error" ], HP.id "gitlab-host-note", HP.attr (HH.AttrName "role") "alert", testId "board.gitlabHostError" ] [ HH.text e ]
+                      Nothing -> HH.div [ cls [ "dim", "bridge-note" ], HP.id "gitlab-host-note" ] [ HH.text (if picking then "glab is signed in to more than one host: type the one this bridge uses. glab is GitLab's command-line tool on the Mac; this bridge uses its sign-in." else "Where your GitLab lives, like gitlab.example.com. Leave it empty to use the host glab is signed in to. glab is GitLab's command-line tool on the Mac; this bridge uses its sign-in.") ]
                   ]
             )
         ]

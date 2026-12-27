@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 
 /// The bridge's control routes. A 404 throws `.http(404, …)` so a caller can tell "no such route".
@@ -131,7 +132,7 @@ extension BridgeClient {
             return a.body
         }
         let (data, resp): (Data, URLResponse)
-        do { (data, resp) = try await URLSession.shared.data(for: req) } catch { throw Self.mapError(error) }
+        do { (data, resp) = try await PrivateWeb.session.data(for: req) } catch { throw Self.mapError(error) }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw BridgeError.http(status, status == 404 ? "no such image" : nil) }
         return data

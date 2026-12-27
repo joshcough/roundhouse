@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 
 public protocol ChatTransport: Sendable {
@@ -9,12 +10,11 @@ public struct URLSessionTransport: ChatTransport {
     private let session: URLSession
 
     public init() {
-        let c = URLSessionConfiguration.default
+        let c = PrivateWeb.configuration()
         // Idle gap between bytes: Claude can stay silent well over a minute before its first delta.
         c.timeoutIntervalForRequest = 300
         // The bridge's own turn limit is 20 minutes.
         c.timeoutIntervalForResource = 25 * 60
-        c.waitsForConnectivity = false
         session = URLSession(configuration: c)
     }
 

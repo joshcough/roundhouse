@@ -25,8 +25,7 @@ test("the brief shape ends with 'record it in live and deploy' then live-merge's
 test("the worker records with live.sh --try (and its step for live-merge to tick), reports done, and does not wait on GitHub", () => {
   assert.match(shape, /tools\/live\.sh <repo> --try <branch> <head sha> --worktree <worktree> --step <the next step's number>/);
   assert.match(shape, /no whole suite follows;\s+GitHub's checks do/);
-  assert.match(shape, /^Tests: .*only the tests you wrote, once, then compile; the whole suite runs at night\./m);
-  assert.match(shape, /Never\s+a whole suite, quick or full: the nightly run finds what broke elsewhere/);
+  assert.match(shape, /^Tests: .*only the tests you wrote and any this brief names, once, then compile\. Never a whole suite, quick or full: it runs at night\./m);
   assert.match(shape, /tools\/live\.sh <repo> --build/);
   assert.match(shape, /report done now \(proof = the fast tier's output\)\. Then STOP: never wait on GitHub/);
   assert.match(shape, /no `gh run watch`, `gh pr checks --watch`, wait loop or background wait on CI, not even for main/);

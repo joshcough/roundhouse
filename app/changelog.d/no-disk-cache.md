@@ -1,0 +1,1 @@
+- The app no longer writes the token or key of a request to its web cache file, and deletes the files earlier versions left there at its next start (to-do #3622).

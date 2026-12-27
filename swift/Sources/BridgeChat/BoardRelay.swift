@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -218,13 +219,7 @@ public final class BoardRelay: Sendable {
     public init(config: @escaping @Sendable () -> BridgeConfig, viaRelay: ViaRelay? = nil) {
         self.config = config
         self.viaRelay = viaRelay
-        let c = URLSessionConfiguration.ephemeral
-        c.urlCache = nil
-        c.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        c.httpCookieStorage = nil
-        c.httpShouldSetCookies = false
-        c.urlCredentialStorage = nil
-        c.waitsForConnectivity = false
+        let c = PrivateWeb.configuration()
         c.timeoutIntervalForResource = Self.pictureTimeout
         session = URLSession(configuration: c, delegate: NoRedirects(), delegateQueue: nil)
     }

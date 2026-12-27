@@ -1,3 +1,4 @@
+import Accounts
 import Foundation
 import UIKit
 import BridgeChat
@@ -42,7 +43,7 @@ enum MacRun {
         var req = URLRequest(url: base.appendingPathComponent("v1/shot"))
         req.httpMethod = "POST"
         req.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
-        _ = try? await URLSession.shared.upload(for: req, from: data)
+        _ = try? await PrivateWeb.session.upload(for: req, from: data)
     }
 
     /// The key window as drawn, presented sheets included (ScreenCapture draws the root view only).

@@ -84,10 +84,8 @@ struct GitHubWire: Sendable {
     var now: @Sendable () -> Date = { Date() }
     var sleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
 
-    /// No cache, no cookies: nothing of an answer reaches a file.
     static let session: URLSession = {
-        let c = URLSessionConfiguration.ephemeral
-        c.urlCache = nil; c.httpCookieStorage = nil; c.httpShouldSetCookies = false; c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let c = PrivateWeb.configuration()
         c.timeoutIntervalForRequest = 20
         return URLSession(configuration: c)
     }()

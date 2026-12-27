@@ -2,7 +2,6 @@ import Accounts
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
-import UniformTypeIdentifiers
 #endif
 
 private extension GitHubTrouble {
@@ -291,7 +290,7 @@ struct GitHubSignInSheet: View, NightPage {
     #if canImport(UIKit)
     /// For this device only, and gone when the code is.
     private func copy(_ code: String) {
-        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: code]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(900)])
+        CopyText.put(code, for: 900)
         copied = true
     }
     #endif

@@ -29,6 +29,7 @@ export const TEXTS = [
   "Then:\n1. open the page\n2. press *Save*\n10) go home",
   `This one fails:\n${F}js\nfunction add(a, b) {\n  return a * b;   // **wrong**\n\n}\n${F}\nCan you look?`,
   `${F}\nnpm test\n${F}`,
+  `Look:\n${F}js\n${Array.from({length: 9}, (_, i) => `  line${i}();  // step ${i} *x* **y**${i % 4 ? "" : ", and more words, enough to wrap it"}`).join("\n")}\n${F}`,
   "Rename my_file_name.txt, 2 * 3 * 4 is 24, and look in src/*.js and lib/*.js",
   "A lone dash:\n- \nand 1. in a line",
   "$ npm test\n  PASS  one.test.mjs     (12 ms)\n  FAIL  two.test.mjs     **a**\n\n        expected   `b`\n- done",
@@ -48,7 +49,8 @@ const png = async name => { const s = await b.send("Page.captureScreenshot", {fo
 // what a copy of each bubble's words puts on the clipboard (the selection's own text, which is what the browser copies)
 const COPIES = `[...document.querySelectorAll(".bubble.mine:not(.pending) .text")].map(e => { const s = getSelection(); s.selectAllChildren(e); const t = s.toString(); s.removeAllRanges(); return t; })`;
 const SEEN = `[...document.querySelectorAll(".bubble.mine:not(.pending) .text")].map(e => [...e.querySelectorAll("strong, em, code, [role=listitem], a, img, b")].map(x => (x.localName === "div" ? x.className : x.localName) + ":" + (() => { const c = x.cloneNode(true); c.querySelectorAll(".mk").forEach(m => m.remove()); return c.textContent.trim(); })()))`;
-for (const [w, h, touch, box] of [[390, 844, true, true], [1024, 768, false, true], [1024, 768, false, false]]) {
+const UNDER = `[...document.querySelectorAll(".own .md-code")].flatMap(c => { const k = c.querySelector(".copy-btn").getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(c.querySelector("code")); return [...r.getClientRects()].filter(q => q.width && q.right > k.left && q.top < k.bottom && q.bottom > k.top); }).length`;
+for (const [w, h, touch, box] of [[390, 844, true, true], [1024, 768, true, true], [1024, 768, false, false]]) {
   const at = `${w} px, the box ${box ? "on" : "off"}`;
   await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: touch});
   await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
@@ -59,9 +61,10 @@ for (const [w, h, touch, box] of [[390, 844, true, true], [1024, 768, false, tru
   same(await js(COPIES), TEXTS, `${at}: every message copies as it was typed`);
   same(await js(SEEN), [
     ["strong:bold", "em:soft", "code:npm test"], ["bullet:milk", "bullet:eggs, the big box from the shop at the corner of the street", "strong:eggs", "bullet:brown ones", "bullet:bread"],
-    ["number:1. open the page", "number:2. press Save", "em:Save", "number:10) go home"], ["code:function add(a, b) {\n  return a * b;   // **wrong**\n\n}"], ["code:npm test"], [], [], [],
+    ["number:1. open the page", "number:2. press Save", "em:Save", "number:10) go home"], ["code:function add(a, b) {\n  return a * b;   // **wrong**\n\n}"], ["code:npm test"], ["code:" + TEXTS[5].split("\n").slice(2, -1).join("\n").trim()], [], [], [],
     ["a:https://example.com/a*b*c", "strong:github.com/a/b", "a:github.com/a/b"], ["code:a", "bullet:one", "bullet:two"],
   ], `${at}: the looks`);
+  same(await js(UNDER), 0, `${at}: no letter of code under its Copy button`);
   same(await js(`[window.ran ?? null, document.documentElement.scrollWidth <= innerWidth]`), [null, true], `${at}: nothing in a message is run, nothing is wider than the page`);
   await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: 2100, deviceScaleFactor: 1.5, mobile: touch}); await sleep(500); await png(`${w}-${box ? "on" : "off"}`); // all of it in one picture
 }

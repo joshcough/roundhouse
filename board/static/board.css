@@ -771,7 +771,7 @@ message-box .ln.code[data-info]::before { content: attr(data-info); content: att
 .own .own-block { margin: 4px 0; }
 .own .md .md-code { margin: 0; } .own .md-code pre { tab-size: 4; }
 .own .md-code pre[data-info]::before { content: attr(data-info); content: attr(data-info) / ""; display: block; color: var(--mark); font-family: var(--sans); font-size: 12px; }
-.own .md-code > .copy-btn { position: relative; float: right; margin: 4px 4px 4px 8px; user-select: none; -webkit-user-select: none; } .own .md .md-code pre { padding-right: 8px; } /* only the lines beside Copy are shorter: the rest of the code has the whole width, as in the box */
+.own .md .md-code > .copy-btn { position: relative; top: 0; right: 0; float: right; margin: 4px 4px 4px 8px; user-select: none; -webkit-user-select: none; } .own .md .md-code pre { padding-right: 8px; } /* only the lines beside Copy are shorter: the rest of the code has the whole width, as in the box */
 .box-offer { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .box-offer .chip, .box-offer .about-clear { min-height: 36px; min-width: 36px; }
 @media (pointer: coarse) { .box-offer .chip, .box-offer .about-clear { min-height: 44px; min-width: 44px; } }

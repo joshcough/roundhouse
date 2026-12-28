@@ -1,0 +1,1 @@
+- The privacy policy says that our apps on one device share the Macs you connect, through the device's keychain, how to turn that off, and that deleting the app leaves them there: delete them in Settings, Connection first.

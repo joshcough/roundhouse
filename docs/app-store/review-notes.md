@@ -66,13 +66,13 @@ before installing the bridge.
 
 ## Text for App Review Information > Notes
 
-Paste as is (4000 characters at most; this text is about 2000); the demo mode is in the build. The VPN paragraph
+Paste as is (4000 characters at most; this text is about 2500); the demo mode is in the build. The VPN paragraph
 answers App Review's automated VPN question (below):
 
 ```
 Roundhouse AI is the iPhone and iPad companion for Roundhouse, a free, open source tool (github.com/joshcough/roundhouse) that runs on the user's own Mac next to Claude Code, a command-line coding assistant. The app shows the Mac's coding agents, to-dos and pull requests, lets the user chat with the session on the Mac, and lets them Allow or Deny commands the agents ask to run.
 
-No account or sign-in exists.
+No account or sign-in exists. If another app of ours is on the same device, the two share the Macs the user connected, through the device's keychain (our own team's group; never sent to us, not in iCloud). Settings > Connection > "Share with my other apps" turns it off.
 
 To review without a Mac: on the first screen, tap "Try the demo". The app then runs a built-in demo bridge on the device with made-up data: chat with the session (it answers with sample replies), the Work, To do and MRs tabs, and a permission card (tap "Allow or deny in the app"; Allow asks for Face ID). Settings (the gear) shows the connection options a real user would use: a direct address on their network, or an end-to-end encrypted relay paired by scanning a QR code shown on their Mac.
 

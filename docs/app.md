@@ -68,6 +68,10 @@ relay elsewhere; "Which one to use" in the sheet still lets you pick Address onl
 on the network for an address to work (`--host 0.0.0.0` with a token). The Mac's list of paired devices is one line
 under the profiles that opens.
 
+**Share with my other apps** (under the profiles, on by default): apps built with the same package by the same team, on
+the same device, use the Macs you set up here, and Roundhouse uses theirs, with nothing to enter again. They are kept in
+the device's keychain, never in iCloud. Off: Roundhouse keeps its Macs to itself and the other apps keep the ones they have.
+
 ![Settings, Connection: a profile's card](images/settings-after.png) ![The sheet that edits it](images/settings-after-automatic.png)
 
 ## Lock Screen, Dynamic Island and widgets (iPhone)

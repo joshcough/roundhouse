@@ -677,7 +677,7 @@ itemView c = case c.it of
               Sent o -> [ status "Sent" "q-ok" ("Your answer: " <> o) ]
               Settled st -> [ status st.word st.cls st.line ]
             <> case q.error of
-              Just e | ask@[ _ ] <- askApproval (qid <> ".approve") e -> [ HH.div [ cls [ "send-error" ], testId (qid <> ".error") ] ([ HH.text (e <> ". ") ] <> ask) ] -- to-do #3653
+              Just e | ask@[ _, _ ] <- askApproval (qid <> ".approve") e -> [ HH.div [ cls [ "send-error" ], testId (qid <> ".error") ] ([ HH.text e ] <> ask) ] -- to-do #3653
               Just e -> [ HH.div [ cls [ "send-error" ], testId (qid <> ".error") ] [ HH.text ("Not sent: " <> e <> ". Tap an answer to try again.") ] ]
               Nothing -> []
         )

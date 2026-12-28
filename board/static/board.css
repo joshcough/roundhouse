@@ -3172,6 +3172,15 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
 /* Huge text in the narrowest lane: the bar gives its room to the words (the count says the same) */
 @container work-rows (max-width: 15em) { .slim > .slim-btn .pbar { display: none; } .row.slim > .slim-btn > .slim-facts { grid-column: 1 / -1; } .slim-facts { flex-wrap: wrap; } }
 @container work-rows (max-width: 480px) { .bg-jobs-hint { display: none; } }
-/* to-do #3653: "Ask for approval" beside the words of a tap that was not saved */
-.ask-approval { white-space: nowrap; flex: none; color: #7D95F0; }
+/* to-do #3653: "Ask for approval" under the words of a tap that was not saved (beside them in a toast), and what came of
+   it over any sheet, since Settings has the button too */
+.ask-approval { display: block; white-space: nowrap; flex: none; color: #7D95F0; }
+.toast[data-testid="board.approval"] { z-index: 95; }
+.q-error:has(.ask-approval) { color: var(--warn); font-size: 13px; }
+.board > .top .notice-line[data-ids^="not-approved"] .notice-text { white-space: normal; text-align: left; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.board > .top .notice-line[data-ids^="not-approved"] .notice-open[aria-expanded="true"] .notice-text { -webkit-line-clamp: none; }
 @media (pointer: coarse) { .ask-approval { min-height: 44px; } }
+@media (max-width: 500px) { /* open, the header's own line has the whole words and the button */
+  .board > .top .notices-list .notice-item[data-testid="board.notice.not-approved"]:first-child { display: none; }
+  .board > .top .notices-list:not(:has(.notice-item:not([data-testid="board.notice.not-approved"]))) { display: none; }
+}

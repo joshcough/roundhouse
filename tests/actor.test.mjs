@@ -213,7 +213,7 @@ test("a device that is not approved is told so in its owner's words, with a noti
   const said = await post("/v1/terminal", {text: "Yes", replyTo: {kind: "todo", id: row.id}});
   assert.deepEqual([said.status, said.json.notCounted], [200, "this iPhone is not approved on your Mac yet"], "the words arrive, the question stays open");
   const st = (await b.req("GET", "/v1/status", phone)).json, n = st.notices.find(x => x.id === "not-approved");
-  assert.equal(st.approved, false); assert.match(n.text, /^This iPhone is not approved on your Mac/); assert.deepEqual(n.action, {kind: "approve", label: "Ask for approval"});
+  assert.equal(st.approved, false); assert.match(n.text, /^This iPhone is not approved: answers do not count/); assert.deepEqual(n.action, {kind: "approve", label: "Ask for approval"});
   assert.ok(!(await b.keyed("GET", "/v1/status")).json.notices.some(x => x.id === "not-approved"), "never on the Mac's own board");
   assert.equal((await b.req("GET", "/v1/status", phone)).json.notices.find(x => x.id === "not-approved").since, n.since, "since when, whoever asks in between");
   assert.equal((await post("/v1/app-key", {}, APP)).status, 403);

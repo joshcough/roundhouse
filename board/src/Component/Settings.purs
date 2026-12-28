@@ -399,7 +399,7 @@ transcriptSection v =
                 )
             ]
               <> maybe []
-                ( \n -> [ HH.p [ cls [ if n.warn then "settings-warn" else "settings-fact" ], testId "board.transcriptNote", HP.attr (HH.AttrName "role") (if n.warn then "alert" else "status") ] ([ HH.text (n.text <> " ") ] <> askApproval "board.transcriptNote.approve" n.text) ]
+                ( \n -> [ HH.p [ cls [ if n.warn then "settings-warn" else "settings-fact" ], testId "board.transcriptNote", HP.attr (HH.AttrName "role") (if n.warn then "alert" else "status") ] ([ HH.text n.text ] <> askApproval "board.transcriptNote.approve" n.text) ]
                 )
                 v.transcript.note
           )
@@ -421,7 +421,7 @@ tabsSection v =
                 )
               <> hideRow
               <> [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Hidden on every device that uses this bridge." ] ]
-              <> maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], testId "board.hiddenTabsError", HP.attr (HH.AttrName "role") "alert" ] ([ HH.text ("Not changed: " <> e <> " ") ] <> askApproval "board.hiddenTabsError.approve" e) ]) v.tabsError
+              <> maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], testId "board.hiddenTabsError", HP.attr (HH.AttrName "role") "alert" ] ([ HH.text ("Not changed: " <> e) ] <> askApproval "board.hiddenTabsError.approve" e) ]) v.tabsError
           )
       ]
   }

@@ -97,7 +97,7 @@ import Bridge.MonadBridge (chatSeenPost) -- to-do #2424
 import Bridge.MonadBridge (pacePost, pacingPost, pacingPostBody) -- story #191; to-do #1952; story #505
 import Data.Argonaut.Core (toArray, toString) as J1007
 import Data.Array (mapMaybe, slice) as A1007
-import Data.Array (reverse)
+import Data.Array (drop, reverse)
 import Utils.Time (stamp)
 import Data.Array (tail) as A512
 import Bridge.MonadBridge (staleTodo) -- "Still want these?"; its own line, so other branches that edit the long import merge
@@ -1754,7 +1754,7 @@ openCards s = filter (\c -> not (elem c.id s.answered))
 
 -- | After a tick: "Done: <title> · Undo" for 8 s; a refused tick says why (the box is back as it was).
 toast :: forall w. State -> HH.HTML w Action
-toast s = case s.approval, s.starError of
+toast s = case s.approval, (s.starError >>= \e -> if maybe false (\t -> t.at > e.at) s.tickError then Nothing else Just e) of -- the newest refusal is the one said
   Just a, _ -> HH.div [ cls [ "toast", "toast-move" ], testId "board.approval", HP.attr (HH.AttrName "role") "status" ] [ HH.span_ [ HH.text a.text ] ]
   _, Just e -> badToast "board.starError" ("Star not saved: " <> e.text)
   _, _ -> toastRest s
@@ -1763,7 +1763,7 @@ toast s = case s.approval, s.starError of
 badToast :: forall w. String -> String -> HH.HTML w Action
 badToast id text = case Notices.askApproval (id <> ".approve") text of
   [] -> HH.div [ cls [ "toast", "bad" ], testId id, HP.attr (HH.AttrName "role") "status" ] [ HH.text text ]
-  button -> HH.div [ cls [ "toast", "toast-move", "bad" ], testId id, HP.attr (HH.AttrName "role") "status" ] ([ HH.span_ [ HH.text text ] ] <> button)
+  button -> HH.div [ cls [ "toast", "toast-move", "bad" ], testId id, HP.attr (HH.AttrName "role") "status" ] ([ HH.span_ [ HH.text (text <> ".") ] ] <> drop 1 button)
 
 toastRest :: forall w. State -> HH.HTML w Action
 toastRest s = case s.reactError, s.tickError, (if maybe false (\m -> maybe true (\u -> u.at <= m.at) s.undo) s.moveUndo then Nothing else s.undo >>= \u -> if any (\h -> h.id == u.id) s.holds && elem u.id s.openTodos then Nothing else Just u) of -- to-do #2475: a held row carries its own Undo; the toast takes over when it leaves
@@ -2037,7 +2037,7 @@ handleAction = case _ of
     -- on the state as it is now, never on `ad`: a tick answered meanwhile has added its hold (review: a row left under a resting pointer)
     if listHeld then H.modify_ \st -> st { holds = (TH.holdsTick true st.now st.holds).stay }
     else releaseHolds (\h -> not (null (TH.holdsTick false ad.now [ h ]).go))
-    H.modify_ $ settled \st -> keepProjects $ st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, shotSaid = if saidHeld then map (_ { at = st.now }) st.shotSaid else if maybe0 (_.at) st.shotSaid + Capture.lineMs < st.now then Nothing else st.shotSaid, captureSaid = if maybe0 (_.at) st.captureSaid + Capture.lineMs < st.now then Nothing else st.captureSaid, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + (if maybe false (isNotApproved <<< _.text) st.tickError then 20000.0 else 8000.0) < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, approval = if maybe0 (_.at) st.approval + (if maybe false _.wait st.approval then 100000.0 else 10000.0) < st.now then Nothing else st.approval, starError = if maybe0 (_.at) st.starError + (if maybe false (isNotApproved <<< _.text) st.starError then 20000.0 else 8000.0) < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
+    H.modify_ $ settled \st -> keepProjects $ st { rowNote = if maybe0 (_.at) st.rowNote + 8000.0 < st.now then Nothing else st.rowNote, shotSaid = if saidHeld then map (_ { at = st.now }) st.shotSaid else if maybe0 (_.at) st.shotSaid + Capture.lineMs < st.now then Nothing else st.shotSaid, captureSaid = if maybe0 (_.at) st.captureSaid + Capture.lineMs < st.now then Nothing else st.captureSaid, undo = if maybe0 (_.at) st.undo + 8000.0 < st.now then Nothing else st.undo, moveUndo = if held then map (_ { at = st.now }) st.moveUndo else if maybe0 (_.at) st.moveUndo + 15000.0 < st.now then Nothing else st.moveUndo, tickError = if maybe0 (_.at) st.tickError + 8000.0 < st.now then Nothing else st.tickError, reactError = if maybe0 (_.at) st.reactError + 8000.0 < st.now then Nothing else st.reactError, approval = if maybe0 (_.at) st.approval + (if maybe false _.wait st.approval then 100000.0 else 10000.0) < st.now then Nothing else st.approval, starError = if maybe0 (_.at) st.starError + 8000.0 < st.now then Nothing else st.starError, shotNote = if maybe0 (_.at) st.shotNote + 8000.0 < st.now then Nothing else st.shotNote }
     s <- H.get
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
@@ -2595,7 +2595,7 @@ handleAction = case _ of
       Just t -> do
         now <- liftEffect nowMs
         for_ (answerOf { key: s.outboxKey + 1, id, option: o, question: questionWords t.title, reply: replyBody { kind: "todo", id, ref: "", snippet: "" }, at: now } s.outbox) \a -> do
-          st' <- H.modify \st -> st { outbox = st.outbox <> [ a ], outboxKey = a.key, qPickError = Nothing }
+          st' <- H.modify \st -> st { outbox = st.outbox <> [ a ], outboxKey = a.key, qPickError = Nothing, approval = Nothing }
           saveOutbox st'
           readHere
           when st'.atBottom toBottom
@@ -2624,7 +2624,7 @@ handleAction = case _ of
           round [ PollTodos ]
         -- a note row: his own message replying to the row with the option (the board's send), which ticks it as answered
         Nothing -> do
-          H.modify_ _ { qPicking = cons t.id s.qPicking, qPickError = Nothing }
+          H.modify_ _ { qPicking = cons t.id s.qPicking, qPickError = Nothing, approval = Nothing }
           r <- sendReply pk.option "todo" t.id
           case r of
             Right a | Just w <- notCounted a -> do
@@ -3228,7 +3228,7 @@ handleAction = case _ of
     now <- liftEffect nowMs
     H.modify_ _ { approval = Just { text: a.text, at: now, wait: false } }
     when a.ok do
-      H.modify_ _ { qPickError = Nothing }
+      H.modify_ \st -> st { qPickError = Nothing, tabsError = Nothing, rowNote = Nothing, transcript = st.transcript { note = Nothing } } -- what was refused for this is said no more
       round [ PollStatus ]
   NativeEvent e | Just c <- decodeCardsEvent (Native.eventDetail e) -> H.modify_ _ { cardsAt = c } -- to-do #3071
   NativeEvent e | Just sh <- decodeShellEvent (Native.eventDetail e) -> do -- to-do #352: the app's profiles and switches
@@ -3377,7 +3377,7 @@ handleAction = case _ of
       r <- getJson ("../v1/board/transcript?rows=1&tz=" <> show z <> (if m.after == "" then "" else "&after=" <> m.after))
       now <- liftEffect nowMs
       note <- case r of
-        Left e -> pure { text: "Not saved: " <> errorText e <> (if isNotApproved (errorText e) then "." else ". Try again in a moment."), warn: true }
+        Left e -> pure { text: "Not saved: " <> errorText e <> (if isNotApproved (errorText e) then "" else ". Try again in a moment."), warn: true }
         Right j -> case transcriptAnswer j of
           Nothing -> pure { text: "Not saved: the bridge's answer was not understood.", warn: true }
           Just a
@@ -4270,7 +4270,7 @@ star :: forall o m. MonadAff m => MonadBridge m => String -> Boolean -> H.Haloge
 star key on = do
   s0 <- H.get
   for_ (starParts key) \p -> unless (elem key s0.starring) do
-    H.modify_ \st -> st { starring = cons key st.starring, rows = setStar key on st.rows, stars = if on then st.stars else filter (\x -> x.kind <> ":" <> show x.id /= key) st.stars, starError = Nothing }
+    H.modify_ \st -> st { starring = cons key st.starring, rows = setStar key on st.rows, stars = if on then st.stars else filter (\x -> x.kind <> ":" <> show x.id /= key) st.stars, starError = Nothing, approval = Nothing }
     r <- starMessage p.kind p.id on
     now <- H.gets _.now
     case r of
@@ -4280,7 +4280,7 @@ star key on = do
         open <- H.gets _.starredOpen
         when open loadStars
       Left err -> do
-        H.modify_ \st -> st { starring = delete key st.starring, rev = "", starError = Just { text: errorText err, at: now } }
+        H.modify_ \st -> st { starring = delete key st.starring, rows = setStar key (not on) st.rows, rev = "", starError = Just { text: errorText err, at: now } }
         round [ PollThread ]
         loadStars
         failed err

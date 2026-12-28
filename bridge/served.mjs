@@ -81,7 +81,7 @@ const LEVEL_RANK = {error: 0, warning: 1, info: 2};
 // approvals are off, and the relay's usage (phonerelay status().usage, or null). Errors first, then warnings, then info.
 export function noticesOf({aiState = "live", watcher = null, approvalsOffRefusal = false, usage = null, unapproved = null} = {}) {
   const out = [];
-  if (unapproved) out.push({id: "not-approved", level: "warning", text: `This ${unapproved.device} is not approved on your Mac: stars, ticks and answers from it are not saved.`, since: unapproved.since, action: {kind: "approve", label: "Ask for approval"}});
+  if (unapproved) out.push({id: "not-approved", level: "warning", text: `This ${unapproved.device} is not approved: answers do not count.`, since: unapproved.since, action: {kind: "approve", label: "Ask for approval"}});
   if (approvalsOffRefusal) out.push({id: "approvals-off", level: "error", text: APPROVALS_OFF_TEXT});
   const budget = usageWarningText(usage);
   if (budget) out.push({id: "relay-budget", level: usage.level === "error" ? "error" : "warning", text: budget, action: {kind: "settings", label: "Settings"}});

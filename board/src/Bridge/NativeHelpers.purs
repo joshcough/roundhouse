@@ -187,7 +187,7 @@ decodeApprovalEvent j = do
   if k /= "approval" then Nothing
   else Just case str o "state" of
     Just "approved" -> { ok: true, text: "This " <> strOr "device" o "device" <> " is approved. Do it once more and it is saved." }
-    Just "refused" -> { ok: false, text: "Not approved: nobody pressed Allow on your Mac." }
+    Just "refused" -> { ok: false, text: "Not approved: Allow was not pressed on your Mac." }
     Just "busy" -> { ok: false, text: "Your Mac is already asking something. Answer that window first, then ask again." }
     Just "off" -> { ok: false, text: "This Mac cannot approve a device. Turn on \"Approve requests on the board\" in its settings." }
     _ -> { ok: false, text: "Your Mac did not answer. Ask again when it is awake." }

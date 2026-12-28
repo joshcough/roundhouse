@@ -131,7 +131,7 @@ actionButton id a = HH.button [ cls [ "lane-btn", "notice-act" ], HP.type_ HP.Bu
 -- | To-do #3653: the button beside a refusal's words, when what was refused needs this device's approval.
 askApproval :: forall w. String -> String -> Array (HH.HTML w Action)
 askApproval id text
-  | isNotApproved text = [ HH.button [ cls [ "linkish", "ask-approval" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> NoticeAct "approve", testId id ] [ HH.text "Ask for approval" ] ]
+  | isNotApproved text = [ HH.text ".", HH.button [ cls [ "linkish", "ask-approval" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> NoticeAct "approve", testId id ] [ HH.text "Ask for approval" ] ]
   | otherwise = []
 
 -- | The level's sign (a state colour never carries meaning alone): a circle with "!" (error), a triangle with "!"

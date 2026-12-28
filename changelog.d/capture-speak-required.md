@@ -1,0 +1,1 @@
+- Swift: an app that shows the screenshot sheet must say what its Speak listens with. Leaving it out no longer compiles; it used to give a sheet without a microphone, and nothing said so.

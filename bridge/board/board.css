@@ -901,7 +901,6 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
   .pic-viewer-stage { margin-bottom: calc(max(8px, env(safe-area-inset-bottom)) + 52px); }
 }
 @media (max-width: 819px) and (max-height: 499px) { .pic-viewer-count { position: static; transform: none; } }
-.pic-viewer-missing { color: var(--dim); font-size: calc(14px * var(--ts, 1)); }
 /* story #592: from Chat's Pictures: who, when and the words under the picture, and the way to its message */
 .pic-viewer-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 .pic-viewer-about { flex: 1; min-width: 0; }
@@ -913,14 +912,23 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
   .pic-viewer.with-foot .pic-viewer-stage { margin-bottom: 8px; }
   .pic-viewer-foot { padding-bottom: calc(max(8px, env(safe-area-inset-bottom)) + 54px); } /* the zoom buttons' row */
 }
-.pic-loading, .pic-missing { font-size: calc(12px * var(--ts, 1)); color: var(--dim); padding: 6px 8px; line-height: 1.3; cursor: default; }
-/* to-do #2291 UI review: a picture of unknown size waits in a picture-sized box, not a one-line one, so the thread
-   moves less when the bytes land on a slow link */
-.bubble .pic.pic-loading:not(.sized) { display: flex; align-items: center; justify-content: center; width: min(222px, 100%); min-height: 150px; border: 1px solid var(--grid); border-radius: 10px; box-sizing: border-box; }
-/* to-do #2271: a picture of known size waits in a box of its own size (a blank canvas with the words over it) */
-.pic.sized { position: relative; padding: 0; }
-.pic.sized canvas { display: block; background: var(--panel); }
-.pic.sized .pic-word { position: absolute; top: 6px; left: 8px; right: 8px; }
+/* to-do #3784: the place of a picture that is not here (View.picHold): on its way, "Tap to load it again" (the whole box
+   is the button), or gone. Of a known size it is the picture's own (#2271: a blank canvas under the words, so nothing
+   moves when the bytes land); of an unknown size a picture-sized box, not a one-line one (#2291). */
+.pic-hold { position: relative; box-sizing: border-box; font-family: inherit; font-size: calc(13px * var(--ts, 1)); line-height: 1.3; color: color-mix(in srgb, var(--text) 45%, var(--dim)); background: var(--panel); cursor: default; }
+.pic-hold.sized { box-sizing: content-box; }
+.pic-hold.sized canvas { display: block; }
+.pic-hold:not(.sized) { width: min(222px, 100%); min-height: 150px; }
+.pic-say { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px; text-align: center; }
+.pic-say svg { flex: none; display: none; }
+.pic-again svg, .tiny svg, .pic-tile:not(.gone) .pic-tile-word:not(.late) svg { display: block; }
+.pic-word { max-width: 100%; }
+.pic-hold.pic-again { color: var(--text); background: var(--panel2); border-color: var(--accent); cursor: pointer; }
+.pic-hold.pic-again:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pic-hold.tiny { overflow: visible; }
+.pic-hold.tiny .pic-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.pic-hold.tiny.pic-again::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); } /* a finger's 44 px, whatever the picture's size */
+.pic-viewer-slide .pic-hold { width: min(280px, 80%); min-height: 180px; font-size: calc(16px * var(--ts, 1)); }
 .chat .cards { padding: 4px 0; display: flex; flex-direction: column; gap: 8px; flex: none; white-space: normal; color: var(--text); font-size: calc(14px * var(--ts, 1)); }
 /* to-do #1338: at Huge text a card could be taller than the log, and at the end no note showed. The cards are cut to
    leave the newest note in view (--cards-max, set by Utils.Dom.watchChatEnd only when the cut is worth it) and scroll
@@ -2181,7 +2189,11 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .pic-tile { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; min-width: 0; padding: 0; overflow: hidden; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; color: var(--dim); cursor: pointer; }
 .pic-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-touch-callout: none; -webkit-user-drag: none; }
 .pic-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pic-tile-word { padding: 4px; font-size: calc(13px * var(--ts, 1)); line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.pic-tile-word.late { animation: pic-late 0s linear 1s both; } /* the words only when it takes a while: no flash of them on every tile he scrolls to */
+@keyframes pic-late { from { visibility: hidden; } to { visibility: visible; } }
+.pic-tile:not(.gone) .pic-tile-word:not(.late) { color: var(--text); }
+.pic-tile:has(.pic-tile-word:not(.late)):not(.gone) { color: var(--text); background: var(--panel2); border-color: var(--accent); }
+.pic-tile-word { color: color-mix(in srgb, var(--text) 45%, var(--dim)); padding: 4px; font-size: calc(13px * var(--ts, 1)); line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
 .pics-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 14px 4px; font-size: calc(14px * var(--ts, 1)); text-align: center; }
 .pics-foot .chip { min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: calc(14px * var(--ts, 1)); }
 .pics-back { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--grid); }

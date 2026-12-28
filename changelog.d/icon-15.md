@@ -1,0 +1,2 @@
+- A phone or iPad that looks at another Mac now gets this bridge's notifications without a number for the app icon, so two Macs no longer overwrite each other's (to-do #3668).
+- The log's `icon` line says how the app came up, what the icon read right after the app's own last number, and which notifications carry a number (to-do #3668).

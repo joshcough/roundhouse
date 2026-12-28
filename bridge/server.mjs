@@ -224,7 +224,7 @@
 // his row: row.reaction, the row done and read, no note; the app reads it from the inbox poll's ticks.
 //
 // Push (#1093): a new card also goes out as an Apple Push alert to the registered devices of its app
-// (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?, profile?, label?, road?, forget?, la?} (la: story #325, the Live Activity and widget; x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
+// (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?, icon?, profile?, label?, road?, forget?, la?} (icon: false = not the app's live Mac, no number in its pushes; la: story #325, the Live Activity and widget; x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
 // POST /v1/app-key {name} (x-nr-app, x-nr-device; JSON): pair an app so its taps count as his (bridge/actor.mjs). Proof:
 // his Allow in the bridge's Mac dialog (--mac-confirm) or the approver's device on the decision listener; → {key, device},
 // which the app sends as x-nr-app-key from then on. x-nr-device-kind (iPad, iPhone or Mac; every request of an app since

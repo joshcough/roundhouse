@@ -48,6 +48,15 @@ test("chat read: POST /v1/board/seen is on the Mac's board and the app's board, 
   for (const [m, p] of [["GET", "/v1/board/seen"], ["POST", "/v1/board/seen/"], ["POST", "/v1/board/seen/1"]]) assert.ok(!boardRouteOk(m, p) && !appBoardRouteOk(m, p), m + " " + p);
 });
 
+test("the trace (#3668): how the app came up, what the icon read back, and the notifications that carry a number", () => {
+  const at = Date.parse("2026-12-28T01:30:04.720Z");
+  const line = q => iconLine({at, app: "chat", who: "iPhone", unread: 4, ...iconSaid(new URLSearchParams(q))});
+  assert.match(line("icon=15&set=3&back=3&ago=30&how=wake&macs=1&notes=d15-3F2A-o-12,w4-none-o-0,<b>,d1-toolong-l-1"),
+    /something else set it\); iOS woke the closed app; set 30 min ago, read back 3 at once; same process; same build; 1 other Mac; notifications with a number: 15 from 3F2A \(not the live Mac\) 12 min ago, 4 from none \(not the live Mac\) waiting$/);
+  assert.match(line("icon=2&set=2&ago=1&how=open&fresh=1&build=1&macs=0&notes=none"), /unread now 4; he opened it; set 1 min ago, not read back; new process; new build; 0 other Macs; notifications with a number: none$/);
+  assert.match(line("icon=2&set=2&how=x&back=9"), /unread now 4$/, "an app from before: the old line");
+});
+
 test("the trace (#3415): one line per move with note numbers and counts, no words; what the icon showed against what the app set", () => {
   const at = Date.UTC(2026, 0, 2, 3, 4, 5), notes = [{id: 1, t: 1000, app: "chat", text: "secret words"}, {id: 2, t: 2000, app: "chat", routine: true}, {id: 3, t: 3000, app: "chat"}, {id: 9, t: 3500, app: "guitar"}];
   assert.equal(readLine({at, app: "chat", who: "iPad", notes, was: 1000, mark: 3600}), "chat read [chat] 2026-01-02T03:04:05.000Z by iPad: note #1 -> #3, unread 1 -> 0");

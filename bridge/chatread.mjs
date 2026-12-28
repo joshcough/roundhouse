@@ -63,10 +63,24 @@ export const readLine = ({at, app, who, notes, was, mark, appOf = a => a}) =>
 export function iconSaid(q) {
   const n = k => { const v = q.get(k); return v !== null && /^\d{1,5}$/.test(v) ? +v : null; };
   const icon = n("icon");
-  return icon === null ? null : {icon, set: n("set")};
+  if (icon === null) return null;
+  const o = {icon, set: n("set")}, how = q.get("how"), notes = q.get("notes");
+  if (how !== "wake" && how !== "open") return o; // an app from before to-do #3668
+  // #3668, who set it: the number read right after the app's own last one, the minutes since, how the app came up, a new
+  // process or build, the other Macs it knows, and each notification with a number ("d15-3F2A-o-32", Push.swift).
+  const said = (notes || "").split(",").map(x => /^([dw])(\d{1,5})-([A-Za-z0-9]{1,4})-([lo])-(\d{1,5})$/.exec(x)).filter(Boolean).slice(0, 5);
+  return {...o, how, back: n("back"), ago: n("ago"), macs: n("macs"), fresh: q.get("fresh") === "1", build: q.get("build") === "1",
+    notes: notes === null ? null : said.map(m => ({waiting: m[1] === "w", n: +m[2], from: m[3], live: m[4] === "l", ago: +m[5]}))};
 }
-export const iconLine = ({at, app, who, icon, set, unread}) =>
-  `icon [${app}] ${when(at)} ${who || "unknown"}: showed ${icon} as the app came up, the app itself last set ${set === null ? "nothing" : set}, unread now ${unread}` + (set !== null && icon !== set ? " (NOT the app's number: something else set it)" : "");
+const iconWho = o => !o.how ? "" : "; " + [
+  o.how === "wake" ? "iOS woke the closed app" : "he opened it",
+  o.ago === null ? "" : `set ${o.ago} min ago` + (o.back === null ? ", not read back" : `, read back ${o.back} at once`),
+  o.fresh ? "new process" : "same process", o.build ? "new build" : "same build",
+  o.macs === null ? "" : `${o.macs} other Mac${o.macs === 1 ? "" : "s"}`,
+  !o.notes ? "" : "notifications with a number: " + (o.notes.map(x => `${x.n} from ${x.from}${x.live ? " (live Mac)" : " (not the live Mac)"} ${x.waiting ? "waiting" : x.ago + " min ago"}`).join(", ") || "none"),
+].filter(Boolean).join("; ");
+export const iconLine = ({at, app, who, icon, set, unread, ...more}) =>
+  `icon [${app}] ${when(at)} ${who || "unknown"}: showed ${icon} as the app came up, the app itself last set ${set === null ? "nothing" : set}, unread now ${unread}` + (set !== null && icon !== set ? " (NOT the app's number: something else set it)" : "") + iconWho(more);
 
 // The number each device was last told: say(device, n) → a line when it changed, else "".
 export function toldTrace(max = 50) {

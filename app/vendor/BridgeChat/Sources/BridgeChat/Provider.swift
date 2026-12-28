@@ -18,6 +18,16 @@ public struct AIProvider: Sendable, Equatable, Identifiable {
     let prefer: [String]
     let avoid: String
 
+    /// The name people know it by, with the company's own: "ChatGPT (OpenAI)".
+    public var knownAs: String {
+        switch id {
+        case "anthropic": return "Claude (\(name))"
+        case "openai": return "ChatGPT (\(name))"
+        case "google": return "Gemini (\(name))"
+        default: return name
+        }
+    }
+
     static let ownServerId = "own-server"
     /// The person's own AI server (LM Studio, Ollama), spoken to like a company: straight from the device, in the OpenAI wire,
     /// with none of the bridge's headers. It is in no list of companies.

@@ -39,8 +39,10 @@ public struct MacRecord: Codable, Equatable, Identifiable, Sendable, CustomStrin
     public var changed: Date
     /// Which Mac the pairing reaches, by the id its bridge gives. Not a secret. nil: nobody has asked it yet.
     public var mac: String?
-    public init(id: UUID = UUID(), name: String, address: String, token: Secret, pairing: Data? = nil, changed: Date = Date(), mac: String? = nil) {
-        self.id = id; self.name = name; self.address = address; self.token = token; self.pairing = pairing; self.changed = changed; self.mac = mac
+    /// The name of the app it was added in. nil: an older version put it there.
+    public var addedIn: String?
+    public init(id: UUID = UUID(), name: String, address: String, token: Secret, pairing: Data? = nil, changed: Date = Date(), mac: String? = nil, addedIn: String? = nil) {
+        self.id = id; self.name = name; self.address = address; self.token = token; self.pairing = pairing; self.changed = changed; self.mac = mac; self.addedIn = addedIn
     }
 
     public var description: String { "MacRecord(\(name), \(address), token \(token), pairing \(pairing == nil ? "none" : Secret.dots), changed \(changed))" }
@@ -72,7 +74,7 @@ public struct MacSet: Codable, Equatable, Sendable {
     mutating func join(_ records: [MacRecord]) {
         for r in records where !r.address.isEmpty {
             if let i = macs.firstIndex(where: { $0.id == r.id }) ?? macs.firstIndex(where: { Self.sameAddress($0.address, r.address) }) {
-                if r.changed > macs[i].changed { let id = macs[i].id; macs[i] = r; macs[i].id = id }
+                if r.changed > macs[i].changed { let was = macs[i]; macs[i] = r; macs[i].id = was.id; macs[i].addedIn = was.addedIn ?? r.addedIn }
             } else if let gone = forgotten[r.id], gone >= r.changed {
                 continue
             } else {

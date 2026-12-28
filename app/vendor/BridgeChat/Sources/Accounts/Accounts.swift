@@ -78,6 +78,7 @@ public final class Accounts {
 
     // MARK: who answers
 
+    package static let metKey = "accounts.answers.met"
     private static let differentKey = "accounts.answers.different", ownKey = "accounts.answers.own"
     /// Who the person wants to answer in this app.
     public var answerer: Answerer? { answersDifferently ? ownAnswerer : sharedAnswerer }
@@ -107,7 +108,7 @@ public final class Accounts {
     /// The first meeting of this app's own ways with the shared choice, once: `who` answers here now. Another shared choice
     /// leaves this app as it is, answering differently. Nothing happens while the shared place cannot be read.
     public func meetAnswerer(_ who: Answerer?) {
-        let met = "accounts.answers.met" + (isPrivate ? ".private" : "")
+        let met = Self.metKey + (isPrivate ? ".private" : "")
         guard !defaults.bool(forKey: met), let there = try? offerAnswerer(who) else { return }
         if there, let who, who != sharedAnswerer { answerDifferently(true, with: who) }
         defaults.set(true, forKey: met)

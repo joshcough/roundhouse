@@ -9,9 +9,12 @@ final class IconNumberTests: XCTestCase {
     @MainActor final class Icon: PushSystem {
         var number = 15, refuses = false, asked = 0
         var badgeNow: Int? { number }
-        func authorization() async -> PushAuth { .denied }   // the registration is PushProfilesTests' business
+        func authorization() async -> PushAuth { auth }   // the registration is PushProfilesTests' business
         func requestAuthorization() async -> Bool { false }
-        func registerForRemoteNotifications() {}
+        var registers = 0, unregisters = 0, auth: PushAuth = .denied, cleared: [Set<String>] = []
+        func registerForRemoteNotifications() { registers += 1 }
+        func unregisterForRemoteNotifications() { unregisters += 1 }
+        func removeStrangers(known: Set<String>) async { cleared.append(known); notices = [] }
         /// To-do #3668: iOS takes a moment (`slow`), or says yes and keeps its old number (`ignores`).
         var slow = false, ignores = false, notices: [NoticeNumber] = []
         func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) {
@@ -230,6 +233,53 @@ final class IconNumberTests: XCTestCase {
         BridgePush.shared.arrived()
         await monitor().tick()
         XCTAssertTrue(net.paths.last?.hasSuffix("&icon=3&set=3&back=3&ago=0&how=open&macs=1&notes=none") == true, net.paths.last ?? "")
+    }
+
+    // MARK: to-do #3677: only the live Mac reaches the app
+
+    /// Failed before: nothing looked at what the status says about push, and a Mac asleep for a moment is no answer.
+    func testTheStatusReadDecidesAndAMacOutOfReachDoesNot() async {
+        icon.auth = .allowed
+        let m = monitor()
+        net.status = #"{"badge":0,"push":true}"#
+        await m.tick()
+        net.status = nil
+        await m.tick(); await m.tick()
+        net.status = #"{"badge":0,"push":true}"#
+        await m.tick()
+        XCTAssertEqual([icon.registers, icon.unregisters], [1, 0])
+        net.status = #"{"badge":0,"push":false}"#
+        await m.tick(); await m.tick()
+        XCTAssertEqual([icon.registers, icon.unregisters], [1, 1])
+    }
+
+    func testTheAnswerOfTheMacHeLeftDecidesNothing() async {
+        icon.auth = .allowed
+        net.status = #"{"badge":0,"push":false}"#
+        net.during = { await MainActor.run { self.live = self.work } }
+        await monitor().tick()
+        XCTAssertEqual([icon.registers, icon.unregisters], [0, 0])
+    }
+
+    /// Once a visit, after the trace has told the bridge what was there, also when the Mac is out of reach; never before
+    /// the app knows its Macs.
+    func testComingUpTakesTheUnknownMacsNumberedNotificationsAway() async {
+        let p = BridgePush.shared
+        p.knownProfiles = { ["home", "work"] }; p.profilesUnread = { true }
+        defer { p.knownProfiles = nil; p.profilesUnread = nil }
+        icon.notices = [NoticeNumber(badge: 15, waiting: false, profile: nil, live: false, minutes: 30)]
+        let m = monitor()
+        await m.tick()
+        XCTAssertEqual(icon.cleared, [])
+        p.profilesUnread = { false }
+        net.status = #"{"badge":0}"#
+        await m.tick(); await m.tick()
+        XCTAssertEqual(icon.cleared, [["home", "work"]])
+        XCTAssertTrue(net.paths.contains { $0.contains("notes=d15-none-o-30") })
+        p.arrived()
+        net.status = nil
+        await m.tick()
+        XCTAssertEqual(icon.cleared.count, 2)
     }
 
     func testANumberIOSTookButDoesNotShowIsSetAgainAndTold() async {

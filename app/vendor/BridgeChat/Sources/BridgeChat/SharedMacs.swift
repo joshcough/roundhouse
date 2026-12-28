@@ -182,6 +182,13 @@ public final class SharedMacs {
         return id
     }
 
+    /// The app a Mac was added in, for the settings page; nil: nobody noted it.
+    static func addedIn(_ p: BridgeProfile, _ accounts: Accounts, _ defaults: UserDefaults) -> String? {
+        let book = defaults.data(forKey: bookKey).flatMap { try? JSONDecoder().decode(Book.self, from: $0) }
+        let id = book?.links[p.id]?.record ?? p.id
+        return (accounts.macs.macs.first { $0.id == id } ?? accounts.macs.macs.first { MacSet.sameAddress($0.address, p.url) })?.addedIn
+    }
+
     /// The list changed in this app. A deleted Mac is noted now; the joining waits for the next turn, because the list may
     /// be in the middle of a change (a switch, an edit).
     private func edited(deleted: UUID?) {
@@ -315,6 +322,8 @@ public final class SharedMacs {
             let at = set.macs.firstIndex { $0.id == known }
                 ?? (set.forgotten[known] == nil && sharable(p) ? set.macs.firstIndex { isSameMac(p, $0) } : nil)
             if let i = at {
+                // a record made here has the profile's own id: an older version of this app did not write its name
+                if set.macs[i].addedIn == nil, known == p.id, !cameFromAnother(p) { set.macs[i].addedIn = accounts.words.app }
                 let r = set.macs[i]
                 if spoken.contains(r.id) {
                     if let link {
@@ -331,7 +340,7 @@ public final class SharedMacs {
             } else if sharable(p) {
                 // Added just now, or the one in use at the first joining: now. Another one: nobody knows when.
                 let at = seen != nil || p.id == live ? t : p.pairing?.pairedAt ?? Date(timeIntervalSince1970: 0)
-                var r = MacRecord(id: known, name: p.name, address: "", token: Secret(""))
+                var r = MacRecord(id: known, name: p.name, address: "", token: Secret(""), addedIn: cameFromAnother(p) ? nil : accounts.words.app)
                 write(p, to: &r, at: at)
                 set.macs.append(r)
                 pass.links[p.id] = self.link(r)

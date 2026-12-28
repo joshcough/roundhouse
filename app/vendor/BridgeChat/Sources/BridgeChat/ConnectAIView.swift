@@ -370,7 +370,7 @@ public struct ConnectAIView: View {
             ForEach(AIProvider.all) { p in
                 let picked = model.provider == p
                 Button { model.provider = p; model.cancelRemove() } label: {
-                    Label(p.name, systemImage: picked ? "checkmark.circle.fill" : "circle").frame(maxWidth: .infinity, alignment: .leading)
+                    Label(p.knownAs, systemImage: picked ? "checkmark.circle.fill" : "circle").frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(NightButton(fullWidth: true))
                 .overlay(RoundedRectangle(cornerRadius: Night.radius).stroke(picked ? Night.accent : .clear, lineWidth: 2))
@@ -413,7 +413,7 @@ public struct ConnectAIView: View {
                 .accessibilityIdentifier(BridgeChatID.connectTestNeeds)
         }
         if model.result != .none { resultLine.id(Self.resultId) }   // right under Test and save; the page scrolls to it
-        Text("If the key works, it is saved on this device and the chat uses it.")
+        Text("If the key works, it is saved on this device and \(AIConnect.keyUser) it.")
             .font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
         if let p = model.provider {
             Text(AIConnect.keyNote(p))

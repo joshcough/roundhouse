@@ -38,6 +38,7 @@ import Utils.Capture (canShare, grab, onScreen) as Tab512
 import Utils.Draw (cameraHidden, draw) as Draw
 import Utils.PicViewer as PicViewer
 import Utils.PicGrid as PicGrid
+import Utils.PicSeen as PicSeen
 import Component.ChatPictures as Pics
 import Component.PicViewer as PicViewerView
 import Web.File.File (File, toBlob)
@@ -46,9 +47,11 @@ import Data.String.Regex.Flags (noFlags) as R277
 import Data.String.Regex.Unsafe (unsafeRegex) as R277
 import Bridge.Types.Image (Image, imagePath, shotImage)
 import Component.CardsHelpers (Pick, answeredText, armCards, armed, answers, answersOnTap, emptyPick, openOther, toggle, typeOther)
-import Component.ImagesHelpers (nearImages, nearestLast, imageLoading, imagePlan, maxImages, sizedImage)
+import Component.ImagesHelpers (Held(..), Retry, afterFail, heldAs, imageGone, imageLoading, imagePlan, imageWaiting, isDue, kicked, maxImages, nearImages, nearestLast, noTry, peeked, sizedImage, smallKey, smallOf, trying)
 import Data.Map (Map)
 import Data.Map as M
+import Data.Set (Set)
+import Data.Set as Set
 import Bridge.Types.Agent (Agent, AgentCounts, decodeAgentsPage, finishTime)
 import Bridge.Types.Change (Change, decodeChangesPage, isLive)
 import Bridge.Types.Graph (Graph, Node, decodeGraph)
@@ -397,6 +400,12 @@ type State =
   , profileForm :: Maybe ConnectionSettings.ProfileForm
   , removing :: Maybe String
   , images :: Map String String
+  -- | To-do #3784: the pictures' tries that failed, the ones whose file is gone, the ones being fetched (since when) and
+  -- | the ones waiting for a turn (Component.ImagesHelpers; a small one of the Pictures tab under its smallKey)
+  , picTries :: Map String Retry
+  , picGone :: Set String
+  , picBusy :: Map String Number
+  , picQueue :: Array { im :: Image, path :: String }
   , picViewer :: Maybe PicViewerView.Viewer -- to-do #2299: the picture open full screen
   , drawnAt :: Map String Number
   -- | #2002: the note whose tapback bar is open, the tapbacks on their way, a refused one's reason, and the long press
@@ -698,6 +707,10 @@ initialState i =
   , profileForm: Nothing
   , removing: Nothing
   , images: M.empty
+  , picTries: M.empty
+  , picGone: Set.empty
+  , picBusy: M.empty
+  , picQueue: []
   , picViewer: Nothing
   , drawnAt: M.empty
   , reactOpen: Nothing
@@ -823,7 +836,7 @@ render = HH.memoized sameFields draw <<< keepProjects <<< undrawn
 -- | To-do #3125: the fields that only say when to ask the bridge again are no part of what is drawn: a step that changes
 -- | nothing else draws nothing. (Blanked here, so a drawing that starts to read one shows it at once, never late.)
 undrawn :: State -> State
-undrawn = _ { lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, backAt = 0.0, qPickAt = 0.0 }
+undrawn = _ { lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, backAt = 0.0, qPickAt = 0.0, picTries = M.empty, picGone = Set.empty, picBusy = M.empty, picQueue = [] }
 
 draw :: forall m. State -> H.ComponentHTML Action () m
 draw s =
@@ -1941,6 +1954,10 @@ handleAction = case _ of
     host <- liftEffect (Window.location win >>= hostname)
     H.modify_ _ { pageHost = host }
     void $ H.subscribe (HQE.eventListener (EventType "visibilitychange") (HTMLDocument.toEventTarget doc) (const (Just Visibility)))
+    void $ H.subscribe (HQE.eventListener (EventType "online") (Window.toEventTarget win) (const (Just PicsBack)))
+    picsSeen <- liftEffect HS.create -- to-do #3784: a picture that did not load, scrolled into view
+    void $ H.subscribe picsSeen.emitter
+    liftEffect (PicSeen.watch (HS.notify picsSeen.listener <<< PicsSeen))
     void $ H.subscribe (HQE.eventListener KET.keydown (HTMLDocument.toEventTarget doc) (map KeyDown <<< KE.fromEvent))
     liftEffect PicViewer.install -- to-do #2299: the picture viewer's pinch, double-tap, pan and swipe down
     void $ H.subscribe (HQE.eventListener (EventType "hashchange") (Window.toEventTarget win) (const (Just HashChanged)))
@@ -2006,6 +2023,7 @@ handleAction = case _ of
       Go -> handleAction SendNow
       Empty -> H.modify_ _ { sendWhenUp = false }
       _ -> pure unit
+    picsDue -- to-do #3784: a picture that did not come, when its next try is due
     barClosed
     followCatchUp
     liftEffect watchChatEnd
@@ -2042,6 +2060,10 @@ handleAction = case _ of
     when (s.problem == Nothing || s.problem == Just AppToken) do -- the app's token is fixed in its Settings: keep asking (backed off)
       let polls = nextPolls { visible: s.visible, failures: s.failures, lastRound: s.lastRound, agentsAllAt: s.agentsAllAt, todosLast: s.todosLast, changesHint: s.changesHint, changesSeen: s.changesSeen, changesAt: s.changesAt, graphOn: todoGraphOn s, graphLast: s.graphLast } s.now
       unless (null polls) (round (polls <> (if jiraDue s.jira s.now then [ PollJira ] else []) <> (if planDue s.plan s.now then [ PollStories ] else []) <> (if watchersDue s.watchersAt s.now then [ PollWatchers ] else []) <> (if processesDue s.processesAt s.now then [ PollProcesses ] else [])))
+  PicsBack -> picsBack
+  PicsSeen keys -> picsPeek keys
+  PicAgain key -> picAgain key
+  PicBroken key url -> picBroken key url
   RefreshNow -> do
     clock
     s <- H.get
@@ -2060,6 +2082,7 @@ handleAction = case _ of
       t <- liftEffect nowMs
       H.modify_ _ { markKnown = false, backAt = t }
       askMark
+      picsBack
     when (vis /= Visible) (handsFree (HF.Hidden "the app left the screen")) -- story #323: never in the background
   -- #132: his tap only. What is his goes into sessionStorage first and comes back in Init (BuildHelpers.Kept).
   ReloadNow -> do
@@ -2904,6 +2927,7 @@ handleAction = case _ of
       liftEffect (Prefs.set "token" t)
       H.modify_ _ { problem = Nothing, tokenDraft = "", lastRound = 0.0, failures = 0 }
       applyWidths -- the lanes are drawn anew now the form is gone (#2021): their widths with them
+      picsBack
       handleAction RefreshNow
   TickTodo id done -> tick id done
   TickStep id n done -> do
@@ -3223,7 +3247,10 @@ handleAction = case _ of
       unless (v.take && null fs) do
         H.modify_ _ { shotSaid = v.line <#> \l -> { text: l.text, go: l.go, quiet: false, undo: Nothing, at: now } }
         liftEffect (placeQuiet "shot-said")
-  NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> H.modify_ _ { road = Just r } -- msg #750: the header's label
+  NativeEvent e | Just r <- decodeRoadEvent (Native.eventDetail e) -> do -- msg #750: the header's label
+    was <- H.gets _.road
+    H.modify_ _ { road = Just r }
+    when (maybe false (\w -> w.road /= r.road || w.host /= r.host) was) picsBack -- to-do #3784: another road to the Mac
   NativeEvent e | Just a <- decodeApprovalEvent (Native.eventDetail e) -> do -- to-do #3653
     now <- liftEffect nowMs
     H.modify_ _ { approval = Just { text: a.text, at: now, wait: false } }
@@ -3802,12 +3829,14 @@ handleAction = case _ of
   ViewImage set at -> do -- to-do #2299: full screen over the chat; the focus on its Close
     H.modify_ \st -> st { picViewer = Just { set, at, saving: false, note: Nothing }, pics = st.pics { viewing = [] } }
     liftEffect (PicViewer.opened at)
-    when (length set > 1) loadImages -- to-do #3253: the others of its message too, though the chat had let them go
+    for_ (index set at) \p -> picsPeek [ p.id ]
+    loadImages -- to-do #3253: the others of its message too, though the chat had let them go
   PicViewerStep d -> do -- to-do #3253: a swipe, an arrow key or a side button
     s <- H.get
     for_ s.picViewer \v -> when (isJust (index v.set (v.at + d))) do
       H.modify_ _ { picViewer = Just v { at = v.at + d, saving = false, note = Nothing } }
       liftEffect (PicViewer.moved (v.at + d))
+      for_ (index v.set (v.at + d)) \p -> picsPeek [ p.id ]
       unless (null s.pics.viewing) picsStepped
   PicViewerClose -> do
     s <- H.get
@@ -3817,7 +3846,7 @@ handleAction = case _ of
       for_ (index s.pics.viewing v.at) \p -> liftEffect (PicGrid.show p.uid) -- story #592: the grid as he left it, the picture he saw last in it
   PicViewerSave -> do
     s <- H.get
-    for_ s.picViewer \v -> for_ (PicViewerView.shown v) \pic -> for_ (M.lookup pic.id (picturesOf s)) \url -> unless (v.saving || url == "" || url == imageLoading) do
+    for_ s.picViewer \v -> for_ (PicViewerView.shown v) \pic -> for_ (M.lookup pic.id (picturesOf s)) \url -> unless (v.saving || heldAs url /= Here url) do
       H.modify_ _ { picViewer = Just v { saving = true, note = Nothing } }
       how <- liftAff (PicViewer.save url pic.id)
       H.modify_ \st -> st { picViewer = map (\w -> if PicViewerView.shown w == Just pic then w { saving = false, note = PicViewer.saveNote how } else w) st.picViewer }
@@ -4358,49 +4387,40 @@ picsPage newest = do
       _, _ -> H.modify_ \st -> st { pics = st.pics { loading = false, failedAt = now, error = Just (Pics.picError BadAnswer) } }
 
 -- | What the grid needs now: the small pictures on screen and just past it, and the next page when its end is near or a
--- | search is on. Called when it is drawn anew, on every scroll, and once a round (what did not come is tried again).
+-- | search is on. Called when it is drawn anew, on every scroll, once a round, and when a small one's next try is due.
 picsLook :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 picsLook = do
   s <- H.get
   when s.pics.open do
     see <- liftEffect PicGrid.look
-    let n = 3 - s.pics.fetching -- the browser's other connections stay free for the polls
-    when (n > 0 && isJust (nextSmall s see.ids)) do
-      H.modify_ \st -> st { pics = st.pics { fetching = st.pics.fetching + n } }
-      for_ (1 .. n) \_ -> H.fork do
-        smallOnes
-        H.modify_ \st -> st { pics = st.pics { fetching = max 0 (st.pics.fetching - 1) } }
+    let n = smallMax - smallBusy s
+    when (n > 0 && isJust (nextSmall s see.ids)) $ for_ (1 .. n) \_ -> H.fork smallOnes
     when (s.pics.loaded && s.pics.more && not s.pics.loading && isNothing s.pics.error && (see.end || Pics.wantsAll s.pics)) $ void $ H.fork do
       picsPage false
       picsLook
   where
-  nextSmall s ids = head (A1007.mapMaybe (\u -> find (\p -> p.uid == u && not p.gone && not (M.member p.id s.pics.small)) s.pics.pics) ids)
+  smallMax = 3 -- the browser's other connections stay free for the polls
+  smallBusy s = length (filter (isJust <<< smallOf) (Set.toUnfoldable (M.keys s.picBusy)))
+  nextSmall s ids = head (A1007.mapMaybe (\u -> find (\p -> p.uid == u && not p.gone && not (M.member (smallKey p.id) s.picBusy) && maybe true (isDue s.now (M.lookup (smallKey p.id) s.picTries)) (M.lookup p.id s.pics.small)) s.pics.pics) ids)
   -- one after another, the ones in view first, wherever he has scrolled to meanwhile
   smallOnes = do
     s <- H.get
     see <- if s.pics.open then liftEffect PicGrid.look else pure { ids: [], end: false }
-    for_ (nextSmall s see.ids) \p -> do
-      setSmall p.id imageLoading
+    when (smallBusy s < smallMax) $ for_ (nextSmall s see.ids) \p -> do
+      since <- picStart (smallKey p.id)
       r <- maybe (pure (Left Missing)) getImageUrl (Pics.smallPath p)
-      case r of
-        Right url -> setSmall p.id url
-        Left Missing -> H.modify_ \st -> st { pics = st.pics { small = M.delete p.id st.pics.small, pics = map (\x -> if x.id == p.id then x { gone = true } else x) st.pics.pics } }
-        Left _ -> do
-          now <- liftEffect nowMs
-          H.modify_ \st -> st { pics = st.pics { small = M.insert p.id "" st.pics.small, failedAt = now } }
+      void $ picDone (smallKey p.id) since r
       smallOnes
-  setSmall id u = H.modify_ \st -> st { pics = st.pics { small = M.insert id u st.pics.small } }
 
--- | Once a round while the pictures are open: what did not come is asked for again, at most every 8 s.
+-- | Once a round while the pictures are open: a list that did not come is asked for again, at most every 8 s.
 picsRound :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 picsRound = do
   s <- H.get
   now <- liftEffect nowMs
-  let failed = isJust s.pics.error || any (_ == "") (M.values s.pics.small)
   when s.pics.open do
-    when (failed && now - s.pics.failedAt > 8000.0) do
-      H.modify_ \st -> st { pics = st.pics { small = M.filter (_ /= "") st.pics.small, failedAt = now } }
-      when (isJust s.pics.error) (picsPage (not s.pics.loaded))
+    when (isJust s.pics.error && now - s.pics.failedAt > 8000.0) do
+      H.modify_ \st -> st { pics = st.pics { failedAt = now } }
+      picsPage (not s.pics.loaded)
     picsLook
 
 -- | A picture of the grid full screen, the found ones a swipe or a button away.
@@ -4408,7 +4428,9 @@ picsTap :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State
 picsTap uid = do
   s <- H.get
   let set = Pics.found s.pics
-  for_ (findIndex (\p -> p.uid == uid) set) \at -> do
+  let stopped = find (\p -> p.uid == uid && Pics.tileOf s.pics.small p == Stopped) set
+  for_ stopped \p -> picAgain (smallKey p.id) -- to-do #3784: "Tap to load it again" does what it says
+  when (isNothing stopped) $ for_ (findIndex (\p -> p.uid == uid) set) \at -> do
     H.modify_ \st -> st { picViewer = Just { set: map (viewerPic st) set, at, saving: false, note: Nothing }, pics = st.pics { viewing = set, jumping = false } }
     liftEffect (PicViewer.opened at)
     picsStepped
@@ -5122,8 +5144,8 @@ awaitTry n = do
           when (sh.retryAt > 0.0) (setShot n _ { retryAt = 0.0 })
           pure true
 
--- | Fetch each picture on screen once (the chat's notes while Chat is shown, an open agent row's); a failure is kept as
--- | "" (drawn as "picture not available"), never fetched in a loop.
+-- | Fetch each picture on screen (the chat's notes while Chat is shown, an open agent row's) that is not held, and the
+-- | ones whose next try is due (to-do #3784: Component.ImagesHelpers has when); one whose file is gone never again.
 loadImages :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 loadImages = do
   s <- H.get
@@ -5140,41 +5162,164 @@ loadImages = do
     openRows = WorkRows.openIds s.openAgents (workLines s).work s.agents.agents -- once, not for each of the agents
     onScreen = (if chatOn s then noteImages (nearestLast (\r -> domId (starKey r) == near) s.rows) <> sentImages s else []) <> concatMap (\a -> if elem a.id openRows then a.images else []) s.agents.agents <> concatMap (\t -> if elem t.id s.openTodos then t.images else []) s.todos
     plan = imagePlan (if near == "" then maxImages else nearImages) (map _.id wanted) s.images
-    todo = (if near == "" then identity else reverse) $ A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id plan.fetch) wanted))
+    kept = Set.fromFoldable (M.keys plan.keep)
+    gone = Set.union s.picGone (Set.fromFoldable (map _.id (filter _.gone s.pics.viewing)))
+    ask = filter (\id -> not (Set.member id gone)) plan.fetch <> filter (\id -> maybe false (isDue s.now (M.lookup id s.picTries)) (M.lookup id s.images)) (Set.toUnfoldable kept)
+    lost = filter (\id -> Set.member id gone) plan.fetch
+    todo = (if near == "" then identity else reverse) $ A1007.mapMaybe (\im -> (\path -> { im, path }) <$> imagePath im) (nubByEq (\x y -> x.id == y.id) (filter (\i -> elem i.id ask) wanted))
   -- pictures that left the screen (a row closed, Chat hidden, a note out of the window, past the cap) let their bytes go
   H.modify_ $ settled \st ->
     let
       stay = M.filterKeys (\k -> M.member k plan.keep || not (M.member k s.images)) st.images
     in
-      if null todo && M.size stay == M.size st.images then st else st { images = foldl (\m f -> M.insert f.im.id imageLoading m) stay todo }
+      if null todo && null lost && M.size stay == M.size st.images then st
+      else st
+        { images = foldl (\m id -> M.insert id imageGone m) (foldl (\m f -> M.insert f.im.id imageLoading m) stay todo) lost
+        , picQueue = filter (\f -> M.member f.im.id stay && not (any (\t -> t.im.id == f.im.id) todo)) st.picQueue <> todo
+        }
   for_ plan.revoke dropImageUrl
   -- to-do #2291: the pictures come off the round (the next poll, with a new note, waited for every one of them) and two
   -- at a time (the browser's other connections stay free for the polls); each from the device's copy when it has one
-  for_ (lanesOf 2 todo) \lane -> void $ H.fork $ for_ lane \f -> do
-    kept <- liftAff (PicCache.get bridge f.im.id)
-    r <- if kept /= "" then pure (Right kept) else getImageUrl f.path
-    case r of
-      Right url -> do
-        st <- H.get
-        -- dropped (or fetched by another round) while it loaded: let this copy go
-        if M.lookup f.im.id st.images == Just imageLoading then do
-          -- to-do #2271: one of his pictures not sized yet is measured once, so it keeps its box from the next open
-          when (f.im.w <= 0 && not (M.member f.im.id st.shotSizes)) do
-            sz <- liftAff (Pictures.urlSize url)
-            keepShotSize f.im.id sz
-          H.modify_ \x -> x { images = M.insert f.im.id url x.images }
-          when (kept == "") (liftEffect (PicCache.put bridge f.im.id url))
-        else dropImageUrl url
-      Left e -> do
-        H.modify_ \st -> if M.lookup f.im.id st.images == Just imageLoading then st { images = M.insert f.im.id "" st.images } else st
-        failed e
+  unless (null todo) $ for_ (1 .. bigMax) \_ -> H.fork nextBig
   where
   -- his queued messages' pictures (to-do #2291): kept while they wait to land
   sentImages st = map shotImage (concatMap (\o -> fromMaybe [] (M.lookup o.key st.sentPics)) st.outbox)
 
--- | Items dealt into k lanes in turn (the 1st, 3rd, 5th… and the 2nd, 4th… for 2).
-lanesOf :: forall a. Int -> Array a -> Array (Array a)
-lanesOf k xs = map (\j -> A1007.mapMaybe (\(Tuple i x) -> if i `mod` k == j then Just x else Nothing) (mapWithIndex Tuple xs)) (0 .. (k - 1))
+  bigMax = 2
+  -- one after another; the one open full screen first
+  nextBig = do
+    s <- H.get
+    let shown = s.picViewer >>= PicViewerView.shown <#> _.id
+    let busy = length (filter (isNothing <<< smallOf) (Set.toUnfoldable (M.keys s.picBusy)))
+    let turn = filter (\f -> not (M.member f.im.id s.picBusy)) s.picQueue
+    when (busy < bigMax) $ for_ (find (\f -> Just f.im.id == shown) turn <|> head turn) \f -> do
+      H.modify_ \st -> st { picQueue = filter (\q -> q.im.id /= f.im.id) st.picQueue }
+      bridge <- liftEffect Kept.bridge
+      since <- picStart f.im.id
+      kept <- liftAff (PicCache.get bridge f.im.id)
+      r <- if kept /= "" then pure (Right kept) else getImageUrl f.path
+      landed <- picDone f.im.id since r
+      for_ landed \url -> do
+        -- to-do #2271: one of his pictures not sized yet is measured once, so it keeps its box from the next open
+        st <- H.get
+        when (f.im.w <= 0 && not (M.member f.im.id st.shotSizes)) do
+          sz <- liftAff (Pictures.urlSize url)
+          keepShotSize f.im.id sz
+        when (kept == "") (liftEffect (PicCache.put bridge f.im.id url))
+      nextBig
+
+-- ---------------------------------------------------------------- a picture's tries (to-do #3784)
+
+-- | What a picture is held as, by its key (a small one's: smallKey).
+picAt :: String -> State -> Maybe String
+picAt key s = case smallOf key of
+  Just id -> M.lookup id s.pics.small
+  Nothing -> M.lookup key s.images
+
+picPut :: String -> String -> State -> State
+picPut key u s = case smallOf key of
+  Just id -> s { pics = s.pics { small = M.insert id u s.pics.small } }
+  Nothing -> s { images = M.insert key u s.images }
+
+-- | A fetch begins; its start is its name (picDone).
+picStart :: forall o m. MonadAff m => String -> H.HalogenM State Action () o m Number
+picStart key = do
+  since <- liftEffect nowMs
+  H.modify_ \st -> picPut key imageLoading st { picBusy = M.insert key since st.picBusy }
+  pure since
+
+-- | A fetch ended: its object URL is drawn (answered here), or its next try is set. One given up meanwhile (picsBack)
+-- | still counts when it brought the picture first, never when it failed; one nobody wants any more lets its bytes go.
+picDone :: forall o m. MonadAff m => MonadBridge m => String -> Number -> Either ApiError String -> H.HalogenM State Action () o m (Maybe String)
+picDone key since r = do
+  now <- liftEffect nowMs
+  s <- H.get
+  let
+    mine = M.lookup key s.picBusy == Just since
+    wanted = maybe false (\u -> u == "" || trying u) (picAt key s)
+  when mine (H.modify_ \st -> st { picBusy = M.delete key st.picBusy })
+  case r of
+    Right url
+      | wanted -> do
+          H.modify_ (picPut key url)
+          pure (Just url)
+      | otherwise -> dropImageUrl url $> Nothing
+    Left e -> do
+      when (mine && wanted) do
+        H.modify_ (picFailed now key e)
+        case e of
+          Unreachable -> pure unit -- a big picture that timed out says nothing about the bridge: the rounds do
+          _ -> failed e
+      pure Nothing
+
+picFailed :: Number -> String -> ApiError -> State -> State
+picFailed now key e st =
+  let
+    f = afterFail now e (fromMaybe noTry (M.lookup key st.picTries))
+    lost = f.look == imageGone
+    st' = picPut key f.look st { picTries = M.insert key f.retry st.picTries }
+  in
+    if not lost then st'
+    else case smallOf key of
+      Just id -> st' { picGone = Set.insert id st'.picGone, pics = st'.pics { pics = map (\x -> if x.id == id then x { gone = true } else x) st'.pics.pics } }
+      Nothing -> st' { picGone = Set.insert key st'.picGone }
+
+-- | The keys of the pictures held as something `is` says yes to.
+picKeys :: (String -> Boolean) -> State -> Array String
+picKeys is s = Set.toUnfoldable (M.keys (M.filter is s.images)) <> map smallKey (Set.toUnfoldable (M.keys (M.filter is s.pics.small)))
+
+-- | Every second: the pictures whose next try is due.
+picsDue :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+picsDue = do
+  s <- H.get
+  let due = filter (\k -> isDue s.now (M.lookup k s.picTries) imageWaiting) (picKeys (_ == imageWaiting) s)
+  when (any (isNothing <<< smallOf) due) loadImages
+  when (s.pics.open && any (isJust <<< smallOf) due) picsLook
+
+-- | The app is in front again, or the connection came back or changed: every picture that is not here is asked for, a
+-- | few at a time, with all its tries again. A fetch begun over 10 s ago may hang on the old connection: it gives its
+-- | turn up.
+picsBack :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
+picsBack = do
+  now <- liftEffect nowMs
+  s <- H.get
+  let old = Set.toUnfoldable (M.keys (M.filter (\t -> now - t > 10000.0) s.picBusy)) :: Array String
+  let keys = picKeys (\u -> u == "" || u == imageWaiting) s <> filter (\k -> maybe false trying (picAt k s)) old
+  unless (null keys && null old) do
+    H.modify_ \st -> foldl (\x k -> picPut k imageWaiting x { picTries = M.alter (Just <<< kicked <<< fromMaybe noTry) k x.picTries }) st { now = now, picBusy = foldl (flip M.delete) st.picBusy old } keys
+    picsDue
+
+-- | Pictures that did not come scrolled into view (or stepped to full screen): one try each.
+picsPeek :: forall o m. MonadAff m => MonadBridge m => Array String -> H.HalogenM State Action () o m Unit
+picsPeek keys = do
+  now <- liftEffect nowMs
+  s <- H.get
+  let ours = A1007.mapMaybe (\k -> (\u -> { k, u }) <$> (picAt k s >>= \u -> if u == "" || u == imageWaiting then Just u else Nothing)) keys
+  let ready = filter (\x -> x.u /= "" || (peeked x.u (fromMaybe noTry (M.lookup x.k s.picTries))).due <= now) ours -- too soon: it keeps its tap
+  unless (null ready) do
+    H.modify_ \st -> foldl (\x y -> picPut y.k imageWaiting x { picTries = M.alter (Just <<< peeked y.u <<< fromMaybe noTry) y.k x.picTries }) st { now = now } ready
+    picsDue
+
+-- | "Tap to load it again": at once, with all its tries.
+picAgain :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
+picAgain key = do
+  now <- liftEffect nowMs
+  s <- H.get
+  when (picAt key s == Just "") do
+    H.modify_ \st -> picPut key imageWaiting st { now = now, picTries = M.insert key noTry st.picTries }
+    picsDue
+
+-- | The bytes came but cannot be drawn (cut short, or their object URL died with the app asleep): the kept copy goes and
+-- | it is tried again as one that did not come.
+picBroken :: forall o m. MonadAff m => MonadBridge m => String -> String -> H.HalogenM State Action () o m Unit
+picBroken key url = do
+  now <- liftEffect nowMs
+  s <- H.get
+  when (picAt key s == Just url) do
+    bridge <- liftEffect Kept.bridge
+    when (isNothing (smallOf key)) (liftEffect (PicCache.remove bridge key))
+    H.modify_ (picFailed now key BadAnswer)
+    dropImageUrl url
 
 -- | Note when each open question card was first drawn (the one-tap arm delay); `fresh` (Chat just shown) draws all anew.
 drawCards :: forall o m. MonadAff m => Boolean -> H.HalogenM State Action () o m Unit
@@ -6039,6 +6184,7 @@ round polls = do
   when (refetchAfter { failuresBefore: s0.failures, ok: roundOk }) do
     -- #1999 review: an answer tapped while the bridge was away said "Not sent"; the bridge answers again: the buttons are back, the old line goes
     s1 <- H.modify _ { agentsAllAt = 0.0, changesAt = 0.0, todosLast = -1, qPickError = Nothing }
+    picsBack -- to-do #3784
     void $ roundOnce s1 ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges ] <> (if todoGraphOn s1 then [ PollGraph ] else []))
   -- Restart bridge: the first good round a few seconds after it was pressed is the bridge back (a missed outage too)
   for_ s0.bridgeRestarting \at -> when (roundOk && s0.now - at > 4000.0) do

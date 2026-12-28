@@ -205,7 +205,7 @@ export const install = () => {
       put(track, at, drag0, false);
       tidy(track);
     }
-    return {stage: h.stage, img: h.img, track, at, n, drag0, mode: "", pinch: false, moved: false, x0: e.clientX, y0: e.clientY, trail: [{t: e.timeStamp, x: e.clientX, y: e.clientY}], onImg: !!h.img && e.target === h.img};
+    return {stage: h.stage, img: h.img, track, at, n, drag0, mode: "", pinch: false, moved: false, x0: e.clientX, y0: e.clientY, trail: [{t: e.timeStamp, x: e.clientX, y: e.clientY}], onImg: !!h.img && e.target === h.img, again: e.target.closest(".pic-again")};
   };
   const rest = c => { if (c.track && (c.drag0 || c.mode === "page")) { put(c.track, c.at, 0, true); c.drag0 = 0; } };
   const trailed = (c, e) => { c.trail.push({t: e.timeStamp, x: e.clientX, y: e.clientY}); if (c.trail.length > 40) c.trail.shift(); };
@@ -282,7 +282,11 @@ export const install = () => {
       return;
     }
     if (!cur.moved) rest(cur); // a tap that stopped a slide lets it end
-    if (!cur.img) { if (!cur.moved && e.type === "pointerup") closeViewer(); return; }
+    if (!cur.img) {
+      // to-do #3784: "Tap to load it again" (the stage holds the finger, so the button itself hears no click)
+      if (!cur.moved && e.type === "pointerup") { if (cur.again) cur.again.click(); else closeViewer(); }
+      return;
+    }
     const v = stateOf(cur.img);
     if (cur.mode === "pan") {
       // (after a pinch the last finger lifts a moment later: that is no throw)

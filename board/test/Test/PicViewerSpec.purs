@@ -41,7 +41,7 @@ spec = describe "the picture viewer (to-do #2299)" do
     elem "testid=board.picViewer.save" loading `shouldEqual` false
     elem "testid=board.picViewer.close" loading `shouldEqual` true
     let gone = htmlFacts (PicViewer.render (M.singleton "img_abc123" "") v)
-    elem "text=Picture not available" gone `shouldEqual` true
+    elem "text=Tap to load it again" gone `shouldEqual` true
     elem "testid=board.picViewer.save" gone `shouldEqual` false
   it "in the chat a fetched picture is a button that opens it (the same in every lane)" do
     let f = htmlFacts (pictures "ai.chat.images.1" (M.singleton "img_abc123" "blob:pic-1") "Picture from Claude" [ { id: "img_abc123", w: 640, h: 480 } ])

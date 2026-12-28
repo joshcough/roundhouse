@@ -492,6 +492,24 @@ test("apns #337: a device on the relay gets NR_ASK_APP on a card; a direct one k
   assert.equal(cat(TOKEN, "ask-q"), undefined);
 });
 
+test("apns #3668: a device whose live Mac is another one (icon: false) gets its pushes without a number, and no number-only push", async t => {
+  const {dir} = dirWithKey(), F = await fakeApns(); t.after(() => F.server.close());
+  const p = createApns({dir, hosts: {development: F.url, production: F.url}, log: () => {}, badge: () => 15});
+  const reg = over => p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development", profile: "a1", ...over});
+  reg({icon: false});
+  assert.equal(p.devices()[0].icon, false);
+  await p.notifyNote({id: 1, app: "chat", text: "hi"});
+  await p.notifyAsk(card({app: "chat"}));
+  await p.notifyTodo({id: 7, title: "x"}, ["chat"]);
+  await p.notifyCard({key: "k", title: "x"}, ["chat"]);
+  assert.equal(F.seen.length, 4, "the messages themselves still come");
+  assert.ok(F.seen.every(s => !("badge" in JSON.parse(s.body).aps)));
+  assert.deepEqual(await p.notifyBadge(), {sent: 0, tried: 0});
+  reg({}); // live again
+  await p.notifyNote({id: 2, app: "chat", text: "hi"});
+  assert.equal(JSON.parse(F.seen.at(-1).body).aps.badge, 15);
+});
+
 test("apns #329: forget drops the token; registering again without profile clears the old label", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "nr-apns-")), p = createApns({dir});
   p.register({app: "chat", bundleId: "com.j.chat", token: TOKEN, env: "development", label: "Home", profile: "a1"});

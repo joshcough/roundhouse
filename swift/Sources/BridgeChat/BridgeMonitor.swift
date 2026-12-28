@@ -208,10 +208,11 @@ public final class BridgeMonitor {
         let url = c.config.baseURL.absoluteString
         let seen = !c.config.noBridge && defaults.string(forKey: Self.bridgeSeenKey) == url
         if takesTerminal != seen, !(seen && caps.bridge) { takesTerminal = seen }   // before the answer: a slow or absent Mac hides nothing
+        BridgePush.shared.lookAtIcon()
+        await BridgePush.shared.lookAtNotices()
         tickSeq += 1
         let seq = tickSeq
         let asked = BridgePush.shared.badgeAsk, who = BridgePush.shared.liveProfile
-        BridgePush.shared.lookAtIcon()
         let icon = BridgePush.shared.iconFound   // to-do #3415: said once a visit
         do {
             let s = try await c.status(timeout: offline ? Self.statusTimeoutOffline : Self.statusTimeout, icon: icon)

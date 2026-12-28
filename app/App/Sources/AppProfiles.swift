@@ -27,12 +27,38 @@ enum AppProfiles {
         BridgePush.shared.profilesUnread = { shared.unread }
         BridgePush.shared.liveConfig = { ChatAppHost.config() }   // to-do #3120: the icon's number as he leaves is the live bridge's
         BridgePush.shared.profileConfig = { id in UUID(uuidString: id).flatMap { shared.directConfig($0) } }
-        shared.onSwitch = { left in if LiveActivityHost.shared.offersActivity { Task { await leftBridge(left) } } }
+        BridgePush.shared.otherMacs = { shared.profiles.filter { $0.id != shared.activeID }.count }
+        shared.onSwitch = { left in told[left.id] = nil; Task { await leaveIconAlone([left]) } }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard BridgePush.shared.enabled, !ChatAppHost.hostedTests, !shared.unread else { return }
+                let others = shared.profiles.filter { $0.id != shared.activeID }
+                Task { await leaveIconAlone(others) }
+            }
+        }
+    }
+
+    // MARK: To-do #3668: the icon's number is the live Mac's
+    // Every Mac's pushes carried its own unread count, so one he is not looking at put its number over the live one's. The
+    // others are told (`icon: false`) at the switch, and once a launch as the app comes to the front (one that could not be
+    // reached is tried again the next time). In memory only: a bridge that has not learned `icon` yet hears it again.
+    static var told: [UUID: String] = [:]
+    private static var telling: Set<UUID> = []
+
+    static func leaveIconAlone(_ others: [BridgeProfile]) async {
+        for p in others {
+            let token = BridgePush.shared.token ?? ""
+            guard !token.isEmpty, told[p.id] != token, p.id != shared.activeID, !telling.contains(p.id) else { continue }
+            telling.insert(p.id)
+            let ok = await leftBridge(p)
+            telling.remove(p.id)
+            if ok, p.id != shared.activeID { told[p.id] = token }   // live again meanwhile: it registers as the live one
+        }
     }
 
     /// Story #325: the bridge just left is told again without `la` (register(elsewhere:) never carries it), so it stops
-    /// pushing to the Live Activity the new profile's bridge now drives. Tests swap it.
-    static var leftBridge: (BridgeProfile) async -> Void = { p in _ = await tellBridge(p) }
+    /// pushing to the Live Activity the new profile's bridge now drives, and (to-do #3668) numbers to the icon. Tests swap it.
+    static var leftBridge: (BridgeProfile) async -> Bool = { p in await tellBridge(p) }
 
     /// A push from another profile (its tap, or Allow / Deny that opens the app): that profile becomes live. Returns
     /// whether it switched.

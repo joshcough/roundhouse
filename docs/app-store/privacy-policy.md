@@ -1,6 +1,6 @@
 # Roundhouse AI privacy policy
 
-Last updated: 15 December 2026
+Last updated: 28 December 2026
 
 Roundhouse AI is the iPhone and iPad app for Roundhouse, an open source companion for Claude Code on a Mac. This
 policy covers the app.
@@ -33,6 +33,13 @@ The address and access token for each Mac, the relay pairing keys, your settings
 Approvals are signed with a key kept in your device's Secure Enclave, behind Face ID; it never leaves the device, and
 Face ID data never reaches the app.
 
+### Sign in once for all our apps
+
+Our apps on one device share your sign-ins through the device's keychain. They are never sent to us and are not in
+iCloud. In Roundhouse AI that means the Macs you connect: their names, addresses, access tokens and relay pairing keys.
+A Mac you connect here is then in our other apps on this device that can use one, and theirs are here. To stop it, open
+Settings, **Connection**, and turn off **Share with my other apps**. Your other apps keep the Macs they already have.
+
 ## Permissions the app asks for
 
 - **Camera:** to take a photo to attach to a message, and to scan your Mac's pairing code.
@@ -49,7 +56,9 @@ The app is a developer tool and is not directed at children.
 
 ## Deleting your data
 
-Delete the app to remove everything it stored on your device. To remove a device from your Mac, use **Forget** in the
+Delete the app to remove its settings, drafts and pictures from your device. The Macs you connected stay in the device's
+keychain, so first delete each one in the app's Settings, **Connection**; while sharing is on, that takes it out of our
+other apps too. To remove a device from your Mac, use **Forget** in the
 board's Settings on the Mac. The data on your Mac is yours to keep or delete.
 
 ## Changes and contact

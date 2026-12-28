@@ -61,9 +61,10 @@ public extension View {
     /// The sheet `CaptureButton` opens: once, on the app's root view (and inside a sheet that has a button of its own).
     /// `openChat` shows the app's chat with Claude; nil: no "Open chat" after a send. A screenshot that joined the message he is
     /// writing has a line here instead, under the content, where the chat is not in front of him.
-    /// `dictation` and `dictationEngine`: what the app gives `AIWindow`, for Speak beside the note (to-do #3292); without both the
-    /// sheet has no Speak.
-    func captureSheet(model: AIWindowModel, dictation: DictationAudio? = nil, dictationEngine: (() -> Dictation)? = nil, openChat: (() -> Void)? = nil) -> some View {
+    /// `dictation` and `dictationEngine`: what the app gives `AIWindow`, for Speak beside the note (to-do #3292). They have no
+    /// default: an app that left them out had a sheet without Speak and nothing said so (to-do #3770). An app that has no
+    /// microphone says nil.
+    func captureSheet(model: AIWindowModel, dictation: DictationAudio?, dictationEngine: (() -> Dictation)?, openChat: (() -> Void)? = nil) -> some View {
         modifier(CaptureSheetHost(capture: model.capture, openChat: openChat))
             .onAppear { model.captureListens(dictation, engine: dictationEngine) }
     }

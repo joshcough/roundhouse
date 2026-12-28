@@ -8,6 +8,10 @@ export const htmlFacts = html => {
     if (Array.isArray(v)) { v.forEach(walk); return; }
     const k = v.constructor && v.constructor.name;
     if (k === "Attribute" && v.value1 === "data-testid") out.push("testid=" + v.value2);
+    if (k === "Elem" && Array.isArray(v.value2)) { // to-do #3734: an element with a test id that is switched off
+      const id = v.value2.find(p => p?.value1 === "data-testid");
+      if (id && v.value2.some(p => p?.value0 === "disabled" && p.value1 === true)) out.push("off=" + id.value2);
+    }
     if (k === "Property" && v.value0 === "src") out.push("src=" + v.value1);
     if (k === "Property" && v.value0 === "href") out.push("href=" + v.value1); // story #177: where a link goes
     if (k === "Attribute" && v.value1 === "role") out.push("role=" + v.value2);

@@ -10,6 +10,7 @@ module Component.PlanPopover
   , updatedText
   , pacingNow
   , pauseText
+  , pauseStep
   , pinHours
   , hoursText
   , PacingIn
@@ -149,6 +150,13 @@ hoursText h
 -- | "95%", or "Never" at 100 (the rules never pause; a used-up plan still stops work).
 pauseText :: Int -> String
 pauseText n = if n >= 100 then "Never" else show n <> "%"
+
+-- | The pause's next number up or down (to-do #3734): one by one from 90 to 100, round fives below. Past an end it
+-- | answers a number out of range (45, 101), so that button is off.
+pauseStep :: Boolean -> Int -> Int
+pauseStep up n
+  | up = if n >= 90 then n + 1 else (n / 5 + 1) * 5
+  | otherwise = if n > 90 then n - 1 else (n - 1) / 5 * 5
 
 -- | Story #505: which mode is in force and why, in one line, the same words for the week in every mode (under, on or
 -- | over pace, by the rule that colours the bars: paceTone):
@@ -331,7 +339,7 @@ popover tz now open pin = case _ of
         , stepper "ahead" "Most workers when over pace" "While this week's bar is orange or red. 0 means none." (show pc.ahead) pc.ahead 0 9 1
         , pause pc
         ]
-  pause pc = stepper "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset." (pauseText pc.pauseAt) pc.pauseAt 50 100 5
+  pause pc = stepperTo "pauseAt" "Pause new work when this week reaches" "Running workers finish. Starts again at the reset." (pauseText pc.pauseAt) (pauseStep false pc.pauseAt) (pauseStep true pc.pauseAt) 50 100
   hint key t = HH.div [ cls [ "plan-pop-sub" ], testId key ] [ HH.text t ]
   -- the pin being set: how many and for how long, then Pin (primary) or Cancel
   -- a pin in force: the draft starts at the step that covers what is left of it (a week-long pin is never cut short unseen)
@@ -368,16 +376,17 @@ popover tz now open pin = case _ of
       , HE.onClick \_ -> act, testId ("board.planPopover.pacing." <> key <> "." <> (if glyph == "+" then "more" else "less"))
       ]
       [ HH.text glyph ]
-  stepper key label hint shown v lo hi by =
+  stepper key label hint shown v lo hi by = stepperTo key label hint shown (v - by) (v + by) lo hi
+  stepperTo key label hint shown down up lo hi =
     HH.div [ cls [ "plan-pace-row" ], testId ("board.planPopover.pacing." <> key) ]
       [ HH.div [ cls [ "plan-pace-label" ] ]
           ( [ HH.span [ HP.id ("pace-" <> key <> "-label") ] [ HH.text label ] ]
               <> (if hint == "" then [] else [ HH.span [ cls [ "plan-pop-sub" ] ] [ HH.text hint ] ])
           )
       , HH.div [ cls [ "plan-pace-step" ] ]
-          [ stepBtn key label "\x2212" "Less" (v - by) (pin.editable && v - by >= lo)
+          [ stepBtn key label "\x2212" "Less" down (pin.editable && down >= lo)
           , HH.span [ cls [ "plan-pace-val" ], HP.attr (HH.AttrName "aria-labelledby") ("pace-" <> key <> "-label"), testId ("board.planPopover.pacing." <> key <> ".value") ] [ HH.text shown ]
-          , stepBtn key label "+" "More" (v + by) (pin.editable && v + by <= hi)
+          , stepBtn key label "+" "More" up (pin.editable && up <= hi)
           ]
       ]
   stepBtn key label glyph word n ok =

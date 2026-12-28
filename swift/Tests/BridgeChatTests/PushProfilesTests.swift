@@ -16,7 +16,9 @@ final class PushProfilesTests: XCTestCase {
         func authorization() async -> PushAuth { .allowed }
         func requestAuthorization() async -> Bool { true }
         func registerForRemoteNotifications() {}
-        func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) {}
+        func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) { done(nil) }
+        func noticeNumbers(live: String?) async -> [NoticeNumber] { [] }
+        func dropWaitingNumbers() async {}
         func notify(title: String, body: String, userInfo: [String: String]) { notices.append(userInfo) }
     }
     private final class Net: ChatTransport, @unchecked Sendable {
@@ -100,6 +102,7 @@ final class PushProfilesTests: XCTestCase {
         XCTAssertTrue(ok)
         XCTAssertEqual(json(sent[0])["profile"] as? String, "B-2"); XCTAssertEqual(json(sent[0])["muted"] as? Bool, true)
         XCTAssertEqual(json(sent[0])["road"] as? String, "direct")
+        XCTAssertEqual(json(sent[0])["icon"] as? Bool, false, "to-do #3668: the icon is the live Mac's, this one's pushes carry no number")
         p.disableForTest()
         let off = await p.register(elsewhere: PushProfile(id: "B-2", label: "Home")) { _ in XCTFail("push is off"); return (true, nil) }
         XCTAssertFalse(off)
@@ -115,6 +118,17 @@ final class PushProfilesTests: XCTestCase {
         XCTAssertTrue(told)
         XCTAssertEqual(net.reqs.last?.url?.host, "work.example")
         XCTAssertEqual(json(net.bodies.last!)["forget"] as? Bool, true)
+    }
+
+    /// To-do #3668: two profiles may be one bridge, which now has this phone as "not live": the live one says otherwise at once.
+    func testTheLiveProfileRegistersAgainAfterAnotherWasTold() async {
+        let (p, _, net) = push(); p.tokenArrived("ab12")
+        p.profile = { PushProfile(id: "A-1", label: "Home") }
+        await p.tick(client(net: net), wanted: true)
+        _ = await p.register(elsewhere: PushProfile(id: "B-2", label: "Same Mac")) { _ in (true, true) }
+        XCTAssertEqual(net.bodies.count, 2)
+        XCTAssertNil(json(net.bodies.last!)["icon"], "the live Mac's pushes keep their number")
+        XCTAssertEqual(json(net.bodies.last!)["profile"] as? String, "A-1")
     }
 
     func testAfterAForgetTheLiveProfileRegistersAgain() async {

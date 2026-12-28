@@ -1,0 +1,3 @@
+- The number on the app icon is the one of the Mac you are looking at. Every other Mac you connected is told so, and its notifications no longer bring their own number (to-do #3668).
+- The app makes sure its number has reached the icon before iOS stops it, and sets it once more each time you leave (to-do #3668).
+- The app tells the bridge more about a wrong number: how long ago it set its own, what the icon showed right after, and which notifications carry a number and from which Mac. Never their words (to-do #3668).

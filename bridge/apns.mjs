@@ -95,7 +95,9 @@ export const BADGE_GAP_MS = 30000;
 // Returns {register, notifyAsk, notifyNote, notifyTodo, notifyCard, notifyBadge, configured, devices}.
 export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now, badge = null, badgeGapMs = BADGE_GAP_MS}) {
   const badgeNow = app => { if (!badge) return null; try { const n = badge(app); return Number.isInteger(n) && n >= 0 ? n : null; } catch (err) { return null; } };
-  const badged = (o, d) => { const n = badgeNow(d.app); return n == null ? o : {...o, aps: {...o.aps, badge: n}}; }; // one device's copy with its app's number
+  // icon: false (to-do #3668): the app is looking at another Mac now. The icon is that Mac's; a number from here would overwrite it.
+  const numberOf = (d, of = badgeNow) => d.icon === false ? null : of(d.app);
+  const badged = (o, d) => { const n = numberOf(d); return n == null ? o : {...o, aps: {...o.aps, badge: n}}; }; // one device's copy with its app's number
   const DEV_FILE = path.join(dir, "devices.json");
   let cfg, warned = false, jwt = null, jwtAt = 0, jwtSig = "", rejected = null; // rejected: {at, sig} after Apple refused the token
   const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (err) { return d; } };
@@ -125,7 +127,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     return o;
   }
 
-  // {app, bundleId, token, env, muted?, profile?, label?, road?, forget?, la?}; same token again just refreshes it (and its
+  // {app, bundleId, token, env, muted?, icon?, profile?, label?, road?, forget?, la?}; same token again just refreshes it (and its
   // mute, profile, label and road). forget: true drops the token (a profile deleted in the app). `relay`: the call came
   // through the phone relay (server.mjs: an rpc), which makes the road "relay" whatever the body says. Throws a
   // string-message Error on bad input.
@@ -140,6 +142,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (b.forget === true) { save(list); return {ok: true, push: configured(), forgot: true}; }
     const d = {app, bundleId, token, env, at: now()};
     if (b.muted === true) d.muted = true; // the app's own Notifications switch is off (#1475): kept, but never pushed to
+    if (b.icon === false) d.icon = false; // not the live Mac (to-do #3668): its pushes say nothing about the icon's number
     if (b.profile != null) d.profile = String(b.profile);
     const label = one(b.label).slice(0, 40);
     if (label) d.label = label;
@@ -235,7 +238,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     const t = now(), due = [], waits = [], nOf = new Map(); // app → its number, asked once per round
     const numberFor = app => { if (!nOf.has(app)) nOf.set(app, badgeNow(app)); return nOf.get(app); };
     for (const d of devices().filter(x => !x.muted)) {
-      const n = numberFor(d.app);
+      const n = numberOf(d, numberFor);
       if (n == null) continue;
       const L = badgeLast.get(d.token);
       if (L && L.n === n) continue;

@@ -512,12 +512,21 @@ struct AIWindowContent: View {
 
     @ViewBuilder private var offlineBanner: some View {
         if model.offline && !model.localActive {
-            Text("AI server offline \u{2014} check it's running and reachable. Your message will wait.")
-                .scaledFont(size: 17, weight: .semibold).foregroundStyle(.black)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("The AI does not answer right now. Your message will wait.")
+                    .scaledFont(size: 17, weight: .semibold).foregroundStyle(.black).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier(BridgeChatID.offline)
+                if let open = model.host.openAccounts {   // the page that says why, and lets somebody else answer
+                    Button { open() } label: {
+                        HStack(spacing: 6) { Text("AI settings"); Image(systemName: "chevron.right").font(.footnote.weight(.bold)).accessibilityHidden(true) }
+                            .scaledFont(size: 17, weight: .bold).foregroundStyle(.black).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier(BridgeChatID.offlineSettings)
+                }
+            }
                 .padding(10).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
                 .padding(.horizontal, 10).padding(.top, 6)
-                .accessibilityIdentifier(BridgeChatID.offline)
         }
     }
 

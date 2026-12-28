@@ -20,6 +20,9 @@ public struct AccountsHost {
     public var deviceTrouble: () -> String?
     /// "It answers in …": what this app uses the one in use for.
     public var serves: (Answerer) -> String
+    /// False where this app asks no AI at all (an app that does so on an iPad only, seen on an iPhone): the page is then about
+    /// the other apps, and there is nothing to choose differently for this one.
+    public var usesAI = true
     /// Closes the settings and opens the chat.
     public var openChat: (() -> Void)?
     /// `simple`: the address (and password) of a bridge the person typed. nil: it becomes a Mac in the list.
@@ -110,6 +113,8 @@ public final class AccountsModel {
         guard p.pairing != nil, !host.simple else { return "By its address, \(at)" }
         return at.isEmpty ? "By the code you scanned, at home and away" : "By its address, \(at), and away from home by the code you scanned"
     }
+    /// The app this Mac was added in; nil: nobody noted it, or it is the one built in.
+    func addedIn(_ p: BridgeProfile) -> String? { isBuiltIn(p) ? nil : host.profiles.flatMap { SharedMacs.addedIn(p, accounts, $0.defaults) } }
     public var hasMac: Bool { !macs.isEmpty }
 
     /// Makes sure a real Mac is live when there is one.
@@ -145,7 +150,7 @@ public final class AccountsModel {
         switch n {
         case .mac: return w == .mac && macs.contains(where: { isBuiltIn($0) }) ? " The Mac built into this version of the app answers then." : " Your \(w == .mac ? "other " : "")Mac answers then."
         case .server: return " The AI on your computer answers then."
-        case .key: return " \(AIConnect.saved?.name ?? "Your AI company") answers then."
+        case .key: return " \(AIConnect.saved?.knownAs ?? "Your AI company") answers then."
         case .device: return " The AI built into this \(Self.device) answers then."
         }
     }
@@ -265,7 +270,9 @@ public final class AccountsModel {
         let n = ask, w = answers.who
         guard w == .mac || w == .server else { health = w == nil ? .unknown : .answers; return }
         guard let cfg = w == .mac ? host.macConfig() : AIConnect.serverConfig(BridgeConfig(baseURL: URL(string: "https://unused.invalid")!, sessionKey: "")) else { return }
-        if transport == nil, UITestLaunch.active { health = .unknown; return }   // no test asks anybody's Mac
+        #if DEBUG   // a walk with a made-up Mac asks it; no other test launch asks anybody's
+        if transport == nil, UITestLaunch.active, !AccountsDemo.on { health = .unknown; return }
+        #endif
         if !quiet { health = .asking }
         Task { [weak self, transport] in
             let client = transport.map { BridgeClient(config: cfg, transport: $0) } ?? BridgeClient(config: cfg)
@@ -289,7 +296,7 @@ public final class AccountsModel {
         case .http(401, _), .http(403, _): return "\(it) wants its password. It is under Details, Advanced."
         case .http(let s, _): return "\(it) answered with an error (\(s))."
         case .badResponse: return "\(it) sent something unreadable."
-        default: return "Nothing is lost: it is still connected. Is \(simple ? "it" : "the Mac") on, awake and online?"
+        default: return "Nothing is lost: \(simple ? "your computer" : "your Mac") is still set up here. Check that it is on, awake and online."
         }
     }
 
@@ -303,28 +310,31 @@ public final class AccountsModel {
     var hasOtherApps: Bool { apps.count > 1 }
     var isPrivate: Bool { if case .privateOnly = accounts.state { return true }; return false }
 
+    /// Said before anything is tapped: whom a choice counts for. Nothing when no other app is there.
+    var countsFor: String? {
+        guard host.usesAI, hasOtherApps || accounts.answersDifferently else { return nil }
+        return accounts.answersDifferently ? "What you choose counts in this app only." : "What you choose counts in all your \(suite) apps."
+    }
+
     public var isSilent: Bool { if case .silent = health { return true }; return false }
 
     public var title: String {
-        let quiet = isSilent
+        let quiet = isSilent, here = host.usesAI ? "here" : "in your other apps"
         switch who {
-        case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers here")
-                                      : (quiet ? "Your Mac does not answer right now" : "Claude on your Mac answers here")
+        case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers \(here)")
+                                      : (quiet ? "Your Mac does not answer right now" : "Claude on your Mac answers \(here)")
         case .server: let n = accounts.server.map { $0.name == OwnServer.unnamed ? "The AI" : $0.name } ?? "The AI"
-            return quiet ? "\(n) on your computer does not answer right now" : "\(n) on your computer answers here"
+            return quiet ? "\(n) on your computer does not answer right now" : "\(n) on your computer answers \(here)"
         case .device: return "The AI built into this \(Self.device) answers questions about the app"
-        case .key: return "\(AIConnect.saved?.name ?? "The company") answers here"
+        case .key: return "\(AIConnect.saved?.knownAs ?? "The company") answers \(here)"
         case nil: return "Who should answer you?"
         }
     }
 
-    /// The choices in the order they are offered. With a Mac the Mac is first; without one the way that needs the least is.
+    /// The choices in the order they are offered, the same with a Mac and without one: the person's Mac first, a company's key last.
     public var order: (main: [Answerer], other: [Answerer]) {
         let device: [Answerer] = host.deviceTrouble() == nil ? [.device] : []
-        if host.simple { return hasMac || answers.can(.server) ? ([.server] + device, [.key]) : (device + [.key, .server], []) }
-        if hasMac { return ([.mac, .server] + device, [.key]) }
-        if answers.can(.server) { return ([.server] + device, [.mac, .key]) }
-        return (device + [.key], [.server, .mac])
+        return ((host.simple ? [.server] : [.mac, .server]) + device, [.key])
     }
 
     /// When the device's own AI is one step away from answering.
@@ -344,15 +354,15 @@ public final class AccountsModel {
     }
     public func line(_ w: Answerer) -> String {
         switch w {
-        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). It costs nothing here." : "For a Mac on which Claude and Roundhouse already run."
+        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). Nothing extra to pay: it uses your own Claude plan." : "Nothing extra to pay: it uses the Claude plan you already have. For a Mac on which Claude and Roundhouse, our Mac program, already run."
         case .server:
             if let s = accounts.server { return (s.name == OwnServer.unnamed ? "It is connected, with " : "\(s.name), with ") + "\(s.model)." }
             if host.simple, hasMac { return "Your computer is connected." }
             return "Free. For a computer that runs an AI with a program like LM Studio or Ollama."
         case .device: return AIConnect.thisDeviceWords
         case .key:
-            if let p = AIConnect.saved { return "Your \(p.name) key is here. Each question costs a little." }
-            return hasMac || answers.can(.server) ? "It gives you a key, a long password, that you paste here, and you pay it for what you use. Nobody with \(host.simple ? "an AI on their computer" : "a Mac") needs one."
+            if let p = AIConnect.saved { return "Your \(p.knownAs) key is here. Each question costs a little." }
+            return hasMac || answers.can(.server) ? "It gives you a key, a long password, that you paste here, and you pay it for what you use. With \(host.simple ? "an AI on your computer" : "Claude on your Mac") you do not need one."
                           : "ChatGPT, Claude or Gemini. You make an account with the company and pay it for what you use, usually cents. It gives you a key, a long password, that you paste here."
         }
     }
@@ -361,7 +371,7 @@ public final class AccountsModel {
     public var contents: [String] {
         var l = macs.map { isBuiltIn($0) ? "Your Mac, built into this version of the app. It is not shared." : "Your \(host.simple ? "computer" : "Mac"): \($0.name)" }
         if let s = accounts.server { l.append(s.name == OwnServer.unnamed ? "The AI on your computer, at \(s.address)" : "The AI on your computer: \(s.name)") }
-        if let p = AIConnect.saved { l.append("Your key from \(p.name)") }
+        if let p = AIConnect.saved { l.append("Your key for \(p.knownAs)") }
         if accounts.github != nil { l.append("Your GitHub") }
         return l
     }

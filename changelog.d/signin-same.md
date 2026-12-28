@@ -1,0 +1,3 @@
+- The settings page "Who should answer you?" is one page with one behaviour in every app that has it: the page, the line at an app's first start and the joining of what the apps share are in the Swift package now, not a copy in each app.
+- That page says what each way costs before it is picked (your Mac: nothing extra to pay, it uses your own Claude plan), whom a choice counts for, lists your Mac first and a company's key last, names the company as you know it ("ChatGPT (OpenAI)"), and says in which app a Mac was added.
+- The chat's line that the AI server is offline has a button to the AI settings.

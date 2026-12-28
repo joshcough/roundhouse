@@ -76,7 +76,8 @@ public struct AccountsView: View, NightPage {
                         .accessibilityIdentifier(AccountsID.title).accessibilityAddTraits(.isHeader)
                 }
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
-                if model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
+                if who == .key { words("You pay the company for what you use.") }
+                if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
                 flow {
                     if silent != nil {
                         Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again)
@@ -85,9 +86,9 @@ public struct AccountsView: View, NightPage {
                     }
                 }
             }
-            if who == .device { choices }   // it answers only part of what a person asks: the others are in sight
+            if who == .device { counts; choices }   // it answers only part of what a person asks: the others are in sight
             else {
-                fold("Choose someone else", $others, id: AccountsID.others) { choices }
+                fold("Choose someone else", $others, id: AccountsID.others) { counts; choices }
                 fold("Details", $details, id: AccountsID.details) { detail(who) }
             }
         }
@@ -100,9 +101,12 @@ public struct AccountsView: View, NightPage {
             Text(model.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(AccountsID.title).accessibilityAddTraits(.isHeader)
             words("Pick one. You can change it at any time.")
+            counts
             choices
         }
     }
+
+    @ViewBuilder private var counts: some View { if let c = model.countsFor { words(c) } }
 
     @ViewBuilder private var choices: some View {
         let o = model.order
@@ -113,7 +117,7 @@ public struct AccountsView: View, NightPage {
                 ForEach(o.other, id: \.self) { choice($0) }
             }
             if let hint = model.deviceHint { words(hint) }
-            if model.who != nil && model.hasOtherApps || model.answers.accounts.answersDifferently { different }
+            if model.host.usesAI, model.who != nil && model.hasOtherApps || model.answers.accounts.answersDifferently { different }
             if model.settingUp == nil, !model.adding { troubleLine }
         }
     }
@@ -154,6 +158,7 @@ public struct AccountsView: View, NightPage {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Night.panel2, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(on || open ? Night.accent : Night.grid, lineWidth: on || open ? 2 : 1))
+        .id(AccountsID.choice(w)).preference(key: AccountsOpenKey.self, value: open ? AccountsID.choice(w) : nil)
     }
     private func symbol(_ w: Answerer) -> String {
         switch w {
@@ -238,7 +243,7 @@ public struct AccountsView: View, NightPage {
 
     private var different: some View {
         // at the largest text the words need the whole width, so the switch goes under them
-        let says = model.answers.accounts.answersDifferently ? "What you choose here counts in this app only." : "What you choose counts in all your \(model.suite) apps. Turn this on to choose for this one only."
+        let says = model.answers.accounts.answersDifferently ? "On: your other \(model.suite) apps keep their own choice." : "Turn this on to choose for this app only."
         let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         return row {
             VStack(alignment: .leading, spacing: 2) {
@@ -277,6 +282,7 @@ public struct AccountsView: View, NightPage {
             } else { row("Name", p.name) }
         }
         if let p = model.liveMac {
+            if let app = model.addedIn(p) { row("Added in", app) }
             row("How it connects", model.road(p))
             if let l = model.host.profiles, p.pairing != nil, !model.host.simple { RoadRow(profiles: l) }
             if renaming {
@@ -323,9 +329,9 @@ public struct AccountsView: View, NightPage {
 
     @ViewBuilder private var keyDetail: some View {
         if let p = AIConnect.saved {
-            row("Company", p.name)
+            row("Company", p.knownAs)
             if let a = model.answers.accounts.ai { row("Added", "in \(a.addedIn), \(a.added.formatted(date: .abbreviated, time: .omitted)). The key itself is never shown.") }
-            if question == .key { ask("Remove the \(p.name) key? None of your \(model.suite) apps on this \(AccountsModel.device) can use it any more.\(model.afterwards(without: .key))", "Remove the key from all apps") { model.removeKey() } }
+            if question == .key { ask("Remove the \(p.knownAs) key? None of your \(model.suite) apps on this \(AccountsModel.device) can use it any more.\(model.afterwards(without: .key))", "Remove the key from all apps") { model.removeKey() } }
             else {
                 flow {
                     Button("Change the key\u{2026}") { keySheet = true }.buttonStyle(NightButton())
@@ -363,13 +369,13 @@ public struct AccountsView: View, NightPage {
             if !model.isPrivate { words("Used by \(model.apps.formatted(.list(type: .and))).") }
             if let g = model.host.gitHub?() { gitHub(g) }
             ForEach(a.different) { d in
-                Text(d.slot == .ai ? "This app had its own key\(AIProvider.byId(d.company).map { " (\($0.name))" } ?? "")." : "This app had its own GitHub token.").font(.body)
+                Text(d.slot == .ai ? "This app had its own key\(AIProvider.byId(d.company).map { ", for \($0.knownAs)" } ?? "")." : "This app had its own GitHub token.").font(.body)
                 flow {
                     Button("Use that one everywhere") { try? a.settle(d, useOld: true); model.answers.heard() }.buttonStyle(NightButton())
                     Button("Keep the shared one") { try? a.settle(d, useOld: false) }.buttonStyle(NightButton())
                 }
             }
-            words("Kept in this \(AccountsModel.device)'s keychain, for our apps only. Never in iCloud, never sent to us. Deleting an app does not sign you out: use the button.")
+            words("Kept in this \(AccountsModel.device)'s keychain, for our apps only. Never in iCloud, never sent to us. Deleting an app does not sign you out: use Sign out of everything, below.")
             if question == .everything {
                 ask("Sign out of everything? \(model.apps.formatted(.list(type: .and))) on this \(AccountsModel.device) lose what is listed above.\(model.macs.contains { model.isBuiltIn($0) } ? " The Mac built into this version of the app stays." : "") Your work stays.", "Sign out of all apps") { model.signOutEverything() }
             } else if !l.isEmpty {
@@ -424,6 +430,24 @@ public struct AccountsView: View, NightPage {
 public struct AccountsTroubleKey: PreferenceKey {
     public static let defaultValue: String? = nil
     public static func reduce(value: inout String?, nextValue: () -> String?) { value = value ?? nextValue() }
+}
+
+/// The choice whose set-up is open: the page scrolls it into sight, whole.
+public struct AccountsOpenKey: PreferenceKey {
+    public static let defaultValue: String? = nil
+    public static func reduce(value: inout String?, nextValue: () -> String?) { value = value ?? nextValue() }
+}
+
+extension View {
+    /// On the page inside its ScrollViewReader: what opens and what went wrong comes into sight.
+    public func accountsScrolls(_ reader: ScrollViewProxy) -> some View {
+        func go(_ id: String?, _ anchor: UnitPoint) {
+            guard let id else { return }
+            Task { @MainActor in try? await Task.sleep(for: .milliseconds(300)); withAnimation { reader.scrollTo(id, anchor: anchor) } }
+        }
+        return onPreferenceChange(AccountsTroubleKey.self) { t in MainActor.assumeIsolated { go(t == nil ? nil : AccountsID.trouble, .bottom) } }
+            .onPreferenceChange(AccountsOpenKey.self) { id in MainActor.assumeIsolated { go(id, .top) } }
+    }
 }
 
 #if canImport(UIKit)
@@ -511,6 +535,7 @@ public enum AccountsID {
     public static let others = "accounts.others", advanced = "accounts.advanced", change = "accounts.change", details = "accounts.details", sharing = "accounts.sharing", different = "accounts.different"
     public static let scan = "accounts.scan", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password"
     public static let connect = "accounts.connect", trouble = "accounts.trouble", forget = "accounts.forget", question = "accounts.question", yes = "accounts.yes"
+    public static let note = "accounts.note", noteOpen = "accounts.note.open", noteClose = "accounts.note.close"
     public static let gitHub = "accounts.gitHub", signOut = "accounts.signOut"
     public static func choice(_ w: Answerer) -> String { "accounts.choice." + w.rawValue }
     public static func model(_ m: String) -> String { "accounts.model." + m }

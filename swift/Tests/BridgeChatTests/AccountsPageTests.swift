@@ -64,7 +64,7 @@ final class AccountsPageTests: XCTestCase {
     func testTheMacIsOfferedFirstAndAKeyLast() {
         let a = app("One", device: true)
         XCTAssertNil(a.page.who); XCTAssertEqual(a.page.title, "Who should answer you?"); XCTAssertEqual(a.page.order.main, [.mac, .server, .device]); XCTAssertEqual(a.page.order.other, [.key])
-        XCTAssertTrue(a.page.line(.mac).contains("Claude plan you already have, with no extra key"), "what it costs, before it is picked")
+        XCTAssertTrue(a.page.line(.mac).contains("Nothing extra to pay: it uses the Claude plan you already have"), "what it costs, before it is picked")
         a.page.tap(.device)
         XCTAssertEqual(a.page.who, .device); XCTAssertEqual(a.defaults.string(forKey: "aiModel"), BridgeConfig.onDeviceModel)
         XCTAssertEqual(app("Two").page.order.main, [.mac, .server], "a device without an AI of its own never offers one")
@@ -72,7 +72,7 @@ final class AccountsPageTests: XCTestCase {
 
     func testTheCompanyIsNamedAsThePersonKnowsIt() throws {
         let a = app("One", mac: "http://desk:8788")
-        XCTAssertTrue(a.page.line(.mac).contains("your own Claude plan, with no extra key"))
+        XCTAssertTrue(a.page.line(.mac).contains("Nothing extra to pay: it uses your own Claude plan"))
         for (p, name) in [(AIProvider.openai, "ChatGPT (OpenAI)"), (.anthropic, "Claude (Anthropic)"), (.google, "Gemini (Google)"), (.openrouter, "OpenRouter")] {
             try AIConnect.save(p, key: "sk-made-up", model: "m")
             XCTAssertEqual(a.page.title, "\(name) answers here"); XCTAssertTrue(a.page.line(.key).hasPrefix("Your \(name) key is here."))

@@ -296,7 +296,7 @@ public final class AccountsModel {
         case .http(401, _), .http(403, _): return "\(it) wants its password. It is under Details, Advanced."
         case .http(let s, _): return "\(it) answered with an error (\(s))."
         case .badResponse: return "\(it) sent something unreadable."
-        default: return "Nothing is lost: it is still connected. Is \(simple ? "it" : "the Mac") on, awake and online?"
+        default: return "Nothing is lost: \(simple ? "your computer" : "your Mac") is still set up here. Check that it is on, awake and online."
         }
     }
 
@@ -309,6 +309,12 @@ public final class AccountsModel {
     var apps: [String] { let a = accounts.usedBy; return a.contains(accounts.words.app) ? a : a + [accounts.words.app] }
     var hasOtherApps: Bool { apps.count > 1 }
     var isPrivate: Bool { if case .privateOnly = accounts.state { return true }; return false }
+
+    /// Said before anything is tapped: whom a choice counts for. Nothing when no other app is there.
+    var countsFor: String? {
+        guard host.usesAI, hasOtherApps || accounts.answersDifferently else { return nil }
+        return accounts.answersDifferently ? "What you choose counts in this app only." : "What you choose counts in all your \(suite) apps."
+    }
 
     public var isSilent: Bool { if case .silent = health { return true }; return false }
 
@@ -348,7 +354,7 @@ public final class AccountsModel {
     }
     public func line(_ w: Answerer) -> String {
         switch w {
-        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). It uses your own Claude plan, with no extra key." : "It uses the Claude plan you already have, with no extra key. For a Mac on which Claude and Roundhouse already run."
+        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). Nothing extra to pay: it uses your own Claude plan." : "Nothing extra to pay: it uses the Claude plan you already have. For a Mac on which Claude and Roundhouse, our Mac program, already run."
         case .server:
             if let s = accounts.server { return (s.name == OwnServer.unnamed ? "It is connected, with " : "\(s.name), with ") + "\(s.model)." }
             if host.simple, hasMac { return "Your computer is connected." }
@@ -356,7 +362,7 @@ public final class AccountsModel {
         case .device: return AIConnect.thisDeviceWords
         case .key:
             if let p = AIConnect.saved { return "Your \(p.knownAs) key is here. Each question costs a little." }
-            return hasMac || answers.can(.server) ? "It gives you a key, a long password, that you paste here, and you pay it for what you use. Nobody with \(host.simple ? "an AI on their computer" : "a Mac") needs one."
+            return hasMac || answers.can(.server) ? "It gives you a key, a long password, that you paste here, and you pay it for what you use. With \(host.simple ? "an AI on your computer" : "Claude on your Mac") you do not need one."
                           : "ChatGPT, Claude or Gemini. You make an account with the company and pay it for what you use, usually cents. It gives you a key, a long password, that you paste here."
         }
     }

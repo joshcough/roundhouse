@@ -76,6 +76,7 @@ public struct AccountsView: View, NightPage {
                         .accessibilityIdentifier(AccountsID.title).accessibilityAddTraits(.isHeader)
                 }
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
+                if who == .key { words("You pay the company for what you use.") }
                 if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
                 flow {
                     if silent != nil {
@@ -85,9 +86,9 @@ public struct AccountsView: View, NightPage {
                     }
                 }
             }
-            if who == .device { choices }   // it answers only part of what a person asks: the others are in sight
+            if who == .device { counts; choices }   // it answers only part of what a person asks: the others are in sight
             else {
-                fold("Choose someone else", $others, id: AccountsID.others) { choices }
+                fold("Choose someone else", $others, id: AccountsID.others) { counts; choices }
                 fold("Details", $details, id: AccountsID.details) { detail(who) }
             }
         }
@@ -100,9 +101,12 @@ public struct AccountsView: View, NightPage {
             Text(model.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(AccountsID.title).accessibilityAddTraits(.isHeader)
             words("Pick one. You can change it at any time.")
+            counts
             choices
         }
     }
+
+    @ViewBuilder private var counts: some View { if let c = model.countsFor { words(c) } }
 
     @ViewBuilder private var choices: some View {
         let o = model.order
@@ -239,7 +243,7 @@ public struct AccountsView: View, NightPage {
 
     private var different: some View {
         // at the largest text the words need the whole width, so the switch goes under them
-        let says = model.answers.accounts.answersDifferently ? "What you choose here counts in this app only." : "What you choose counts in all your \(model.suite) apps. Turn this on to choose for this one only."
+        let says = model.answers.accounts.answersDifferently ? "On: your other \(model.suite) apps keep their own choice." : "Turn this on to choose for this app only."
         let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         return row {
             VStack(alignment: .leading, spacing: 2) {
@@ -371,7 +375,7 @@ public struct AccountsView: View, NightPage {
                     Button("Keep the shared one") { try? a.settle(d, useOld: false) }.buttonStyle(NightButton())
                 }
             }
-            words("Kept in this \(AccountsModel.device)'s keychain, for our apps only. Never in iCloud, never sent to us. Deleting an app does not sign you out: use the button.")
+            words("Kept in this \(AccountsModel.device)'s keychain, for our apps only. Never in iCloud, never sent to us. Deleting an app does not sign you out: use Sign out of everything, below.")
             if question == .everything {
                 ask("Sign out of everything? \(model.apps.formatted(.list(type: .and))) on this \(AccountsModel.device) lose what is listed above.\(model.macs.contains { model.isBuiltIn($0) } ? " The Mac built into this version of the app stays." : "") Your work stays.", "Sign out of all apps") { model.signOutEverything() }
             } else if !l.isEmpty {

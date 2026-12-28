@@ -1,0 +1,2 @@
+- A Mac the app does not use can no longer send it notifications or put its number on the icon: while the Mac you are connected to has no Apple push key, the app takes no push notifications at all. When that Mac gets a key, they start by themselves (to-do #3677).
+- Opening the app removes notifications with a number from a Mac it does not know. Those of your own Macs stay (to-do #3677).

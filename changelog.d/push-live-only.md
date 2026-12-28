@@ -1,0 +1,2 @@
+- The keeper no longer sends "Claude has not listened for 20 min". The message "restart claude" still replaces a Claude that stopped listening (to-do #3677).
+- `GET /v1/status` says whether this Mac can send Apple push notifications (`push`), so the app takes them only then (to-do #3677).

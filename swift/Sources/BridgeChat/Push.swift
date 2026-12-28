@@ -60,12 +60,15 @@ public struct NoticeNumber: Equatable, Sendable {
     func authorization() async -> PushAuth
     func requestAuthorization() async -> Bool
     func registerForRemoteNotifications()
+    func unregisterForRemoteNotifications()
     /// The app icon's number (0 clears it). `done`: iOS answered; its reason when it did not take the number.
     func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void)
     /// The number the icon shows now, whoever set it; nil: not known here.
     var badgeNow: Int? { get }
     /// This app's notifications that carry a number, waiting or delivered (to-do #3668); `live`: the live profile's id.
     func noticeNumbers(live: String?) async -> [NoticeNumber]
+    /// Notifications on the Lock Screen that carry a number and are from a Mac not in `known` go away (to-do #3677).
+    func removeStrangers(known: Set<String>) async
     /// A notification of ours still waiting keeps everything but its number: it would put an old one on the icon.
     func dropWaitingNumbers() async
     /// A local notification (the "Couldn't send" fallback of a notification's Allow / Deny).
@@ -97,6 +100,13 @@ public enum PushAction {
     public static func profile(_ userInfo: [AnyHashable: Any]) -> String? {
         guard let p = userInfo["profile"] as? String, !p.isEmpty, p.count <= 64 else { return nil }
         return p
+    }
+
+    /// A notification with a number for the icon from a Mac the app does not know, or from one that names none (to-do
+    /// #3677). Every Mac the app registers with names its profile, and the app's own notifications carry no number.
+    static func isStrangers(badge: Int?, userInfo: [AnyHashable: Any], known: Set<String>) -> Bool {
+        guard badge != nil else { return false }
+        return !(profile(userInfo).map(known.contains) ?? false)
     }
 
     /// A to-do id from a "Your turn" push (`todo`, a JSON number), nil otherwise.
@@ -162,6 +172,7 @@ public struct PushOpenCard: Equatable, Sendable {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
     func registerForRemoteNotifications() { UIApplication.shared.registerForRemoteNotifications() }
+    func unregisterForRemoteNotifications() { UIApplication.shared.unregisterForRemoteNotifications() }
     func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) {
         UNUserNotificationCenter.current().setBadgeCount(n) { e in
             let why = e?.localizedDescription
@@ -177,6 +188,12 @@ public struct PushOpenCard: Equatable, Sendable {
         }
         let waiting = await c.pendingNotificationRequests().compactMap { number($0, waiting: true, at: now) }
         return waiting + (await c.deliveredNotifications()).sorted { $0.date > $1.date }.compactMap { number($0.request, waiting: false, at: $0.date) }
+    }
+    func removeStrangers(known: Set<String>) async {
+        let c = UNUserNotificationCenter.current()
+        let ids = await c.deliveredNotifications().map(\.request)
+            .filter { PushAction.isStrangers(badge: $0.content.badge?.intValue, userInfo: $0.content.userInfo, known: known) }.map(\.identifier)
+        if !ids.isEmpty { c.removeDeliveredNotifications(withIdentifiers: ids) }
     }
     func dropWaitingNumbers() async {
         let c = UNUserNotificationCenter.current()
@@ -199,6 +216,8 @@ public struct PushOpenCard: Equatable, Sendable {
     func authorization() async -> PushAuth { .denied }
     func requestAuthorization() async -> Bool { false }
     func registerForRemoteNotifications() {}
+    func unregisterForRemoteNotifications() {}
+    func removeStrangers(known: Set<String>) async {}
     func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) {}
     var badgeNow: Int? { nil }
     func noticeNumbers(live: String?) async -> [NoticeNumber] { [] }
@@ -291,6 +310,15 @@ public struct PushOpenCard: Equatable, Sendable {
     func landed() async {
         for _ in 0..<60 where landing > 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
     }
+    /// The ids of every Mac the app knows, the live one too (to-do #3677); nil: an app with no profiles.
+    public var knownProfiles: (@MainActor () -> Set<String>)?
+    private var strangersCleared = false
+    /// Once a visit: the Lock Screen keeps no numbered notification of a Mac the app does not know.
+    func clearStrangers() async {
+        guard enabled, !strangersCleared, let known = knownProfiles?(), profilesUnread?() != true else { return }
+        strangersCleared = true
+        await system.removeStrangers(known: known)
+    }
     var clock: () -> Date = Date.init
     /// Why iOS last refused the number, so a refusal at every poll is one line in the log.
     private var badgeRefused: String?
@@ -315,6 +343,37 @@ public struct PushOpenCard: Equatable, Sendable {
     var bundleId: String
     var environment: String
     private var asked = false, registered = false, posting = false
+    /// This launch told iOS the app takes no remote notifications (to-do #3677).
+    private var unregistered = false
+    /// The bridge that last said whether it can push, and its word ("<profile id, else address>|1"), for an older bridge
+    /// that says it only in its answer to the registration: without it every launch would register and unregister.
+    static let canPushKey = "bridgePushCan"
+
+    // MARK: To-do #3677: registered with Apple only while the live Mac can push
+    // A Mac the app no longer knows kept the phone's push address and went on sending notifications with its own number.
+    // The app cannot tell it anything, but an app that takes no remote notifications gets none from any Mac. With a live
+    // Mac that has no key there is nothing to lose: what still works is all local (docs/apns.md).
+
+    /// What the live Mac last said, by its status or by its answer to the registration; nil: nothing (as before: registered).
+    private func canPush(_ c: BridgeConfig) -> Bool? {
+        let who = profile?()?.id ?? c.baseURL.absoluteString
+        switch defaults.string(forKey: Self.canPushKey) {
+        case who + "|1": return true
+        case who + "|0": return false
+        default: return nil
+        }
+    }
+    private func heardCanPush(_ can: Bool, _ c: BridgeConfig) {
+        defaults.set((profile?()?.id ?? c.baseURL.absoluteString) + (can ? "|1" : "|0"), forKey: Self.canPushKey)
+        bridgePushOn = can
+        if !can { unregister() }
+    }
+    /// Once a launch, whatever was set before: iOS keeps a registration from one launch to the next.
+    private func unregister() {
+        guard !unregistered else { return }
+        unregistered = true; registered = false
+        system.unregisterForRemoteNotifications()
+    }
     /// The registration this launch already delivered. In memory on purpose: the bridge prunes dead tokens and its
     /// devices.json can be wiped, so a device must re-register every launch (the bridge treats a repeat as a refresh).
     private var posted: String?
@@ -508,7 +567,7 @@ public struct PushOpenCard: Equatable, Sendable {
     /// The app is coming up: a new visit.
     func arrived() {
         visit += 1; badgeKnown = false
-        iconLooked = false; iconFound = nil
+        iconLooked = false; iconFound = nil; strangersCleared = false
     }
 
     /// To-do #3415: iOS woke the app for a moment while it is closed (BGAppRefreshTask; no Apple push key needed): the
@@ -585,7 +644,7 @@ public struct PushOpenCard: Equatable, Sendable {
     }
 
     func enableForTest() { enabled = true }
-    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false; iconFound = nil; iconLooked = false; lookedInProcess = false; landing = 0; otherMacs = nil; clock = Date.init }
+    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false; iconFound = nil; iconLooked = false; lookedInProcess = false; landing = 0; registered = false; unregistered = false; strangersCleared = false; posted = nil; otherMacs = nil; clock = Date.init }
 
     /// App delegate: `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
     public nonisolated static func didRegister(deviceToken: Data) {
@@ -601,6 +660,7 @@ public struct PushOpenCard: Equatable, Sendable {
 
     func tokenArrived(_ hex: String) {
         token = hex; defaults.set(hex, forKey: Self.tokenKey)
+        if unregistered { system.unregisterForRemoteNotifications(); return }   // iOS's late answer: the live Mac cannot push
         if let c = lastConfig { Task { await post(c) } }
     }
 
@@ -629,11 +689,12 @@ public struct PushOpenCard: Equatable, Sendable {
     }
 
     /// Called on every status poll (BridgeMonitor). `wanted`: a card is open or the panel is showing, so asking is fair.
-    func tick(_ client: BridgeClient, wanted: Bool) async {
+    func tick(_ client: BridgeClient, wanted: Bool, canPush said: Bool? = nil) async {
         guard enabled else { return }
         lastConfig = client.config; lastProfileID = profile?()?.id
         if defaults.string(forKey: Self.baseKey) != client.config.baseURL.absoluteString { defaults.set(client.config.baseURL.absoluteString, forKey: Self.baseKey) }
         if defaults.string(forKey: Self.appKey) != client.config.appId { defaults.set(client.config.appId, forKey: Self.appKey) }
+        if let said { heardCanPush(said, client.config) } else if canPush(client.config) == false { unregister() }
         switch await system.authorization() {
         case .denied: return
         case .notDetermined:
@@ -647,8 +708,18 @@ public struct PushOpenCard: Equatable, Sendable {
                 _ = await system.requestAuthorization()
             }
         }
-        if !registered { registered = true; system.registerForRemoteNotifications() }
+        // the id of the live profile may have moved while iOS was asked: its own poll registers
+        guard profile?()?.id == lastProfileID else { return }
+        if canPush(client.config) != false { register() }
         await post(client.config)
+        if canPush(client.config) == true { register() }   // an older bridge, by its answer just now
+    }
+
+    private func register() {
+        guard !registered else { return }
+        registered = true
+        if unregistered { unregistered = false; posted = nil }   // told again, also when Apple gives the same address
+        system.registerForRemoteNotifications()
     }
 
     /// The bytes POSTed to /v1/apns/register. `profile` (to-do #329): its id, name (the pushes' subtitle) and road; its
@@ -710,7 +781,10 @@ public struct PushOpenCard: Equatable, Sendable {
         posting = true; defer { posting = false }
         if let r = try? await BridgeClient(config: c, transport: transportFactory()).registerPush(body), r.ok {
             posted = key
-            if let on = r.push { bridgePushOn = on }
+            if let on = r.push {
+                // the live Mac's own word only: the last poll may have been another one's
+                if c.baseURL == lastConfig?.baseURL, p?.id == lastProfileID, profile?()?.id == lastProfileID { heardCanPush(on, c) } else { bridgePushOn = on }
+            }
         }
         return posted == key
     }

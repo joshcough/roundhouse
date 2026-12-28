@@ -27,6 +27,7 @@ enum AppProfiles {
         BridgePush.shared.profilesUnread = { shared.unread }
         BridgePush.shared.liveConfig = { ChatAppHost.config() }   // to-do #3120: the icon's number as he leaves is the live bridge's
         BridgePush.shared.profileConfig = { id in UUID(uuidString: id).flatMap { shared.directConfig($0) } }
+        BridgePush.shared.knownProfiles = { Set(shared.profiles.map(\.pushProfile.id)) }   // to-do #3677
         BridgePush.shared.otherMacs = { shared.profiles.filter { $0.id != shared.activeID }.count }
         shared.onSwitch = { left in told[left.id] = nil; Task { await leaveIconAlone([left]) } }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in

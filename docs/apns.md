@@ -97,6 +97,27 @@ name, at most 40 characters) and `road` (`relay` or `direct`); a registration th
 approve key signs behind Face ID) instead of `NR_ASK`. `forget: true` drops the token. A device registered without these
 gets its pushes exactly as before. See [phone-approvals.md](phone-approvals.md#several-profiles-to-do-329).
 
+**Registered with Apple only while the live Mac can push (to-do #3677).** A Mac the app no longer knows may keep the
+device's push address and go on pushing with its own number, and the app has no way to tell it. So `GET /v1/status`
+answers `push: true|false` (the key and `config.json` are there), and the app follows the live Mac's word:
+
+- `false`: `unregisterForRemoteNotifications()`, once a launch. Apple then delivers no remote notification to the app from
+  any Mac: no alert, no number, no background wake for the widgets. That also holds for another Mac in Settings ›
+  Profiles while this one is live; its pushes start again when a Mac with a key is live.
+- `true`: registered. If it was not, the bridge is told the address again, also when it is the same one, so a key put in
+  later works from the next status read on.
+- No answer (Mac asleep, no network) changes nothing. The answer of a Mac that is no longer the live one is ignored.
+- An older bridge without the field: its answer to the registration (`push`) counts, kept for the next launch
+  (`bridgePushCan`). One that says neither counts as able to push, as before.
+
+Not touched, since none of it comes through that registration: the notification permission (still asked), the number the
+app sets itself, the app's own local notifications, the background refresh of the icon, and a Live Activity the app
+starts and updates. Live Activity pushes use ActivityKit's own tokens; Apple's documentation does not say whether
+unregistering stops them, so do not rely on it either way (a Mac without a key sends none).
+
+As the app comes to the front, once a visit, it removes delivered notifications that carry a number and name no profile
+it knows. Those of every Mac in Profiles stay.
+
 Debug/dev builds register with `env: development` and are pushed through `api.sandbox.push.apple.com`;
 TestFlight/Release builds use `production`. One key works for both.
 

@@ -29,6 +29,7 @@ import Bridge.Types.Image (Image)
 import Component.ChatPictures as Pictures
 import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
 import Component.Markdown as Markdown
+import Component.Notices (askApproval)
 import Component.OwnWords (ownWords)
 import Component.Refs (RefCtx, msgRefs, target)
 import Data.Map (Map)
@@ -676,6 +677,7 @@ itemView c = case c.it of
               Sent o -> [ status "Sent" "q-ok" ("Your answer: " <> o) ]
               Settled st -> [ status st.word st.cls st.line ]
             <> case q.error of
+              Just e | ask@[ _, _ ] <- askApproval (qid <> ".approve") e -> [ HH.div [ cls [ "send-error" ], testId (qid <> ".error") ] ([ HH.text e ] <> ask) ] -- to-do #3653
               Just e -> [ HH.div [ cls [ "send-error" ], testId (qid <> ".error") ] [ HH.text ("Not sent: " <> e <> ". Tap an answer to try again.") ] ]
               Nothing -> []
         )

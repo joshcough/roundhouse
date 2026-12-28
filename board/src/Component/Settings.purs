@@ -50,6 +50,7 @@ import Prelude
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingGroups, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
+import Component.Notices (askApproval)
 import Component.Menu as Menu
 import Component.WatchersSettings (GitlabHostField, OwnUi, glabWords, hostLogin, watcherNameOn, watchersBody)
 import Web.UIEvent.KeyboardEvent as KE
@@ -398,7 +399,7 @@ transcriptSection v =
                 )
             ]
               <> maybe []
-                ( \n -> [ HH.p [ cls [ if n.warn then "settings-warn" else "settings-fact" ], testId "board.transcriptNote", HP.attr (HH.AttrName "role") (if n.warn then "alert" else "status") ] [ HH.text n.text ] ]
+                ( \n -> [ HH.p [ cls [ if n.warn then "settings-warn" else "settings-fact" ], testId "board.transcriptNote", HP.attr (HH.AttrName "role") (if n.warn then "alert" else "status") ] ([ HH.text n.text ] <> askApproval "board.transcriptNote.approve" n.text) ]
                 )
                 v.transcript.note
           )
@@ -420,7 +421,7 @@ tabsSection v =
                 )
               <> hideRow
               <> [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Hidden on every device that uses this bridge." ] ]
-              <> maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], testId "board.hiddenTabsError", HP.attr (HH.AttrName "role") "alert" ] [ HH.text ("Not changed: " <> e) ] ]) v.tabsError
+              <> maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], testId "board.hiddenTabsError", HP.attr (HH.AttrName "role") "alert" ] ([ HH.text ("Not changed: " <> e) ] <> askApproval "board.hiddenTabsError.approve" e) ]) v.tabsError
           )
       ]
   }

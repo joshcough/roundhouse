@@ -27,6 +27,8 @@ module Bridge.NativeHelpers
   , decodeAttachEvent
   , decodeScreenshotEvent
   , captureMessage
+  , approveMessage
+  , decodeApprovalEvent
   , decodeCaptureEvent
   , decodeRoadEvent
   , RoadEvent
@@ -172,6 +174,23 @@ decodeCardsEvent j = do
   o <- toObject j
   k <- str o "kind"
   if k /= "cards" then Nothing else Just { road: strOr "" o "road", device: strOr "" o "device", left: mapMaybe toString (fromMaybe [] (O.lookup "left" o >>= toArray)) }
+
+-- | To-do #3653, {v: 1, op: "approve"}: the app asks the Mac to count this device's taps as his.
+approveMessage :: Json
+approveMessage = fromObject (O.fromFoldable [ Tuple "v" (fromNumber 1.0), Tuple "op" (fromString "approve") ])
+
+-- | {kind: "approval", state, device}: what came of it, as the board says it; ok: approved.
+decodeApprovalEvent :: Json -> Maybe { ok :: Boolean, text :: String }
+decodeApprovalEvent j = do
+  o <- toObject j
+  k <- str o "kind"
+  if k /= "approval" then Nothing
+  else Just case str o "state" of
+    Just "approved" -> { ok: true, text: "This " <> strOr "device" o "device" <> " is approved. Do it once more and it is saved." }
+    Just "refused" -> { ok: false, text: "Not approved: Allow was not pressed on your Mac." }
+    Just "busy" -> { ok: false, text: "Your Mac is already asking something. Answer that window first, then ask again." }
+    Just "off" -> { ok: false, text: "This Mac cannot approve a device. Turn on \"Approve requests on the board\" in its settings." }
+    _ -> { ok: false, text: "Your Mac did not answer. Ask again when it is awake." }
 
 -- | {v: 1, op: "attach"}: the app opens its own attach menu (a screenshot of the app as it is now, the photo library,
 -- | the camera, files) and hands back what he picks as an `nr-native` event (decodeAttachEvent).

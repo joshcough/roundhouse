@@ -418,7 +418,7 @@ test("rpc allowlist: exactly the app's board's routes; never a decision, pairing
     assert.equal(ok(m, p, m === "POST" ? {body: "{}"} : {}).error, undefined, p);
   const refused = [
     ...[...BOARD_PHONE_ROUTES].map(r => r.split(" ")),
-    ["GET", "/v1/board/notices"], ["POST", "/v1/app-key"], ["GET", "/v1/asks"], ["POST", "/v1/asks"], ["GET", "/v1/asks/abcdefgh12"],
+    ["GET", "/v1/board/notices"], ["GET", "/v1/app-key"], ["GET", "/v1/asks"], ["POST", "/v1/asks"], ["GET", "/v1/asks/abcdefgh12"],
     ["POST", "/v1/terminal/"], ["PUT", "/v1/terminal"], ["DELETE", "/v1/todos"], ["GET", "/v1/status#x"], ["GET", "/v1/status?a=<b>"],
     ["POST", "/v1/agents/../wrong"], ["POST", "/v1/agents/./wrong"], ["GET", "/v1/images/img_abc123/../../status"], ["GET", "/v1/%73tatus"],
     ["GET", "//v1/status"], ["GET", "/v1/STATUS"], ["POST", "/v1/chat/completions/"], ["GET", "/v1/chat/completions"], ["GET", "/health"],
@@ -644,7 +644,7 @@ test("rpc ON: the paired phone reads and writes the app's board through the rela
   const r6 = await rpcCall(relay, phone, {method: "POST", path: "/v1/todos/later", body: JSON.stringify({ids: [999], later: true})});
   assert.equal((await until(() => rpcReply(relay, phone, r6))).status, 200);
   // refused before anything runs: a decision, the phone routes, notices; each answered 403 with why
-  for (const [m, p, body] of [["POST", "/v1/asks/abcdefgh12", JSON.stringify({decision: "allow"})], ["POST", "/v1/phone/forget", "{}"], ["GET", "/v1/board/notices", null], ["POST", "/v1/app-key", "{}"]]) {
+  for (const [m, p, body] of [["POST", "/v1/asks/abcdefgh12", JSON.stringify({decision: "allow"})], ["POST", "/v1/phone/forget", "{}"], ["GET", "/v1/board/notices", null], ["GET", "/v1/app-key", null]]) {
     const r = await rpcCall(relay, phone, {method: m, path: p, ...(body ? {body} : {})});
     const a = await until(() => rpcReply(relay, phone, r));
     assert.equal(a.status, 403, p); assert.equal(a.json.error.code, "app-board");
@@ -694,6 +694,33 @@ test("rpc ON (to-do #1318): the paired phone asks over the relay where the bridg
   assert.equal((await until(() => rpcReply(relay, phone, r2))).json.lan, undefined, "only when asked");
   const plain = await b.req("GET", "/v1/status?app=chat&lan=1");
   assert.equal(plain.status, 200); assert.equal(plain.json.bridge, undefined); assert.equal(plain.json.lan, undefined, "a caller that is not the paired phone through the relay");
+});
+
+test("rpc ON (to-do #3653): the paired app gets its key for the direct road over its signed call, with no window on the Mac; the key ends when the phone is forgotten", async t => {
+  const relay = await fakeRelay(t), phone = fakePhone();
+  const b = await bridge(t, {env: {BRIDGE_PHONE_RELAY: "on", BRIDGE_PHONE_RELAY_BOARD: "on", BRIDGE_PHONE_RELAY_URL: relay.url, BRIDGE_PHONE_IDLE_MS: "100", BRIDGE_PHONE_FAST_MS: "100", BRIDGE_BOARD: "on"}, before: plantPairing(phone)});
+  const ask = async body => { const r = await rpcCall(relay, phone, {method: "POST", path: "/v1/app-key", body: JSON.stringify(body)}); return until(() => rpcReply(relay, phone, r)); };
+  assert.equal((await ask({device: "bad device"})).status, 400);
+  const got = await ask({device: "phone-1", name: "Phone"});
+  assert.equal(got.status, 200, JSON.stringify(got.json));
+  assert.ok(got.json.key.length >= 40); assert.match(got.json.bridge, /^[\w-]{16,64}$/);
+  const file = path.join(b.state, "app-keys.json");
+  assert.ok(!readFileSync(file, "utf8").includes(got.json.key), "only the hash on disk");
+  const headers = {"x-nr-app": "chat", "x-nr-device": "phone-1", "x-nr-app-key": got.json.key}, paired = async h => (await b.req("GET", "/v1/app-key", h)).json.paired;
+  assert.equal(await paired(headers), true, "good on the direct road");
+  assert.equal(await paired({...headers, "x-nr-device": "phone-2"}), false);
+  // no signed call, no key: the same request at the bridge's address
+  const direct = await b.req("POST", "/v1/app-key", {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-device": "phone-3", "content-type": "application/json"}, JSON.stringify({device: "phone-3"}));
+  assert.equal(direct.status, 403); assert.equal(JSON.parse(readFileSync(file, "utf8")).devices["phone-3"], undefined);
+  // a device id another paired phone holds is not taken over; one whose phone is gone is
+  const box = JSON.parse(readFileSync(file, "utf8")); box.devices["phone-9"] = {hash: "0".repeat(64), app: "chat", name: "", at: 1, phone: box.devices["phone-1"].phone}; box.devices["phone-8"] = {...box.devices["phone-9"], phone: "gone"};
+  writeFileSync(file, JSON.stringify(box));
+  assert.equal((await ask({device: "phone-8"})).status, 200);
+  // forgotten: the key it was given is over at once
+  const page = await b.req("GET", "/board/"), key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
+  const forget = await b.req("POST", "/v1/phone/forget", {"x-board-key": key, "sec-fetch-site": "same-origin", origin: "http://127.0.0.1:" + b.port, "content-type": "application/json"}, "{}");
+  assert.equal(forget.status, 200, forget.text);
+  assert.equal(await paired(headers), false, "a forgotten phone's key is no key");
 });
 
 async function rpcLongCall(relay, phone, method, p, buf, type, {mutate} = {}) {
@@ -761,7 +788,7 @@ test("rpc ON: the app's own native calls go through the relay too (to-do #305): 
   // the board's page never reaches them: the same header without the process's own secret is refused, as before
   for (const [m, p] of [["GET", "/v1/jobs"], ["POST", "/v1/apns/register"]]) assert.equal((await b.req(m, p, {"x-nr-board": "app", "x-nr-app": "chat"}, m === "POST" ? {app: "chat"} : undefined)).status, 403, p);
   // pairing an app key still never goes this way
-  const r4 = await rpcCall(relay, phone, {method: "POST", path: "/v1/app-key", body: "{}"});
+  const r4 = await rpcCall(relay, phone, {method: "GET", path: "/v1/app-key"});
   assert.equal((await until(() => rpcReply(relay, phone, r4))).status, 403);
 });
 

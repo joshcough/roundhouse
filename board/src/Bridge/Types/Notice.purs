@@ -14,11 +14,11 @@ module Bridge.Types.Notice
 import Prelude
 
 import Data.Argonaut.Core (Json)
-import Data.Array (length, mapMaybe, sortBy, uncons)
+import Data.Array (elem, length, mapMaybe, sortBy, uncons)
 import Data.Maybe (Maybe(..))
 import Utils.Json (Obj, arr, field, num, obj, str, strOr)
 
--- | kind "settings" opens Settings; the board's own: "reload" (Reload, keeping what he typed) and "hide".
+-- | kind "settings" opens Settings; "approve" asks for this device's approval (to-do #3653); the board's own: "reload" (Reload, keeping what he typed) and "hide".
 type NoticeAction = { kind :: String, label :: String }
 
 -- | level: "info", "warning" or "error" (levelOf: one the board does not know is info). since: epoch ms, 0 when unknown.
@@ -40,7 +40,7 @@ decodeNotice j = do
   action a = do
     kind <- str a "kind"
     label <- str a "label"
-    if kind == "settings" && label /= "" then pure { kind, label } else Nothing
+    if elem kind [ "settings", "approve" ] && label /= "" then pure { kind, label } else Nothing
 
 decodeNotices :: Obj -> Array Notice
 decodeNotices o = mapMaybe decodeNotice (arr o "notices")

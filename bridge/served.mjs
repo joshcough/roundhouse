@@ -72,15 +72,16 @@ export const SHOWN_TEXT_CASES = [
 //   action  optional {kind, label}: kind "settings" opens Settings; a kind a client does not know gets no button
 // A client adds its own (a newer board to reload, a refused Settings request) in the same shape; the bridge never sees them.
 export const NOTICE_LEVELS = ["info", "warning", "error"];
-export const NOTICE_ACTIONS = ["settings"];
+export const NOTICE_ACTIONS = ["settings", "approve"]; // approve (to-do #3653): the app asks for its approval now
 // The words in a notice (APPROVALS_OFF_TEXT, usageWarningText, aiText's warning) are views/words.mjs's, which the board
 // also draws the usage line in Settings and an older bridge's approvals line with. The list stays the bridge's: `since` is its
 // memory (noticeClock), the relay usage is served only to the Mac's board, the watcher's words are server.mjs's.
 const LEVEL_RANK = {error: 0, warning: 1, info: 2};
 // What the bridge knows: the AI state (aiStateOf), the watcher (watcherInfo), whether a refusal has no card because
 // approvals are off, and the relay's usage (phonerelay status().usage, or null). Errors first, then warnings, then info.
-export function noticesOf({aiState = "live", watcher = null, approvalsOffRefusal = false, usage = null} = {}) {
+export function noticesOf({aiState = "live", watcher = null, approvalsOffRefusal = false, usage = null, unapproved = null} = {}) {
   const out = [];
+  if (unapproved) out.push({id: "not-approved", level: "warning", text: `This ${unapproved.device} is not approved: answers do not count.`, since: unapproved.since, action: {kind: "approve", label: "Ask for approval"}});
   if (approvalsOffRefusal) out.push({id: "approvals-off", level: "error", text: APPROVALS_OFF_TEXT});
   const budget = usageWarningText(usage);
   if (budget) out.push({id: "relay-budget", level: usage.level === "error" ? "error" : "warning", text: budget, action: {kind: "settings", label: "Settings"}});

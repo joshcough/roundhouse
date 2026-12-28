@@ -201,7 +201,8 @@ test("the native relay routes: bridge/board.mjs and its parity table (tests/fixt
   assert.match(rpcCheck({rid: RID, method: "POST", path: "/v1/transcribe", app: "chat", body: "{}"}).error, /in pieces/);
   assert.ok(!rpcCheck({rid: RID, method: "POST", path: "/v1/apns/register", app: "chat", body: JSON.stringify({app: "chat", token: "ab"})}).error);
   assert.ok(!rpcCheck({rid: RID, method: "POST", path: "/v1/transcribe/20261214-101010-ab12/sent", app: "chat", body: "{}"}).error);
-  assert.ok(rpcCheck({rid: RID, method: "POST", path: "/v1/app-key", app: "chat", body: "{}"}).error, "pairing an app key never goes this way");
+  assert.ok(!rpcCheck({rid: RID, method: "POST", path: "/v1/app-key", app: "chat", body: "{}"}).error, "a paired app's own key for the direct road (to-do #3653)");
+  assert.ok(rpcCheck({rid: RID, method: "GET", path: "/v1/app-key/proof", app: "chat"}).error, "the proof is asked at the address itself");
   // to-do #369: Stop on a chat job (DELETE, no body) and a chat's usage line (GET); Clear and compact stay direct-only
   assert.ok(!rpcCheck({rid: RID, method: "DELETE", path: "/v1/jobs/nr-1734-abc_d.r1", app: "chat"}).error);
   assert.match(rpcCheck({rid: RID, method: "DELETE", path: "/v1/jobs/1", app: "chat", body: "{}"}).error, /no body/);

@@ -61,7 +61,7 @@ final class NativeRelayTests: XCTestCase {
             .init(method: "GET", path: "/v1/sessions/a/b"),
             .init(method: "POST", path: "/v1/terminal", body: json(["text": "hi"]), song: "Song: x"),   // only a chat turn names a song
             .init(method: "POST", path: "/v1/chat/completions", body: json(["x": String(repeating: "a", count: NativeRelay.chatBodyMax)])),
-            .init(method: "POST", path: "/v1/app-key", body: json(["name": "x"])),
+            .init(method: "GET", path: "/v1/app-key"),
             .init(method: "GET", path: "/v1/board/notices?since=0"),
             .init(method: "GET", path: "/v1/jobs", body: Data("x".utf8)),
             .init(method: "POST", path: "/v1/transcribe", body: Data("{}".utf8)),                     // a clip is never JSON

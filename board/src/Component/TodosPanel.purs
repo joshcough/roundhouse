@@ -29,6 +29,7 @@ import Prelude
 
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (BlockedWhy, Todo, blockedWhyOf, canTick, handActions, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
+import Component.Notices (askApproval)
 import Component.Markdown as Markdown
 import Component.Menu as Menu
 import Component.Refs (RefCtx, refChips, refsHtml)
@@ -412,7 +413,7 @@ renderWithFilters filtersOpen p =
                         else HH.button [ cls [ "linkish", "q-answer" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> AskTodo t.id, HP.title "Type your own answer: the reply box", testId ("ai.todos.other." <> show t.id) ] [ HH.text "Other…" ]
                       ]
                     <> case p.pickError of
-                      Just e | e.id == t.id -> [ HH.span [ cls [ "q-error" ], testId ("ai.todos.pickerror." <> show t.id) ] [ HH.text e.text ] ]
+                      Just e | e.id == t.id -> [ HH.span [ cls [ "q-error" ], testId ("ai.todos.pickerror." <> show t.id) ] ([ HH.text e.text ] <> askApproval ("ai.todos.pickerror.approve." <> show t.id) e.text) ]
                       _ -> []
                 )
           else if isCardQuestion t && not t.done then

@@ -29,7 +29,7 @@ test("routes: the native list is bridge/board.mjs's, row for row of the parity t
     if (ok) assert.ok(L.routeOk(m, pathname), m + " " + p);
     if (ok && m === "GET") assert.equal(A.appRefusal({method: m, path: p}), null, m + " " + p);
   }
-  for (const [m, p] of [["DELETE", "/v1/sessions/s1"], ["POST", "/v1/sessions/s1/compact"], ["POST", "/v1/app-key"], ["PUT", "/v1/jobs/1"]]) assert.ok(!appBoardRouteOk(m, p) && !appNativeRelayRouteOk(m, p) && A.appRefusal({method: m, path: p}), m + " " + p);
+  for (const [m, p] of [["DELETE", "/v1/sessions/s1"], ["POST", "/v1/sessions/s1/compact"], ["GET", "/v1/app-key"], ["PUT", "/v1/jobs/1"]]) assert.ok(!appBoardRouteOk(m, p) && !appNativeRelayRouteOk(m, p) && A.appRefusal({method: m, path: p}), m + " " + p);
 });
 
 test("appRefusal: what never goes, and why", () => {

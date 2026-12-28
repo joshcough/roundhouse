@@ -30,6 +30,8 @@ enum BoardNative {
         case attach
         /// story #512: the board's camera button: a picture of the screen as it is now (PageScreenshot.captureScript)
         case capture
+        /// to-do #3653: Ask for approval: this device asks the Mac to count its taps as its person's
+        case approve
         /// story #152: Save transcript's file, handed to the app's own share sheet (name: a plain file name; text: Markdown)
         case share(name: String, text: String)
         /// to-do #2299: a chat picture's own bytes, handed to the share sheet (Save Image, AirDrop…); name: its file name
@@ -44,7 +46,7 @@ enum BoardNative {
     enum HandsFreeAction: Equatable { case listen, quiet, end, endBecause(String), speak(id: String, text: String, bargeIn: Bool) }
     static let maxSpeak = 8000
 
-    /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}`, `{v: 1, op: "cards"}`, `{v: 1, op: "attach"}` or `{v: 1, op: "capture"}`;
+    /// `{v: 1, op: "dictation", action: start | stop | cancel, draft?}`, `{v: 1, op: "cards"}`, `{v: 1, op: "attach"}`, `{v: 1, op: "approve"}` or `{v: 1, op: "capture"}`;
     /// nil for anything else.
     static func message(_ body: Any) -> Message? {
         guard let o = body as? [String: Any], let v = o["v"] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue == 1,
@@ -56,6 +58,7 @@ enum BoardNative {
             return .leaveCard(id)
         case "attach": return .attach
         case "capture": return .capture
+        case "approve": return .approve
         case "handsfree":
             switch o["action"] as? String {
             case "listen": return .handsFree(.listen)
@@ -106,6 +109,11 @@ enum BoardNative {
     /// sheet and the camera button's picture always; a board that knows nothing of one of them never asks for it).
     static func featuresScript(dictation: Bool, handsFree: Bool = false) -> String {
         "window.nrNativeFeatures = Object.freeze({dictation: \(dictation ? "true" : "false"), attach: true, share: true, sharePicture: true, capture: true, handsFree: \(handsFree ? "true" : "false")});"
+    }
+
+    /// To-do #3653: what came of Ask for approval (Bridge.NativeHelpers.decodeApprovalEvent). Both are this app's own words.
+    static func approvalScript(_ o: BridgeAppKey.Outcome) -> String {
+        "window.dispatchEvent(new CustomEvent(\"nr-native\", {detail: {\"device\":\"\(BridgeDevice.kind ?? "device")\",\"kind\":\"approval\",\"state\":\"\(o.rawValue)\"}}));"
     }
 
     /// To-do #3071: where a card is answered on this device, and the cards put away here (Bridge.NativeHelpers.decodeCardsEvent).

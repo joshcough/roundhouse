@@ -16,8 +16,8 @@ import Prelude
 
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.ImagesHelpers (imageLoading)
-import Component.View (testId)
+import Component.ImagesHelpers (Held(..), heldAs)
+import Component.View (picHold, testId)
 import Data.Array (index, length, mapWithIndex)
 import Data.Map (Map)
 import Data.Map as M
@@ -95,8 +95,8 @@ renderWith urls v extra =
     HH.div ([ cls [ "pic-viewer-slide", clsIf (i == v.at) "cur" ] ] <> if i == v.at then [] else [ hidden ])
       [ if abs (i - v.at) > 1 then HH.text ""
         else case urlOf p of
-          Just u -> HH.img ([ cls [ "pic-viewer-img" ], HP.src u, HP.alt p.label, HP.draggable false ] <> if i == v.at then [ testId "board.picViewer.img" ] else [])
-          Nothing -> HH.p [ cls [ "pic-viewer-missing" ] ] [ HH.text (if i == v.at && maybe false _.gone extra then "The file of this picture is no longer on the Mac" else if M.lookup p.id urls == Just "" || not (M.member p.id urls) then "Picture not available" else "Loading picture…") ]
+          Just u -> HH.img ([ cls [ "pic-viewer-img" ], HP.src u, HP.alt p.label, HP.draggable false, HE.onError \_ -> PicBroken p.id u ] <> if i == v.at then [ testId "board.picViewer.img" ] else [])
+          Nothing -> picHold ("board.picViewer.hold." <> show i) p.id p.label Nothing (if i == v.at && maybe false _.gone extra then Gone else maybe Gone heldAs (M.lookup p.id urls)) -- none at all: a picture nothing can fetch
       ]
   abs x = if x < 0 then -x else x
   zoom what words off inner =
@@ -109,6 +109,6 @@ renderWith urls v extra =
         HH.button [ cls [ "pic-viewer-side", id ], HP.type_ HP.ButtonButton, HP.id id, HE.onClick \_ -> PicViewerStep d, HP.title words, HP.attr (HH.AttrName "aria-label") words, testId (if d < 0 then "board.picViewer.prev" else "board.picViewer.next") ]
           [ icon path ]
     | otherwise = HH.text ""
-  urlOf p = case M.lookup p.id urls of
-    Just u | u /= "" && u /= imageLoading -> Just u
+  urlOf p = case heldAs <$> M.lookup p.id urls of
+    Just (Here u) -> Just u
     _ -> Nothing

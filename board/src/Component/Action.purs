@@ -213,6 +213,12 @@ data Action
   | PicViewerStep Int
   | PicViewerClose
   | PicViewerSave
+  -- | To-do #3784: a picture that did not load tapped; the connection back or changed; boxes of such pictures scrolled
+  -- | into view; an <img> that could not draw the bytes it was given (its key, its object URL)
+  | PicAgain String
+  | PicsBack
+  | PicsSeen (Array String)
+  | PicBroken String String
   -- | Story #512 (Component.Capture): the camera button (its own id: the focus goes back to it); the sheet's note (typed, a key in it), Cancel and Send; the
   -- | status line's Try again (or Try now), Discard and Open Chat
   | CaptureTap String

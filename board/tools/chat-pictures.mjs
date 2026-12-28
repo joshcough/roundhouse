@@ -181,8 +181,8 @@ async function main() {
       await tap(`document.querySelector(".pic-tile")`); await sleep(700); await shot(name + "-found-viewer"); await tap(id("board.picViewer.close")); await sleep(200);
       await tap(id("ai.chat.pictures.clear")); await type("zebra"); await sleep(400); check(/No picture with/.test(await ev(`${id("ai.chat.pictures.empty")}?.textContent || ""`)), `${name}: nothing found says so`); await shot(name + "-nothing");
       await tap(id("ai.chat.pictures.clear")); await sleep(300);
-      const gone = `document.querySelector(".pic-tile.gone")`; check(await ev(`!!${gone} && ${gone}.textContent === "File is gone"`), `${name}: a picture whose file is gone says so`);
-      await tap(gone); await sleep(500); check(/no longer on the Mac/.test(await ev(`document.querySelector(".pic-viewer-slide.cur").textContent`)), `${name}: and full screen too`); await shot(name + "-gone"); await tap(id("board.picViewer.close"));
+      const gone = `document.querySelector(".pic-tile.gone")`; check(await ev(`!!${gone} && ${gone}.textContent === "This picture is gone"`), `${name}: a picture whose file is gone says so`);
+      await tap(gone); await sleep(500); check(/This picture is gone/.test(await ev(`document.querySelector(".pic-viewer-slide.cur").textContent`)), `${name}: and full screen too`); await shot(name + "-gone"); await tap(id("board.picViewer.close"));
     }
     // the bridge not answering: opened fresh with its list cut off, then it comes back by itself
     await b.send("Page.reload"); await waitFor(`!!${id("ai.chat.log")} && ${id("ai.chat.log")}.querySelectorAll(".bubble").length > 20`);

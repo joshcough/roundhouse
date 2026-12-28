@@ -121,7 +121,7 @@
 // "text" --image a.png`) uploads each picture (POST /v1/images, raw PNG/JPEG
 // bytes → {id, w, h}), then the note carries images: [{id, w, h}]. The bridge
 // keeps them in <state-dir>/images, scaled to 2048 px on the long edge (macOS
-// sips; elsewhere kept as sent), and serves GET /v1/images/<id> behind the token
+// sips; elsewhere kept as sent) and a PNG packed well (png-pack.mjs), and serves GET /v1/images/<id> behind the token
 // like every other route. A note may be images alone (no caption).
 //
 // Replies (#1448): POST /v1/terminal, /v1/inbox and /v1/terminal/done take
@@ -432,6 +432,7 @@ import {chatReadLoad, chatReadChange, chatReadSave, chatUnread, readLine, iconSa
 import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} from "./stars.mjs";
 import {createArchive, threadPage, CACHE_ALL_FILES} from "./history.mjs"; // story #213: older chat pages from the archive
 import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript.mjs"; // story #152: Save transcript
+import {packPng} from "./png-pack.mjs"; // to-do #3784: a PNG packed well, dot for dot the same
 import {pictureRows, picturesPage, SHOT_NAME} from "./pictures.mjs"; // story #592: every picture of the conversation
 import {parseQuery as searchQuery, searchAll, chatRows as searchChatRows} from "./search.mjs"; // story #326: search everything
 import {agentsArchivePath} from "./agents.mjs"; // story #326: finished workers are searched too
@@ -6793,7 +6794,7 @@ const server = http.createServer(async (req, res) => {
     const chunks = []; let n = 0;
     try { for await (const c of req) { n += c.length; if (n > SHOT_MAX) return json(res, 413, {error: {message: "image too big"}}); chunks.push(c); } }
     catch (err) { return json(res, 400, {error: {message: "upload broke off"}}); }
-    try { const r = imageStore(Buffer.concat(chunks)); console.log(`image ${r.id} ${r.w}x${r.h} (${r.bytes} bytes)`); return json(res, 200, r); }
+    try { const r = imageStore(await packPng(Buffer.concat(chunks))); console.log(`image ${r.id} ${r.w}x${r.h} (${r.bytes} bytes)`); return json(res, 200, r); }
     catch (err) { return json(res, 400, {error: {message: err.message}}); }
   }
   const imgm = req.method === "GET" && url.pathname.match(/^\/v1\/images\/([^/]+)$/);
@@ -6842,7 +6843,7 @@ const server = http.createServer(async (req, res) => {
     const chunks = []; let n = 0;
     try { for await (const c of req) { n += c.length; if (n > max) return json(res, 413, {error: {message: "screenshot too big"}}); chunks.push(c); } }
     catch (err) { return json(res, 400, {error: {message: "upload broke off"}}); }
-    const buf = Buffer.concat(chunks), png = buf[0] === 0x89 && buf[1] === 0x50, jpg = buf[0] === 0xFF && buf[1] === 0xD8;
+    const buf = await packPng(Buffer.concat(chunks), {looseOnly: true}), png = buf[0] === 0x89 && buf[1] === 0x50, jpg = buf[0] === 0xFF && buf[1] === 0xD8;
     if (!png && !jpg) return json(res, 400, {error: {message: "not a PNG or JPEG"}});
     if (boardish(req) && !boardShotOk()) return tooMany(); // counted only now: a refused upload is not
     fs.mkdirSync(SHOTS_DIR, {recursive: true});

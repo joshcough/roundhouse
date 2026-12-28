@@ -58,6 +58,8 @@ export const putImpl = bridge => id => url => () => {
   })();
 };
 
+export const removeImpl = bridge => id => () => { if (bridge && id) tx("readwrite", st => st.delete(bridge + "\n" + id)).catch(() => {}); };
+
 // Story #512: the one screenshot he pressed Send on and that is not up yet, kept so a reload or the app closing loses
 // nothing. Its `at` is never the oldest, so the clean-up above never takes it, and its read has no time limit.
 const WAITING = "\nwaiting capture";

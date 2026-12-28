@@ -9,7 +9,6 @@ module Component.ChatPictures
   , Page
   , Totals
   , State
-  , Tile(..)
   , none
   , decodePage
   , pagePath
@@ -40,8 +39,8 @@ import Bridge.Api (ApiError(..), errorText)
 import Bridge.Types.Image (Image, imagePath, validImageId, validShotName)
 import CSS.Class (cls, clsIf)
 import Component.Action (Action(..))
-import Component.ImagesHelpers (imageLoading)
-import Component.View (testId)
+import Component.ImagesHelpers (Held(..), heldAt, heldWords, smallKey)
+import Component.View (picSay, testId)
 import Data.Argonaut.Core (Json)
 import Data.Array (all, concatMap, filter, groupBy, last, length, mapMaybe, mapWithIndex, null, sortBy)
 import Data.Array.NonEmpty as NEA
@@ -83,8 +82,8 @@ type Totals = { mine :: Int, theirs :: Int }
 
 type Page = { pics :: Array Pic, more :: Boolean, totals :: Totals }
 
--- | open: the lane shows the pictures. small: picture id -> object URL of the small one (imageLoading on its way, "" it
--- | did not come). fetching: how many fetch at once now. failedAt: the last one that did not come. viewing: what the
+-- | open: the lane shows the pictures. small: picture id -> object URL of the small one (or what ImagesHelpers.heldAs
+-- | reads: on its way, stopped, gone). failedAt: the last time the list did not come. viewing: what the
 -- | full-screen viewer was opened on ([]: it was opened from somewhere else). jumping: Show in chat is under way.
 -- | back: the chat was opened at a picture's message, a way back is drawn over it.
 type State =
@@ -99,14 +98,13 @@ type State =
   , error :: Maybe String
   , failedAt :: Number
   , small :: Map String String
-  , fetching :: Int
   , viewing :: Array Pic
   , jumping :: Boolean
   , back :: Boolean
   }
 
 none :: State
-none = { open: false, who: Everyone, query: "", pics: [], totals: { mine: 0, theirs: 0 }, more: false, loaded: false, loading: false, error: Nothing, failedAt: 0.0, small: M.empty, fetching: 0, viewing: [], jumping: false, back: false }
+none = { open: false, who: Everyone, query: "", pics: [], totals: { mine: 0, theirs: 0 }, more: false, loaded: false, loading: false, error: Nothing, failedAt: 0.0, small: M.empty, viewing: [], jumping: false, back: false }
 
 decodePage :: Json -> Maybe Page
 decodePage j = do
@@ -238,17 +236,8 @@ picLabel tz now p = "Picture from " <> (if p.mine then "you" else p.who) <> ", "
   cut t = if CP.length t > 120 then CP.take 119 t <> "…" else t
 
 -- | What a tile shows.
-data Tile = Waiting | Here String | Lost | Gone
-
-derive instance Eq Tile
-
-tileOf :: Map String String -> Pic -> Tile
-tileOf small p
-  | p.gone = Gone
-  | otherwise = case M.lookup p.id small of
-      Just "" -> Lost
-      Just u | u /= imageLoading -> Here u
-      _ -> Waiting
+tileOf :: Map String String -> Pic -> Held
+tileOf small p = if p.gone then Gone else heldAt p.id small
 
 -- | The viewer's pictures with the older ones that came since put at their end; never one before them (the place holds).
 extend :: Array Pic -> Array Pic -> Array Pic
@@ -321,12 +310,10 @@ view { pics: s, now, tz } =
         , HP.id ("pic-tile-" <> p.uid)
         , HP.attr (HH.AttrName "data-pic") p.uid
         , HE.onClick \_ -> PicsTap p.uid
-        , HP.attr (HH.AttrName "aria-label") (picLabel tz now p <> (if look == Gone then ". The file is no longer on the Mac" else ""))
+        , HP.attr (HH.AttrName "aria-label") (picLabel tz now p <> (if look == Gone || look == Stopped then ". " <> heldWords look else ""))
         , testId ("ai.chat.pictures.pic." <> p.uid)
         ]
         [ case look of
-            Here u -> HH.img [ HP.src u, HP.alt "", HP.draggable false ]
-            Gone -> HH.span [ cls [ "pic-tile-word" ] ] [ HH.text "File is gone" ]
-            Lost -> HH.span [ cls [ "pic-tile-word" ] ] [ HH.text "Didn't load" ]
-            Waiting -> HH.text ""
+            Here u -> HH.img [ HP.src u, HP.alt "", HP.draggable false, HE.onError \_ -> PicBroken (smallKey p.id) u ]
+            _ -> HH.span [ cls [ "pic-tile-word", clsIf (look == Trying) "late" ], HP.attr (HH.AttrName "data-pic-hold") (smallKey p.id) ] [ picSay look ]
         ]

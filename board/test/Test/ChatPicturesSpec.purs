@@ -5,8 +5,8 @@ module Test.ChatPicturesSpec (spec) where
 import Prelude
 
 import Bridge.Api (ApiError(..))
-import Component.ChatPictures (Page, Pic, State, Tile(..), Who(..), countOf, days, elsewhere, decodePage, emptyLine, extend, found, merge, none, oldest, pagePath, picError, picLabel, smallPath, statusLine, tileOf, wantsAll)
-import Component.ImagesHelpers (imageLoading, nearestLast)
+import Component.ChatPictures (Page, Pic, State, Who(..), countOf, days, elsewhere, decodePage, emptyLine, extend, found, merge, none, oldest, pagePath, picError, picLabel, smallPath, statusLine, tileOf, wantsAll)
+import Component.ImagesHelpers (Held(..), imageLoading, nearestLast)
 import Data.Array (length)
 import Data.Map as M
 import Data.Maybe (Maybe(..), isJust)
@@ -87,10 +87,10 @@ spec = describe "Chat's Pictures (story #592)" do
     picError Missing `shouldEqual` "This bridge can't list pictures yet: update it."
   it "draws a tile: waiting, there, not come, its file gone; the small picture's own address" do
     let p = pic "note:1" 1.0
-    (tileOf M.empty p == Waiting) `shouldEqual` true
-    (tileOf (M.fromFoldable [ Tuple p.id imageLoading ]) p == Waiting) `shouldEqual` true
+    (tileOf M.empty p == Trying) `shouldEqual` true
+    (tileOf (M.fromFoldable [ Tuple p.id imageLoading ]) p == Trying) `shouldEqual` true
     (tileOf (M.fromFoldable [ Tuple p.id "blob:x" ]) p == Here "blob:x") `shouldEqual` true
-    (tileOf (M.fromFoldable [ Tuple p.id "" ]) p == Lost) `shouldEqual` true
+    (tileOf (M.fromFoldable [ Tuple p.id "" ]) p == Stopped) `shouldEqual` true
     (tileOf M.empty p { gone = true } == Gone) `shouldEqual` true
     smallPath p `shouldEqual` Just "../v1/images/img_aaaaaa?thumb=2"
     picLabel 0.0 1000.0 p { mine = true, text = "my words" } `shouldEqual` "Picture from you, 12:00 AM: my words"

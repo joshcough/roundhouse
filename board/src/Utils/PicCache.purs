@@ -3,6 +3,7 @@
 module Utils.PicCache
   ( get
   , put
+  , remove
   , blobUrl
   , revoke
   , waitPut
@@ -20,6 +21,7 @@ import Web.File.Blob (Blob)
 
 foreign import getImpl :: String -> String -> EffectFnAff String
 foreign import putImpl :: String -> String -> String -> Effect Unit
+foreign import removeImpl :: String -> String -> Effect Unit
 foreign import blobUrlImpl :: Blob -> Effect String
 foreign import revokeImpl :: String -> Effect Unit
 
@@ -30,6 +32,10 @@ get bridge id = fromEffectFnAff (getImpl bridge id)
 -- | Keep the picture behind an object URL this page made (blobUrl, Pictures.bytesUrl, the app's), in the background.
 put :: String -> String -> String -> Effect Unit
 put = putImpl
+
+-- | A kept picture that cannot be drawn: it is fetched again.
+remove :: String -> String -> Effect Unit
+remove = removeImpl
 
 -- | A picture's object URL, its bytes remembered so `put` can keep them (the page's CSP never lets a blob: be fetched).
 blobUrl :: Blob -> Effect String

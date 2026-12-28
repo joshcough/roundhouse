@@ -54,6 +54,9 @@ public struct BridgeStatus: Codable, Sendable, Equatable {
     /// you to-dos, and the one line with names in it. nil: an older bridge.
     public var activity: BridgeActivity?
 
+    /// This Mac can send Apple's remote notifications (it has the key; to-do #3677). nil: an older bridge.
+    public var push: Bool?
+
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: Keys.self)
         now = try c.decodeIfPresent(StatusNow.self, forKey: .now)
@@ -77,8 +80,9 @@ public struct BridgeStatus: Codable, Sendable, Equatable {
         badge = (try? c.decodeIfPresent(Int.self, forKey: .badge)) ?? nil
         appBoard = (try? c.decodeIfPresent(Bool.self, forKey: .appBoard)) ?? nil
         activity = (try? c.decodeIfPresent(BridgeActivity.self, forKey: .activity)) ?? nil
+        push = (try? c.decodeIfPresent(Bool.self, forKey: .push)) ?? nil
     }
-    enum Keys: String, CodingKey { case now, recent, terminal, terminalLive, desk, deskLive, sessions, quota, deployInMs, deployHold, aiLive, aiSeenAt, aiState, aiText, asks, decideUrl, cards, badge, appBoard, activity }
+    enum Keys: String, CodingKey { case now, recent, terminal, terminalLive, desk, deskLive, sessions, quota, deployInMs, deployHold, aiLive, aiSeenAt, aiState, aiText, asks, decideUrl, cards, badge, appBoard, activity, push }
 }
 
 /// One element of a list that decodes on its own: a bad one is nil instead of failing the whole list.

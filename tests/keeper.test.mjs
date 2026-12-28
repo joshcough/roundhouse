@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import {decide, decideLogin, loginBad, claudeCandidates, sessionEnv, startArgs, pass, stopPids, CFG, PROMPT, STUCK_SAY} from "../tools/keeper.mjs";
+import {decide, decideLogin, loginBad, claudeCandidates, sessionEnv, startArgs, pass, stopPids, CFG, PROMPT} from "../tools/keeper.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
@@ -187,16 +187,13 @@ test("a held lock skips the pass", async () => {
   } finally { await b.close(); fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10}); }
 });
 
-test("a claude that stopped listening: one note at 20 min offering 'restart claude'", () => {
-  let d = decide({now: T0, bridge: offline(19 * MIN), others: [2524]});
-  assert.equal(d.say, undefined);
-  d = decide({now: T0, bridge: offline(20 * MIN), others: [2524], state: d.state});
-  assert.equal(d.action, "none"); assert.equal(d.say, STUCK_SAY);
-  assert.equal(STUCK_SAY, "Claude has not listened for 20 min. Reply 'restart claude' to replace it.");
-  d = decide({now: T0 + 30 * MIN, bridge: offline(50 * MIN), others: [2524], state: d.state});
-  assert.equal(d.say, undefined, "once");
-  d = decide({now: T0 + 31 * MIN, bridge: {aiState: "live", earAt: T0 + 31 * MIN}, state: d.state});
-  assert.equal(d.state.stuckSaid, false, "re-armed once it listens again");
+test("a claude that stopped listening: no note and no second AI, however long (to-do #3677)", () => {
+  let state;
+  for (const min of [19, 20, 50, 600]) {
+    const d = decide({now: T0 + min * MIN, bridge: {aiState: "offline", earAt: T0}, others: [2524], state});
+    assert.equal(d.action, "none"); assert.equal(d.say, undefined, min + " min");
+    state = d.state;
+  }
 });
 
 test("restart request: replaces the deaf claude, never while the AI is live", () => {

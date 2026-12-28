@@ -210,6 +210,7 @@ public final class BridgeMonitor {
         if takesTerminal != seen, !(seen && caps.bridge) { takesTerminal = seen }   // before the answer: a slow or absent Mac hides nothing
         BridgePush.shared.lookAtIcon()
         await BridgePush.shared.lookAtNotices()
+        await BridgePush.shared.clearStrangers()   // after the trace has seen them
         tickSeq += 1
         let seq = tickSeq
         let asked = BridgePush.shared.badgeAsk, who = BridgePush.shared.liveProfile
@@ -230,7 +231,8 @@ public final class BridgeMonitor {
             if !neverPolls { let d = s.decideUrl; Task { await BridgeAppKey.shared.ensure(c, decideUrl: d) } }   // pair once, so his taps count (AppKey.swift)
             await applyAsks(s.asks, c)
             applyQuestions(s.cards)
-            await BridgePush.shared.tick(c, wanted: !s.asks.isEmpty || !s.cards.isEmpty || panelVisible)
+            // the Mac he left while this was on its way decides nothing: the live one's own read does (to-do #3677)
+            if who == BridgePush.shared.liveProfile { await BridgePush.shared.tick(c, wanted: !s.asks.isEmpty || !s.cards.isEmpty || panelVisible, canPush: s.push) }
             if let a = s.activity { BridgePush.shared.onActivity?(a) }   // story #325: the Live Activity and the widgets
             defaults.set(url, forKey: Self.bridgeSeenKey)
             setOffline(false)

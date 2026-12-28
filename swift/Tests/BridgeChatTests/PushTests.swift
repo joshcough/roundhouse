@@ -7,11 +7,13 @@ import BridgeChatTestSupport
 
 @MainActor private final class FakeSystem: PushSystem {
         var badgeNow: Int? { nil }
-    var auth: PushAuth = .notDetermined, grants = true, requests = 0, registers = 0
+    var auth: PushAuth = .notDetermined, grants = true, requests = 0, registers = 0, unregisters = 0
     var badges: [Int] = [], notices: [(title: String, body: String, userInfo: [String: String])] = []
     func authorization() async -> PushAuth { auth }
     func requestAuthorization() async -> Bool { requests += 1; auth = grants ? .allowed : .denied; return grants }
     func registerForRemoteNotifications() { registers += 1 }
+    func unregisterForRemoteNotifications() { unregisters += 1 }
+    func removeStrangers(known: Set<String>) async {}
     func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) { badges.append(n); done(nil) }
     func noticeNumbers(live: String?) async -> [NoticeNumber] { [] }
     func dropWaitingNumbers() async {}
@@ -89,6 +91,87 @@ final class PushTests: XCTestCase {
         await p2.tick(c2, wanted: true)
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(net2.bodies.count, 1, "re-registered on the new launch")
+    }
+
+    // MARK: to-do #3677: registered with Apple only while the live Mac can push
+
+    /// Failed before: the app stayed registered whatever the live Mac said, so a Mac it does not know went on reaching it.
+    func testALiveMacWithoutAKeyUnregistersOnceAndALaterKeyRegistersAndTellsIt() async {
+        let (p, sys, net, client) = make(); p.enableForTest()
+        sys.auth = .allowed; net.reply = #"{"ok":true,"push":false}"#
+        p.tokenArrived("ab12")   // known from before
+        await p.tick(client, wanted: true, canPush: false)
+        await p.tick(client, wanted: true, canPush: false)
+        XCTAssertEqual([sys.registers, sys.unregisters], [0, 1], "once, not at every poll")
+        let line = await p.status()
+        XCTAssertEqual(line, .notSetUpOnMac)
+        // Apple's answer to an earlier registration comes late: off again
+        p.tokenArrived("ab12")
+        XCTAssertEqual(sys.unregisters, 2)
+        // the Mac gets its key
+        let before = net.bodies.count
+        net.reply = #"{"ok":true,"push":true}"#
+        await p.tick(client, wanted: true, canPush: true)
+        XCTAssertEqual([sys.registers, sys.unregisters], [1, 2])
+        XCTAssertGreaterThan(net.bodies.count, before, "told again, also when Apple gives the same address")
+        p.tokenArrived("cd34")
+        for _ in 0..<50 where !(net.bodies.last ?? "").contains("cd34") { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue((net.bodies.last ?? "").contains("cd34"))
+        // and loses it
+        await p.tick(client, wanted: true, canPush: false)
+        XCTAssertEqual([sys.registers, sys.unregisters], [1, 3])
+    }
+
+    func testDeniedNotificationsStillUnregister() async {
+        let (p, sys, _, client) = make(); p.enableForTest(); sys.auth = .denied
+        await p.tick(client, wanted: true, canPush: false)
+        XCTAssertEqual([sys.registers, sys.unregisters], [0, 1])
+    }
+
+    /// The permission is still asked: the icon's number and the app's own notifications need it.
+    func testWithoutAKeyThePermissionIsStillAsked() async {
+        let (p, sys, _, client) = make(); p.enableForTest()
+        await p.tick(client, wanted: true, canPush: false)
+        XCTAssertEqual([sys.requests, sys.registers], [1, 0])
+    }
+
+    /// An older bridge says it only in its answer to the registration: taken there, and remembered for the next launch,
+    /// which asks that bridge again with the address it has.
+    func testAnOlderBridgeSaysItInTheRegistrationsAnswer() async {
+        let d = UserDefaults(suiteName: "push-" + UUID().uuidString)!
+        let (p, sys, net, client) = make(defaults: d); p.enableForTest(); sys.auth = .allowed
+        net.reply = #"{"ok":true,"push":false}"#
+        p.tokenArrived("ab12")
+        await p.tick(client, wanted: true)
+        XCTAssertEqual([sys.registers, sys.unregisters], [1, 1])
+        let (p2, sys2, net2, client2) = make(defaults: d); p2.enableForTest(); sys2.auth = .allowed
+        net2.reply = #"{"ok":true,"push":false}"#
+        await p2.tick(client2, wanted: true)
+        XCTAssertEqual([sys2.registers, sys2.unregisters, net2.bodies.count], [0, 1, 1])
+        let (p3, sys3, net3, client3) = make(defaults: d); p3.enableForTest(); sys3.auth = .allowed
+        net3.reply = #"{"ok":true,"push":true}"#   // it has a key now
+        await p3.tick(client3, wanted: true)
+        XCTAssertEqual(sys3.registers, 1)
+    }
+
+    /// A bridge that says nothing at all counts as before, and one out of reach changes nothing.
+    func testNoWordAboutPushRegistersAndNoAnswerChangesNothing() async {
+        let (p, sys, net, client) = make(); p.enableForTest(); sys.auth = .allowed
+        p.tokenArrived("ab12")
+        await p.tick(client, wanted: true)
+        XCTAssertEqual([sys.registers, sys.unregisters], [1, 0])
+        net.code = 503
+        await p.tick(client, wanted: true)
+        XCTAssertEqual([sys.registers, sys.unregisters], [1, 0])
+    }
+
+    func testANumberedNotificationOfAnUnknownMacIsAStrangers() {
+        let known: Set<String> = ["LIVE", "OTHER"]
+        XCTAssertTrue(PushAction.isStrangers(badge: 15, userInfo: [:], known: known))
+        XCTAssertTrue(PushAction.isStrangers(badge: 15, userInfo: ["profile": "GONE"], known: known))
+        XCTAssertFalse(PushAction.isStrangers(badge: 15, userInfo: ["profile": "LIVE"], known: known))
+        XCTAssertFalse(PushAction.isStrangers(badge: 15, userInfo: ["profile": "OTHER"], known: known))
+        XCTAssertFalse(PushAction.isStrangers(badge: nil, userInfo: [:], known: known), "the app's own carry no number")
     }
 
     func testSwitchOffSendsMutedAndIsRememberedAcrossLaunches() async {

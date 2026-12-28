@@ -16,6 +16,8 @@ final class PushProfilesTests: XCTestCase {
         func authorization() async -> PushAuth { .allowed }
         func requestAuthorization() async -> Bool { true }
         func registerForRemoteNotifications() {}
+        func unregisterForRemoteNotifications() {}
+        func removeStrangers(known: Set<String>) async {}
         func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) { done(nil) }
         func noticeNumbers(live: String?) async -> [NoticeNumber] { [] }
         func dropWaitingNumbers() async {}

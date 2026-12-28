@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http2 from "node:http2";
 import crypto from "node:crypto";
-import {mkdtempSync, writeFileSync, readFileSync, utimesSync} from "node:fs";
+import {mkdtempSync, writeFileSync, readFileSync, rmSync, utimesSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {createApns, makeJwt, askAlert, askBlurb, noteAlert, todoAlert, MAX_DEVICES, JWT_RETRY_FLOOR_MS, ASK_CATEGORY, ASK_APP_CATEGORY, BADGE_GAP_MS, forDevice} from "../bridge/apns.mjs";
@@ -138,6 +138,11 @@ test("apns: bridge endpoint registers a device, and a new card pushes to it (rea
   const big = await post("/v1/apns/register", JSON.stringify({...reg, pad: "x".repeat(5000)}));
   assert.equal(big.status, 413, "a registration is a few short strings; 4 KB is plenty");
   assert.deepEqual((await post("/v1/apns/register", reg)).body, {ok: true, push: true});
+  // to-do #3677: the app is registered with Apple only while this says true, and a key put in later needs no restart
+  const push = async () => (await (await fetch(base + "/v1/status?app=guitar")).json()).push, cfg = path.join(dir, "config.json"), had = readFileSync(cfg);
+  assert.equal(await push(), true);
+  rmSync(cfg); assert.equal(await push(), false);
+  writeFileSync(cfg, had); assert.equal(await push(), true);
   const a = {id: "ask-bridge-0001", kind: "permission", tool: "Bash", summary: "npm publish", detail: "Publish the package", app: "guitar"};
   assert.equal((await post("/v1/asks", a)).status, 200);
   await waitFor(() => F.seen.length);

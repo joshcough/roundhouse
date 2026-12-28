@@ -5,7 +5,7 @@
 //   node tools/keeper.mjs             one pass: maybe start a session in `screen -dmS nr-keeper`, maybe --say
 //   node tools/keeper.mjs --dry-run   print what it would do; starts nothing, says nothing, writes nothing
 // Pause: touch ~/.roundhouse-bridge/keeper.off. Log: ~/Library/Logs/roundhouse-keeper.log.
-// A claude in the repo that has not listened for 20 min gets one note offering "restart claude"; that Roundhouse message makes the
+// A claude in the repo that no longer listens is left alone, without a note (to-do #3677). The message "restart claude" makes the
 // bridge write ~/.roundhouse-bridge/keeper.restart, and the next pass (only while the AI is not live) SIGTERMs that claude
 // (SIGKILL after 30 s) and starts a fresh one.
 // The session it starts is a plain interactive `claude` (the user's own defaultMode, nothing passed) WITHOUT
@@ -28,10 +28,8 @@ export const CFG = {
   maxStarts: 3,             // starts in the window without the AI going live → give up
   giveUpMs: 6 * 60 * 60000, // then try again after this long (one bad hour must not end 5 weeks)
   lockStaleMs: 10 * 60000,
-  stuckSayMs: 20 * 60000,   // a claude in the repo that has not listened this long → one note offering "restart claude"
   killWaitMs: 30000,        // SIGTERM, then SIGKILL after this long
 };
-export const STUCK_SAY = "Claude has not listened for 20 min. Reply 'restart claude' to replace it.";
 export const SCREEN_NAME = "nr-keeper";
 export { TOKEN_SERVICE };
 export const PROMPT = 'You were restarted by the keeper (tools/keeper.mjs): follow CLAUDE.md session start (bridge check, watcher, queue check, open-items), then send --say "Back after a restart" --app chat with this repo\'s bridge command line';
@@ -42,26 +40,22 @@ const ALIVE = new Set(["live", "busy"]);
 //   not ours; own: our screen session is running; restart: the user sent "restart claude" (keeper.restart, written by the bridge).
 //   Returns {action: none|start|kill-own|replace|give-up, reason, state, say?, kill?, clearRestart?}.
 export function decide({now, off, bridge, others = [], own = false, restart = false, state = {}, cfg = CFG}) {
-  const s = {notLiveSince: null, starts: [], gaveUpAt: null, stuckSaid: false, ...state};
+  const s = {notLiveSince: null, starts: [], gaveUpAt: null, ...state};
   s.starts = (s.starts || []).filter(t => now - t < Math.max(cfg.windowMs, cfg.graceMs));
   const out = (action, reason, extra) => ({action, reason, state: s, ...extra});
   if (off) return out("none", "paused (keeper.off)");
   if (!bridge) return out("none", "bridge unreachable; nothing to do until it is back");
-  if (ALIVE.has(bridge.aiState)) { s.notLiveSince = null; s.starts = []; s.gaveUpAt = null; s.stuckSaid = false; return out("none", `AI ${bridge.aiState}, nothing to do` + (restart ? " (restart request dropped: the AI is live)" : ""), restart ? {clearRestart: true} : {}); }
+  if (ALIVE.has(bridge.aiState)) { s.notLiveSince = null; s.starts = []; s.gaveUpAt = null; return out("none", `AI ${bridge.aiState}, nothing to do` + (restart ? " (restart request dropped: the AI is live)" : ""), restart ? {clearRestart: true} : {}); }
   if (!s.notLiveSince) s.notLiveSince = now;
   const since = bridge.earAt && bridge.earAt < now ? Math.min(bridge.earAt, s.notLiveSince) : s.notLiveSince;
   const down = now - since, min = t => Math.round(t / 60000) + " min";
   if (restart) { // his explicit ask: no 5 min wait, no give-up pause; still only while the AI is not live (checked above)
-    s.gaveUpAt = null; s.stuckSaid = false; s.starts = [...s.starts, now];
+    s.gaveUpAt = null; s.starts = [...s.starts, now];
     if (others.length || own) return out("replace", `${cap(USER_REF)} asked to restart claude; AI ${bridge.aiState || "offline"} for ${min(down)}: quitting ${[...others.map(p => "pid " + p), ...(own ? [SCREEN_NAME] : [])].join(", ")} and starting a fresh one`, {kill: others, clearRestart: true});
     return out("start", `${cap(USER_REF)} asked to restart claude; AI ${bridge.aiState || "offline"} for ${min(down)} and no claude in the repo`, {clearRestart: true});
   }
   if (down < cfg.notLiveMs) return out("none", `AI ${bridge.aiState || "offline"} for ${min(down)}; waiting until ${min(cfg.notLiveMs)}`);
-  if (others.length) {
-    const why = `AI ${bridge.aiState || "offline"} for ${min(down)}, but claude is already running in the repo (pid ${others.join(", ")}); never a second AI`;
-    if (down >= cfg.stuckSayMs && !s.stuckSaid) { s.stuckSaid = true; return out("none", why + "; offering a restart", {say: STUCK_SAY}); }
-    return out("none", why);
-  }
+  if (others.length) return out("none", `AI ${bridge.aiState || "offline"} for ${min(down)}, but claude is already running in the repo (pid ${others.join(", ")}); never a second AI`);
   const last = s.starts.length ? Math.max(...s.starts) : 0;
   if (last && now - last < cfg.graceMs) return out("none", `started ${min(now - last)} ago; waiting for it to register`);
   if (own) {

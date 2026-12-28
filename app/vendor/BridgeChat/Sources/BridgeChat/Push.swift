@@ -27,7 +27,32 @@ public enum PushStatus: Equatable, Sendable {
 /// else set it (to-do #3415).
 public struct IconFound: Equatable, Sendable {
     public var showed: Int, lastSet: Int?
-    var query: String { "&icon=\(max(0, showed))" + (lastSet.map { "&set=\($0)" } ?? "") }
+    /// To-do #3668, to tell who set it: what the icon read right after the app's own last number, and how many minutes ago
+    /// that was; iOS woke the closed app (else he opened it); the first look of this process; another build than the one
+    /// that set the number; how many other Macs the app knows.
+    var readBack: Int?, minutes: Int?, woken = false, newProcess = false, newBuild = false, otherMacs: Int?
+    /// The notifications waiting or on the Lock Screen that carry a number; nil: not looked at.
+    var notices: [NoticeNumber]?
+    var query: String {
+        var q = "&icon=\(max(0, showed))" + (lastSet.map { "&set=\($0)" } ?? "")
+        if let readBack { q += "&back=\(max(0, readBack))" }
+        if let minutes { q += "&ago=\(max(0, minutes))" }
+        q += "&how=" + (woken ? "wake" : "open") + (newProcess ? "&fresh=1" : "") + (newBuild ? "&build=1" : "")
+        if let otherMacs { q += "&macs=\(otherMacs)" }
+        if let notices { q += "&notes=" + (notices.isEmpty ? "none" : notices.prefix(5).map(\.word).joined(separator: ",")) }
+        return q
+    }
+}
+
+/// A notification of this app that carries a number for the icon (to-do #3668): the number, whether it still waits, the
+/// profile (Mac) it is from and its age. Never its words.
+public struct NoticeNumber: Equatable, Sendable {
+    public var badge: Int, waiting: Bool, profile: String?, live: Bool, minutes: Int
+    /// "d15-3F2A-o-32": delivered, 15, the profile id's last four, another Mac's (l: the live one's), 32 minutes ago.
+    var word: String {
+        let id = (profile ?? "").filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.suffix(4)
+        return "\(waiting ? "w" : "d")\(min(max(0, badge), 99999))-\(id.isEmpty ? "none" : String(id))-\(live ? "l" : "o")-\(min(max(0, minutes), 99999))"
+    }
 }
 
 /// The system half of push, so tests need no notification centre.
@@ -35,10 +60,14 @@ public struct IconFound: Equatable, Sendable {
     func authorization() async -> PushAuth
     func requestAuthorization() async -> Bool
     func registerForRemoteNotifications()
-    /// The app icon's number (0 clears it). `failed`: iOS did not take it (its reason).
-    func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void)
+    /// The app icon's number (0 clears it). `done`: iOS answered; its reason when it did not take the number.
+    func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void)
     /// The number the icon shows now, whoever set it; nil: not known here.
     var badgeNow: Int? { get }
+    /// This app's notifications that carry a number, waiting or delivered (to-do #3668); `live`: the live profile's id.
+    func noticeNumbers(live: String?) async -> [NoticeNumber]
+    /// A notification of ours still waiting keeps everything but its number: it would put an old one on the icon.
+    func dropWaitingNumbers() async
     /// A local notification (the "Couldn't send" fallback of a notification's Allow / Deny).
     func notify(title: String, body: String, userInfo: [String: String])
 }
@@ -133,10 +162,28 @@ public struct PushOpenCard: Equatable, Sendable {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
     func registerForRemoteNotifications() { UIApplication.shared.registerForRemoteNotifications() }
-    func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) {
+    func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) {
         UNUserNotificationCenter.current().setBadgeCount(n) { e in
-            guard let why = e?.localizedDescription else { return }
-            Task { @MainActor in failed(why) }
+            let why = e?.localizedDescription
+            Task { @MainActor in done(why) }
+        }
+    }
+    func noticeNumbers(live: String?) async -> [NoticeNumber] {
+        let c = UNUserNotificationCenter.current(), now = Date()
+        func number(_ r: UNNotificationRequest, waiting: Bool, at: Date) -> NoticeNumber? {
+            guard let n = r.content.badge?.intValue else { return nil }
+            let p = PushAction.profile(r.content.userInfo)
+            return NoticeNumber(badge: n, waiting: waiting, profile: p, live: p != nil && p == live, minutes: Int(now.timeIntervalSince(at) / 60))
+        }
+        let waiting = await c.pendingNotificationRequests().compactMap { number($0, waiting: true, at: now) }
+        return waiting + (await c.deliveredNotifications()).sorted { $0.date > $1.date }.compactMap { number($0.request, waiting: false, at: $0.date) }
+    }
+    func dropWaitingNumbers() async {
+        let c = UNUserNotificationCenter.current()
+        for r in await c.pendingNotificationRequests() where r.content.badge != nil {
+            guard let m = r.content.mutableCopy() as? UNMutableNotificationContent else { continue }
+            m.badge = nil
+            try? await c.add(UNNotificationRequest(identifier: r.identifier, content: m, trigger: r.trigger))   // the same id: replaced, not doubled
         }
     }
     // the one way iOS has to read the number (setBadgeCount only writes it)
@@ -152,8 +199,10 @@ public struct PushOpenCard: Equatable, Sendable {
     func authorization() async -> PushAuth { .denied }
     func requestAuthorization() async -> Bool { false }
     func registerForRemoteNotifications() {}
-    func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) {}
+    func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) {}
     var badgeNow: Int? { nil }
+    func noticeNumbers(live: String?) async -> [NoticeNumber] { [] }
+    func dropWaitingNumbers() async {}
     func notify(title: String, body: String, userInfo: [String: String]) {}
 }
 #endif
@@ -201,6 +250,15 @@ public struct PushOpenCard: Equatable, Sendable {
     private var badgeShown: Int?
     /// Kept across launches (to-do #3415): the last number this app put on the icon, and when a bridge last said it.
     static let badgeSetKey = "bridgePushBadgeSet", badgeSaidAtKey = "bridgePushBadgeSaidAt"
+    /// To-do #3668: when it was put there, what the icon read right after, and by which build.
+    static let badgeSetAtKey = "bridgePushBadgeSetAt", badgeBackKey = "bridgePushBadgeBack", badgeBuildKey = "bridgePushBadgeBuild"
+    /// How many Macs the app knows besides the live one (profiles; to-do #3668); nil: an app with none.
+    public var otherMacs: (@MainActor () -> Int)?
+    /// This build, by its program file's time (dev builds share one version number).
+    var build: String = ((try? FileManager.default.attributesOfItem(atPath: Bundle.main.executablePath ?? ""))?[.modificationDate] as? Date).map { String(Int($0.timeIntervalSince1970)) } ?? ""
+    private var lookedInProcess = false
+    /// Numbers on their way to iOS (`landed`).
+    private var landing = 0
     /// A number no bridge has confirmed for this long is taken off.
     static let badgeOld: TimeInterval = 6 * 3600
     /// What was on the icon as this visit began, until a bridge has been told.
@@ -208,10 +266,30 @@ public struct PushOpenCard: Equatable, Sendable {
     private var iconLooked = false
     func iconFoundSaid() { iconFound = nil }
     /// Once a visit, before this visit's first number goes on the icon.
-    func lookAtIcon() {
+    func lookAtIcon(woken: Bool = false) {
         guard enabled, !iconLooked else { return }
         iconLooked = true
-        iconFound = system.badgeNow.map { IconFound(showed: $0, lastSet: defaults.object(forKey: Self.badgeSetKey) as? Int) }
+        iconFound = system.badgeNow.map { n in
+            var f = IconFound(showed: n, lastSet: defaults.object(forKey: Self.badgeSetKey) as? Int)
+            f.readBack = defaults.object(forKey: Self.badgeBackKey) as? Int
+            if let at = defaults.object(forKey: Self.badgeSetAtKey) as? Double { f.minutes = Int((clock().timeIntervalSince1970 - at) / 60) }
+            f.woken = woken; f.newProcess = !lookedInProcess
+            f.newBuild = defaults.string(forKey: Self.badgeBuildKey).map { $0 != build } ?? false
+            f.otherMacs = otherMacs?()
+            return f
+        }
+        lookedInProcess = true
+    }
+    /// The notifications that carry a number, for the same trace; before the first status read of the visit.
+    func lookAtNotices() async {
+        guard enabled, iconFound != nil, iconFound?.notices == nil else { return }
+        let seen = await system.noticeNumbers(live: liveProfile)
+        iconFound?.notices = seen
+    }
+    /// The number is on the icon, or iOS refused it. iOS stops the app the moment a wake or a leave is over, so both wait
+    /// for this first (at most 3 s; to-do #3668: they did not).
+    func landed() async {
+        for _ in 0..<60 where landing > 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
     }
     var clock: () -> Date = Date.init
     /// Why iOS last refused the number, so a refusal at every poll is one line in the log.
@@ -262,6 +340,7 @@ public struct PushOpenCard: Equatable, Sendable {
         if let environment { shared.environment = environment }
         #if canImport(UserNotifications) && canImport(UIKit)
         UNUserNotificationCenter.current().setNotificationCategories([askCategory, askAppCategory])
+        Task { await shared.system.dropWaitingNumbers() }
         if shared.activeObserver == nil {
             shared.activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { shared.badgeMayBeStale() }
@@ -383,8 +462,19 @@ public struct PushOpenCard: Equatable, Sendable {
         lookAtIcon()
         badgeShown = n
         defaults.set(n, forKey: Self.badgeSetKey)
+        defaults.set(clock().timeIntervalSince1970, forKey: Self.badgeSetAtKey)
+        defaults.set(build, forKey: Self.badgeBuildKey)
+        defaults.removeObject(forKey: Self.badgeBackKey)
+        landing += 1
         system.setBadge(n) { [weak self] why in
             guard let self else { return }
+            landing = max(0, landing - 1)
+            // a newer number may be on its way: only the last one's answer says what the icon reads now
+            if landing == 0, let back = system.badgeNow {
+                defaults.set(back, forKey: Self.badgeBackKey)
+                if why == nil, badgeShown == n, back != n { badgeShown = nil; Self.log.error("the icon reads \(back) right after \(n) was set") }   // the next poll sets it again
+            }
+            guard let why else { badgeRefused = nil; return }
             if badgeShown == n { badgeShown = nil }
             if badgeRefused != why { badgeRefused = why; Self.log.error("the icon's number \(n) was not taken: \(why, privacy: .public)") }
         }
@@ -430,17 +520,19 @@ public struct PushOpenCard: Equatable, Sendable {
         let mine = visit
         if let c = liveConfig?() ?? pushConfig() {
             let asked = badgeAsk, who = liveProfile
-            iconLooked = false; lookAtIcon()
+            iconLooked = false; lookAtIcon(woken: true)
+            await lookAtNotices()
             let icon = iconFound
             iconFoundSaid()
             let s = try? await BridgeClient(config: c, transport: transportFactory()).status(timeout: 15, icon: icon)
             guard mine == visit else { return false }   // he opened it meanwhile: that visit's own reads say the number
-            if let s, who == liveProfile, asked == badgeAsk { badgeMayBeStale(); statusSaid(s, asked: asked); return true }
+            if let s, who == liveProfile, asked == badgeAsk { badgeMayBeStale(); statusSaid(s, asked: asked); await landed(); return true }
         }
         let said = defaults.double(forKey: Self.badgeSaidAtKey)
         if !Task.isCancelled, clock().timeIntervalSince1970 - said > Self.badgeOld {
             Self.log.notice("no bridge confirmed the icon's number for hours: cleared")
             badgeMayBeStale(); show(0)
+            await landed()
         }
         return false
     }
@@ -456,9 +548,10 @@ public struct PushOpenCard: Equatable, Sendable {
             let asked = badgeAsk, who = liveProfile
             let s = try? await BridgeClient(config: c, transport: transportFactory()).status()
             guard mine == visit else { return }
-            if let s, who == liveProfile { statusSaid(s, asked: asked) }
+            if let s, who == liveProfile { badgeMayBeStale(); statusSaid(s, asked: asked) }   // set again even when it is the same
         }
         leftUnknown()
+        await landed()
     }
     var leaveDelay: TimeInterval = 1
 
@@ -492,7 +585,7 @@ public struct PushOpenCard: Equatable, Sendable {
     }
 
     func enableForTest() { enabled = true }
-    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false; iconFound = nil; iconLooked = false; clock = Date.init }
+    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false; iconFound = nil; iconLooked = false; lookedInProcess = false; landing = 0; otherMacs = nil; clock = Date.init }
 
     /// App delegate: `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
     public nonisolated static func didRegister(deviceToken: Data) {
@@ -563,10 +656,12 @@ public struct PushOpenCard: Equatable, Sendable {
     func registrationBody(_ c: BridgeConfig, profile p: PushProfile? = nil, forget: Bool = false, la: [String: Any]? = nil) -> Data? {
         registrationBody(app: c.appId, profile: p, forget: forget, la: la)
     }
-    func registrationBody(app: String, profile p: PushProfile?, forget: Bool = false, la: [String: Any]? = nil) -> Data? {
+    /// `icon` false (to-do #3668): this Mac is not the live one, so its pushes carry no number for the icon.
+    func registrationBody(app: String, profile p: PushProfile?, forget: Bool = false, la: [String: Any]? = nil, icon: Bool = true) -> Data? {
         guard let token else { return nil }
         var o: [String: Any] = ["app": app, "bundleId": bundleId, "token": token, "env": environment]
         if forget { o["forget"] = true; return try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) }
+        if !icon { o["icon"] = false }
         if muted || p?.on == false { o["muted"] = true }   // only when off, so an unmuted body is what it always was
         if let p {
             o["profile"] = p.id; o["road"] = p.relay ? "relay" : "direct"
@@ -581,9 +676,10 @@ public struct PushOpenCard: Equatable, Sendable {
     /// when there is no token yet or the bridge did not take it.
     public func register(elsewhere p: PushProfile, app: String = "chat", forget: Bool = false,
                          send: (Data) async throws -> (ok: Bool, push: Bool?)) async -> Bool {
-        guard enabled, let body = registrationBody(app: app, profile: p, forget: forget) else { return false }
+        guard enabled, let body = registrationBody(app: app, profile: p, forget: forget, icon: false) else { return false }
         guard (try? await send(body))?.ok == true else { return false }
-        if forget { posted = nil }   // the live profile may be the same bridge: its next poll registers this phone again
+        posted = nil   // the live profile may be the same bridge, or p became live meanwhile: it registers this phone again
+        if !forget, let c = lastConfig, profile?()?.id == lastProfileID { await post(c) }
         return true
     }
 

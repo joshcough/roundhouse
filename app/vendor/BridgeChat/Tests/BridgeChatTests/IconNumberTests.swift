@@ -12,7 +12,16 @@ final class IconNumberTests: XCTestCase {
         func authorization() async -> PushAuth { .denied }   // the registration is PushProfilesTests' business
         func requestAuthorization() async -> Bool { false }
         func registerForRemoteNotifications() {}
-        func setBadge(_ n: Int, failed: @escaping @MainActor (String) -> Void) { asked += 1; if refuses { failed("not allowed") } else { number = n } }
+        /// To-do #3668: iOS takes a moment (`slow`), or says yes and keeps its old number (`ignores`).
+        var slow = false, ignores = false, notices: [NoticeNumber] = []
+        func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) {
+            asked += 1
+            if refuses { return done("not allowed") }
+            guard slow else { if !ignores { number = n }; return done(nil) }
+            Task { @MainActor in try? await Task.sleep(nanoseconds: 100_000_000); self.number = n; done(nil) }
+        }
+        func noticeNumbers(live: String?) async -> [NoticeNumber] { notices }
+        func dropWaitingNumbers() async {}
         func notify(title: String, body: String, userInfo: [String: String]) {}
     }
     /// A bridge that answers its status (and what else is asked) from here.
@@ -189,5 +198,53 @@ final class IconNumberTests: XCTestCase {
         BridgePush.shared.arrived()
         await m.tick(); await m.tick()
         XCTAssertEqual(net.paths.suffix(2).map { $0.contains("&icon=15&set=2") }, [true, false])
+    }
+
+    // MARK: to-do #3668: who set it
+
+    /// Failed before: the wake ended while the number was still on its way, and iOS stops the app right then.
+    func testAWakeAndALeaveEndOnlyWhenTheNumberIsOnTheIcon() async {
+        BridgePush.shared.liveConfig = { [config] in config }
+        icon.slow = true
+        net.status = #"{"badge":2}"#
+        _ = await BridgePush.shared.refreshIcon()
+        XCTAssertEqual(icon.number, 2)
+        net.status = #"{"badge":1}"#
+        await BridgePush.shared.left()
+        XCTAssertEqual(icon.number, 1)
+    }
+
+    func testTheTraceSaysHowLongAgoWhatItReadBackAndWhichNotificationsCarryANumber() async {
+        BridgePush.shared.liveConfig = { [config] in config }
+        BridgePush.shared.otherMacs = { 1 }; BridgePush.shared.build = "100"
+        let start = Date(); var now = start
+        BridgePush.shared.clock = { now }
+        net.status = #"{"badge":3}"#
+        await monitor().tick()
+        icon.number = 15; now = start.addingTimeInterval(30 * 60); BridgePush.shared.build = "200"
+        icon.notices = [NoticeNumber(badge: 15, waiting: false, profile: "0000-3F2A", live: false, minutes: 12), NoticeNumber(badge: 4, waiting: true, profile: nil, live: false, minutes: 0)]
+        _ = await BridgePush.shared.refreshIcon()
+        let q = net.paths.last ?? ""
+        XCTAssertTrue(q.hasSuffix("&icon=15&set=3&back=3&ago=30&how=wake&build=1&macs=1&notes=d15-3F2A-o-12,w4-none-o-0"), q)
+        icon.notices = []
+        BridgePush.shared.arrived()
+        await monitor().tick()
+        XCTAssertTrue(net.paths.last?.hasSuffix("&icon=3&set=3&back=3&ago=0&how=open&macs=1&notes=none") == true, net.paths.last ?? "")
+    }
+
+    func testANumberIOSTookButDoesNotShowIsSetAgainAndTold() async {
+        icon.ignores = true
+        net.status = #"{"badge":0}"#
+        let m = monitor()
+        await m.tick()
+        icon.ignores = false
+        await m.tick()
+        XCTAssertEqual(icon.number, 0)
+        icon.ignores = true; icon.number = 15
+        BridgePush.shared.arrived(); BridgePush.shared.badgeMayBeStale()
+        await m.tick()
+        BridgePush.shared.arrived()
+        await m.tick()
+        XCTAssertTrue(net.paths.last?.contains("&icon=15&set=0&back=15") == true, net.paths.last ?? "")
     }
 }

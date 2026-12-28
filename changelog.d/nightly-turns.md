@@ -1,0 +1,2 @@
+- The nightly tests give every suite its turn: the one that waited the most nights goes first, the shortest of those before the others. A suite too long for one night runs in parts over several nights, the changed parts first.
+- The nightly tests keep the full test logs of every run, also of one that was stopped (14 days, 1 GB at most), and the to-do of a red suite names the failing tests and the logs.

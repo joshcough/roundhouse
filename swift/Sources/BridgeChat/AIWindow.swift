@@ -513,8 +513,8 @@ struct AIWindowContent: View {
     @ViewBuilder private var offlineBanner: some View {
         if model.offline && !model.localActive {
             VStack(alignment: .leading, spacing: 4) {
-                Text("AI server offline \u{2014} check it's running and reachable. Your message will wait.")
-                    .scaledFont(size: 17, weight: .semibold).foregroundStyle(.black)
+                Text("The AI does not answer right now. Your message will wait.")
+                    .scaledFont(size: 17, weight: .semibold).foregroundStyle(.black).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier(BridgeChatID.offline)
                 if let open = model.host.openAccounts {   // the page that says why, and lets somebody else answer

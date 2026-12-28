@@ -159,6 +159,8 @@ public final class AppAccounts {
         guard note == nil, macs != nil, accounts.state == .ready, !defaults.bool(forKey: Self.noteKey) else { return }
         note = noteLine()
     }
+    /// For an app that got the note later than the joining: whoever used it before knows. Called before `start()`.
+    public func noteOnlyAtTheFirstMeeting() { if defaults.bool(forKey: Accounts.metKey) { noteSeen() } }
     public func noteSeen() { defaults.set(true, forKey: Self.noteKey) }
     public func closeNote() { noteSeen(); note = nil }
 

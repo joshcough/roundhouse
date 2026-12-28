@@ -915,12 +915,13 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 /* to-do #3784: the place of a picture that is not here (View.picHold): on its way, "Tap to load it again" (the whole box
    is the button), or gone. Of a known size it is the picture's own (#2271: a blank canvas under the words, so nothing
    moves when the bytes land); of an unknown size a picture-sized box, not a one-line one (#2291). */
-.pic-hold { position: relative; box-sizing: border-box; font-family: inherit; font-size: 13px; line-height: 1.3; color: var(--dim); background: var(--panel); cursor: default; }
+.pic-hold { position: relative; box-sizing: border-box; font-family: inherit; font-size: 13px; line-height: 1.3; color: color-mix(in srgb, var(--text) 45%, var(--dim)); background: var(--panel); cursor: default; }
 .pic-hold.sized { box-sizing: content-box; }
 .pic-hold.sized canvas { display: block; }
 .pic-hold:not(.sized) { width: min(222px, 100%); min-height: 150px; }
 .pic-say { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px; text-align: center; }
-.pic-say svg { flex: none; }
+.pic-say svg { flex: none; display: none; }
+.pic-again svg, .tiny svg, .pic-tile:not(.gone) .pic-tile-word:not(.late) svg { display: block; }
 .pic-word { max-width: 100%; }
 .pic-hold.pic-again { color: var(--text); background: var(--panel2); border-color: var(--accent); cursor: pointer; }
 .pic-hold.pic-again:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -2190,8 +2191,9 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .pic-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pic-tile-word.late { animation: pic-late 0s linear 1s both; } /* the words only when it takes a while: no flash of them on every tile he scrolls to */
 @keyframes pic-late { from { visibility: hidden; } to { visibility: visible; } }
+.pic-tile:not(.gone) .pic-tile-word:not(.late) { color: var(--text); }
 .pic-tile:has(.pic-tile-word:not(.late)):not(.gone) { color: var(--text); background: var(--panel2); border-color: var(--accent); }
-.pic-tile-word { padding: 4px; font-size: 13px; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.pic-tile-word { color: color-mix(in srgb, var(--text) 45%, var(--dim)); padding: 4px; font-size: 13px; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
 .pics-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 14px 4px; font-size: 14px; text-align: center; }
 .pics-foot .chip { min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 14px; }
 .pics-back { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--grid); }

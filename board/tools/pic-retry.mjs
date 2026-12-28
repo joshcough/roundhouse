@@ -25,19 +25,19 @@ let child = null;
 process.on("exit", () => { try { if (child && child.exitCode === null) child.kill("SIGKILL"); } catch {} try { fs.rmSync(dir, {recursive: true, force: true}); } catch {} });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => process.exit(0));
 
-const PICS = {img_tall000: [750, 1620], img_wide000: [1200, 500], img_small00: [96, 64], img_gone000: [800, 600]};
+const PICS = {img_tall000: [750, 1620], img_wide000: [1200, 500], img_small00: [96, 64], img_gone000: [800, 600], img_smgone0: [96, 64]};
 const SHOT = "2026-12-20T10-00-00-000Z.png"; // his own: its size is not known before it loads
 function seed() {
   const state = path.join(dir, "jobs", "state"), now = Date.now();
   for (const d of ["images", "shots"]) fs.mkdirSync(path.join(state, d), {recursive: true});
-  for (const [id, [w, h]] of Object.entries(PICS)) if (id !== "img_gone000") fs.writeFileSync(path.join(state, "images", id + ".png"), pngOf(w, h));
+  for (const [id, [w, h]] of Object.entries(PICS)) if (!/gone/.test(id)) fs.writeFileSync(path.join(state, "images", id + ".png"), pngOf(w, h));
   fs.writeFileSync(path.join(state, "shots", SHOT), pngOf(640, 480));
   const im = id => ({id, w: PICS[id][0], h: PICS[id][1]});
   const say = (id, text, ids = []) => ({id, t: now - (60 - id) * 60000, app: "chat", from: "terminal", text, ...(ids.length ? {images: ids.map(im)} : {})});
   const notes = [];
   for (let i = 1; i <= 24; i++) notes.push(say(i, `Note ${i} about the garden scene. It is on its way; nothing waits on you.`));
   notes.push(say(25, "The new title screen on the phone, and the chart of this week.", ["img_tall000", "img_wide000"]));
-  notes.push(say(26, "A small one, and one whose file is gone.", ["img_small00", "img_gone000"]));
+  notes.push(say(26, "A small one, and one whose file is gone.", ["img_small00", "img_smgone0", "img_gone000"]));
   const msg = {id: 1, t: now - 34 * 60000 - 500, receivedAt: now, app: "chat", acked: now, deliveredAt: now, readAt: now, answered: now, device: "board", text: `Here is mine\n(screenshot: ${path.join(state, "shots", SHOT)})`, shot: null};
   fs.writeFileSync(path.join(state, "inbox.json"), JSON.stringify({last: notes.length, notes}));
   fs.writeFileSync(path.join(state, "terminal.json"), JSON.stringify({last: 1, msgs: [msg]}));
@@ -134,7 +134,7 @@ async function main() {
       const bare = await ev(`(() => { const out = []; for (const e of document.querySelectorAll(".pic.pic-again:not(.tiny)")) { const q = e.getBoundingClientRect(), t = e.querySelector(".pic-word"); if (t && t.getClientRects().length && (t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().height > q.height)) out.push(e.dataset.testid); } return out; })()`);
       check(bare.length === 0, `${name}: the words fit their boxes ${bare}`);
       check(await toView("img_tall000"), `${name}: scrolled to the tall one`); await sleep(400);
-      await shot(name + "-tap");
+      await shot(name + "-tap"); await toView("img_small00"); await sleep(300); await shot(name + "-tap-small"); await toView("img_tall000"); await sleep(300);
       reset(); await cut(false); await sleep(1500); count();
       check(Object.keys(asked).length === 0, `${name}: it is quiet until something happens`);
       await tap(pic("img_tall000"));
@@ -165,7 +165,7 @@ async function main() {
       await open(); await sleep(1200); // the bars above settle
       await tap(`[...document.querySelectorAll('[data-testid$="chat.pictures"]')].find(e => e.getClientRects().length)`);
       const tiles = `[...document.querySelectorAll(".pic-tile")]`;
-      check(await waitFor(`${tiles}.length === 5 && /Loading picture/.test(${tiles}[2].textContent)`, 8000), `${name}: the Pictures tab: a tile that failed is still loading`);
+      check(await waitFor(`${tiles}.length === 6 && /Loading picture/.test(${tiles}[3].textContent)`, 8000), `${name}: the Pictures tab: a tile that failed is still loading`);
       check(await waitFor(`${tiles}.every(t => /Tap to load|gone/.test(t.textContent))`, 90000), `${name}: then "${await ev(`${tiles}.map(t => t.textContent).join(" | ")`)}"`);
       await shot(name + "-grid");
       await cut(false); await online();

@@ -88,11 +88,15 @@ picHold id key label box look = case look of
   props = [ cls ([ "pic", "pic-hold", if look == Stopped then "pic-again" else if look == Gone then "pic-gone" else "pic-loading" ] <> (if tiny then [ "tiny" ] else []) <> maybe [] (const [ "sized" ]) box), testId id, HP.attr (HH.AttrName "data-pic-hold") key ]
   inside = maybe [] (\b -> [ HH.canvas [ HP.width b.w, HP.height b.h ] ]) box <> [ picSay look ]
 
--- | The words of such a place, and the sign over the ones that are a button (the Pictures tab's tiles have them too).
+-- | The words of such a place under its sign (the Pictures tab's tiles have them too). Only a button's sign is drawn beside
+-- | the words; board.css shows the others' (three dots, a struck-out picture) in a box too small for words.
 picSay :: forall w i. Held -> HH.HTML w i
-picSay look = HH.span [ cls [ "pic-say" ] ] (sign <> [ HH.span [ cls [ "pic-word" ] ] [ HH.text (heldWords look) ] ])
+picSay look = HH.span [ cls [ "pic-say" ] ] [ sign, HH.span [ cls [ "pic-word" ] ] [ HH.text (heldWords look) ] ]
   where
-  sign = if look == Stopped then [ again ] else []
-  again =
+  sign =
     SE.svg [ SA.viewBox 0.0 0.0 24.0 24.0, SA.width 22.0, SA.height 22.0, HP.attr (HH.AttrName "aria-hidden") "true", HP.attr (HH.AttrName "focusable") "false" ]
-      [ SE.path [ HP.attr (HH.AttrName "d") "M19.5 12 A7.5 7.5 0 1 1 17 6.4 M17.4 2.6 V6.8 H13.2", SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth 2.0, HP.attr (HH.AttrName "stroke-linecap") "round", HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]
+      [ SE.path [ HP.attr (HH.AttrName "d") line, SA.fill (SA.Named "none"), SA.stroke (SA.Named "currentColor"), SA.strokeWidth (if look == Trying then 3.0 else 2.0), HP.attr (HH.AttrName "stroke-linecap") "round", HP.attr (HH.AttrName "stroke-linejoin") "round" ] ]
+  line = case look of
+    Stopped -> "M19.5 12 A7.5 7.5 0 1 1 17 6.4 M17.4 2.6 V6.8 H13.2"
+    Gone -> "M4 5.5 H20 V18.5 H4 Z M3 21.5 L21 2.5"
+    _ -> "M5 12 h0.01 M12 12 h0.01 M19 12 h0.01"

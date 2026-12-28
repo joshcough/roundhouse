@@ -119,6 +119,8 @@ public enum AIConnect {
     nonisolated(unsafe) public static var payloadWords = "what you are working on"
     /// The sheet's "This device" row: what the on-device model can and cannot do, in the app's words; the app sets it at launch.
     nonisolated(unsafe) public static var thisDeviceWords = "Free. Answers questions about the app on this device."
+    /// What uses the key once it works, in the app's words, before "it"; the app sets it at launch when it has no chat.
+    nonisolated(unsafe) public static var keyUser = "the chat uses"
     /// Tests only: the address a company is reached at (a local stub playing it). nil: the company's own address.
     nonisolated(unsafe) public static var addressOverride: ((AIProvider) -> URL?)?
 

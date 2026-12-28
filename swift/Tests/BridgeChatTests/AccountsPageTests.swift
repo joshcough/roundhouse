@@ -61,12 +61,29 @@ final class AccountsPageTests: XCTestCase {
         b.page.forget(b.profiles.active); XCTAssertEqual(b.page.who, .mac)
     }
 
-    func testAPersonWithoutAMacGetsTheEasiestWayFirst() {
+    func testTheMacIsOfferedFirstAndAKeyLast() {
         let a = app("One", device: true)
-        XCTAssertNil(a.page.who); XCTAssertEqual(a.page.title, "Who should answer you?"); XCTAssertEqual(a.page.order.main, [.device, .key])
+        XCTAssertNil(a.page.who); XCTAssertEqual(a.page.title, "Who should answer you?"); XCTAssertEqual(a.page.order.main, [.mac, .server, .device]); XCTAssertEqual(a.page.order.other, [.key])
+        XCTAssertTrue(a.page.line(.mac).contains("Claude plan you already have, with no extra key"), "what it costs, before it is picked")
         a.page.tap(.device)
         XCTAssertEqual(a.page.who, .device); XCTAssertEqual(a.defaults.string(forKey: "aiModel"), BridgeConfig.onDeviceModel)
-        XCTAssertEqual(app("Two").page.order.main, [.key], "a device without an AI of its own never offers one")
+        XCTAssertEqual(app("Two").page.order.main, [.mac, .server], "a device without an AI of its own never offers one")
+    }
+
+    func testTheCompanyIsNamedAsThePersonKnowsIt() throws {
+        let a = app("One", mac: "http://desk:8788")
+        XCTAssertTrue(a.page.line(.mac).contains("your own Claude plan, with no extra key"))
+        for (p, name) in [(AIProvider.openai, "ChatGPT (OpenAI)"), (.anthropic, "Claude (Anthropic)"), (.google, "Gemini (Google)"), (.openrouter, "OpenRouter")] {
+            try AIConnect.save(p, key: "sk-made-up", model: "m")
+            XCTAssertEqual(a.page.title, "\(name) answers here"); XCTAssertTrue(a.page.line(.key).hasPrefix("Your \(name) key is here."))
+        }
+    }
+
+    /// Where the app asks no AI at all (an iPhone) the page speaks of the others.
+    func testAnAppThatUsesNoAISaysWhereItAnswers() {
+        let a = app("One", mac: "http://desk:8788")
+        var h = a.page.host; h.usesAI = false
+        XCTAssertEqual(AccountsModel(h, transport: net).title, "Claude on your Mac answers in your other apps")
     }
 
     func testAnAIServerIsChosenOnceForAllAndIsNeverAMac() async {

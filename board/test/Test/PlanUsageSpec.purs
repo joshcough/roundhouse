@@ -8,7 +8,7 @@ import Prelude
 
 import Bridge.Types.PlanUsage (decodePacing, decodePlanUsage, dollarsOf, paceTone, planChip, windowPace)
 import Component.Board (header, initialState)
-import Component.PlanPopover (finishMs, finishProblem, finishStart, hoursText, pacingNow, pauseText, popover, rows, updatedText)
+import Component.PlanPopover (finishMs, finishProblem, finishStart, hoursText, pacingNow, pauseStep, pauseText, popover, rows, updatedText)
 import Data.Argonaut.Parser (jsonParser)
 import Data.Array (elemIndex, filter, length, mapMaybe)
 import Data.Either (hush)
@@ -168,6 +168,24 @@ pacingSpec = describe "Pacing in the usage popover (to-do #1952)" do
     hoursText 1 `shouldEqual` "1 hour"
     hoursText 48 `shouldEqual` "2 days"
     hoursText 168 `shouldEqual` "1 week"
+  it "pause steps (to-do #3734): ones from 90 to 100, round fives below, off at 50 and 100" do
+    pauseStep false 97 `shouldEqual` 96
+    pauseStep false 96 `shouldEqual` 95
+    pauseStep true 97 `shouldEqual` 98
+    pauseStep true 99 `shouldEqual` 100
+    pauseStep false 90 `shouldEqual` 85
+    pauseStep true 85 `shouldEqual` 90
+    pauseStep true 89 `shouldEqual` 90
+    pauseStep true 90 `shouldEqual` 91
+    pauseStep true 72 `shouldEqual` 75
+    pauseStep false 72 `shouldEqual` 70
+    let
+      off side n = map (elem ("off=board.planPopover.pacing.pauseAt." <> side) <<< htmlFacts <<< popover 0.0 now true { editable: true, error: Nothing, draft: Nothing, finish: Nothing } <<< Just)
+        (parse (pacedJson ("{\"mode\":\"auto\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":" <> show n <> ",\"limit\":2,\"rule\":\"auto\"}")) >>= decodePlanUsage)
+    off "less" 50 `shouldEqual` Just true
+    off "more" 50 `shouldEqual` Just false
+    off "more" 100 `shouldEqual` Just true
+    off "less" 100 `shouldEqual` Just false
   it "the mode switch (story #505): Auto shows Most workers and the pause; off shows only the switch; a pin draft shows its count, length and Pin" do
     case parse (pacedJson "{\"mode\":\"auto\",\"max\":3,\"onPace\":1,\"ahead\":1,\"pauseAt\":95,\"saved\":true,\"limit\":2,\"rule\":\"auto\",\"usedNow\":38,\"evenNow\":52}") >>= decodePlanUsage of
       Just p -> do

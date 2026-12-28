@@ -27,7 +27,7 @@ export const PIN_MAX_MS = 7 * 86400000; // a pin lasts at most a week (the plan'
 // (a worker's 0.5), so a week sitting on a boundary does not flap 1-2-1 between checks.
 export const AUTO_HYSTERESIS = 0.15;
 // Each value's range: workers from 1 (on pace) or 0 (ahead: 0 = no new workers while ahead; a pin: 0 = none until then),
-// the pause in steps of 5.
+// the pause any whole percent from 50 (the board's buttons pick which ones: PlanPopover pauseStep).
 export const PACING_RANGE = {onPace: [1, 9], ahead: [0, 9], pauseAt: [50, PAUSE_NEVER], max: [1, 9], pinCount: [0, 9]};
 const NUM_KEYS = ["max", "onPace", "ahead", "pauseAt"];
 const KEYS = ["mode", ...NUM_KEYS, "pin", "finishBy"];

@@ -58,6 +58,11 @@ test("a change: whole numbers in range, only the known keys; one value never mov
   assert.equal(pacingChange(cur, {}).status, 400);
 });
 
+test("the pause takes every number the board's buttons can reach (to-do #3734)", () => {
+  const cur = {mode: "auto", max: 3, onPace: 1, ahead: 1, pauseAt: 95, pin: null};
+  for (const pauseAt of [50, 55, 70, 75, 85, 90, 91, 95, 96, 97, 98, 99, 100]) assert.equal(pacingChange(cur, {pauseAt}).pacing?.pauseAt, pauseAt, String(pauseAt));
+});
+
 test("override (story #505): mode auto or manual; a pin sets pin mode until a time still ahead, at most a week; auto or manual ends it; an off bridge needs a mode first", () => {
   const now = 1e12, H = 3600e3;
   const cur = {mode: "auto", max: 3, onPace: 1, ahead: 1, pauseAt: 95, pin: null};

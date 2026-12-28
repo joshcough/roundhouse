@@ -1,0 +1,1 @@
+- The "Pause new work" buttons now step one percent at a time from 90 to 100, and in fives below that.

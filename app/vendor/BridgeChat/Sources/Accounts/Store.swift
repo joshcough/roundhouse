@@ -48,6 +48,11 @@ package protocol Keychain: Sendable {
     func add(_ item: [String: Any]) -> OSStatus
     func update(_ query: [String: Any], _ changes: [String: Any]) -> OSStatus
     func delete(_ query: [String: Any]) -> OSStatus
+    /// The account names of every item the query finds, never their secrets.
+    func accounts(_ query: [String: Any]) -> (status: OSStatus, names: [String])
+}
+package extension Keychain {
+    func accounts(_ query: [String: Any]) -> (status: OSStatus, names: [String]) { (errSecItemNotFound, []) }
 }
 
 package struct SystemKeychain: Keychain {
@@ -56,6 +61,11 @@ package struct SystemKeychain: Keychain {
         var out: CFTypeRef?
         let s = SecItemCopyMatching(query as CFDictionary, &out)
         return (s, out as? Data)
+    }
+    package func accounts(_ query: [String: Any]) -> (status: OSStatus, names: [String]) {
+        var out: CFTypeRef?
+        let s = SecItemCopyMatching(query.merging([kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]) { $1 } as CFDictionary, &out)
+        return (s, (out as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String })
     }
     package func add(_ item: [String: Any]) -> OSStatus { SecItemAdd(item as CFDictionary, nil) }
     package func update(_ query: [String: Any], _ changes: [String: Any]) -> OSStatus { SecItemUpdate(query as CFDictionary, changes as CFDictionary) }

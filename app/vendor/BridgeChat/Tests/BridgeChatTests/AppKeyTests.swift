@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import BridgeChat
 
@@ -87,4 +88,114 @@ final class AppKeyTests: XCTestCase {
         await k.ensure(c, decideUrl: nil)
         XCTAssertEqual(no.seen.map(\.method), ["GET", "POST", "GET", "POST"], "after ten minutes it asks again")
     }
+
+    // MARK: another address for the same Mac (to-do #3653)
+
+    /// The Mac got another Wi-Fi address and the app learned it: the key goes along, and nobody is asked again.
+    func testAPairedAppKeepsItsKeyAtTheMacsNewAddress() async {
+        let mac = Mac(key: "k-old-0123456789"), k = BridgeAppKey()
+        BridgeAppKey.store.set("k-old-0123456789", for: "http://192.168.1.20:8788")
+        let c = mac.client("http://192.168.7.31:8788")
+        await k.ensure(c, decideUrl: nil)
+        XCTAssertEqual(BridgeAppKey.key(for: c.config.baseURL), "k-old-0123456789")
+        XCTAssertEqual(mac.seen.filter { $0.method == "POST" }.count, 0, "no window on the Mac")
+        let asked = mac.seen.filter { $0.url.contains("/proof?") }
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertNil(header(asked[0].headers, "x-nr-app-key")); XCTAssertNil(header(asked[0].headers, "authorization"), "the question gives nothing away")
+    }
+
+    /// Somebody else at the address: a bridge that does not know the key, one that passes the question on to the real Mac
+    /// (whose answer names the real Mac's address), and one that answers no such question. None is ever sent the key.
+    func testAStrangerAtTheAddressNeverGetsTheKey() async {
+        for (who, them) in [("another bridge", Mac(key: "k-another-0123456789")), ("passes it on", Mac(key: "k-old-0123456789", answersFor: "192.168.1.20:8788")),
+                            ("an older bridge", Mac(key: "k-old-0123456789", knowsProof: false))] {
+            BridgeAppKey.store = MemoryAppKeyStore()
+            BridgeAppKey.store.set("k-old-0123456789", for: "http://192.168.1.20:8788")
+            let c = them.client("http://192.168.7.31:8788"), k = BridgeAppKey()
+            await k.ensure(c, decideUrl: nil)
+            _ = await k.ask(c, decideUrl: nil)
+            XCTAssertNil(BridgeAppKey.key(for: c.config.baseURL), who)
+            XCTAssertFalse(them.seen.contains { $0.headers.values.contains { $0.contains("k-old") } || $0.body.contains("k-old") || $0.url.contains("k-old") }, who)
+            XCTAssertEqual(BridgeAppKey.key(for: URL(string: "http://192.168.1.20:8788")!), "k-old-0123456789", who + ": the old address keeps it")
+        }
+    }
+
+    func testAKeyReplacedElsewhereIsFoundAgainAtTheOldAddress() async {
+        let mac = Mac(key: "k-new-0123456789")
+        BridgeAppKey.store.set("k-old-0123456789", for: "http://192.168.1.20:8788")
+        BridgeAppKey.store.set("k-new-0123456789", for: "http://192.168.7.31:8788")
+        await BridgeAppKey().ensure(mac.client("http://192.168.1.20:8788"), decideUrl: nil)
+        XCTAssertEqual(BridgeAppKey.key(for: URL(string: "http://192.168.1.20:8788")!), "k-new-0123456789")
+    }
+
+    /// Paired through the relay: its key comes over that road, and is used at an address only when that is the same Mac.
+    func testAKeyOverTheRelayNeedsNoWindow() async {
+        for (mine, mac) in [(true, Mac(key: "k-relay-0123456789")), (false, Mac(key: "k-another-0123456789"))] {
+            BridgeAppKey.store = MemoryAppKeyStore()
+            final class Calls: @unchecked Sendable { var all: [NativeRelayCall] = [] }
+            let calls = Calls(), k = BridgeAppKey(), c = mac.client("http://192.168.7.31:8788")
+            k.relay = { { call in calls.all.append(call); return PhoneLink.RpcAnswer(status: 200, type: "application/json", body: Data(#"{"key":"k-relay-0123456789","device":"d","bridge":"bridge-id-0123456789"}"#.utf8)) } }
+            await k.ensure(c, decideUrl: nil)
+            XCTAssertEqual(calls.all.map(\.path), ["/v1/app-key"])
+            XCTAssertTrue(String(decoding: calls.all[0].body ?? Data(), as: UTF8.self).contains(BridgeDevice.id))
+            XCTAssertEqual(BridgeAppKey.key(for: c.config.baseURL), mine ? "k-relay-0123456789" : nil)
+            XCTAssertEqual(try? BridgeAppKey.store.key(for: "mac:bridge-id-0123456789"), "k-relay-0123456789", "kept for the Mac")
+            XCTAssertEqual(mac.seen.contains { $0.method == "POST" }, !mine)
+            _ = await k.ask(c, decideUrl: nil)
+            XCTAssertEqual(calls.all.count, 1, "asked for once a launch")
+        }
+    }
+
+    func testAskSaysWhatCameOfItAndDoesNotWaitTenMinutes() async {
+        let mac = Mac(key: "k-another-0123456789"), k = BridgeAppKey(), c = mac.client("http://192.168.7.31:8788")
+        await k.ensure(c, decideUrl: nil)
+        let o = await k.ask(c, decideUrl: nil)
+        XCTAssertEqual(o, .refused)
+        let posts = mac.seen.filter { $0.method == "POST" }
+        XCTAssertEqual(posts.count, 2); XCTAssertFalse(posts[0].body.contains("asked")); XCTAssertTrue(posts[1].body.contains(#""asked":true"#))
+    }
+
+    /// The same words as the bridge's (tests/actor.test.mjs has this vector too).
+    func testTheProofIsTheBridges() {
+        XCTAssertEqual(BridgeClient.keyProof("k-0123456789abcdef", device: "ipad-1", host: "192.168.7.31:8788", nonce: "AAAAAAAAAAAAAAAAAAAAAA"), "asSAMmbvKGu5WvG2K-9mU6WSzNsBXyHDqhtBbfv9QNQ")
+        for (u, h) in [("http://192.168.7.31:8788", "192.168.7.31:8788"), ("https://Mac.example/claude", "mac.example"), ("http://[fd12::9]:8788", "[fd12::9]:8788"), ("https://mac.example:443", "mac.example")] {
+            XCTAssertEqual(BridgeClient.hostHeader(URL(string: u)!), h)
+        }
+    }
 }
+
+/// A bridge at whatever address it is called, that knows one key's hash. `answersFor`: the address it signs for (nil:
+/// the one it was called at), as when somebody at another address passes the question on to the real Mac.
+private final class Mac: ChatTransport, @unchecked Sendable {
+    struct Call { var method: String, url: String, headers: [String: String], body: String }
+    private let lock = NSLock()
+    private var calls: [Call] = []
+    let hash: String, answersFor: String?, knowsProof: Bool
+    init(key: String, answersFor: String? = nil, knowsProof: Bool = true) {
+        hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined(); self.answersFor = answersFor; self.knowsProof = knowsProof
+    }
+    var seen: [Call] { lock.lock(); defer { lock.unlock() }; return calls }
+    func client(_ base: String) -> BridgeClient {
+        var c = BridgeConfig(baseURL: URL(string: base)!, token: "the-token", sessionKey: "k"); c.appId = "chat"
+        return BridgeClient(config: c, transport: self)
+    }
+    func send(_ req: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
+        let h = req.allHTTPHeaderFields ?? [:], u = req.url!
+        note(Call(method: req.httpMethod ?? "", url: u.absoluteString, headers: h, body: String(decoding: req.httpBody ?? Data(), as: UTF8.self)))
+        let answer: (Int, String)
+        if u.path == "/v1/app-key/proof" {
+            let nonce = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "nonce" }?.value ?? ""
+            let host = answersFor ?? "\(u.host!):\(u.port!)"
+            let text = ["roundhouse app key", header(h, "x-nr-device") ?? "", host, nonce].joined(separator: "\n")
+            let mac = Data(HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: SymmetricKey(data: Data(hash.utf8))))
+            let proof = mac.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+            answer = knowsProof ? (200, #"{"proof":"\#(proof)"}"#) : (404, #"{"error":{"message":"not found"}}"#)
+        } else if req.httpMethod == "GET" {
+            let good = header(h, "x-nr-app-key").map { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() == hash } ?? false
+            answer = (200, #"{"paired":\#(good),"pairing":"mac-confirm"}"#)
+        } else { answer = (403, #"{"error":{"message":"not allowed on the Mac","code":"pair-refused"}}"#) }
+        return (answer.0, AsyncThrowingStream { c in c.yield(answer.1); c.finish() })
+    }
+    private func note(_ c: Call) { lock.lock(); calls.append(c); lock.unlock() }
+}
+private func header(_ h: [String: String], _ name: String) -> String? { h.first { $0.key.lowercased() == name }?.value }

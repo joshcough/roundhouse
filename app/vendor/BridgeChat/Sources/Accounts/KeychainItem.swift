@@ -37,5 +37,12 @@ package struct KeychainItem {
         if s == errSecItemNotFound { s = keychain.add(query.merging(values) { $1 }) }
         guard s == errSecSuccess else { throw KeychainFailure(s) }
     }
+    /// The accounts this app has saved under one service.
+    package static func accounts(service: String, keychain: Keychain) throws -> [String] {
+        let r = keychain.accounts([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service])
+        if r.status == errSecItemNotFound || r.status == errSecMissingEntitlement { return [] }
+        guard r.status == errSecSuccess else { throw KeychainFailure(r.status) }
+        return r.names
+    }
     package func remove() { _ = keychain.delete(query) }
 }

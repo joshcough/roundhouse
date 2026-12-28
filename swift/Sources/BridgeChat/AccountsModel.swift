@@ -270,7 +270,9 @@ public final class AccountsModel {
         let n = ask, w = answers.who
         guard w == .mac || w == .server else { health = w == nil ? .unknown : .answers; return }
         guard let cfg = w == .mac ? host.macConfig() : AIConnect.serverConfig(BridgeConfig(baseURL: URL(string: "https://unused.invalid")!, sessionKey: "")) else { return }
-        if transport == nil, UITestLaunch.active { health = .unknown; return }   // no test asks anybody's Mac
+        #if DEBUG   // a walk with a made-up Mac asks it; no other test launch asks anybody's
+        if transport == nil, UITestLaunch.active, !AccountsDemo.on { health = .unknown; return }
+        #endif
         if !quiet { health = .asking }
         Task { [weak self, transport] in
             let client = transport.map { BridgeClient(config: cfg, transport: $0) } ?? BridgeClient(config: cfg)

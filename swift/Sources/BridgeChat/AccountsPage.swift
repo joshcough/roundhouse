@@ -12,11 +12,7 @@ public struct AccountsPage: View {
     public static let liveMacChanged = Notification.Name("AccountsPage.liveMacChanged")
 
     public init(_ host: AccountsHost) {
-        var asks: ChatTransport?
-        #if DEBUG   // a walk with a made-up Mac asks it; no other test launch asks anybody's
-        if AccountsDemo.on { asks = URLSessionTransport() }
-        #endif
-        _page = State(initialValue: AccountsModel(host, transport: asks))
+        _page = State(initialValue: AccountsModel(host))
     }
 
     public var body: some View {

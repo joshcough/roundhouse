@@ -33,12 +33,19 @@ public struct IconFound: Equatable, Sendable {
     var readBack: Int?, minutes: Int?, woken = false, newProcess = false, newBuild = false, otherMacs: Int?
     /// The notifications waiting or on the Lock Screen that carry a number; nil: not looked at.
     var notices: [NoticeNumber]?
+    /// To-do #3829, the registration with Apple as this look began: registered or not; minutes since the app last
+    /// unregistered (nil: never); what iOS answered right after that (true: still registered); the number the app's own
+    /// notification keeps on the icon (`keepIcon`; nil: none).
+    var registered: Bool?, unregisteredAgo: Int?, stillAfter: Bool?, kept: Int?
     var query: String {
         var q = "&icon=\(max(0, showed))" + (lastSet.map { "&set=\($0)" } ?? "")
         if let readBack { q += "&back=\(max(0, readBack))" }
         if let minutes { q += "&ago=\(max(0, minutes))" }
         q += "&how=" + (woken ? "wake" : "open") + (newProcess ? "&fresh=1" : "") + (newBuild ? "&build=1" : "")
         if let otherMacs { q += "&macs=\(otherMacs)" }
+        if let registered { q += "&reg=\(registered ? 1 : 0)" }
+        if let unregisteredAgo { q += "&unreg=\(max(0, unregisteredAgo))" + (stillAfter.map { "&still=\($0 ? 1 : 0)" } ?? "") }
+        if let kept { q += "&kept=\(max(0, kept))" }
         if let notices { q += "&notes=" + (notices.isEmpty ? "none" : notices.prefix(5).map(\.word).joined(separator: ",")) }
         return q
     }
@@ -61,6 +68,10 @@ public struct NoticeNumber: Equatable, Sendable {
     func requestAuthorization() async -> Bool
     func registerForRemoteNotifications()
     func unregisterForRemoteNotifications()
+    /// iOS's own word on that registration; nil: not known here.
+    var isRegistered: Bool? { get }
+    /// Once a minute iOS itself puts `n` on the icon, also while the app is closed (to-do #3829); nil: no longer.
+    func keepBadge(_ n: Int?, done: @escaping @MainActor () -> Void)
     /// The app icon's number (0 clears it). `done`: iOS answered; its reason when it did not take the number.
     func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void)
     /// The number the icon shows now, whoever set it; nil: not known here.
@@ -87,6 +98,8 @@ public enum PushAction {
     public static let appCategory = "NR_ASK_APP"
     public static let allowInApp = "NR_ALLOW_APP"
     public static let denyInApp = "NR_DENY_APP"
+    /// The app's own notification that only holds the icon's number (`BridgePush.keepIcon`): never shown, never traced.
+    public static let iconKeeper = "bridge-icon-keeper"
 
     /// The decision one action asks for: the card id from the push's `ask`, allow or deny, and whether the app decides it
     /// (NR_ASK_APP's buttons) or the bridge's decision listener does. nil for any other action (the plain tap, a dismiss)
@@ -173,6 +186,17 @@ public struct PushOpenCard: Equatable, Sendable {
     }
     func registerForRemoteNotifications() { UIApplication.shared.registerForRemoteNotifications() }
     func unregisterForRemoteNotifications() { UIApplication.shared.unregisterForRemoteNotifications() }
+    var isRegistered: Bool? { UIApplication.shared.isRegisteredForRemoteNotifications }
+    func keepBadge(_ n: Int?, done: @escaping @MainActor () -> Void) {
+        let c = UNUserNotificationCenter.current(), id = PushAction.iconKeeper
+        guard let n else { c.removePendingNotificationRequests(withIdentifiers: [id]); return done() }
+        let m = UNMutableNotificationContent()
+        m.badge = NSNumber(value: n)   // nothing else: no words, no sound, so nothing shows but the number
+        // a repeating trigger takes 60 seconds at the least; the same id replaces the one before
+        c.add(UNNotificationRequest(identifier: id, content: m, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: true))) { _ in
+            Task { @MainActor in done() }
+        }
+    }
     func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) {
         UNUserNotificationCenter.current().setBadgeCount(n) { e in
             let why = e?.localizedDescription
@@ -182,7 +206,7 @@ public struct PushOpenCard: Equatable, Sendable {
     func noticeNumbers(live: String?) async -> [NoticeNumber] {
         let c = UNUserNotificationCenter.current(), now = Date()
         func number(_ r: UNNotificationRequest, waiting: Bool, at: Date) -> NoticeNumber? {
-            guard let n = r.content.badge?.intValue else { return nil }
+            guard r.identifier != PushAction.iconKeeper, let n = r.content.badge?.intValue else { return nil }
             let p = PushAction.profile(r.content.userInfo)
             return NoticeNumber(badge: n, waiting: waiting, profile: p, live: p != nil && p == live, minutes: Int(now.timeIntervalSince(at) / 60))
         }
@@ -192,12 +216,13 @@ public struct PushOpenCard: Equatable, Sendable {
     func removeStrangers(known: Set<String>) async {
         let c = UNUserNotificationCenter.current()
         let ids = await c.deliveredNotifications().map(\.request)
+            .filter { $0.identifier != PushAction.iconKeeper }
             .filter { PushAction.isStrangers(badge: $0.content.badge?.intValue, userInfo: $0.content.userInfo, known: known) }.map(\.identifier)
         if !ids.isEmpty { c.removeDeliveredNotifications(withIdentifiers: ids) }
     }
     func dropWaitingNumbers() async {
         let c = UNUserNotificationCenter.current()
-        for r in await c.pendingNotificationRequests() where r.content.badge != nil {
+        for r in await c.pendingNotificationRequests() where r.content.badge != nil && r.identifier != PushAction.iconKeeper {
             guard let m = r.content.mutableCopy() as? UNMutableNotificationContent else { continue }
             m.badge = nil
             try? await c.add(UNNotificationRequest(identifier: r.identifier, content: m, trigger: r.trigger))   // the same id: replaced, not doubled
@@ -217,6 +242,8 @@ public struct PushOpenCard: Equatable, Sendable {
     func requestAuthorization() async -> Bool { false }
     func registerForRemoteNotifications() {}
     func unregisterForRemoteNotifications() {}
+    var isRegistered: Bool? { nil }
+    func keepBadge(_ n: Int?, done: @escaping @MainActor () -> Void) { done() }
     func removeStrangers(known: Set<String>) async {}
     func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) {}
     var badgeNow: Int? { nil }
@@ -295,6 +322,12 @@ public struct PushOpenCard: Equatable, Sendable {
             f.woken = woken; f.newProcess = !lookedInProcess
             f.newBuild = defaults.string(forKey: Self.badgeBuildKey).map { $0 != build } ?? false
             f.otherMacs = otherMacs?()
+            f.registered = system.isRegistered
+            if let at = defaults.object(forKey: Self.unregisteredAtKey) as? Double {
+                f.unregisteredAgo = Int((clock().timeIntervalSince1970 - at) / 60)
+                f.stillAfter = defaults.object(forKey: Self.stillRegisteredKey) as? Bool
+            }
+            f.kept = defaults.object(forKey: Self.keptKey) as? Int
             return f
         }
         lookedInProcess = true
@@ -304,11 +337,48 @@ public struct PushOpenCard: Equatable, Sendable {
         guard enabled, iconFound != nil, iconFound?.notices == nil else { return }
         let seen = await system.noticeNumbers(live: liveProfile)
         iconFound?.notices = seen
+        guard let f = iconFound, profilesUnread?() != true else { return }
+        let known = knownProfiles?()
+        let stranger = known.map { k in seen.contains { !$0.waiting && !($0.profile.map(k.contains) ?? false) } } ?? false
+        // a push with a number and no words leaves no notification: with a Mac that cannot push, only a stranger sets one
+        let changed = livePush == false && f.lastSet.map { $0 != f.showed } ?? false
+        if stranger || changed { defaults.set(clock().timeIntervalSince1970, forKey: Self.strangerAtKey) }
     }
+
+    // MARK: To-do #3829: the app's own number comes back by itself
+    // Unregistering did not stop an unknown Mac's pushes on his phone, Apple gives the same address again after a new
+    // registration, and an app cannot refuse or change a push that was not sent for it (`mutable-content`). A background
+    // wake comes when iOS likes, half an hour or hours apart. A notification of the app's own needs none of that: iOS
+    // delivers it with the app closed, and one with only a number changes only the icon. So where an unknown Mac was seen
+    // and the live one cannot push (else its pushes' newer numbers would be overwritten), one repeats every minute.
+
+    /// When a number from an unknown Mac was last seen, and the number held against it.
+    static let strangerAtKey = "bridgePushStrangerAt", keptKey = "bridgePushKept"
+    /// Held this long after the last sighting.
+    static let strangerFor: TimeInterval = 14 * 86400
+    /// When this app last unregistered, and whether iOS still called it registered right after.
+    static let unregisteredAtKey = "bridgePushUnregisteredAt", stillRegisteredKey = "bridgePushStillRegistered"
+    private var livePush: Bool? { (liveConfig?() ?? pushConfig()).flatMap { canPush($0) } }
+
+    /// After every number and every word on push. Asks iOS only for a change: a new request starts its minute again.
+    private func keepIcon() {
+        guard enabled else { return }
+        let seen = defaults.object(forKey: Self.strangerAtKey) as? Double
+        let on = livePush == false && seen.map { clock().timeIntervalSince1970 - $0 < Self.strangerFor } ?? false
+        let n = on ? defaults.object(forKey: Self.badgeSetKey) as? Int : nil
+        guard n != defaults.object(forKey: Self.keptKey) as? Int || (n != nil && !keptInProcess) else { return }
+        keptInProcess = n != nil
+        if let n { defaults.set(n, forKey: Self.keptKey) } else { defaults.removeObject(forKey: Self.keptKey) }
+        keeping += 1
+        system.keepBadge(n) { [weak self] in if let self { keeping = max(0, keeping - 1) } }
+    }
+    /// Said to iOS by this process (a build before this one takes the number out of a waiting notification).
+    private var keptInProcess = false
+    private var keeping = 0
     /// The number is on the icon, or iOS refused it. iOS stops the app the moment a wake or a leave is over, so both wait
     /// for this first (at most 3 s; to-do #3668: they did not).
     func landed() async {
-        for _ in 0..<60 where landing > 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        for _ in 0..<60 where landing > 0 || keeping > 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
     }
     /// The ids of every Mac the app knows, the live one too (to-do #3677); nil: an app with no profiles.
     public var knownProfiles: (@MainActor () -> Set<String>)?
@@ -367,12 +437,20 @@ public struct PushOpenCard: Equatable, Sendable {
         defaults.set((profile?()?.id ?? c.baseURL.absoluteString) + (can ? "|1" : "|0"), forKey: Self.canPushKey)
         bridgePushOn = can
         if !can { unregister() }
+        keepIcon()
     }
-    /// Once a launch, whatever was set before: iOS keeps a registration from one launch to the next.
+    /// Once a visit and once a wake, whatever was set before: iOS keeps a registration from one launch to the next, and
+    /// one call a launch did not stop the pushes (to-do #3829).
     private func unregister() {
-        guard !unregistered else { return }
-        unregistered = true; registered = false
+        guard !unregistered || unregisteredVisit != visit else { return }
+        unregistered = true; registered = false; unregisteredVisit = visit
+        tellAppleNo()
+    }
+    private var unregisteredVisit = 0
+    private func tellAppleNo() {
         system.unregisterForRemoteNotifications()
+        defaults.set(clock().timeIntervalSince1970, forKey: Self.unregisteredAtKey)
+        if let still = system.isRegistered { defaults.set(still, forKey: Self.stillRegisteredKey) } else { defaults.removeObject(forKey: Self.stillRegisteredKey) }
     }
     /// The registration this launch already delivered. In memory on purpose: the bridge prunes dead tokens and its
     /// devices.json can be wiped, so a device must re-register every launch (the bridge treats a repeat as a refresh).
@@ -524,6 +602,7 @@ public struct PushOpenCard: Equatable, Sendable {
         defaults.set(clock().timeIntervalSince1970, forKey: Self.badgeSetAtKey)
         defaults.set(build, forKey: Self.badgeBuildKey)
         defaults.removeObject(forKey: Self.badgeBackKey)
+        keepIcon()
         landing += 1
         system.setBadge(n) { [weak self] why in
             guard let self else { return }
@@ -585,7 +664,10 @@ public struct PushOpenCard: Equatable, Sendable {
             iconFoundSaid()
             let s = try? await BridgeClient(config: c, transport: transportFactory()).status(timeout: 15, icon: icon)
             guard mine == visit else { return false }   // he opened it meanwhile: that visit's own reads say the number
-            if let s, who == liveProfile, asked == badgeAsk { badgeMayBeStale(); statusSaid(s, asked: asked); await landed(); return true }
+            if let s, who == liveProfile, asked == badgeAsk {
+                if s.push == false { unregistered = false; heardCanPush(false, c) }   // a wake says it again too
+                badgeMayBeStale(); statusSaid(s, asked: asked); await landed(); return true
+            }
         }
         let said = defaults.double(forKey: Self.badgeSaidAtKey)
         if !Task.isCancelled, clock().timeIntervalSince1970 - said > Self.badgeOld {
@@ -644,7 +726,7 @@ public struct PushOpenCard: Equatable, Sendable {
     }
 
     func enableForTest() { enabled = true }
-    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false; iconFound = nil; iconLooked = false; lookedInProcess = false; landing = 0; registered = false; unregistered = false; strangersCleared = false; posted = nil; otherMacs = nil; clock = Date.init }
+    func disableForTest() { enabled = false; badgeShown = nil; badgeRefused = nil; badgeKnown = false; iconFound = nil; iconLooked = false; lookedInProcess = false; landing = 0; registered = false; unregistered = false; strangersCleared = false; posted = nil; otherMacs = nil; knownProfiles = nil; keptInProcess = false; keeping = 0; clock = Date.init }
 
     /// App delegate: `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
     public nonisolated static func didRegister(deviceToken: Data) {
@@ -660,7 +742,7 @@ public struct PushOpenCard: Equatable, Sendable {
 
     func tokenArrived(_ hex: String) {
         token = hex; defaults.set(hex, forKey: Self.tokenKey)
-        if unregistered { system.unregisterForRemoteNotifications(); return }   // iOS's late answer: the live Mac cannot push
+        if unregistered { tellAppleNo(); return }   // iOS's late answer: the live Mac cannot push
         if let c = lastConfig { Task { await post(c) } }
     }
 
@@ -818,7 +900,7 @@ public final class BridgePushAppDelegate: NSObject, UIApplicationDelegate, UNUse
         BridgePush.didFail(error)
     }
     public func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        notification.request.identifier == PushAction.iconKeeper ? [] : [.banner, .sound, .list]
     }
     public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         await BridgePush.didReceive(response)

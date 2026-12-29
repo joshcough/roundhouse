@@ -51,6 +51,12 @@ test("chat read: POST /v1/board/seen is on the Mac's board and the app's board, 
 test("the trace (#3668): how the app came up, what the icon read back, and the notifications that carry a number", () => {
   const at = Date.parse("2026-12-28T01:30:04.720Z");
   const line = q => iconLine({at, app: "chat", who: "iPhone", unread: 4, ...iconSaid(new URLSearchParams(q))});
+  // #3829: whether unregistering with Apple took, and whether an unknown Mac's number came after it
+  assert.match(line("icon=15&set=3&how=wake&macs=0&reg=0&unreg=30&still=0&kept=3&notes=d15-none-o-12"),
+    /registered with Apple: no, unregistered 30 min ago \(iOS said it is off\), a number from another Mac came AFTER that; own number held on the icon every minute: 3;/);
+  assert.match(line("icon=3&set=3&how=wake&reg=1&unreg=30&still=1&notes=d15-none-o-42"), /with Apple: yes, unregistered 30 min ago \(iOS still said registered\), no number from another Mac since; no own number held/);
+  assert.match(line("icon=3&set=3&how=open&reg=1&notes=none"), /with Apple: yes, never unregistered;/);
+  assert.doesNotMatch(line("icon=3&set=3&how=open&notes=none"), /with Apple/); // an app from before it
   assert.match(line("icon=15&set=3&back=3&ago=30&how=wake&macs=1&notes=d15-3F2A-o-12,w4-none-o-0,<b>,d1-toolong-l-1"),
     /something else set it\); iOS woke the closed app; set 30 min ago, read back 3 at once; same process; same build; 1 other Mac; notifications with a number: 15 from 3F2A \(not the live Mac\) 12 min ago, 4 from none \(not the live Mac\) waiting$/);
   assert.match(line("icon=2&set=2&ago=1&how=open&fresh=1&build=1&macs=0&notes=none"), /unread now 4; he opened it; set 1 min ago, not read back; new process; new build; 0 other Macs; notifications with a number: none$/);

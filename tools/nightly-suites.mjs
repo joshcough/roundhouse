@@ -339,6 +339,8 @@ async function suite(c, r, h, logFile, {stateDir, stopWhy, waitSecs, log, parts 
   if (exit === 0) return {result: "green", text};
   if (exit === 75 || !started || /gave up waiting for the test lock/.test(text)) return {result: "waiting", why: started ? "another job held the test lock" : "other jobs held this Mac's slots", text};
   if (exit === SETUP_FAILED && r.prepare) return {result: "red", why: `could not be set up (${r.prepare})`, exit, text};
+  const stale = /^check-sim-silent: (\S+) differs from /m.exec(text);   // the check a repo's test script starts with
+  if (stale) return {result: "red", why: `stale copy of ${stale[1]}, so tests did not run (exit ${exit}; the log has the cp that mends it)`, exit, text};
   return {result: "red", why: exit === 70 ? "a simulator was not silent (exit 70)" : `exit ${exit}`, exit, text};
 }
 

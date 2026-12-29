@@ -186,6 +186,13 @@ test("a suite past its time limit is red and names it; one that finds the test l
   nothingLeft(w, a);
 });
 
+test("a repo whose copy of sim-silent.sh is stale: the to-do's first line says so", t => {
+  const w = world(t), a = w.repo("a");
+  w.conf([{name: "a", path: a.at, command: 'echo "check-sim-silent: tools/sim-silent.sh differs from /x/tools/sim-silent.sh"; echo "  fix: cp /x /y"; exit 2'}]);
+  w.go();
+  assert.match(w.pass().rows[0].detail.split("\n")[0], /is red at [0-9a-f]{9}: stale copy of tools\/sim-silent\.sh, so tests did not run \(exit 2/);
+});
+
 test("a run that was killed outright: the next one clears its worktree and its simulator; a simulator that is not silent ends the night", async t => {
   const w = world(t), a = w.repo("a"), b = w.repo("b");
   w.conf([{name: "a", path: a.at, command: 'if [ -f "$OUT/up" ]; then echo "NOT silent"; exit 70; fi; echo "created simulator Mine (AAAAAAAA-0000-0000-0000-000000000001)"; echo $$ > "$OUT/up"; exec sleep 300'}, {name: "b", path: b.at, command: 'echo ran > "$OUT/b"'}]);

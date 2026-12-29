@@ -239,7 +239,7 @@ async function main() {
       // 6. the bridge restarts (Reconnecting… in the header), then the board reads it all again
       await run(w, "back-restart", "back", async () => { await stopBridge(); await sleep(3000); child = await startBridge(); }, 20, 18000);
       // 7. at the bottom, a new note: the newest stays at the foot (the intended follow)
-      await ev(`(() => { const p = document.querySelector('[data-testid="ai.chat.new"]'); if (p) p.click(); else { const l = document.querySelector('[data-testid="ai.chat.log"]'); l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event("scroll")); } return true; })()`);
+      await ev(`(() => { const l = document.querySelector('[data-testid="ai.chat.log"]'); l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event("scroll")); return true; })()`);
       await sleep(1500);
       await run(w, "bottom-new", "bottom", async () => { await record("bottom"); cli("--say", `Note ${next++}: a new one at the bottom, with a picture.`, "--image", path.join(dir, "pics", "p6.png"), "--app", "chat"); });
       // 8. at the bottom he sends a picture: the bubble, then its picture, land with the newest kept at the foot

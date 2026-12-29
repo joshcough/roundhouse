@@ -74,6 +74,7 @@ data Action
   | ChatScrolled
   | OlderThread
   | ToBottom
+  | ToFirstNew -- to-do #3816: the first unread message to the top of the chat
   | UnreadSeen (Array String) -- to-do #2726: the page ids of unread messages that were on screen (Utils.Unread)
   | ToggleKeys
   | TokenInput String

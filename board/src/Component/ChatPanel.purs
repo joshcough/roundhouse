@@ -55,7 +55,7 @@ import Utils.Links as Links
 import Utils.Memo (keep, keepOn)
 import Utils.Refs as R
 import Data.Tuple (Tuple(..))
-import Component.ChatHelpers (DictIn(..), Reply, sameReply, Item(..), LocalTrace, agentWords, pillWords, isAwayNote, itemsWith, maxChars, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
+import Component.ChatHelpers (DictIn(..), Reply, sameReply, Item(..), LocalTrace, agentWords, isAwayNote, itemsWith, maxChars, quoteShown, reactionName, reactions, replyOf, starLine, tickLook, typing)
 
 import Component.View (button, domId, pictures, testId)
 import Component.ImagesHelpers (sizedImage)
@@ -98,8 +98,7 @@ type Props =
   -- | #527: draw the box that shows formatting as he types; offer to make the paste in it a code block
   , rich :: Boolean
   , boxOffer :: Boolean
-  , newPill :: Boolean
-  , newCount :: Int -- to-do #2726: how many are unread, below what he sees (the pill says "New message" for one)
+  , newPill :: Maybe Unread.Pill -- to-dos #2726, #3816: to the first unread message, then to the end
   , unreadLines :: Array Unread.Line -- to-do #2726: the "New" line over the first unread message
   , backPill :: Boolean -- story #326: an old note a search opened is on screen: a pill back to the newest
   , loaded :: Boolean
@@ -214,6 +213,10 @@ render p =
     , HE.handler (EventType "drop") ChatDrop
     ]
     [ if p.pics.back then HH.div [ cls [ "pics-back" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PicsOpen, testId "ai.chat.pictures.back" ] [ HH.text "‹ Back to pictures" ] ] else HH.text "" -- story #592
+    -- to-do #3816: the way back up is at the log's top (at its foot it lay over the newest message's Reply, for as long as he stayed)
+    , case p.newPill of
+        Just w@(Unread.ToFirst Unread.Above _) -> pillRow "new-pill up" "ai.chat.new" ToFirstNew (Unread.pillFace w)
+        _ -> HH.text ""
     , HH.div [ cls [ "chatlog" ], HP.ref (H.RefLabel "chatlog"), HE.onScroll \_ -> ChatScrolled, testId "ai.chat.log", HP.attr (HH.AttrName "data-follow") (if p.follow then "1" else "0") ]
         -- to-do #1290: the cards are the log's last item, not a strip of their own over the box. On a phone that strip
         -- left the log 190 px, and a drag that began on a card moved nothing; in the log it scrolls with it. The notes
@@ -231,7 +234,12 @@ render p =
     -- to-do #1290: a row of its own under the log (it used to float 110 px up, over a card or the last note)
     -- to-do #2291: the pill floats over the log's foot, small as iMessage's (its row took 40 px from the log, which moved
     -- what he was reading); the button is 44 px tall for a finger, its face smaller
-    , if p.newPill then pillRow "new-pill" "ai.chat.new" (pillWords p.newCount) else if p.backPill then pillRow "back-pill" "ai.chat.back" "Back to the newest" else HH.text ""
+    , case p.newPill of
+        Just (Unread.ToFirst Unread.Above _) -> HH.text ""
+        Just w@(Unread.ToFirst _ _) -> pillRow "new-pill" "ai.chat.new" ToFirstNew (Unread.pillFace w)
+        Just Unread.Finding -> pillRow "new-pill" "ai.chat.new" ToFirstNew (Unread.pillFace Unread.Finding)
+        Just Unread.ToEnd -> pillRow "new-pill" "ai.chat.end" ToBottom (Unread.pillFace Unread.ToEnd)
+        Nothing -> if p.backPill then pillRow "back-pill" "ai.chat.back" ToBottom (Unread.pillFace Unread.ToEnd) else HH.text ""
     , HH.div [ cls [ "composer" ] ]
         [ handsFreeLine p.handsFree
         -- to-do #2291: a send held by a picture that failed is said on that picture's own line under the tray, with
@@ -342,10 +350,10 @@ render p =
         ]
     ]
   where
-  pillRow c tid words =
+  pillRow c tid act face =
     HH.div [ cls [ "new-pill-row" ] ]
-      [ HH.button [ cls [ c ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToBottom, testId tid ]
-          [ HH.span [ cls [ "pill-face" ] ] [ HH.text words, HH.span [ cls [ "pill-arrow" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text " ↓" ] ] ]
+      [ HH.button [ cls [ c ], HP.type_ HP.ButtonButton, HE.onClick \_ -> act, testId tid ]
+          [ HH.span [ cls [ "pill-face" ] ] [ HH.text face.words, if face.arrow == "" then HH.text "" else HH.span [ cls [ "pill-arrow" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (" " <> face.arrow) ] ] ]
       ]
   troubles = trayTroubles p.now p.shots
   speak =

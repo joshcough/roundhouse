@@ -2,18 +2,26 @@
 -- | the "New" line stands and what it says, and how far the read mark may move. The rules of the page itself (where the
 -- | log is held, what was really on screen) are Utils/Unread.js; Board.purs says when.
 module Component.Unread
-  ( Fresh
+  ( At(..)
+  , Fresh
   , Line
+  , Pill(..)
   , advance
   , arrive
   , finished
   , floorIds
+  , gapBelow
   , leave
+  , lineAt
   , lineId
   , lineView
   , liveKey
+  , pill
+  , pillFace
   , startLine
+  , started
   , unread
+  , unseen
   , withLines
   ) where
 
@@ -21,9 +29,9 @@ import Prelude
 
 import Bridge.Types.Thread (ThreadRow(..), rowKey)
 import CSS.Class (cls, clsIf)
-import Component.ChatHelpers (collapseAcks, newestNoteT)
+import Component.ChatHelpers (collapseAcks, newestNoteT, pillWords)
 import Component.View (domId, testId)
-import Data.Array (all, elem, filter, find, findIndex, foldl, insertAt, last, mapMaybe, null, (!!))
+import Data.Array (all, elem, filter, find, findIndex, foldl, insertAt, length, mapMaybe, null, (!!))
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), stripPrefix)
 import Data.Tuple (Tuple(..), fst)
@@ -67,6 +75,62 @@ advance mark seen rows =
         stop = foldl (\m x -> if isSeen x then m else min m x.t) 1.0e300 un
       in
         foldl (\m x -> if x.t < stop then max m x.t else m) mark un
+
+-- | To-do #3816: where the first unread message is from what he sees. `Here`: at the top of it, or he is reading down
+-- | the pile and it is the next one.
+data At = Here | Above | Below
+
+derive instance eqAt :: Eq At
+
+-- | The button over the log's foot. It says what a tap does, and does what it said when he pressed it.
+data Pill
+  = ToFirst At Int -- to the first unread message; how many are new
+  | ToEnd -- he is at the first unread one: to the end, and what that passes stays unread
+  | Finding -- the pages with the first one are on their way
+
+derive instance eqPill :: Eq Pill
+
+-- | `n` messages are new to him, the first of them `at`; `end`: he is at the end of the chat.
+pill :: { finding :: Boolean, end :: Boolean, at :: At, n :: Int } -> Maybe Pill
+pill p
+  | p.finding = Just Finding
+  | p.n <= 0 = Nothing
+  | p.at == Above = Just (ToFirst Above p.n)
+  | p.end = Nothing
+  | p.at == Below = Just (ToFirst Below p.n)
+  | otherwise = Just ToEnd
+
+pillFace :: Pill -> { words :: String, arrow :: String }
+pillFace = case _ of
+  ToFirst at n -> { words: pillWords n, arrow: if at == Above then "↑" else "↓" }
+  ToEnd -> { words: "Go to the end", arrow: "↓" }
+  Finding -> { words: "Finding the first new message…", arrow: "" }
+
+-- | He has read some of the pile under the line: the first unread one is no longer the one it stands over.
+started :: Array Fresh -> Array Line -> Boolean
+started un lines = case live lines, un !! 0 of
+  Just l, Just f -> l.open && l.key /= f.key
+  _, _ -> false
+
+-- | The ones not on screen yet: those he saw at the end while others before them wait are not new to him.
+unseen :: Array String -> Array Fresh -> Array Fresh
+unseen seen = filter (\x -> not (elem x.page seen))
+
+-- | The line over the first of `un` and nowhere else (a tap brought him there: the pile's old line, higher up, goes). It
+-- | says the number the button said: the ones not in `seen`.
+lineAt :: Array String -> Array Fresh -> Array Line -> Array Line
+lineAt seen un lines = case un !! 0 of
+  Nothing -> lines
+  Just f -> [ { key: f.key, page: f.page, n: length (unseen seen un), open: true, gone: false } ]
+
+-- | Rows are missing between those drawn and the bridge's newest answer (more than a page came): the time the drawn rows
+-- | are whole down to; 0 when none are missing. `from`: the oldest of that answer; `newest`: the newest one drawn before
+-- | it; `gap`: this value before it; `fresh`: what was drawn before is not to be trusted (he was away).
+gapBelow :: { from :: Number, newest :: Number, gap :: Number, fresh :: Boolean, more :: Boolean } -> Number
+gapBelow g
+  | not g.more = 0.0
+  | not g.fresh && g.newest >= g.from = g.gap
+  | otherwise = g.from
 
 lineId :: String
 lineId = "unread-line"

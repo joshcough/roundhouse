@@ -6,6 +6,7 @@
 // At the end (to-do #3415): the log at its very end for that moment reads everything drawn, also a long message he came
 // past without his own scroll (the End key, a jump), which held the mark for all the later ones. The view never goes to
 // the end past an unread message by itself (the floor), so being there is his doing, or everything unread fits.
+// Not after "Go to the end" (to-do #3816): what that passed stays unread, and the button leads back up to it.
 // A page that was not running (a Mac asleep) starts its moment anew: nothing counts from before the gap.
 //
 // The floor. The log that follows its end (Utils/Dom.js, data-follow) never goes past the first unread message: `floor`
@@ -17,7 +18,7 @@ const now = () => (typeof performance !== "undefined" && performance.now) ? perf
 const logOf = () => document.querySelector(".chatlog:not(.starred-log)");
 let watched = [], since = new Map(), fire = null, scrolling = () => false, timer = null, was = null;
 let floor = null; // {ids, at, read: ms or 0}
-let acted = -1;
+let acted = -1, skip = false, aim = null; // aim: where a button of his put the log; the scroll event of that is not his scroll
 let endAt = null, looked = 0; // since when the log is at its end; the last look (the wall clock: it goes on while a Mac sleeps)
 
 // The notes of `ids` that are read now: the log at scrollTop `st`, having come from `from` by his own scroll (else the same).
@@ -66,7 +67,7 @@ const scan = swept => {
   const gap = log.scrollHeight - st - log.clientHeight, last = document.getElementById(watched[watched.length - 1]);
   if (gap > END || r.bottom > top + h + END || !last || !log.contains(last) || covered(log, r.left + r.width / 2, top + h - 3)) endAt = null;
   else if (endAt === null) endAt = t;
-  else if (atEndLongEnough(gap, endAt, t)) done.splice(0, done.length, ...watched);
+  else if (!skip && atEndLongEnough(gap, endAt, t)) done.splice(0, done.length, ...watched);
   if (done.length && fire) { watched = watched.filter(id => !done.includes(id)); for (const id of done) since.delete(id); fire(done)(); }
 };
 
@@ -78,7 +79,8 @@ export const watchUnread = userScrolling => go => () => {
   document.addEventListener("keydown", e => { if (!/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "")) act(); }, opt);
   document.addEventListener("scroll", e => {
     if (!e.target || e.target !== logOf()) return;
-    const his = scrolling();
+    const jumped = aim !== null && Math.abs(e.target.scrollTop - aim) < 1; aim = null;
+    const his = !jumped && scrolling();
     if (his) clearFloor();
     scan(his);
   }, opt);
@@ -104,8 +106,23 @@ export const setFloor = ids => () => {
   const log = logOf(); if (log) log.__endTop = () => endTop(log);
 };
 export const clearFloor = () => { floor = null; };
-export const floorRead = () => { if (floor && !floor.read) floor.read = now(); };
+export const floorRead = () => { skip = false; if (floor && !floor.read) floor.read = now(); };
 export const stillThere = () => !!floor && acted <= floor.at;
+
+export const justPut = () => stillThere() && now() - floor.at < HOLD;
+
+// ---- the button (to-do #3816)
+export const skipping = on => () => { skip = on; };
+export const aimed = () => { const log = logOf(); aim = log ? log.scrollTop : null; };
+// Where a message is from what is on screen: `top` and `foot` from the log's top, `h` the log's height; `next`: he is
+// reading down the pile and the message before it is on screen.
+export const placed = ({top, foot, h, next}) => foot <= 1 ? "above" : top <= h / 2 || next ? "here" : "below";
+export const placeOf = id => started => () => {
+  const log = logOf(), el = document.getElementById(id); if (!log || !el || !log.contains(el) || log.clientHeight === 0) return "here";
+  const r = log.getBoundingClientRect(), q = el.getBoundingClientRect();
+  let p = started ? el.previousElementSibling : null; while (p && !p.classList.contains("bubble")) p = p.previousElementSibling;
+  return placed({top: q.top - r.top, foot: q.bottom - r.top, h: r.height, next: !!p && p.getBoundingClientRect().top < r.bottom});
+};
 
 export const touched = () => acted >= 0;
 

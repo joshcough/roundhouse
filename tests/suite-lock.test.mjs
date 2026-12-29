@@ -137,3 +137,22 @@ test("the whole-suite stamp still works under the lock: the script's exit status
   fs.writeFileSync(path.join(repo, "tests/bad.test.mjs"), 'import test from "node:test"; test("bad", () => { throw new Error("no"); });\n');
   assert.equal(runSync(repo).status, 1, "a failing suite still fails");
 });
+
+// To-do #3626: the clean-up ran under set -e, so a read-only folder a test left (tests/sim-silent.test.mjs makes them)
+// turned a run whose every test passed into exit 1, and the folder stayed in the temp dir for good.
+test("a read-only folder a test left behind: the run still answers for its tests alone, and its temp folder is gone", t => {
+  const {base, repo, git} = world(t), left = path.join(base, "left"), temp = path.join(base, "temp"), file = path.join(repo, "tests/ro.test.mjs");
+  const suite = ok => { fs.writeFileSync(file, `import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+test("ro", () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "ro-")); fs.writeFileSync(path.join(d, "f"), ""); fs.chmodSync(d, 0o555); fs.appendFileSync(${JSON.stringify(left)}, d + "\\n"); assert.ok(${ok}); });
+`); git("add", "-A"); git("commit", "-q", "-m", "ro " + ok); };
+  fs.mkdirSync(temp);
+  suite(true);
+  const good = runSync(repo, [], {TMPDIR: temp});
+  assert.equal(good.status, 0, good.err);
+  suite(false);
+  const bad = runSync(repo, [], {TMPDIR: temp});
+  assert.equal(bad.status, 1, "a failed test is still a failed run");
+  const dirs = fs.readFileSync(left, "utf8").trim().split("\n");
+  assert.equal(dirs.length, 2);
+  for (const d of dirs) assert.ok(!fs.existsSync(d), d + " is removed");
+});

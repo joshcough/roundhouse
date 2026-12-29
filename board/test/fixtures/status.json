@@ -79,6 +79,7 @@
   }
  ],
  "badge": 3,
+ "push": false,
  "activity": {
   "working": 1,
   "waiting": 1,

@@ -61,7 +61,9 @@
 // and other state), NR_HOOK_CLI (the CLI named in the brief), NR_HOOK_BRIEF, NR_HOOK_NOW (a clock for the
 // daytime guard), NR_GRANT_MODE (allow|ask), NR_ASK_DEADLINE_MS, NR_ASK_WAIT, NR_ASK_RETRY_MS, NR_QUESTION_DEADLINE_MS,
 // NR_HOOK_TRACE (a file: one JSON line per bridge request {req, ms, end} and per sleep {sleep}, so a test checks what the
-// hook did, e.g. no retry and no wait on a dead bridge, instead of timing a node start on a loaded runner).
+// hook did, e.g. no retry and no wait on a dead bridge, instead of timing a node start on a loaded runner),
+// NR_HOOK_NET_MS (tests only: no request is given up before this many ms. The caps of 500 to 1000 ms keep a session
+// from waiting on a stuck bridge; on a loaded Mac they also drop a post to a healthy one, which a test must not see).
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -153,7 +155,8 @@ function appFor(cwd) {
 }
 
 // ---- bridge client: {status, json} or null when unreachable. Never throws.
-async function bridge(method, p, body, timeoutMs = 3000) {
+async function bridge(method, p, body, capMs = 3000) {
+  const timeoutMs = Math.max(capMs, +env.NR_HOOK_NET_MS || 0);
   try {
     const r = await fetch(BRIDGE + p, {method, headers: {"content-type": "application/json", ...(TARGET.token ? {authorization: "Bearer " + TARGET.token} : {})}, body: body == null ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs)});
     const text = await r.text();

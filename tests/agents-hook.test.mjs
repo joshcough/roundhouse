@@ -124,7 +124,7 @@ test("hook 18 (R9): a stuck bridge = exit 0, no output; each request cut off at 
   const stuck = http.createServer(() => {}); // accepts, never answers
   await new Promise(r => stuck.listen(0, "127.0.0.1", r));
   t.after(() => { stuck.closeAllConnections(); stuck.close(); });
-  const env = hookEnv(sb, {BRIDGE_URL: "http://127.0.0.1:" + stuck.address().port});
+  const env = hookEnv(sb, {BRIDGE_URL: "http://127.0.0.1:" + stuck.address().port, NR_HOOK_NET_MS: ""}); // the real caps
   for (const [input, want] of [
     [CASES(sb)[1][0], [{req: "POST /v1/agents/auto", ms: 1000, end: "timeout"}]], // SubagentStart: 1 s
     [CASES(sb)[3][0], [{req: "POST /v1/ai-session/heartbeat", ms: 800, end: "timeout"}, {req: "GET /v1/grants", ms: 2000, end: "timeout"}]], // a subagent's PreToolUse: no auto post after a failed heartbeat

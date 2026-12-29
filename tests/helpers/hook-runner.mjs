@@ -33,11 +33,14 @@ export function noSelfAllow(out) {
   if (o.decision && o.decision.updatedInput !== undefined) return "the hook rewrote a tool's input: " + JSON.stringify(o);
   return null;
 }
+// A request to a healthy test bridge is never given up because the Mac is busy (NR_HOOK_NET_MS): the hook's own caps, some
+// only 500 ms, lost a post in a nightly run (to-do #3626). A test of the caps themselves passes NR_HOOK_NET_MS: "".
+const NET_MS = "30000";
 // run(script, stdin (object or raw string), env) → {code, out, err}
 export function run(input, env = {}, script = HOOK) {
   return new Promise((resolve, reject) => {
     const base = liveFree();
-    const child = spawn(process.execPath, [script], {env: {...base, ...env}, stdio: ["pipe", "pipe", "pipe"]});
+    const child = spawn(process.execPath, [script], {env: {...base, NR_HOOK_NET_MS: NET_MS, ...env}, stdio: ["pipe", "pipe", "pipe"]});
     let out = "", err = "";
     child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { err += d; });
     child.on("close", code => {

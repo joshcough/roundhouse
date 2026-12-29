@@ -14,6 +14,10 @@ final class IconNumberTests: XCTestCase {
         var registers = 0, unregisters = 0, auth: PushAuth = .denied, cleared: [Set<String>] = []
         func registerForRemoteNotifications() { registers += 1 }
         func unregisterForRemoteNotifications() { unregisters += 1 }
+        /// To-do #3829: the number iOS puts back every minute (`minute`), as the last request said.
+        var isRegistered: Bool?, kept: Int?, keeps: [Int?] = []
+        func keepBadge(_ n: Int?, done: @escaping @MainActor () -> Void) { kept = n; keeps.append(n); done() }
+        func minute() { if let kept { number = kept } }
         func removeStrangers(known: Set<String>) async { cleared.append(known); notices = [] }
         /// To-do #3668: iOS takes a moment (`slow`), or says yes and keeps its old number (`ignores`).
         var slow = false, ignores = false, notices: [NoticeNumber] = []
@@ -280,6 +284,72 @@ final class IconNumberTests: XCTestCase {
         net.status = nil
         await m.tick()
         XCTAssertEqual(icon.cleared.count, 2)
+    }
+
+    // MARK: To-do #3829
+
+    private let stranger = NoticeNumber(badge: 15, waiting: false, profile: nil, live: false, minutes: 6)
+    private func deaf(_ badge: Int) -> String { #"{"now":null,"recent":[],"terminal":true,"push":false,"badge":\#(badge)}"# }
+
+    /// Failed before: the 15 stayed until iOS woke the app, half an hour to hours later.
+    func testAnUnknownMacsNumberIsReplacedWithTheAppClosed() async {
+        let p = BridgePush.shared; p.knownProfiles = { ["home"] }; p.liveConfig = { [config] in config }
+        icon.notices = [stranger]; net.status = deaf(2)
+        await monitor().tick()
+        XCTAssertEqual(icon.kept, 2)
+        await p.left()
+        icon.number = 15; icon.minute()
+        XCTAssertEqual(icon.number, 2)
+        // a wake's newer number is the one held from then on
+        net.status = deaf(0)
+        await p.refreshIcon()
+        icon.number = 15; icon.minute()
+        XCTAssertEqual([icon.number, icon.keeps.count], [0, 2], "asked only for a change")
+    }
+
+    /// A push with only a number leaves no notification.
+    func testANumberTheAppDidNotSetCountsAsAnUnknownMacs() async {
+        let p = BridgePush.shared; p.knownProfiles = { ["home"] }; p.liveConfig = { [config] in config }
+        icon.number = 0; net.status = deaf(0)
+        await p.refreshIcon()
+        XCTAssertNil(icon.kept, "nobody else set a number")
+        icon.number = 15
+        await p.refreshIcon()
+        XCTAssertEqual(icon.kept, 0)
+    }
+
+    /// A Mac that pushes sends newer numbers while the app is closed: nothing of the app's own may overwrite them.
+    func testNothingIsHeldAgainstALiveMacThatCanPushNorForeverAfterTheLastOne() async {
+        let p = BridgePush.shared; p.knownProfiles = { ["home"] }; p.liveConfig = { [config] in config }
+        icon.notices = [stranger]; net.status = deaf(1)
+        await p.refreshIcon()
+        XCTAssertEqual(icon.kept, 1)
+        net.status = #"{"now":null,"recent":[],"terminal":true,"push":true,"badge":1}"#
+        await monitor().tick()
+        XCTAssertNil(icon.kept)
+        net.status = deaf(1); p.arrived(); icon.notices = [stranger]
+        await monitor().tick()
+        XCTAssertEqual(icon.kept, 1)
+        icon.notices = []; p.clock = { Date().addingTimeInterval(15 * 86400) }
+        await p.refreshIcon()
+        XCTAssertNil(icon.kept)
+    }
+
+    /// Failed before: once a launch, and a wake never.
+    func testEveryVisitAndWakeUnregistersAgainAndTheTraceSaysWhatBecameOfIt() async {
+        let p = BridgePush.shared; p.liveConfig = { [config] in config }
+        net.status = deaf(0); icon.isRegistered = true
+        let m = monitor()
+        await m.tick(); await m.tick()
+        XCTAssertEqual(icon.unregisters, 1)
+        XCTAssertTrue(net.paths[0].contains("&reg=1") && !net.paths[0].contains("unreg="), net.paths[0])
+        p.arrived(); icon.isRegistered = false
+        await m.tick()
+        XCTAssertEqual(icon.unregisters, 2)
+        XCTAssertTrue(net.paths.last!.contains("&reg=0&unreg=0&still=1"), net.paths.last!)
+        await p.refreshIcon()
+        XCTAssertEqual(icon.unregisters, 3)
+        XCTAssertTrue(net.paths.last!.contains("&reg=0&unreg=0&still=0"), net.paths.last!)
     }
 
     func testANumberIOSTookButDoesNotShowIsSetAgainAndTold() async {

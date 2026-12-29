@@ -1,0 +1,1 @@
+- The bridge log's icon line says whether the device is registered with Apple, when it last unregistered, whether a number from an unknown Mac came after that, and the number the app holds on its icon (to-do #3829).

@@ -101,7 +101,7 @@ gets its pushes exactly as before. See [phone-approvals.md](phone-approvals.md#s
 device's push address and go on pushing with its own number, and the app has no way to tell it. So `GET /v1/status`
 answers `push: true|false` (the key and `config.json` are there), and the app follows the live Mac's word:
 
-- `false`: `unregisterForRemoteNotifications()`, once a launch. Apple then delivers no remote notification to the app from
+- `false`: `unregisterForRemoteNotifications()`, once a visit and once a background wake. By Apple's page it then delivers no remote notification to the app from
   any Mac: no alert, no number, no background wake for the widgets. That also holds for another Mac in Settings ›
   Profiles while this one is live; its pushes start again when a Mac with a key is live.
 - `true`: registered. If it was not, the bridge is told the address again, also when it is the same one, so a key put in
@@ -117,6 +117,15 @@ unregistering stops them, so do not rely on it either way (a Mac without a key s
 
 As the app comes to the front, once a visit, it removes delivered notifications that carry a number and name no profile
 it knows. Those of every Mac in Profiles stay.
+
+**The app's own number comes back by itself (to-do #3829).** Unregistering did not end the numbers on one phone. A new
+registration is no way out (Apple names a restore, a new device and a reinstalled system as what brings a new address),
+a notification service extension sees only alerts sent with `mutable-content`, and without the `.badge` permission the
+app's own number is gone too. So once an unknown Mac's number was seen (a delivered notification, or an icon the app did
+not set) and while the live Mac cannot push, the app keeps one local notification waiting that holds only its last
+number and repeats every 60 seconds, the shortest iOS takes: no words, no sound, delivered by iOS with the app closed.
+It ends when the live Mac can push, or 14 days after the last sighting. The bridge's `icon` log line says `registered
+with Apple: yes|no`, when the app last unregistered, whether another Mac's number came after that, and the number held.
 
 Debug/dev builds register with `env: development` and are pushed through `api.sandbox.push.apple.com`;
 TestFlight/Release builds use `production`. One key works for both.

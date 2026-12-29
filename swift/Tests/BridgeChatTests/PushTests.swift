@@ -13,6 +13,8 @@ import BridgeChatTestSupport
     func requestAuthorization() async -> Bool { requests += 1; auth = grants ? .allowed : .denied; return grants }
     func registerForRemoteNotifications() { registers += 1 }
     func unregisterForRemoteNotifications() { unregisters += 1 }
+        var isRegistered: Bool? { nil }
+        func keepBadge(_ n: Int?, done: @escaping @MainActor () -> Void) { done() }
     func removeStrangers(known: Set<String>) async {}
     func setBadge(_ n: Int, done: @escaping @MainActor (String?) -> Void) { badges.append(n); done(nil) }
     func noticeNumbers(live: String?) async -> [NoticeNumber] { [] }

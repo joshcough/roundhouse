@@ -69,7 +69,7 @@ export function iconSaid(q) {
   // #3668, who set it: the number read right after the app's own last one, the minutes since, how the app came up, a new
   // process or build, the other Macs it knows, and each notification with a number ("d15-3F2A-o-32", Push.swift).
   const said = (notes || "").split(",").map(x => /^([dw])(\d{1,5})-([A-Za-z0-9]{1,4})-([lo])-(\d{1,5})$/.exec(x)).filter(Boolean).slice(0, 5);
-  return {...o, how, back: n("back"), ago: n("ago"), macs: n("macs"), fresh: q.get("fresh") === "1", build: q.get("build") === "1",
+  return {...o, how, back: n("back"), ago: n("ago"), macs: n("macs"), reg: n("reg"), unreg: n("unreg"), still: n("still"), kept: n("kept"), fresh: q.get("fresh") === "1", build: q.get("build") === "1",
     notes: notes === null ? null : said.map(m => ({waiting: m[1] === "w", n: +m[2], from: m[3], live: m[4] === "l", ago: +m[5]}))};
 }
 const iconWho = o => !o.how ? "" : "; " + [
@@ -77,6 +77,11 @@ const iconWho = o => !o.how ? "" : "; " + [
   o.ago === null ? "" : `set ${o.ago} min ago` + (o.back === null ? ", not read back" : `, read back ${o.back} at once`),
   o.fresh ? "new process" : "same process", o.build ? "new build" : "same build",
   o.macs === null ? "" : `${o.macs} other Mac${o.macs === 1 ? "" : "s"}`,
+  // #3829: did unregistering with Apple take, and did an unknown Mac's number come after it all the same?
+  o.reg == null ? "" : "registered with Apple: " + (o.reg ? "yes" : "no") + ", " + (o.unreg === null ? "never unregistered" : `unregistered ${o.unreg} min ago` +
+    (o.still === null ? "" : o.still ? " (iOS still said registered)" : " (iOS said it is off)") +
+    (!o.notes ? "" : o.notes.some(x => !x.live && !x.waiting && x.ago < o.unreg) ? ", a number from another Mac came AFTER that" : ", no number from another Mac since")),
+  o.reg == null ? "" : o.kept === null ? "no own number held on the icon" : `own number held on the icon every minute: ${o.kept}`,
   !o.notes ? "" : "notifications with a number: " + (o.notes.map(x => `${x.n} from ${x.from}${x.live ? " (live Mac)" : " (not the live Mac)"} ${x.waiting ? "waiting" : x.ago + " min ago"}`).join(", ") || "none"),
 ].filter(Boolean).join("; ");
 export const iconLine = ({at, app, who, icon, set, unread, ...more}) =>

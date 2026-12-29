@@ -59,6 +59,7 @@ final class ChatAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
     /// A note from the live profile's bridge is hidden while the app is in front (the chat shows it); one from another
     /// profile's (to-do #329) shows, since this chat is not that bridge's.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        if notification.request.identifier == PushAction.iconKeeper { return [] }   // only the icon's number (to-do #3829)
         let info = notification.request.content.userInfo
         guard info["note"] != nil else { return [.banner, .sound, .list] }
         let from = PushAction.profile(info)

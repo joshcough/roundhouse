@@ -1,0 +1,2 @@
+- The number on the app's icon comes back by itself, within about a minute and with the app closed, when a Mac the app does not know puts its own number there (to-do #3829).
+- While the connected Mac cannot send notifications, the app tells Apple so at every visit and every wake, not once a launch (to-do #3829).

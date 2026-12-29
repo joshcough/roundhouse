@@ -198,6 +198,13 @@ handsFreeIcon on =
       else SE.path [ HP.attr (HH.AttrName "d") "M2 6.5v3M5 4v8M8 1.75v12.5M11 4v8M14 6.5v3", HP.attr (HH.AttrName "fill") "none", HP.attr (HH.AttrName "stroke") "currentColor", HP.attr (HH.AttrName "stroke-width") "1.5", HP.attr (HH.AttrName "stroke-linecap") "round" ]
     ]
 
+-- | Over the log, after the chat was opened at one message from somewhere else: one tap back there.
+backBar :: forall w. Action -> String -> String -> HH.HTML w Action
+backBar act tid words = HH.div [ cls [ "pics-back" ] ]
+  [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> act, testId tid ] [ HH.text words ]
+  , HH.button [ cls [ "chip", "back-gone" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> BackGone, HP.title "Stay in the chat", HP.attr (HH.AttrName "aria-label") "Hide the way back and stay in the chat", testId "ai.chat.back.gone" ] [ HH.text "✕" ]
+  ]
+
 render :: forall m. Props -> H.ComponentHTML Action () m
 render p | p.starredOpen = starredView p
 render p | p.pics.open = Pictures.view { pics: p.pics, now: p.now, tz: p.tz }
@@ -212,7 +219,10 @@ render p =
     , HE.handler (EventType "dragleave") ChatDragLeave
     , HE.handler (EventType "drop") ChatDrop
     ]
-    [ if p.pics.back then HH.div [ cls [ "pics-back" ] ] [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> PicsOpen, testId "ai.chat.pictures.back" ] [ HH.text "‹ Back to pictures" ] ] else HH.text "" -- story #592
+    [ case p.pics.back of
+        Pictures.NoBack -> HH.text ""
+        Pictures.BackToPictures -> backBar PicsOpen "ai.chat.pictures.back" "‹ Back to pictures" -- story #592
+        Pictures.BackToTodo n -> backBar (BackToTodo n) "ai.chat.todo.back" ("‹ Back to to-do #" <> show n) -- to-do #3877
     -- to-do #3816: the way back up is at the log's top (at its foot it lay over the newest message's Reply, for as long as he stayed)
     , case p.newPill of
         Just w@(Unread.ToFirst Unread.Above _) -> pillRow "new-pill up" "ai.chat.new" ToFirstNew (Unread.pillFace w)

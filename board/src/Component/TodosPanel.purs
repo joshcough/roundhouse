@@ -9,7 +9,8 @@
 -- | "Re: to-do #n title" over it, the send carrying replyTo {kind: "todo", id}. To-do #2474: an opened row keeps it in
 -- | its head, where a closed one has it (its detail can run past the screen's end, and its Reply went with it).
 -- | To-do #212: a row's pictures (a question's note's, or --todo-image) in its detail, as chat draws them (a click
--- | enlarges one), with a "N pictures" chip on the row that opens it; its note is a link to that note in Chat.
+-- | enlarges one), with a "N pictures" chip on the row that opens it. To-do #3877: opened, Show in chat beside Reply goes
+-- | to its note, else to his message; "From message #n" is a link to that message.
 -- | Catch up (docs/plans/2026-12-11-todo-catch-up.md): done rows he did not finish himself, newest first, each with how it
 -- | ended and a box that marks it seen (`x` too); "Mark all seen" over the list marks the rows shown. Seen rows are Done's.
 -- | Story #358: on For you, For Claude and Later, the rows of one hand-made group (or of one story, 2+ rows) sit together
@@ -30,6 +31,7 @@ import Prelude
 import Bridge.Types.Change (Change)
 import Bridge.Types.Todo (BlockedWhy, Todo, blockedWhyOf, canTick, handActions, endedFlag, isCardQuestion, isExternal, shortSha, stepAt, stepsProgress, workChip)
 import Component.Notices (askApproval)
+import Component.ChatFind (chatHome, keyName)
 import Component.Markdown as Markdown
 import Component.Menu as Menu
 import Component.Refs (RefCtx, refChips, refsHtml)
@@ -372,7 +374,7 @@ renderWithFilters filtersOpen p =
                       ]
                 )
             , if opened then HH.text "" else backButton t
-            , RowActions.render "todos" (show t.id) (rowBar t)
+            , RowActions.render "todos" (show t.id) (if opened then openBar t else rowBar t)
             ]
         -- to-do #2475: his tick moved this row to another tab; it stays here, saying so, until he has moved on. Under the
         -- head when the tick was the row's own box; an opened row with step boxes draws it under them (heldLine in
@@ -518,6 +520,12 @@ renderWithFilters filtersOpen p =
         )
   -- to-do #2133: a closed row in Later has its Bring back inside the row, not in the floating bar (opened, its detail has it)
   rowBar t = let b = todoBar t in b { extras = filter (\e -> e.key /= "back") b.extras }
+  -- to-do #3877: opened, a row that came from the chat has Show in chat beside its Reply. A question whose card waits in
+  -- Chat has Answer in Chat there already.
+  cardWaits t = isCardQuestion t && not t.done
+  openBar t = let b = rowBar t in case chatHome t of
+    Just k | not (cardWaits t) -> b { extras = b.extras <> [ { key: "chat", label: "Show in chat", title: "Show " <> keyName k <> " in the chat, where this came from", action: ShowInChat t.id k, disabled: false } ] }
+    _ -> b
   backButton t = case find (\e -> e.key == "back") (todoBar t).extras of
     Just e -> HH.button [ cls [ "row-back" ], HP.type_ HP.ButtonButton, HP.disabled (elem t.id p.ticking), HE.onClick \_ -> e.action, HP.title e.title, HP.attr (HH.AttrName "aria-label") (e.label <> " #" <> show t.id), testId ("ai.todos.back." <> show t.id) ] [ HH.text e.label ]
     Nothing -> HH.text ""
@@ -594,27 +602,29 @@ renderWithFilters filtersOpen p =
             Just _ -> HH.div [ cls [ "detail-text" ], testId ("ai.todos.detail." <> show t.id) ] (map line (detailLines told.shown))
             Nothing -> HH.div [ cls [ "detail-none" ] ]
               [ HH.p [ testId ("ai.todos.info.none." <> show t.id) ] [ HH.text "No details were saved for this one." ] ]
+        , pictures ("ai.todos.images." <> show t.id) p.images ("Picture for to-do #" <> show t.id) t.images -- before the row's own controls: seen as it opens
         , jobPartsList ("ai.todos.info." <> show t.id) t -- story #460: every part, its worker and its PR
         , HH.div [ cls [ "detail-none" ] ] $ [ laterButton t ] <> repeatButtons t -- to-do #2474: its Reply is in the head
         , groupField t
         ]
-          <> (if null t.images then [] else [ pictures ("ai.todos.images." <> show t.id) p.images ("Picture for to-do #" <> show t.id) t.images ])
           <> catMaybes
             [ t.repeat <#> \rp -> fact "Repeats" "repeat" [ HH.text (rp.text <> (if rp.paused then " · paused" else maybe "" (\n -> " · next " <> stamp p.tz p.now n) rp.next <> (if isNothing rp.next then maybe " · due now" (\d -> " · due since " <> stamp p.tz p.now d) rp.due else "")) <> " · " <> show rp.runs <> (if rp.runs == 1 then " run done" else " runs done")) ] -- story #324
             , Just (fact (if t.source == "review" then "Posted" else "Made") "kind" [ HH.text ((if t.source == "review" then "" else kindName t <> " · ") <> (if t.created > 0.0 then stamp p.tz p.now t.created <> " (" <> ago (p.now - t.created) <> ")" else "at an unknown time")) ]) -- to-do #1037: no "Kind" label or 24 h clock; a comment says only when it was posted
+            , if isNothing t.from && noted t then Just (fact "From" "from" (noteName t <> maybe [] (\a -> [ HH.span [ cls [ "dim" ] ] [ HH.text (" in\x00a0" <> a) ] ]) t.app)) else Nothing
             , t.from >>= \f ->
-                if isJust f.msg || isJust f.agent || isJust f.app then Just
-                  ( fact "From" "from" $ catMaybes
-                      [ (\m -> HH.span_ [ HH.text ("message #" <> show m <> " ") ]) <$> f.msg
+                if isJust f.msg || isJust f.agent || isJust f.app || noted t then Just
+                  ( fact "From" "from" $ noteName t <> catMaybes
+                      [ (\m -> chatLink t "msglink" ("msg:" <> show m)) <$> f.msg
                       , (\a -> HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("agent:" <> a), testId ("ai.todos.info.agent." <> show t.id) ] [ HH.text ("agent " <> fromMaybe' a f.label) ]) <$> f.agent
-                      , (\a -> HH.span [ cls [ "dim" ] ] [ HH.text (" in " <> a) ]) <$> f.app
+                      , (\a -> HH.span [ cls [ "dim" ] ] [ HH.text (" in\x00a0" <> a) ]) <$> f.app
                       ]
                   )
                 else Nothing
             , (\c -> fact "Change" "change" [ if c.gone then HH.span [ cls [ "dim" ], testId ("ai.todos.info.change." <> show t.id) ] [ HH.text (c.label <> " · gone") ] else HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("change:" <> c.id), testId ("ai.todos.info.change." <> show t.id) ] [ HH.text c.label ] ]) <$> changeLink p.changesLoaded p.changes t
             , t.from >>= _.url <#> \u -> fact "Link" "link" [ HH.a [ HP.href u, HP.target "_blank", HP.rel "noopener noreferrer" ] [ HH.text u ] ]
             , if null t.moves then Nothing else Just (fact "Moves" "moves" (map (\m -> HH.div_ [ HH.text (moveText m <> ", " <> stamp p.tz p.now m.at) ]) t.moves))
-            , (\n -> fact "Note" "note" [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("note:" <> show n), HP.title "Show this note in Chat", testId ("ai.todos.info.notelink." <> show t.id) ] [ HH.text ("note #" <> show n) ] ]) <$> t.note
+            -- its note: Show in chat in the head goes there; a waiting card's row has no such button
+            , if cardWaits t then (\n -> fact "Note" "note" [ chatLink t "notelink" ("note:" <> show n) ]) <$> t.note else Nothing
             ]
           <> (if null proof then [] else [ Markdown.detailsFold ("ai.todos.proof." <> show t.id) proof ])
       )
@@ -629,6 +639,10 @@ renderWithFilters filtersOpen p =
             , t.from >>= \f -> if null f.commits then Nothing else Just (fact (if length f.commits == 1 then "Commit" else "Commits") "commits" (map (\c -> HH.code [ HP.title c ] [ HH.text (shortSha c <> " ") ]) f.commits))
             , t.from >>= \f -> if null f.files then Nothing else Just (fact "Files" "files" [ HH.div_ (map (\x -> HH.div_ [ HH.code_ [ HH.text x ] ]) f.files) ])
             ]
+    -- where Show in chat goes when it came from a note: named here, not a second link (his message is the other one)
+    noted r = isJust r.note && not (cardWaits r)
+    noteName r = if noted r then [ HH.span [ testId ("ai.todos.info.notename." <> show r.id) ] [ HH.text (maybe "" keyName (chatHome r) <> (if isJust (r.from >>= _.msg) then " and " else "")) ] ] else []
+    chatLink r tid k = HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ShowInChat r.id k, HP.title "Show it in the chat", testId ("ai.todos.info." <> tid <> "." <> show r.id) ] [ HH.text (keyName k) ]
     fact label key value = HH.div [ cls [ "fact" ], testId ("ai.todos.info." <> key <> "." <> show t.id) ] [ HH.span [ cls [ "fact-k", "dim" ] ] [ HH.text label ], HH.span [ cls [ "fact-v" ] ] value ]
     -- to-do #283: a short Why line, the steps as a numbered list, a Done-when line; each part's `code` and links as in chat
     parts r = HH.div [ cls [ "detail-text", "detail-parts" ], testId ("ai.todos.detail." <> show r.id) ] $ catMaybes
@@ -802,8 +816,9 @@ renderWithFilters filtersOpen p =
     else
       let
         n = length t.images
+        picsWords = show n <> (if n == 1 then " picture" else " pictures")
       in
-        [ HH.button [ cls [ "chip", "pics-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Show the pictures (opens the detail)", testId ("ai.todos.pics." <> show t.id) ] [ HH.text (show n <> (if n == 1 then " picture" else " pictures")) ] ]
+        [ if elem t.id p.open then HH.span [ cls [ "chip", "pics-chip" ], testId ("ai.todos.pics." <> show t.id) ] [ HH.text picsWords ] else HH.button [ cls [ "chip", "pics-chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ToggleTodo t.id, HP.title "Show the pictures (opens the detail)", testId ("ai.todos.pics." <> show t.id) ] [ HH.text picsWords ] ] -- to-do #3877 (UI review): opened, the pictures are right under the words, and a tap closed the row
   workChipHtml t = case workChip p.now t of
     Just w -> [ HH.button [ cls [ "chip", "work", clsIf w.problem "problem" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> Jump ("agent:" <> w.agent), HP.title "The agent on this row: it closes by itself when that work lands", testId ("ai.todos.work." <> show t.id) ] [ HH.text w.text ] ]
     Nothing -> []

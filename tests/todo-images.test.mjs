@@ -143,6 +143,58 @@ test("bridge: --todo-add --image, --todo-add --note copies the note's pictures, 
   assert.equal((await call(B, "POST", "/v1/todos", {title: "x", kind: "open", images: ["img_nosuch1"]})).status, 400);
 });
 
+// ---- to-do #3877: pictures come along by themselves, each once
+const shot = async (B, buf) => (await (await fetch(B.base + "/v1/shot", {method: "POST", headers: {"content-type": "application/octet-stream"}, body: buf})).json()).path;
+const say = async (B, text) => { const r = await call(B, "POST", "/v1/terminal", {text, app: "chat"}); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.id; };
+
+test("bridge: the note's pictures passed again with --image are on the row once, also one added later", async t => {
+  const B = await startBridge(t), dir = tempDir(t, "nr-todoimg-twice-");
+  const files = [[11, 12], [13, 14], [15, 16]].map(([w, h], i) => { const f = path.join(dir, i + ".png"); writeFileSync(f, png(w, h)); return f; });
+  const flags = files.flatMap(f => ["--image", f]);
+  let r = await cli(B, ["--say", "three looks", "--app", "chat", ...flags], dir);
+  assert.equal(r.code, 0, r.err);
+  const note = (await call(B, "GET", "/v1/inbox?since=0")).body.notes.at(-1);
+  assert.equal(note.images.length, 3);
+  r = await cli(B, ["--todo-add", "Pick a look", "--kind", "open", "--note", String(note.id), ...flags], dir);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /· 3 pictures/);
+  const row = (await rows(B)).find(x => x.title === "Pick a look");
+  assert.deepEqual(row.images, note.images, "three, not six");
+  r = await cli(B, ["--todo-image", String(row.id), files[1]], dir);
+  assert.equal(r.code, 0, r.err);
+  assert.equal((await rows(B)).find(x => x.id === row.id).images.length, 3, "added again: still three");
+});
+
+test("bridge: a row made with --from-msg shows his message's pictures; his file passed as --image too shows once", async t => {
+  const B = await startBridge(t), dir = tempDir(t, "nr-todoimg-msg-");
+  const a = await shot(B, png(21, 22)), b = await shot(B, png(23, 24));
+  const id = await say(B, "look at these\n(screenshot: " + a + ")\n(screenshot: " + b + ")");
+  const own = path.join(dir, "own.png"); writeFileSync(own, png(25, 26));
+  const r = await cli(B, ["--todo-add", "Fix the header", "--kind", "open", "--from-msg", String(id), "--image", b, "--image", own], dir);
+  assert.equal(r.code, 0, r.err);
+  const row = (await rows(B)).find(x => x.title === "Fix the header");
+  assert.equal(row.from.msg, id);
+  assert.deepEqual(row.images.map(x => [x.w, x.h]), [[21, 22], [23, 24], [25, 26]]);
+  assert.deepEqual(row.images.slice(0, 2).map(x => x.id), [path.basename(a), path.basename(b)], "his own files, by name: never a path");
+  assert.equal((await fetch(B.base + "/v1/shots/" + row.images[0].id)).status, 200);
+  await cli(B, ["--todo-image", String(row.id), a], dir);
+  assert.equal((await rows(B)).find(x => x.id === row.id).images.length, 3, "his file added again: once");
+  const none = await cli(B, ["--todo-add", "No such message", "--kind", "open", "--from-msg", "9999"], dir);
+  assert.equal(none.code, 0, none.err);
+  assert.equal((await rows(B)).find(x => x.title === "No such message").images, undefined);
+});
+
+test("bridge: at startup, an open row that came from a message gets its pictures, from the archive too", async t => {
+  const name = "2026-01-02T03-04-05-678Z.png";
+  const B = await startBridge(t, state => {
+    mkdirSync(path.join(state, "archive"), {recursive: true}); mkdirSync(path.join(state, "shots"), {recursive: true});
+    writeFileSync(path.join(state, "shots", name), png(90, 91));
+    writeFileSync(path.join(state, "archive", "terminal-2026-01.jsonl"), JSON.stringify({id: 12, t: 1, app: "chat", acked: true, text: "see\n(screenshot: /x/shots/" + name + ")\n(screenshot: /x/shots/2026-01-02T03-04-05-679Z.png)"}) + "\n");
+    writeFileSync(path.join(state, "todos.json"), JSON.stringify({last: 1, next: 5, todos: [{id: 5, title: "From him", kind: "open", created: Date.now(), done: false, from: {msg: 12, at: 1}, rev: 1}]}));
+  });
+  assert.deepEqual((await rows(B)).find(x => x.id === 5).images, [{id: name, w: 90, h: 91}], "the kept one; one whose file is gone is left out");
+});
+
 test("bridge: at startup, a stored row with a note link gets that note's pictures", async t => {
   let id = "";
   const B = await startBridge(t, state => {

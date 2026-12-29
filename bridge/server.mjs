@@ -433,7 +433,7 @@ import {starsLoad, starChange, starSet, starKeys, starsView, STARS_BODY_MAX} fro
 import {createArchive, threadPage, CACHE_ALL_FILES} from "./history.mjs"; // story #213: older chat pages from the archive
 import {transcriptRows, transcriptPage, cursorParse, tzParse} from "./transcript.mjs"; // story #152: Save transcript
 import {packPng} from "./png-pack.mjs"; // to-do #3784: a PNG packed well, dot for dot the same
-import {pictureRows, picturesPage, SHOT_NAME} from "./pictures.mjs"; // story #592: every picture of the conversation
+import {pictureRows, picturesPage, shotNames, SHOT_NAME} from "./pictures.mjs"; // story #592: every picture of the conversation
 import {parseQuery as searchQuery, searchAll, chatRows as searchChatRows} from "./search.mjs"; // story #326: search everything
 import {agentsArchivePath} from "./agents.mjs"; // story #326: finished workers are searched too
 import {CODE_HOSTS, codeHostLoad, codeHostSave, codeHostCheck, codeHostView, codeHostLabel, CODE_HOST_BODY_MAX} from "./codehost.mjs";
@@ -624,7 +624,8 @@ export function watcherArgs(argv, cmd) {
 //                                                its "#<n>"; --reply answers message n as --done would, --reply-app is a
 //                                                note as --say --app would. Never type a row's number before the add.
 //              [--image <path>]...               pictures on the row (to-do #212), uploaded like --say --image; a row
-//                                                with --note <n> also gets that note's pictures, by the bridge
+//                                                with --note <n> or --from-msg <n> also gets that note's or message's
+//                                                pictures, by the bridge, each once: no need to pass them again
 //              where it came from (#1999, #2000), all optional and each checked (todos.mjs todoFrom):
 //              [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>]
 //              [--change <changes id>] [--url <https link>] [--commit <sha>[,<sha>]] [--files <path>[,<path>]]
@@ -2147,6 +2148,30 @@ function notesById(ids) {
 }
 // A note's pictures that are still in the store (an image file gone is left out, never an error).
 const notePictures = n => (n && Array.isArray(n.images) ? n.images : []).filter(im => im && imageFile(im.id));
+// His messages by id (to-do #3877: a to-do made from one shows its pictures): the live ones first, then the archive.
+function messagesById(ids) {
+  const want = new Set(ids.filter(n => n > 0)), out = new Map();
+  const take = rows => { for (const m of rows) if (m && want.has(m.id)) { out.set(m.id, m); want.delete(m.id); } };
+  take(terminalAll().msgs);
+  if (want.size) for (const month of threadArchive.months()) { take(threadArchive.rows("terminal", month)); if (!want.size) break; }
+  return out;
+}
+// The pictures a message of his carries that are still kept, by their file names (GET /v1/shots/<name>).
+const messagePictures = m => (m ? shotNames(m.text, m.shot) : []).flatMap(id => { const d = pictureLook(id); return d ? [{id, w: d.w, h: d.h}] : []; });
+// What a stored picture shows, the same for two copies of one file: a hash of the bytes that were sent. The store's ids end
+// in it (imageStore); a picture of his is read. One stored before to-do #3877 is known by its own id only.
+const sentHash = buf => crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
+const contentId = im => {
+  if (SHOT_NAME.test(im.id)) { try { return sentHash(fs.readFileSync(path.join(SHOTS_DIR, im.id))); } catch { return im.id; } }
+  const m = /^img_[a-z0-9]{8}[0-9a-f]{10}([0-9a-f]{16})$/.exec(im.id);
+  return m ? m[1] : im.id;
+};
+function eachPictureOnce(list) { const seen = new Set(); return list.filter(im => { const c = contentId(im); return !seen.has(c) && !!seen.add(c); }); }
+// Pictures to add to a row: one it has already goes by the name it has there, so the row sees that it is the same.
+function namedAsOn(rowId, list) {
+  const row = todosLoad(TODOS_FILE).todos.find(t => t.id === rowId), had = new Map(((row && row.images) || []).map(im => [contentId(im), im.id]));
+  return list.map(im => ({...im, id: had.get(contentId(im)) || im.id}));
+}
 // which app a note / terminal message / status line is for: "chat" (also what legacy untagged rows and requests mean), "guitar", "tuner", any string.
 // A retired id in an old state file or from an old client reads as the app that replaced it (tools/apps.mjs).
 const appIdOf = v => currentApp(String(v == null || v === "" ? DEFAULT_APP : v).replace(/[^\w.-]/g, "_").slice(0, 40) || DEFAULT_APP);
@@ -2210,11 +2235,11 @@ function imageRefs(ids) { // a note's `images` from the ids a POST named: [{id, 
     return {id, w: d.w, h: d.h};
   });
 }
-function imageStore(buf) { // raw PNG/JPEG bytes → <images>/<id>.<ext>, scaled to IMAGE_SIDE on the long edge where sips exists (macOS); answers {id, w, h, bytes}
+function imageStore(buf, sent = buf) { // PNG/JPEG bytes (`sent`: as they came, before packing; the id ends in their hash) → <images>/<id>.<ext>, scaled to IMAGE_SIDE on the long edge where sips exists (macOS); answers {id, w, h, bytes}
   const png = buf[0] === 0x89 && buf[1] === 0x50, jpg = buf[0] === 0xFF && buf[1] === 0xD8;
   if (!png && !jpg) throw new Error("not a PNG or JPEG");
   fs.mkdirSync(IMAGES_DIR, {recursive: true});
-  const id = "img_" + Date.now().toString(36) + crypto.randomBytes(5).toString("hex");
+  const id = "img_" + Date.now().toString(36) + crypto.randomBytes(5).toString("hex") + sentHash(sent);
   const file = path.join(IMAGES_DIR, id + (png ? ".png" : ".jpg"));
   fs.writeFileSync(file, buf);
   let d = imageDims(buf);
@@ -4087,7 +4112,8 @@ function todosStartupSweep() {
   try {
     const box = todosLoad(TODOS_FILE), ids = todosSweepResults(box, Date.now());
     const notes = notesById(box.todos.filter(t => t.note > 0 && !(t.images && t.images.length)).map(t => t.note)); // to-do #212: rows from before it get their note's pictures
-    const pics = todosNoteImages(box, id => notes.has(id) ? {images: notePictures(notes.get(id))} : null);
+    const msgs = messagesById(box.todos.filter(t => !t.done && t.from && t.from.msg > 0 && !(t.images && t.images.length)).map(t => t.from.msg)); // to-do #3877: and the open ones their message's
+    const pics = todosNoteImages(box, id => notes.has(id) ? {images: notePictures(notes.get(id))} : null, id => msgs.has(id) ? {images: messagePictures(msgs.get(id))} : null);
     // lanes: a stored Claude row's step that asks the user becomes his step (the dry run is printed first)
     for (const x of todosLanesPass(box, Date.now(), {dry: true})) console.log(`to-do lanes (dry run): #${x.id} step ${x.step} "${String(x.text).slice(0, 80)}" would become the user's step${x.options ? " (" + x.options.join(" / ") + ")" : ""}`);
     const laned = todosLanesPass(box, Date.now());
@@ -5822,7 +5848,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (b && b.action === "stale" && !allows("tick-by-him", actor(req))) return personRefused(res, "#" + todoAct[1] + ": only the user's own tap answers \"Still want these?\"");
     if (b && b.action === "block") changesRestoreFor(waitChangeIds(b.waitsOn)); // a swept change it waits on again comes back (should-fix 2)
-    if (b && b.action === "image") { try { b = {...b, images: imageRefs(b.images)}; } catch (err) { return json(res, 400, {error: {message: err.message}}); } } // --todo-image (to-do #212): stored pictures' {id, w, h}
+    if (b && b.action === "image") { try { b = {...b, images: namedAsOn(+todoAct[1], imageRefs(b.images))}; } catch (err) { return json(res, 400, {error: {message: err.message}}); } } // --todo-image (to-do #212): stored pictures' {id, w, h}
     const box = todosLoad(TODOS_FILE);
     todoAgentBox = null;
     const actId = +todoAct[1], before = box.todos.find(x => x.id === actId), wasMine = !!before && !before.done && todoTurn(before) === "you";
@@ -5879,10 +5905,11 @@ const server = http.createServer(async (req, res) => {
       if (why) { console.log(`to-do refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
       let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
       if (b && b.blockedBy != null) changesRestoreFor(waitChangeIds(b.blockedBy)); // should-fix 2
-      if (b && typeof b === "object" && !Array.isArray(b)) { // to-do #212: its pictures are the note's (--note) and its own (--image), from the store
+      if (b && typeof b === "object" && !Array.isArray(b)) { // to-do #212: its pictures are the note's (--note), his message's (--from-msg) and its own (--image), each once
         let own; try { own = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
         const n = b.note > 0 ? notesById([Math.floor(+b.note)]).get(Math.floor(+b.note)) : null;
-        b = {...b, images: [...notePictures(n), ...own]};
+        const mid = Math.floor(+String((b.from && b.from.msg) || 0).replace(/^#/, "")) || 0, m = mid > 0 ? messagesById([mid]).get(mid) : null;
+        b = {...b, images: eachPictureOnce([...notePictures(n), ...messagePictures(m), ...own])};
       }
       const box = todosLoad(TODOS_FILE);
       todoAgentBox = null;
@@ -6794,7 +6821,7 @@ const server = http.createServer(async (req, res) => {
     const chunks = []; let n = 0;
     try { for await (const c of req) { n += c.length; if (n > SHOT_MAX) return json(res, 413, {error: {message: "image too big"}}); chunks.push(c); } }
     catch (err) { return json(res, 400, {error: {message: "upload broke off"}}); }
-    try { const r = imageStore(await packPng(Buffer.concat(chunks))); console.log(`image ${r.id} ${r.w}x${r.h} (${r.bytes} bytes)`); return json(res, 200, r); }
+    try { const sent = Buffer.concat(chunks), r = imageStore(await packPng(sent), sent); console.log(`image ${r.id} ${r.w}x${r.h} (${r.bytes} bytes)`); return json(res, 200, r); }
     catch (err) { return json(res, 400, {error: {message: err.message}}); }
   }
   const imgm = req.method === "GET" && url.pathname.match(/^\/v1\/images\/([^/]+)$/);

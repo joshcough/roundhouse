@@ -183,6 +183,7 @@ import {storyRef} from "./stories-store.mjs";
 import {parseEvery, nextDue, everyText} from "./recur.mjs";
 import {jobPartsParse, jobPartAct, jobPartAssign, jobPartsSettle, jobPartsAllDone, jobPartsHasOpen, jobPartsServed, jobPartNext} from "./todo-job-parts.mjs";
 import {withoutShotFrom} from "./shot-lines.mjs";
+import {SHOT_NAME} from "./pictures.mjs";
 import {TODO_SOURCE_TAGS, todoTag as tagOf, TODO_TABS, todoTab as tabOf, laterTag, TODO_HAND_ACTIONS, TODO_LATER_KINDS, todoHandRefusal as refusalOf, todoActions as actionsOf, TODO_STATUS_TONES, todoStatus, todoPriorityRank, todoDepths, sortTodos, notBeforeText, todoRepeatText, startText, runText} from "../views/todos.mjs";
 // Thin bridge M2 (views/todos.mjs): the order, tab, tag, hand actions and status chip are made there, from the served row.
 export {TODO_SOURCE_TAGS, TODO_TABS, TODO_HAND_ACTIONS, TODO_LATER_KINDS, TODO_STATUS_TONES, todoStatus, todoPriorityRank};
@@ -262,7 +263,7 @@ export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order", "closes", "decid
 // open to the apps' "Move to ready" on a bridge with a tailnet decision listener (server.mjs todoActionError)
 export const TODO_ORDER_MAX = 9999;
 export const TODO_IMAGES_MAX = 10; // pictures on one row (to-do #212)
-const TODO_IMAGE_ID = /^img_[a-z0-9]{6,40}$/; // the image store's ids (server.mjs IMAGE_ID)
+const TODO_IMAGE_ID = {test: id => /^img_[a-z0-9]{6,40}$/.test(id) || SHOT_NAME.test(id)}; // the image store's ids (server.mjs IMAGE_ID), or a picture of his by its file name (to-do #3877; put there by the server only)
 // A row's pictures from a list of refs [{id, w, h}]: each checked (a stored image's id, whole sizes), repeats dropped, at
 // most TODO_IMAGES_MAX (the first ones kept). Throws {code: 400} on a list that is not one.
 export function todoImages(list) {
@@ -2282,13 +2283,14 @@ export function questionNote(q) {
   return note;
 }
 // Rows stored before to-do #212 with a note link and no pictures: each gets its note's pictures (findNote(id) answers the
-// note {images?} or null). Pure; run once at the bridge's startup. Answers the ids it filled.
-export function todosNoteImages(box, findNote) {
+// note {images?} or null), and those of the message it came from (findMsg, the same; to-do #3877). Pure; run once at the bridge's startup. Answers the ids it filled.
+export function todosNoteImages(box, findNote, findMsg = () => null) {
   const ids = [];
   for (const t of box.todos) {
-    if (!(t.note > 0) || (t.images && t.images.length)) continue;
-    const n = findNote(t.note);
-    let pics = []; try { pics = todoImages(n && n.images); } catch { continue; }
+    const msg = t.from && t.from.msg > 0 ? t.from.msg : 0;
+    if (!(t.note > 0 || msg) || (t.images && t.images.length)) continue;
+    const n = t.note > 0 ? findNote(t.note) : null, m = msg ? findMsg(msg) : null;
+    let pics = []; try { pics = todoImages([...((n && n.images) || []), ...((m && m.images) || [])]); } catch { continue; }
     if (!pics.length) continue;
     t.images = pics; t.rev = ++box.last; ids.push(t.id);
   }

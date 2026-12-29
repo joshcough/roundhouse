@@ -170,7 +170,7 @@ render panel key b =
           ]
     )
   where
-  extra e = HH.button [ cls [ "row-extra" ], HP.type_ HP.ButtonButton, HP.disabled e.disabled, HE.onClick \_ -> e.action, HP.title e.title, testId ("ai." <> panel <> "." <> e.key <> "." <> key) ] [ HH.text e.label ]
+  extra e = HH.button [ cls [ "row-extra", "extra-" <> e.key ], HP.type_ HP.ButtonButton, HP.disabled e.disabled, HE.onClick \_ -> e.action, HP.title e.title, testId ("ai." <> panel <> "." <> e.key <> "." <> key) ] [ HH.span [ cls [ "act-face" ] ] [ HH.text e.label ] ]
 
 -- | A graph box's bar (2026-12-12, "all cards"): the same model as the list rows, built from the row the box
 -- | stands for: a to-do by number (its question's Answer / Answer in Chat as in the list), an MR by id (Fix it when

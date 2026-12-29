@@ -272,6 +272,10 @@ data Action
   | PicsRetry
   | PicsTap String
   | PicsShow
+  -- | To-do #3877: Show in chat on an opened to-do (the to-do, the message's key), and the way back from there
+  | ShowInChat Int String
+  | BackToTodo Int
+  | BackGone -- its ✕: he stays in the chat
   -- | Story #326 (Component.Search): the search sheet opens (/ or the header's button), its words change, a fetch after
   -- | the typing pause (its sequence number), the box's keys, a hit chosen (its row key), the sheet closes
   | SearchOpen

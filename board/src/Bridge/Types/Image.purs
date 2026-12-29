@@ -1,5 +1,6 @@
 -- | A stored picture's reference ({id, w, h}) as notes and agent rows carry it. The id is checked here with the bridge's
--- | own syntax (IMAGE_ID), so a path built from it can only ever be ../v1/images/img_…; an odd id drops the picture.
+-- | own syntax (IMAGE_ID), so a path built from it can only ever be ../v1/images/img_…; an odd id drops the picture. A
+-- | to-do made from his message carries that message's pictures too, by their file names (to-do #3877; ../v1/shots/…).
 module Bridge.Types.Image
   ( Image
   , decodeImage
@@ -31,7 +32,7 @@ decodeImage :: Json -> Maybe Image
 decodeImage j = do
   o <- obj j
   id <- str o "id"
-  if validImageId id then pure { id, w: clampDim (intOr 0 o "w"), h: clampDim (intOr 0 o "h") } else Nothing
+  if validImageId id || validShotName id then pure { id, w: clampDim (intOr 0 o "w"), h: clampDim (intOr 0 o "h") } else Nothing
   where
   clampDim n = if n > 0 && n <= 20000 then n else 0
 

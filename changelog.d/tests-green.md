@@ -1,0 +1,1 @@
+- Tests: the board's recorded status answer has `push`, which the bridge serves since #612; a hook test no longer loses a post when the Mac is busy (`NR_HOOK_NET_MS`, tests only); `tools/test-clean-home.sh` answers for its tests alone: a read-only folder a test left no longer turns a green run red (#3812, #3626).

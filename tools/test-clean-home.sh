@@ -44,7 +44,9 @@ if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); 
   fi
 fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/rh-clean-home.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+# Tests leave read-only folders behind (tests/sim-silent.test.mjs): make them writable first, and never let the clean-up's
+# own failure become the run's exit code (under set -e it did: every test passed and the run was red, to-do #3626).
+trap 'chmod -R u+w "$tmp" 2>/dev/null || true; rm -rf "$tmp" || true' EXIT
 mkdir "$tmp/home" "$tmp/claude" "$tmp/tmp"
 [ "$files" = yes ] || set -- "$@" "tests/*.test.mjs"
 state() { git rev-parse HEAD 2>/dev/null && git status --porcelain --untracked-files=no 2>/dev/null; }

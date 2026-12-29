@@ -39,6 +39,7 @@ import Utils.Draw (cameraHidden, draw) as Draw
 import Utils.PicViewer as PicViewer
 import Utils.PicGrid as PicGrid
 import Utils.PicSeen as PicSeen
+import Component.ChatFind as Find
 import Component.ChatPictures as Pics
 import Component.PicViewer as PicViewerView
 import Web.File.File (File, toBlob)
@@ -355,6 +356,8 @@ type State =
   , rowMoveAt :: Number -- the last press on a row's Bring back or Move to Later: one within 0.4 s of it is the same double press, now over the next row
   , rowLink :: Maybe { hash :: String, since :: Number } -- #159: the row the address names (#row-agent-<id>...), looked for until the board has it
   , installAskedAt :: Number -- when the app-behind notice's tap last asked Claude to install (0 = never)
+  , finding :: Maybe String -- to-do #3877: the message Show in chat is looking for (its key), until it is on screen
+  , lanesWas :: Maybe { layout :: Layout, dock :: Dock } -- the lanes before Show in chat brought Chat in: its way back puts them back
   , groupMoved :: Maybe { id :: Int, from :: String, at :: Number } -- to-do #2622: the last row put in another project or group, and where it was: the row note of that moment has an Undo
   , rowNote :: Maybe { text :: String, at :: Number } -- ... and the note when it is not there
   , tickError :: Maybe { text :: String, at :: Number }
@@ -674,6 +677,8 @@ initialState i =
   , rowLink: Nothing
   , installAskedAt: 0.0
   , rowNote: Nothing
+  , finding: Nothing
+  , lanesWas: Nothing
   , groupMoved: Nothing
   , tickError: Nothing
   , openAgents: []
@@ -2721,7 +2726,7 @@ handleAction = case _ of
         let sent = A1007.mapMaybe (\sh -> if isJust sh.file || sh.full == "" then Nothing else (\name -> Tuple name sh.full) <$> (sh.path >>= shotName)) mine
         -- to-do #3253: one open full screen while it waited stays open, under its new name
         let renamed v = v { set = map (\p -> fromMaybe p (find (\sh -> trayId sh.n == p.id && sh.full /= "") mine >>= _.path >>= shotName <#> \name -> p { id = name })) v.set }
-        st' <- H.modify \st -> st { picViewer = map renamed st.picViewer, outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", dictated = Nothing, sendError = Nothing, sendWhenUp = false, atBottom = true, pics = st.pics { back = false }, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
+        st' <- H.modify \st -> st { picViewer = map renamed st.picViewer, outbox = st.outbox <> [ o ], outboxKey = o.key, draft = "", dictated = Nothing, sendError = Nothing, sendWhenUp = false, atBottom = true, pics = st.pics { back = Pics.NoBack }, replying = Nothing, replyComment = false, shots = filter _.held st.shots, shotNote = Nothing, images = foldl (\m (Tuple k u) -> M.insert k u m) st.images sent, sentPics = M.insert o.key (map fst sent) (M.filterKeys (\k -> any (\x -> x.key == k) st.outbox) st.sentPics) }
         liftEffect (Prefs.set "draft" "")
         saveOutbox st'
         jumpEnd
@@ -2922,10 +2927,10 @@ handleAction = case _ of
               Left e -> failed e
               Right _ -> H.modify_ _ { threadMore = false }
   ToBottom -> do
-    H.modify_ \st -> st { pics = st.pics { back = false } } -- story #592: he is done with that message
+    H.modify_ \st -> st { pics = st.pics { back = Pics.NoBack } } -- story #592: he is done with that message
     goEnd
   ToFirstNew -> do
-    H.modify_ \st -> st { pics = st.pics { back = false } }
+    H.modify_ \st -> st { pics = st.pics { back = Pics.NoBack } }
     goFirst
   UnreadSeen ids -> do
     s <- H.modify \st -> st { unreadSeen = nub (st.unreadSeen <> ids) }
@@ -2998,7 +3003,7 @@ handleAction = case _ of
   React id e -> react id e
   StarMsg key on -> star key on
   ChatStarred on -> do
-    H.modify_ \st -> st { starredOpen = on, reactOpen = Nothing, pics = st.pics { open = false, back = false } }
+    H.modify_ \st -> st { starredOpen = on, reactOpen = Nothing, pics = st.pics { open = false, back = Pics.NoBack } }
     if on then loadStars else backToPlace -- to-do #2291 UI review: All again is where he was in the chat
   StarJump key -> starJump key
   PicsOpen -> picsOpen
@@ -3018,6 +3023,15 @@ handleAction = case _ of
     picsLook
   PicsTap uid -> picsTap uid
   PicsShow -> picsShow
+  ShowInChat id key -> showInChat id key
+  BackGone -> H.modify_ \st -> st { pics = st.pics { back = Pics.NoBack }, lanesWas = Nothing }
+  BackToTodo id -> do
+    s0 <- H.get
+    H.modify_ \st -> st { pics = st.pics { back = Pics.NoBack }, lanesWas = Nothing }
+    for_ s0.lanesWas \w -> do
+      H.modify_ _ { dock = w.dock }
+      setLayout true (const w.layout)
+    searchPick ("todo:" <> show id) -- its row opened, its tab and folds with it, or a line that it is gone
   SearchOpen -> do -- story #326: the last search stays in the box and is asked again
     H.modify_ \st -> (closePopovers st) { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
     liftEffect Search.selectBox -- UI review: the old words selected, so typing replaces them
@@ -4359,7 +4373,7 @@ loadStars = do
 starJump :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
 starJump key = do
   -- not pinned to the bottom: a poll after the jump must not take the chat back down (review round 2)
-  H.modify_ \st -> st { starredOpen = false, atBottom = false, pics = st.pics { open = false, back = false } }
+  H.modify_ \st -> st { starredOpen = false, atBottom = false, pics = st.pics { open = false, back = Pics.NoBack } }
   let
     loadTo n = do
       s <- H.get
@@ -4377,7 +4391,7 @@ starJump key = do
 -- | Story #592: Chat's Pictures opened (again: at the place he left), the newest page asked for.
 picsOpen :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 picsOpen = do
-  H.modify_ \st -> st { starredOpen = false, reactOpen = Nothing, pics = st.pics { open = true, back = false } }
+  H.modify_ \st -> st { starredOpen = false, reactOpen = Nothing, pics = st.pics { open = true, back = Pics.NoBack } }
   liftEffect PicGrid.restore
   picsLook
   picsPage true
@@ -4474,38 +4488,79 @@ picsShow = do
   s0 <- H.get
   for_ (s0.picViewer >>= \v -> index s0.pics.viewing v.at) \p -> unless s0.pics.jumping do
     H.modify_ \st -> st { pics = st.pics { jumping = true }, picViewer = map _ { note = Nothing } st.picViewer }
-    let here rows = any (\r -> starKey r == p.key) rows
-    r <- backTo 200 p here s0.rows s0.threadMore
+    r <- chatLoad (H.gets _.pics.jumping) p.key
     s <- H.get
     when s.pics.jumping case r of
       Left e -> H.modify_ \st -> st { pics = st.pics { jumping = false }, picViewer = map _ { note = Just ("Not shown: " <> errorText e <> ".") } st.picViewer }
-      Right got | not (here got.rows) -> H.modify_ \st -> st { pics = st.pics { jumping = false }, picViewer = map _ { note = Just "That message is no longer in the chat." } st.picViewer }
+      Right got | not (Find.inChat p.key got.rows) -> H.modify_ \st -> st { pics = st.pics { jumping = false }, picViewer = map _ { note = Just "That message is no longer in the chat." } st.picViewer }
       Right got -> do
         -- drawn and scrolled under the viewer (weeks of messages take a second to draw), which goes once it stands there
-        H.modify_ \st -> st { rows = mergeRows got.rows st.rows, threadMore = got.more, atBottom = false, pics = st.pics { open = false, back = true } }
+        H.modify_ \st -> st { rows = mergeRows got.rows st.rows, threadMore = got.more, atBottom = false, pics = st.pics { open = false, back = Pics.BackToPictures } }
         liftAff (delay (Milliseconds 50.0))
         jumpRow p.key
         H.modify_ \st -> st { searchBack = not st.atBottom, picViewer = Nothing, pics = st.pics { jumping = false, viewing = [] } }
         liftEffect PicViewer.closed
         liftEffect (PicGrid.land (domId p.key))
         loadImages
+
+-- | The thread's pages read back until the message `key` is among the rows (at most 200 pages), from the held row after it
+-- | on, so no hole is left between them. `going`: false calls it off. Nothing is drawn: the caller puts the rows in.
+chatLoad :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Boolean -> String -> H.HalogenM State Action () o m (Either ApiError { rows :: Array ThreadRow, more :: Boolean })
+chatLoad going key = do
+  s <- H.get
+  walk 200 (fromMaybe (s.now + 86400000.0) (Find.readFrom key s.rows)) s.rows s.threadMore
   where
-  -- the thread's pages from the oldest row held down to the message's time
-  backTo n p here rows more
-    | here rows || not more || n <= 0 = pure (Right { rows, more })
-    | otherwise = do
-        going <- H.gets _.pics.jumping
-        case oldestT rows of
-          Just t | going && t >= p.t -> do
-            r <- getJson ("../v1/board/thread?before=" <> show (t + 1.0))
-            case r, either (const Nothing) decodeThread r of
-              Right j, Just th -> do
-                liftEffect (History.add j)
-                let next = mergeRows rows th.rows.items
-                if length next == length rows then pure (Right { rows, more: false }) else backTo (n - 1) p here next th.more
-              Left e, _ -> pure (Left e)
-              _, _ -> pure (Left BadAnswer)
-          _ -> pure (Right { rows, more })
+  walk n at rows more
+    | Find.inChat key rows || n <= 0 = pure (Right { rows, more })
+    | otherwise = going >>= case _ of
+        false -> pure (Right { rows, more })
+        true -> do
+          r <- getJson ("../v1/board/thread?before=" <> show (at + 1.0))
+          case r, either (const Nothing) decodeThread r of
+            Right j, Just th -> do
+              liftEffect (History.add j)
+              let
+                page = th.rows.items
+                next = mergeRows rows page
+                bottom = oldestT page
+                more' = if maybe false (\b -> maybe true (b < _) (oldestT rows)) bottom then th.more else more
+                over = not th.more || Find.passed key page || maybe true (_ >= at) bottom
+              if over then pure (Right { rows: next, more: more' }) else walk (n - 1) (fromMaybe at bottom) next more'
+            Left e, _ -> pure (Left e)
+            _, _ -> pure (Left BadAnswer)
+
+-- | To-do #3877: a to-do's message, in the chat: loaded back to it first, then the Chat pane opened there, the message
+-- | scrolled to and marked, with a way back to the to-do over it. The to-do list stays until it is there; another pane
+-- | chosen meanwhile calls it off.
+showInChat :: forall o m. MonadAff m => MonadBridge m => Int -> String -> H.HalogenM State Action () o m Unit
+showInChat id key = do
+  s0 <- H.get
+  unless (s0.finding == Just key) do
+    let say text = H.modify_ \st -> st { rowNote = Just { text, at: st.now } }
+    H.modify_ _ { finding = Just key }
+    unless (Find.inChat key s0.rows) (say (Find.lookingWords key))
+    let
+      going = do
+        s <- H.get
+        let on = s.finding == Just key && s.tab == s0.tab
+        when (on && isJust s.rowNote) (H.modify_ \st -> st { rowNote = map _ { at = st.now } st.rowNote }) -- the line stays while it looks
+        pure on
+    r <- chatLoad going key
+    on <- going
+    s <- H.get
+    when (s.finding == Just key) do
+      H.modify_ _ { finding = Nothing, rowNote = Nothing }
+      when on case r of
+        Left e -> say (Find.failedWords key (errorText e))
+        Right got | not (Find.inChat key got.rows) -> say (Find.goneWords key)
+        Right got -> do
+          H.modify_ \st -> st { rows = mergeRows got.rows st.rows, threadMore = got.more, atBottom = false, starredOpen = false, lanesWas = if chatOn s0 then st.lanesWas else Just { layout: s0.layout, dock: s0.dock }, pics = st.pics { open = false, back = Pics.BackToTodo id } }
+          selectPane Chat
+          liftAff (delay (Milliseconds 50.0)) -- drawn first, so the bubble is there to scroll to
+          jumpRow key
+          H.modify_ \st -> st { searchBack = not st.atBottom }
+          liftEffect (PicGrid.land (domId key))
+          loadImages
 
 -- | Story #326: the search the box holds, if it is still the newest asking (a late answer to older words is dropped).
 searchRun :: forall o m. MonadAff m => MonadBridge m => Int -> H.HalogenM State Action () o m Unit
@@ -5614,7 +5669,11 @@ laidOut s0 = do
   s <- H.get
   applyWidths
   s1 <- H.get
-  when (chatOn s0 && not (chatOn s1)) leaveChat
+  when (chatOn s0 && not (chatOn s1)) do
+    leaveChat
+    H.modify_ \st -> st { pics = st.pics { back = case st.pics.back of
+      Pics.BackToTodo _ -> Pics.NoBack -- he left the chat another way: the way back is over
+      b -> b } }
   when (chatOn s1 && not (chatOn s0)) do
     backToPlace -- to-do #2291: Chat again (another tab and back, or the first open) is where he was
     when s1.pics.open (liftEffect PicGrid.restore *> picsLook) -- story #592: his place in the pictures too
@@ -6128,7 +6187,8 @@ jumpRow t = do
   -- to-do #2271: only his scroll takes the chat off its end, so a jump to a note or a message says so itself (else the
   -- end would be followed away from it); landed at the very end, it still follows
   let inChat = isJust (stripPrefix (Pattern "note:") t) || isJust (stripPrefix (Pattern "msg:") t)
-  when inChat (H.modify_ _ { atBottom = false })
+  -- to-do #3877: Chat just opened holds his old place for a few seconds (Kept.restorePlace), which took the jump back there
+  when inChat (H.modify_ _ { atBottom = false } *> liftEffect Kept.releasePlace)
   liftEffect (scrollIntoViewById (domId t))
   when inChat do
     fb <- chatFromBottom

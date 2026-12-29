@@ -1052,6 +1052,7 @@ body:has(.toast) .pane:not(.p-chat) { padding-bottom: calc(4em + 80px); }
 .fact { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .fact-k { flex: none; width: 72px; font-size: 12px; }
 .fact-v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .todo-detail .fact-v > button.chip { min-height: 44px; padding: 0 14px; } } /* to-do #3877: message #n, an agent, a change: a finger's size, as Show in chat */
 .about { font-size: 12px; margin-bottom: 4px; display: flex; gap: 6px; align-items: baseline; }
 .about-clear { padding: 0 8px; font-size: 11px; }
 @media (prefers-reduced-motion: reduce) { .row.flash, .card.flash { animation: none; border-color: var(--gold); } .card.question { animation: none; } .bubble.typing span { animation: none; } }
@@ -1156,6 +1157,9 @@ html.voice-reply .reply-pair { display: inline-flex; align-items: center; flex: 
   .row-reply:focus-visible .act-face { border-color: var(--accent); }
   .row-reply .reply-mark { display: none; } .row-reply .reply-word { display: inline; }
   .row-extra { min-height: 44px; }
+  .row-extra.extra-chat { background: none; border: 0; padding: 0; display: inline-flex; align-items: center; } /* to-do #3877: drawn as Reply beside it, 44 px under the finger */
+  .extra-chat .act-face { box-sizing: border-box; min-height: 22px; padding: 0 10px; line-height: 20px; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; }
+  .extra-chat:focus-visible .act-face { border-color: var(--accent); }
   .row.todo:not(.open) .row-head:has(> .row-back, .row-extra) > .lead { min-height: 44px; } /* the title's own 44 px, clear of the buttons under it */
   .row.todo .detail-none .ask { min-height: 44px; border-radius: 10px; margin-top: 0; margin-bottom: 0; padding: 0 12px; } /* an opened row's Move to Later and Repeat buttons, 44 px under a finger (UI review) */
   /* a PR's card: Reply in room kept for it at the head's right, so its number and tags never push it to a line of its own */
@@ -2197,8 +2201,9 @@ a.plan-work-link { color: var(--link); text-decoration: underline; text-underlin
 .pic-tile-word { color: color-mix(in srgb, var(--text) 45%, var(--dim)); padding: 4px; font-size: 13px; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
 .pics-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 14px 4px; font-size: 14px; text-align: center; }
 .pics-foot .chip { min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 14px; }
-.pics-back { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--grid); }
-.pics-back .chip { min-height: 44px; padding: 0 14px; border-radius: 10px; font-size: 14px; color: var(--text); }
+.pics-back { display: flex; justify-content: space-between; gap: 8px; flex: none; padding: 4px 12px; border-bottom: 1px solid var(--grid); }
+.pics-back .chip { min-height: 28px; padding: 0 14px; border-radius: 10px; font-size: 14px; color: var(--text); }
+@media (pointer: coarse) { .pics-back { padding-right: 28px; } .pics-back .chip { min-height: 44px; min-width: 44px; } } /* its ✕ clear of the lane divider's reach */
 /* story #212: the star is an inline stroke icon sized by the text (Huge makes it bigger); the button keeps its 44 px hit area */
 .star-btn { display: inline-flex; align-items: center; justify-content: center; }
 .star-icon { width: 1.15em; height: 1.15em; display: block; }

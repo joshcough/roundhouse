@@ -5,6 +5,7 @@
 -- | Show in chat. Pure helpers and the view; the fetches live in Board.purs (pics...).
 module Component.ChatPictures
   ( Who(..)
+  , Back(..)
   , Pic
   , Page
   , Totals
@@ -82,10 +83,14 @@ type Totals = { mine :: Int, theirs :: Int }
 
 type Page = { pics :: Array Pic, more :: Boolean, totals :: Totals }
 
+-- | The chat was opened at one message from somewhere else (a picture, a to-do): the way back drawn over it.
+data Back = NoBack | BackToPictures | BackToTodo Int
+
+derive instance Eq Back
+
 -- | open: the lane shows the pictures. small: picture id -> object URL of the small one (or what ImagesHelpers.heldAs
 -- | reads: on its way, stopped, gone). failedAt: the last time the list did not come. viewing: what the
 -- | full-screen viewer was opened on ([]: it was opened from somewhere else). jumping: Show in chat is under way.
--- | back: the chat was opened at a picture's message, a way back is drawn over it.
 type State =
   { open :: Boolean
   , who :: Who
@@ -100,11 +105,11 @@ type State =
   , small :: Map String String
   , viewing :: Array Pic
   , jumping :: Boolean
-  , back :: Boolean
+  , back :: Back
   }
 
 none :: State
-none = { open: false, who: Everyone, query: "", pics: [], totals: { mine: 0, theirs: 0 }, more: false, loaded: false, loading: false, error: Nothing, failedAt: 0.0, small: M.empty, viewing: [], jumping: false, back: false }
+none = { open: false, who: Everyone, query: "", pics: [], totals: { mine: 0, theirs: 0 }, more: false, loaded: false, loading: false, error: Nothing, failedAt: 0.0, small: M.empty, viewing: [], jumping: false, back: NoBack }
 
 decodePage :: Json -> Maybe Page
 decodePage j = do

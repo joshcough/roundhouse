@@ -1,0 +1,3 @@
+- An opened to-do that came from the chat has a "Show in chat" button beside Reply. It opens the chat at that message, also weeks back, with "Back to to-do" over it; "message #n" is a link as well, and a message that is gone is said in words. A to-do's pictures now come right under its words (#3877).
+- A to-do made from a message (`--from-msg`) shows that message's pictures, as one made from a note does, and a picture passed again with `--image` shows once.
+- Opening the chat at a starred, found or linked message no longer slips back to where you were reading before.

@@ -56,5 +56,9 @@ export const land = id => () => {
   l.scrollTop += q.top - r.top - Math.max(12, (r.height - q.height) / 2);
   if (marked) marked.classList.remove("landed");
   clearTimeout(unmark); marked = b; b.classList.add("landed");
-  unmark = setTimeout(() => { b.classList.remove("landed"); marked = null; }, 6000);
+  const off = () => { // to-do #3877: marked for as long as the way back is over it
+    if (b.isConnected && document.querySelector(".pics-back")) { unmark = setTimeout(off, 1000); return; }
+    b.classList.remove("landed"); marked = null;
+  };
+  unmark = setTimeout(off, 6000);
 };

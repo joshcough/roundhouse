@@ -5,13 +5,15 @@
 // unread the button says, and what the bridge was told he has read (the app icon's badge counts from that).
 //   node board/tools/first-unread.mjs [port=24641] [out dir=first-unread-shots] [--check] [--only=<part of a name>] [--wide | --size=1376x1032]
 //   --bridge=<another checkout's tests/helpers/run-bridge.mjs>: walk that build instead (does it fail there?)
+//   --only=tap: only the button (to-do #3816): "12 new messages" brings the first unread one to the top, "Go to the end" the end
+//   --text=extraLarge (his size), --split (Work beside Chat), --relay (paired through relay-dev.mjs's relay; port+1 is the page)
 //   node board/tools/first-unread.mjs [port] --serve   (the seeded bridge alone, to walk by hand)
 import {spawn} from "node:child_process";
 import fs from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {launch} from "./shots.mjs";
+import {launch, pairRelay} from "./shots.mjs";
 import {pngOf} from "./seed.mjs";
 
 const args = process.argv.slice(2).filter(a => !a.startsWith("--"));
@@ -25,6 +27,13 @@ let child = null;
 process.on("exit", () => { try { if (child && child.exitCode === null) child.kill("SIGKILL"); } catch {} try { fs.rmSync(dir, {recursive: true, force: true}); } catch {} });
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => process.exit(1));
 
+const RELAY = process.argv.includes("--relay"), RELAY_DEV = fileURLToPath(new URL("./relay-dev.mjs", import.meta.url));
+const startRelay = () => new Promise((ok, bad) => { // the Mac on `port`, the page on `port`+1, its state inside `dir`
+  child = spawn(process.execPath, [RELAY_DEV, String(port)], {env: {...process.env, TMPDIR: dir}, stdio: ["ignore", "pipe", "pipe"]});
+  let text = ""; const t = setTimeout(() => bad(new Error("the relay did not start: " + text.slice(-400))), 40000);
+  const on = d => { text += d; if (/^page:/m.test(text)) { clearTimeout(t); setTimeout(ok, 1500); } };
+  child.stdout.on("data", on); child.stderr.on("data", on);
+});
 const startBridge = () => new Promise((ok, bad) => {
   child = spawn(process.execPath, [RUN, "--no-claude", "--web", "none", "--port", String(port), "--jobs-dir", jobs], {env: {...process.env, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"}, stdio: ["ignore", "pipe", "pipe"]});
   let text = ""; const t = setTimeout(() => bad(new Error("bridge did not start: " + text.slice(-400))), 15000);
@@ -42,30 +51,34 @@ async function say(kinds, {together = false} = {}) {
   const one = async kind => {
     const i = ++n; ids.push(i);
     const a = ["--say", text(kind, i), "--app", "chat"];
-    if (kind === "pic") { const f = path.join(dir, `p${i}.png`); fs.writeFileSync(f, pngOf(600 + i, 400)); a.push("--image", f); }
+    if (kind === "pic" || kind === "tall") { const f = path.join(dir, `p${i}.png`); fs.writeFileSync(f, kind === "tall" ? pngOf(600 + i, 1500) : pngOf(600 + i, 400)); a.push("--image", f); }
     await cli(...a);
   };
   if (together) await Promise.all(kinds.map(one)); else for (const k of kinds) await one(k);
   return ids;
 }
 const shorts = k => Array(k).fill("short");
-// what the bridge was told: how many of the notes are still unread by its mark
-const unreadOnBridge = () => {
+// what the bridge was told: the notes still unread by its mark (their numbers), and how many
+const unreadNotes = () => {
   const find = d => fs.readdirSync(d, {withFileTypes: true}).flatMap(e => e.isDirectory() ? find(path.join(d, e.name)) : [path.join(d, e.name)]);
-  const files = find(dir), j = f => { const p = files.find(x => path.basename(x) === f); try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return {}; } };
+  const files = find(dir), j = f => { const p = files.find(x => path.basename(x) === f && !x.includes("page-jobs")); try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return {}; } };
   const mark = (j("chat-read.json").apps || {}).chat || 0;
-  return (j("inbox.json").notes || []).filter(x => !x.routine && x.t > mark).length;
+  const old = files.filter(x => /\/archive\/inbox-[\d-]+\.jsonl$/.test(x) && !x.includes("page-jobs")).flatMap(x => fs.readFileSync(x, "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l))); // the live file keeps the last 200
+  return [...old, ...(j("inbox.json").notes || [])].filter(x => !x.routine && x.t > mark).sort((a, b) => a.t - b.t).map(x => +(/^Note (\d+):/.exec(x.text) || [])[1] || 0);
 };
+const unreadOnBridge = () => unreadNotes().length;
 
 async function main() {
-  await startBridge();
+  if (RELAY) process.env.TMPDIR = dir; // relay-dev.mjs and pairRelay meet over a file in the temp folder
+  await (RELAY ? startRelay() : startBridge());
   await say(shorts(24));
   if (process.argv.includes("--serve")) {
     console.log(`board: http://127.0.0.1:${port}/board/#/chat  (a new note: node ${RUN} --say "..." --app chat --port ${port})`);
     await new Promise(() => {});
   }
   fs.mkdirSync(out, {recursive: true});
-  const b = await launch(), ev = s => b.evalJs(s), url = `http://127.0.0.1:${port}/board/#/chat`;
+  const b = await launch(), ev = s => b.evalJs(s);
+  let url = `http://127.0.0.1:${port}/board/#/chat`;
   let holdPictures = 0;
   (async () => { // pictures as late as a scenario asks
     for (let seen = 0; !b.closed; await sleep(20)) for (; seen < b.events.length; seen++) {
@@ -81,21 +94,61 @@ async function main() {
   // what is on screen: each note's top and foot from the log's top, the log's height, the line, the button, the end's gap
   const look = () => ev(`(() => { const l = ${LOG}, r = l.getBoundingClientRect(), notes = {};
     for (const x of l.querySelectorAll(".bubble")) { const m = /Note (\\d+):/.exec(x.textContent || ""); if (m) { const q = x.getBoundingClientRect(); notes[m[1]] = [Math.round(q.top - r.top), Math.round(q.bottom - r.top)]; } }
-    const line = l.querySelector("#unread-line"), pill = document.querySelector('[data-testid="ai.chat.new"]');
+    const line = l.querySelector("#unread-line"), pill = document.querySelector(".new-pill");
     return {notes, h: Math.round(r.height), gap: Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), line: line ? line.textContent.trim() : null, lineTop: line ? Math.round(line.getBoundingClientRect().top - r.top) : null, pill: pill ? pill.textContent.trim() : null}; })()`);
+  const drawn = async i => { for (let k = 0; k < 100; k++) { if ((await look()).notes[i]) { await sleep(600); return; } await sleep(200); } }; // Note i has come (the relay is slower)
+  // his finger on the button, where it is on screen
+  const tapPill = async () => {
+    const at = await ev(`(() => { const p = document.querySelector(".new-pill"); if (!p) return null; const r = p.getBoundingClientRect(); return {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)}; })()`);
+    if (!at) return false;
+    await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]}); await sleep(60);
+    await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []}); return true;
+  };
   const shot = async name => { const s = await b.send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(path.join(out, name + ".png"), Buffer.from(s.data, "base64")); };
   // his finger drags the log by dy (down the page: positive), a few px a frame as a real one
-  const drag = async dy => {
+  const drag = async (dy, most = 1000) => {
     const at = await ev(`(() => { const r = ${LOG}.getBoundingClientRect(); return {x: Math.round(r.left + r.width - 12), y: Math.round(r.top + r.height / 2)}; })()`);
     await b.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [at]});
-    const steps = Math.max(4, Math.ceil(Math.abs(dy) / 60));
+    const steps = Math.min(most, Math.max(4, Math.ceil(Math.abs(dy) / 60)));
     for (let i = 0; i < steps; i++) { await ev(`(${LOG}.scrollTop += ${dy / steps}, true)`); await sleep(20); }
     await b.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
     await sleep(500);
   };
-  const pressNewest = () => ev(`(() => { const p = document.querySelector('[data-testid="ai.chat.new"], [data-testid="ai.chat.back"]'); if (p) p.click(); return !!p; })()`);
+  // the button that says "new messages": the first unread one to the top, its line over it, and it holds there; then
+  // "Go to the end" does that and nothing passed on the way counts as read
+  const tapFirst = async (name, {hold = 1500, count = 0, back = false} = {}) => { // back: from the end, where he saw the last ones
+    let v = await look(); const left = unreadNotes(), first = left[0], pill0 = v.pill;
+    ok(name, `the button says how many are new${count ? ` (${count})` : ""}`, /new message/i.test(v.pill || "") && (!count || v.pill.includes(String(count))), {pill: v.pill, left: left.length, first: v.notes[first]});
+    await shot(name.replace(/\W+/g, "-") + "-before");
+    await tapPill(); await sleep(900); v = await look(); await shot(name.replace(/\W+/g, "-"));
+    const top = v.notes[first];
+    ok(name, `a tap brings the first unread message (Note ${first}) to the top`, top && near(top[0], 0, 130), {top, gap: v.gap, h: v.h});
+    const said = +(/^\d+/.exec(pill0 || "") || [1])[0], lineN = +(/\d+/.exec(v.line || "") || [0])[0];
+    ok(name, "the line says the number the button said", said === lineN, {button: pill0, line: v.line});
+    ok(name, "the New line is over it", v.line !== null && top && v.lineTop > -1 && v.lineTop < top[0] && top[0] - v.lineTop < 100, {line: v.line, at: v.lineTop, top});
+    const tops = []; for (let t = 0; t < hold; t += 250) { await sleep(250); tops.push(((await look()).notes[first] || [NaN])[0]); }
+    ok(name, "and it stays there", top && tops.every(t => Math.abs(t - top[0]) <= 3), {was: top, tops});
+    v = await look();
+    const below = left.filter(i => v.notes[i] && v.notes[i][0] > v.h).length;
+    ok(name, "those below the screen are still unread", back || unreadOnBridge() >= below, {below, left: unreadOnBridge()});
+    return {first, below, left};
+  };
+  const tapEnd = async (name, {below}) => {
+    let v = await look();
+    ok(name, 'then the button says "Go to the end"', /^Go to the end/.test(v.pill || ""), {pill: v.pill, gap: v.gap});
+    const before = unreadOnBridge(); await tapPill(); await sleep(2200); v = await look(); await shot(name.replace(/\W+/g, "-") + "-end");
+    ok(name, "a second tap goes to the end", v.gap <= 2, v.gap);
+    const onScreen = Object.values(v.notes).filter(t => t[1] > 0).length;
+    ok(name, "what it passed is still unread", below <= onScreen || unreadOnBridge() >= before - 1, {before, below, onScreen, left: unreadOnBridge()});
+    return v;
+  };
+  const pressNewest = () => ev(`(() => { const p = document.querySelector(".new-pill, .back-pill"); if (p) p.click(); return !!p; })()`);
   // everything read, the chat at its end
-  const caughtUp = async () => { await close(); await open(); await sleep(2500); await pressNewest(); await drag(6000); await sleep(1500); await close(); await open(); await sleep(2000); };
+  const caughtUp = async () => {
+    await close(); await open(); await sleep(2500);
+    for (let i = 0; i < 4 && (i === 0 || unreadOnBridge() > 0); i++) { await pressNewest(); await sleep(700); if (unreadOnBridge() > 0 && (await look()).gap <= 2) { await pressNewest(); await sleep(700); } await drag((await look()).gap + 400, 40); await sleep(1500); }
+    await close(); await open(); await sleep(2000);
+  };
   const fails = [];
   const ok = (name, what, yes, saw) => { console.log(`${yes ? "ok  " : "FAIL"} ${name}: ${what}${yes ? "" : "  saw " + JSON.stringify(saw)}`); if (!yes) fails.push(name + ": " + what); };
   const near = (v, lo, hi) => v !== null && v !== undefined && v >= lo && v <= hi;
@@ -111,7 +164,7 @@ async function main() {
       const v = await look(); await shot("background");
       landed(name, v, ids[0], 12);
       ok(name, "those below are still unread on the bridge", near(unreadOnBridge(), 1, 11), unreadOnBridge());
-      ok(name, "the button says how many are below", v.pill !== null && v.pill.includes(String(unreadOnBridge())), {pill: v.pill, unread: unreadOnBridge()});
+      ok(name, "he is at the first one: the button goes to the end", /^Go to the end/.test(v.pill || ""), {pill: v.pill, unread: unreadOnBridge()});
       await drag(6000); await sleep(1800);
       ok(name, "read to the end: none left", unreadOnBridge() === 0 && (await look()).pill === null, {left: unreadOnBridge()});
       const at = (await look()).notes[ids[11]][0];
@@ -155,8 +208,8 @@ async function main() {
       const later = await say(shorts(1)); await sleep(4000);
       const w = await look();
       ok(name, "another one after it moves nothing", w.notes[later[0]] && Math.abs(w.notes[long][0] - v.notes[long][0]) <= 3, w.notes[long]);
-      await pressNewest(); await sleep(1800); v = await look();
-      ok(name, "the button jumps to the newest and marks them read", v.gap <= 2 && v.pill === null && unreadOnBridge() === 0, {gap: v.gap, left: unreadOnBridge()});
+      await pressNewest(); await sleep(1800); await drag((await look()).gap + 100); await sleep(1500); v = await look();
+      ok(name, "read down to the newest: none left", v.gap <= 2 && v.pill === null && unreadOnBridge() === 0, {gap: v.gap, left: unreadOnBridge()});
     },
     async "scrolled up"(name) {
       await caughtUp(); await drag(-900);
@@ -187,8 +240,8 @@ async function main() {
     },
     async "read on another device"(name) {
       await caughtUp(); const old = await ev(`Object.keys(localStorage).filter(k => k.includes("seenNoteT")).map(k => [k, localStorage.getItem(k)])`);
-      await say(shorts(12)); await sleep(3500); await pressNewest(); await sleep(1800); await close(); // read here = read on the bridge
-      await b.send("Page.navigate", {url: `http://127.0.0.1:${port}/board/icon.png`}); await sleep(300);
+      await say(shorts(12)); await sleep(3500); await drag(9000); await sleep(1800); await close(); // read here = read on the bridge
+      await b.send("Page.navigate", {url: new URL(url).origin + "/board/icon.png"}); await sleep(300);
       await ev(`(${JSON.stringify(old)}.forEach(([k, v]) => localStorage.setItem(k, v)), true)`); // this device's own mark is the old one
       await open(); await sleep(3500);
       const v = await look();
@@ -218,13 +271,112 @@ async function main() {
       ok(name, "back at the end, both are", unreadOnBridge() === 0, unreadOnBridge());
     },
   };
+  // to-do #3816: he comes back and taps the button
+  Object.assign(scenarios, {
+    async "tap: asleep in the middle"(name) {
+      await caughtUp(); await drag(-1500); await sleep(500); await vis("hidden"); await say(shorts(14)); await vis("visible"); await sleep(4500);
+      await tapEnd(name, await tapFirst(name, {count: 14}));
+      const v = await look();
+      ok(name, "at the end the button leads back up to the ones he skipped", /new message/i.test(v.pill || "") && /↑/.test(v.pill), v.pill);
+      ok(name, "and it covers nothing of the newest message", await ev(`(() => { const p = document.querySelector(".new-pill").getBoundingClientRect(), bs = [...${LOG}.querySelectorAll(".bubble")], q = bs[bs.length - 1].getBoundingClientRect(); return p.bottom < q.top; })()`), null);
+      await vis("hidden"); await sleep(700); await vis("visible"); await sleep(4000);
+      ok(name, "away and back with nothing newer: he is still at the end", (await look()).gap <= 2, (await look()).gap);
+      await tapFirst(name + ", again", {back: true});
+      ok(name, "and the way to the end is still there", /^Go to the end/.test(await ev(`(document.querySelector(".new-pill, .back-pill") || {}).textContent || ""`)), null);
+    },
+    async "tap: asleep at the end"(name) { // it wakes at the first unread one: the button must say what is left to do
+      await caughtUp(); await vis("hidden"); const ids = await say(shorts(14)); await vis("visible"); await sleep(4500);
+      const v = await look(); landed(name, v, ids[0], 14);
+      await tapEnd(name, {below: ids.filter(i => v.notes[i][0] > v.h).length});
+    },
+    async "tap: opened fresh, left in the middle"(name) {
+      await caughtUp(); await drag(-1500); await sleep(1200); await close(); await say(shorts(14)); await open(); await sleep(4500);
+      const v = await look();
+      if (/new message/i.test(v.pill || "")) await tapFirst(name); else landed(name, v, n - 13, 14);
+      await drag(-1600); await sleep(800); await tapEnd(name, await tapFirst(name + ", scrolled up"));
+    },
+    async "tap: after another tab"(name) {
+      await caughtUp(); await drag(-1500); await sleep(800); await chatTab("todos"); await say(shorts(14)); await sleep(3500); await chatTab("chat"); await sleep(1500);
+      await tapEnd(name, await tapFirst(name, {count: 14}));
+    },
+    async "tap: sixty"(name) {
+      await caughtUp(); await drag(-1500); await sleep(500); await vis("hidden"); await say(shorts(60)); await vis("visible"); await sleep(5000);
+      await tapEnd(name, await tapFirst(name, {count: 60}));
+    },
+    async "tap: more than a page"(name) { // 200 rows a page: the first unread one is not in the newest answer
+      await caughtUp(); await drag(-1500); await sleep(500); await vis("hidden"); await say(shorts(230)); await vis("visible"); await sleep(6000);
+      await tapEnd(name, await tapFirst(name, {count: 230}));
+    },
+    async "tap: the link lost meanwhile"(name) { // never hidden: the polls just stopped, and more than a page came
+      await caughtUp(); await drag(-1500); await sleep(500);
+      await b.send("Network.enable"); await b.send("Network.emulateNetworkConditions", {offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+      await say(shorts(230));
+      await b.send("Network.emulateNetworkConditions", {offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1}); await sleep(16000);
+      await tapFirst(name, {count: 230});
+    },
+    async "tap: late tall pictures"(name) {
+      await caughtUp(); await drag(-1500); await sleep(500); await vis("hidden"); holdPictures = 3500;
+      await say(["pic", "short", "tall", "tall", "short", "tall", ...shorts(8)]); await vis("visible"); await sleep(3000);
+      const r = await tapFirst(name, {hold: 6000}); await tapEnd(name, r); holdPictures = 0;
+    },
+    async "tap: pictures above it"(name) { // read ones above, not loaded, come while he reads the first unread one
+      await caughtUp(); await say(["tall", "tall", "tall"]); await caughtUp(); await drag(-1500); await sleep(600); await close(); await say(shorts(14)); holdPictures = 3500;
+      await open(); await sleep(1500); await drag(-900); await sleep(300); await tapFirst(name, {hold: 6000}); holdPictures = 0;
+    },
+    async "tap: part of them read"(name) { // the line stands over the first of the pile; he has read on since
+      await caughtUp(); await vis("hidden"); const ids = await say(shorts(40)); await vis("visible"); await sleep(4500);
+      await drag(900); await sleep(1600); await drag(-1700); await sleep(1300);
+      const left = unreadOnBridge();
+      ok(name, "some are read, some not", left > 3 && left < 40, {left, ids: ids.length});
+      await tapEnd(name, await tapFirst(name, {count: left}));
+    },
+    async "tap: part read on another device"(name) {
+      await caughtUp(); await drag(-1500); await sleep(800);
+      const old = await ev(`Object.keys(localStorage).filter(k => k.includes("seenNoteT")).map(k => [k, localStorage.getItem(k)])`);
+      await vis("hidden"); await say(shorts(40)); await vis("visible"); await sleep(4500); await pressNewest(); await sleep(900); await drag(1500); await sleep(1600); const left = unreadOnBridge(); await close();
+      await b.send("Page.navigate", {url: new URL(url).origin + "/board/icon.png"}); await sleep(300);
+      await ev(`(${JSON.stringify(old)}.forEach(([k, v]) => localStorage.setItem(k, v)), true)`);
+      await open(); await sleep(4000);
+      ok(name, "some were read there", left > 3 && left < 40 && unreadOnBridge() <= left, {left, now: unreadOnBridge()});
+      await drag(-1700); await sleep(800); await tapEnd(name, await tapFirst(name));
+    },
+    async "tap: more come while he looks"(name) {
+      await caughtUp(); await drag(-1500); await sleep(500); await vis("hidden"); await say(shorts(14)); await vis("visible"); await sleep(4500);
+      const r = await tapFirst(name), at = (await look()).notes[r.first][0];
+      await drawn((await say(shorts(3)))[2]);
+      const v = await look();
+      ok(name, "nothing moves", Math.abs(v.notes[r.first][0] - at) <= 3, {at, now: v.notes[r.first]});
+      ok(name, "the line counts them", (v.line || "").includes("17"), v.line);
+      await tapEnd(name, r);
+    },
+    async "tap: some land as he goes to the end"(name) {
+      await caughtUp(); await drag(-1500); await sleep(500); await vis("hidden"); const ids = await say(shorts(14)), woke = Date.now(); await vis("visible"); await drawn(ids[13]); console.log(`     drawn ${Date.now() - woke} ms after he came back`); await sleep(1000);
+      await tapFirst(name); const coming = say(shorts(2)); await tapPill(); await drawn((await coming)[1]); await sleep(1500);
+      const v = await look();
+      ok(name, "he is at the end, with them on screen", v.gap <= 2, {gap: v.gap, pill: v.pill, line: v.line});
+      ok(name, "the ones he passed are still unread", unreadOnBridge() > 2, unreadOnBridge());
+    },
+    async "tap: they all fit"(name) { // two short ones just under what he sees: one tap, and that is all
+      await caughtUp(); await drag(-1500); await sleep(500); await drawn((await say(shorts(2)))[1]); await tapPill(); await sleep(2500);
+      const v = await look();
+      ok(name, "both on screen, read, no button", v.gap <= 2 && v.pill === null && unreadOnBridge() === 0, {gap: v.gap, pill: v.pill, left: unreadOnBridge()});
+    },
+  });
   const own = /^--size=(\d+)x(\d+)$/.exec(process.argv.find(a => a.startsWith("--size=")) || "");
   const size = own ? [+own[1], +own[2]] : process.argv.includes("--wide") ? [1024, 1366] : [390, 844];
   try {
     await b.send("Fetch.enable", {patterns: [{urlPattern: "*/v1/images/*", requestStage: "Response"}, {urlPattern: "*/v1/shots/*", requestStage: "Response"}]});
     await b.send("Emulation.setDeviceMetricsOverride", {width: size[0], height: size[1], deviceScaleFactor: 2, mobile: true});
     await b.send("Emulation.setTouchEmulationEnabled", {enabled: true, maxTouchPoints: 5});
-    for (const [name, f] of Object.entries(scenarios)) if (name.includes(only)) try { await f(name); } catch (e) { ok(name, "ran", false, String(e).slice(0, 300)); }
+    if (RELAY) url = (await pairRelay(b, port + 1, port, {width: size[0], height: size[1]})).replace(/#.*$/, "") + "#/chat";
+    const pref = (/^--text=(\w+)$/m.exec(process.argv.find(a => a.startsWith("--text=")) || "") || [])[1], split = process.argv.includes("--split");
+    if (pref || split) {
+      if (!RELAY) { await b.send("Page.navigate", {url}); await sleep(1500); }
+      const lanes = {v: 1, order: ["chat", "agents", "todos", "mrs"], hidden: ["todos", "mrs"], widths: {}, last: null};
+      await ev(`(${pref ? `localStorage.setItem("board.textSize", ${JSON.stringify(pref)}),` : ""} ${split ? `localStorage.setItem("board.chat", "1"), localStorage.setItem("board.lanes", ${JSON.stringify(JSON.stringify(lanes))}),` : ""} true)`);
+      await close();
+    }
+    for (const [name, f] of Object.entries(scenarios)) if (name.includes(only) && !(split && /another tab$/.test(name))) try { await f(name); } catch (e) { ok(name, "ran", false, String(e).slice(0, 300)); }
   } finally { b.closed = true; await b.close(); }
   console.log(fails.length ? `${fails.length} FAILED` : "all ok");
   process.exit(fails.length && process.argv.includes("--check") ? 1 : 0);

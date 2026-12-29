@@ -5,7 +5,7 @@ module Test.UnreadSpec where
 import Prelude
 
 import Bridge.Types.Thread (ThreadRow(..))
-import Component.Unread (advance, arrive, finished, floorIds, leave, liveKey, startLine, unread, withLines)
+import Component.Unread (At(..), Pill(..), advance, arrive, finished, floorIds, gapBelow, leave, lineAt, liveKey, pill, pillFace, startLine, started, unread, withLines)
 import Data.Maybe (Maybe(..))
 import Data.Tuple (Tuple(..), fst)
 import Test.Spec (Spec, describe, it)
@@ -14,6 +14,8 @@ import Test.Spec.Assertions (shouldEqual)
 foreign import onScreen :: { items :: Array { id :: String, top :: Number, foot :: Number }, st :: Number, from :: Number, h :: Number } -> Array String
 
 foreign import atEnd :: { gap :: Number, since :: Number, now :: Number } -> Boolean
+
+foreign import placed :: { top :: Number, foot :: Number, h :: Number, next :: Boolean } -> String
 
 noteOf :: Boolean -> Int -> Number -> ThreadRow
 noteOf routine id t = Note { id, t, from: "terminal", text: "n", routine, reaction: Nothing, images: [], replyTo: Nothing, starred: false }
@@ -72,3 +74,37 @@ spec = describe "To-do #2726: unread messages in the chat" do
     atEnd { gap: 0.0, since: 1000.0, now: 1200.0 } `shouldEqual` false
     atEnd { gap: 3.0, since: 1000.0, now: 9000.0 } `shouldEqual` false
     atEnd { gap: 0.0, since: -1.0, now: 9000.0 } `shouldEqual` false
+  it "the button (to-do #3816): the first unread one, then the end; at the end it leads back up to what he went past" do
+    let b end at n = pill { finding: false, end, at, n }
+    let is a x = (a == x) `shouldEqual` true
+    b false Below 12 `is` Just (ToFirst Below 12)
+    b false Here 12 `is` Just ToEnd
+    b true Here 1 `is` Nothing -- it is on screen with the end: a moment and it is read
+    b true Above 9 `is` Just (ToFirst Above 9)
+    b false Above 9 `is` Just (ToFirst Above 9)
+    b false Below 0 `is` Nothing
+    pill { finding: true, end: false, at: Below, n: 3 } `is` Just Finding
+    map pillFace [ ToFirst Below 12, ToFirst Above 1, ToEnd ] `shouldEqual` [ { words: "12 new messages", arrow: "↓" }, { words: "New message", arrow: "↑" }, { words: "Go to the end", arrow: "↓" } ]
+  it "where the first unread one is: at the top half it is here, under that it is below, unless he is reading down to it" do
+    let at top foot next = placed { top, foot, h: 500.0, next }
+    at 36.0 120.0 false `shouldEqual` "here"
+    at (-900.0) 2000.0 false `shouldEqual` "here"
+    at 400.0 480.0 false `shouldEqual` "below"
+    at 520.0 600.0 true `shouldEqual` "here"
+    at (-300.0) (-20.0) false `shouldEqual` "above"
+  it "a tap puts the line over the first one he has not read, and only there" do
+    let l1 = startLine (unread 1.0 rows) []
+    started (unread 1.0 rows) l1 `shouldEqual` false
+    started (unread 2.0 rows) l1 `shouldEqual` true
+    lineAt [] (unread 1.0 rows) l1 `shouldEqual` l1
+    map _.key (lineAt [] (unread 2.0 rows) l1) `shouldEqual` [ "n4" ]
+    map _.n (lineAt [] (unread 2.0 rows) l1) `shouldEqual` [ 2 ]
+    map _.n (lineAt [ "row-note-5" ] (unread 2.0 rows) l1) `shouldEqual` [ 1 ] -- one he saw at the end
+    lineAt [] [] l1 `shouldEqual` l1
+  it "rows missing between what is drawn and a newer answer" do
+    let g = { from: 500.0, newest: 600.0, gap: 0.0, fresh: false, more: true }
+    gapBelow g `shouldEqual` 0.0
+    gapBelow g { newest = 400.0 } `shouldEqual` 500.0
+    gapBelow g { gap = 300.0 } `shouldEqual` 300.0 -- one from before, not filled yet
+    gapBelow g { fresh = true } `shouldEqual` 500.0
+    gapBelow g { newest = 400.0, more = false } `shouldEqual` 0.0

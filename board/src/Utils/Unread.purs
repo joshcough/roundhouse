@@ -1,11 +1,15 @@
 -- | To-do #2726: what of the chat's unread messages was really on screen, and the place the log is held at so it never
 -- | scrolls past them (Utils/Unread.js).
 module Utils.Unread
-  ( bindUnread
+  ( aimed
+  , bindUnread
   , clearFloor
   , floorRead
   , inMiddleOf
+  , justPut
+  , placeOf
   , setFloor
+  , skipping
   , stillThere
   , steady
   , touched
@@ -31,6 +35,19 @@ foreign import floorRead :: Effect Unit
 
 -- | The log was put at unread messages and he has not touched the page since.
 foreign import stillThere :: Effect Boolean
+
+-- | The same, and it was put there a moment ago (10 s): the place may still be put right.
+foreign import justPut :: Effect Boolean
+
+-- | To-do #3816: where the message with this page id is from what he sees: "here", "above" or "below". `started`: he has
+-- | read some of the pile, so the next one just under what he sees is "here" too.
+foreign import placeOf :: String -> Boolean -> Effect String
+
+-- | "Go to the end": being at the end no longer means all of it was seen, until he goes back to the first unread one.
+foreign import skipping :: Boolean -> Effect Unit
+
+-- | The log was just put somewhere by a button of his: the scroll event of it is not his scroll (it passed nothing).
+foreign import aimed :: Effect Unit
 
 -- | He has touched the page (a press, a wheel, a key) since it opened.
 foreign import touched :: Effect Boolean

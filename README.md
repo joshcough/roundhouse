@@ -42,7 +42,7 @@ Claude's Bash tool has no terminal, so it cannot answer the installer's question
 
 ### Let Roundhouse answer my apps
 
-An app on this Mac (Night Roll, for example) can ask Claude through Roundhouse. That is off until your user wants it,
+An app on this Mac can ask Claude through Roundhouse. That is off until your user wants it,
 because it uses their Claude plan. Claude, do this: run the installer once more with `--answer-apps` (a first install can
 have it at once): `install.sh --answer-apps --dry-run`, show your user what changes, and after they OK it the same with
 `--yes` instead of `--dry-run`. Its port and everything else stay as they are. Then the app's "Use this Mac" connects. Claude

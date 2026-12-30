@@ -51,7 +51,7 @@ public enum ThisMac {
 /// (`AccountsHost`): one that cannot (a shop build) never names it, and then these words are not in its file. That holds because `standard`
 /// and the init that takes it are `@_alwaysEmitIntoClient`: compiled into the app that calls them, not into this package. (The linker
 /// can't do it: Xcode joins a package into one object file in which every public name is kept.) So every word about installing
-/// Roundhouse belongs in here. night-roll-ipad's tools/check-release.sh looks for them in the app that is sold.
+/// Roundhouse belongs in here. An app's own release check can look for them in the build it sells.
 public struct RoundhouseSetUp: Sendable {
     var page: URL
     /// The steps on a Mac where it does not run, and what to do once the words are copied.

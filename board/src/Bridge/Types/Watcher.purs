@@ -37,6 +37,7 @@ module Bridge.Types.Watcher
 
 import Prelude
 
+import Bridge.Types.Origins (Origins, decodeOrigins)
 import Bridge.Types.CodeHost (CodeHost, decodeCodeHost)
 import Data.Argonaut.Core (Json, jsonNull)
 import Data.Array (mapMaybe, sortBy)
@@ -102,14 +103,14 @@ decodeWatchers j = maybe [] (\o -> sortWatchers (mapMaybe decodeWatcher (arr o "
 -- | Plan lane has anything to show there (the Stories watcher works with it). Nothing: an older bridge.
 -- | dismissedFinished (to-do #1039): the ids of Just finished rows he sent away with Dismiss (kept a day); an older bridge: none.
 -- | hiddenTabs (to-do #1007): the lanes' slugs he hid on this bridge ("Hide this tab"); an older bridge: none.
-type BridgeHost = { id :: String, label :: String, plan :: Boolean, hiddenTabs :: Array String, dismissedFinished :: Array String }
+type BridgeHost = { id :: String, label :: String, plan :: Boolean, hiddenTabs :: Array String, origins :: Origins, dismissedFinished :: Array String }
 
 decodeBridgeHost :: Json -> Maybe BridgeHost
 decodeBridgeHost j = do
   o <- obj j
   h <- field o "host" >>= obj
   id <- str h "id"
-  pure { id, label: strOr id h "label", plan: boolOr true h "plan", hiddenTabs: strs h "hiddenTabs", dismissedFinished: strs h "dismissedFinished" }
+  pure { id, label: strOr id h "label", plan: boolOr true h "plan", hiddenTabs: strs h "hiddenTabs", origins: decodeOrigins h, dismissedFinished: strs h "dismissedFinished" }
 
 type CiSettings =
   { on :: Boolean

@@ -5,6 +5,7 @@
 // Pure functions only, so tests call them directly.
 
 import {withoutShotFrom} from "./shot-lines.mjs";
+import {cleanName} from "../views/origin.mjs";
 
 export const REPEAT_WINDOW_MS = 24 * 3600 * 1000;
 export const REPEAT_MIN_WORDS = 3; // "ok", "yes please": short texts repeat all the time and mean nothing by it
@@ -70,5 +71,7 @@ export function handDevice(origin) {
 export function deviceLine(m, env = process.env) {
   if (m && m.tap === true) return ""; // a button's message names the app and the device itself
   const dev = handDevice(m && m.origin);
-  return dev && installAsk(m.text, env) ? `DEVICE: sent from ${dev}; "the app" means Roundhouse on that device.` : "";
+  if (!dev || !installAsk(m.text, env)) return "";
+  const app = cleanName(m.origin.appName, 40); // story #625: the app he wrote it in; an older one does not say
+  return `DEVICE: sent from ${app ? app + " on " : ""}${dev}; "the app" means ${app || "Roundhouse"} on that device.`;
 }

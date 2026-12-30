@@ -19,7 +19,7 @@ o :: Outgoing
 o = { key: 1, text: "ship it", words: "ship it", pics: 0, reply: Nothing, answers: Nothing, chip: Nothing, qid: Nothing, capture: false, at: 1000.0, tries: 0, nextAt: 0.0, error: Nothing, inFlight: false }
 
 mine :: Int -> Number -> String -> ThreadRow
-mine id t text = Msg { id, t, text, device: Nothing, receivedAt: Just t, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
+mine id t text = Msg { from: Nothing, id, t, text, device: Nothing, receivedAt: Just t, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
 
 spec :: Spec Unit
 spec = describe "Send queues (#1999)" do

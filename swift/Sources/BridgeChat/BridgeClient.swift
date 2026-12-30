@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import SystemConfiguration
+#endif
 
 /// This install's id for the bridge (#1189): made once, kept in UserDefaults.standard, sent as `x-nr-device` on every request. The
 /// bridge echoes it on a Worker message it hands to a song's chat, and `ChatForwards.isMine` runs only the ones this device sent —
@@ -33,6 +36,65 @@ public enum BridgeDevice {
     static func kind(model: String, onMac: Bool) -> String? {
         onMac ? "Mac" : model.hasPrefix("iPad") ? "iPad" : model.hasPrefix("iPhone") ? "iPhone" : nil
     }
+
+    /// This device's own name (story #625), so a message says which of two Macs or phones it came from: on a Mac the name in
+    /// System Settings, else the host name (iOS keeps the name its owner gave out of `UIDevice.name`). nil: it has none to say.
+    public static let name: String? = {
+        #if os(macOS)
+        if let s = SCDynamicStoreCopyComputerName(nil, nil) as String?, let n = ownName(s) { return n }
+        #endif
+        var buf = [CChar](repeating: 0, count: 256)
+        if gethostname(&buf, buf.count - 1) == 0, let n = ownName(String(cString: buf)) { return n }
+        return ownName(ProcessInfo.processInfo.hostName)
+    }()
+    /// "localhost" and an address name no device.
+    static func ownName(_ s: String) -> String? {
+        let n = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        let v4 = n.contains(".") && n.allSatisfy { $0.isNumber || $0 == "." }, v6 = n.contains("::") || n.filter { $0 == ":" }.count > 2
+        if n.isEmpty || n.lowercased().hasPrefix("localhost") || v4 || v6 { return nil }
+        return String(n.prefix(60))
+    }
+}
+
+/// The app as its icon names it, a test version too ("Tune Lab Dev"), and its version "1.2 (34)" (story #625): sent with
+/// a chat message, so it says where it was written and a bug report names its version. An app extension is its app.
+public enum BridgeApp {
+    public static let name: String? = name(bundle)
+    public static let version: String? = version(bundle)
+
+    static let bundle: Bundle = {
+        let b = Bundle.main
+        guard b.bundleURL.pathExtension == "appex" else { return b }
+        var u = b.bundleURL
+        while u.pathExtension != "app", u.pathComponents.count > 1 { u.deleteLastPathComponent() }
+        return Bundle(url: u) ?? b
+    }()
+    static func name(_ b: Bundle) -> String? {
+        for k in ["CFBundleDisplayName", "CFBundleName"] {
+            if let s = b.object(forInfoDictionaryKey: k) as? String, !s.trimmingCharacters(in: .whitespaces).isEmpty { return String(s.prefix(40)) }
+        }
+        return nil
+    }
+    static func version(_ b: Bundle) -> String? {
+        version(short: b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, build: b.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+    }
+    static func version(short: String?, build: String?) -> String? {
+        guard let short, !short.isEmpty else { return build.flatMap { $0.isEmpty ? nil : $0 } }
+        guard let build, !build.isEmpty, build != short else { return short }
+        return "\(short) (\(build))"
+    }
+}
+
+/// What a chat message says of where it was written: with POST /v1/terminal alone, the direct road's headers (percent-encoded:
+/// a name may hold any letter) and the relay's sealed fields. A device's name goes to its owner's bridge and nowhere else.
+enum MessageOrigin {
+    static let path = "/v1/terminal"
+    static func isMessage(_ method: String, _ path: String) -> Bool { method == "POST" && path == Self.path }
+    static func fields(app: String? = BridgeApp.name, version: String? = BridgeApp.version, device: String? = BridgeDevice.name) -> [String: String] {
+        ["appName": app, "appVersion": version, "deviceName": device].compactMapValues { $0 }
+    }
+    static let headers = ["appName": "x-nr-app-name", "appVersion": "x-nr-app-version", "deviceName": "x-nr-device-name"]
+    static func headerValue(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? "" }
 }
 
 public final class BridgeClient: Sendable {
@@ -79,6 +141,9 @@ public final class BridgeClient: Sendable {
         r.setValue(config.appId, forHTTPHeaderField: "x-nr-app")
         r.setValue(BridgeDevice.id, forHTTPHeaderField: "x-nr-device")   // this install's own id: a Worker message handed to a song chat (#1189) runs on the device that sent it, alone
         if let k = BridgeDevice.kind { r.setValue(k, forHTTPHeaderField: BridgeDevice.kindHeader) }   // iPad, iPhone or Mac: the device's name need not say it (#3047)
+        if MessageOrigin.isMessage(method, path) {   // story #625; an older bridge does not read them
+            for (k, v) in MessageOrigin.fields() { if let h = MessageOrigin.headers[k] { r.setValue(MessageOrigin.headerValue(v), forHTTPHeaderField: h) } }
+        }
         if let k = BridgeAppKey.key(for: config.baseURL) { r.setValue(k, forHTTPHeaderField: BridgeAppKey.header) }   // this app's own proof that a tap is his (bridge/actor.mjs; AppKey.swift)
         if let job { r.setValue(job, forHTTPHeaderField: "x-nr-job") }
         if let t = config.token, !t.isEmpty { r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }

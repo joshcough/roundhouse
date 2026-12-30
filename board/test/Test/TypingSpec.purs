@@ -22,7 +22,7 @@ read :: Marks
 read = delivered { readAt = Just 1200.0 }
 
 msg :: Marks -> Maybe String -> ThreadRow
-msg m reaction = Msg { id: 7, t: 1000.0, text: "is it signed?", device: Just "board", receivedAt: m.receivedAt, deliveredAt: m.deliveredAt, readAt: m.readAt, reaction, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
+msg m reaction = Msg { from: Nothing, id: 7, t: 1000.0, text: "is it signed?", device: Just "board", receivedAt: m.receivedAt, deliveredAt: m.deliveredAt, readAt: m.readAt, reaction, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
 
 -- | #1554: read with no words back (`--read n --no-reply`)
 readNoReply :: ThreadRow

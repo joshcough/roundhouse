@@ -191,6 +191,8 @@ extension PhoneRelayTests {
         _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{\"text\":\"hi\"}")
         XCTAssertEqual(seen[2]["body"] as? String, "{\"text\":\"hi\"}"); XCTAssertEqual(seen[2]["method"] as? String, "POST")
         XCTAssertEqual(seen[2]["deviceKind"] as? String, "Mac", "to-do #3047: a send says what this device is"); XCTAssertNil(seen[0]["deviceKind"], "a read does not")
+        XCTAssertEqual(seen[2]["deviceName"] as? String, BridgeDevice.name, "story #625: a message names its device, sealed"); XCTAssertNil(seen[0]["deviceName"])
+        XCTAssertEqual(seen[2]["appName"] as? String, BridgeApp.name)
         mode = "silent"; link.rpcTimeout = 0.2
         do { _ = try await link.rpc(method: "GET", path: "/v1/status", app: "chat", body: nil); XCTFail("no answer") } catch { XCTAssertEqual(error as? PhoneRelay.Failure, .timedOut) }
 

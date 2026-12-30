@@ -59,6 +59,7 @@ module Bridge.MonadBridge
   , pacePost
   , pacingPost
   , pacingPostBody
+  , originsPost
   , tabsPost
   , storyOrderPost
   , todoOrderPost
@@ -361,6 +362,11 @@ pacingPostBody = postJson "../v1/pacing"
 
 addonPost :: forall m. MonadBridge m => String -> String -> Json -> m (Either ApiError Json)
 addonPost id action body = postJson ("../v1/addons/" <> id <> (if action == "" then "" else "/" <> action)) body
+
+-- | Story #625: one change to where his messages come from (POST /v1/board/origins {device, name} or {app, only}); every
+-- | board on the bridge reads it back on GET /v1/watchers (host.origins).
+originsPost :: forall m. MonadBridge m => Json -> m (Either ApiError Json)
+originsPost = postJson "../v1/board/origins"
 
 -- | To-do #1007: the tabs he hides on this bridge, the whole list (POST /v1/board/tabs {hidden: [slug, ...]}); every
 -- | board on the bridge reads it back on GET /v1/watchers (host.hiddenTabs).

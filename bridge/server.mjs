@@ -388,7 +388,7 @@ import {cliParse, cliHelp, cliWords, CliError} from "./cli.mjs";
 import {todoRefRefusal, todoReplyArg, rowText} from "./todorefs.mjs";
 import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
-import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, deviceKindOf, DEVICE_KIND_HEADER, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
+import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, originOf, originWith, saidOf, APP_NAME_HEADER, APP_VERSION_HEADER, DEVICE_NAME_HEADER, deviceKindOf, DEVICE_KIND_HEADER, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appNativeRelayRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
 import {confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN, runCodeEntry} from "./macconfirm.mjs";
 import {relayUrl, createPhoneRelay, adminCheck, answerSigText, promptHash, PHONE_TTL_MS, rpcCheck, rpcReplies, rpcAssembler, RPC_RESPONSE_MAX, RPC_MAX_CHUNKS, rpcAnswerMax, PROTOCOL, changeWatch, watchBook, lanUrls, bridgeId} from "./phonerelay.mjs";
 import {createAddons, ADDONS_BODY_MAX, LOCAL_ADDONS_DIR} from "./addons.mjs";
@@ -425,6 +425,7 @@ import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX, JIRA_KE
 import {storiesLoad, storiesSave, storiesSync, storiesView, storiesText, storiesTalkLoad, storiesTalkSave, storiesComments, storyMessageText, storiesReplyAdd, storyRef, storiesReplies, storiesPosted, storiesMoveParse, storiesMoveAdd, storiesMoves, storiesMoved, STORIES_BODY_MAX} from "./stories-store.mjs";
 import {workCheckApply, workCheckLine, workCheckEnd} from "./workcheck.mjs";
 import {glabSignin, glabRun, pathWithBrew, gitlabHostOf, GLAB_DIRS} from "./glab.mjs";
+import {originsLoad, originsSave, originsChange, answersLeftOut, ORIGINS_BODY_MAX} from "./origins.mjs";
 import {tabsLoad, tabsSave, tabsChange, TABS_BODY_MAX} from "./tabs.mjs";
 import {installsLoad, installsSave, holdRead, holdEnd, installAsk, installDone, installTell, installGo, installsDue, installsChange, installsView, installLine, askText as installAskText, installsText, INSTALLS_BODY_MAX, WAIT_EXIT} from "./installs.mjs"; // to-do #3300
 import {dismissedLoad, dismissedAdd, dismissedChange, DISMISSED_BODY_MAX} from "./dismissed.mjs";
@@ -3230,7 +3231,8 @@ function rpcLoopback(c) {
   const headers = {host: hostHeader, [APP_BOARD_HEADER]: "app", "x-nr-app": c.app, "x-nr-rpc": RPC_SECRET, ...(c.to ? {"x-nr-rpc-device": c.to} : {}), ...(TOKEN ? {authorization: "Bearer " + TOKEN} : {}),
     ...(data ? {"content-type": c.type || "application/json", "content-length": data.length} : {}),
     ...(c.song ? {"x-nr-song": c.song} : {}), ...(c.job ? {"x-nr-job": c.job} : {}), // a chat turn's (rpcCheck: only there)
-    ...(c.deviceKind ? {[DEVICE_KIND_HEADER]: c.deviceKind} : {})};
+    ...(c.deviceKind ? {[DEVICE_KIND_HEADER]: c.deviceKind} : {}),
+    ...Object.fromEntries([[APP_NAME_HEADER, c.appName], [APP_VERSION_HEADER, c.appVersion], [DEVICE_NAME_HEADER, c.deviceName]].filter(x => x[1]).map(([k, v]) => [k, encodeURIComponent(v.toWellFormed())]))}; // story #625
   return new Promise((resolve, reject) => {
     // a dictation clip gets the Whisper pass's own time (a cold start loads the model); everything else 15 s
     const r = http.request({host, port: a.port, method: c.method, path: c.path, headers, timeout: c.pathname === "/v1/transcribe" ? 120000 : 15000}, res => {
@@ -3836,7 +3838,11 @@ function badgeTodos() {
 // The app icon's badge (to-do #2424): his unread chat notes in that app, the board's own count (bridge/chatread.mjs). Every
 // push carries it (each device its app's number) and GET /v1/status answers it, so the apps set the same number on each
 // poll. A count only; no side effects.
-function pushBadge(app = BOARD_APP) { const a = appIdOf(app); return chatUnread(inboxAll().notes, a, chatReadLoad(STATE_DIR, a), appIdOf); }
+function pushBadge(app = BOARD_APP) {
+  const a = appIdOf(app), notes = inboxAll().notes, only = a === BOARD_APP ? originsLoad(STATE_DIR).only : [];
+  const out = only.length ? answersLeftOut(notes, terminalAll().msgs, only) : null; // story #625: an answer the main chat leaves to its own app
+  return chatUnread(out ? notes.filter(n => !out(n)) : notes, a, chatReadLoad(STATE_DIR, a), appIdOf);
+}
 // To-do #3415: the trace of the icon's number on his own devices (not the web board): what a device is told when that
 // changes, and what the app found on its icon as it came up.
 const iconTold = toldTrace();
@@ -5137,6 +5143,20 @@ function messageOrigin(req) {
   const dev = String(req.headers["x-nr-device"] || ""), keyed = dev && appKeys().devices ? appKeys().devices[dev] : null;
   return originOf({board: !!req.board, shell: req.boardShell || "", relay: req.phoneDevice || (req.phoneRpc ? {} : null), app: !!req.appBoard || !!dev, thisMac: fromThisMac(req), name: keyed ? keyed.name : "", sent: req.headers[DEVICE_KIND_HEADER], kept: keyed ? keyed.kind : ""});
 }
+// Story #625: the same, with the app and the device as they name themselves: for a stored message only, never for a log line.
+function storedOrigin(req) {
+  return originWith(messageOrigin(req), {...saidOf(req.headers), appId: String(req.headers["x-nr-app"] || ""), kind: req.headers[DEVICE_KIND_HEADER], macName: req.board && fromThisMac(req) ? macName() : "", names: originsLoad(STATE_DIR).names});
+}
+// This Mac's name, as its owner sees it in System Settings (BRIDGE_MAC_NAME sets another, for tests and pictures).
+let macNameRead = null;
+function macName() {
+  if (process.env.BRIDGE_MAC_NAME) return process.env.BRIDGE_MAC_NAME;
+  if (macNameRead == null) {
+    macNameRead = os.hostname();
+    if (process.platform === "darwin") { const r = spawnSync("/usr/sbin/scutil", ["--get", "ComputerName"], {encoding: "utf8", timeout: 2000}); if (r.status === 0 && r.stdout.trim()) macNameRead = r.stdout.trim(); }
+  }
+  return macNameRead;
+}
 // To-do #3047: an app from before x-nr-device-kind says nothing of the kind, but its push registration has the Live
 // Activity on (la.on) only on an iPhone (app/App/Sources/LiveActivityHost.swift offersActivity): a paired one is then
 // kept as an iPhone. Off or absent says nothing: an iPad, a Mac, or an iPhone with the switch off.
@@ -5560,6 +5580,14 @@ const server = http.createServer(async (req, res) => {
     console.log(`tabs: hidden ${hidden.length ? hidden.join(", ") : "none"}`);
     return json(res, 200, {hiddenTabs: hidden});
   }
+  if (url.pathname === "/v1/board/origins" && req.method === "POST") { // story #625: a device's name, or an app's messages only in that app, on every board of this bridge: his own tap only
+    if (!allows("origins", actor(req))) { console.log(`origins refused (403): not his tap (${actor(req)})`); return personRefused(res, "naming a device is the user's own tap on the board or in a paired app, never the CLI"); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, ORIGINS_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let o; try { o = originsChange(b, originsLoad(STATE_DIR)); originsSave(STATE_DIR, o); } catch (err) { return json(res, Number.isInteger(err.code) ? err.code : 500, {error: {message: err.message}}); }
+    console.log(`origins: ${Object.keys(o.names).length} device names, ${o.only.length} apps only in their app`); // never the names
+    return json(res, 200, {origins: o});
+  }
   if (url.pathname === "/v1/board/dismissed" && req.method === "POST") { // to-do #1039: Dismiss on a Just finished row, on every board of this bridge {id}: his own tap only
     if (!allows("dismiss-finished", actor(req))) { console.log(`dismiss refused (403): not his tap (${actor(req)})`); return personRefused(res, "dismissing a finished row is the user's own tap on the board or in a paired app, never the CLI"); }
     if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
@@ -5643,12 +5671,12 @@ const server = http.createServer(async (req, res) => {
       // Plan lane shows only where the Stories watcher works (lanes: what the host can fill)
       const hostNow = codeHostLoad(STATE_DIR).host;
       // to-do #1007: the tabs he hid ride along (hiddenTabs), so every board on this bridge leaves them out
-      if (url.searchParams.get("settings") !== "1") return json(res, 200, {...v, installs: installsNow(), host: {id: hostNow, label: codeHostLabel(hostNow), plan: watcherOnHost("stories", hostNow), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}});
+      if (url.searchParams.get("settings") !== "1") return json(res, 200, {...v, installs: installsNow(), host: {id: hostNow, label: codeHostLabel(hostNow), plan: watcherOnHost("stories", hostNow), hiddenTabs: tabsLoad(STATE_DIR), origins: originsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}});
       // Settings > Watchers: each watcher's settings (no secrets) and the gh line; changed from the Mac's board only
       const ch = codeHostLoad(STATE_DIR);
       // story #175: the code host rides on this page (both boards read it; only the Mac's board may change it: POST /v1/code-host)
       // story #432: your own watchers' commands in full on the Mac's board only; ownSwitch: this caller may switch one on or off
-      return json(res, 200, {...v, installs: installsNow(), settings: withOwnLast(watcherSettingsView(cfg, ch.host, {hide: !req.board})), ownSwitch: !!req.board || !localCallerError(req) || allows("own-watcher-switch", actor(req)), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
+      return json(res, 200, {...v, installs: installsNow(), settings: withOwnLast(watcherSettingsView(cfg, ch.host, {hide: !req.board})), ownSwitch: !!req.board || !localCallerError(req) || allows("own-watcher-switch", actor(req)), host: {id: ch.host, label: codeHostLabel(ch.host), plan: watcherOnHost("stories", ch.host), hiddenTabs: tabsLoad(STATE_DIR), origins: originsLoad(STATE_DIR), dismissedFinished: dismissedLoad(STATE_DIR)}, codeHost: {...codeHostView(ch, !!req.board), stopped: codeHostStopped(cfg, ch.host), preview: codeHostPreviews(cfg, ch)}, ...(await hostLogin(cfg, ch.host)), editable: !!req.board, ...(cfg.bad ? {bad: "watchers.json does not parse; every watcher is off until it is fixed or changed here"} : {})});
     }
     if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
     const why = localCallerError(req);
@@ -6578,7 +6606,7 @@ const server = http.createServer(async (req, res) => {
       const notCounted = fromApp && fromDevice(req) && b.replyTo != null && b.answers !== false && !allows("reply-answers", actor(req)); // to-do #3653: the words arrive, but the question they answer stays open: the board says so
       const qa = fromApp && allows("reply-answers", actor(req)) ? questionReplied(replyRef(b.replyTo), String(b.text || ""), typeof b.answers === "boolean" ? b.answers : undefined, to) : {re: replyRef(b.replyTo), followUps: [], answered: []}; // his own reply to a note's question (or to its To do row) answers that row when it picks an option (to-do #683) or the board says it answers (story #361); a plain message answers the lone open question with an option's words; its follow-up rows (to-do #1052) and the rows it answered ride on the message
       const re = qa.re && procFacts ? {...qa.re, facts: procFacts} : qa.re, followUps = qa.followUps, extra = {...(followUps.length ? {followUps} : {}), ...(qa.answered.length ? {answered: qa.answered} : {}), ...(qa.stillOpen && qa.stillOpen.length ? {stillOpen: qa.stillOpen} : {})};
-      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, tap: fromApp && b.tap === true, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? messageOrigin(req) : undefined, story: askedStory(b.text), replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
+      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, tap: fromApp && b.tap === true, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? storedOrigin(req) : undefined, story: askedStory(b.text), replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
       if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab

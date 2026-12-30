@@ -328,6 +328,13 @@ data Action
   -- | To-do #1007: "Hide this tab" in a lane's ⋯ (off the lane bar on every device of this bridge) and Settings >
   -- | General > Hidden tabs' Show
   | InstallsSet Installs.Change -- to-do #3300: when new versions go on, a pause, or Install on what waits
+  | FromMenu -- story #625: the chat's filter by app and device, opened or closed
+  | FromPick Boolean String -- a device's key (true) or an app's name (false), in or out of the filter
+  | FromAll
+  | FromSettings
+  | NameDevice (Maybe { key :: String, text :: String }) -- Settings: the name being typed; Nothing: given up
+  | NameSave
+  | AppHere String Boolean -- an app's messages in this chat too (true), or only in that app
   | HideTab Lane
   | ShowTab Lane
   | LaneMenu Lane

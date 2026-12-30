@@ -3202,3 +3202,34 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
   .board > .top .notices-list .notice-item[data-testid="board.notice.not-approved"]:first-child { display: none; }
   .board > .top .notices-list:not(:has(.notice-item:not([data-testid="board.notice.not-approved"]))) { display: none; }
 }
+
+/* story #625: the chat's filter by app and device (Component/Origins.purs) */
+.chatlog { container: chat-log / inline-size; }
+.bubble .meta .origin { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container chat-log (max-width: 520px) { /* a narrow chat: on a line of its own, plain, so the time, the number and the ticks stay on one line */
+  .bubble .meta .origin { order: -1; flex: 1 0 100%; border: 0; padding: 0; text-align: right; }
+  @media (pointer: coarse) { .bubble .meta .origin { margin: 7px 10px -9px 0; } } /* the 44 px buttons under it have the room; the row's own negative margin would lift it into his words */
+}
+.from-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; }
+.bar-chat-mode .from-btn { border: 1px solid var(--grid); }
+.from-btn.on, .bar-chat-mode .from-btn.on { color: var(--text); border-color: var(--accent); }
+.bar-chat-mode { gap: 6px; align-items: center; }
+.from-over { flex: none; padding: 6px 8px; border-bottom: 1px solid var(--grid); display: flex; flex-direction: column; gap: 8px; }
+.from-bar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; padding: 0 6px; }
+.from-what { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.from-new { color: var(--dim); }
+.from-bar .chip { grid-column: 2; grid-row: 1 / span 2; }
+.from-menu { border: 1px solid var(--grid); border-radius: 10px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow-y: auto; }
+.from-title { color: var(--dim); }
+.from-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.from-kind { flex: 0 0 100%; font-weight: 600; }
+.from-row .chip.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+.from-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.settings-origins .settings-device > .chip:last-child { margin-left: auto; }
+.settings-origins .origin-name { flex: 1 0 100%; }
+.settings-origins .origin-hint { flex: 0 0 100%; margin: 0; }
+@media (pointer: coarse) {
+  .from-btn { min-width: 44px; min-height: 44px; }
+  .from-over .chip, .settings-origins .send { min-height: 44px; }
+}
+@media (max-width: 500px) { .bar-chat-mode .from-btn-word { display: none; } }

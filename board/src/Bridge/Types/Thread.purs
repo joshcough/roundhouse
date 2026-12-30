@@ -27,8 +27,17 @@ quoteOf o = do
   q <- field o "replyTo" >>= obj
   pure { kind: strOr "note" q "kind", id: intOr 0 q "id", snippet: strOr "" q "snippet", work: strOr "" q "work", ref: strOr "" q "ref", who: strOr "" q "who" }
 
+-- | Story #625: the app and the device a message of his names (bridge/board.mjs fromView): "" for what it does not say.
+-- | own: sent from this conversation's own app. An older bridge or an older message with no name: Nothing.
+type From = { app :: String, version :: String, device :: String, own :: Boolean }
+
+fromOf :: Obj -> Maybe From
+fromOf o = do
+  f <- field o "from" >>= obj
+  pure { app: strOr "" f "app", version: strOr "" f "version", device: strOr "" f "device", own: boolOr false f "own" }
+
 data ThreadRow
-  = Msg { id :: Int, t :: Number, text :: String, device :: Maybe String, receivedAt :: Maybe Number, deliveredAt :: Maybe Number, readAt :: Maybe Number, reaction :: Maybe String, replyTo :: Maybe Quote, origin :: Maybe String, starred :: Boolean, noReply :: Boolean }
+  = Msg { id :: Int, t :: Number, text :: String, device :: Maybe String, receivedAt :: Maybe Number, deliveredAt :: Maybe Number, readAt :: Maybe Number, reaction :: Maybe String, replyTo :: Maybe Quote, origin :: Maybe String, from :: Maybe From, starred :: Boolean, noReply :: Boolean }
   | Note { id :: Int, t :: Number, from :: String, text :: String, routine :: Boolean, reaction :: Maybe String, images :: Array Image, replyTo :: Maybe Quote, starred :: Boolean }
 
 derive instance Eq ThreadRow
@@ -44,7 +53,7 @@ decodeRow j = do
   id <- int o "id"
   t <- num o "t"
   case str o "kind" of
-    Just "msg" -> pure $ Msg { id, t, text: maybe (strOr "" o "text") askTextOf (str o "ask"), device: str o "device", receivedAt: num o "receivedAt", deliveredAt: num o "deliveredAt", readAt: num o "readAt", reaction: str o "reaction", replyTo: quoteOf o, origin: str o "origin", starred: boolOr false o "starred", noReply: boolOr false o "noReply" }
+    Just "msg" -> pure $ Msg { id, t, text: maybe (strOr "" o "text") askTextOf (str o "ask"), device: str o "device", receivedAt: num o "receivedAt", deliveredAt: num o "deliveredAt", readAt: num o "readAt", reaction: str o "reaction", replyTo: quoteOf o, origin: str o "origin", from: fromOf o, starred: boolOr false o "starred", noReply: boolOr false o "noReply" }
     Just "note" -> pure $ Note { id, t, from: strOr "terminal" o "from", text: strOr "" o "text", routine: boolOr false o "routine", reaction: str o "reaction", images: images o "images", replyTo: quoteOf o, starred: boolOr false o "starred" }
     _ -> Nothing
 

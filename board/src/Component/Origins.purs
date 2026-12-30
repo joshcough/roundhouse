@@ -15,6 +15,8 @@ module Component.Origins
   , mainRows
   , menu
   , newHidden
+  , said
+  , taken
   , noFilter
   , settingsOf
   , toggle
@@ -32,7 +34,7 @@ import Component.Action (Action(..))
 import Component.ChatHelpers (awayAck)
 import Component.View (testId)
 import Data.Argonaut.Core (fromArray, fromNumber, fromObject, fromString, stringify)
-import Data.Array (delete, elem, filter, foldl, length, mapMaybe, nub, null, snoc, sortWith)
+import Data.Array (any, delete, elem, filter, foldl, length, mapMaybe, nub, null, snoc, sortWith)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (joinWith, toLower)
 import Data.Tuple (Tuple(..))
@@ -42,6 +44,7 @@ import Halogen.HTML.Events as HE
 import Halogen.HTML.Properties as HP
 import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
+import Web.UIEvent.MouseEvent (toEvent) as ME
 import Utils.Json (num, obj, parse, strs)
 
 foreign import deviceKeyOf :: String -> String
@@ -99,7 +102,7 @@ choices o f rows =
   , devices: sortWith (toLower <<< _.name) (map (\k -> { key: k, name: fromMaybe k (O.lookup k (namesOf o rows)) }) (nub (filter (_ /= "") (map _.device at) <> f.devices)))
   }
   where
-  at = mapMaybe place rows
+  at = mapMaybe place (mainRows o.only rows) -- an app he left out is not there to pick
 
 -- | Each device's words, by key. Of the names one device goes by, the newest message's.
 namesOf :: Origins -> Array ThreadRow -> O.Object String
@@ -109,7 +112,7 @@ namesOf o rows = deviceNamesImpl (O.toArrayWithKey (\key name -> { key, name }) 
 
 -- | Anything to choose between, or something chosen.
 worthIt :: Origins -> Filter -> Array ThreadRow -> Boolean
-worthIt o f rows = anyOn f || length c.apps > 1 || length c.devices > 1
+worthIt o f rows = anyOn f || not (null o.only) || length c.apps > 1 || length c.devices > 1
   where
   c = choices o f rows
 
@@ -175,18 +178,21 @@ funnel = SE.svg [ SA.viewBox 0.0 0.0 16.0 16.0, SA.width 14.0, SA.height 14.0, H
   at k = HP.attr (HH.AttrName k)
 
 -- | Beside All | Starred | Pictures.
-button :: forall w. String -> Boolean -> Boolean -> HH.HTML w Action
-button tid open on =
-  HH.button [ cls [ "lane-btn", "from-btn", clsIf (open || on) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> FromMenu, testId tid, HP.title "Show only messages from some apps or devices", HP.attr (HH.AttrName "aria-label") (if on then "Filter by app and device: on" else "Filter by app and device"), HP.attr (HH.AttrName "aria-expanded") (if open then "true" else "false") ]
-    [ funnel, HH.span [ cls [ "from-btn-word" ] ] [ HH.text "Filter" ] ]
+button :: forall w. String -> Boolean -> Filter -> HH.HTML w Action
+button tid open f =
+  HH.button [ cls [ "lane-btn", "from-btn", clsIf on "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> FromMenu, testId tid, HP.title "Show only messages from some apps or devices", HP.attr (HH.AttrName "aria-label") (if on then "Filter by app and device: on" else "Filter by app and device"), HP.attr (HH.AttrName "aria-expanded") (if open then "true" else "false") ]
+    ([ funnel ] <> (if on then [ HH.span [ cls [ "from-count" ], HP.attr (HH.AttrName "aria-hidden") "true" ] [ HH.text (show (length f.apps + length f.devices)) ] ] else []))
+  where
+  on = anyOn f
 
 -- | The choices, over the messages: a tap narrows the chat at once.
-menu :: forall w. Filter -> { apps :: Array Choice, devices :: Array Choice } -> HH.HTML w Action
-menu f c =
+menu :: forall w. Array String -> Filter -> { apps :: Array Choice, devices :: Array Choice } -> HH.HTML w Action
+menu only f c =
   HH.div [ cls [ "from-menu" ], testId "ai.chat.from.menu", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Show only messages from" ]
     ( [ HH.div [ cls [ "from-title" ] ] [ HH.text "Show only messages from" ] ]
         <> list false "Apps" f.apps c.apps
         <> list true "Devices" f.devices c.devices
+        <> (if null only then [] else [ HH.p [ cls [ "from-only", "dim" ], testId "ai.chat.from.only" ] [ HH.text ("Kept out of this chat: " <> joinWith ", " only) ] ])
         <>
           [ HH.div [ cls [ "from-foot" ] ]
               [ HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> FromSettings, testId "ai.chat.from.settings" ] [ HH.text "Names and apps…" ]
@@ -207,13 +213,17 @@ menu f c =
 -- | While the chat is narrowed, over the messages: to what, what is not shown, and the way back.
 bar :: forall w. Filter -> { apps :: Array Choice, devices :: Array Choice } -> Int -> HH.HTML w Action
 bar f c n =
-  HH.div [ cls [ "from-bar" ], testId "ai.chat.from.bar", HP.attr (HH.AttrName "role") "status" ]
-    [ HH.span [ cls [ "from-what" ] ] [ HH.text ("Only " <> joinWith " on " (filter (_ /= "") [ said f.apps c.apps, said f.devices c.devices ])) ]
+  HH.div [ cls [ "from-bar" ], testId "ai.chat.from.bar" ]
+    [ HH.span [ cls [ "from-what" ], HP.attr (HH.AttrName "role") "status" ] [ HH.text ("Only " <> said f c) ]
     , if n > 0 then HH.span [ cls [ "from-new" ], testId "ai.chat.from.new" ] [ HH.text (show n <> " new not shown") ] else HH.text ""
-    , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> FromAll, testId "ai.chat.from.all" ] [ HH.text "Show all" ]
+    , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> FromAll, HE.onMouseDown (KeepBoxFocus <<< ME.toEvent), testId "ai.chat.from.all" ] [ HH.text "Show all" ]
     ]
+
+-- | "Kite Maps or Web on iPhone"
+said :: Filter -> { apps :: Array Choice, devices :: Array Choice } -> String
+said f c = joinWith " on " (filter (_ /= "") [ names f.apps c.apps, names f.devices c.devices ])
   where
-  said on xs = joinWith " or " (map _.name (filter (\x -> elem x.key on) xs))
+  names on xs = joinWith " or " (map _.name (filter (\x -> elem x.key on) xs))
 
 -- ---------------------------------------------------------------- Settings
 
@@ -227,9 +237,13 @@ type OriginsView =
   , error :: Maybe String
   }
 
+-- | Another device goes by this name already: two could not be told apart.
+taken :: Origins -> String -> String -> Array ThreadRow -> Boolean
+taken o key name rows = any (\d -> d.key /= key && toLower d.name == toLower name) (settingsOf o Nothing Nothing rows).devices
+
 settingsOf :: Origins -> Maybe NameEdit -> Maybe String -> Array ThreadRow -> OriginsView
 settingsOf o edit error rows =
-  { devices: map (\d -> { key: d.key, name: d.name, own: if O.member d.key o.names then fromMaybe "" (O.lookup d.key plain) else "" }) (choices o noFilter { devices = O.keys o.names } rows).devices
+  { devices: map (\d -> { key: d.key, name: d.name, own: if O.member d.key o.names then fromMaybe "" (O.lookup d.key plain) else "" }) (choices o { only = [] } noFilter { devices = O.keys o.names } rows).devices
   , apps: sortWith (toLower <<< _.name) (map (\a -> { name: a, here: not (elem a o.only) }) (nub (mapMaybe others rows <> o.only)))
   , edit
   , error

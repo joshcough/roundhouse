@@ -3232,4 +3232,14 @@ body { box-sizing: border-box; padding-bottom: var(--foot, 0px); }
   .from-btn { min-width: 44px; min-height: 44px; }
   .from-over .chip, .settings-origins .send { min-height: 44px; }
 }
-@media (max-width: 500px) { .bar-chat-mode .from-btn-word { display: none; } }
+.from-menu { order: 1; } /* drawn first, shown under the line that says what the chat is narrowed to */
+.from-count { font-variant-numeric: tabular-nums; }
+.from-only { margin: 0; }
+.origins-kind { margin: 10px 0 6px; font-size: inherit; font-weight: 600; color: var(--dim); }
+.settings-origins .settings-device-name { font-weight: 400; }
+.origin-label { flex: 0 0 100%; }
+.settings-origins .settings-warn { flex: 0 0 100%; margin: 0; }
+.lane-line:has(.from-btn) .from-btn { padding: 1px 4px; gap: 3px; } /* the chat's head stays one row in a lane of four */
+.lane-line:has(.from-btn) .mode-switch .lane-btn.mode { padding: 1px 5px; }
+.lane-line .from-count { display: none; } /* no room for it there; the line under the head says what is on */
+.from-btn[aria-expanded="true"] { background: var(--panel2); }

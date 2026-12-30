@@ -420,23 +420,25 @@ originsSection v =
               <> ( if null o.devices && null o.apps then [ HH.p [ cls [ "settings-fact" ], testId "board.origins.none" ] [ HH.text "The devices you write from are listed here once their first message is in the chat." ] ]
                   else []
                 )
-              <> map device o.devices
-              <> map app o.apps
-              <> [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "The same on every device that uses this bridge." ] ]
-              <> maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], testId "board.origins.error", HP.attr (HH.AttrName "role") "alert" ] ([ HH.text ("Not changed: " <> e) ] <> askApproval "board.origins.error.approve" e) ]) o.error
+              <> (if null o.devices then [] else [ HH.h5 [ cls [ "origins-kind" ] ] [ HH.text "Devices" ] ] <> map device o.devices)
+              <> (if null o.apps then [] else [ HH.h5 [ cls [ "origins-kind" ] ] [ HH.text "Other apps" ] ] <> map app o.apps)
+              <> [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Changed here, it changes on all your devices." ] ]
+               <> (if isNothing o.edit then problem else [])
           )
       ]
   }
   where
   o = v.origins
+  problem = maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], testId "board.origins.error", HP.attr (HH.AttrName "role") "alert" ] ([ HH.text ("Not changed: " <> e) ] <> askApproval "board.origins.error.approve" e) ]) o.error
   device d = case o.edit of
     Just e | e.key == d.key ->
       HH.div [ cls [ "settings-device" ], testId ("board.origins.device." <> d.key) ]
-        [ HH.input [ cls [ "settings-input", "origin-name" ], HP.id ("origin-name-" <> d.key), HP.value e.text, HP.placeholder (if d.own == "" then d.name else d.own), HP.attr (HH.AttrName "maxlength") "40", HP.attr (HH.AttrName "aria-label") ("Name for " <> d.name), HP.autocomplete HP.AutocompleteOff, HE.onValueInput \t -> NameDevice (Just { key: d.key, text: t }), testId "board.origins.name" ]
+        ([ HH.label [ cls [ "origin-label" ], HP.for ("origin-name-" <> d.key) ] [ HH.text ("Name for " <> d.name) ]
+        , HH.input [ cls [ "settings-input", "origin-name" ], HP.id ("origin-name-" <> d.key), HP.value e.text, HP.placeholder (if d.own == "" then d.name else d.own), HE.onKeyDown (\k -> if KE.key k == "Enter" then NameSave else NameDevice (Just { key: d.key, text: e.text })), HP.attr (HH.AttrName "maxlength") "40", HP.autocomplete HP.AutocompleteOff, HE.onValueInput \t -> NameDevice (Just { key: d.key, text: t }), testId "board.origins.name" ]
         , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled e.busy, HE.onClick \_ -> NameSave, testId "board.origins.save" ] [ HH.text (if e.busy then "Saving…" else "Save name") ]
         , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> NameDevice Nothing, testId "board.origins.cancel" ] [ HH.text "Cancel" ]
         , HH.p [ cls [ "dim", "settings-note", "origin-hint" ] ] [ HH.text "Empty: the device's own name." ]
-        ]
+        ] <> problem)
     _ ->
       HH.div [ cls [ "settings-device" ], testId ("board.origins.device." <> d.key) ]
         [ HH.span [ cls [ "settings-device-name" ] ] [ HH.text d.name ]

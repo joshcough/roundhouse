@@ -90,6 +90,8 @@ export const pointerOrFocusIn = sel => () => {
 export const focusedTestId = () => { try { const a = document.activeElement; return (a && a.matches(":focus-visible") && a.dataset && a.dataset.testid) || ""; } catch (_) { return ""; } };
 // To-do #3293 (UI review): the focus put on a control a tap just drew (its ring only where the browser shows one: a keyboard).
 export const focusTestId = id => () => { try { const el = document.querySelector('[data-testid="' + CSS.escape(id) + '"]'); if (el) el.focus({preventScroll: true}); } catch (_) {} };
+// the first one on screen (story #625: the chat's filter has a button in the lane's head and one in the phone's bar)
+export const focusSel = sel => () => { try { const el = [...document.querySelectorAll(sel)].find(e => e.getClientRects().length); if (el) el.focus({preventScroll: true}); } catch (_) {} };
 // An opened Work row (or the question in it) scrolled into view by the least scroll, never its top above the lane's
 // pinned bar; one that is closed, or is all in view, moves nothing.
 export const revealWorkRow = id => () => {

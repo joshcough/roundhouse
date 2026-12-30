@@ -190,7 +190,7 @@ import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
 import Utils.CardDrag as CardDrag
-import Utils.Dom (pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, focusTestId, revealWorkRow, refocusTestId, touchKeyboard, fingerTyping, isTyping, watchTyping, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (focusSel, pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, focusTestId, revealWorkRow, refocusTestId, touchKeyboard, fingerTyping, isTyping, watchTyping, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.MessageBox as MessageBox
@@ -529,6 +529,7 @@ type State =
   , fromKeep :: Array String -- star keys shown whatever the filter says (for this visit)
   , nameEdit :: Maybe Origins.NameEdit
   , originsError :: Maybe String
+  , originsHold :: Number -- until then his own change stands over a list that was on its way
   , tabsError :: Maybe String -- to-do #1007: why Hide this tab or Show was refused (Settings > General > Hidden tabs says it)
   , codeHostNote :: Maybe String -- what the last change did ("Now GitLab. Turned on: ...")
   , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check and what it found
@@ -832,6 +833,7 @@ initialState i =
   , fromKeep: []
   , nameEdit: Nothing
   , originsError: Nothing
+  , originsHold: 0.0
   , tabsError: Nothing
   , codeHostNote: Nothing
   , gitlabHost: gitlabHostIdle
@@ -1311,7 +1313,7 @@ chatModeInBar s =
 
 -- | Story #625: the filter's button, once the messages come from more than one place.
 fromButton :: forall w. State -> String -> Array (HH.HTML w Action)
-fromButton s tid = if chatAside s || not (Origins.worthIt (originsNow s) s.fromFilter s.rows) then [] else [ Origins.button tid s.fromOpen (Origins.anyOn s.fromFilter) ]
+fromButton s tid = if chatAside s || not (Origins.worthIt (originsNow s) s.fromFilter s.rows) then [] else [ Origins.button tid s.fromOpen s.fromFilter ]
 
 -- | Chat's switch: the conversation, the messages he starred (story #212), every picture (story #592).
 chatModes :: forall w. State -> String -> Array (HH.HTML w Action)
@@ -2241,12 +2243,21 @@ handleAction = case _ of
     case r of
       Right j -> H.modify_ \st -> st { installs = Installs.decodeInstalls j <|> st.installs }
       Left e -> H.modify_ _ { installs = was, installsError = Just (errorText e) }
-  FromMenu -> H.modify_ \st -> (if st.fromOpen then st else closePopovers st) { fromOpen = not st.fromOpen }
+  FromMenu -> do
+    s <- H.modify \st -> (if st.fromOpen then st else closePopovers st) { fromOpen = not st.fromOpen }
+    if s.fromOpen then do
+      liftAff (delay (Milliseconds 50.0)) -- drawn first
+      liftEffect (focusSel ".from-menu .chip")
+    else fromFocus
   FromPick device k -> do
     now <- liftEffect nowMs
     f <- H.gets _.fromFilter
     setFrom (Origins.toggle device k now f)
-  FromAll -> H.modify_ _ { fromOpen = false } *> setFrom Origins.noFilter
+  FromAll -> do
+    H.modify_ _ { fromOpen = false }
+    typing <- liftEffect isTyping
+    setFrom Origins.noFilter
+    unless typing fromFocus -- from the message box: he goes on writing
   FromSettings -> do
     H.modify_ _ { fromOpen = false }
     handleAction (SettingsShow SettingsTab.General)
@@ -2258,12 +2269,16 @@ handleAction = case _ of
     for_ e \x -> when (map _.key was /= Just x.key) do
       liftAff (delay (Milliseconds 50.0)) -- the field is drawn first
       liftEffect (focusById ("origin-name-" <> x.key))
+    when (isNothing e) (for_ was (renameFocus <<< _.key))
   NameSave -> do
     s <- H.get
     for_ s.nameEdit \e -> unless e.busy do
-      H.modify_ _ { nameEdit = Just e { busy = true } }
-      ok <- setOrigins [ Tuple "device" (fromString e.key), Tuple "name" (fromString (trim e.text)) ]
-      H.modify_ _ { nameEdit = if ok then Nothing else Just e }
+      if trim e.text /= "" && Origins.taken (originsNow s) e.key (trim e.text) s.rows then H.modify_ _ { originsError = Just ("another device is named " <> trim e.text <> " already.") }
+      else do
+        H.modify_ _ { nameEdit = Just e { busy = true } }
+        ok <- setOrigins [ Tuple "device" (fromString e.key), Tuple "name" (fromString (trim e.text)) ]
+        H.modify_ _ { nameEdit = if ok then Nothing else Just e }
+        when ok (renameFocus e.key)
   AppHere app here -> void (setOrigins [ Tuple "app" (fromString app), Tuple "only" (fromBoolean (not here)) ])
   HideTab l -> do
     s <- H.get
@@ -2870,7 +2885,7 @@ handleAction = case _ of
     when s.settingsOpen settingsClosed
     when (isJust s.picViewer) (handleAction PicViewerClose)
     when (isJust s.diff) (handleAction DiffClose)
-    H.modify_ \st -> (closePopovers st) { shotSaid = Nothing, settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, watcherCard = Nothing, graphWide = Nothing, updateOpen = false, keysOpen = false, search = st.search { open = false } }
+    H.modify_ \st -> (closePopovers st) { shotSaid = Nothing, settingsOpen = false, nameEdit = Nothing, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, watcherCard = Nothing, graphWide = Nothing, updateOpen = false, keysOpen = false, search = st.search { open = false } }
     when (chatAside s) (handleAction (ChatStarred false))
     selectPane Chat
     for_ (s.shotSaid >>= _.undo) \u -> liftEffect (focusById ("shot-open-" <> show u.n)) -- to-do #3266: on the picture, never in the box (a phone's keyboard)
@@ -3035,7 +3050,7 @@ handleAction = case _ of
     let to = Unread.advance s.seenNoteT s.unreadSeen (shownRows s)
     markTo (if narrowed s && null (Unread.unread to (shownRows s)) then max to (newestNoteT s.rows) else to)
   ToggleKeys -> do -- to-do #2198: open, the focus on its Close; closed, back on "?"
-    s <- H.modify \st -> (if st.keysOpen then st else closePopovers st) { keysOpen = not st.keysOpen, settingsOpen = false }
+    s <- H.modify \st -> (if st.keysOpen then st else closePopovers st) { keysOpen = not st.keysOpen, settingsOpen = false, nameEdit = Nothing }
     liftEffect (if s.keysOpen then focusNoScroll "keys-close" else focusById "keys-btn") -- UI review: the sheet opens at its top, not scrolled to Close
   TokenInput t -> H.modify_ _ { tokenDraft = t }
   TokenKey e -> when (KE.key e == "Enter") (handleAction SaveToken)
@@ -3132,7 +3147,7 @@ handleAction = case _ of
       setLayout true (const w.layout)
     searchPick ("todo:" <> show id) -- its row opened, its tab and folds with it, or a line that it is gone
   SearchOpen -> do -- story #326: the last search stays in the box and is asked again
-    H.modify_ \st -> (closePopovers st) { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
+    H.modify_ \st -> (closePopovers st) { search = st.search { open = true }, keysOpen = false, settingsOpen = false, nameEdit = Nothing }
     liftEffect Search.selectBox -- UI review: the old words selected, so typing replaces them
     -- code review: the kept words are asked again (the old answer would miss what came since); "Searching…" meanwhile
     s <- H.modify \st -> st { search = st.search { seq = st.search.seq + 1, asked = "", sel = 0 } }
@@ -3513,6 +3528,7 @@ handleAction = case _ of
     -- stays open, on Connection, until a profile is in use (Close is not drawn; Escape and Android's Back do nothing)
     stay <- H.gets \st -> st.settingsOpen && unpaired st.shell
     unless stay do
+      H.modify_ _ { nameEdit = Nothing, originsError = Nothing }
       savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
       H.modify_ \st -> (if open then closePopovers st else st) { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
       liftEffect (focusById (if open then "settings-close" else "settings-btn"))
@@ -4080,11 +4096,13 @@ key = case _ of
       liftEffect (focusById "session-btn")
     else if isJust s.sessionRefused && not s.search.open && not s.settingsOpen then handleAction SessionRefusedClose -- to-do #2134
     else if s.search.open then handleAction SearchClose -- story #326: the search sheet first (review 7: only Esc reaches the board behind it)
+    else if s.settingsOpen && isJust s.nameEdit then handleAction (NameDevice Nothing) -- story #625: the name being typed first
+    else if s.fromOpen && not s.settingsOpen then handleAction FromMenu -- closed, the focus back on its button
     else if s.settingsOpen && isJust s.profileForm then handleAction ProfileCancel -- to-do #837: the profile sheet first
     else if s.settingsOpen && isNothing s.dockDrag && isJust s.watcherOpen then handleAction (WatcherPick Nothing) -- a watcher's page: back to the list first
     else if s.settingsOpen && unpaired s.shell then pure unit -- story #250: nothing behind it yet (ToggleSettings)
     else if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
-      H.modify_ _ { settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
+      H.modify_ _ { settingsOpen = false, nameEdit = Nothing, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
       liftEffect (focusById "settings-btn")
       settingsClosed
     else if s.keysOpen && isNothing s.dockDrag then do -- to-do #2198: the Keys sheet closes, the focus back on "?" (escape blurs)
@@ -4121,7 +4139,6 @@ escape s = do
   else if isJust s.graphWide then H.modify_ _ { graphWide = Nothing }
   else if isJust s.laneMenu then H.modify_ _ { laneMenu = Nothing }
   else if s.workFiltersOpen then H.modify_ _ { workFiltersOpen = false } -- to-do #2463: the Work bar's Filter menu
-  else if s.fromOpen then H.modify_ _ { fromOpen = false }
   else if isJust s.reactOpen then H.modify_ _ { reactOpen = Nothing } *> barClosed
   else if s.filterOpen || s.filter /= "" then H.modify_ _ { filterOpen = false, filter = "" }
   else H.modify_ _ { cursor = Nothing }
@@ -5846,12 +5863,22 @@ shownRows s = Origins.viewRows { origins: originsNow s, filter: s.fromFilter, ke
 narrowed :: State -> Boolean
 narrowed s = Origins.anyOn s.fromFilter || not (null (originsNow s).only)
 
-fromProps :: State -> Maybe { filter :: Origins.Filter, choices :: { apps :: Array Origins.Choice, devices :: Array Origins.Choice }, open :: Boolean, news :: Int }
+fromProps :: State -> Maybe { only :: Array String, filter :: Origins.Filter, choices :: { apps :: Array Origins.Choice, devices :: Array Origins.Choice }, open :: Boolean, news :: Int }
 fromProps s
-  | s.fromOpen || Origins.anyOn s.fromFilter = Just { filter: s.fromFilter, choices: Origins.choices (originsNow s) s.fromFilter s.rows, open: s.fromOpen, news: Origins.newHidden s.fromFilter (mainRowsOf s) (shownRows s) }
+  | s.fromOpen || Origins.anyOn s.fromFilter = Just { only: (originsNow s).only, filter: s.fromFilter, choices: Origins.choices (originsNow s) s.fromFilter s.rows, open: s.fromOpen, news: Origins.newHidden s.fromFilter (mainRowsOf s) (shownRows s) }
   | otherwise = Nothing
 
 -- | A message he is taken to, or one he sent from here, is shown whatever the filter says.
+fromFocus :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+fromFocus = do
+  liftAff (delay (Milliseconds 50.0))
+  liftEffect (focusSel ".from-btn")
+
+renameFocus :: forall o m. MonadAff m => String -> H.HalogenM State Action () o m Unit
+renameFocus key = do
+  liftAff (delay (Milliseconds 50.0))
+  liftEffect (focusTestId ("board.origins.rename." <> key))
+
 keepShown :: forall o m. Array String -> H.HalogenM State Action () o m Unit
 keepShown ks = H.modify_ \st -> if narrowed st then st { fromKeep = nub (st.fromKeep <> ks) } else st
 
@@ -5867,8 +5894,9 @@ setFrom f = do
 setOrigins :: forall o m. MonadAff m => MonadBridge m => Array (Tuple String Json) -> H.HalogenM State Action () o m Boolean
 setOrigins change = originsPost (fromObject (O.fromFoldable change)) >>= case _ of
   Right j -> do
-    s <- H.get
-    for_ (toObject j) \o -> for_ s.bridgeHost \h -> applyHost (Just h { origins = decodeOrigins o })
+    now <- liftEffect nowMs
+    s <- H.modify _ { originsHold = now + 10000.0 }
+    for_ (toObject j) \o -> for_ s.bridgeHost \h -> H.modify_ _ { bridgeHost = Just h { origins = decodeOrigins o } }
     H.modify_ _ { originsError = Nothing }
     pure true
   Left e -> H.modify_ _ { originsError = Just (errorText e) } $> false
@@ -6745,8 +6773,10 @@ setTabsOff off = do
 
 -- | The bridge's code host arrived (GET /v1/watchers): where it cannot fill the Plan lane, a Plan tab picked goes to To do.
 applyHost :: forall o m. MonadAff m => MonadBridge m => Maybe BridgeHost -> H.HalogenM State Action () o m Unit
-applyHost h = for_ h \x -> do
+applyHost h = for_ h \x' -> do
   s0 <- H.get
+  now <- liftEffect nowMs
+  let x = if now < s0.originsHold then x' { origins = originsNow s0 } else x' -- story #625: a list asked for before his change does not take it back
   H.modify_ \st -> st { bridgeHost = steady st.bridgeHost (Just x) }
   s <- H.get
   when (not x.plan && s.tab == Plan) (H.modify_ _ { tab = Todos })

@@ -96,10 +96,11 @@ async function main() {
       const btn = touch ? "board.tabs.chat.from" : "board.lane.chat.from", r = await press(btn);
       check(r && (!touch || (r.h >= 44 && r.w >= 44)), `${name}: Filter is a button of ${r && Math.round(r.w)} x ${r && Math.round(r.h)}`);
       await shot(name + "-menu");
-      await press("ai.chat.from.app.Tune Lab Dev"); check(await drawn("=== 4"), `${name}: one app, with its answers (${await bubbles()})`);
+      check(await waitFor(`document.activeElement.closest(".from-menu")`), `${name}: the focus goes into the opened filter`);
+      await press("ai.chat.from.app.Tune Lab Dev"); check(await ev(`document.activeElement.dataset.testid === "ai.chat.from.app.Tune Lab Dev"`), `${name}: a picked chip keeps the focus`); check(await drawn("=== 4"), `${name}: one app, with its answers (${await bubbles()})`);
       await press("ai.chat.from.app.Kite Maps"); check(await drawn("=== 8"), `${name}: two apps (${await bubbles()})`);
       await press("ai.chat.from.device.sams-iphone"); check(await drawn("=== 4"), `${name}: and one device (${await bubbles()})`);
-      await press("ai.chat.from.close");
+      await press("ai.chat.from.close"); check(await waitFor(`document.activeElement.classList.contains("from-btn")`), `${name}: closed, the focus is back on its button`);
       check(/^Only Kite Maps or Tune Lab Dev on iPhone$/.test(await ev(`document.querySelector(".from-what").textContent`)), `${name}: it says so: "${await ev(`document.querySelector(".from-what").textContent`)}"`);
       await fetch(`http://127.0.0.1:${port}/v1/inbox`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({text: "The map is ready.", app: "chat"})});
       check(await waitFor(`/1 new not shown/.test(document.querySelector(".from-bar").textContent)`), `${name}: what comes meanwhile and is not shown is counted`);
@@ -116,6 +117,10 @@ async function main() {
       await press(btn); await press("ai.chat.from.settings"); await waitFor(`!!${q("board.origins")}`); await sleep(400); await shot(name + "-settings");
       await press("board.origins.rename.sams-iphone"); await waitFor(`document.activeElement === ${q("board.origins.name")}`); await ev(`(${q("board.origins.name")}.select(), true)`); await b.send("Input.insertText", {text: "Pocket " + name}); await sleep(100); await shot(name + "-rename"); await press("board.origins.save");
       check(await waitFor(`[...document.querySelectorAll(".origin")].some(e => e.textContent === "Kite Maps · Pocket ${name}")`), `${name}: the new name is on its messages`);
+      const key = async (k, c) => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", {type, key: k, code: k, windowsVirtualKeyCode: c, ...(k === "Enter" && type === "keyDown" ? {text: "\r"} : {})}); await sleep(300); };
+      await press("board.origins.rename.studio-mac"); await waitFor(`document.activeElement === ${q("board.origins.name")}`); await ev(`(${q("board.origins.name")}.select(), true)`); await b.send("Input.insertText", {text: "macbook pro"}); await key("Enter", 13);
+      check(/another device is named/.test(await ev(`${q("board.origins.error")}?.textContent || ""`)), `${name}: Enter saves; a name another device has is refused in words`); await shot(name + "-twice");
+      await key("Escape", 27); check(await ev(`!${q("board.origins.name")} && !!${q("board.origins")} && document.activeElement.dataset.testid === "board.origins.rename.studio-mac"`), `${name}: Escape gives up the name only, the focus back on Rename`);
       const before = await bubbles();
       await ev(`(document.querySelector('[data-testid="board.origins.app.Kite Maps"] input').click(), true)`);
       check(await waitFor(`document.querySelectorAll('[data-testid="ai.chat.log"] .bubble').length === ${before - 4}`), `${name}: an app left out takes its messages and their answers along`);

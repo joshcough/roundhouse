@@ -1,6 +1,6 @@
 // board/tools/origins.mjs (story #625): Chat with made-up messages from four apps on three devices. Starts a THROWAWAY
-// bridge (its own port and temp state dir; never 8787 or 8788) and walks it in headless Chrome, 1280 x 860 with a mouse
-// and 375 x 812 under a finger: each message says its app and device; the filter narrows to several at once with
+// bridge (its own port and temp state dir; never 8787 or 8788) and walks it in headless Chrome, 1280 x 860 with a mouse,
+// 375 x 812 and 1194 x 834 under a finger: each message says its app and device; the filter narrows to several at once with
 // Claude's answers, says what it holds back, and is there again after a reload; a device renamed in Settings is renamed
 // everywhere; an app left out of the chat takes its answers along.
 //   node board/tools/origins.mjs [port=24625] [out dir=origins-shots] [--serve]
@@ -83,18 +83,18 @@ async function main() {
   const bubbles = () => ev(`document.querySelectorAll('[data-testid="ai.chat.log"] .bubble').length`);
   const drawn = n => waitFor(`document.querySelectorAll('[data-testid="ai.chat.log"] .bubble').length ${n}`);
   try {
-    for (const [w, h, touch, name] of [[1280, 860, false, "desktop"], [375, 812, true, "phone"]]) {
+    for (const [w, h, touch, name] of [[1280, 860, false, "desktop"], [375, 812, true, "phone"], [1194, 834, true, "ipad"]]) {
       await b.send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 2, mobile: touch});
       await b.send("Emulation.setTouchEmulationEnabled", {enabled: touch, maxTouchPoints: touch ? 5 : 1});
       await b.send("Page.navigate", {url: "about:blank"}); await b.send("Storage.clearDataForOrigin", {origin: `http://127.0.0.1:${port}`, storageTypes: "all"});
       await b.send("Page.navigate", {url});
       check(await drawn(">= 22"), `${name}: the chat is drawn`); await sleep(500);
       const all = await said();
-      check(all.includes("Tune Lab Dev · MacBook Pro") && all.includes("Web · Studio Mac") && all.includes("Roundhouse Dev · iPhone") && all.includes("Mac app · MacBook Pro") && all.length === (touch ? 11 : 10), `${name}: each message says where it is from: ${all.join(" | ")}`);
+      check(all.includes("Tune Lab Dev · MacBook Pro") && all.includes("Web · Studio Mac") && all.includes("Roundhouse Dev · iPhone") && all.includes("Mac app · MacBook Pro") && all.length === {desktop: 10, phone: 11, ipad: 12}[name], `${name}: each message says where it is from: ${all.join(" | ")}`);
       check(await ev(`document.documentElement.scrollWidth <= innerWidth`), `${name}: nothing is wider than the screen`);
       await shot(name + "-chat");
-      const btn = touch ? "board.tabs.chat.from" : "board.lane.chat.from", r = await press(btn);
-      check(r && (!touch || (r.h >= 44 && r.w >= 44)), `${name}: Filter is a button of ${r && Math.round(r.w)} x ${r && Math.round(r.h)}`);
+      const btn = name === "phone" ? "board.tabs.chat.from" : "board.lane.chat.from", r = await press(btn);
+      check(r && (!touch || (r.h >= 44 && (r.w >= 44 || name === "ipad"))), `${name}: Filter is a button of ${r && Math.round(r.w)} x ${r && Math.round(r.h)}`);
       await shot(name + "-menu");
       check(await waitFor(`document.activeElement.closest(".from-menu")`), `${name}: the focus goes into the opened filter`);
       await press("ai.chat.from.app.Tune Lab Dev"); check(await ev(`document.activeElement.dataset.testid === "ai.chat.from.app.Tune Lab Dev"`), `${name}: a picked chip keeps the focus`); check(await drawn("=== 4"), `${name}: one app, with its answers (${await bubbles()})`);

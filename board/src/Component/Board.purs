@@ -196,7 +196,9 @@ import Utils.Unread as Unread
 import Utils.History as History
 import Utils.Transcript as Transcript
 import Utils.Prefs as Prefs
-import Utils.Same (sameFields, settled)
+import Component.DrawClock (Pace(..), drawnLastOk, drawnNow)
+import Utils.Memo as Memo
+import Utils.Same (alike, counted, sameFields, settled, steady)
 import Utils.TextSize as TextSize
 import Utils.Paste as Paste
 import Web.DOM.Element as Element
@@ -204,7 +206,6 @@ import Web.Event.Event (EventType(..), preventDefault, stopPropagation, target)
 import Web.UIEvent.MouseEvent as ME
 import Web.HTML (window)
 import Web.HTML.HTMLDocument as HTMLDocument
-import Web.HTML.HTMLDocument.VisibilityState (VisibilityState(..))
 import Web.HTML.HTMLElement as HTMLElement
 import Web.HTML.Location (hostname, reload)
 import Web.HTML.Window as Window
@@ -844,12 +845,58 @@ initialState i =
 -- ---------------------------------------------------------------- render
 
 render :: forall m. State -> H.ComponentHTML Action () m
-render = HH.memoized sameFields draw <<< keepProjects <<< undrawn
+render = HH.memoized sameFields (counted "board" draw) <<< keepProjects <<< undrawn
 
 -- | To-do #3125: the fields that only say when to ask the bridge again are no part of what is drawn: a step that changes
 -- | nothing else draws nothing. (Blanked here, so a drawing that starts to read one shows it at once, never late.)
+-- | To-do #3954: nor is each second (drawPace), nor when a list was last asked for.
 undrawn :: State -> State
-undrawn = _ { lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, backAt = 0.0, qPickAt = 0.0, picTries = M.empty, picGone = Set.empty, picBusy = M.empty, picQueue = [] }
+undrawn s = s { now = drawnNow pace s.now, lastOk = drawnLastOk pace s.now s.lastOk, plan = Memo.keep sameFields "drawn.plan" s.plan { at = 0.0 }, jira = Memo.keep sameFields "drawn.jira" s.jira { at = 0.0 }, addonsAt = Nothing, tokensAt = Nothing, processesAt = Nothing, lastRound = 0.0, seenSent = 0.0, markAskedAt = 0.0, markKnown = false, changesHint = Nothing, todosLast = 0, agentsAllAt = 0.0, changesAt = 0.0, changesSeen = Nothing, rev = "", graphLast = Nothing, chatPlace = Nothing, watchersAt = Nothing, backAt = 0.0, qPickAt = 0.0, picTries = M.empty, picGone = Set.empty, picBusy = M.empty, picQueue = nothingQueued }
+  where
+  pace = drawPace s
+
+-- | One and the same empty queue. A `[]` written in `undrawn` is a new array each time it runs, so no two states were ever
+-- | the same and everything was drawn again at every step, about twice a second (to-do #3954).
+nothingQueued :: Array { im :: Image, path :: String }
+nothingQueued = []
+
+-- | How often the clock is drawn (Component.DrawClock).
+drawPace :: State -> Pace
+drawPace s
+  | not s.visible = Away
+  | countsSeconds s = EverySecond
+  | otherwise = Calm
+
+-- | Is there something on the screen that counts seconds, or that comes or goes within seconds by the clock alone? A new
+-- | one belongs here, or it is drawn up to 10 s late.
+countsSeconds :: State -> Boolean
+countsSeconds s =
+  -- the connection: not well ("Reconnecting", "data from 12 s ago"), or its popover open ("checked 3 s ago")
+  s.failures > 0 || s.lastOk <= 0.0 || s.now - s.lastOk >= 10000.0 || s.down || isJust s.problem || s.connPop
+    || (s.settingsOpen && maybe false (\r -> r.road == "relay") s.road) -- "Last tried Direct 20 s ago"
+    -- a message, a picture or a screenshot on its way ("Trying again in 4 s"), the microphone, Hands-free
+    || not (null s.outbox)
+    || any (\sh -> sh.retryAt > 0.0) s.shots
+    || isJust s.capture
+    || isJust s.captureSaid
+    || isJust s.sendWaiting
+    || dictBusy s
+    || HF.active s.handsFree
+    || within 6000.0 s.sendHintAt
+    || maybe false (within 9000.0 <<< _.at) s.voiceNote
+    -- a line that goes by the clock: Compact's, a Clear's or a Restart's
+    || maybe false (within 21000.0 <<< _.at) s.compactNote
+    || maybe false (\a -> a.until > s.now - 1000.0) (s.status >>= _.session >>= SessionMenu.afterWords)
+    -- "checked 12 s ago" (it says minutes from the second one on), a running pass's time, a held card
+    || (shows Changes && fresh s.checkedAt)
+    || (s.keysOpen && fresh s.checkedAt)
+    || (shows Jira && fresh s.jira.checkedAt)
+    || isJust s.watcherCard
+    || isJust s.planDrag
+  where
+  within ms at = at > 0.0 && s.now - at < ms
+  fresh = maybe false (within 61000.0)
+  shows p = elem p (viewOf s).panes
 
 draw :: forall m. State -> H.ComponentHTML Action () m
 draw s =
@@ -1288,7 +1335,7 @@ panesView s =
       , HP.attr (HH.AttrName "aria-label") (paneTitle s p)
       , testId ("board.lane." <> paneSlug p)
       ]
-      [ laneHead p, laneBody { pane: p, st: laneState (isJust (place p)) p s } ]
+      [ laneHead p, laneBody { pane: p, on: isJust (place p), st: laneState (isJust (place p)) p s } ]
   laneHead p = case paneLane p of
     Nothing -> HH.div [ cls [ "lane-head" ] ] [ HH.h2 [ cls [ "pane-title" ] ] [ HH.text (paneTitle s p) ] ]
     Just l ->
@@ -1445,12 +1492,24 @@ panesView s =
 -- | To-do #3125: a lane is drawn again only when something it may read changed. The message box is Chat's alone, so a letter
 -- | typed there redraws no other lane; a lane that is not on screen keeps up with its rows, and with the clock once a minute.
 laneState :: Boolean -> Pane -> State -> State
-laneState on p s = asked { now = if on then s.now else 60000.0 * Number.floor (s.now / 60000.0) }
+laneState on p s = asked { now = if on then s.now else 60000.0 * Number.floor (s.now / 60000.0), lastOk = if on && p == Chat then s.lastOk else 0.0 } -- lastOk: only Chat's waiting messages say it
   where
   asked = if p == Chat then s else s { draft = "", sendHintAt = 0.0, voiceNote = Nothing, sendError = Nothing, boxOffer = false, dictated = Nothing, atBottom = true }
 
-laneBody :: forall m. { pane :: Pane, st :: State } -> H.ComponentHTML Action () m
-laneBody = HH.memoized (\a b -> a.pane == b.pane && sameFields a.st b.st) \l -> drawLane l.st l.pane
+type LaneIn = { pane :: Pane, on :: Boolean, st :: State }
+
+laneBody :: forall m. LaneIn -> H.ComponentHTML Action () m
+laneBody = HH.memoized sameLane (\l -> counted ("lane." <> paneSlug l.pane) (drawLane l.st) l.pane)
+
+-- | Is lane `a`, as it was last drawn, still right for `b`? To-do #3954: two workers' news every few seconds drew all six
+-- | lanes, five of them where nobody looks. A lane that is not on screen takes what only the bridge's lists brought once a
+-- | minute (its clock), and all of it the moment it is shown. Anything else (his own doing, a first list) at once. Chat
+-- | always: its place and its unread messages are kept while it is away.
+sameLane :: LaneIn -> LaneIn -> Boolean
+sameLane a b = a.pane == b.pane && (sameFields a.st b.st || (not a.on && not b.on && b.pane /= Chat && firsts a.st == firsts b.st && sameFields (listsOf b.st a.st) b.st))
+  where
+  firsts s = [ null s.agents.agents, null s.todos, null s.changes, s.plan.loaded, s.jira.loaded, isJust s.status, isJust s.processes, null s.watchers ]
+  listsOf from = _ { agents = from.agents, finished = from.finished, finishedCounts = from.finishedCounts, todos = from.todos, todoCounts = from.todoCounts, todoProducts = from.todoProducts, changes = from.changes, checkedAt = from.checkedAt, proj = from.proj, plan = from.plan, jira = from.jira, status = from.status, processes = from.processes, watchers = from.watchers, installs = from.installs, rows = from.rows, images = from.images }
 
 drawLane :: forall m. State -> Pane -> H.ComponentHTML Action () m
 drawLane s = body
@@ -2083,11 +2142,9 @@ handleAction = case _ of
     s <- H.get
     round ([ PollAgentsAll, PollTodos, PollStatus, PollThread, PollChanges, PollJira, PollStories ] <> (if todoGraphOn s then [ PollGraph ] else []) <> [ PollWatchers, PollProcesses ])
   Visibility -> do
-    vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
-    H.modify_ _ { visible = vis == Visible }
-    when (vis == Visible) (H.modify_ _ { lastRound = 0.0 }) -- back: one round at once
-    -- to-do #2726 (not `vis`: web-html's visibilityState always says Visible)
     hid <- liftEffect pageHidden
+    clock
+    unless hid (H.modify_ _ { lastRound = 0.0 }) -- back: one round at once
     if hid then do
       leaveChat
       sendSeen
@@ -2097,7 +2154,6 @@ handleAction = case _ of
       H.modify_ _ { markKnown = false, backAt = t }
       askMark
       picsBack
-    when (vis /= Visible) (handsFree (HF.Hidden "the app left the screen")) -- story #323: never in the background
   -- #132: his tap only. What is his goes into sessionStorage first and comes back in Init (BuildHelpers.Kept).
   ReloadNow -> do
     s <- H.get
@@ -5426,8 +5482,9 @@ clock :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
 clock = do
   d <- liftEffect JSDate.now
   tz <- liftEffect (JSDate.getTimezoneOffset d)
-  vis <- liftEffect (window >>= Window.document >>= HTMLDocument.visibilityState)
-  H.modify_ \s -> s { now = JSDate.getTime d, tz = tz, visible = vis == Visible }
+  hid <- liftEffect pageHidden -- to-do #3954: web-html's visibilityState reads readyState, so it always said Visible
+  -- not on the screen: nothing is asked for, but what he sent still goes, and Hands-free still hears its answer
+  H.modify_ \s -> s { now = JSDate.getTime d, tz = tz, visible = not hid || not (null s.outbox) || HF.active s.handsFree }
 
 readHash :: forall o m. MonadAff m => MonadBridge m => H.HalogenM State Action () o m Unit
 readHash = do
@@ -5671,9 +5728,13 @@ laidOut s0 = do
   s1 <- H.get
   when (chatOn s0 && not (chatOn s1)) do
     leaveChat
-    H.modify_ \st -> st { pics = st.pics { back = case st.pics.back of
-      Pics.BackToTodo _ -> Pics.NoBack -- he left the chat another way: the way back is over
-      b -> b } }
+    H.modify_ \st -> st
+      { pics = st.pics
+          { back = case st.pics.back of
+              Pics.BackToTodo _ -> Pics.NoBack -- he left the chat another way: the way back is over
+              b -> b
+          }
+      }
   when (chatOn s1 && not (chatOn s0)) do
     backToPlace -- to-do #2291: Chat again (another tab and back, or the first open) is where he was
     when s1.pics.open (liftEffect PicGrid.restore *> picsLook) -- story #592: his place in the pictures too
@@ -6366,7 +6427,7 @@ roundOnce s0 polls = do
       applyTodos
     PollStatus -> get' "../v1/status" \j -> do
       let st1 = decodeStatus j
-      H.modify_ \st -> if st.seenHeld && (st1 >>= _.approved) == Just true then st { status = st1, seenHeld = false, seenSent = 0.0 } else st { status = st1 } -- to-do #3653: approved, so what he saw is told now
+      H.modify_ \st -> if st.seenHeld && (st1 >>= _.approved) == Just true then st { status = steady st.status st1, seenHeld = false, seenSent = 0.0 } else st { status = steady st.status st1 } -- to-do #3653: approved, so what he saw is told now
       drawCards false
     PollThread -> do
       asked <- liftEffect nowMs
@@ -6420,11 +6481,11 @@ roundOnce s0 polls = do
           failed e $> false
     PollProcesses -> do -- story #569: a nicety too; an answer that did not come leaves no old list behind
       r <- getJson "../v1/processes"
-      H.modify_ \st -> st { processesAt = Just st.now, processes = either (const Nothing) decodeProcesses r }
+      H.modify_ \st -> st { processesAt = Just st.now, processes = steadyProcesses st.processes (either (const Nothing) decodeProcesses r) }
       pure true
     PollWatchers -> do -- to-do #480: a nicety; it never counts as a failed round (an older bridge has no such route)
       r <- getJson "../v1/watchers"
-      H.modify_ \st -> st { watchersAt = Just st.now, watchers = either (const st.watchers) decodeWatchers r, installs = either (const st.installs) Installs.decodeInstalls r }
+      H.modify_ \st -> st { watchersAt = Just st.now, watchers = steady st.watchers (either (const st.watchers) decodeWatchers r), installs = steady st.installs (either (const st.installs) Installs.decodeInstalls r) }
       applyHost (either (const Nothing) decodeBridgeHost r)
       -- to-do #1011: an open Settings > Watchers read before a pass ended reads again, so it shows the result
       behind <- H.gets \st -> st.settingsOpen && maybe false (\p -> pageBehind p.watchers st.watchers) st.watcherPage
@@ -6465,7 +6526,14 @@ roundOnce s0 polls = do
 
 -- | A whole answer of each list drawn (a poll's, or what the board kept from last time: hydrate).
 applyAgents :: forall o m. MonadAff m => Boolean -> Json -> H.HalogenM State Action () o m Unit
-applyAgents all j = for_ (decodeAgentsPage j) \page -> H.modify_ \st -> keepProjects $ st { agents = merge (if all then { last: 0, agents: [] } else st.agents) page, finished = page.finished, finishedCounts = page.counts, agentsLoaded = true, agentsAllAt = if all then st.now else st.agentsAllAt, skipped = page.agents.skipped }
+applyAgents all j = for_ (decodeAgentsPage j) \page -> H.modify_ \st -> keepProjects $ st { agents = steady st.agents (merge (if all then { last: 0, agents: [] } else st.agents) page), finished = steady st.finished page.finished, finishedCounts = steady st.finishedCounts page.counts, agentsLoaded = true, agentsAllAt = if all then st.now else st.agentsAllAt, skipped = page.agents.skipped }
+
+-- | The processes held until now while the new answer lists the same ones: its own time (what "overdue" is counted from)
+-- | is news once a minute.
+steadyProcesses :: Maybe Processes -> Maybe Processes -> Maybe Processes
+steadyProcesses old new = if alike (minute <$> old) (minute <$> new) then old else new
+  where
+  minute p = p { at = Number.floor (p.at / 60000.0) }
 
 -- | false: not drawn (not understood, or a question's option is selected: the rows hold still), so not kept either.
 applyTodos :: forall o m. MonadAff m => Json -> H.HalogenM State Action () o m Boolean
@@ -6589,7 +6657,7 @@ setTabsOff off = do
 applyHost :: forall o m. MonadAff m => MonadBridge m => Maybe BridgeHost -> H.HalogenM State Action () o m Unit
 applyHost h = for_ h \x -> do
   s0 <- H.get
-  H.modify_ _ { bridgeHost = Just x }
+  H.modify_ \st -> st { bridgeHost = steady st.bridgeHost (Just x) }
   s <- H.get
   when (not x.plan && s.tab == Plan) (H.modify_ _ { tab = Todos })
   -- to-do #1007: a tab hidden here or on another device: off the bar and the screen; the tab it held goes to the first lane on screen

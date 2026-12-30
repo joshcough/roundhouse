@@ -123,7 +123,7 @@ export const notApprovedText = kind => `this ${kind || "device"} is not approved
 // The Mac dialog's words for a pairing, from the request's device, app and name, cleaned and one line each.
 export function pairText({device, app, name}) {
   return [
-    "An app asks to act as you on this bridge: answer your question rows, tick them and mark rows seen.",
+    "An app asks Roundhouse to act for you: to answer Claude's questions, tick off your to-dos and mark things as seen.",
     "App: " + (clean(app, 40) || "unnamed"),
     "Device: " + (clean(name, 60) || "unnamed") + " (" + clean(device, 64) + ")",
     "Allow only if you just opened this app on that device yourself.",

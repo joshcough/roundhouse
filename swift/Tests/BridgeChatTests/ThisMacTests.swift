@@ -67,14 +67,14 @@ final class ThisMacTests: XCTestCase {
         // set up without Claude for apps: it says so, no "It is ready", and the words for Claude ask for it
         XCTAssertTrue(p.claudeIsOff); XCTAssertFalse(p.line(.mac).contains("It is ready")); XCTAssertTrue(r.noClaude.contains("does not answer apps")); XCTAssertTrue(say.contains("Let it answer my apps"))
         // something else on that port is no Roundhouse
-        net.other = true; await p.lookHere(); XCTAssertEqual(p.here, .absent)
+        net.other = true; await p.lookHere(); XCTAssertEqual(p.here, .unknown)
         net.other = false; net.models = #"{"data":[{"id":"claude-code-sonnet"}]}"#; await p.lookHere(); await p.useThisMac(); XCTAssertEqual(p.who, .mac); XCTAssertFalse(p.claudeIsOff)
     }
 
     func testItWaitsTwoSecondsAtMost() async {
         net.hangs = true
-        let start = Date(), found = await ThisMac.runs(net)
-        XCTAssertFalse(found); XCTAssertLessThan(Date().timeIntervalSince(start), ThisMac.limit + 1.5)
+        let start = Date(), found = await ThisMac.look(net)
+        XCTAssertEqual(found, .nothing); XCTAssertLessThan(Date().timeIntervalSince(start), ThisMac.limit + 1.5)
     }
 
     func testOnlyItsOwnPortIsEverLookedAt() async {
@@ -90,7 +90,7 @@ final class ThisMacTests: XCTestCase {
     func testAPasswordIsAskedForAndKept() async {
         net.password = "made-up"
         let p = page(); await p.lookHere(); await p.useThisMac()
-        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.trouble, "It wants a password. You don't know it? Ask Claude on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}")
+        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac)); XCTAssertEqual(p.trouble, "It wants a password. Type it here and try again. You don't know it? Ask Claude on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}")
         await p.useThisMac(password: "made-up"); XCTAssertEqual(p.who, .mac); XCTAssertEqual(profiles.active.token, "made-up")
         profiles.addDirect(name: "Office", url: "http://office:8788"); await p.lookHere()
         await p.useThisMac(); XCTAssertTrue(p.liveIsThisMac); XCTAssertEqual(profiles.active.token, "made-up", "a second click does not lose it"); XCTAssertNil(p.trouble)
@@ -121,20 +121,26 @@ final class ThisMacTests: XCTestCase {
         await p.connect(address: "http://127.0.0.1:8788", password: ""); XCTAssertEqual(p.title, "Claude on your Mac answers here")
     }
 
-    /// Every error of the set-up, in one list: none speaks of builds, signing or places, and none is a bare number.
-    func testNoErrorSpeaksOfBuildsSigningOrPlaces() {
-        let u = URL(string: "http://127.0.0.1:1234")!, bridge: [BridgeError] = [.unreachable, .timeout, .interrupted, .http(401, nil), .http(500, nil), .badResponse]
-        var all: [String] = [AccountsError.locked, .notSignedForGroup, .unreadable(.ai), .busy, .keychain(-34018)].compactMap(\.errorDescription)
-        all += [AIKeyError(status: -34018).errorDescription ?? "", RoundhouseSetUp.standard().wordsForClaude("One")]
-        all += bridge.map { OwnServer.trouble(u, $0) }
-        for thisMac in [true, false] { all += bridge.map { AccountsModel.silentWords(.mac, $0, BridgeConfig(baseURL: u, sessionKey: ""), simple: false, thisMac: thisMac, stopped: RoundhouseSetUp.standard().stopped) } }
-        for w in all {
-            XCTAssertNil(w.range(of: #"\b(builds?|signed|signing|shared place|places?|entitlement|keychain|group)\b"#, options: [.regularExpression, .caseInsensitive]), w)
-            XCTAssertGreaterThan(w.split(separator: " ").count, 4, w)
-        }
-        #if os(macOS)
-        XCTAssertEqual(OwnServer.trouble(u, .unreachable), "Nothing answers at 127.0.0.1:1234 on this Mac. Is that program open here, with its server switched on? Then try again.")
-        #endif
+    func testSomethingUnknownWhereRoundhouseShouldBe() async {
+        // an old Roundhouse, or another program: it is said as it is, and Claude can put it right
+        net.other = true
+        let p = page(), r = RoundhouseSetUp.standard(); await p.lookHere()
+        XCTAssertEqual(p.here, .unknown); XCTAssertFalse(p.offersThisMac); XCTAssertFalse(p.line(.mac).contains("not running"))
+        p.tap(.mac); XCTAssertEqual(p.settingUp, .mac); XCTAssertTrue(r.unknown.contains("old Roundhouse")); XCTAssertTrue(r.wordsForClaude("One").contains("update it, start it"))
+        // it looks right, and then does not answer as this app knows it
+        net.other = false; net.status = 404; await p.lookHere(); await p.useThisMac()
+        XCTAssertEqual(p.problem, .thisMacUnknown(r.unknown)); XCTAssertNil(p.who)
+        net.status = 200; await p.useThisMac(); XCTAssertEqual(p.who, .mac)
+        net.status = 404; p.check(); await settle(p)
+        guard case .silent(let w) = p.health else { return XCTFail() }
+        XCTAssertEqual(w, r.unknown); XCTAssertEqual(p.silence, .thisMacUnknown(r.unknown))
+    }
+
+    func testAWrongPasswordIsCalledWrong() async {
+        net.password = "made-up"
+        let p = page(); await p.lookHere(); await p.useThisMac(); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac))
+        await p.useThisMac(password: "nonsense"); XCTAssertEqual(p.problem, .wrongPassword(whose: .thisMac)); XCTAssertNil(p.who)
+        await p.connect(address: "127.0.0.1:8788", password: "", mac: true); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac))
     }
 }
 
@@ -142,7 +148,7 @@ private final class NoLists: BridgeProfileStore { func load() -> BridgeProfileLi
 
 /// This Mac: a Roundhouse on its port, or another program, or nothing. It notes who was asked.
 private final class Here: ChatTransport, @unchecked Sendable {
-    var runs = true, other = false, hangs = false, password: String?, models = #"{"data":[{"id":"claude-code-sonnet"}]}"#
+    var runs = true, status = 200, other = false, hangs = false, password: String?, models = #"{"data":[{"id":"claude-code-sonnet"}]}"#
     private let lock = NSLock()
     private var log: [String] = []
     var asked: [String] { lock.withLock { log } }
@@ -154,6 +160,6 @@ private final class Here: ChatTransport, @unchecked Sendable {
         func say(_ s: Int, _ t: String) -> (status: Int, lines: AsyncThrowingStream<String, Error>) { (s, AsyncThrowingStream { $0.yield(t); $0.finish() }) }
         if u.path == "/health" { return say(200, other ? #"{"ok":true}"# : #"{"ok":true,"commit":"abc","startedAt":"now","watcher":{}}"#) }
         if let password, req.value(forHTTPHeaderField: "Authorization") != "Bearer " + password { return say(401, "{}") }
-        return say(200, models)
+        return say(status, status == 200 ? models : "{}")
     }
 }

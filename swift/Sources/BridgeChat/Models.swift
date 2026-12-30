@@ -286,8 +286,8 @@ public enum BridgeError: Error, Sendable, Equatable {
         let it = "Your \(BridgeWords.computer)"
         switch self {
         case .unreachable: return "\(it) does not answer. Is it on, awake and online?"
-        case .timeout: return "\(it) did not answer in time. It may be busy or asleep."
-        case .interrupted: return "The connection dropped before the reply finished."
+        case .timeout: return "\(it) did not answer in time. It may be busy or asleep. Try again."
+        case .interrupted: return "The connection dropped before the reply finished. Ask again."
         case .http(401, _): return "\(it) wants a password before it answers. Type it in Settings."
         case .http(503, let m?) where m.hasPrefix("Claude on your Mac "): return m   // the Mac says all of it itself
         case .http(_, let m?) where !m.isEmpty: return "\(it) could not do that: \(m)"
@@ -313,11 +313,11 @@ public enum BridgeError: Error, Sendable, Equatable {
             }
         }
         switch self {
-        case .unreachable: return "\(p.name) could not be reached. Is this device online?"
+        case .unreachable: return "\(p.name) could not be reached. Check that this device is online, then try again."
         case .timeout: return "\(p.name) did not answer in time. Try again."
         case .interrupted: return "The connection to \(p.name) dropped before the reply finished. Ask again."
         case .http(let s, let m): return p.words(status: s, message: m)
-        case .badResponse: return "\(p.name) sent something unreadable."
+        case .badResponse: return "\(p.name) sent an answer this app does not understand. Try again. If this stays, update the app."
         }
     }
 }

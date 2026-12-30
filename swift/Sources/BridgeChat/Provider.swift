@@ -85,7 +85,7 @@ public struct AIProvider: Sendable, Equatable, Identifiable {
             switch status {
             case 401, 403: return "\(name) wants a password. Set it in Settings, where you chose it."
             case 404: return "\(name) does not have that model now. Pick one it has in Settings, where you chose it."
-            default: return "\(name) answered \(status)" + (message.map { ": \($0)" } ?? ".")
+            default: return "\(name) is there, but it could not answer (\(message ?? "error \(status)")). Try again. If this stays, switch its server off and on."
             }
         }
         switch status {
@@ -97,9 +97,9 @@ public struct AIProvider: Sendable, Equatable, Identifiable {
             }
             return "\(name) says too many requests right now. Wait a minute and try again."
         case 404: return "\(name) did not find that model. Tap Test and save to pick one it offers."
-        case 400: return "\(name) refused the request" + (message.map { ": \($0)" } ?? ".")
+        case 400: return "\(name) did not take that" + (message.map { ": \($0)" } ?? ".") + " Try again. If this stays, pick another company or make a new key."
         case 500...599: return "\(name) is having trouble right now (\(status)). Try again in a minute."
-        default: return "\(name) answered \(status)" + (message.map { ": \($0)" } ?? ".")
+        default: return "\(name) could not answer (\(message ?? "error \(status)")). Try again. If this stays, pick another company."
         }
     }
 }

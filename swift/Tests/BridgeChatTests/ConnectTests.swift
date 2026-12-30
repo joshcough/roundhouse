@@ -275,7 +275,7 @@ final class ConnectTests: XCTestCase {
         var back: [String] = []
         s.onUnsent = { back.append($0) }
         await s.send("question").value
-        XCTAssertEqual(s.messages.last?.text, "Anthropic could not be reached. Is this device online?")
+        XCTAssertEqual(s.messages.last?.text, "Anthropic could not be reached. Check that this device is online, then try again.")
         XCTAssertEqual(back, ["question"])
         XCTAssertFalse(s.busy)
     }

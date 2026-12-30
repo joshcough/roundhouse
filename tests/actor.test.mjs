@@ -59,7 +59,7 @@ test("app keys: only the hash is kept; a key matches its own device only; malfor
   for (let i = 0; i < APP_KEYS_MAX + 3; i++) appKeyIssue(box, {device: "d" + i}, 10 + i);
   assert.equal(Object.keys(box.devices).length, APP_KEYS_MAX);
   assert.ok(!box.devices["ipad-1"], "the oldest pairing went first");
-  assert.match(pairText({device: "ipad-1", app: "chat", name: "iPad"}), /act as you[\s\S]*App: chat[\s\S]*Device: iPad \(ipad-1\)/);
+  assert.match(pairText({device: "ipad-1", app: "chat", name: "iPad"}), /act for you[\s\S]*App: chat[\s\S]*Device: iPad \(ipad-1\)/);
 });
 
 function raw(port, method, p, headers, body) {
@@ -107,7 +107,7 @@ test("pairing on --mac-confirm: his Allow in the Mac dialog gives the key (hash 
   assert.equal((await b.req("POST", "/v1/app-key", {...APP, "content-type": "text/plain"}, "{}")).status, 415);
   const r = await b.req("POST", "/v1/app-key", b.local(APP), {name: "My iPad"});
   assert.equal(r.status, 200, r.text); assert.equal(r.json.device, "ipad-1"); assert.ok(r.json.key.length >= 40);
-  assert.match(b.dialogs()[0].text, /act as you[\s\S]*App: chat[\s\S]*My iPad \(ipad-1\)/); assert.match(b.dialogs()[0].title, /act as you/);
+  assert.match(b.dialogs()[0].text, /act for you[\s\S]*App: chat[\s\S]*My iPad \(ipad-1\)/); assert.match(b.dialogs()[0].title, /act for you/);
   const file = path.join(b.dir, "jobs", "state", "app-keys.json");
   assert.ok(!readFileSync(file, "utf8").includes(r.json.key), "only the hash on disk"); assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.equal((await b.req("GET", "/v1/app-key", {...APP, "x-nr-app-key": r.json.key})).json.paired, true);

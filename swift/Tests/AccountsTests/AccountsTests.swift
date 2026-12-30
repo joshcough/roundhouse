@@ -151,7 +151,7 @@ final class AccountsTests: XCTestCase {
         XCTAssertNil(two.ai)
         note.heard?()
         XCTAssertEqual(two.ai, key("k")); XCTAssertEqual(two.macs.macs.count, 1); XCTAssertEqual(two.usedBy, ["One", "Two"])
-        XCTAssertEqual(two.selfCheck(), "Shared place: ready, 2 accounts")
+        XCTAssertEqual(two.selfCheck(), "Shared sign-ins: ready, 2 accounts")
 
         let posts = note.posts
         two.setUse(.ai, false)
@@ -241,7 +241,7 @@ final class AccountsTests: XCTestCase {
         k.locked = ["ai", "github", "macs", "apps"]      // the shared ones only
         let a = open(store, "One", d, FakeNotice())
         XCTAssertEqual(a.state, .lockedForNow); XCTAssertEqual(a.moveIn(old)["connect"], .notNow)
-        XCTAssertEqual(a.selfCheck(), "Shared place: not readable now")
+        XCTAssertEqual(a.selfCheck(), "Shared sign-ins: not readable now")
         XCTAssertEqual(k.items.count, 2, "the old item and Accounts' own list of app names: \(k.items.keys)")
         k.locked = []
         a.reload(); XCTAssertEqual(a.state, .ready); XCTAssertEqual(a.moveIn(old)["connect"], .copied)
@@ -282,12 +282,12 @@ final class AccountsTests: XCTestCase {
         guard case .privateOnly = a.state else { return XCTFail("\(a.state)") }
         XCTAssertEqual(a.moveIn(oldAI("k"))["connect"], .copied); XCTAssertEqual(a.ai?.key.reveal(), "k")
         XCTAssertTrue(k.items.keys.allSatisfy { $0.hasPrefix("own|private.accounts|") }, "\(k.items.keys)")
-        XCTAssertTrue(a.selfCheck().hasPrefix("Shared place: not used."))
+        XCTAssertTrue(a.selfCheck().hasPrefix("Shared sign-ins: not used."))
 
         k.refusesGroups = false                          // the next build is signed for it: the old key moves after all
         let b = open(store, "One", d, FakeNotice())
         XCTAssertEqual(b.state, .ready); XCTAssertEqual(b.moveIn(oldAI("k"))["connect"], .copied)
-        XCTAssertEqual(b.selfCheck(), "Shared place: ready, 1 account")
+        XCTAssertEqual(b.selfCheck(), "Shared sign-ins: ready, 1 account")
         XCTAssertFalse(k.items.keys.contains { $0.contains("self-check") }, "the self-check cleans up")
     }
 

@@ -1,0 +1,5 @@
+- Setting up who answers in an app: every error is in one list (docs/setup-errors.md), in plain words with the next step, and a test keeps the list complete.
+- An app on a Mac says so when an old Roundhouse or another program answers where Roundhouse should be, and gives the words for Claude to put it right.
+- A wrong password is called wrong. A password that an AI server asks for later has its own button.
+- iPad and iPhone: a scanned code that the Mac never agreed to ends after 5 minutes and says what to do; "Open Settings" stands where the camera or the local network was refused.
+- The Mac's own windows for connecting an app or a device speak of Roundhouse, in plain words.

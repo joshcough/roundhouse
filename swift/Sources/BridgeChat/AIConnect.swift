@@ -50,7 +50,7 @@ public final class KeychainAIKeyStore: AIKeyStore, @unchecked Sendable {
     }
 }
 
-public struct AIKeyError: LocalizedError { public let status: OSStatus; public var errorDescription: String? { "Keychain error \(status)" } }
+public struct AIKeyError: LocalizedError { public let status: OSStatus; public var errorDescription: String? { AccountsError.keychain(status).errorDescription } }
 
 /// For tests and previews.
 public final class MemoryAIKeyStore: AIKeyStore, @unchecked Sendable {

@@ -87,15 +87,18 @@ public struct BridgeConnectionView: View {
             if link.paired != nil, let t = link.trouble ?? (link.reconnecting ? "Reconnecting to the relay…" : nil) {
                 Text(t).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)   // to-do #402
             }
-            Button(link.paired == nil ? "Scan the pairing code" : "Pairing and approvals") { pairing = true }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier(BridgeChatID.relayPairOpen)
+            if link.paired != nil || !ThisMac.here {
+                Button(link.paired == nil ? "Scan the pairing code" : "Pairing and approvals") { pairing = true }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier(BridgeChatID.relayPairOpen)
+            }
         }
     }
 
     /// What the live relay profile's line says.
     public static func relayWords(_ paired: PhoneLink.Stored?) -> String {
         guard let p = paired else {
+            if ThisMac.here { return "Not paired yet. On a Mac, add the address Roundhouse shows instead: Add profile, Direct address." }
             return "Not paired yet: press \"Pair a device\" on your Mac's board, then scan its code. Until then nothing goes to the bridge."
         }
         return "Paired (code \(p.code)) through \(URL(string: p.relay)?.host ?? p.relay). What goes through the relay is end-to-end encrypted."

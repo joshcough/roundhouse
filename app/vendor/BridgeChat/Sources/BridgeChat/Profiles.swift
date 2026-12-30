@@ -483,8 +483,10 @@ public struct ProfilesView: View {
                 .buttonStyle(.bordered).accessibilityIdentifier(BridgeChatID.profileAdd)
         case .choose:
             HStack {
-                Button("Pair through relay (scan QR)") { adding = .relay }.buttonStyle(.bordered)
-                    .accessibilityIdentifier(BridgeChatID.profileAddRelay)
+                if !ThisMac.here {   // nobody holds a Mac's camera over a code
+                    Button("Pair through relay (scan QR)") { adding = .relay }.buttonStyle(.bordered)
+                        .accessibilityIdentifier(BridgeChatID.profileAddRelay)
+                }
                 Button("Direct address") { adding = .direct }.buttonStyle(.bordered)
                     .accessibilityIdentifier(BridgeChatID.profileAddDirect)
                 Button("Cancel") { adding = .none }

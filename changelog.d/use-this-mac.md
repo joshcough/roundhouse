@@ -1,0 +1,3 @@
+- Apps on a Mac: "Who should answer you?" finds the Roundhouse on that same Mac (port 8788 only) and offers **Use this Mac**: one click, no code to scan, no address to type. When it does not run, the page says what to do and sees by itself when it starts.
+- Apps on a Mac offer no code scanning any more.
+- Setting up an app: errors say what to do next in plain words, not why the app's own technical set-up differs.

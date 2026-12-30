@@ -41,10 +41,10 @@ public struct PhoneApprovalsView: View {
                 } header: { Text("Waiting for your OK") } footer: { Text("Paired (code \(p.code)) through \(p.relay)") }
                 Section { Button("Forget this Mac", role: .destructive) { link.forget() } }
             } else {
-                Section {
+                if ThisMac.here { Section { Text("An iPhone or iPad approves by scanning a code. On a Mac, use the address Roundhouse shows instead.") } } else { Section {
                     Text("Press \"Pair a device\" on the board on your Mac, then scan the code it shows.")
                     Button("Scan the pairing code") { scanning = true }.accessibilityIdentifier("phone.scan")
-                }
+                } }
             }
             if let n = openNote { Text(n).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.openNote") }
             if let e = error ?? (link.note.isEmpty ? nil : link.note) { Text(e).foregroundStyle(.red).font(.footnote) }

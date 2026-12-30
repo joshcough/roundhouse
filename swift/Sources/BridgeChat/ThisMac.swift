@@ -73,7 +73,7 @@ public struct RoundhouseSetUp: Sendable {
             steps: "1. Open Claude Code, the Claude you already use on this Mac.\n2. Copy the words below and paste them there. Claude then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.",
             pasted: "Now paste them in Claude Code. This page waits for Roundhouse by itself.",
             pastedAgain: "Now paste them in Claude Code. When Claude is done, press \u{201C}Use this Mac\u{201D}.",
-            noClaude: "Roundhouse runs on this Mac, but Claude does not answer apps there yet. Copy the words for Claude and paste them in Claude Code on this Mac: it switches that on for you.",
+            noClaude: "Roundhouse runs on this Mac, but Claude does not answer apps here yet. Copy the words for Claude and paste them in Claude Code on this Mac: it switches that on for you.",
             wordsForClaude: { app in
                 "Please set up Roundhouse on this Mac. It is the free helper program of \(app), and it is here: \(page)\n"
                     + "Show me what you will change, and ask me before you change anything.\n"

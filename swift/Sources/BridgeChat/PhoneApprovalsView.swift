@@ -43,13 +43,13 @@ public struct PhoneApprovalsView: View {
             } else {
                 if ThisMac.here { Section { Text("On a Mac there is no code to scan. In Settings, connect this app to your Mac: then Claude\u{2019}s questions come here by themselves.") } } else { Section {
                     Text("On your Mac, open Roundhouse and press \u{201C}Pair a device\u{201D}. Then scan the code it shows.")
-                    Button("Scan the pairing code") { scanning = true }.accessibilityIdentifier("phone.scan")
+                    Button(error == nil ? "Scan the code" : "Scan again") { scanning = true }.accessibilityIdentifier("phone.scan")
                 } }
             }
             if let n = openNote { Text(n).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.openNote") }
             if let e = error ?? (link.note.isEmpty ? nil : link.note) { Label(e, systemImage: "exclamationmark.triangle.fill").font(.callout).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("phone.trouble") }
         }
-        .navigationTitle("Device approvals")
+        .navigationTitle(link.paired == nil ? "Connect to your Mac" : "Device approvals")
         .task { while !Task.isCancelled { await link.refresh(); try? await Task.sleep(nanoseconds: 5_000_000_000) } }
         .task(id: open) {   // the notification's card: answered when it comes through the relay, or said gone
             guard open != nil else { return }

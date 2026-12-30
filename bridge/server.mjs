@@ -6898,7 +6898,7 @@ const server = http.createServer(async (req, res) => {
     if (!job) {
       const {route} = await listModels();
       // a request that names Claude while the helper is off is refused, not quietly sent to the first local model
-      if (CLAUDE_MODE === "off" && /^claude-code(-|$)/.test(String(body.model || "")) && !route.get(body.model)) return json(res, 503, {error: {message: "Claude does not answer apps on this Mac yet. Open Claude Code on it and say: Let Roundhouse answer my apps."}});
+      if (CLAUDE_MODE === "off" && /^claude-code(-|$)/.test(String(body.model || "")) && !route.get(body.model)) return json(res, 503, {error: {message: "Claude on your Mac is not switched on for apps yet. On the Mac, open Claude Code and say: Let Roundhouse answer my apps."}});
       const target = route.get(body.model) || route.get(MODEL_CLAUDE) || [...route.values()][0];
       if (!target) return json(res, 503, {error: {message: "no model reachable: start LM Studio / Ollama, or install Claude Code"}});
       job = newJob(id, body.model || (target.claude ? MODEL_CLAUDE : target.id));

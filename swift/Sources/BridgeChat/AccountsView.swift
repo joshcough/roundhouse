@@ -84,14 +84,14 @@ public struct AccountsView: View, NightPage {
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
                 if who == .key { words("You pay the company for what you use.") }
                 if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that. No window? Then you are ready.") }
-                if who == .mac, silent != nil, model.offersThisMac { words("Roundhouse also runs on this Mac.") }
+                if who == .mac, silent != nil, model.offersThisMac { words("Claude can also answer from this Mac.") }
                 if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
                 if who == .mac, silent != nil, model.wantsPassword { passwordBox }
                 flow {
                     if silent != nil {
                         if who == .mac, model.offersThisMac { useThisMacButton }
                         if !model.wantsPassword { Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again) }
-                        if who == .mac, model.liveIsThisMac, !model.wantsPassword { copyButton(.secondary) }
+                        if who == .mac, model.liveIsThisMac, !model.wantsPassword { copyButton(.primary) }
                     } else if let open = model.host.openChat {
                         Button(who == .device ? "Ask about the app" : "Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
                     }
@@ -108,7 +108,6 @@ public struct AccountsView: View, NightPage {
     /// The Mac in use wants its password: the box is right there.
     @ViewBuilder private var passwordBox: some View {
         let save = { model.givePassword(macPassword); macPassword = "" }
-        if model.refusedPassword { Label { Text("That password was not right.").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }.font(.body).accessibilityIdentifier(AccountsID.macPassword + ".wrong") }
         labelled("Password") {
             SecureField("", text: $macPassword)
                 #if os(iOS)
@@ -117,6 +116,7 @@ public struct AccountsView: View, NightPage {
                 .autocorrectionDisabled().submitLabel(.go).onSubmit(save)
                 .modifier(NightField()).accessibilityIdentifier(AccountsID.macPassword)
         }
+        if model.refusedPassword { Text("That password was not right.").font(.body).foregroundStyle(Night.warn).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(AccountsID.macPassword + ".wrong") }
         flow { Button("Use this password", action: save).buttonStyle(NightButton(kind: .primary)).disabled(macPassword.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityIdentifier(AccountsID.macPassword + ".save") }
     }
 
@@ -226,10 +226,11 @@ public struct AccountsView: View, NightPage {
             switch model.here {
             case .runs:
                 if model.hasMac { words("Roundhouse runs on this Mac.") }
+                if !typing { troubleLine }
                 if model.asksPassword, !typing { secret("Its password") }
                 flow {
                     if model.claudeIsOff { copyButton(.primary) }
-                    useThisMacButton
+                    if !model.claudeIsOff || copied { useThisMacButton }   // it can't work before Claude has done its part
                 }
                 if model.claudeIsOff, copied, let r = model.host.roundhouse { words(r.pastedAgain) }
             case .looking: HStack(spacing: 10) { ProgressView(); words("Looking for Roundhouse on this Mac\u{2026}") }
@@ -251,7 +252,7 @@ public struct AccountsView: View, NightPage {
             connect(mac: true)
             if address.isEmpty { words("Type the address first.") }
         }
-        if model.settingUp != .server { troubleLine }
+        if model.settingUp != .server, typing || !(model.wantsThisMac && model.here == .runs) { troubleLine }
     }
 
     @ViewBuilder private var macSetUp: some View {

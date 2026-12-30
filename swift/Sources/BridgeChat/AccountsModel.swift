@@ -287,7 +287,7 @@ public final class AccountsModel {
         switch await OwnServer.find(address, password: password, transport: transport) {
         case .failure(let t):
             if t.wantsPassword { asksPassword = true }
-            trouble = t.silent && (mac || settingUp == .mac || adding || host.onMac && ThisMac.isIt(address)) ? silentMac(address) : t.words
+            trouble = t.wantsPassword && host.onMac && host.roundhouse != nil && ThisMac.isIt(address) ? "It wants a password. " + Self.whoKnows(thisMac: true) : t.silent && (mac || settingUp == .mac || adding || host.onMac && ThisMac.isIt(address)) ? silentMac(address) : t.words
         case .success(let f) where f.isMac:
             let url = f.address.absoluteString
             if let take = host.takeComputer { take(url, password) }
@@ -374,6 +374,8 @@ public final class AccountsModel {
             if w == .server { self.models = OwnServer.talking(ids) }
         }
     }
+    /// Who can tell the password of a Mac, and what to say to them.
+    static func whoKnows(thisMac: Bool) -> String { "You don't know it? Ask Claude on \(thisMac ? "this" : "that") Mac: \u{201C}What is the password of Roundhouse?\u{201D}" }
     static func silentWords(_ w: Answerer, _ e: BridgeError, _ c: BridgeConfig, simple: Bool, thisMac: Bool = false) -> String {
         if w == .server {
             switch e {
@@ -383,10 +385,10 @@ public final class AccountsModel {
         }
         let it = simple ? "Your computer" : "Your Mac"
         switch e {
-        case .http(401, _), .http(403, _): return "Type it here. You don't know it? \(thisMac ? "Ask Claude on this Mac." : simple ? "Whoever set up that computer does." : "Ask Claude on that Mac.")"
-        case .http(let s, _): return "\(it) is there, but something went wrong on it (error \(s)). Try again. If this stays, restart \(thisMac ? "the Mac" : "it")."
+        case .http(401, _), .http(403, _): return "Type it here. " + (simple ? "You don't know it? Whoever set up that computer does." : whoKnows(thisMac: thisMac))
+        case .http: return "\(it) is there, but something went wrong on it. Try again. If this stays, restart \(thisMac ? "the Mac" : simple ? "that computer" : "that Mac")."
         case .badResponse: return "\(it) is there, but this app does not understand its answer. Update both, then try again."
-        case _ where thisMac: return "Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. It starts by itself when you log in to this Mac. Or ask Claude on this Mac to start it."
+        case _ where thisMac: return "Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude can start it: copy the words below and paste them in Claude Code on this Mac."
         default: return "Nothing is lost: \(simple ? "your computer" : "your Mac") is still set up here. Check that it is on, awake and online."
         }
     }
@@ -409,13 +411,15 @@ public final class AccountsModel {
 
     public var isSilent: Bool { if case .silent = health { return true }; return false }
 
+    /// In the Mac app "your Mac" would be the one in front of the person.
+    private var otherMac: String { host.onMac ? "Your other Mac" : "Your Mac" }
     public var title: String {
         let quiet = isSilent, place = host.usesAI ? "here" : "in your other apps"
-        if who == .mac, wantsPassword { return host.simple ? "The AI on your computer wants its password" : liveIsThisMac ? "Claude on this Mac wants its password" : "Your Mac wants its password" }
+        if who == .mac, wantsPassword { return host.simple ? "The AI on your computer wants its password" : liveIsThisMac ? "Claude on this Mac wants its password" : "\(otherMac) wants its password" }
         switch who {
         case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers \(place)")
                  : liveIsThisMac ? (quiet ? "Claude on this Mac does not answer right now" : "Claude on this Mac answers \(place)")
-                                      : (quiet ? "Your Mac does not answer right now" : "Claude on your Mac answers \(place)")
+                                      : (quiet ? "\(otherMac) does not answer right now" : "Claude on your Mac answers \(place)")
         case .server: let n = accounts.server.map { $0.name == OwnServer.unnamed ? "The AI" : $0.name } ?? "The AI"
             return quiet ? "\(n) on your computer does not answer right now" : "\(n) on your computer answers \(place)"
         case .device: return "The AI built into this \(Self.device) answers questions about the app"
@@ -451,10 +455,10 @@ public final class AccountsModel {
             let plan = "Nothing extra to pay: it uses the Claude plan you already have."
             switch here {
             case .looking: return plan + " Looking for it on this Mac\u{2026}"
-            case .runs: return (claudeIsOff ? "" : "It is ready. ") + plan
+            case .runs: return (claudeIsOff || asksPassword ? "" : "It is ready. ") + plan
             case .absent: return plan + " It needs Roundhouse, our free program, which is not running on this Mac."
             }
-        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). Nothing extra to pay: it uses your own Claude plan." : "Nothing extra to pay: it uses the Claude plan you already have. For a Mac on which Claude and Roundhouse, our Mac program, already run."
+        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). Nothing extra to pay: it uses your own Claude plan." : "Nothing extra to pay: it uses the Claude plan you already have. It needs Claude and Roundhouse, our free program, running on your Mac."
         case .server:
             if let s = accounts.server { return (s.name == OwnServer.unnamed ? "It is connected, with " : "\(s.name), with ") + "\(s.model)." }
             if host.simple, hasMac { return "Your computer is connected." }

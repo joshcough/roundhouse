@@ -55,7 +55,7 @@ final class AccountsPageTests: XCTestCase {
         XCTAssertEqual(a.page.order.main.first, .mac); XCTAssertEqual(a.page.order.other, [.key], "a key comes last")
         XCTAssertEqual(a.accounts.sharedAnswerer, .mac)
         net.down = true; a.page.check(); await settle()
-        XCTAssertEqual(a.page.title, "Your Mac does not answer right now")
+        XCTAssertEqual(a.page.title, "\(a.page.host.onMac ? "Your other Mac" : "Your Mac") does not answer right now")
         guard case .silent(let w) = a.page.health else { return XCTFail() }
         XCTAssertTrue(w.hasPrefix("Nothing is lost"))
         let b = app("Dev", builtIn: true)   // the address built into a build: it answers, and it is named as what it is

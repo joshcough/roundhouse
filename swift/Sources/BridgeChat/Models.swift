@@ -289,8 +289,9 @@ public enum BridgeError: Error, Sendable, Equatable {
         case .timeout: return "\(it) did not answer in time. It may be busy or asleep."
         case .interrupted: return "The connection dropped before the reply finished."
         case .http(401, _): return "\(it) wants a password before it answers. Type it in Settings."
+        case .http(503, let m?) where m.hasPrefix("Claude on your Mac "): return m   // the Mac says all of it itself
         case .http(_, let m?) where !m.isEmpty: return "\(it) could not do that: \(m)"
-        case .http(let s, _): return "Something went wrong on your \(BridgeWords.computer) (error \(s)). Try again. If this stays, restart it."
+        case .http(let s, _): return "Something went wrong on your \(BridgeWords.computer) (error \(s)). Try again. If this stays, restart that \(BridgeWords.computer)."
         case .badResponse: return "\(it) sent an answer this app does not understand. Update both, then try again."
         }
     }

@@ -44,7 +44,7 @@ final class ThisMacTests: XCTestCase {
         net.runs = false; p.check(); await settle(p)
         XCTAssertEqual(p.title, "Claude on this Mac does not answer right now")
         guard case .silent(let w) = p.health else { return XCTFail() }
-        XCTAssertTrue(w.contains("log in to this Mac"), w); XCTAssertFalse(w.contains("127."))
+        XCTAssertTrue(w.contains("paste them in Claude Code on this Mac"), w); XCTAssertFalse(w.contains("127."))
     }
 
     func testATapOnTheChoiceIsTheSameClick() async {
@@ -90,7 +90,7 @@ final class ThisMacTests: XCTestCase {
     func testAPasswordIsAskedForAndKept() async {
         net.password = "made-up"
         let p = page(); await p.lookHere(); await p.useThisMac()
-        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.trouble, "It wants a password. Type it here and try again.")
+        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.trouble, "It wants a password. You don't know it? Ask Claude on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}")
         await p.useThisMac(password: "made-up"); XCTAssertEqual(p.who, .mac); XCTAssertEqual(profiles.active.token, "made-up")
         profiles.addDirect(name: "Office", url: "http://office:8788"); await p.lookHere()
         await p.useThisMac(); XCTAssertTrue(p.liveIsThisMac); XCTAssertEqual(profiles.active.token, "made-up", "a second click does not lose it"); XCTAssertNil(p.trouble)
@@ -117,7 +117,7 @@ final class ThisMacTests: XCTestCase {
         }
         XCTAssertEqual(net.asked, [])
         let p = page(onMac: false)
-        XCTAssertEqual(p.name(.mac), "Claude on my Mac"); XCTAssertTrue(p.line(.mac).contains("For a Mac on which Claude and Roundhouse"))
+        XCTAssertEqual(p.name(.mac), "Claude on my Mac"); XCTAssertTrue(p.line(.mac).contains("It needs Claude and Roundhouse"))
         await p.connect(address: "http://127.0.0.1:8788", password: ""); XCTAssertEqual(p.title, "Claude on your Mac answers here")
     }
 

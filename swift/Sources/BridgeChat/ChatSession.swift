@@ -446,7 +446,7 @@ public final class ChatSession {
                         return
                     }
                     finishTurn(note: pointed(f.words(at: client.config.baseURL) + " It will pick up when you come back.", f), clearPending: false, noteId: "drop-\(base)")
-                } else { finishTurn(note: pointed(f.words(at: client.config.baseURL), f)) }
+                } else { finishTurn(note: f.wantsPassword && client.config.provider == nil ? "Not answered: your \(BridgeWords.computer) wants its password." : pointed(f.words(at: client.config.baseURL), f)) }
                 return
             }
             if r.stopped { finishTurn(note: "stopped"); return }

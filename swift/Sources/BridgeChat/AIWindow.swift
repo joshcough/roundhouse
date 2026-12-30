@@ -994,7 +994,7 @@ struct AIWindowContent: View {
                 VStack(spacing: 0) { copyButton(m); speakButton(m, index: index) }
                 Spacer(minLength: 20) }
         default:
-            Text(m.text).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Text(m.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier(id).accessibilityValue(m.role.rawValue)
         }
     }

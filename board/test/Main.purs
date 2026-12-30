@@ -39,6 +39,7 @@ import Test.DraftBlockSpec as DraftBlock
 import Test.BuildSpec as Build
 import Test.BrandSpec as Brand
 import Test.ConnSpec as Conn
+import Test.DrawClockSpec as DrawClock
 import Test.ReconnectSpec as Reconnect
 import Test.FixturesSpec as Fixtures
 import Test.ServedContractSpec as ServedContract
@@ -222,6 +223,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   RowActions.spec
   Build.spec
   Conn.spec
+  DrawClock.spec
   Reconnect.spec
   Jira.spec
   JiraGraph.spec

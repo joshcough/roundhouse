@@ -4,9 +4,14 @@
 // slowed down 4 times, and counts for one window per screen: main-thread time by kind, paints, layouts, timers that
 // fired, DOM changes, requests and bytes. "idle": nothing happens on the bridge. "busy": the two workers report every
 // 3 s. "hidden": the page is not on the screen (the phone locked, another app in front).
-//   node board/tools/battery.mjs [port=24741] [--secs=60] [--screens=chat,work,settings] [--modes=idle,busy,hidden] [--json=<file>] [--why] [--shot=<dir>]
+//   node board/tools/battery.mjs [port=24741] [--secs=60] [--screens=chat,work,...] [--modes=idle,busy,hidden] [--slow=4] [--json=<file>] [--why] [--shot=<dir>]
 //   node board/tools/battery.mjs [port] --serve   (the full bridge alone, to walk by hand)
-// BATTERY_BROWSER=<path> names the browser; else Playwright's headless shell, else Brave or Chrome.
+//   --profile: also a CPU profile of each window, the time by function (its own, and with what it calls)
+// Screens: chat, work, workopen (a worker's row opened: its steps, the ring on the running one), todos, plan, settings,
+// typing (Chat with the typing dots, on a bridge of its own: his message stays unanswered).
+// BATTERY_BROWSER=<path> names the browser; else Playwright's headless shell. On a Mac never an app from /Applications:
+// that one shows itself in the Dock.
+// --slow: how many times slower the processor is made (1: this Mac as it is).
 // Times are main-thread milliseconds per minute on the slowed-down processor; 600 ms a minute is 1 % of that core.
 import {spawn} from "node:child_process";
 import fs from "node:fs";
@@ -22,7 +27,7 @@ const WORDS = "The build is signed and the record waits on you; nothing else is 
 const words = i => WORDS.slice((i * 13) % 90, (i * 13) % 90 + 40 + (i * 137) % 900);
 
 // ---- the made-up board, written as the bridge keeps it
-export function writeState(dir, now = Date.now()) {
+export function writeState(dir, {typing = false} = {}, now = Date.now()) {
   const st = path.join(dir, "jobs", "state"), min = 60000;
   fs.mkdirSync(path.join(st, "images"), {recursive: true});
   const put = (f, o) => fs.writeFileSync(path.join(st, f), JSON.stringify(o));
@@ -33,8 +38,9 @@ export function writeState(dir, now = Date.now()) {
     msgs.push({id: i, t: t - 2 * min, receivedAt: t - 2 * min, app: "chat", acked: true, device: "iphone", origin: "app", text: "Question " + i + ": " + words(i).slice(0, 160), delivered: true, deliveredAt: t - 2 * min, done: true, answered: true, readAt: t - 2 * min});
     notes.push({id: i, t, app: "chat", from: "terminal", text: `Note ${i}: ${words(i)}\n\n- one **thing** in #${i}\n- \`another\` thing`, replyTo: i, ...(i % 5 ? {} : {images: [pic(i)]})});
   }
+  if (typing) msgs.push({id: 201, t: now - 1000, receivedAt: now - 1000, app: "chat", acked: true, device: "iphone", origin: "app", text: "Question 201: is it done?", delivered: true, deliveredAt: now - 1000, readAt: now - 1000}); // read, not answered: the dots
   put("inbox.json", {last: 200, notes});
-  put("terminal.json", {last: 200, msgs});
+  put("terminal.json", {last: msgs.length, msgs});
   put("chat-read.json", {apps: {chat: {t: now, at: now}}});
   const agents = [];
   for (let i = 1; i <= 100; i++) {
@@ -69,7 +75,7 @@ export function browser() {
   if (process.env.BATTERY_BROWSER) return [process.env.BATTERY_BROWSER];
   const base = path.join(homedir(), "Library/Caches/ms-playwright");
   let own = []; try { own = fs.readdirSync(base).filter(d => d.startsWith("chromium_headless_shell-")).sort().reverse().map(d => path.join(base, d, "chrome-headless-shell-mac-arm64", "chrome-headless-shell")); } catch { /* none */ }
-  return [...own, "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
+  return [...own, "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
 }
 
 // counts in the page: timers that fired, frames asked for, DOM changes by element; and the page made hidden on demand
@@ -84,7 +90,7 @@ const COUNTERS = `(() => {
   window.__hide = on => { hid = on; document.dispatchEvent(new Event("visibilitychange")); };
 })()`;
 
-const HASH = {chat: "#/chat", work: "#/agents", todos: "#/todos", plan: "#/plan", settings: "#/settings"};
+const HASH = {chat: "#/chat", typing: "#/chat", work: "#/agents", workopen: "#/agents", todos: "#/todos", plan: "#/plan", settings: "#/settings"};
 export async function openScreen(b, port, screen, {slow = 4, settle = 12000} = {}) {
   await b.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 3, mobile: true});
   await b.send("Emulation.setTouchEmulationEnabled", {enabled: true});
@@ -92,6 +98,7 @@ export async function openScreen(b, port, screen, {slow = 4, settle = 12000} = {
   await b.send("Page.navigate", {url: "about:blank"}); await sleep(200);
   await b.send("Page.navigate", {url: `http://127.0.0.1:${port}/board/${HASH[screen]}`});
   await sleep(settle);
+  if (screen === "workopen") await b.evalJs(`document.querySelector(".slim-btn").click()`);
   await b.send("Emulation.setCPUThrottlingRate", {rate: slow});
   await sleep(1500);
 }
@@ -103,7 +110,7 @@ export async function prepare(b) {
 // one window, everything per minute
 export async function measure(b, secs) {
   const metrics = async () => Object.fromEntries((await b.send("Performance.getMetrics")).metrics.map(m => [m.name, m.value]));
-  await b.evalJs(`Object.assign(window.__cost, {timers: 0, frames: 0, dom: 0, changed: {}})`);
+  await b.evalJs(`Object.assign(window.__cost, {timers: 0, frames: 0, dom: 0, changed: {}}); window.boardDraws = {}`);
   b.events.length = 0;
   await b.send("Tracing.start", {transferMode: "ReportEvents", traceConfig: {includedCategories: ["devtools.timeline"], excludedCategories: ["*"]}});
   const m0 = await metrics(), t0 = Date.now();
@@ -113,28 +120,41 @@ export async function measure(b, secs) {
   await b.send("Tracing.end");
   for (let i = 0; i < 100 && !b.events.some(e => e.method === "Tracing.tracingComplete"); i++) await sleep(100);
   const traced = b.events.filter(e => e.method === "Tracing.dataCollected").flatMap(e => e.params.value);
-  const c = JSON.parse(await b.evalJs("JSON.stringify(window.__cost)"));
+  const c = JSON.parse(await b.evalJs("JSON.stringify(window.__cost)")), draws = JSON.parse(await b.evalJs("JSON.stringify(window.boardDraws || {})")); // Utils.Same.counted
   const ms = k => Math.round((m1[k] - m0[k]) * 1000 * per), count = x => Math.round(x * per);
   const paint = traced.filter(e => ["Paint", "PrePaint", "Layerize", "Commit", "UpdateLayer"].includes(e.name)).reduce((s, e) => s + (e.tdur || e.dur || 0), 0) / 1000;
   const paths = {}; for (const e of net) if (e.method === "Network.requestWillBeSent") { const p = new URL(e.params.request.url).pathname; paths[p] = (paths[p] || 0) + 1; }
   return {task: ms("TaskDuration"), script: ms("ScriptDuration"), style: ms("RecalcStyleDuration"), layout: ms("LayoutDuration"), paint: Math.round(paint * per),
     paints: count(traced.filter(e => e.name === "Paint").length), layouts: count(m1.LayoutCount - m0.LayoutCount), styles: count(m1.RecalcStyleCount - m0.RecalcStyleCount), timers: count(c.timers), frames: count(c.frames), dom: count(c.dom),
     requests: count(Object.values(paths).reduce((a, x) => a + x, 0)), kb: Math.round(net.filter(e => e.method === "Network.loadingFinished").reduce((s, e) => s + e.params.encodedDataLength, 0) / 1024 * per),
-    animations: await b.evalJs(`document.getAnimations().filter(a => a.playState === "running").length`), paths, changed: c.changed};
+    animations: await b.evalJs(`document.getAnimations().filter(a => a.playState === "running").length`), draws: count(draws.board || 0), drawn: draws, paths, changed: c.changed};
 }
 
-// fn({dir, report}) with the full bridge up; report(n): both running workers say something new
-export async function withBoard(port, fn) {
+// Where the time went: [function, own ms, ms with what it calls], the largest first.
+export function byFunction(profile) {
+  const node = new Map(profile.nodes.map(n => [n.id, n])), up = new Map(), own = new Map(), all = new Map();
+  for (const n of profile.nodes) for (const c of n.children || []) up.set(c, n.id);
+  const name = n => `${n.callFrame.functionName || "(anonymous)"} ${path.basename(n.callFrame.url || "")}:${n.callFrame.lineNumber + 1}`;
+  profile.samples.forEach((id, i) => {
+    const us = profile.timeDeltas[i], seen = new Set();
+    own.set(name(node.get(id)), (own.get(name(node.get(id))) || 0) + us);
+    for (let x = id; x !== undefined; x = up.get(x)) { const k = name(node.get(x)); if (!seen.has(k)) { seen.add(k); all.set(k, (all.get(k) || 0) + us); } }
+  });
+  return [...all].map(([k, us]) => [k, Math.round((own.get(k) || 0) / 1000), Math.round(us / 1000)]).sort((a, b) => b[2] - a[2]);
+}
+
+// fn({dir, port, post, report}) with the full bridge up; report(n): both running workers say something new
+export async function withBoard(port, fn, opts = {}) {
   if (port === 8787 || port === 8788) throw new Error("battery.mjs never runs on a live bridge's port");
   const dir = fs.mkdtempSync(path.join(tmpdir(), "nr-battery-"));
   let bridge = null;
   const kill = () => { try { if (bridge) bridge.kill("SIGKILL"); } catch { /* gone */ } fs.rmSync(dir, {recursive: true, force: true}); };
   process.once("exit", kill);
   try {
-    writeState(dir);
+    writeState(dir, opts);
     bridge = await startBridge(port, dir);
-    const post = body => fetch(`http://127.0.0.1:${port}/v1/agents`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)}).then(r => { if (!r.ok) throw new Error("the bridge refused a report: " + r.status); });
-    return await fn({dir, report: n => Promise.all(["w99", "w100"].map(id => post({id, event: "status", step: "running spec " + n})))});
+    const post = (to, body) => fetch(`http://127.0.0.1:${port}/v1/${to}`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)}).then(async r => { if (!r.ok) throw new Error(`the bridge refused ${to}: ${r.status} ${await r.text()}`); return r.json(); });
+    return await fn({dir, port, post, report: n => Promise.all(["w99", "w100"].map(id => post("agents", {id, event: "status", text: "running spec " + n})))});
   } finally {
     if (bridge && bridge.exitCode === null) { const gone = new Promise(r => bridge.once("exit", r)); bridge.kill(); await Promise.race([gone, sleep(3000)]); }
     kill(); process.removeListener("exit", kill);
@@ -144,25 +164,33 @@ export async function withBoard(port, fn) {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const flag = (k, d) => (process.argv.find(a => a.startsWith("--" + k + "=")) || "--" + k + "=" + d).split("=").slice(1).join("=");
   const port = +(process.argv.slice(2).find(a => /^\d+$/.test(a)) || 24741), secs = +flag("secs", 60);
-  await withBoard(port, async w => {
-    if (process.argv.includes("--serve")) { console.log(`board: http://127.0.0.1:${port}/board/ (Ctrl-C stops it)`); await new Promise(r => process.once("SIGINT", r)); return; }
+  const screens = flag("screens", "chat,work,workopen,todos,plan,settings,typing").split(","), all = [];
+  for (const typing of [false, true]) if (screens.some(x => (x === "typing") === typing)) await withBoard(port, async w => {
+    if (process.argv.includes("--serve") && !typing) { console.log(`board: http://127.0.0.1:${port}/board/ (Ctrl-C stops it)`); await new Promise(r => process.once("SIGINT", r)); return; }
     const b = await launch(browser()), out = [];
     try {
       await prepare(b);
-      for (const screen of flag("screens", "chat,work,settings").split(",")) for (const mode of flag("modes", "idle,busy,hidden").split(",")) {
-        await openScreen(b, port, screen);
+      for (const screen of screens.filter(x => (x === "typing") === typing)) for (const mode of flag("modes", "idle,busy,hidden").split(",")) {
+        await openScreen(b, port, screen, {slow: +flag("slow", 4)});
         if (mode === "hidden") { await b.evalJs("__hide(true)"); await sleep(4000); }
         let n = 0, bad = null; const t = mode === "busy" ? setInterval(() => { w.report(++n).catch(e => { bad = e; }); }, 3000) : null;
         if (t) await sleep(3500);
+        const prof = process.argv.includes("--profile");
+        if (prof) { await b.send("Profiler.enable"); await b.send("Profiler.start"); }
         const r = await measure(b, secs); clearInterval(t);
+        if (prof) {
+          const p = byFunction((await b.send("Profiler.stop")).profile);
+          console.log(`with what it calls:\n${p.slice(0, 45).map(x => `  ${x[2]} ms (own ${x[1]})  ${x[0]}`).join("\n")}\nby itself:\n${[...p].sort((a, c) => c[1] - a[1]).slice(0, 25).map(x => `  ${x[1]} ms  ${x[0]}`).join("\n")}`);
+        }
         if (bad) throw bad;
         out.push({screen, mode, ...r});
-        const {paths, changed, ...line} = r;
+        const {paths, changed, drawn, ...line} = r;
         console.log(`${screen} ${mode}: ${(r.task / 600).toFixed(1)} % of a core  ${JSON.stringify(line)}`);
-        if (process.argv.includes("--why")) console.log("   ", JSON.stringify(paths), JSON.stringify(Object.entries(changed).sort((a, c) => c[1] - a[1]).slice(0, 12)));
+        if (process.argv.includes("--why")) console.log("   ", JSON.stringify(drawn), JSON.stringify(paths), JSON.stringify(Object.entries(changed).sort((a, c) => c[1] - a[1]).slice(0, 12)));
         if (flag("shot", "")) fs.writeFileSync(path.join(flag("shot", ""), `${screen}-${mode}.png`), Buffer.from((await b.send("Page.captureScreenshot", {format: "png"})).data, "base64"));
       }
     } finally { await b.close(); }
-    if (flag("json", "")) fs.writeFileSync(flag("json", ""), JSON.stringify(out, null, 1));
-  });
+    all.push(...out);
+    if (flag("json", "")) fs.writeFileSync(flag("json", ""), JSON.stringify(all, null, 1));
+  }, {typing});
 }

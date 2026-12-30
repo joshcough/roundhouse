@@ -33,8 +33,8 @@ public enum OwnServer {
     /// An address that cannot work from here, said before anything is sent.
     static func problem(_ u: URL) -> String? {
         let host = (u.host ?? "").lowercased()
-        #if !targetEnvironment(simulator) && !targetEnvironment(macCatalyst) && !os(macOS) // on a Mac the bridge runs on this very machine
-        if host == "localhost" || host == "::1" || host.hasPrefix("127.") {
+        #if !targetEnvironment(simulator)
+        if !ThisMac.here, (host == "localhost" || host == "::1" || host.hasPrefix("127.")) {   // on a Mac the AI runs on this very machine
             return "\(host) is this device itself. In LM Studio, turn on \u{201C}Serve on Local Network\u{201D}: it then shows an address that starts with 192.168 or 10."
         }
         #endif
@@ -117,6 +117,7 @@ public enum OwnServer {
         case .http(401, _), .http(403, _): return "It wants a password. Type it here and try again."
         case .http(let s, _): return "Something answers there, but not like an AI server (\(s)). Check the address."
         case .badResponse: return "Something answers there, but it is not an AI server. Check the address."
+        case _ where ThisMac.here && ThisMac.isLoopback(u): return "Nothing answers at \(u.host ?? "")\(u.port.map { ":\($0)" } ?? "") on this Mac. Is that program open here, with its server switched on? Then try again."
         default: return "Nothing answers at \(u.host ?? "that address"). Is the server switched on there, and is this device on the same Wi-Fi? If you were just asked about your local network, choose Allow and try again."
         }
     }

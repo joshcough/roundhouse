@@ -35,7 +35,7 @@ public struct AccountsView: View, NightPage {
         _ = AIConnectStamp.shared.n
         return VStack(alignment: .leading, spacing: 16) {
             if let who = model.who { answering(who) } else { asking }
-            sharingFold
+            sharingFold.id(AccountsID.sharing + ".all").preference(key: AccountsOpenKey.self, value: sharing && model.host.onMac ? AccountsID.sharing + ".all" : nil)
         }
         .fixedSize(horizontal: false, vertical: true)   // every row at its full height: a frame's minimum would let it be squeezed to that
         .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 680, alignment: .leading)
@@ -81,13 +81,14 @@ public struct AccountsView: View, NightPage {
                 }
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
                 if who == .key { words("You pay the company for what you use.") }
-                if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open on this Mac and ask whether this app may act for you. You decide there.") }
+                if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that. No window? Then you are ready.") }
                 if who == .mac, silent != nil, model.offersThisMac { words("Roundhouse also runs on this Mac.") }
                 if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
                 flow {
                     if silent != nil {
                         if who == .mac, model.offersThisMac { useThisMacButton }
                         Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again)
+                        if who == .mac, model.liveIsThisMac { copyButton(.secondary) }
                     } else if let open = model.host.openChat {
                         Button(who == .device ? "Ask about the app" : "Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
                     }
@@ -125,13 +126,14 @@ public struct AccountsView: View, NightPage {
             }
             if let hint = model.deviceHint { words(hint) }
             if model.host.usesAI, model.who != nil && model.hasOtherApps || model.answers.accounts.answersDifferently { different }
-            if model.settingUp == nil, !model.adding { troubleLine }
+            if model.settingUp == nil, !model.adding, !model.thisMacCard { troubleLine }
         }
     }
 
     private func choice(_ w: Answerer) -> some View {
-        let on = model.who == w || (w == .server && model.host.simple && model.who == .mac), ready = w == .mac && !model.hasMac && model.offersThisMac
+        let on = model.who == w || (w == .server && model.host.simple && model.who == .mac), ready = w == .mac && model.thisMacCard
         let open = model.settingUp == w || ready
+        let marked = on || model.settingUp == w || (ready && model.who == nil && model.settingUp == nil)
         return VStack(alignment: .leading, spacing: 0) {
             Button {
                 if w == .key, !model.answers.can(.key) { keySheet = true } else { address = ""; password = ""; model.asksPassword = false; typing = false; model.tap(w) }
@@ -165,7 +167,7 @@ public struct AccountsView: View, NightPage {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Night.panel2, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(on || open ? Night.accent : Night.grid, lineWidth: on || open ? 2 : 1))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(marked ? Night.accent : Night.grid, lineWidth: marked ? 2 : 1))
         .id(AccountsID.choice(w)).preference(key: AccountsOpenKey.self, value: model.settingUp == w ? AccountsID.choice(w) : nil)
     }
     private func symbol(_ w: Answerer) -> String {
@@ -189,8 +191,13 @@ public struct AccountsView: View, NightPage {
     }
 
     private var useThisMacButton: some View {
-        Button { Task { await model.useThisMac(password: password) } } label: { Text(model.working ? "Connecting\u{2026}" : "Use this Mac") }
+        Button { Task { await model.useThisMac(password: password) } } label: { Text(model.joining ? "Connecting\u{2026}" : "Use this Mac") }
             .buttonStyle(NightButton(kind: typing ? .secondary : .primary)).disabled(model.working).accessibilityIdentifier(AccountsID.useThisMac)
+    }
+
+    private func copyButton(_ kind: NightButton.Kind) -> some View {
+        Button(copied ? "Copied" : "Copy the words for Claude") { CopyText.put(ThisMac.wordsForClaude(model.accounts.words.app)); copied = true }
+            .buttonStyle(NightButton(kind: kind)).accessibilityIdentifier(AccountsID.copyWords)
     }
 
     /// On a Mac: the Roundhouse on it, one click. Not there: what to do, in the person's words. No code: a Mac does not scan itself.
@@ -205,21 +212,22 @@ public struct AccountsView: View, NightPage {
             case .absent:
                 words("1. Open Claude Code, the Claude you already use on this Mac.\n2. Copy the words below and paste them there. Claude then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.")
                 flow {
-                    Button(copied ? "Copied. Now paste it in Claude Code" : "Copy the words for Claude") { CopyText.put(ThisMac.wordsForClaude); copied = true }
-                        .buttonStyle(NightButton(kind: typing ? .secondary : .primary)).accessibilityIdentifier(AccountsID.copyWords)
-                    Button("Look again") { Task { await model.lookHere(again: true) } }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.lookAgain)
+                    copyButton(typing ? .secondary : .primary)
+                    Button(model.lookingAgain ? "Looking\u{2026}" : "Look again") { Task { await model.lookHere(again: true) } }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.lookAgain)
                     Link("What is Roundhouse?", destination: ThisMac.page).buttonStyle(NightButton())
                 }
-                words("Is Roundhouse on this Mac already? It starts by itself when you log in. Restart the Mac, then come back here.")
+                if copied { words("Now paste them in Claude Code. This page waits for Roundhouse by itself.") }
+                if model.lookedInVain { words("Still not running. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too.").accessibilityIdentifier(AccountsID.lookAgain + ".said") }
             }
         }
         fold(model.wantsThisMac ? "Another Mac, or another address" : "Type its address", $typing, id: AccountsID.typeAddress) {
             words("Roundhouse shows its address when it is set up. Type it here.")
             addressBox("The address of Roundhouse", example: "http://192.168.1.20:8788")
             secret("Its password, if it has one")
-            connectButton
+            connect(mac: true)
+            if address.isEmpty { words("Type the address first.") }
         }
-        if !model.host.simple { troubleLine }
+        if model.settingUp != .server { troubleLine }
     }
 
     @ViewBuilder private var macSetUp: some View {
@@ -255,11 +263,13 @@ public struct AccountsView: View, NightPage {
         words("With Ollama: turn on \u{201C}Expose Ollama to the network\u{201D} in its settings, and type your computer\u{2019}s address.")
     }
 
-    private var connectButton: some View {
-        Button { Task { await model.connect(address: address, password: password) } } label: { Text(model.working ? model.workingWords : "Connect") }
+    private var connectButton: some View { connect(mac: false) }
+    private func connect(mac: Bool) -> some View {
+        Button { Task { await model.connect(address: address, password: password, mac: mac) } } label: { Text(model.working ? model.workingWords : "Connect") }
             .buttonStyle(NightButton(kind: .primary))
             .disabled(model.working || address.trimmingCharacters(in: .whitespaces).isEmpty)
             .accessibilityIdentifier(AccountsID.connect)
+            .onChange(of: address) { _, _ in model.typedAnew() }
     }
     private func addressBox(_ label: String, example: String) -> some View {
         labelled(label) {
@@ -269,7 +279,7 @@ public struct AccountsView: View, NightPage {
                 #endif
                 .autocorrectionDisabled()
                 .submitLabel(.go)
-                .onSubmit { Task { await model.connect(address: address, password: password) } }
+                .onSubmit { Task { await model.connect(address: address, password: password, mac: model.host.onMac && typing) } }
                 .modifier(NightField())
                 .accessibilityIdentifier(AccountsID.address)
         }
@@ -281,7 +291,7 @@ public struct AccountsView: View, NightPage {
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-                .autocorrectionDisabled().submitLabel(.go).onSubmit { Task { await model.connect(address: address, password: password) } }
+                .autocorrectionDisabled().submitLabel(.go).onSubmit { Task { await model.connect(address: address, password: password, mac: model.host.onMac && typing) } }
                 .modifier(NightField()).accessibilityIdentifier(AccountsID.password)
         }
     }

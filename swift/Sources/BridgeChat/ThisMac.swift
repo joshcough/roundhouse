@@ -48,7 +48,11 @@ public enum ThisMac {
 
     public static let page = URL(string: "https://github.com/joshcough/roundhouse")!
     /// What the person gives Claude on this Mac, who installs and starts it for them.
-    static let wordsForClaude = "Set up Roundhouse on this Mac: \(page.absoluteString). "
-        + "If it is not installed, follow the part \u{201C}If Claude is installing this for you\u{201D} in its README and install it with --port \(port), because my apps look for it there. "
-        + "If it is installed already, only start it. If it runs on another port, leave it there and tell me its address: I type it into my app."
+    static func wordsForClaude(_ app: String) -> String {
+        "Please set up Roundhouse on this Mac. It is the free helper program of \(app), and it is here: \(page.absoluteString)\n"
+            + "Show me what you will change, and ask me before you change anything.\n"
+            + "Is it installed already? Then only start it. If not, follow the part \u{201C}If Claude is installing this for you\u{201D} in its README and add --port \(port) to the install command: \(app) looks for it there. "
+            + "If it runs on another port, leave it there and tell me its address.\n"
+            + "Tell me when it runs, then I go back to \(app)."
+    }
 }

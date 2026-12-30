@@ -82,6 +82,11 @@ public final class AccountsModel {
     /// Whether Roundhouse runs on the Mac this app is on.
     public enum Here: Equatable { case looking, runs, absent }
     public private(set) var here = Here.looking
+    /// "Look again": it runs now, and it found nothing.
+    public private(set) var lookingAgain = false
+    public private(set) var lookedInVain = false
+    /// The one click is at work, not an address somebody typed.
+    public private(set) var joining = false
     /// Bumped when the list of Macs changed (it is no Observable).
     private(set) var macStamp = 0
 
@@ -202,12 +207,15 @@ public final class AccountsModel {
         #if DEBUG
         if transport == nil, UITestLaunch.active { return }
         #endif
-        if again { here = .looking; trouble = nil }
+        if again { lookingAgain = true; lookedInVain = false; trouble = nil }
         let now: Here = await ThisMac.runs(transport) ? .runs : .absent
+        if again { try? await Task.sleep(nanoseconds: 500_000_000); lookingAgain = false; lookedInVain = now == .absent }   // long enough to be seen
         if now != here { here = now }
     }
     /// The one click.
     public func useThisMac(password: String = "") async {
+        guard !working else { return }
+        joining = true; defer { joining = false }
         let had = host.profiles?.profiles.first { isThisMac($0) }
         await connect(address: ThisMac.address.absoluteString, password: password.isEmpty ? had?.token ?? "" : password)
         if liveIsThisMac, had == nil, let p = liveMac { rename(p, "This Mac") }
@@ -216,7 +224,11 @@ public final class AccountsModel {
     private func silentMac(_ typed: String) -> String {
         let at = typed.trimmingCharacters(in: .whitespaces)
         if host.onMac, ThisMac.isIt(at) { return "Roundhouse on this Mac did not answer. Wait a moment, then try again." }
-        if host.onMac, ThisMac.isLoopback(ThisMac.url(at)) { return "Nothing answers at \(at). Is Roundhouse running on this Mac, and is that the address it shows?" }
+        if host.onMac {
+            if ThisMac.isLoopback(ThisMac.url(at)) { return "No Roundhouse answers at \(at) on this Mac. Ask Claude on this Mac for the address of Roundhouse, then type it here." }
+            if !at.contains(".") { return "Nothing answers at \u{201C}\(at)\u{201D}. An address looks like http://192.168.1.20:8788. Roundhouse shows it when it is set up." }
+            return "No Roundhouse answers at \(at). Is that Mac on, with Roundhouse running, and on the same Wi-Fi as this one? If this Mac just asked about your local network, choose Allow and try again."
+        }
         return "Nothing answers at \(at). Is Roundhouse running on that Mac, and is this \(Self.device) on the same Wi-Fi?"
     }
 
@@ -230,6 +242,10 @@ public final class AccountsModel {
         if answers.can(w) || (w == .server && host.simple && hasMac) { connected(w == .server && !answers.can(.server) ? .mac : w, fresh: false) }
         else { settingUp = settingUp == w ? nil : w }
     }
+    /// Another address is typed: what was wrong with the last one is over.
+    func typedAnew() { if host.onMac, trouble != nil { trouble = nil } }
+    /// The card with "Use this Mac" is open by itself.
+    var thisMacCard: Bool { offersThisMac && !hasMac }
     /// The computer that answers got another address.
     public func change() { trouble = nil; settingUp = .server }
     public func keepAddress() { trouble = nil; settingUp = nil }
@@ -244,14 +260,15 @@ public final class AccountsModel {
 
     /// The set-up's one button for a computer: finds what answers at the address and takes it for what it is, a Mac or an AI
     /// server, whichever box it was typed in.
-    public func connect(address: String, password: String) async {
+    /// `mac`: it was typed as the address of a Mac.
+    public func connect(address: String, password: String, mac: Bool = false) async {
         guard !working else { return }
         working = true; trouble = nil; workingWords = "Looking\u{2026}"
         defer { working = false }
         switch await OwnServer.find(address, password: password, transport: transport) {
         case .failure(let t):
             if t.wantsPassword { asksPassword = true }
-            trouble = t.silent && (settingUp == .mac || adding || host.onMac && ThisMac.isIt(address)) ? silentMac(address) : t.words
+            trouble = t.silent && (mac || settingUp == .mac || adding || host.onMac && ThisMac.isIt(address)) ? silentMac(address) : t.words
         case .success(let f) where f.isMac:
             let url = f.address.absoluteString
             if let take = host.takeComputer { take(url, password) }

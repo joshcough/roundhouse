@@ -136,7 +136,7 @@ public struct AccountsView: View, NightPage {
         let marked = on || model.settingUp == w || (ready && model.who == nil && model.settingUp == nil)
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                if w == .key, !model.answers.can(.key) { keySheet = true } else { address = ""; password = ""; model.asksPassword = false; typing = false; model.tap(w) }
+                if w == .key, !model.answers.can(.key) { keySheet = true } else { if model.host.onMac { sharing = false }; address = ""; password = ""; model.asksPassword = false; typing = false; model.tap(w) }
             } label: {
                 HStack(spacing: 12) {
                     // at the largest text a picture beside the words leaves room for one word a line
@@ -499,7 +499,7 @@ public struct AccountsTroubleKey: PreferenceKey {
 /// The choice whose set-up is open: the page scrolls it into sight, whole.
 public struct AccountsOpenKey: PreferenceKey {
     public static let defaultValue: String? = nil
-    public static func reduce(value: inout String?, nextValue: () -> String?) { value = value ?? nextValue() }
+    public static func reduce(value: inout String?, nextValue: () -> String?) { value = nextValue() ?? value }
 }
 
 extension View {

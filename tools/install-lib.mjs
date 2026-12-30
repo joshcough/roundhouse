@@ -4,15 +4,29 @@ import path from "node:path";
 import { hookBlock, hookCommand, strip } from "./hook-entries.mjs";
 import { HOME_LABEL, HOME_LABELS, isHomeLabel, currentLabel, legacyLabelOf, legacyOf } from "./legacy.mjs";
 
-export const FIRST_PORT = 8787, LAST_PORT = 8799;
+// The port a new install takes: the one an app on the same Mac looks at by itself (ThisMac.port in swift/Sources/BridgeChat/ThisMac.swift;
+// a test holds the two together). Not 8787, which every bridge had before: there can be somebody else's on a Mac, so no app looks there.
+export const APP_PORT = 8788, LAST_PORT = 8799;
 export const DEFAULT_LABEL = "com.roundhouse.bridge";
 export { HOME_LABEL, HOME_LABELS, isHomeLabel, currentLabel, legacyLabelOf }; // the home Mac's bridge (its current and old names): never ours, never touched
 
-// The first port in FIRST_PORT..LAST_PORT that nothing listens on and no other launch agent names. busy and reserved are Sets.
+// The first port in APP_PORT..LAST_PORT that nothing listens on and no other launch agent names. busy and reserved are Sets.
 export function pickPort(busy, reserved = new Set()) {
-  for (let p = FIRST_PORT; p <= LAST_PORT; p++) if (!busy.has(p) && !reserved.has(p)) return p;
+  for (let p = APP_PORT; p <= LAST_PORT; p++) if (!busy.has(p) && !reserved.has(p)) return p;
   return null;
 }
+
+// The port of this run: the one that was asked for, else the one an earlier install has (it is never moved), else a free one.
+export async function choosePort({given, installed, listening, reserved = new Set()}) {
+  if (given || installed) return +(given || installed);
+  const busy = new Set();
+  for (let p = APP_PORT; p <= LAST_PORT; p++) if (!reserved.has(p) && await listening(p)) busy.add(p);
+  return pickPort(busy, reserved);
+}
+
+// What the installer says at its end about the apps on this Mac.
+export const appsLine = port => port === APP_PORT ? "nothing to type: in an app on this Mac, open Settings, AI and press \"Use this Mac\""
+  : `an app on this Mac looks at port ${APP_PORT} by itself, and this one is on ${port}: in the app open Settings, AI, "Another Mac, or another address" and type http://127.0.0.1:${port}`;
 
 // com.roundhouse.bridge when nothing has that label, else com.roundhouse.bridge.<port>, else .<port>-2 ... taken is a Set of labels.
 export function pickLabel(port, taken) {
@@ -21,13 +35,13 @@ export function pickLabel(port, taken) {
   return null;
 }
 
-// ~/.roundhouse-bridge for port 8787 when that folder is not there yet, else ~/.roundhouse-bridge-<port> (-2, -3 ... when
+// ~/.roundhouse-bridge for APP_PORT when that folder is not there yet, else ~/.roundhouse-bridge-<port> (-2, -3 ... when
 // that one is there too): never a folder another bridge already keeps its chat in. A folder still under its old name
 // (tools/legacy.mjs) counts as there. exists(dir) -> bool.
 export function pickState(home, port, exists) {
   const base = path.join(home, ".roundhouse-bridge");
   const taken = d => exists(d) || exists(legacyOf(d));
-  if (port === FIRST_PORT && !taken(base)) return base;
+  if (port === APP_PORT && !taken(base)) return base;
   for (let i = 1; i < 100; i++) { const d = `${base}-${port}${i > 1 ? "-" + i : ""}`; if (!taken(d)) return d; }
   return null;
 }

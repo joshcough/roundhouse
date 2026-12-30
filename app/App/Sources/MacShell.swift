@@ -156,7 +156,7 @@ struct MacShellView: View {
         }
         if page.tokenRefused && page.problem == nil {
             Button { settings = true } label: {
-                Text("Notifications are off: the bridge wants its token. Open Settings.").font(.footnote)
+                Text("Notifications are off: your Mac wants a password. Type it in Settings.").font(.footnote)
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(Color.black.opacity(0.8), in: Capsule())
             }

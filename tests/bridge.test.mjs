@@ -1901,7 +1901,7 @@ test("helper off means off: --no-claude, --claude off, BRIDGE_CLAUDE=off|no|0 an
     const r = await helperCalls(t, env, args);
     const what = JSON.stringify(env) + " " + args.join(" ");
     assert.deepEqual(r.lines, [], what + ": the fake claude was never called");
-    assert.equal(r.comp, 503, what); assert.match(r.compBody, /the Claude helper is off on this bridge/);
+    assert.equal(r.comp, 503, what); assert.match(r.compBody, /Let Roundhouse answer my apps/);
     assert.equal(r.compact, 503, what);
     assert.ok(existsSync(path.join(r.state, "keeper.restart")), what + ": restart claude still writes keeper.restart");
     if (note) assert.match(r.out, new RegExp("claude code: off \\(did not understand " + note.replace(/[-=]/g, "\\$&") + "\\)"), what);

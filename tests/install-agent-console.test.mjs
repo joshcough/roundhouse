@@ -15,11 +15,11 @@ import {hookBlock} from "../tools/hook-entries.mjs";
 const HOOK = "/src/roundhouse/tools/bridge-hook.mjs", opts = {hook: HOOK, port: 8789, state: "/h/.roundhouse-bridge-8789"};
 const THEIRS = {model: "opus", hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "rtk hook rewrite"}]}], Stop: [{hooks: [{type: "command", command: "omc persist", timeout: 3}]}]}, env: {FOO: "1"}, permissions: {allow: ["Bash(ls:*)"]}};
 
-test("pickPort: the first free port from 8787, never one that is busy or that another launch agent names", () => {
-  assert.equal(pickPort(new Set()), 8787);
-  assert.equal(pickPort(new Set([8787, 8788])), 8789);
-  assert.equal(pickPort(new Set([8787]), new Set([8788])), 8789, "8788 is reserved by a launch agent even while it restarts");
-  assert.equal(pickPort(new Set(Array.from({length: 13}, (_, i) => 8787 + i))), null);
+test("pickPort: the first free port from 8788, never one that is busy or that another launch agent names, never 8787", () => {
+  assert.equal(pickPort(new Set()), 8788);
+  assert.equal(pickPort(new Set([8788, 8789])), 8790);
+  assert.equal(pickPort(new Set([8788]), new Set([8789])), 8790, "8789 is reserved by a launch agent even while it restarts");
+  assert.equal(pickPort(new Set(Array.from({length: 12}, (_, i) => 8788 + i))), null);
 });
 
 test("portsIn reads --port from launchctl print output and from plist text", () => {
@@ -32,8 +32,9 @@ test("pickLabel and pickState never take one that is there", () => {
   assert.equal(pickLabel(8787, new Set()), "com.roundhouse.bridge");
   assert.equal(pickLabel(8789, new Set(["com.roundhouse.bridge", "com.roundhouse.bridge.home"])), "com.roundhouse.bridge.8789");
   assert.equal(pickLabel(8789, new Set(["com.roundhouse.bridge", "com.roundhouse.bridge.8789"])), "com.roundhouse.bridge.8789-2");
-  assert.equal(pickState("/h", 8787, () => false), "/h/.roundhouse-bridge");
-  assert.equal(pickState("/h", 8787, d => d === "/h/.roundhouse-bridge"), "/h/.roundhouse-bridge-8787");
+  assert.equal(pickState("/h", 8788, () => false), "/h/.roundhouse-bridge");
+  assert.equal(pickState("/h", 8788, d => d === "/h/.roundhouse-bridge"), "/h/.roundhouse-bridge-8788");
+  assert.equal(pickState("/h", 8787, () => false), "/h/.roundhouse-bridge-8787");
   assert.equal(pickState("/h", 8789, () => false), "/h/.roundhouse-bridge-8789");
   assert.equal(pickState("/h", 8789, d => d === "/h/.roundhouse-bridge-8789"), "/h/.roundhouse-bridge-8789-2");
 });

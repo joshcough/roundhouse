@@ -110,9 +110,9 @@ test("the default app set is one value: ear-core, the server and term-watch.sh r
 });
 
 test("pickState counts a state folder under its old name as taken, so an installer never builds beside a bridge's chat", () => {
-  assert.equal(pickState("/h", 8787, d => d === "/h/.night-roll-bridge"), "/h/.roundhouse-bridge-8787");
+  assert.equal(pickState("/h", 8788, d => d === "/h/.night-roll-bridge"), "/h/.roundhouse-bridge-8788");
   assert.equal(pickState("/h", 8789, d => d === "/h/.night-roll-bridge-8789"), "/h/.roundhouse-bridge-8789-2");
-  assert.equal(pickState("/h", 8787, () => false), "/h/.roundhouse-bridge");
+  assert.equal(pickState("/h", 8788, () => false), "/h/.roundhouse-bridge");
 });
 
 test("resolveBridge: the default profile with only the old state folder still finds it (used as it is, not moved)", () => {

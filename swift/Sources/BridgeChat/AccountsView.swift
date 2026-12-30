@@ -15,6 +15,7 @@ public struct AccountsView: View, NightPage {
     @State private var sharing = false
     @State private var address = ""
     @State private var password = ""
+    @State private var macPassword = ""     // what the Mac in use asked for
     @State private var typing = false       // the Mac by its address instead of its code
     @State private var copied = false
     @State private var question: Question?
@@ -83,13 +84,14 @@ public struct AccountsView: View, NightPage {
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
                 if who == .key { words("You pay the company for what you use.") }
                 if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that. No window? Then you are ready.") }
-                if who == .mac, silent != nil, model.offersThisMac { words("Roundhouse also runs on this Mac.") }
+                if who == .mac, silent != nil, model.offersThisMac { words("Claude can also answer from this Mac.") }
                 if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
+                if who == .mac, silent != nil, model.wantsPassword { passwordBox }
                 flow {
                     if silent != nil {
                         if who == .mac, model.offersThisMac { useThisMacButton }
-                        Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again)
-                        if who == .mac, model.liveIsThisMac { copyButton(.secondary) }
+                        if !model.wantsPassword { Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again) }
+                        if who == .mac, model.liveIsThisMac, !model.wantsPassword { copyButton(.primary) }
                     } else if let open = model.host.openChat {
                         Button(who == .device ? "Ask about the app" : "Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
                     }
@@ -101,6 +103,21 @@ public struct AccountsView: View, NightPage {
                 fold("Details", $details, id: AccountsID.details) { detail(who) }
             }
         }
+    }
+
+    /// The Mac in use wants its password: the box is right there.
+    @ViewBuilder private var passwordBox: some View {
+        let save = { model.givePassword(macPassword); macPassword = "" }
+        labelled("Password") {
+            SecureField("", text: $macPassword)
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+                .autocorrectionDisabled().submitLabel(.go).onSubmit(save)
+                .modifier(NightField()).accessibilityIdentifier(AccountsID.macPassword)
+        }
+        if model.refusedPassword { Text("That password was not right.").font(.body).foregroundStyle(Night.warn).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(AccountsID.macPassword + ".wrong") }
+        flow { Button("Use this password", action: save).buttonStyle(NightButton(kind: .primary)).disabled(macPassword.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityIdentifier(AccountsID.macPassword + ".save") }
     }
 
     // MARK: the question
@@ -193,12 +210,14 @@ public struct AccountsView: View, NightPage {
 
     private var useThisMacButton: some View {
         Button { Task { await model.useThisMac(password: password) } } label: { Text(model.joining ? "Connecting\u{2026}" : "Use this Mac") }
-            .buttonStyle(NightButton(kind: typing ? .secondary : .primary)).disabled(model.working).accessibilityIdentifier(AccountsID.useThisMac)
+            .buttonStyle(NightButton(kind: typing || model.claudeIsOff ? .secondary : .primary)).disabled(model.working).accessibilityIdentifier(AccountsID.useThisMac)
     }
 
-    private func copyButton(_ kind: NightButton.Kind) -> some View {
-        Button(copied ? "Copied" : "Copy the words for Claude") { CopyText.put(ThisMac.wordsForClaude(model.accounts.words.app)); copied = true }
-            .buttonStyle(NightButton(kind: kind)).accessibilityIdentifier(AccountsID.copyWords)
+    @ViewBuilder private func copyButton(_ kind: NightButton.Kind) -> some View {
+        if let r = model.host.roundhouse {
+            Button(copied ? "Copied" : "Copy the words for Claude") { CopyText.put(r.wordsForClaude(model.accounts.words.app)); copied = true }
+                .buttonStyle(NightButton(kind: kind)).accessibilityIdentifier(AccountsID.copyWords)
+        }
     }
 
     /// On a Mac: the Roundhouse on it, one click. Not there: what to do, in the person's words. No code: a Mac does not scan itself.
@@ -207,17 +226,22 @@ public struct AccountsView: View, NightPage {
             switch model.here {
             case .runs:
                 if model.hasMac { words("Roundhouse runs on this Mac.") }
+                if !typing { troubleLine }
                 if model.asksPassword, !typing { secret("Its password") }
-                flow { useThisMacButton }
+                flow {
+                    if model.claudeIsOff { copyButton(.primary) }
+                    if !model.claudeIsOff || copied { useThisMacButton }   // it can't work before Claude has done its part
+                }
+                if model.claudeIsOff, copied, let r = model.host.roundhouse { words(r.pastedAgain) }
             case .looking: HStack(spacing: 10) { ProgressView(); words("Looking for Roundhouse on this Mac\u{2026}") }
             case .absent:
-                words("1. Open Claude Code, the Claude you already use on this Mac.\n2. Copy the words below and paste them there. Claude then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.")
+                if let r = model.host.roundhouse { words(r.steps) }
                 flow {
                     copyButton(typing ? .secondary : .primary)
                     Button(model.lookingAgain ? "Looking\u{2026}" : "Look again") { Task { await model.lookHere(again: true) } }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.lookAgain)
-                    Link("What is Roundhouse?", destination: ThisMac.page).buttonStyle(NightButton())
+                    if let r = model.host.roundhouse { Link("What is Roundhouse?", destination: r.page).buttonStyle(NightButton()) }
                 }
-                if copied { words("Now paste them in Claude Code. This page waits for Roundhouse by itself.") }
+                if copied, let r = model.host.roundhouse { words(r.pasted) }
                 if model.lookedInVain { words("Still not running. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too.").accessibilityIdentifier(AccountsID.lookAgain + ".said") }
             }
         }
@@ -228,7 +252,7 @@ public struct AccountsView: View, NightPage {
             connect(mac: true)
             if address.isEmpty { words("Type the address first.") }
         }
-        if model.settingUp != .server { troubleLine }
+        if model.settingUp != .server, typing || !(model.wantsThisMac && model.here == .runs) { troubleLine }
     }
 
     @ViewBuilder private var macSetUp: some View {
@@ -541,7 +565,7 @@ private struct ScanSheet: View {
                             QRScanner { text in
                                 Task {
                                     do { try await link.pair(scanned: text, name: UIDevice.current.name); trouble = nil }
-                                    catch { trouble = "That code did not work. Show a new one on the Mac and scan it."; attempt += 1 }
+                                    catch { trouble = PhoneLink.scanWords(error); attempt += 1 }
                                 }
                             }
                             .id(attempt).frame(height: 380).clipShape(RoundedRectangle(cornerRadius: 12)).accessibilityLabel("The camera").accessibilityIdentifier("phone.camera")
@@ -598,7 +622,7 @@ extension View {
 public enum AccountsID {
     public static let page = "accounts.page", title = "accounts.title", serves = "accounts.serves", again = "accounts.again", openChat = "accounts.openChat"
     public static let others = "accounts.others", advanced = "accounts.advanced", change = "accounts.change", details = "accounts.details", sharing = "accounts.sharing", different = "accounts.different"
-    public static let scan = "accounts.scan", useThisMac = "accounts.useThisMac", copyWords = "accounts.copyWords", lookAgain = "accounts.lookAgain", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password"
+    public static let scan = "accounts.scan", useThisMac = "accounts.useThisMac", copyWords = "accounts.copyWords", lookAgain = "accounts.lookAgain", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password", macPassword = "accounts.macPassword"
     public static let connect = "accounts.connect", trouble = "accounts.trouble", forget = "accounts.forget", question = "accounts.question", yes = "accounts.yes"
     public static let note = "accounts.note", noteOpen = "accounts.note.open", noteClose = "accounts.note.close"
     public static let gitHub = "accounts.gitHub", signOut = "accounts.signOut"

@@ -215,6 +215,6 @@ test("bridge without Claude: Plan usage never starts claude until switched on fr
   assert.equal(readUsage(B.st).windows.spend_limit.used, 40);
   fs.rmSync(path.join(f.dir, "got.json"), {force: true});
   const chat = await B.raw("POST", "/v1/chat/completions", {}, {model: "claude-code", messages: [{role: "user", content: "hi"}]});
-  assert.equal(chat.status, 503); assert.match(chat.text, /the Claude helper is off on this bridge/); assert.ok(!f.ran(), "a chat starts no claude");
+  assert.equal(chat.status, 503); assert.match(chat.text, /Let Roundhouse answer my apps/); assert.ok(!f.ran(), "a chat starts no claude");
   assert.ok(!/"claude-code/.test((await B.raw("GET", "/v1/models")).text));
 });

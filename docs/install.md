@@ -5,7 +5,7 @@ the skills, and the optional extras (the native app, the To do poller, your phon
 `roundhouse`.
 
 Paths below are examples. `$SRC` is the folder you clone into (for example `$HOME/src`), `<port>` is the bridge's port
-(8787 unless you pick another) and `<state>` is the bridge's state folder (`$HOME/.roundhouse-bridge` unless you pick
+(8788 for a new install, unless you pick another) and `<state>` is the bridge's state folder (`$HOME/.roundhouse-bridge` unless you pick
 another). Use the same three values everywhere.
 
 ## The one command
@@ -24,8 +24,8 @@ the installer into a temporary folder and lets it ask before it clones into `$RO
 `~/src/roundhouse`); `$ROUNDHOUSE_REPO_URL` clones from somewhere else (a fork, a mirror).
 
 - **What it does**: checks the prerequisites (and says how to get any that is missing); clones or updates the repo in
-  `--src` (the folder that holds `roundhouse/`; default the folder your clone is in); picks a free port (8787 if free, else the next free one up to 8799, never one another
-  bridge or launch agent uses), a launch agent label and a state folder; installs the bridge's launch agent; installs
+  `--src` (the folder that holds `roundhouse/`; default the folder your clone is in); picks a free port (8788, where an app on the same Mac looks by itself, else the next free one up to 8799, never one
+  another bridge or launch agent uses; an earlier install keeps its port), a launch agent label and a state folder; installs the bridge's launch agent; installs
   the coordinator and stories skills, and the dev skills `build-loop` and `review-loop` with their two agents
   ([dev-skills.md](dev-skills.md)), into your Claude config folder; writes the hook's `hook.json`; adds the hook entries and the
   `env` block to that folder's `settings.json`; then checks the bridge (`--status`, the doctor, a test message through
@@ -49,7 +49,8 @@ The rest of this guide is the reference: what each step does by hand, and the op
 ## What you get
 
 - **The bridge**: a small Node server on your Mac, listening on `127.0.0.1:<port>` only. It holds the chat, the To do
-  list and the list of running agents. It never starts Claude by itself (`--no-claude`).
+  list and the list of running agents. It never starts Claude by itself (`--no-claude`), unless you install it with
+  `--answer-apps`: then the read-only helper (`--claude read`) answers what is asked in an app on this Mac.
 - **The web board**: `http://127.0.0.1:<port>/board/` in a browser on that Mac. Chat, Work (the agents), To do.
 - **One Claude Code session** that you start. A watcher script tells it when you send a message; it answers into the
   chat and sends bigger jobs to background workers.
@@ -88,12 +89,12 @@ The bridge runs from this checkout. After a `git pull`, restart it (step 3) so i
 Install it as a launch agent, so it starts at login and comes back if it stops:
 
 ```sh
-node "$SRC/roundhouse/tools/bridge-agent.mjs" --print     # shows the plist it would write; changes nothing
-node "$SRC/roundhouse/tools/bridge-agent.mjs" --install
-node "$SRC/roundhouse/tools/bridge-agent.mjs" --status    # exits 0 and says "up" when the bridge answers
+node "$SRC/roundhouse/tools/bridge-agent.mjs" --print --port 8788     # shows the plist it would write; changes nothing
+node "$SRC/roundhouse/tools/bridge-agent.mjs" --install --port 8788
+node "$SRC/roundhouse/tools/bridge-agent.mjs" --status --port 8788    # exits 0 and says "up" when the bridge answers
 ```
 
-Options (the same on all three commands): `--port <port>` (default 8787), `--label <name>` (default
+Options (the same on all three commands): `--port <port>` (8787 without it, which no app looks at by itself), `--label <name>` (default
 `com.roundhouse.bridge`), `--repo <folder>` (the folder your code lives in; default `~/work`, else your home folder),
 `--state-dir <state>` (default `~/.roundhouse-bridge`). There is also `--token <secret>`, for a Mac other people log
 in to. Put the same value in `BRIDGE_TOKEN` in your settings.json `env` block (the install script does both for
@@ -104,8 +105,9 @@ in the launch agent's environment and add `BRIDGE_TOKEN_SCOPE=remote` there too:
 other machines, so nothing on the Mac needs a copy (a web page open on the Mac is still refused). In the app, use
 `http://<the Mac's LAN address>:<port>` and the token. Another machine's `GET /health` answers only `{ok: true}`.
 
-If you change the port or the state folder, also add the `env` block from "Two Claude profiles" below to your
-Claude Code settings: the hook, watcher and command line otherwise look for 8787 and `~/.roundhouse-bridge`.
+Unless the port is 8787 and the state folder is the usual one, also add the `env` block from "Two Claude profiles"
+below to your Claude Code settings, and write the same two into `<config folder>/bridge.json`
+(`{"url": "http://127.0.0.1:8788", "state": "<state>"}`) for commands in a Terminal (the install script does both): the hook, watcher and command line otherwise look for 8787 and `~/.roundhouse-bridge`.
 
 What it sets up:
 
@@ -288,7 +290,7 @@ A kickstart does not re-read the file, and `--install` writes a fresh one withou
 
 ## 6. Check it works
 
-1. `node "$SRC/roundhouse/tools/bridge-agent.mjs" --status` exits 0 and says `up`.
+1. `node "$SRC/roundhouse/tools/bridge-agent.mjs" --status --port <port>` exits 0 and says `up`.
 2. `node "$SRC/roundhouse/tools/bridge-doctor.mjs" --url http://127.0.0.1:<port> --state <state>`: every line ends
    `ok` or says what to change. It only reads.
 3. Start `claude` in your code folder. The hook's brief asks for the watcher; check it is running.

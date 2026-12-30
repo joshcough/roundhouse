@@ -9,7 +9,7 @@ import {spawn, spawnSync} from "node:child_process";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {sourceHash, sourceFiles, embedBuild, embeddedBuild, STATIC} from "../board/tools/stamp.mjs";
-import {capture} from "../board/tools/fixtures.mjs";
+import {capture, nameless} from "../board/tools/fixtures.mjs";
 import {launch} from "../board/tools/shots.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {tempDir} from "./helpers/temp.mjs";
@@ -79,6 +79,12 @@ test("the board's fixtures still have the shape a real bridge serves (node board
     const had = JSON.parse(read("board/test/fixtures/" + name + ".json"));
     assert.deepEqual([...paths(v)].sort(), [...paths(had)].sort(), name + ".json");
   }
+});
+
+test("written fixtures name no real computer and no home folder: the repo is public", () => {
+  assert.deepEqual(nameless({rows: [{from: {device: "Sam's Mac", own: true}, text: "/home/sam/x"}, {from: "terminal"}], origin: {device: "Sam's Mac"}}, "/home/sam"),
+    {rows: [{from: {device: "Studio Mac", own: true}, text: "/Users/me/x"}, {from: "terminal"}], origin: {device: "Studio Mac"}});
+  assert.ok(JSON.parse(read("board/test/fixtures/thread.json")).rows.every(r => !r.from?.device || r.from.device === "Studio Mac"));
 });
 
 test("Utils/Meta.js reads the key once and removes its meta element (code review S2): a second read finds nothing", async () => {

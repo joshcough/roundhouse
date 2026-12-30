@@ -51,7 +51,8 @@ public struct AccountsView: View, NightPage {
         .task {   // Roundhouse on this Mac: seen by itself when it starts
             while !Task.isCancelled { await model.lookHere(); try? await Task.sleep(nanoseconds: 3_000_000_000) }
         }
-        .onChange(of: model.who) { _, _ in others = false; details = false; advanced = false; model.adding = false; question = nil }
+        .onChange(of: model.isSilent) { _, _ in copied = false }   // the button is on another card now
+        .onChange(of: model.who) { _, _ in copied = false; others = false; details = false; advanced = false; model.adding = false; question = nil }
         .connectAISheet(isPresented: $keySheet, onDismiss: { model.keySheetClosed() }) { ConnectAIView() }
         #if canImport(UIKit)
         .sheet(isPresented: $scanning, onDismiss: { model.scanEnded() }) { if let link = model.host.link { ScanSheet(link: link) } }

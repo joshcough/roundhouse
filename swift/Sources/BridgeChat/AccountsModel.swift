@@ -264,6 +264,8 @@ public final class AccountsModel {
                 }
             }
             macMoved(); connected(.mac)
+        case .success where host.onMac && ThisMac.isIt(address):
+            trouble = "Roundhouse runs on this Mac, but it does not find Claude Code there. Install Claude Code on this Mac, or open it once if you have it, then try again."
         case .success(let f):
             workingWords = "Asking it a test question\u{2026}"
             guard let model = await OwnServer.talker(f, password: password, saved: accounts.server?.model, transport: transport) else {

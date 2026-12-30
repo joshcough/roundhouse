@@ -344,7 +344,7 @@ public struct AccountsView: View, NightPage {
                     Button("Save the name") { model.rename(p, newName); renaming = false }.buttonStyle(NightButton())
                 }
             } else if question == .mac(p.id) {
-                ask("Forget \(p.name)? None of your \(model.suite) apps on this \(AccountsModel.device) can ask it any more.\(model.afterwards(without: .mac)) On the Mac, this \(AccountsModel.device) stays in the list until you remove it there.", "Forget \(p.name)") { model.forget(p) }
+                ask("Forget \(p.name)? None of your \(model.suite) apps on this \(AccountsModel.device) can ask it any more.\(model.afterwards(without: .mac))\(model.isThisMac(p) ? "" : " On the Mac, this \(AccountsModel.device) stays in the list until you remove it there.")", "Forget \(p.name)") { model.forget(p) }
             } else {
                 flow {
                     #if canImport(UIKit)
@@ -413,12 +413,13 @@ public struct AccountsView: View, NightPage {
 
     private var sharingFold: some View {
         let a = model.answers.accounts
-        return fold(a.different.isEmpty ? "What your apps share" : "What your apps share: one thing to choose", $sharing, id: AccountsID.sharing) {
+        return fold(SystemKeychain.isThisAppsAlone && a.different.isEmpty ? "What is set up here" : a.different.isEmpty ? "What your apps share" : "What your apps share: one thing to choose", $sharing, id: AccountsID.sharing) {
             if case .privateOnly(let why) = a.state { words("What you set up here is for this app alone. " + why) }
+            else if SystemKeychain.isThisAppsAlone { words("What you set up here is for this app alone. " + AccountsError.aloneWords) }
             else { words("Set up once, in any \(model.suite) app on this \(AccountsModel.device). The others have it at once.") }
             let l = model.contents
             if l.isEmpty { words("Nothing yet.") } else { ForEach(l, id: \.self) { Text($0).font(.body).fixedSize(horizontal: false, vertical: true) } }
-            if !model.isPrivate { words("Used by \(model.apps.formatted(.list(type: .and))).") }
+            if !model.isPrivate, !SystemKeychain.isThisAppsAlone { words("Used by \(model.apps.formatted(.list(type: .and))).") }
             if let g = model.host.gitHub?() { gitHub(g) }
             ForEach(a.different) { d in
                 Text(d.slot == .ai ? "This app had its own key\(AIProvider.byId(d.company).map { ", for \($0.knownAs)" } ?? "")." : "This app had its own GitHub token.").font(.body)
@@ -427,7 +428,8 @@ public struct AccountsView: View, NightPage {
                     Button("Keep the shared one") { try? a.settle(d, useOld: false) }.buttonStyle(NightButton())
                 }
             }
-            words("Kept in this \(AccountsModel.device)'s keychain, for our apps only. Never in iCloud, never sent to us. Deleting an app does not sign you out: use Sign out of everything, below.")
+            if SystemKeychain.isThisAppsAlone { words("Kept on this Mac, for this app only. Never in iCloud, never sent to us.") }
+            else { words("Kept in this \(AccountsModel.device)'s keychain, for our apps only. Never in iCloud, never sent to us. Deleting an app does not sign you out: use Sign out of everything, below.") }
             if question == .everything {
                 ask("Sign out of everything? \(model.apps.formatted(.list(type: .and))) on this \(AccountsModel.device) lose what is listed above.\(model.macs.contains { model.isBuiltIn($0) } ? " The Mac built into this version of the app stays." : "") Your work stays.", "Sign out of all apps") { model.signOutEverything() }
             } else if !l.isEmpty {

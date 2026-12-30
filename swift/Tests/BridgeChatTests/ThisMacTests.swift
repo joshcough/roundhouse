@@ -60,6 +60,7 @@ final class ThisMacTests: XCTestCase {
         await p.useThisMac(); XCTAssertEqual(p.trouble, "Roundhouse on this Mac did not answer. Wait a moment, then try again."); XCTAssertNil(p.who)
         XCTAssertTrue(ThisMac.wordsForClaude.contains("--port 8788")); XCTAssertTrue(ThisMac.wordsForClaude.contains(ThisMac.page.absoluteString))
         net.runs = true; await p.lookHere(); XCTAssertTrue(p.offersThisMac)
+        net.models = #"{"data":[]}"#; await p.useThisMac(); XCTAssertEqual(p.trouble?.contains("does not find Claude Code"), true, p.trouble ?? "nothing said"); XCTAssertNil(p.who)
         // something else on that port is no Roundhouse
         net.other = true; await p.lookHere(); XCTAssertEqual(p.here, .absent)
     }
@@ -126,7 +127,7 @@ private final class NoLists: BridgeProfileStore { func load() -> BridgeProfileLi
 
 /// This Mac: a Roundhouse on its port, or another program, or nothing. It notes who was asked.
 private final class Here: ChatTransport, @unchecked Sendable {
-    var runs = true, other = false, hangs = false, password: String?
+    var runs = true, other = false, hangs = false, password: String?, models = #"{"data":[{"id":"claude-code-sonnet"}]}"#
     private let lock = NSLock()
     private var log: [String] = []
     var asked: [String] { lock.withLock { log } }
@@ -138,6 +139,6 @@ private final class Here: ChatTransport, @unchecked Sendable {
         func say(_ s: Int, _ t: String) -> (status: Int, lines: AsyncThrowingStream<String, Error>) { (s, AsyncThrowingStream { $0.yield(t); $0.finish() }) }
         if u.path == "/health" { return say(200, other ? #"{"ok":true}"# : #"{"ok":true,"commit":"abc","startedAt":"now","watcher":{}}"#) }
         if let password, req.value(forHTTPHeaderField: "Authorization") != "Bearer " + password { return say(401, "{}") }
-        return say(200, #"{"data":[{"id":"claude-code-sonnet"}]}"#)
+        return say(200, models)
     }
 }

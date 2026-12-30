@@ -41,7 +41,7 @@ public enum AccountsError: Error, Equatable, LocalizedError {
         }
     }
     /// What an app says that has its sign-ins for itself: what that means for the person, never why.
-    static let aloneWords = "Set up your other apps the same way, each in its own settings."
+    public static let aloneWords = "Set up your other apps the same way, each in its own settings."
 }
 
 /// The four keychain calls, so tests can play the keychain.
@@ -61,8 +61,11 @@ package extension Keychain {
 public struct SystemKeychain: Keychain {
     #if DEBUG && targetEnvironment(macCatalyst)
     private let real: Keychain = SealedKeychain.ofThisApp
+    /// What is kept here is this app's alone: no other app reads its file.
+    public static let isThisAppsAlone = true
     #else
     private let real: Keychain = DeviceKeychain()
+    public static let isThisAppsAlone = false
     #endif
     public init() {}
     public func copy(_ query: [String: Any]) -> (status: OSStatus, data: Data?) { real.copy(query) }

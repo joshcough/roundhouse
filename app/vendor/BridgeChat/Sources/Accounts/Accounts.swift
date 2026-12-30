@@ -58,7 +58,7 @@ public final class Accounts {
     }
     init(store: AccountsStore, words: AppWords, defaults: UserDefaults, notice: AccountsNotice?) {
         self.store = store; self.words = words; self.defaults = defaults; self.notice = notice
-        if let k = store as? KeychainAccountsStore, k.group == nil { self.store = DeskStore.alone(k, defaults); privateWhy = "This build names no shared place." }
+        if let k = store as? KeychainAccountsStore, k.group == nil { privateWhy = "This build names no shared place." }
         switchedOff = Set(AccountSlot.allCases.filter { defaults.object(forKey: Self.useKey($0)) as? Bool == false })
         answersDifferently = defaults.bool(forKey: Self.differentKey)
         ownAnswerer = defaults.string(forKey: Self.ownKey).flatMap(Answerer.init(rawValue:))
@@ -146,7 +146,7 @@ public final class Accounts {
         do { return try f(store) }
         catch AccountsError.notSignedForGroup {
             guard let k = store as? KeychainAccountsStore, k.group != nil else { throw AccountsError.notSignedForGroup }
-            store = DeskStore.alone(.privateToApp(keychain: k.keychain), defaults)
+            store = KeychainAccountsStore.privateToApp(keychain: k.keychain)
             let why = AccountsError.notSignedForGroup.errorDescription ?? ""
             privateWhy = why; state = .privateOnly(why)
             return try f(store)

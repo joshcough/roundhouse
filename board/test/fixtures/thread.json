@@ -39,7 +39,12 @@
    "receivedAt": 1797247302418,
    "deliveredAt": null,
    "readAt": null,
-   "origin": "Web"
+   "origin": "Web",
+   "from": {
+    "device": "Studio Mac",
+    "kind": "Mac",
+    "own": true
+   }
   },
   {
    "kind": "note",

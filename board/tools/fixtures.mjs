@@ -6,7 +6,7 @@
 import {spawn} from "node:child_process";
 import http from "node:http";
 import {mkdtempSync, rmSync, writeFileSync, mkdirSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {homedir, tmpdir} from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {seed} from "./seed.mjs";
@@ -42,6 +42,14 @@ export async function capture({port = 24000 + Math.floor(Math.random() * 2000)} 
     return {agents: await get("/v1/agents"), todos: await get("/v1/todos"), changes: await get("/v1/changes"), graph: await get("/v1/todos/graph"), stories: await get("/v1/stories"), status: await get("/v1/status"), thread: await get("/v1/board/thread"), bridgeSettings: await get("/v1/bridge/settings"), search: await get("/v1/board/search?q=build"), send: JSON.parse(post.text)}; // search: story #326
   } finally { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true}); }
 }
+// This repo is public: the files name no real computer or home folder (`from.device` and `origin.device` are the Mac's own name).
+export function nameless(v, home = homedir()) {
+  if (typeof v === "string") return v.split(home).join("/Users/me");
+  if (Array.isArray(v)) return v.map(x => nameless(x, home));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k,
+    (k === "from" || k === "origin") && x && typeof x === "object" && x.device ? {...nameless(x, home), device: "Studio Mac"} : nameless(x, home)]));
+  return v;
+}
 // the shape of a JSON value: field names and types, arrays merged over their items (times and words left out)
 export function shape(v) {
   if (Array.isArray(v)) { const m = {}; for (const x of v) { const s = shape(x); if (s && typeof s === "object" && !Array.isArray(s)) Object.assign(m, s); else m["*"] = s; } return [m]; }
@@ -51,7 +59,7 @@ export function shape(v) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const outDir = process.argv[2] || fileURLToPath(new URL("../test/fixtures/", import.meta.url));
   mkdirSync(outDir, {recursive: true});
-  const all = await capture();
+  const all = nameless(await capture());
   for (const [k, v] of Object.entries(all)) writeFileSync(path.join(outDir, k + ".json"), JSON.stringify(v, null, 1) + "\n");
   console.log("wrote " + Object.keys(all).map(k => k + ".json").join(", ") + " to " + outDir);
 }

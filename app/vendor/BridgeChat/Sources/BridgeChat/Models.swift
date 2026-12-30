@@ -283,15 +283,22 @@ public enum BridgeError: Error, Sendable, Equatable {
     case badResponse
 
     public var words: String {
+        let it = "Your \(BridgeWords.computer)"
         switch self {
-        case .unreachable: return "The AI server is unreachable. Is it running?"
-        case .timeout: return "The Mac did not answer in time."
+        case .unreachable: return "\(it) does not answer. Is it on, awake and online?"
+        case .timeout: return "\(it) did not answer in time. It may be busy or asleep."
         case .interrupted: return "The connection dropped before the reply finished."
-        case .http(let s, let m):
-            if s == 401 { return "The bridge wants its token (Settings, AI bridge)." }
-            return "The bridge answered \(s)" + (m.map { ": \($0)" } ?? ".")
-        case .badResponse: return "The bridge sent something unreadable."
+        case .http(401, _): return "\(it) wants a password before it answers. Type it in Settings."
+        case .http(503, let m?) where m.hasPrefix("Claude on your Mac "): return m   // the Mac says all of it itself
+        case .http(_, let m?) where !m.isEmpty: return "\(it) could not do that: \(m)"
+        case .http(let s, _): return "Something went wrong on your \(BridgeWords.computer) (error \(s)). Try again. If this stays, restart that \(BridgeWords.computer)."
+        case .badResponse: return "\(it) sent an answer this app does not understand. Update both, then try again."
         }
+    }
+    /// The same when the one that was asked is known: on the very Mac this app runs on, "is it on?" is no question.
+    func words(at u: URL?, onMac: Bool = ThisMac.here) -> String {
+        guard self == .unreachable, onMac, ThisMac.isLoopback(u) else { return words }
+        return "The program that answers you is not running on this Mac. It starts by itself when you log in, so restarting the Mac starts it too."
     }
 
     /// The words for this failure when the other end is an AI company (`p`), else `words`. A company's own error text is

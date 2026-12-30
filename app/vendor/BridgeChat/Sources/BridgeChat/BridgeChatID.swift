@@ -6,6 +6,7 @@ import Foundation
 public enum BridgeChatID {
     public static let panel = "ai.panel"
     /// Settings, Bridge (BridgeAdminView, to-do #290)
+    public static let passwordWanted = "ai.passwordWanted", passwordOpen = "ai.passwordOpen"
     public static let bridgeAdminRestart = "settings.bridge.restart"
     public static let bridgeAdminError = "settings.bridge.error"
     public static let bridgeAdminURL = "settings.bridge.url"

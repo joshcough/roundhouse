@@ -27,9 +27,9 @@ public struct PhoneApprovalsView: View {
         List {
             if let code = link.pairingCode {
                 Section("Pairing") {
-                    Text("Type this code into the dialog on your Mac:").font(.callout)
+                    Text("Type this code into the window on your Mac:").font(.callout)
                     Text(code).font(.system(.largeTitle, design: .monospaced)).captureSecret().accessibilityIdentifier("phone.code")
-                    Text("This screen updates when the Mac confirms.").font(.footnote).foregroundStyle(.secondary)
+                    Text("This page goes on by itself when the Mac agrees.").font(.footnote).foregroundStyle(.secondary)
                     Button("Cancel and scan again") { link.cancelPairing() }.accessibilityIdentifier("phone.cancelPairing")
                 }
             } else if let p = link.paired {
@@ -38,18 +38,18 @@ public struct PhoneApprovalsView: View {
                     if let h = link.handledElsewhere { Text(h).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.handledElsewhere") }
                     ForEach(link.prompts) { pr in row(pr) }
                     if let monitor { ForEach(notHere) { PermissionCardView(card: $0, monitor: monitor, buttonHeight: 44, cannot: AskCard.notHereYet, offersAllow: false) } }
-                } header: { Text("Waiting for your OK") } footer: { Text("Paired (code \(p.code)) through \(p.relay)") }
+                } header: { Text("Waiting for your OK") } footer: { Text("Connected to your Mac (code \(p.code)). Only your Mac and this device can read what is sent.") }
                 Section { Button("Forget this Mac", role: .destructive) { link.forget() } }
             } else {
-                if ThisMac.here { Section { Text("An iPhone or iPad approves by scanning a code. On a Mac, use the address Roundhouse shows instead.") } } else { Section {
-                    Text("Press \"Pair a device\" on the board on your Mac, then scan the code it shows.")
-                    Button("Scan the pairing code") { scanning = true }.accessibilityIdentifier("phone.scan")
+                if ThisMac.here { Section { Text("On a Mac there is no code to scan. In Settings, connect this app to your Mac: then Claude\u{2019}s questions come here by themselves.") } } else { Section {
+                    Text("On your Mac, open Roundhouse and press \u{201C}Pair a device\u{201D}. Then scan the code it shows.")
+                    Button(error == nil ? "Scan the code" : "Scan again") { scanning = true }.accessibilityIdentifier("phone.scan")
                 } }
             }
             if let n = openNote { Text(n).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.openNote") }
-            if let e = error ?? (link.note.isEmpty ? nil : link.note) { Text(e).foregroundStyle(.red).font(.footnote) }
+            if let e = error ?? (link.note.isEmpty ? nil : link.note) { Label(e, systemImage: "exclamationmark.triangle.fill").font(.callout).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("phone.trouble") }
         }
-        .navigationTitle("Device approvals")
+        .navigationTitle(link.paired == nil ? "Connect to your Mac" : "Device approvals")
         .task { while !Task.isCancelled { await link.refresh(); try? await Task.sleep(nanoseconds: 5_000_000_000) } }
         .task(id: open) {   // the notification's card: answered when it comes through the relay, or said gone
             guard open != nil else { return }
@@ -63,7 +63,7 @@ public struct PhoneApprovalsView: View {
                 scanning = false
                 Task {
                     do { try await link.pair(scanned: text, name: UIDevice.current.name); error = nil }
-                    catch { self.error = "That code did not pair: \(error)" }
+                    catch { self.error = PhoneLink.scanWords(error) }
                 }
             }
         }
@@ -96,7 +96,7 @@ public struct PhoneApprovalsView: View {
     private func decide(_ pr: PhoneRelay.Prompt, _ allow: Bool) {
         busy.insert(pr.ask)
         Task {
-            do { try await link.answer(pr, allow: allow); error = nil } catch { self.error = "Not sent (\(error)): it stays on the Mac." }
+            do { try await link.answer(pr, allow: allow); error = nil } catch { self.error = PhoneLink.notSent }
             busy.remove(pr.ask)
         }
     }

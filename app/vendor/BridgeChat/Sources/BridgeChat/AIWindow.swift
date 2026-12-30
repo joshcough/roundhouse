@@ -574,13 +574,22 @@ struct AIWindowContent: View {
                 }
             }
             .padding(.horizontal, 14)
-            if model.monitor.halt == .token {
-                Text("The bridge wants its token (Settings)").font(.footnote).foregroundStyle(.red).padding(.horizontal, 14)
-            }
+            if model.monitor.halt == .token { passwordLine }
             rule
-        } else if model.monitor.halt == .token {
-            Text("The bridge wants its token (Settings)").font(.footnote).foregroundStyle(.red).padding(.horizontal, 14).padding(.vertical, 6)
+        } else if model.monitor.halt == .token { passwordLine }
+    }
+    /// The Mac answers only with its password: said over the chat, with the way to the box for it.
+    private var passwordLine: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(BridgeError.http(401, nil).words, systemImage: "exclamationmark.triangle.fill").scaledFont(size: 17)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier(BridgeChatID.passwordWanted)
+            if let open = model.host.openAccounts ?? model.host.serverSettings ?? (showsSettings ? { showSettings = true } : nil) {
+                Button("Open Settings") { open() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.passwordOpen)
+            }
         }
+        .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 10).padding(.vertical, 6)
     }
 
     private static let termModels = [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable")]
@@ -985,7 +994,7 @@ struct AIWindowContent: View {
                 VStack(spacing: 0) { copyButton(m); speakButton(m, index: index) }
                 Spacer(minLength: 20) }
         default:
-            Text(m.text).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Text(m.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier(id).accessibilityValue(m.role.rawValue)
         }
     }

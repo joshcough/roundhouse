@@ -69,7 +69,7 @@ public struct BridgeSettingsView: View {
                 .scaledFont(size: 17)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier(BridgeChatID.settingsBridgeURL)
-            SecureField("Token (optional)", text: $token)
+            SecureField("Password, if it has one", text: $token)
                 .textFieldStyle(.roundedBorder)
                 .scaledFont(size: 17)
                 .accessibilityIdentifier(BridgeChatID.settingsBridgeToken)

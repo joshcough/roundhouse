@@ -264,7 +264,7 @@ final class ShotsTests: XCTestCase {
         await a.add([png(10, 10)])
         XCTAssertTrue(a.shots.isEmpty)
         XCTAssertEqual(a.uploading, 0)
-        XCTAssertEqual(a.notice, "\u{1F4F7} not attached \u{2014} The bridge answered 400: not a PNG or JPEG")
+        XCTAssertEqual(a.notice, "\u{1F4F7} not attached \u{2014} Your Mac could not do that: not a PNG or JPEG")
         await a.add([Data([1, 2, 3])])
         XCTAssertEqual(a.notice, "\u{1F4F7} couldn't read that picture")
     }

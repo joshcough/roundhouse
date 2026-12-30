@@ -33,13 +33,15 @@ public enum AccountsError: Error, Equatable, LocalizedError {
     }
     public var errorDescription: String? {
         switch self {
-        case .locked: return "The keychain cannot be read until this device is unlocked."
-        case .notSignedForGroup: return "This build is not signed for the shared place."
+        case .locked: return "This device is locked. Unlock it, then try again."
+        case .notSignedForGroup: return AccountsError.aloneWords
         case .unreadable: return "A newer version of one of the apps saved this. Update this app to use it."
         case .busy: return "Another app is changing this. Try again."
-        case .keychain(let s): return "Keychain error \(s)."
+        case .keychain(let s): return "This device did not let the app keep it. Close the app, open it again and try once more. (Code \(s))"
         }
     }
+    /// What an app says that has its sign-ins for itself: what that means for the person, never why.
+    public static let aloneWords = "Set up your other apps the same way, each in its own settings."
 }
 
 /// The four keychain calls, so tests can play the keychain.
@@ -59,8 +61,11 @@ package extension Keychain {
 public struct SystemKeychain: Keychain {
     #if DEBUG && targetEnvironment(macCatalyst)
     private let real: Keychain = SealedKeychain.ofThisApp
+    /// What is kept here is this app's alone: no other app reads its file.
+    public static let isThisAppsAlone = true
     #else
     private let real: Keychain = DeviceKeychain()
+    public static let isThisAppsAlone = false
     #endif
     public init() {}
     public func copy(_ query: [String: Any]) -> (status: OSStatus, data: Data?) { real.copy(query) }

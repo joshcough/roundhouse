@@ -11,7 +11,7 @@ public final class Accounts {
         case ready
         /// Something could not be read yet; what was read before stays. `reload()` tries again.
         case lockedForNow
-        /// This build has no shared place: its accounts are kept for this app alone. The reason, in words to show.
+        /// This build has no shared place: its accounts are kept for this app alone. What the person does about it, in words to show.
         case privateOnly(String)
     }
 
@@ -58,7 +58,7 @@ public final class Accounts {
     }
     init(store: AccountsStore, words: AppWords, defaults: UserDefaults, notice: AccountsNotice?) {
         self.store = store; self.words = words; self.defaults = defaults; self.notice = notice
-        if let k = store as? KeychainAccountsStore, k.group == nil { privateWhy = "This build names no shared place." }
+        if let k = store as? KeychainAccountsStore, k.group == nil { privateWhy = AccountsError.aloneWords }
         switchedOff = Set(AccountSlot.allCases.filter { defaults.object(forKey: Self.useKey($0)) as? Bool == false })
         answersDifferently = defaults.bool(forKey: Self.differentKey)
         ownAnswerer = defaults.string(forKey: Self.ownKey).flatMap(Answerer.init(rawValue:))

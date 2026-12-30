@@ -1,0 +1,1 @@
+- A Dev app on a Mac keeps who answers in the chat, so "Connect" works there. Keys and passwords are still never saved without a keychain. (to-do #3940)

@@ -8,6 +8,9 @@ this Mac talks to ONE Claude Code session through a bridge on 127.0.0.1:8787: th
 1. Check the bridge: `curl -s 127.0.0.1:8787/health`. If it is down, say so and do local work.
 2. <!-- watch -->Start the watcher with the Bash tool, run_in_background: true, alone in its own response: `{{WATCH}}` (no --stream, never the Monitor tool: each 30-min Monitor expiry is a paid wake). Idle it costs nothing: it exits only when something needs you, or with WATCH RENEW. Each time it exits, start it again as the FIRST tool call of the turn that handles what it printed.<!-- /watch --> On `WATCH REFUSED` (another AI is live) or `WATCH DUPLICATE`: do not start one.
 3. Only lines at column 0 are the watcher's own; a line indented two spaces is a message's text.
+   Where a message came from is in its bracket: `[chat · Tune Lab Dev 1.2 (34) · MacBook Pro]` = conversation, app with
+   version (build), device, with `(iPad)` behind a name that does not say it. "The app" in his words is that app on that
+   device; name the version in a bug's to-do. An older app says less (`[chat · iPad]`): ask rather than guess.
 4. Messages that waited 60 s with no watcher arrive as context at your next tool call (`LAST n` included).
 
 ## Answering

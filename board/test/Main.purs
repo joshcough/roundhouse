@@ -17,6 +17,7 @@ import Test.DiffSpec as Diff
 import Test.ResumeSpec as Resume
 import Test.SendBackSpec as SendBack
 import Test.WorkCauseSpec as WorkCause
+import Test.OriginsSpec as Origins
 import Test.HideTabsSpec as HideTabs
 import Test.WorkTidySpec as WorkTidy
 import Test.PhoneSpec as Phone
@@ -255,3 +256,4 @@ main = runSpecAndExitProcess [ consoleReporter ] do
   Native.spec
   NativeChat.spec
   HideTabs.spec
+  Origins.spec

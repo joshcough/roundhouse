@@ -324,6 +324,7 @@ export function rpcCheck(b, {min = PROTOCOL_MIN} = {}) {
   if (b.job != null && (!chat || typeof b.job !== "string" || !RPC_JOB_RE.test(b.job))) return fail(chat ? "bad job" : "only a chat turn names a job");
   const shot = pathname === "/v1/shot", file = pathname === "/v1/file", raw = Object.prototype.hasOwnProperty.call(RPC_RAW_ROUTES, pathname) ? RPC_RAW_ROUTES[pathname] : null, ok = {rid: b.rid, method: b.method, path: b.path, pathname, app: app.app, body: null, etag: b.etag || "", pv};
   if (deviceKindOf(b.deviceKind)) ok.deviceKind = b.deviceKind; // iPad, iPhone or Mac (to-do #3047); an older app says nothing, a word this bridge does not know is not said
+  if (pathname === "/v1/terminal") for (const k of ["appName", "appVersion", "deviceName"]) if (typeof b[k] === "string") ok[k] = b[k].slice(0, 100); // story #625: a message names its app and device (bridge/board.mjs saidOf cleans them); an older app says nothing
   if (chat) { if (b.song != null) ok.song = b.song; if (b.job != null) ok.job = b.job; }
   if (b.parts != null) { // a long request's head: the body follows in pieces
     if (b.method !== "POST" || b.body != null) return fail("only a send comes in pieces, and its body is in the pieces");

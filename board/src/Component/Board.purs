@@ -95,7 +95,9 @@ import Bridge.Types.Status (Hold, QuestionCard, Status, decodeStatus)
 import Bridge.MonadBridge (compactSession, resetSession) -- to-do #516, story #357
 import Component.SessionMenu as SessionMenu -- story #357
 import Bridge.MonadBridge (gitlabHostPost) -- to-do #1069
-import Bridge.MonadBridge (tabsPost) -- to-do #1007
+import Bridge.MonadBridge (originsPost, tabsPost) -- story #625, to-do #1007
+import Bridge.Types.Origins (Origins, decodeOrigins, noOrigins)
+import Component.Origins as Origins
 import Bridge.MonadBridge (dismissFinishedPost) -- to-do #1039
 import Bridge.MonadBridge (chatSeenPost) -- to-do #2424
 import Bridge.MonadBridge (pacePost, pacingPost, pacingPostBody) -- story #191; to-do #1952; story #505
@@ -155,7 +157,7 @@ import Component.SettingsTab as SettingsTab
 import Component.Notices as Notices
 import Bridge.Types.Notice (Notice)
 import Data.Array ((..), catMaybes, concatMap, cons, delete, elem, filter, find, findIndex, foldM, foldl, head, index, init, last, length, mapMaybe, mapWithIndex, nub, nubByEq, null, partition, take, takeEnd, uncons, zip)
-import Utils.Json (field, obj, str)
+import Utils.Json (field, int, obj, str)
 import Utils.Json as J
 import Data.String.CodeUnits as SCU
 import Data.Foldable (any, for_, minimum)
@@ -188,7 +190,7 @@ import Halogen.Subscription as HS
 import Routing.Hash (getHash, setHash)
 import Utils.Build (buildStamp)
 import Utils.CardDrag as CardDrag
-import Utils.Dom (pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, focusTestId, revealWorkRow, refocusTestId, touchKeyboard, fingerTyping, isTyping, watchTyping, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
+import Utils.Dom (focusSel, pageHidden, toEnd, keepLanePlace, backToLanePlace, placeReactBar, Box, boxToEnd, userActed, chatAtEnd, chatMovedUp, watchChatEnd, revealOther, keepAtEnd, watchLongPress, watchTouches, boundingRect, matchesAny, pointerOrFocusIn, focusedTestId, focusTestId, revealWorkRow, refocusTestId, touchKeyboard, fingerTyping, isTyping, watchTyping, userScrolling, watchUserScroll, capturePointer, copyText, focusById, focusMoved, sheetOpened, trapTab, trapTabIn, scrollTopOf, scrollTopSel, inLaneMenu, keyboardFocused, onControl, pointerButton, pointerButtons, pointerX, pointerY, flashById, revealTab, scrollIntoViewById, revealOpened, revealMenu, focusNoScroll, scrollStartById, setVar, inReactBar)
 import Utils.Keys (KeyAction(..), keyList, keyToAction)
 import Utils.Kept as Kept
 import Utils.MessageBox as MessageBox
@@ -522,6 +524,12 @@ type State =
   , watcherPage :: Maybe WatchersPage -- Settings > Watchers (to-do #483): GET /v1/watchers?settings=1, read when the sheet opens
   , watcherError :: Maybe String
   , codeHostError :: Maybe String
+  , fromFilter :: Origins.Filter -- story #625: the chat narrowed to some apps and devices, kept on this device
+  , fromOpen :: Boolean
+  , fromKeep :: Array String -- star keys shown whatever the filter says (for this visit)
+  , nameEdit :: Maybe Origins.NameEdit
+  , originsError :: Maybe String
+  , originsHold :: Number -- until then his own change stands over a list that was on its way
   , tabsError :: Maybe String -- to-do #1007: why Hide this tab or Show was refused (Settings > General > Hidden tabs says it)
   , codeHostNote :: Maybe String -- what the last change did ("Now GitLab. Turned on: ...")
   , gitlabHost :: GitlabHostField -- to-do #1069, #998, #1000: the GitLab host field, Save and check and what it found
@@ -820,6 +828,12 @@ initialState i =
   , watcherPage: Nothing
   , watcherError: Nothing
   , codeHostError: Nothing
+  , fromFilter: Origins.noFilter
+  , fromOpen: false
+  , fromKeep: []
+  , nameEdit: Nothing
+  , originsError: Nothing
+  , originsHold: 0.0
   , tabsError: Nothing
   , codeHostNote: Nothing
   , gitlabHost: gitlabHostIdle
@@ -1227,7 +1241,7 @@ header s =
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
 settingsView :: State -> Settings.SettingsView
-settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, ownUi: { form: s.ownForm, deleting: s.ownDeleting }, addons: s.addonsPage, addonsError: s.addonsError, tokens: map (\t -> t { plan = map (_ { pacing = s.status >>= _.plan >>= _.pacing }) t.plan }) s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript, messageBox: { on: s.richBox, works: s.richWorks }, installs: map { list: _, error: s.installsError, tz: s.tz } s.installs }
+settingsView s = { phone: s.status >>= _.phone, phoneQr: s.phoneQr, phoneError: s.phoneError, open: s.settingsOpen, bridge: s.bridge, bridgeError: s.bridgeError, bridgeUrl: s.bridgeUrl, restarting: isJust s.bridgeRestarting, native: s.native, now: s.now, shell: s.shell, profileForm: s.profileForm, removing: s.removing, watchers: s.watcherPage, watchersError: s.watcherError, codeHost: s.watcherPage >>= _.codeHost, codeHostError: s.codeHostError, codeHostNote: s.codeHostNote, codeHostAsk: s.codeHostAsk, gitlabHost: s.gitlabHost, watcher: s.watcherOpen, storyRepoDraft: { text: s.storyRepoDraft, error: s.storyRepoError }, ownUi: { form: s.ownForm, deleting: s.ownDeleting }, addons: s.addonsPage, addonsError: s.addonsError, tokens: map (\t -> t { plan = map (_ { pacing = s.status >>= _.plan >>= _.pacing }) t.plan }) s.tokensPage, tokensError: s.tokensError, paceDraft: s.paceDraft, addonLog: s.addonLog, addonRemoving: s.addonRemoving, tab: s.settingsTab, liveRoad: maybe "" _.road s.road, origins: Origins.settingsOf (originsNow s) s.nameEdit s.originsError s.rows, hiddenTabs: map (\l -> { lane: l, name: laneTitle s l }) (tabsOff s), tabsError: s.tabsError, shownTabs: map (\l -> { lane: l, name: laneTitle s l }) (lanesHere s), history: s.historyLine, transcript: s.transcript, messageBox: { on: s.richBox, works: s.richWorks }, installs: map { list: _, error: s.installsError, tz: s.tz } s.installs }
 
 -- | The lane bar: one chip per lane, always all four in the same place (on = on screen). A chip SHOWS its lane
 -- | (un-hidden, and it takes the last place when not all fit). When every shown lane fits, a chip whose lane is on
@@ -1254,7 +1268,7 @@ laneBar s =
   chip p =
     let
       on = elem p v.panes
-      n = unseen s.seenNoteT s.rows
+      n = unseen s.seenNoteT (mainRowsOf s)
       tap = case paneLane p of
         Just l | on && shown > 1 && shown <= s.cap -> HideLane l
         _ -> SelectPane p
@@ -1295,7 +1309,11 @@ projectFace s = maybe "All projects" _.label (find (projectPicked s) (projectEnt
 -- | messages get the other; an iPad and a desktop keep All | Starred in the lane's head.
 chatModeInBar :: forall w. State -> HH.HTML w Action
 chatModeInBar s =
-  HH.span [ cls [ "mode-switch", "bar-chat-mode" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat, your starred messages or its pictures", testId "board.tabs.chat.mode" ] (chatModes s "board.tabs.chat.")
+  HH.span [ cls [ "bar-chat-mode" ] ] ([ HH.span [ cls [ "mode-switch" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat, your starred messages or its pictures", testId "board.tabs.chat.mode" ] (chatModes s "board.tabs.chat.") ] <> fromButton s "board.tabs.chat.from")
+
+-- | Story #625: the filter's button, once the messages come from more than one place.
+fromButton :: forall w. State -> String -> Array (HH.HTML w Action)
+fromButton s tid = if chatAside s || not (Origins.worthIt (originsNow s) s.fromFilter s.rows) then [] else [ Origins.button tid s.fromOpen s.fromFilter ]
 
 -- | Chat's switch: the conversation, the messages he starred (story #212), every picture (story #592).
 chatModes :: forall w. State -> String -> Array (HH.HTML w Action)
@@ -1455,7 +1473,7 @@ panesView s =
   -- #2026: List | Graph on the lanes that have a graph (To do, MRs), beside ⋯ and ×
   modeSwitch l =
     if l == LChat then
-      [ HH.span [ cls [ "mode-switch" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat, your starred messages or its pictures" ] (chatModes s "board.lane.chat.") ]
+      [ HH.span [ cls [ "mode-switch" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "The chat, your starred messages or its pictures" ] (chatModes s "board.lane.chat.") ] <> fromButton s "board.lane.chat.from"
     else if not (elem l graphLanes) || (l == LJira && not s.jira.configured) then [] -- story #363: no graph of the made-up sample
     else
       let
@@ -1523,7 +1541,7 @@ drawLane s = body
     Changes -> ChangesPanel.render (changesProps s)
     Jira -> JiraPanel.render { jira: s.jira, pick: s.jiraPick, filter: if s.tab == Jira then s.filter else "", now: s.now, open: s.jiraOpen, doneOpen: s.jiraDoneOpen, graph: if graphOn LJira s.layout && s.jira.configured then Just (graphProps s LJira (laneRoom s LJira)) else Nothing }
     Plan -> PlanPanel.render { ask: { at: s.planAsk, text: s.planAskText, busy: s.planAskBusy, note: s.planAskNote }, order: { canDrag: true, drag: s.planDrag <#> \d -> { list: d.list, ref: d.ref }, busy: s.planOrderBusy, note: s.planOrderNote, stay: _.key <$> s.planStay }, scope: Proj.scopeWords (projCtx s) s.project, plan: projPlan (planHeld s), open: s.planOpen, back: last s.planTrail, filter: projPlanFilter s, doneOpen: s.planDoneOpen, watcher: find (\w -> w.id == "stories") s.watchers, now: (planHeld s).now, changes: map (\c -> { id: c.id, ref: c.ref, title: c.title, url: c.url }) s.changes, graph: if graphOn LPlan s.layout then Just (graphProps s LPlan (laneRoom s LPlan)) else Nothing }
-    Chat -> ChatPanel.render { refs: refsOf s, rows: s.rows, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: inBox && isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: newPillOf s, unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: inBox && s.listening, starting: inBox && gettingReady s && not (HF.active s.handsFree), refining: inBox && s.refining, dictNote: if inBox then s.dictNote else "", picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, pics: s.pics, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
+    Chat -> ChatPanel.render { from: fromProps s, mayType: maybe true (\r -> any (\x -> rowKey x == rowKey r) (shownRows s)) (last (mainRowsOf s)), refs: refsOf s, rows: shownRows s, more: s.threadMore, now: s.now, tz: s.tz, draft: s.draft, rich: s.richBox && s.richWorks, boxOffer: s.boxOffer, shots: s.shots, shotNote: _.text <$> s.shotNote, dropping: s.dropping, sending: inBox && isJust s.sendWaiting, sendError: s.sendError, pending: pendingOf s, voiceNote: voiceNoteOf s, voiceTo: if (s.listening || isJust s.micPending) && isJust (replyingChip s) then s.replying else Nothing, sendNote: sendNoteOf { waitUpload: s.sendWhenUp && isNothing s.sendError, hintAt: s.sendHintAt, now: s.now }, waitingUp: s.sendWhenUp && isNothing s.sendError, noteQs: map (noteQuestions { now: s.now, tz: s.tz, picking: s.qPicking, queued: queuedAnswers s.outbox, sent: s.qSent, errors: maybe [] pure s.qPickError } <<< Just) (questionsByNote s.todos), newPill: newPillOf s, unreadLines: s.unreadLines, backPill: s.searchBack && not s.atBottom, loaded: s.threadLoaded, cards: openCards s, cardsOpen: s.cardsOpen, traces: localTraces s.rows s.cardTraces, holds: openHolds s, decide: maybe' false (_.macConfirm <$> s.status), app: s.native, cardsAt: s.cardsAt, speak: s.native && s.speak, attachMenu: s.native && s.attachMenu, listening: inBox && s.listening, starting: inBox && gettingReady s && not (HF.active s.handsFree), refining: inBox && s.refining, dictNote: if inBox then s.dictNote else "", picks: s.picks, answering: s.answering, cardError: s.cardError, images: s.images, about: replyingChip s, aboutAnswers: replyAnswers s, reactOpen: s.reactOpen, reacting: s.reacting, follow: s.atBottom && s.threadLoaded && isNothing s.restoreFromBottom && isNothing s.reactOpen, starredOpen: s.starredOpen, pics: s.pics, sizes: s.shotSizes, stars: s.stars, starsLoaded: s.starsLoaded, starring: s.starring, handsFree: hfRow s }
 
   -- #1999: the queued messages, each with what it waits for in words (the road: offline or reconnecting, from the polls)
   pendingOf st =
@@ -1980,6 +1998,7 @@ handleAction = case _ of
     H.modify_ _ { cardTraces = maybe [] decodeTraces traces0 }
     appBarHidden <- liftEffect (Prefs.get "appBarHidden")
     seen <- liftEffect (Prefs.get "seenNoteT")
+    chatFrom <- liftEffect (Prefs.get "chatFrom")
     s0 <- H.get
     unless s0.native do -- in the app the token is the app's: never read or kept by the page
       token <- liftEffect (Prefs.get "token")
@@ -2016,6 +2035,7 @@ handleAction = case _ of
       , richWorks = richWorks
       , appBarHidden = fromMaybe "" appBarHidden
       , seenNoteT = fromMaybe 0.0 (seen >>= Number.fromString)
+      , fromFilter = maybe Origins.noFilter Origins.decodeFilter chatFrom
       }
     -- board.dock; none yet (or unreadable): the lanes as they were, one row (R5: over every lane, Jira's place kept)
     H.modify_ \st -> st { dock = fromMaybe (Dock.fromLanes st.width st.layout Lanes.allLanes) (Dock.decode savedDock), autos = decodeAutos savedAutos }
@@ -2223,6 +2243,43 @@ handleAction = case _ of
     case r of
       Right j -> H.modify_ \st -> st { installs = Installs.decodeInstalls j <|> st.installs }
       Left e -> H.modify_ _ { installs = was, installsError = Just (errorText e) }
+  FromMenu -> do
+    s <- H.modify \st -> (if st.fromOpen then st else closePopovers st) { fromOpen = not st.fromOpen }
+    if s.fromOpen then do
+      liftAff (delay (Milliseconds 50.0)) -- drawn first
+      liftEffect (focusSel ".from-menu .chip")
+    else fromFocus
+  FromPick device k -> do
+    now <- liftEffect nowMs
+    f <- H.gets _.fromFilter
+    setFrom (Origins.toggle device k now f)
+  FromAll -> do
+    H.modify_ _ { fromOpen = false }
+    typing <- liftEffect isTyping
+    setFrom Origins.noFilter
+    unless typing fromFocus -- from the message box: he goes on writing
+  FromSettings -> do
+    H.modify_ _ { fromOpen = false }
+    handleAction (SettingsShow SettingsTab.General)
+    liftAff (delay (Milliseconds 50.0))
+    liftEffect (scrollIntoViewById "settings-origins")
+  NameDevice e -> do
+    was <- H.gets _.nameEdit
+    H.modify_ _ { nameEdit = map (\x -> { key: x.key, text: x.text, busy: false }) e, originsError = Nothing }
+    for_ e \x -> when (map _.key was /= Just x.key) do
+      liftAff (delay (Milliseconds 50.0)) -- the field is drawn first
+      liftEffect (focusById ("origin-name-" <> x.key))
+    when (isNothing e) (for_ was (renameFocus <<< _.key))
+  NameSave -> do
+    s <- H.get
+    for_ s.nameEdit \e -> unless e.busy do
+      if trim e.text /= "" && Origins.taken (originsNow s) e.key (trim e.text) s.rows then H.modify_ _ { originsError = Just ("another device is named " <> trim e.text <> " already.") }
+      else do
+        H.modify_ _ { nameEdit = Just e { busy = true } }
+        ok <- setOrigins [ Tuple "device" (fromString e.key), Tuple "name" (fromString (trim e.text)) ]
+        H.modify_ _ { nameEdit = if ok then Nothing else Just e }
+        when ok (renameFocus e.key)
+  AppHere app here -> void (setOrigins [ Tuple "app" (fromString app), Tuple "only" (fromBoolean (not here)) ])
   HideTab l -> do
     s <- H.get
     when (canHideTab (lanesHere s) l) (setTabsOff (hideTab (lanesHere s) l (tabsOff s)))
@@ -2828,7 +2885,7 @@ handleAction = case _ of
     when s.settingsOpen settingsClosed
     when (isJust s.picViewer) (handleAction PicViewerClose)
     when (isJust s.diff) (handleAction DiffClose)
-    H.modify_ \st -> (closePopovers st) { shotSaid = Nothing, settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, watcherCard = Nothing, graphWide = Nothing, updateOpen = false, keysOpen = false, search = st.search { open = false } }
+    H.modify_ \st -> (closePopovers st) { shotSaid = Nothing, settingsOpen = false, nameEdit = Nothing, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, watcherCard = Nothing, graphWide = Nothing, updateOpen = false, keysOpen = false, search = st.search { open = false } }
     when (chatAside s) (handleAction (ChatStarred false))
     selectPane Chat
     for_ (s.shotSaid >>= _.undo) \u -> liftEffect (focusById ("shot-open-" <> show u.n)) -- to-do #3266: on the picture, never in the box (a phone's keyboard)
@@ -2990,9 +3047,10 @@ handleAction = case _ of
     goFirst
   UnreadSeen ids -> do
     s <- H.modify \st -> st { unreadSeen = nub (st.unreadSeen <> ids) }
-    markTo (Unread.advance s.seenNoteT s.unreadSeen s.rows)
+    let to = Unread.advance s.seenNoteT s.unreadSeen (shownRows s)
+    markTo (if narrowed s && null (Unread.unread to (shownRows s)) then max to (newestNoteT s.rows) else to)
   ToggleKeys -> do -- to-do #2198: open, the focus on its Close; closed, back on "?"
-    s <- H.modify \st -> (if st.keysOpen then st else closePopovers st) { keysOpen = not st.keysOpen, settingsOpen = false }
+    s <- H.modify \st -> (if st.keysOpen then st else closePopovers st) { keysOpen = not st.keysOpen, settingsOpen = false, nameEdit = Nothing }
     liftEffect (if s.keysOpen then focusNoScroll "keys-close" else focusById "keys-btn") -- UI review: the sheet opens at its top, not scrolled to Close
   TokenInput t -> H.modify_ _ { tokenDraft = t }
   TokenKey e -> when (KE.key e == "Enter") (handleAction SaveToken)
@@ -3089,7 +3147,7 @@ handleAction = case _ of
       setLayout true (const w.layout)
     searchPick ("todo:" <> show id) -- its row opened, its tab and folds with it, or a line that it is gone
   SearchOpen -> do -- story #326: the last search stays in the box and is asked again
-    H.modify_ \st -> (closePopovers st) { search = st.search { open = true }, keysOpen = false, settingsOpen = false }
+    H.modify_ \st -> (closePopovers st) { search = st.search { open = true }, keysOpen = false, settingsOpen = false, nameEdit = Nothing }
     liftEffect Search.selectBox -- UI review: the old words selected, so typing replaces them
     -- code review: the kept words are asked again (the old answer would miss what came since); "Searching…" meanwhile
     s <- H.modify \st -> st { search = st.search { seq = st.search.seq + 1, asked = "", sel = 0 } }
@@ -3470,6 +3528,7 @@ handleAction = case _ of
     -- stays open, on Connection, until a profile is in use (Close is not drawn; Escape and Android's Back do nothing)
     stay <- H.gets \st -> st.settingsOpen && unpaired st.shell
     unless stay do
+      H.modify_ _ { nameEdit = Nothing, originsError = Nothing }
       savedTab <- liftEffect (Prefs.get SettingsTab.prefKey) -- the gear opens on the tab picked last (General the first time)
       H.modify_ \st -> (if open then closePopovers st else st) { settingsOpen = open, keysOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing, settingsTab = if open then fromMaybe SettingsTab.General (savedTab >>= SettingsTab.fromKey) else st.settingsTab }
       liftEffect (focusById (if open then "settings-close" else "settings-btn"))
@@ -4037,11 +4096,13 @@ key = case _ of
       liftEffect (focusById "session-btn")
     else if isJust s.sessionRefused && not s.search.open && not s.settingsOpen then handleAction SessionRefusedClose -- to-do #2134
     else if s.search.open then handleAction SearchClose -- story #326: the search sheet first (review 7: only Esc reaches the board behind it)
+    else if s.settingsOpen && isJust s.nameEdit then handleAction (NameDevice Nothing) -- story #625: the name being typed first
+    else if s.fromOpen && not s.settingsOpen then handleAction FromMenu -- closed, the focus back on its button
     else if s.settingsOpen && isJust s.profileForm then handleAction ProfileCancel -- to-do #837: the profile sheet first
     else if s.settingsOpen && isNothing s.dockDrag && isJust s.watcherOpen then handleAction (WatcherPick Nothing) -- a watcher's page: back to the list first
     else if s.settingsOpen && unpaired s.shell then pure unit -- story #250: nothing behind it yet (ToggleSettings)
     else if s.settingsOpen && isNothing s.dockDrag then do -- the Settings sheet closes and the focus goes back to the gear
-      H.modify_ _ { settingsOpen = false, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
+      H.modify_ _ { settingsOpen = false, nameEdit = Nothing, profileForm = Nothing, removing = Nothing, watcherOpen = Nothing }
       liftEffect (focusById "settings-btn")
       settingsClosed
     else if s.keysOpen && isNothing s.dockDrag then do -- to-do #2198: the Keys sheet closes, the focus back on "?" (escape blurs)
@@ -5786,7 +5847,59 @@ domIdLaneMenu l = "lane-menu-" <> laneSlug l
 
 -- | To-do #2726: Claude's messages he has not read (Component.Unread).
 unreadNow :: State -> Array Unread.Fresh
-unreadNow s = Unread.unread s.seenNoteT s.rows
+unreadNow s = Unread.unread s.seenNoteT (shownRows s)
+
+-- | Story #625: what he set (names, apps left out), the rows of this chat, and those it shows now.
+originsNow :: State -> Origins
+originsNow s = maybe noOrigins _.origins s.bridgeHost
+
+mainRowsOf :: State -> Array ThreadRow
+mainRowsOf s = Origins.mainRows (originsNow s).only s.rows
+
+shownRows :: State -> Array ThreadRow
+shownRows s = Origins.viewRows { origins: originsNow s, filter: s.fromFilter, keep: s.fromKeep } s.rows
+
+-- | Some rows are held back: what is read of the ones shown is all there is to read here.
+narrowed :: State -> Boolean
+narrowed s = Origins.anyOn s.fromFilter || not (null (originsNow s).only)
+
+fromProps :: State -> Maybe { only :: Array String, filter :: Origins.Filter, choices :: { apps :: Array Origins.Choice, devices :: Array Origins.Choice }, open :: Boolean, news :: Int }
+fromProps s
+  | s.fromOpen || Origins.anyOn s.fromFilter = Just { only: (originsNow s).only, filter: s.fromFilter, choices: Origins.choices (originsNow s) s.fromFilter s.rows, open: s.fromOpen, news: Origins.newHidden s.fromFilter (mainRowsOf s) (shownRows s) }
+  | otherwise = Nothing
+
+-- | A message he is taken to, or one he sent from here, is shown whatever the filter says.
+fromFocus :: forall o m. MonadAff m => H.HalogenM State Action () o m Unit
+fromFocus = do
+  liftAff (delay (Milliseconds 50.0))
+  liftEffect (focusSel ".from-btn")
+
+renameFocus :: forall o m. MonadAff m => String -> H.HalogenM State Action () o m Unit
+renameFocus key = do
+  liftAff (delay (Milliseconds 50.0))
+  liftEffect (focusTestId ("board.origins.rename." <> key))
+
+keepShown :: forall o m. Array String -> H.HalogenM State Action () o m Unit
+keepShown ks = H.modify_ \st -> if narrowed st then st { fromKeep = nub (st.fromKeep <> ks) } else st
+
+setFrom :: forall o m. MonadAff m => Origins.Filter -> H.HalogenM State Action () o m Unit
+setFrom f = do
+  H.modify_ _ { fromFilter = f, fromKeep = [], atBottom = true }
+  liftEffect (if Origins.anyOn f then Prefs.set "chatFrom" (Origins.encodeFilter f) else Prefs.remove "chatFrom")
+  liftAff (delay (Milliseconds 50.0)) -- drawn first
+  toBottom
+  bindUnread
+
+-- | One change to the bridge, then drawn from its answer.
+setOrigins :: forall o m. MonadAff m => MonadBridge m => Array (Tuple String Json) -> H.HalogenM State Action () o m Boolean
+setOrigins change = originsPost (fromObject (O.fromFoldable change)) >>= case _ of
+  Right j -> do
+    now <- liftEffect nowMs
+    s <- H.modify _ { originsHold = now + 10000.0 }
+    for_ (toObject j) \o -> for_ s.bridgeHost \h -> H.modify_ _ { bridgeHost = Just h { origins = decodeOrigins o } }
+    H.modify_ _ { originsError = Nothing }
+    pure true
+  Left e -> H.modify_ _ { originsError = Just (errorText e) } $> false
 
 -- | The ones the view may not go past by itself: not those he chose to go past ("Go to the end").
 unreadHold :: State -> Array Unread.Fresh
@@ -5999,7 +6112,7 @@ flushOutbox = do
       else pure false
     r <-
       if already then pure (Right Nothing)
-      else map (map notCounted) case o.reply of
+      else (\a -> for_ a (\j -> for_ (obj j >>= \x -> int x "id") \id -> keepShown [ "msg:" <> show id ]) $> map notCounted a) =<< case o.reply of
         Just q -> case o.answers of
           Just on -> sendReplyAnswers o.text q on -- story #361: his explicit answer-or-comment
           Nothing -> sendReplyTo o.text q
@@ -6195,6 +6308,9 @@ jump t = case stripPrefix (Pattern "story:") t of
 jumpRow :: forall o m. MonadAff m => MonadBridge m => String -> H.HalogenM State Action () o m Unit
 jumpRow t = do
   s0 <- H.get
+  when (any (\r -> starKey r == t) s0.rows && not (any (\r -> starKey r == t) (shownRows s0))) do -- story #625: the filter holds it back
+    keepShown [ t ]
+    liftAff (delay (Milliseconds 50.0))
   let laneOf = if isJust (stripPrefix (Pattern "todo:") t) then Just LTodos else if isJust (stripPrefix (Pattern "change:") t) then Just LMrs else Nothing
   for_ laneOf \l -> when (graphOn l s0.layout || isJust s0.graphWide) do
     H.modify_ _ { graphWide = Nothing }
@@ -6573,6 +6689,8 @@ applyThread asked j = for_ (decodeThread j) \th -> do
       Just fb | not st.threadLoaded -> restoreChat fb *> H.modify_ _ { coldOpen = false } -- #132: back where he was before his Reload
       -- to-do #1290: an open reactions bar holds the log still (following the end took it out of view); the pill says more came
       _ -> if not st.threadLoaded then openPlace else arrived st (away0 || hid)
+  sN <- H.get
+  when (live && not hid && narrowed sN && chatOn sN && not (chatAside sN) && null (unreadNow sN) && newestNoteT sN.rows > sN.seenNoteT && sN.markKnown) (markTo (newestNoteT sN.rows)) -- story #625: only what is held back is new
   backAt <- H.gets _.backAt
   when (not hid && maybe false (_ >= backAt) asked) (H.modify_ $ settled _ { away = false, coldOpen = false })
   bindUnread
@@ -6655,8 +6773,10 @@ setTabsOff off = do
 
 -- | The bridge's code host arrived (GET /v1/watchers): where it cannot fill the Plan lane, a Plan tab picked goes to To do.
 applyHost :: forall o m. MonadAff m => MonadBridge m => Maybe BridgeHost -> H.HalogenM State Action () o m Unit
-applyHost h = for_ h \x -> do
+applyHost h = for_ h \x' -> do
   s0 <- H.get
+  now <- liftEffect nowMs
+  let x = if now < s0.originsHold then x' { origins = originsNow s0 } else x' -- story #625: a list asked for before his change does not take it back
   H.modify_ \st -> st { bridgeHost = steady st.bridgeHost (Just x) }
   s <- H.get
   when (not x.plan && s.tab == Plan) (H.modify_ _ { tab = Todos })

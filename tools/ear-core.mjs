@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {PEER_NO_AUTHORITY} from "../bridge/peer.mjs";
 import {repeatLine, deviceLine, tapRow} from "../bridge/repeat.mjs";
+import {originTag} from "../views/origin.mjs";
 import {onText} from "../bridge/whole-text.mjs";
 import {DEFAULT_APP, DEFAULT_APPS, currentApp} from "./apps.mjs";
 
@@ -86,9 +87,9 @@ export function formatRows(msgs, {again = false} = {}) {
     const tap = m.tap === true ? " (sent by a button on the board)" : ""; // to-do #3047: not his typed or dictated words
     const quick = m.quick ? " (the bridge already sent a quick offline answer)" : "";
     const shot = m.shot ? `  [screenshot: ${flat(m.shot)}]` : "";
-    // the kind of device is not known ("App"): its own name beside it, so the coordinator can tell which machine it is (to-do #3047)
-    const own = m.origin && m.origin.label === "App" ? String(m.origin.name || "").replace(/[\s\x00-\x1f\x7f[\]()"]+/g, " ").trim().slice(0, 40) : "";
-    const from = m.origin && typeof m.origin === "object" && m.origin.label ? ` · ${String(m.origin.label).replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 40)}${own ? ` (${own})` : ""}` : ""; // the sending device (to-do #1322), as the board's chat names it; none on an older row
+    // the app, its version and the device it was sent from (story #625; to-dos #1322, #3047), in the words of
+    // docs/ai-brief-generic.md "Where a message came from"; none on an older row
+    const at = originTag(m.origin), from = at ? ` · ${at}` : "";
     out.push(`TERMINAL MSG #${m.id} [${app}${from}]${tag}${fwd}${src}${tap}${quick}${rep}: ${reTodo}${flat(m.text)}${shot}`);
     // to-do #2448 (bridge/repeat.mjs): he sent this before and the answer missed; an install ask from a phone or iPad
     const rp = Array.isArray(m.repeatOf) && !tapRow(m) ? m.repeatOf.filter(i => +i > 0).map(i => Math.floor(+i)) : [];

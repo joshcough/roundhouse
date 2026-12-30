@@ -19,7 +19,7 @@ note :: Int -> Number -> String -> ThreadRow
 note id t text = Note { id, t, from: "terminal", text, routine: false, reaction: Nothing, images: [], replyTo: Nothing, starred: false }
 
 msg :: Int -> Number -> String -> ThreadRow
-msg id t text = Msg { id, t, text, device: Nothing, receivedAt: Nothing, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
+msg id t text = Msg { from: Nothing, id, t, text, device: Nothing, receivedAt: Nothing, deliveredAt: Nothing, readAt: Nothing, reaction: Nothing, replyTo: Nothing, origin: Nothing, starred: false, noReply: false }
 
 card1 :: QuestionCard
 card1 = { id: "c1", app: "", waitUntil: Nothing, questions: [ { question: "Which one?", header: "", multi: false, options: [ { label: "Deploy", description: "" }, { label: "Run the tests", description: "" } ] } ] }

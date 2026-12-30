@@ -16,6 +16,7 @@ import {shownText, replyWho} from "./served.mjs";
 import {WATCHER_TABLE} from "./watchers.mjs";
 import {parseGroup} from "./todos.mjs";
 import {threadOrder, askWork, askText} from "../views/thread.mjs";
+import {cleanName, cleanVersion, deviceKey} from "../views/origin.mjs";
 // A quote as served: `who` filled for one stored before the bridge named it (to-do #195: the clients name none themselves).
 export const servedQuote = q => q && typeof q === "object" && !q.who ? {...q, who: replyWho(q)} : q;
 
@@ -135,6 +136,7 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread", "GET /v1/board/notices",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/processes", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/board/origins", // story #625: a device's name, an app left out of the main chat; his own tap (actor rule "origins")
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "POST /v1/installs", // to-do #3300: when new versions go on (Settings > New versions), and Install on the Work tab, his own tap (actor rule "installs")
   "GET /v1/board/search", // story #326: search everything (bridge/search.mjs); the chat part only in the caller's own thread
@@ -201,6 +203,7 @@ export const APP_BOARD_HEADER = "x-nr-board", APP_BOARD_VALUE = "app";
 export const APP_BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/jira", "GET /v1/stories", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/processes", "GET /v1/addons", "GET /v1/tokens",
+  "POST /v1/board/origins", // story #625: a device's name, an app left out of the main chat; his own tap (actor rule "origins")
   "POST /v1/board/tabs", // to-do #1007: Hide this tab / Show (Settings > Hidden tabs), his own tap (actor rule "tabs")
   "POST /v1/installs", // to-do #3300: when new versions go on (Settings > New versions), and Install on the Work tab, his own tap (actor rule "installs")
   "GET /v1/board/search", // story #326: search everything (bridge/search.mjs); the chat part only in the caller's own thread
@@ -403,6 +406,7 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
     ...(m.noReply ? {noReply: true} : {}), // #1554: read with no words back (--read --no-reply): the typing dots end
     ...(stars.has("msg:" + m.id) ? {starred: true} : {}), // story #212
     ...(m.origin && m.origin.label ? {origin: String(m.origin.label)} : {}), // to-do #340: where he sent it from; an older row has none
+    ...fromView(m.origin, app), // story #625: the app and the device behind it, as they named themselves
   }));
   // to-do #958: his ❓ on a Work row (a kind:"reaction" row naming the row, never acked: the AI only hears it) is drawn
   // as his own message quoting that row, so Claude's answer in Chat has its question above it
@@ -439,6 +443,29 @@ export function deviceLabel(name) {
   if (/iphone/i.test(n)) return "iPhone";
   if (/\bmac/i.test(n)) return "Mac app";
   return "";
+}
+// Story #625: an app also names itself (appName, version; its id is x-nr-app) and its device, with the message alone and
+// with no other call. Stored as said, cleaned; the words are the board's (views/origin.mjs). The web board on this Mac
+// has this Mac's own name; a browser through the relay the name it paired under. `called`: the name he gave the device,
+// for Claude's line. What is not said is not stored.
+export const APP_NAME_HEADER = "x-nr-app-name", APP_VERSION_HEADER = "x-nr-app-version", DEVICE_NAME_HEADER = "x-nr-device-name";
+const said = v => { try { return decodeURIComponent(String(v == null ? "" : v).slice(0, 600)); } catch { return ""; } };
+export const saidOf = h => ({appName: cleanName(said(h[APP_NAME_HEADER]), 40), version: cleanVersion(said(h[APP_VERSION_HEADER])), device: cleanName(said(h[DEVICE_NAME_HEADER]))});
+export function originWith(o, {appId = "", appName = "", version = "", device = "", kind = "", macName = "", names = {}} = {}) {
+  if (!o) return o;
+  const web = o.road === "web", browser = o.road === "relay" && o.label === "Web";
+  const dev = web ? cleanName(macName) : cleanName(device) || (browser ? o.name || "" : ""), k = web ? (dev ? "Mac" : "") : deviceKindOf(kind);
+  const key = deviceKey(dev || o.name || ""), called = key && Object.hasOwn(names, key) ? names[key] : "";
+  const app = web || browser ? {} : {...(/^[\w.-]{1,40}$/.test(appId) ? {app: appId} : {}), ...(appName ? {appName} : {}), ...(appName && version ? {version} : {})};
+  return {...o, ...app, ...(dev ? {device: dev} : {}), ...(k ? {kind: k} : {}), ...(called ? {called} : {})};
+}
+// A row's `from` for the board: {app, version, device, kind, own}. own: sent from the app whose conversation this is, so
+// there is no other app to leave it to. An older row: the device's name when it had one, and nothing else.
+export function fromView(o, thread) {
+  if (!o || typeof o !== "object") return {};
+  const s = v => typeof v === "string" ? v : "", device = s(o.device) || (o.road === "terminal" ? "" : s(o.name)), app = s(o.appName);
+  if (!device && !app) return {};
+  return {from: {...(app ? {app} : {}), ...(s(o.version) ? {version: o.version} : {}), ...(device ? {device} : {}), ...(s(o.kind) ? {kind: o.kind} : {}), ...(!app || o.app === thread ? {own: true} : {})}};
 }
 export function originOf({board = false, shell = "", relay = null, app = false, thisMac = false, name = "", sent = "", kept = ""} = {}) {
   const nm = String(name == null ? "" : name).replace(/[^\x20-\x7e]/g, "").trim().slice(0, 60);

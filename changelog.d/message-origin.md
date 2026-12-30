@@ -1,0 +1,4 @@
+- Every message in Chat says which app it was written in and on which device ("Tune Lab Dev · MacBook Pro", "Web · MacBook Pro"). Apps send their name, version and the device's name from their next version on; until then, and on older messages, you see what was known.
+- Filter in Chat shows only the messages from the apps and devices you pick, with Claude's answers to them. The choice is kept on each device.
+- Settings > General > Apps and devices: give a device your own name, or keep an app's messages (and the answers) out of this chat, in that app only.
+- Claude sees the app, its version and the device with each message.

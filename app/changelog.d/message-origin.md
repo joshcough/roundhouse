@@ -1,0 +1,1 @@
+- Messages sent from the app name the app, its version and this device, so Chat and Claude can tell where each one came from.

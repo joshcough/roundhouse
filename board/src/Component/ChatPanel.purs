@@ -31,6 +31,7 @@ import Component.CardsHelpers (Pick, answersOnTap, complete, emptyPick)
 import Component.Markdown as Markdown
 import Component.Notices (askApproval)
 import Component.OwnWords (ownWords)
+import Component.Origins as Origins
 import Component.Refs (RefCtx, msgRefs, target)
 import Data.Map (Map)
 import Data.Map as M
@@ -74,7 +75,9 @@ import Halogen.Svg.Attributes as SA
 import Halogen.Svg.Elements as SE
 
 type Props =
-  { refs :: RefCtx
+  { from :: Maybe { only :: Array String, filter :: Origins.Filter, choices :: { apps :: Array Origins.Choice, devices :: Array Origins.Choice }, open :: Boolean, news :: Int } -- story #625: the filter's menu or its line; Nothing: neither
+  , mayType :: Boolean -- the newest message is among those shown
+  , refs :: RefCtx
   , rows :: Array ThreadRow
   , more :: Boolean
   , now :: Number
@@ -223,6 +226,9 @@ render p =
         Pictures.NoBack -> HH.text ""
         Pictures.BackToPictures -> backBar PicsOpen "ai.chat.pictures.back" "‹ Back to pictures" -- story #592
         Pictures.BackToTodo n -> backBar (BackToTodo n) "ai.chat.todo.back" ("‹ Back to to-do #" <> show n) -- to-do #3877
+    , case p.from of
+        Just f -> HH.div [ cls [ "from-over" ] ] ((if f.open then [ Origins.menu f.only f.filter f.choices ] else []) <> (if Origins.anyOn f.filter then [ Origins.bar f.filter f.choices f.news ] else [])) -- the menu first (board.css puts it under the line): it is not redrawn, nor its focus lost, when the line comes
+        Nothing -> HH.text ""
     -- to-do #3816: the way back up is at the log's top (at its foot it lay over the newest message's Reply, for as long as he stayed)
     , case p.newPill of
         Just w@(Unread.ToFirst Unread.Above _) -> pillRow "new-pill up" "ai.chat.new" ToFirstNew (Unread.pillFace w)
@@ -235,9 +241,9 @@ render p =
         -- to-do #1338: keyed, each note drawn lazily (`cells`): the 1 s tick draws again only a note that changed
         [ HK.div [ cls [ "chatlog-notes" ] ]
             ( (if p.more then [ Tuple "more" (button [ "more" ] "ai.chat.older" OlderThread "Show older") ] else [])
-                <> (if null p.rows then [ Tuple "empty" (HH.p [ cls [ "empty" ] ] [ HH.text (if p.loaded then "No messages yet." else "Loading…") ]) ] else Unread.withLines Unread.lineView p.unreadLines (cells p))
+                <> (if null p.rows then [ Tuple "empty" (HH.p [ cls [ "empty" ] ] [ HH.text (if not p.loaded then "Loading…" else if maybe false (Origins.anyOn <<< _.filter) p.from then maybe "" (\f -> "No messages from " <> Origins.said f.filter f.choices <> ".") p.from <> (if p.more then " Show older looks further back." else "") else "No messages yet.") ]) ] else Unread.withLines Unread.lineView p.unreadLines (cells p))
                 <> map (\o -> Tuple ("pending:" <> show o.key) (pendingBubble o)) p.pending
-                <> (if typing p.now p.rows then [ Tuple "typing" typingBubble ] else [])
+                <> (if p.mayType && typing p.now p.rows then [ Tuple "typing" typingBubble ] else [])
             )
         , if null p.cards && null p.holds then HH.text "" else HH.div [ cls [ "cards" ], testId "ai.chat.cards" ] (map hold p.holds <> map card p.cards)
         ]

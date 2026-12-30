@@ -95,6 +95,7 @@ public final class BoardRelay: Sendable {
         "POST /v1/terminal", "POST /v1/inbox/react", "POST /v1/shot", "POST /v1/file", "POST /v1/todos/seen", "POST /v1/todos/later", "GET /v1/bridge/settings", "GET /v1/watchers", "GET /v1/processes", "GET /v1/addons", "GET /v1/tokens",
         "GET /v1/board/search", // story #326: search everything
         "POST /v1/installs", // to-do #3300: when new versions go on, and Install
+        "POST /v1/board/origins", // story #625: a device's name, an app left out of the main chat
         "POST /v1/board/tabs", "POST /v1/board/dismissed", "POST /v1/board/seen", // to-do #2424: the chat seen (the icon's unread badge)
         "POST /v1/board/star", "GET /v1/board/stars", // story #212: star a chat message; the Starred list
         "GET /v1/board/pictures", // story #592: every picture of the chat, paged

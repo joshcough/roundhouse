@@ -50,6 +50,7 @@ import Prelude
 import Bridge.Types.BridgeSettings (BridgeSettings, Setting, restartLine, secondsChoices, secondsText, settingGroups, settingNote)
 import Bridge.Types.Phone (Device, Phone, Usage, gaugeShown, meterPct, meterText, pctText, phoneLine, qrRuns, usagePeak, usageSource, usageWarning)
 import Bridge.Types.Watcher (WatchersPage)
+import Component.Origins (OriginsView)
 import Component.Notices (askApproval)
 import Component.Menu as Menu
 import Component.WatchersSettings (GitlabHostField, OwnUi, glabWords, hostLogin, watcherNameOn, watchersBody)
@@ -128,6 +129,7 @@ type SettingsView =
   , tab :: Tab -- the tab that is open (to-do #761)
   , liveRoad :: String -- the road the live profile is on now (the app's `road` event): direct | relay | demo | ""
   , hiddenTabs :: Array { lane :: Lane, name :: String } -- to-do #1007: the tabs hidden on this bridge (a lane's ⋯ "Hide this tab")
+  , origins :: OriginsView -- story #625: the devices and apps his messages came from
   , tabsError :: Maybe String -- why the last Hide or Show was refused
   , shownTabs :: Array { lane :: Lane, name :: String } -- the tabs on the lane bar now (Hide a tab, here too: a phone draws no ⋯)
   , history :: String -- story #213: how much chat history this device keeps, and the bound ("": not read yet)
@@ -186,7 +188,7 @@ sections v =
     -- Notifications tab holds its own)
     <> (if not v.shell.app || (v.shell.paste && not v.shell.alone) then [ browserNotifySection ] else [])
     <> maybe [] (\i -> [ { id: "installs", title: "", body: [ InstallsView.card { now: v.now, tz: i.tz, error: i.error } i.list ] } ]) v.installs -- to-do #3300
-    <> [ messageBoxSection v, tabsSection v, historySection v, transcriptSection v ]
+    <> [ messageBoxSection v, originsSection v, tabsSection v, historySection v, transcriptSection v ]
     <> (if isJust v.codeHost || isJust v.codeHostError then [ codeHostSection v ] else [])
     <> [ connectionSection v ]
     <> (if v.shell.app && (length notifPrefs > 0 || length pushes > 0) then [ notificationsSection v ] else [])
@@ -405,6 +407,50 @@ transcriptSection v =
           )
       ]
   }
+
+-- | Story #625: Apps and devices (General): each device his messages came from, with a name of his own for it, and each
+-- | other app, whether its messages are in this chat too. Set for the whole bridge, on every device.
+originsSection :: forall w. SettingsView -> Section w
+originsSection v =
+  { id: "origins"
+  , title: ""
+  , body:
+      [ HH.div [ cls [ "settings-card", "settings-origins" ], HP.id "settings-origins", testId "board.origins" ]
+          ( [ HH.h4 [ cls [ "settings-card-title" ] ] [ HH.text "Apps and devices" ] ]
+              <> ( if null o.devices && null o.apps then [ HH.p [ cls [ "settings-fact" ], testId "board.origins.none" ] [ HH.text "The devices you write from are listed here once their first message is in the chat." ] ]
+                  else []
+                )
+              <> (if null o.devices then [] else [ HH.h5 [ cls [ "origins-kind" ] ] [ HH.text "Devices" ] ] <> map device o.devices)
+              <> (if null o.apps then [] else [ HH.h5 [ cls [ "origins-kind" ] ] [ HH.text "Other apps" ] ] <> map app o.apps)
+              <> [ HH.p [ cls [ "dim", "settings-note" ] ] [ HH.text "Changed here, it changes on all your devices." ] ]
+               <> (if isNothing o.edit then problem else [])
+          )
+      ]
+  }
+  where
+  o = v.origins
+  problem = maybe [] (\e -> [ HH.p [ cls [ "settings-warn" ], testId "board.origins.error", HP.attr (HH.AttrName "role") "alert" ] ([ HH.text ("Not changed: " <> e) ] <> askApproval "board.origins.error.approve" e) ]) o.error
+  device d = case o.edit of
+    Just e | e.key == d.key ->
+      HH.div [ cls [ "settings-device" ], testId ("board.origins.device." <> d.key) ]
+        ([ HH.label [ cls [ "origin-label" ], HP.for ("origin-name-" <> d.key) ] [ HH.text ("Name for " <> d.name) ]
+        , HH.input [ cls [ "settings-input", "origin-name" ], HP.id ("origin-name-" <> d.key), HP.value e.text, HP.placeholder (if d.own == "" then d.name else d.own), HE.onKeyDown (\k -> if KE.key k == "Enter" then NameSave else NameDevice (Just { key: d.key, text: e.text })), HP.attr (HH.AttrName "maxlength") "40", HP.autocomplete HP.AutocompleteOff, HE.onValueInput \t -> NameDevice (Just { key: d.key, text: t }), testId "board.origins.name" ]
+        , HH.button [ cls [ "send" ], HP.type_ HP.ButtonButton, HP.disabled e.busy, HE.onClick \_ -> NameSave, testId "board.origins.save" ] [ HH.text (if e.busy then "Saving…" else "Save name") ]
+        , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> NameDevice Nothing, testId "board.origins.cancel" ] [ HH.text "Cancel" ]
+        , HH.p [ cls [ "dim", "settings-note", "origin-hint" ] ] [ HH.text "Empty: the device's own name." ]
+        ] <> problem)
+    _ ->
+      HH.div [ cls [ "settings-device" ], testId ("board.origins.device." <> d.key) ]
+        [ HH.span [ cls [ "settings-device-name" ] ] [ HH.text d.name ]
+        , if d.own == "" then HH.text "" else HH.span [ cls [ "dim" ] ] [ HH.text d.own ]
+        , HH.button [ cls [ "chip" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> NameDevice (Just { key: d.key, text: d.name }), HP.attr (HH.AttrName "aria-label") ("Rename " <> d.name), testId ("board.origins.rename." <> d.key) ] [ HH.text "Rename" ]
+        ]
+  app a =
+    HH.label [ cls [ "bridge-row", "bridge-bool" ], testId ("board.origins.app." <> a.name) ]
+      [ HH.span [ cls [ "bridge-label" ] ] [ HH.text ("Show " <> a.name <> " messages in this chat") ]
+      , HH.input [ HP.type_ HP.InputCheckbox, HP.checked a.here, HE.onChecked (AppHere a.name) ]
+      , HH.span [ cls [ "bridge-note", "dim" ] ] [ HH.text (if a.here then "Off: they and Claude's answers stay in " <> a.name <> "." else "They and Claude's answers are only in " <> a.name <> ".") ]
+      ]
 
 -- | To-do #1007: Hidden tabs (General, under Text size): each tab hidden from a lane's ⋯ with Show, which puts it back
 -- | on the lane bar and on screen. Set for the whole bridge, on every device.

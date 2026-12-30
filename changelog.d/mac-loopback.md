@@ -1,0 +1,1 @@
+- Apps on a Mac take the address of the bridge on that same Mac (127.0.0.1). (to-do #3940)

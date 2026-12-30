@@ -57,12 +57,13 @@ public struct RoundhouseSetUp: Sendable {
     /// The steps on a Mac where it does not run, and what to do once the words are copied.
     var steps: String, pasted: String
     /// Roundhouse is there, but has no Claude to ask.
+    var pastedAgain: String
     var noClaude: String
     /// What the person gives Claude on this Mac, who installs and starts it for them.
     var wordsForClaude: @Sendable (_ app: String) -> String
 
-    @usableFromInline init(page: URL, steps: String, pasted: String, noClaude: String, wordsForClaude: @escaping @Sendable (_ app: String) -> String) {
-        self.page = page; self.steps = steps; self.pasted = pasted; self.noClaude = noClaude; self.wordsForClaude = wordsForClaude
+    @usableFromInline init(page: URL, steps: String, pasted: String, pastedAgain: String, noClaude: String, wordsForClaude: @escaping @Sendable (_ app: String) -> String) {
+        self.page = page; self.steps = steps; self.pasted = pasted; self.pastedAgain = pastedAgain; self.noClaude = noClaude; self.wordsForClaude = wordsForClaude
     }
 
     @_alwaysEmitIntoClient public static func standard() -> RoundhouseSetUp {
@@ -71,7 +72,8 @@ public struct RoundhouseSetUp: Sendable {
             page: URL(string: page)!,
             steps: "1. Open Claude Code, the Claude you already use on this Mac.\n2. Copy the words below and paste them there. Claude then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.",
             pasted: "Now paste them in Claude Code. This page waits for Roundhouse by itself.",
-            noClaude: "Roundhouse runs on this Mac, but Claude does not answer apps there yet. Open Claude Code on this Mac and tell it: \u{201C}Let Roundhouse answer my apps.\u{201D} When it is done, try again.",
+            pastedAgain: "Now paste them in Claude Code. When Claude is done, press \u{201C}Use this Mac\u{201D}.",
+            noClaude: "Roundhouse runs on this Mac, but Claude does not answer apps there yet. Copy the words for Claude and paste them in Claude Code on this Mac: it switches that on for you.",
             wordsForClaude: { app in
                 "Please set up Roundhouse on this Mac. It is the free helper program of \(app), and it is here: \(page)\n"
                     + "Show me what you will change, and ask me before you change anything.\n"

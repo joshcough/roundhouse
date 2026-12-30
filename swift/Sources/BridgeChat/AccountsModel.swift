@@ -261,6 +261,8 @@ public final class AccountsModel {
     }
     /// Another address is typed: what was wrong with the last one is over.
     func typedAnew() { if host.onMac, trouble != nil { trouble = nil } }
+    /// Roundhouse is here, but it was set up without Claude for apps: Claude can put that right.
+    var claudeIsOff: Bool { trouble != nil && trouble == host.roundhouse?.noClaude }
     /// The card with "Use this Mac" is open by itself.
     var thisMacCard: Bool { offersThisMac && !hasMac }
     /// The computer that answers got another address.
@@ -449,7 +451,7 @@ public final class AccountsModel {
             let plan = "Nothing extra to pay: it uses the Claude plan you already have."
             switch here {
             case .looking: return plan + " Looking for it on this Mac\u{2026}"
-            case .runs: return "It is ready. " + plan
+            case .runs: return (claudeIsOff ? "" : "It is ready. ") + plan
             case .absent: return plan + " It needs Roundhouse, our free program, which is not running on this Mac."
             }
         case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). Nothing extra to pay: it uses your own Claude plan." : "Nothing extra to pay: it uses the Claude plan you already have. For a Mac on which Claude and Roundhouse, our Mac program, already run."

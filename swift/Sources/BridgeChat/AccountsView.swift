@@ -90,7 +90,7 @@ public struct AccountsView: View, NightPage {
                 flow {
                     if silent != nil {
                         if who == .mac, model.offersThisMac { useThisMacButton }
-                        Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again)
+                        if !model.wantsPassword { Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again) }
                         if who == .mac, model.liveIsThisMac, !model.wantsPassword { copyButton(.secondary) }
                     } else if let open = model.host.openChat {
                         Button(who == .device ? "Ask about the app" : "Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
@@ -210,7 +210,7 @@ public struct AccountsView: View, NightPage {
 
     private var useThisMacButton: some View {
         Button { Task { await model.useThisMac(password: password) } } label: { Text(model.joining ? "Connecting\u{2026}" : "Use this Mac") }
-            .buttonStyle(NightButton(kind: typing ? .secondary : .primary)).disabled(model.working).accessibilityIdentifier(AccountsID.useThisMac)
+            .buttonStyle(NightButton(kind: typing || model.claudeIsOff ? .secondary : .primary)).disabled(model.working).accessibilityIdentifier(AccountsID.useThisMac)
     }
 
     @ViewBuilder private func copyButton(_ kind: NightButton.Kind) -> some View {
@@ -227,7 +227,11 @@ public struct AccountsView: View, NightPage {
             case .runs:
                 if model.hasMac { words("Roundhouse runs on this Mac.") }
                 if model.asksPassword, !typing { secret("Its password") }
-                flow { useThisMacButton }
+                flow {
+                    if model.claudeIsOff { copyButton(.primary) }
+                    useThisMacButton
+                }
+                if model.claudeIsOff, copied, let r = model.host.roundhouse { words(r.pastedAgain) }
             case .looking: HStack(spacing: 10) { ProgressView(); words("Looking for Roundhouse on this Mac\u{2026}") }
             case .absent:
                 if let r = model.host.roundhouse { words(r.steps) }

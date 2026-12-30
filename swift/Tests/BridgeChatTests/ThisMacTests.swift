@@ -63,9 +63,12 @@ final class ThisMacTests: XCTestCase {
         let r = RoundhouseSetUp.standard(), say = r.wordsForClaude("One"); XCTAssertFalse(say.contains("--port"), "a new install takes the right one by itself"); XCTAssertTrue(say.contains(r.page.absoluteString)); XCTAssertTrue(say.contains("ask me before you change anything"))
         await p.lookHere(again: true); XCTAssertTrue(p.lookedInVain); XCTAssertFalse(p.lookingAgain)
         net.runs = true; await p.lookHere(); XCTAssertTrue(p.offersThisMac)
-        net.models = #"{"data":[]}"#; await p.useThisMac(); XCTAssertEqual(p.trouble?.contains("does not find Claude Code"), true, p.trouble ?? "nothing said"); XCTAssertNil(p.who)
+        net.models = #"{"data":[]}"#; await p.useThisMac(); XCTAssertEqual(p.trouble, r.noClaude); XCTAssertNil(p.who)
+        // set up without Claude for apps: it says so, no "It is ready", and the words for Claude ask for it
+        XCTAssertTrue(p.claudeIsOff); XCTAssertFalse(p.line(.mac).contains("It is ready")); XCTAssertTrue(r.noClaude.contains("does not answer apps")); XCTAssertTrue(say.contains("Let it answer my apps"))
         // something else on that port is no Roundhouse
         net.other = true; await p.lookHere(); XCTAssertEqual(p.here, .absent)
+        net.other = false; net.models = #"{"data":[{"id":"claude-code-sonnet"}]}"#; await p.lookHere(); await p.useThisMac(); XCTAssertEqual(p.who, .mac); XCTAssertFalse(p.claudeIsOff)
     }
 
     func testItWaitsTwoSecondsAtMost() async {

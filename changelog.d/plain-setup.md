@@ -1,3 +1,4 @@
 - A new install takes port 8788, the one an app on the same Mac looks at, so **Use this Mac** finds it. An install that is there keeps its port. The installer says at its end how an app on this Mac connects.
 - A new install also writes `bridge.json` in the Claude config folder, so a command typed in a Terminal finds the bridge.
 - The chat, the approvals page and the settings page say what to do next in plain words: no tokens, ports, relays or error numbers, and a Mac is called a Mac.
+- `install.sh --answer-apps`: Claude answers what you ask in an app on this Mac (it only reads, and uses your Claude plan). Off unless you ask for it; a later run keeps it. Before, "Use this Mac" in an app could not work after a fresh install.

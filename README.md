@@ -40,6 +40,14 @@ Claude's Bash tool has no terminal, so it cannot answer the installer's question
 7. Next, fill in `coordinator.md` with them (its template:
    [claude/templates/coordinator.generic.md](claude/templates/coordinator.generic.md)).
 
+### Let Roundhouse answer my apps
+
+An app on this Mac (Night Roll, for example) can ask Claude through Roundhouse. That is off until your user wants it,
+because it uses their Claude plan. Claude, do this: run the installer once more with `--answer-apps` (a first install can
+have it at once): `install.sh --answer-apps --dry-run`, show your user what changes, and after they OK it the same with
+`--yes` instead of `--dry-run`. Its port and everything else stay as they are. Then the app's "Use this Mac" connects. Claude
+only reads there; it never changes a file for an app. If `claude --version` fails, Claude Code is not installed: do that first.
+
 **New here? Start with [docs/setup.md](docs/setup.md)**: from nothing to talking to Claude from the board, with what the
 installer changes, approvals, phones, two profiles, updating, uninstalling and troubleshooting.
 

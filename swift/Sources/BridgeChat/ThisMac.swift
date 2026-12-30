@@ -71,11 +71,12 @@ public struct RoundhouseSetUp: Sendable {
             page: URL(string: page)!,
             steps: "1. Open Claude Code, the Claude you already use on this Mac.\n2. Copy the words below and paste them there. Claude then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.",
             pasted: "Now paste them in Claude Code. This page waits for Roundhouse by itself.",
-            noClaude: "Roundhouse runs on this Mac, but it does not find Claude Code there. Install Claude Code on this Mac, or open it once if you have it, then try again.",
+            noClaude: "Roundhouse runs on this Mac, but Claude does not answer apps there yet. Open Claude Code on this Mac and tell it: \u{201C}Let Roundhouse answer my apps.\u{201D} When it is done, try again.",
             wordsForClaude: { app in
                 "Please set up Roundhouse on this Mac. It is the free helper program of \(app), and it is here: \(page)\n"
                     + "Show me what you will change, and ask me before you change anything.\n"
-                    + "Is it installed already? Then only start it, and leave its port as it is. If not, follow the part \u{201C}If Claude is installing this for you\u{201D} in its README.\n"
+                    + "Is it installed already? Then start it, and leave its port as it is. If not, follow the part \u{201C}If Claude is installing this for you\u{201D} in its README.\n"
+                    + "Let it answer my apps: its README says how, under \u{201C}Let Roundhouse answer my apps\u{201D}.\n"
                     + "Tell me when it runs, and what its installer says at the end under \u{201C}Apps\u{201D}: that is what I do next in \(app)."
             })
     }

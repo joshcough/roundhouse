@@ -381,7 +381,7 @@ public final class AccountsModel {
         }
         let it = simple ? "Your computer" : "Your Mac"
         switch e {
-        case .http(401, _), .http(403, _): return thisMac ? "Roundhouse on this Mac wants its password. Type it here. You don't know it? Ask Claude on this Mac." : "\(it) wants its password. Type it here. You don't know it? \(simple ? "Whoever set up that computer does." : "Ask Claude on that Mac.")"
+        case .http(401, _), .http(403, _): return "Type it here. You don't know it? \(thisMac ? "Ask Claude on this Mac." : simple ? "Whoever set up that computer does." : "Ask Claude on that Mac.")"
         case .http(let s, _): return "\(it) is there, but something went wrong on it (error \(s)). Try again. If this stays, restart \(thisMac ? "the Mac" : "it")."
         case .badResponse: return "\(it) is there, but this app does not understand its answer. Update both, then try again."
         case _ where thisMac: return "Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. It starts by itself when you log in to this Mac. Or ask Claude on this Mac to start it."
@@ -409,6 +409,7 @@ public final class AccountsModel {
 
     public var title: String {
         let quiet = isSilent, place = host.usesAI ? "here" : "in your other apps"
+        if who == .mac, wantsPassword { return host.simple ? "The AI on your computer wants its password" : liveIsThisMac ? "Claude on this Mac wants its password" : "Your Mac wants its password" }
         switch who {
         case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers \(place)")
                  : liveIsThisMac ? (quiet ? "Claude on this Mac does not answer right now" : "Claude on this Mac answers \(place)")

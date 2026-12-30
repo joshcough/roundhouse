@@ -49,7 +49,8 @@ The rest of this guide is the reference: what each step does by hand, and the op
 ## What you get
 
 - **The bridge**: a small Node server on your Mac, listening on `127.0.0.1:<port>` only. It holds the chat, the To do
-  list and the list of running agents. It never starts Claude by itself (`--no-claude`).
+  list and the list of running agents. It never starts Claude by itself (`--no-claude`), unless you install it with
+  `--answer-apps`: then the read-only helper (`--claude read`) answers what is asked in an app on this Mac.
 - **The web board**: `http://127.0.0.1:<port>/board/` in a browser on that Mac. Chat, Work (the agents), To do.
 - **One Claude Code session** that you start. A watcher script tells it when you send a message; it answers into the
   chat and sends bigger jobs to background workers.

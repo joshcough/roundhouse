@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Keeps a second Mac's bridge alive (#1969): a per-user launchd agent that runs tools/bridge.mjs with the work
 // defaults spelled out (--no-claude, --web none, --host 127.0.0.1), started at login and restarted if it stops.
-// It starts no Claude session of any kind: the helper is off, and the bridge never starts the keeper.
+// It starts no Claude session of any kind: the helper is off, and the bridge never starts the keeper. Only --answer-apps
+// turns the read-only helper on (--claude read): then a question asked in an app on this Mac is answered by Claude.
 //   node tools/bridge-agent.mjs [--print]      show the plist it would write (the default; changes nothing)
 //   node tools/bridge-agent.mjs --install      write ~/Library/LaunchAgents/<label>.plist and bootstrap it
 //   node tools/bridge-agent.mjs --uninstall    boot it out and remove the plist
@@ -33,6 +34,7 @@ const LABEL = flag("--label", "com.roundhouse.bridge");
 const work = path.join(HOME, "work");
 const REPO = path.resolve(flag("--repo", fs.existsSync(work) ? work : HOME));
 const TOKEN = flag("--token", "");
+const HELPER = has("--answer-apps") ? ["--claude", "read"] : ["--no-claude"]; // never "full": an app asks, it changes nothing here
 const tilde = p => p && p.replace(/^~(?=\/|$)/, HOME);
 const STATE = flag("--state-dir", "") && path.resolve(tilde(flag("--state-dir")));
 const USAGE = flag("--usage-file", "") && path.resolve(tilde(flag("--usage-file")));
@@ -49,7 +51,7 @@ const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 // upgrade`. Else node as PATH names it, else this node.
 const runnable = f => { try { fs.accessSync(f, fs.constants.X_OK); return true; } catch { return false; } };
 const NODE = [process.env.NR_AGENT_NODE_DIRS ? process.env.NR_AGENT_NODE_DIRS.split(":") : ["/opt/homebrew/bin", "/usr/local/bin"], (process.env.PATH || "").split(":")].flat().filter(Boolean).map(d => path.join(d, "node")).find(runnable) || process.execPath;
-const programArgs = [NODE, ENTRY, "--repo", REPO, "--port", String(PORT), "--host", "127.0.0.1", "--no-claude", "--web", "none",
+const programArgs = [NODE, ENTRY, "--repo", REPO, "--port", String(PORT), "--host", "127.0.0.1", ...HELPER, "--web", "none",
   ...(STATE ? ["--state-dir", STATE, "--jobs-dir", path.join(STATE, "jobs")] : [])];
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -75,7 +75,7 @@ final class PlainWordsTests: XCTestCase {
         for keep in [false, true] {
             let (p, l, kept) = page(keep: keep)
             p.check(); await settle(p)
-            XCTAssertTrue(p.wantsPassword); XCTAssertFalse(p.refusedPassword)
+            XCTAssertTrue(p.wantsPassword); XCTAssertFalse(p.refusedPassword); XCTAssertTrue(p.title.hasSuffix("wants its password"), p.title)
             guard case .silent(let w) = p.health else { return XCTFail() }
             plain(w); XCTAssertTrue(w.contains("Type it here"), w)
             p.givePassword("  "); XCTAssertEqual(p.health, .silent(w), "nothing typed: nothing happens")

@@ -45,6 +45,13 @@ test("--print on that Mac says --install would refuse, and still shows a plist w
   assert.deepEqual(fs.readdirSync(path.join(home, "Library/LaunchAgents")), ["com.roundhouse.bridge.home.plist"], "--print writes nothing");
 });
 
+test("--answer-apps turns on the helper that only reads, and nothing else changes", () => {
+  const home = fakeHome(false), args = (...x) => [...run(home, "--print", ...x).stdout.matchAll(/<string>([^<]*)<\/string>/g)].map(m => m[1]);
+  const off = args(), on = args("--answer-apps"), at = on.indexOf("--claude");
+  assert.equal(on[at + 1], "read");
+  assert.deepEqual([...on.slice(0, at), "--no-claude", ...on.slice(at + 2)], off);
+});
+
 test("the home labels (current and old) are refused by --install and --uninstall (exit 2), on any Mac", () => {
   const home = fakeHome(false);
   for (const label of ["com.roundhouse.bridge.home", "com.nightroll.bridge"]) for (const verb of ["--install", "--uninstall"]) assert.equal(run(home, verb, "--label", label).status, 2, label + " " + verb);

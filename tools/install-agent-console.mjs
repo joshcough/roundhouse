@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tools/install-agent-console.mjs: Roundhouse's installer, docs/install.md as one command. Run it through tools/install-agent-console.sh (which
 // checks macOS and node first); tools/uninstall-agent-console.sh runs it with --uninstall.
-//   install:   [--src DIR] [--code DIR] [--config-dir DIR] [--port N] [--label L] [--state DIR] [--from BASE] [--token T] [--yes] [--dry-run] [--check-chat] [--with-home-bridge] [--no-dev-skills]
+//   install:   [--src DIR] [--code DIR] [--config-dir DIR] [--port N] [--label L] [--state DIR] [--from BASE] [--token T] [--yes] [--dry-run] [--check-chat] [--with-home-bridge] [--no-dev-skills] [--answer-apps]
 //   uninstall: --uninstall [--config-dir DIR] [--keep-state] [--yes] [--dry-run]
 // Every change is shown first and waits for a yes (--yes answers yes); --dry-run shows every step and changes nothing.
 // A second run finds what is done and changes nothing. What a run adds is written to <config-dir>/agent-console-install.json
@@ -37,7 +37,7 @@ const DOMAIN = `gui/${UID}`;
 const DEFAULT_CONFIG = configDir({env: {}, home: HOME}); // the default profile's config dir (tools/bridge-target.mjs)
 const CONFIG = flag("--config-dir") ? tilde(flag("--config-dir")) : configDir({home: HOME});
 const MANIFEST = path.join(CONFIG, "agent-console-install.json");
-const KNOWN = new Set(["--src", "--code", "--config-dir", "--port", "--label", "--state", "--from", "--token", "--yes", "--dry-run", "--check-chat", "--with-home-bridge", "--no-dev-skills", "--uninstall", "--keep-state", "-h", "--help"]);
+const KNOWN = new Set(["--src", "--code", "--config-dir", "--port", "--label", "--state", "--from", "--token", "--yes", "--dry-run", "--check-chat", "--with-home-bridge", "--no-dev-skills", "--answer-apps", "--uninstall", "--keep-state", "-h", "--help"]);
 
 if (has("-h") || has("--help")) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 8).map(l => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(0); }
 for (const a of argv) if (a.startsWith("-") && !KNOWN.has(a)) { console.error(`unknown option ${a} (--help lists them)`); process.exit(2); }
@@ -362,8 +362,11 @@ for (const name of REPOS) {
 }
 
 // ---- 2. the launch agent ----
-const agentArgs = ["--port", String(PORT), "--label", LABEL, "--repo", CODE, "--state-dir", STATE, ...(USAGE ? ["--usage-file", USAGE] : []), ...(TOKEN ? ["--token", TOKEN] : [])];
+// --answer-apps: Claude (the read-only helper) answers what is asked in an app on this Mac. Off unless asked for: it uses the
+// person's Claude plan. Once on, a later run without the flag keeps it.
 const PLIST = path.join(HOME, "Library/LaunchAgents", LABEL + ".plist");
+const ANSWERS = has("--answer-apps") || (!!mine && mine.label === LABEL && exists(PLIST) && fs.readFileSync(PLIST, "utf8").includes("<string>--claude</string>"));
+const agentArgs = ["--port", String(PORT), "--label", LABEL, "--repo", CODE, "--state-dir", STATE, ...(USAGE ? ["--usage-file", USAGE] : []), ...(TOKEN ? ["--token", TOKEN] : []), ...(ANSWERS ? ["--answer-apps"] : [])];
 const LOG = path.join(HOME, "Library/Logs", LABEL + ".log");
 let freshBridge = false;
 if (!stopped) {
@@ -379,7 +382,7 @@ if (!stopped) {
   else {
     const what = !have ? `Install launch agent ${LABEL}: the bridge on 127.0.0.1:${PORT}, starts at login, restarts if it stops`
       : `Re-install launch agent ${LABEL} (${!isLoaded ? "not loaded" : !up ? "the bridge does not answer" : "its plist changed"})`;
-    const details = [`node ${AGENT} --install ${mask(agentArgs.join(" "))}`, `writes ${PLIST}, log ${LOG}, state in ${STATE}`, have && want ? lineDiff(mask(have), mask(want)) : ""].filter(Boolean).join("\n");
+    const details = [`node ${AGENT} --install ${mask(agentArgs.join(" "))}`, `writes ${PLIST}, log ${LOG}, state in ${STATE}`, ANSWERS ? "Claude answers what you ask in an app on this Mac. It reads and never changes anything, and it uses your Claude plan." : "", have && want ? lineDiff(mask(have), mask(want)) : ""].filter(Boolean).join("\n");
     await change(what, details, async () => {
       if (pendingState && !manifest.created.state && !exists(STATE)) manifest.created.state = STATE;
       noteDir(path.dirname(PLIST)); noteDir(path.dirname(LOG));

@@ -22,9 +22,10 @@ public struct GitHubApp: Equatable, Sendable {
     }
     /// A build variable that was never filled in is no client id.
     var isReady: Bool { !clientID.isEmpty && !clientID.contains("$(") && !slug.isEmpty }
-    /// GitHub's page on which the person lets the apps into their account, and later adds a repo.
+    /// GitHub's page on which the person lets the apps in, and later adds a repo.
     public var reposPage: URL { URL(string: "https://github.com/apps/\(slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "")/installations/new")! }
-    /// The same page for one account (its id at GitHub), so the person need not choose it. `repo`: only that one is ticked; nil: all are.
+    /// The same page for one account (its id at GitHub), so the person need not choose it. `repo`: only that one is ticked. nil: GitHub begins
+    /// with all of them, so the person has to be told to press "Only select repositories" (`Missing.ticked` says which it is).
     func page(for account: Int?, repo: Int? = nil) -> URL {
         guard let account else { return reposPage }
         return URL(string: reposPage.absoluteString + "/permissions?suggested_target_id=\(account)" + (repo.map { "&repository_ids%5B%5D=\($0)" } ?? ""))!
@@ -41,6 +42,12 @@ public enum GitHubPages {
     public static let tokens = URL(string: "https://github.com/settings/personal-access-tokens")!
     public static let oldTokens = URL(string: "https://github.com/settings/tokens")!
     public static let newAccount = URL(string: "https://github.com/signup")!
+    /// GitHub's own page for a new repo, filled in: the person looks at it and presses "Create repository" there. No app makes one.
+    public static func newRepo(owner: String, name: String, about: String, isPrivate: Bool) -> URL {
+        var plain = CharacterSet.alphanumerics; plain.insert(charactersIn: "-._~")
+        let q = [("owner", owner), ("name", name), ("description", about), ("visibility", isPrivate ? "private" : "public")].filter { !$0.1.isEmpty }
+        return URL(string: "https://github.com/new?" + q.map { $0.0 + "=" + ($0.1.addingPercentEncoding(withAllowedCharacters: plain) ?? "") }.joined(separator: "&"))!
+    }
 }
 
 /// Why GitHub gave nothing. Made from GitHub's one-word reason or the status: never its own sentences, which can repeat what was sent.
@@ -263,21 +270,49 @@ public final class GitHubSignIn {
     public enum Place: Equatable, Sendable {
         /// Any account will do.
         case anywhere
-        /// The person's own account: the app makes something there.
-        case own
+        /// One repo, and the person has not said which yet.
+        case unchosen
         /// This one, as owner/name.
         case repo(String)
     }
     /// What only the person can do, on a page of GitHub's.
     public enum Missing: Equatable, Sendable {
+        /// To say which repo it is to be. No page of GitHub's helps with that.
+        case choice
         /// The apps are not let into this account. `own`: it is the person's; else an organization's or somebody else's. `repo`: the one that is wanted there.
         case account(String, own: Bool, repo: String?, page: URL)
         /// They are let into the account, but not into this repo.
         case repo(String, page: URL)
-        public var page: URL { switch self { case .account(_, _, _, let p), .repo(_, let p): return p } }
+        public var page: URL? { switch self { case .choice: return nil; case .account(_, _, _, let p), .repo(_, let p): return p } }
+        /// GitHub's page has that repo ticked already. It can only when GitHub shows us the repo: a private one stays unseen until we are let in.
+        public var ticked: Bool { page?.absoluteString.contains("repository_ids") == true }
     }
     /// Set it before `look()`; another place makes the last answer void.
     @ObservationIgnored public var place = Place.anywhere { didSet { if place != oldValue { letIn = nil; missing = nil } } }
+    /// Where the apps are let in, as last seen: an account, and which of its repos.
+    public struct Reach: Equatable, Sendable {
+        public struct Repo: Equatable, Sendable {
+            public var name: String
+            /// nil: GitHub did not say.
+            public var isPrivate: Bool?
+            public var mayWrite: Bool?
+            public init(name: String, isPrivate: Bool? = nil, mayWrite: Bool? = nil) { self.name = name; self.isPrivate = isPrivate; self.mayWrite = mayWrite }
+        }
+        public var account: String
+        /// "All repositories" was pressed there, so `repos` is empty.
+        public var everywhere: Bool
+        public var repos: [Repo]
+        /// Where the person changes it.
+        public var page: URL
+    }
+    public private(set) var reach: [Reach] = []
+    /// The sheet asks for another place just now: what this app uses is as it was, whatever `letIn` says of the new one.
+    public var aside = false
+    /// The apps are let into every repo of the account this app's place is in: one would be enough.
+    public var tooMuch: Reach? {
+        guard letIn == true, case .repo(let r) = place, let owner = r.split(separator: "/").first else { return nil }
+        return reach.first { $0.everywhere && $0.account.caseInsensitiveCompare(owner) == .orderedSame }
+    }
     /// The account could not be looked at just now: what is here stays.
     public private(set) var silent: GitHubTrouble?
 
@@ -382,9 +417,9 @@ public final class GitHubSignIn {
         do {
             let (who, token) = try await get("user", Who.self)
             accounts.name(who.login, for: token)
-            let m = a.kind == .app ? try await lack(at, who) : nil
+            let (m, seen) = a.kind == .app ? try await lack(at, who) : (nil, [])
             guard at == place else { return }
-            missing = m; letIn = a.kind == .app ? m == nil : nil
+            reach = seen; missing = m; letIn = a.kind == .app ? m == nil : nil
             silent = nil
             if accounts.refusedToken == token { accounts.refusedToken = nil }
         } catch let t as GitHubTrouble { silent = [.signInAgain, .tokenRefused, .notSignedIn].contains(t) ? nil : t }   // those three the card says itself
@@ -395,44 +430,73 @@ public final class GitHubSignIn {
     private struct Thing: Decodable { let id: Int }
     private struct Installation: Decodable { let id: Int; let account: Who?; let repository_selection: String?; let html_url: String?; let suspended_at: String? }
     private struct Installations: Decodable { let total_count: Int; let installations: [Installation] }
-    private struct Repos: Decodable { struct One: Decodable { let full_name: String }; let total_count: Int; let repositories: [One] }
+    private struct Repos: Decodable {
+        struct One: Decodable { struct May: Decodable { let push: Bool? }; let full_name: String; let `private`: Bool?; let permissions: May? }
+        let total_count: Int; let repositories: [One]
+    }
 
-    /// What the person has to do before the apps can work at `at`; nil: nothing.
-    private func lack(_ at: Place, _ who: Who) async throws -> Missing? {
-        guard let app = accounts.gitHubApp else { return nil }
+    /// What the person has to do before the apps can work at `at` (nil: nothing), and where they are let in already.
+    private func lack(_ at: Place, _ who: Who) async throws -> (Missing?, [Reach]) {
+        guard let app = accounts.gitHubApp else { return (nil, []) }
         var all: [Installation] = []
         for page in 1...20 {
             let i = try await get("user/installations?per_page=100&page=\(page)", Installations.self).0
             all += i.installations
             if i.total_count == 0 || i.installations.isEmpty || all.count >= i.total_count { break }
         }
-        var repo: String?, owner = who.login
-        switch at {
-        case .anywhere: return all.isEmpty ? .account(who.login, own: true, repo: nil, page: app.page(for: who.id)) : nil
-        case .own: break
-        case .repo(let r): repo = r; owner = r.split(separator: "/").first.map(String.init) ?? who.login
-        }
         func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+        var repo: String?, owner = who.login
+        if case .repo(let r) = at { repo = r; owner = r.split(separator: "/").first.map(String.init) ?? who.login }
+        var seen: [Reach] = []
+        for i in all where i.suspended_at == nil {
+            let everywhere = i.repository_selection != "selected", account = i.account?.login ?? ""
+            let wanted = at != .anywhere      // a list costs questions, and only an app with one place says what is in it
+            seen.append(Reach(account: account, everywhere: everywhere, repos: everywhere || !wanted ? [] : try await repos(of: i.id), page: settings(i, app)))
+        }
+        switch at {
+        // which repo it is to be, GitHub's page asks
+        case .anywhere: return (all.isEmpty ? .account(who.login, own: true, repo: nil, page: app.page(for: who.id)) : nil, seen)
+        case .unchosen: return (.choice, seen)
+        case .repo: break
+        }
         let own = same(owner, who.login)
         guard let there = all.first(where: { same($0.account?.login ?? "", owner) }) else {
             // both ids only aim GitHub's page: without them it asks one question more
             let account = own ? who.id : try? await get("users/" + owner, Thing.self).0.id
             var wanted: Int?
             if let repo { wanted = try? await get("repos/" + repo, Thing.self).0.id }
-            return .account(owner, own: own, repo: repo, page: app.page(for: account, repo: wanted))
+            return (.account(owner, own: own, repo: repo, page: app.page(for: account, repo: wanted)), seen)
         }
-        let settings = there.html_url.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" && $0.host == "github.com" ? $0 : nil } ?? app.page(for: there.account?.id)
-        if there.suspended_at != nil { return .account(owner, own: own, repo: repo, page: settings) }
-        guard let repo, there.repository_selection == "selected" else { return nil }
-        var seen = 0
-        for page in 1...50 {
-            let r = try await get("user/installations/\(there.id)/repositories?per_page=100&page=\(page)", Repos.self).0
-            if r.repositories.contains(where: { same($0.full_name, repo) }) { return nil }
-            seen += r.repositories.count
-            if r.repositories.isEmpty || seen >= r.total_count { break }
-        }
-        return .repo(repo, page: settings)
+        if there.suspended_at != nil { return (.account(owner, own: own, repo: repo, page: settings(there, app)), seen) }
+        guard let repo, there.repository_selection == "selected" else { return (nil, seen) }
+        if seen.contains(where: { same($0.account, owner) && $0.repos.contains { same($0.name, repo) } }) { return (nil, seen) }
+        return (.repo(repo, page: settings(there, app)), seen)
     }
+    private func settings(_ i: Installation, _ app: GitHubApp) -> URL {
+        i.html_url.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" && $0.host == "github.com" ? $0 : nil } ?? app.page(for: i.account?.id)
+    }
+    private func repos(of installation: Int) async throws -> [Reach.Repo] {
+        var out: [Reach.Repo] = []
+        for page in 1...50 {
+            let r = try await get("user/installations/\(installation)/repositories?per_page=100&page=\(page)", Repos.self).0
+            out += r.repositories.map { Reach.Repo(name: $0.full_name, isPrivate: $0.private, mayWrite: $0.permissions?.push) }
+            if r.repositories.isEmpty || out.count >= r.total_count { break }
+        }
+        return out
+    }
+    private struct Listed: Decodable { let full_name: String; let `private`: Bool? }
+    /// What the person can pick from: the repos the apps are let into, then the public ones of their own. A private one that nobody let us into is
+    /// not in it: GitHub does not show it to us.
+    public func pickable() async -> [Reach.Repo] {
+        var out = reach.flatMap(\.repos).filter { $0.mayWrite != false }
+        let everywhere = reach.contains { $0.everywhere }
+        guard let login = accounts.github?.login, !login.isEmpty else { return out }
+        let more = (try? await get(everywhere ? "user/repos?affiliation=owner&sort=pushed&per_page=100" : "users/\(login)/repos?type=owner&sort=pushed&per_page=100", [Listed].self).0) ?? []
+        for m in more where !out.contains(where: { $0.name.caseInsensitiveCompare(m.full_name) == .orderedSame }) { out.append(.init(name: m.full_name, isPrivate: m.private)) }
+        return out
+    }
+    /// Is this repo there, as far as GitHub shows us? A private one nobody let us into looks the same as none.
+    public func sees(_ repo: String) async -> Bool { (try? await get("repos/" + repo, Thing.self)) != nil }
 
     /// The person is at GitHub's page, or about to be: looks every few seconds until the apps are let in, for 20 minutes at most. It
     /// needs no window in front (on a Mac an app does not hear of the person's return). Calling it again starts the 20 minutes anew.
@@ -442,8 +506,19 @@ public final class GitHubSignIn {
         waiting = Task { [weak self] in
             while !Task.isCancelled, wire.now() < end, let self, self.letIn != true, case .signedIn = self.card {
                 await self.look()
-                if self.letIn == true { return }
+                if self.letIn == true || self.missing == .choice { return }      // nothing at GitHub to wait for
                 do { try await wire.sleep(5) } catch { return }
+            }
+        }
+    }
+    /// The person is changing at GitHub what the apps may use: looks for two minutes, so the page here follows.
+    public func watch() {
+        waiting?.cancel()
+        let wire = accounts.gitHubWire, end = wire.now() + 120
+        waiting = Task { [weak self] in
+            while !Task.isCancelled, wire.now() < end, let self {
+                do { try await wire.sleep(4) } catch { return }
+                await self.look()
             }
         }
     }
@@ -458,5 +533,5 @@ public final class GitHubSignIn {
     }
 
     /// Out of every app of the team on this device. GitHub's own list keeps the sign-in until the person ends it there.
-    public func signOut() throws { stop(); waiting?.cancel(); try accounts.signOutGitHub(); letIn = nil; missing = nil; silent = nil }
+    public func signOut() throws { stop(); waiting?.cancel(); try accounts.signOutGitHub(); letIn = nil; missing = nil; reach = []; silent = nil }
 }

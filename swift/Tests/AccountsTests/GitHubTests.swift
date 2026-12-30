@@ -12,7 +12,9 @@ private final class FakeGitHub: @unchecked Sendable {
     var codeError: String?
     var offline = false
     var refreshError: String?
-    var installed = 1
+    /// Who let the apps in, and into which repos (none named: all of theirs).
+    var letIn: [String: [String]] = ["someone": []]
+    let ids = ["someone": 7, "Some-Club": 8], repoIDs = ["Some-Club/songs": 80, "someone/tunes": 70]
     var login = "someone"
     var goodTokens: Set<String> = [], goodRefresh: Set<String> = []
     private var n = 0
@@ -70,7 +72,16 @@ private final class FakeGitHub: @unchecked Sendable {
         case "/user", "/user/installations":
             let t = r.value(forHTTPHeaderField: "Authorization")!.replacingOccurrences(of: "Bearer ", with: "")
             guard goodTokens.contains(t) else { return json(["message": "Bad credentials \(t)"], 401) }
-            return json(path == "/user" ? ["login": login] : ["total_count": installed, "installations": []])
+            if path == "/user" { return json(["login": login, "id": ids[login] ?? 7]) }
+            let all: [[String: Any]] = letIn.sorted { $0.key < $1.key }.map { who, repos in
+                ["id": ids[who]! * 100, "account": ["login": who, "id": ids[who]!], "repository_selection": repos.isEmpty ? "all" : "selected", "html_url": "https://github.com/settings/installations/\(ids[who]! * 100)"]
+            }
+            return json(["total_count": all.count, "installations": all])
+        case let p where p.hasPrefix("/user/installations/"):
+            let who = ids.first { "\($0.value * 100)" == p.split(separator: "/")[2] }!.key, repos = letIn[who] ?? []
+            return json(["total_count": repos.count, "repositories": repos.map { ["full_name": $0] }])
+        case let p where p.hasPrefix("/users/"): return ids[r.url!.lastPathComponent].map { json(["id": $0]) } ?? json([:], 404)
+        case let p where p.hasPrefix("/repos/"): return repoIDs[String(p.dropFirst(7))].map { json(["id": $0]) } ?? json([:], 404)
         default: XCTFail(path); return json([:], 404)
         }
     }
@@ -258,7 +269,7 @@ final class GitHubTests: XCTestCase {
         s.start(); await finish(s); await until { s.letIn == false }
         XCTAssertEqual(s.card, .signedIn("someone"), "signing in takes its place")
     }
-    private func installedNone() { hub.installed = 0 }
+    private func installedNone() { hub.letIn = [:] }
 
     func testSignOutIsForEveryAppAndARenewalDoesNotBringItBack() async throws {
         let a = await signedIn(), b = app("Two"); late()
@@ -269,6 +280,55 @@ final class GitHubTests: XCTestCase {
         XCTAssertNil(try store.read(.github))
         let c = await signedIn(), s = GitHubSignIn(c); try s.signOut()
         b.reload(); XCTAssertEqual(GitHubSignIn(b).card, .out); XCTAssertEqual(s.card, .out)
+    }
+
+    // MARK: let in at GitHub
+
+    private let page = "https://github.com/apps/test-apps/installations/new/permissions?suggested_target_id="
+
+    func testANewPersonsPageIsForTheirOwnAccountAndTheAppNoticesByItself() async throws {
+        installedNone()
+        let s = GitHubSignIn(app()); s.place = .own; s.start(); await finish(s); await until { s.letIn == false }
+        XCTAssertEqual(s.missing, .account("someone", own: true, repo: nil, page: URL(string: page + "7")!), "every repo is ticked there already")
+        let from = hub.slept.count
+        hub.onSleep = { [hub] in if hub.slept.count > from + 3 { hub.letIn = ["someone": []] } }
+        s.wait(); await until("nothing is tapped and no window comes to the front") { s.letIn == true }
+        XCTAssertNil(s.missing)
+    }
+
+    func testWaitingHasAnEnd() async {
+        installedNone()
+        let s = GitHubSignIn(app()); s.place = .own; s.start(); await finish(s); await until { s.letIn == false }
+        let from = hub.time; s.wait()
+        await until { self.hub.time.timeIntervalSince(from) >= 1200 }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        let n = hub.asked.count; try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(hub.asked.count, n); XCTAssertEqual(s.letIn, false)
+    }
+
+    func testAnOrganizationsRepoNeedsTheOrganization() async {
+        let s = GitHubSignIn(await signedIn()); await s.look(); XCTAssertEqual(s.letIn, true, "let into the person's own account")
+        s.place = .repo("Some-Club/songs"); XCTAssertNil(s.letIn, "another place: not known yet")
+        hub.offline = true; await s.look(); XCTAssertNil(s.letIn); XCTAssertEqual(s.silent, .offline); hub.offline = false
+        await s.look()
+        XCTAssertEqual(s.missing, .account("Some-Club", own: false, repo: "Some-Club/songs", page: URL(string: page + "8&repository_ids%5B%5D=80")!))
+        hub.onSleep = { [hub] in hub.letIn["Some-Club"] = ["Some-Club/songs"] }   // installed while GitHub's page is open
+        s.wait(); await until { s.letIn == true }
+        hub.onSleep = nil; hub.letIn["Some-Club"] = ["Some-Club/other"]; await s.look()
+        XCTAssertEqual(s.missing, .repo("Some-Club/songs", page: URL(string: "https://github.com/settings/installations/800")!))
+        s.place = .repo("nobody/nothing"); await s.look()
+        XCTAssertEqual(s.missing?.page.absoluteString, "https://github.com/apps/test-apps/installations/new", "an account GitHub does not know: the page that asks")
+    }
+
+    /// Two pages ask at once, each about its own place: this used to go round for ever.
+    func testTwoLooksAtDifferentPlacesBothEnd() async {
+        let s = GitHubSignIn(await signedIn())
+        s.place = .own
+        async let one: Void = s.look(); async let two: Void = s.look(); await Task.yield()
+        s.place = .repo("Some-Club/songs")
+        async let three: Void = s.look(); async let four: Void = s.look()
+        _ = await (one, two, three, four)
+        await s.look(); XCTAssertEqual(s.letIn, false)
     }
 
     // MARK: nothing secret is ever said

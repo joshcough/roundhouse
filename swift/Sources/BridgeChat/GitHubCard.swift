@@ -26,8 +26,10 @@ extension NightPage {
 
 /// GitHub in an app's settings, the same in every app of the team: one line when it is connected, one button when it is not.
 /// `purpose`: what this app uses it for, one sentence. `token`: the app's own row for pasting a token, folded away; nil: it has none.
+/// `place`: an app that looks after its own place at GitHub says here, once it is connected, where things go. The card then speaks of no
+/// repo at all, and `advanced` (names, a token) is folded away under it.
 public struct GitHubCard: View, NightPage {
-    let model: GitHubSignIn, purpose: String, token: AnyView?
+    let model: GitHubSignIn, purpose: String, token: AnyView?, place: AnyView?
     @State private var signingIn = false
     @State private var open: Panel?
     @State private var tokenRow = false
@@ -37,7 +39,8 @@ public struct GitHubCard: View, NightPage {
     @Environment(\.openURL) private var openURL
     private enum Panel { case repos, out }
 
-    public init(_ model: GitHubSignIn, purpose: String, token: AnyView? = nil) { self.model = model; self.purpose = purpose; self.token = token }
+    public init(_ model: GitHubSignIn, purpose: String, token: AnyView? = nil) { self.model = model; self.purpose = purpose; self.token = token; place = nil }
+    public init(_ model: GitHubSignIn, purpose: String, place: AnyView, advanced: AnyView) { self.model = model; self.purpose = purpose; token = advanced; self.place = place }
 
     private var suite: String { model.accounts.words.suite }
     private var device: String { AccountsModel.device }
@@ -50,7 +53,7 @@ public struct GitHubCard: View, NightPage {
                     Button { tokenRow.toggle() } label: {
                         HStack(spacing: 8) {
                             Image(systemName: tokenRow ? "chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).frame(minWidth: 16).accessibilityHidden(true)
-                            Text("Advanced: use a token instead").font(.body).multilineTextAlignment(.leading)
+                            Text(place == nil ? "Advanced: use a token instead" : "Advanced").font(.body).multilineTextAlignment(.leading)
                         }
                         .foregroundStyle(Night.accentText).frame(minHeight: 44).contentShape(Rectangle())
                     }
@@ -66,6 +69,8 @@ public struct GitHubCard: View, NightPage {
         .accessibilityElement(children: .contain).accessibilityIdentifier(GitHubID.card)
         .task { await model.look() }
         .onChange(of: phase) { _, p in if p == .active { Task { await model.look() } } }
+        .onReceive(NotificationCenter.default.publisher(for: GitHubSignInSheet.macFront)) { _ in Task { await model.look() } }
+        .task(id: model.letIn == false) { if model.letIn == false { model.wait() } }   // the warning goes away by itself
         .onChange(of: model.card) { _, _ in open = nil; trouble = nil }
         .sheet(isPresented: $signingIn, onDismiss: { model.stop() }) { GitHubSignInSheet(model: model) }
     }
@@ -78,11 +83,8 @@ public struct GitHubCard: View, NightPage {
         case .out:
             title("Not signed in to GitHub", "tray.and.arrow.up", Night.dim)
             words("\(purpose) Nothing else here needs it.")
-            words("GitHub is a website that keeps files online. An account is free, and you sign in once for all your \(suite) apps. No account yet? Make one, then come back and sign in.")
-            flow {
-                signInButton("Sign in to GitHub", .primary)
-                Button("Make a free account") { openURL(GitHubPages.newAccount) }.buttonStyle(NightButton())
-            }
+            words("GitHub is a website that keeps files online. It is free, and you sign in once for all your \(suite) apps.")
+            signInButton("Sign in to GitHub", .primary)
         case .over(let name):
             title("GitHub asks you to sign in again", "exclamationmark.triangle.fill", Night.warn)
             words("That happens after six months without use, or when you ended the sign-in at GitHub. Nothing is lost\(name.isEmpty ? "" : ": sign in as \(name)").")
@@ -90,12 +92,15 @@ public struct GitHubCard: View, NightPage {
             panel
         case .signedIn(let name):
             title(name.isEmpty ? "Signed in to GitHub" : "Signed in to GitHub as \(name)", "checkmark.circle.fill", Night.ok)
-            words(purpose)
+            if place == nil || model.letIn == false { words(purpose) }
             silence
             if model.letIn == false {
-                Label { Text("One step is left before it works: say at GitHub which repos our apps may use. A repo is a folder of yours there.").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }
+                Label { Text(left).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }
                     .font(.body)
                 flow { finishButton; outButton("Sign out\u{2026}") }
+            } else if let place {
+                place
+                outButton("Sign out\u{2026}")
             } else {
                 flow {
                     Button("Use another repo\u{2026}") { open = open == .repos ? nil : .repos }.buttonStyle(NightButton()).accessibilityIdentifier(GitHubID.repos)
@@ -106,10 +111,10 @@ public struct GitHubCard: View, NightPage {
         case .pasted(let name, let refused, _):
             title(refused ? "GitHub refused the token you pasted" : "Connected to GitHub\(name.isEmpty ? "" : " as \(name)")", refused ? "exclamationmark.triangle.fill" : "checkmark.circle.fill", refused ? Night.warn : Night.ok)
             words(refused ? "It may have run out. \(model.canSignIn ? "Sign in instead: that renews itself." : "Paste a new one.")" : "With a token you pasted. It keeps working. \(purpose)")
-            if !refused { silence }
+            if !refused { silence; if let place { place } }
             flow {
                 if model.canSignIn { signInButton("Sign in instead", refused ? .primary : .secondary) }
-                if !refused { Button("Use another repo\u{2026}") { open = open == .repos ? nil : .repos }.buttonStyle(NightButton()).accessibilityIdentifier(GitHubID.repos) }
+                if !refused, place == nil { Button("Use another repo\u{2026}") { open = open == .repos ? nil : .repos }.buttonStyle(NightButton()).accessibilityIdentifier(GitHubID.repos) }
                 outButton("Remove token\u{2026}")
             }
             panel
@@ -127,7 +132,14 @@ public struct GitHubCard: View, NightPage {
         Button(s) { open = nil; model.start(); signingIn = true }.buttonStyle(NightButton(kind: kind)).accessibilityIdentifier(GitHubID.signIn)
     }
     private var finishButton: some View {
-        Button("Choose at GitHub") { if let u = model.accounts.gitHubApp?.reposPage { openURL(u) } }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(GitHubID.finish)
+        Button("Finish at GitHub") { open = nil; signingIn = true }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(GitHubID.finish)
+    }
+    private var left: String {
+        switch model.missing {
+        case .account(let who, false, _, _): return "One step is left: let our apps in at GitHub, for \(who)."
+        case .repo(let r, _): return "One step is left: let our apps into \(r) at GitHub."
+        default: return "One step is left: let our apps in at GitHub."
+        }
     }
     private func outButton(_ s: String) -> some View {
         Button(s) { open = open == .out ? nil : .out }.buttonStyle(NightButton()).accessibilityIdentifier(GitHubID.out)
@@ -177,23 +189,30 @@ public struct GitHubCard: View, NightPage {
 }
 
 /// The sign-in: a code, one button that opens GitHub, and it finishes by itself.
-struct GitHubSignInSheet: View, NightPage {
+/// Shown while somebody is signed in and the apps are not let in yet, it is that last step.
+public struct GitHubSignInSheet: View, NightPage {
     let model: GitHubSignIn
+    public init(model: GitHubSignIn) { self.model = model }
+    /// The app came to the front on a Mac, where a scene can stay active all the time. Nobody posts it elsewhere.
+    static let macFront = Notification.Name("NSApplicationDidBecomeActiveNotification")
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var phase
     @State private var copied = false
 
     private var atGitHub: String { model.accounts.gitHubApp?.name ?? "" }
-    private var signedIn: Bool { model.step == .done }
+    private var signedIn: Bool {
+        if model.step == .none, case .signedIn = model.card { return true }
+        return model.step == .done
+    }
     private var oneMore: Bool { signedIn && model.letIn == false }
     /// GitHub's page for this moment.
     private var opens: URL? {
         if case .code(_, let page, _) = model.step { return page }
-        return oneMore ? model.accounts.gitHubApp?.reposPage : nil
+        return oneMore ? model.missing?.page ?? model.accounts.gitHubApp?.reposPage : nil
     }
 
-    var body: some View {
+    public var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) { inside }
@@ -203,7 +222,7 @@ struct GitHubSignInSheet: View, NightPage {
             .background(Night.bg)
             .safeAreaInset(edge: .bottom) {   // the one thing to tap is always in sight, at the largest text too
                 if let u = opens {
-                    Button("Open GitHub") { openURL(u) }.buttonStyle(NightButton(kind: .primary, fullWidth: true)).accessibilityIdentifier(signedIn ? GitHubID.finish : GitHubID.open)
+                    Button("Open GitHub") { if signedIn { model.wait() }; openURL(u) }.buttonStyle(NightButton(kind: .primary, fullWidth: true)).accessibilityIdentifier(signedIn ? GitHubID.finish : GitHubID.open)
                         .padding(16).frame(maxWidth: 640).frame(maxWidth: .infinity).background(Night.panel)
                 }
             }
@@ -216,9 +235,8 @@ struct GitHubSignInSheet: View, NightPage {
         }
         .foregroundStyle(Night.text).tint(Night.accentText).preferredColorScheme(.dark).presentationBackground(Night.bg).modifier(RoomySheet())
         .onChange(of: phase) { _, p in if p == .active, signedIn { Task { await model.look() } } }
-        .task(id: signedIn) {   // while GitHub's second page is open, look whether it was answered
-            while signedIn, model.letIn != true, !Task.isCancelled { try? await Task.sleep(nanoseconds: 5_000_000_000); if !Task.isCancelled { await model.look() } }
-        }
+        .onReceive(NotificationCenter.default.publisher(for: Self.macFront)) { _ in if signedIn { Task { await model.look() } } }
+        .task(id: signedIn && model.letIn != true) { if signedIn, model.letIn != true { model.wait() } }   // while GitHub's second page is open, look whether it was answered
         .task(id: signedIn && model.letIn == true) {
             guard signedIn, model.letIn == true else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -227,7 +245,7 @@ struct GitHubSignInSheet: View, NightPage {
     }
 
     @ViewBuilder private var inside: some View {
-        switch model.step {
+        switch signedIn ? .done : model.step {
         case .none, .asking:
             HStack(spacing: 10) { ProgressView(); words("Getting a code from GitHub\u{2026}") }
         case .code(let code, _, let ends):
@@ -241,10 +259,10 @@ struct GitHubSignInSheet: View, NightPage {
             }
             .onAppear { copy(code) }.onChange(of: code) { _, c in copy(c) }
             #endif
-            steps(["Tap \u{201C}Open GitHub\u{201D}. It opens in your browser.", "If GitHub asks, sign in with your GitHub name and password.", "Paste the code and press \u{201C}Continue\u{201D}.", "Press the green \u{201C}Authorize\(atGitHub.isEmpty ? "" : " \(atGitHub)")\u{201D}, then come back here."])
+            steps(["Tap \u{201C}Open GitHub\u{201D}. It opens in your browser.", "If GitHub asks, sign in with your GitHub name and password. No account yet? \u{201C}Create an account\u{201D} is on that page and free; then tap \u{201C}Open GitHub\u{201D} here again.", "Paste the code and press \u{201C}Continue\u{201D}.", "Press the green \u{201C}Authorize\(atGitHub.isEmpty ? "" : " \(atGitHub)")\u{201D}, then come back here."])
             HStack(spacing: 10) { ProgressView(); words("Waiting for GitHub. This goes on by itself. The code works until \(ends.formatted(date: .omitted, time: .shortened)).") }
             if case .pasted = model.card { words("Once you are signed in, the token you pasted is no longer used on this \(AccountsModel.device).") }
-            words("Our apps may then keep files in folders of yours at GitHub: the ones you choose, and new ones they make.")
+            words((atGitHub.isEmpty ? "" : "\u{201C}\(atGitHub)\u{201D} is the name of our apps there. ") + "Our apps may then keep files in your account: only where you let them, and in new places they make.")
         case .failed(let why):
             Label { Text(why.words).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }
                 .font(.title3.weight(.semibold)).accessibilityIdentifier(GitHubID.trouble)
@@ -256,13 +274,27 @@ struct GitHubSignInSheet: View, NightPage {
             Label { Text(name.isEmpty ? "You are signed in" : "You are signed in as \(name)").fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Night.ok) }
                 .font(.title3.weight(.semibold)).accessibilityIdentifier(GitHubID.done)
             if model.letIn == false {
-                Text("Now say which repos our apps may use.").font(.headline).fixedSize(horizontal: false, vertical: true)
-                words("A repo (GitHub says repository) is a folder of yours at GitHub.")
-                steps(["Tap \u{201C}Open GitHub\u{201D}.", "Choose \u{201C}All repositories\u{201D}, or \u{201C}Only select repositories\u{201D} and tick the ones you want. Not sure? \u{201C}All repositories\u{201D}.", "Press the green \u{201C}Install\u{201D}, then come back here. It installs nothing on this \(AccountsModel.device)."])
-                HStack(spacing: 10) { ProgressView(); words("Waiting for GitHub. This closes by itself. You can also do it later, here in the settings.") }
+                Text("GitHub has one more page. First it asked who you are; now it asks where our apps may keep things.").font(.headline).fixedSize(horizontal: false, vertical: true)
+                steps(lastSteps)
+                if case .account(let who, false, _, _) = model.missing { words("If \(who) is not yours, GitHub asks its owner first. That can take a while.") }
+                if case .account(_, true, nil, _) = model.missing { words("\u{201C}Repository\u{201D} is GitHub\u{2019}s word for a folder. If you use GitHub already, you can choose \u{201C}Only select repositories\u{201D} and tick any one instead.") }
+                if let s = model.silent {
+                    Label { words(s.words + " This goes on by itself.") } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }
+                        .accessibilityElement(children: .combine).accessibilityIdentifier(GitHubID.trouble)
+                }
+                else { HStack(spacing: 10) { ProgressView(); words("Waiting for GitHub. This closes by itself. You can also do it later.") } }
             } else if model.letIn == nil {
                 words(model.silent?.words ?? "Looking at your account\u{2026}")
             }
+        }
+    }
+    /// GitHub's own words for what to press there.
+    private var lastSteps: [String] {
+        let install = "Press the green \u{201C}Install\u{201D}, then come back here. It installs nothing on this \(AccountsModel.device)."
+        switch model.missing {
+        case .repo(let r, _): return ["Tap \u{201C}Open GitHub\u{201D}.", "Under \u{201C}Repository access\u{201D}, choose \(r) from \u{201C}Select repositories\u{201D}.", "Press \u{201C}Save\u{201D}, then come back here."]
+        case .account(let who, _, let repo?, _): return ["Tap \u{201C}Open GitHub\u{201D}. It opens the page for \(who).", "Under \u{201C}Only select repositories\u{201D}, check that \(repo) is ticked.", install]
+        default: return ["Tap \u{201C}Open GitHub\u{201D}.", "Leave \u{201C}All repositories\u{201D} as it is.", install]
         }
     }
     private var name: String { if case .signedIn(let n) = model.card { return n }; return "" }

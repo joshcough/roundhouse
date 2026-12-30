@@ -1,0 +1,1 @@
+- Signing in to GitHub in an app: one button, and the app says exactly what is left to press at GitHub. The page opens for the right account (an organization's too), and the app notices by itself when it is done, on a Mac as well, where the warning used to stay. An app can now look after its own place at GitHub, so nobody has to know what a repo is.

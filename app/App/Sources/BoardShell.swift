@@ -733,7 +733,7 @@ struct BoardShellView: View {
                 if shows == .all, model.monitor.halt == .token {   // the bridge refused the profile's token (or wants one): the board's Settings
                     Button { page?.evaluate(BoardSettings.openScript) } label: {
                         HStack(spacing: 8) {
-                            Text("The bridge wants its token.").foregroundStyle(RoundhouseTheme.text)
+                            Text("Your Mac wants a password. Type it in Settings.").foregroundStyle(RoundhouseTheme.text)
                             Text("Open Settings").fontWeight(.semibold).foregroundStyle(RoundhouseTheme.text)
                         }
                         .font(.footnote).padding(.horizontal, 12).frame(minHeight: 44).background(chip)

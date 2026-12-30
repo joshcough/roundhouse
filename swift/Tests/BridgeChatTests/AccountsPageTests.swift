@@ -26,9 +26,11 @@ final class AccountsPageTests: XCTestCase {
             var device: () -> Bool = { false }
             answers = SharedAnswers(accounts: a, defaults: d, hasMac: { builtIn || l.profiles.contains { !$0.url.isEmpty || $0.pairing != nil } }, deviceAnswers: { device() })
             device = { [unowned self] in self.device }
-            var h = AccountsHost(answers: answers, profiles: l, link: link, macConfig: { .fromDefaults(sessionKey: "k", defaultURL: builtIn ? "http://built:8788" : nil, defaults: d) },
+            var h = simple ? AccountsHost(withoutRoundhouse: answers, profiles: l, macConfig: { .fromDefaults(sessionKey: "k", defaultURL: builtIn ? "http://built:8788" : nil, defaults: d) },
                                  deviceTrouble: { [unowned self] in self.device ? nil : "no" }, serves: { "It answers. \($0.rawValue)" })
-            h.builtInMac = builtIn; h.simple = simple; h.onMac = false; h.forgot = { [unowned self] in forgotten.append($0.name) }
+                : AccountsHost(answers: answers, profiles: l, link: link, macConfig: { .fromDefaults(sessionKey: "k", defaultURL: builtIn ? "http://built:8788" : nil, defaults: d) },
+                                 deviceTrouble: { [unowned self] in self.device ? nil : "no" }, serves: { "It answers. \($0.rawValue)" })
+            h.builtInMac = builtIn; h.onMac = false; h.forgot = { [unowned self] in forgotten.append($0.name) }
             page = AccountsModel(h, transport: net)
         }
         func front() { AIConnect.defaults = defaults; AIConnect.keyStore = key; AIConnect.sharedKey = nil; AIConnect.server = nil; accounts.reload(); answers.start() }

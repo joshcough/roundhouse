@@ -16,7 +16,7 @@ the install, the second run, the checks and the uninstall were run end to end in
 - [11. Troubleshooting](#11-troubleshooting)
 
 In the commands below, `<port>` is the bridge's port, `<label>` its launch agent label and `<state>` its state folder.
-The installer prints all three (on a Mac with no other bridge: `8787`, `com.roundhouse.bridge` and `~/.roundhouse-bridge`).
+The installer prints all three (on a Mac with no other bridge: `8788`, `com.roundhouse.bridge` and `~/.roundhouse-bridge`).
 
 ![The board: Chat, Work, To do and MRs side by side](images/board.png)
 
@@ -60,7 +60,7 @@ Run from a clone, `install.sh` uses that clone. Options (all optional):
 | Option | What it sets | Default |
 |---|---|---|
 | `--code DIR` | The folder your code lives in. Only Claude sessions started under it talk to the bridge. | the folder that holds the clone |
-| `--port N` | The bridge's port | 8787, else the next free one up to 8799 |
+| `--port N` | The bridge's port. An app on the same Mac looks at 8788 by itself | 8788, else the next free one up to 8799 |
 | `--label L` | The launch agent's label | `com.roundhouse.bridge` (another one if that is taken) |
 | `--state DIR` | The bridge's state folder (chat, To do, keys) | `~/.roundhouse-bridge`, or `~/.roundhouse-bridge-<port>` |
 | `--config-dir DIR` | The Claude Code config folder to install into | `$CLAUDE_CONFIG_DIR`, else `~/.claude` |
@@ -110,7 +110,9 @@ Nothing outside this list. Each item is shown, as a command or a diff, before it
    - hook entries for `tools/bridge-hook.mjs` on 11 events (session start and end, tool use, permission prompts,
      workers starting and stopping), added beside any hooks you have;
    - an `env` block: `BRIDGE_URL`, `BRIDGE_PORT`, `NR_HOOK_STATE`, `TERM_SEEN`, so the hook, the watcher and the command
-     line find this bridge.
+     line find this bridge;
+   - beside it `<config-dir>/bridge.json` with the bridge's address and state folder, for a command typed in a Terminal
+     (not when the port is 8787; one that is there is left alone).
    - Other keys stay as they are. A key that already had another value is named in the diff. The file is backed up
      first, to `settings.json.bak-<time>.agent-console`.
 6. **Checks.** `bridge-agent.mjs --status`, the doctor (read only), and one test message through the chat, answered
@@ -595,8 +597,8 @@ bridge. Run the installer once per profile, with that profile's config folder:
 CLAUDE_CONFIG_DIR=~/.claude-two ~/src/roundhouse/install.sh       # the second
 ```
 
-The second run sees the first bridge's port and label and picks the next free ones (for example 8788,
-`com.roundhouse.bridge.8788` and `~/.roundhouse-bridge-8788`). Each profile's `settings.json` gets its own `env` block,
+The second run sees the first bridge's port and label and picks the next free ones (for example 8789,
+`com.roundhouse.bridge.8789` and `~/.roundhouse-bridge-8789`). Each profile's `settings.json` gets its own `env` block,
 so its hook, watcher and command line find its own bridge. Start each Claude with its own `CLAUDE_CONFIG_DIR`. To remove
 one, pass the same `--config-dir` to the uninstaller.
 
@@ -898,8 +900,9 @@ or turn on the Mac confirm dialog (section 6). For the phone, see section 7.
 **Ports**:
 - The installer refuses because something already listens on the port: a bridge started by hand in a terminal, or a
   second install. Find it with `lsof -nP -iTCP:<port> -sTCP:LISTEN`, stop it, or pass `--port` with a free one.
-- No free port in 8787 to 8799: pass `--port N` (1024 to 65535).
-- After changing the port by hand, the `env` block in `settings.json` must name the same port. Running the installer
+- No free port in 8788 to 8799: pass `--port N` (1024 to 65535).
+- After changing the port by hand, the `env` block in `settings.json` and `bridge.json`
+  beside it must name the same port. Running the installer
   with `--port` keeps the two in step.
 
 **The board looks old**: the bridge serves the board from its clone. Update (section 9), then use the Reload bar.

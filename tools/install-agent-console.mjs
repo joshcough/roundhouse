@@ -15,8 +15,8 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { currentOf, migrateState, HOME_LABELS, isHomeLabel, currentLabel } from "./legacy.mjs";
-import { DEFAULT_LABEL, HOME_LABEL, pickPort, pickLabel, pickState, portsIn, mergeSettings, unmergeSettings, settingsProblem, lineDiff, pretty } from "./install-lib.mjs";
-import { configDir } from "./bridge-target.mjs";
+import { DEFAULT_LABEL, HOME_LABEL, APP_PORT, LAST_PORT, choosePort, appsLine, pickLabel, pickState, portsIn, mergeSettings, unmergeSettings, settingsProblem, lineDiff, pretty } from "./install-lib.mjs";
+import { configDir, resolveBridge, writeProfile, LEGACY_PORT, PROFILE_FILE as TARGET_FILE } from "./bridge-target.mjs";
 import { PROFILE_FILE } from "../bridge/claude-profile.mjs";
 import { newTemplateHeadings, manifestSum } from "../claude/tools/coordinator-config.mjs";
 
@@ -169,8 +169,8 @@ if (UNINSTALL) {
     }
   }
 
-  // 3. files the install created: skill, priorities.yml, coordinator.md, hook.json, claude-profile.json; each only while it is as installed
-  for (const key of ["skill", "priorities", "coordinatorMd", "hookJson", "claudeProfile"]) {
+  // 3. files the install created: skill, priorities.yml, coordinator.md, hook.json, claude-profile.json, bridge.json; each only while it is as installed
+  for (const key of ["skill", "priorities", "coordinatorMd", "hookJson", "claudeProfile", "bridgeJson"]) {
     const it = m.created && m.created[key]; if (!it) continue;
     if (!exists(it.path)) { if (!DRY) { delete m.created[key]; saveManifest(); } continue; }
     const isDir = fs.statSync(it.path).isDirectory();
@@ -302,14 +302,8 @@ say(`Roundhouse install (${DRY ? "dry run: nothing is changed" : YES ? "--yes: e
 const agents = launchAgents();
 const mine = prev.agent ? {...prev.agent, label: currentLabel(prev.agent.label)} : null; // a launch agent under its old label is moved to the new one by bridge-agent --install
 if (prev.agent && mine.label !== prev.agent.label) say(`The launch agent ${prev.agent.label} of an earlier run moves to ${mine.label} (the name changed with the rename to Roundhouse).`); // the launch agent an earlier run of this script installed
-let PORT = +(flag("--port") || (mine && mine.port) || 0);
-if (!PORT) {
-  const busy = new Set();
-  for (let p = 8787; p <= 8799; p++) if (await listening(p)) busy.add(p);
-  const reserved = new Set([...agents.ports.keys()]);
-  PORT = pickPort(busy, reserved);
-  if (!PORT) fail("no free port in 8787-8799; pass --port N.");
-}
+const PORT = await choosePort({given: flag("--port"), installed: mine && mine.port, listening, reserved: new Set(agents.ports.keys())});
+if (!PORT) fail(`no free port in ${APP_PORT}-${LAST_PORT}; pass --port N.`);
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) fail(`--port must be 1024-65535 (got ${flag("--port")})`);
 const takenLabels = new Set([...agents.labels].filter(l => !(mine && l === mine.label)));
 const LABEL = flag("--label") || (mine && mine.label) || pickLabel(PORT, takenLabels);
@@ -523,6 +517,21 @@ if (!stopped) {
   }
 }
 
+// ---- 5b. bridge.json: this bridge's address for a command run outside Claude (a Terminal, a launch agent) ----
+// It has no settings.json env. With no bridge.json the default profile's commands go to port 8787 (LEGACY_PORT), so an install there needs none.
+if (!stopped && PORT !== LEGACY_PORT) {
+  const file = path.join(CONFIG, TARGET_FILE), env = {CLAUDE_CONFIG_DIR: CONFIG, HOME};
+  say(`\n5b. The bridge's address for commands (${file})`);
+  const had = exists(file);
+  let t = null; try { t = had ? resolveBridge({env, home: HOME, need: []}) : null; } catch (err) { t = {why: err.message}; }
+  if (t && t.port === PORT && t.stateDir === STATE) done(file);
+  else if (had) say(`  left alone: ${t.why || `it names ${t.url || "no address"} and ${t.stateDir || "no state folder"}`}. Commands in a Terminal use that; delete the file and run this again to change it.`);
+  else await change(`Write ${file}`, pretty({url: `http://127.0.0.1:${PORT}`, state: STATE}), async () => {
+    writeProfile({env, home: HOME, port: PORT, state: STATE});
+    manifest.created.bridgeJson = {path: file, sum: fileSha(file)}; saveManifest();
+  });
+}
+
 // ---- 6. checks ----
 if (!stopped) {
   say("\n6. Checks");
@@ -553,6 +562,7 @@ if (stopped) process.exit(1);
 say(`
 ${DRY ? `Dry run: ${changes} change(s) shown, nothing changed.` : changes ? "Done." : "Nothing to change: everything was already in place."}
   Board:  http://127.0.0.1:${PORT}/board/   (type 127.0.0.1, not localhost)
+  Apps:   ${appsLine(PORT)}
   Undo:   ${path.join(ROOT, "tools/uninstall-agent-console.sh")}${CONFIG !== DEFAULT_CONFIG ? " --config-dir " + CONFIG : ""}
 Next (docs/install.md, "Check it works", steps 3-5):
   - Restart Claude Code${CONFIG !== DEFAULT_CONFIG ? ` (with CLAUDE_CONFIG_DIR=${CONFIG})` : ""} in ${CODE}; the hook's brief asks it to run the watcher:

@@ -3,7 +3,7 @@ import Foundation
 /// The Roundhouse on the very Mac this app runs on: found by itself, so nobody scans a code or types an address there.
 /// Finding it gives no rights: the bridge asks the person before an app may act for them, on this Mac as anywhere else.
 public enum ThisMac {
-    /// The one port that is looked at by itself. Every other address is used only when the person types it: another port on
+    /// The one port that is looked at by itself, and the one a new install takes (APP_PORT in tools/install-lib.mjs). Every other address is used only when the person types it: another port on
     /// a Mac can belong to somebody else.
     public static let port = 8788
     /// It answers at once or it is not there.
@@ -45,14 +45,32 @@ public enum ThisMac {
             return j["ok"]?.bool == true && j["commit"] != nil && j["startedAt"] != nil
         } ?? false
     }
+}
 
-    public static let page = URL(string: "https://github.com/joshcough/roundhouse")!
+/// What the settings page says and links to while Roundhouse is set up. Only an app that can talk to Roundhouse hands it in
+/// (`AccountsHost`): one that cannot (a shop build) never names it, so the linker leaves these words out of its file. Keep every
+/// word about installing Roundhouse in here, and `standard` a function, for that to stay true.
+public struct RoundhouseSetUp: Sendable {
+    var page: URL
+    /// The steps on a Mac where it does not run, and what to do once the words are copied.
+    var steps: String, pasted: String
+    /// Roundhouse is there, but has no Claude to ask.
+    var noClaude: String
     /// What the person gives Claude on this Mac, who installs and starts it for them.
-    static func wordsForClaude(_ app: String) -> String {
-        "Please set up Roundhouse on this Mac. It is the free helper program of \(app), and it is here: \(page.absoluteString)\n"
-            + "Show me what you will change, and ask me before you change anything.\n"
-            + "Is it installed already? Then only start it. If not, follow the part \u{201C}If Claude is installing this for you\u{201D} in its README and add --port \(port) to the install command: \(app) looks for it there. "
-            + "If it runs on another port, leave it there and tell me its address.\n"
-            + "Tell me when it runs, then I go back to \(app)."
+    var wordsForClaude: @Sendable (_ app: String) -> String
+
+    public static func standard() -> RoundhouseSetUp {
+        let page = "https://github.com/joshcough/roundhouse"
+        return RoundhouseSetUp(
+            page: URL(string: page)!,
+            steps: "1. Open Claude Code, the Claude you already use on this Mac.\n2. Copy the words below and paste them there. Claude then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.",
+            pasted: "Now paste them in Claude Code. This page waits for Roundhouse by itself.",
+            noClaude: "Roundhouse runs on this Mac, but it does not find Claude Code there. Install Claude Code on this Mac, or open it once if you have it, then try again.",
+            wordsForClaude: { app in
+                "Please set up Roundhouse on this Mac. It is the free helper program of \(app), and it is here: \(page)\n"
+                    + "Show me what you will change, and ask me before you change anything.\n"
+                    + "Is it installed already? Then only start it, and leave its port as it is. If not, follow the part \u{201C}If Claude is installing this for you\u{201D} in its README.\n"
+                    + "Tell me when it runs, and what its installer says at the end under \u{201C}Apps\u{201D}: that is what I do next in \(app)."
+            })
     }
 }

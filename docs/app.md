@@ -20,7 +20,8 @@ account.
    also delete the `SystemCapabilities` block and the targets' `entitlements` blocks.
 3. **Build and run.**
    - Mac: `app/tools/build-mac.sh --release` installs `~/Applications/NR Chat Dev.app` and opens it. It talks to
-     `http://127.0.0.1:8787` with no setup (Settings, the gear, changes the address).
+     `http://127.0.0.1:8787` first; the installer puts the bridge on 8788, so type `http://127.0.0.1:8788` (or the port it printed) in Settings, the
+     gear.
    - iPhone or iPad: `DEVICE=<udid> app/tools/build-ipad.sh` (or set `ROUNDHOUSE_IPHONE_ID` / `ROUNDHOUSE_IPAD_ID`; ids
      from `xcrun devicectl list devices`). It writes the gitignored `App/Sources/Secrets.swift` with this Mac's
      Tailscale name, so Settings come pre-filled. `--build-only` builds and signs without installing.

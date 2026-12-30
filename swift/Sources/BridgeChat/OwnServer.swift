@@ -115,14 +115,14 @@ public enum OwnServer {
     static func trouble(_ u: URL, _ e: BridgeError) -> String {
         switch e {
         case .http(401, _), .http(403, _): return "It wants a password. Type it here and try again."
-        case .http(let s, _): return "Something answers there, but not like an AI server (\(s)). Check the address."
-        case .badResponse: return "Something answers there, but it is not an AI server. Check the address."
+        case .http(let s, _): return "Something answers there, but it is no AI server (error \(s)). Check the address: the program shows it."
+        case .badResponse: return "Something answers there, but it is no AI server. Check the address: the program shows it."
         case _ where ThisMac.here && ThisMac.isLoopback(u): return "Nothing answers at \(u.host ?? "")\(u.port.map { ":\($0)" } ?? "") on this Mac. Is that program open here, with its server switched on? Then try again."
         default: return "Nothing answers at \(u.host ?? "that address"). Is the server switched on there, and is this device on the same Wi-Fi? If you were just asked about your local network, choose Allow and try again."
         }
     }
 }
 
-private extension BridgeError {
+extension BridgeError {
     var wantsPassword: Bool { if case .http(let c, _) = self { return c == 401 || c == 403 }; return false }
 }

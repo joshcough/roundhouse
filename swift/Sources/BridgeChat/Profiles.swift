@@ -497,13 +497,13 @@ public struct ProfilesView: View {
                 .textFieldStyle(.roundedBorder).autocorrectionDisabled()
                 .accessibilityIdentifier(BridgeChatID.profileName)
             if adding == .direct {
-                TextField("https://mac.example:8787", text: $url)
+                TextField("http://192.168.1.20:8788", text: $url)
                     .textFieldStyle(.roundedBorder).autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never).keyboardType(.URL)
                     #endif
                     .accessibilityIdentifier(BridgeChatID.profileURL)
-                SecureField("Token (optional)", text: $token).textFieldStyle(.roundedBorder)
+                SecureField("Password, if it has one", text: $token).textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier(BridgeChatID.profileToken)
             } else {
                 Text("Then press \"Pair a device\" on that Mac's board and scan its code. Your other profiles keep their pairings.")

@@ -37,5 +37,5 @@ extension AskCard {
         return "This \(d) isn't paired, so it can't allow this. Answer it on the Mac, or pair this \(d): on the Mac's board open Settings, Connection, Pair a device. \"Leave it\" only hides this card here."
     }
     /// The same on a paired device, for a card whose prompt has not come through the relay.
-    public static let notHereYet = "It has not come through the relay yet. If it doesn't, answer it on the Mac. \"Leave it\" only hides this card here."
+    public static let notHereYet = "It is still on its way to this device. If it does not come, answer it on the Mac. \"Leave it\" only hides this card here."
 }

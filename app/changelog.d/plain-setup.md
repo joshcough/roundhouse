@@ -1,0 +1,1 @@
+- The app's screens say that the Mac wants a password, and where to type it, not that a bridge wants its token.

@@ -250,7 +250,7 @@ struct OldBridgeView: View {
                 if model.monitor.halt == .token {
                     Button { settings = true } label: {
                         HStack(spacing: 8) {
-                            Text("The bridge wants its token.").foregroundStyle(RoundhouseTheme.text)
+                            Text("Your Mac wants a password. Type it in Settings.").foregroundStyle(RoundhouseTheme.text)
                             Text("Open Settings").fontWeight(.semibold).foregroundStyle(RoundhouseTheme.text)
                         }
                         .font(.footnote).padding(.horizontal, 12).frame(minHeight: 44)

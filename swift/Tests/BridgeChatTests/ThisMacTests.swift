@@ -127,7 +127,7 @@ final class ThisMacTests: XCTestCase {
         var all: [String] = [AccountsError.locked, .notSignedForGroup, .unreadable(.ai), .busy, .keychain(-34018)].compactMap(\.errorDescription)
         all += [AIKeyError(status: -34018).errorDescription ?? "", RoundhouseSetUp.standard().wordsForClaude("One")]
         all += bridge.map { OwnServer.trouble(u, $0) }
-        for thisMac in [true, false] { all += bridge.map { AccountsModel.silentWords(.mac, $0, BridgeConfig(baseURL: u, sessionKey: ""), simple: false, thisMac: thisMac) } }
+        for thisMac in [true, false] { all += bridge.map { AccountsModel.silentWords(.mac, $0, BridgeConfig(baseURL: u, sessionKey: ""), simple: false, thisMac: thisMac, stopped: RoundhouseSetUp.standard().stopped) } }
         for w in all {
             XCTAssertNil(w.range(of: #"\b(builds?|signed|signing|shared place|places?|entitlement|keychain|group)\b"#, options: [.regularExpression, .caseInsensitive]), w)
             XCTAssertGreaterThan(w.split(separator: " ").count, 4, w)

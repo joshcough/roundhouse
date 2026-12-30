@@ -367,7 +367,7 @@ public final class AccountsModel {
             let now: Health, ids: [String]
             var locked = false
             do { ids = try await client.models(); now = .answers }
-            catch { ids = []; locked = w == .mac && (error as? BridgeError)?.wantsPassword == true; now = .silent(Self.silentWords(w!, error as? BridgeError ?? .unreachable, cfg, simple: self?.host.simple == true, thisMac: self?.liveIsThisMac == true)) }
+            catch { ids = []; locked = w == .mac && (error as? BridgeError)?.wantsPassword == true; now = .silent(Self.silentWords(w!, error as? BridgeError ?? .unreachable, cfg, simple: self?.host.simple == true, thisMac: self?.liveIsThisMac == true, stopped: self?.host.roundhouse?.stopped)) }
             guard let self, self.ask == n else { return }
             self.health = now; self.wantsPassword = locked
             if !quiet { self.refusedPassword = locked && self.gavePassword; self.gavePassword = false } else if !locked { self.refusedPassword = false }
@@ -376,7 +376,7 @@ public final class AccountsModel {
     }
     /// Who can tell the password of a Mac, and what to say to them.
     static func whoKnows(thisMac: Bool) -> String { "You don't know it? Ask Claude on \(thisMac ? "this" : "that") Mac: \u{201C}What is the password of Roundhouse?\u{201D}" }
-    static func silentWords(_ w: Answerer, _ e: BridgeError, _ c: BridgeConfig, simple: Bool, thisMac: Bool = false) -> String {
+    static func silentWords(_ w: Answerer, _ e: BridgeError, _ c: BridgeConfig, simple: Bool, thisMac: Bool = false, stopped: String? = nil) -> String {
         if w == .server {
             switch e {
             case .unreachable, .timeout, .interrupted: return "Nothing is lost: it is still set up. Is it open on your computer, with its server switched on?"
@@ -388,7 +388,7 @@ public final class AccountsModel {
         case .http(401, _), .http(403, _): return "Type it here. " + (simple ? "You don't know it? Whoever set up that computer does." : whoKnows(thisMac: thisMac))
         case .http: return "\(it) is there, but something went wrong on it. Try again. If this stays, restart \(thisMac ? "the Mac" : simple ? "that computer" : "that Mac")."
         case .badResponse: return "\(it) is there, but this app does not understand its answer. Update both, then try again."
-        case _ where thisMac: return "Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude can start it: copy the words below and paste them in Claude Code on this Mac."
+        case _ where thisMac && stopped != nil: return stopped!
         default: return "Nothing is lost: \(simple ? "your computer" : "your Mac") is still set up here. Check that it is on, awake and online."
         }
     }

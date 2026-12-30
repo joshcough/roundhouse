@@ -16,6 +16,7 @@ public struct AccountsView: View, NightPage {
     @State private var address = ""
     @State private var password = ""
     @State private var typing = false       // the Mac by its address instead of its code
+    @State private var copied = false
     @State private var question: Question?
     @State private var renaming = false
     @State private var newName = ""
@@ -47,6 +48,9 @@ public struct AccountsView: View, NightPage {
             model.check()
             while !Task.isCancelled { try? await Task.sleep(nanoseconds: 8_000_000_000); if !Task.isCancelled { model.check(quiet: true) } }
         }
+        .task {   // Roundhouse on this Mac: seen by itself when it starts
+            while !Task.isCancelled { await model.lookHere(); try? await Task.sleep(nanoseconds: 3_000_000_000) }
+        }
         .onChange(of: model.who) { _, _ in others = false; details = false; advanced = false; model.adding = false; question = nil }
         .connectAISheet(isPresented: $keySheet, onDismiss: { model.keySheetClosed() }) { ConnectAIView() }
         #if canImport(UIKit)
@@ -77,9 +81,12 @@ public struct AccountsView: View, NightPage {
                 }
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
                 if who == .key { words("You pay the company for what you use.") }
+                if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open on this Mac and ask whether this app may act for you. You decide there.") }
+                if who == .mac, silent != nil, model.offersThisMac { words("Roundhouse also runs on this Mac.") }
                 if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
                 flow {
                     if silent != nil {
+                        if who == .mac, model.offersThisMac { useThisMacButton }
                         Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again)
                     } else if let open = model.host.openChat {
                         Button(who == .device ? "Ask about the app" : "Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
@@ -123,7 +130,8 @@ public struct AccountsView: View, NightPage {
     }
 
     private func choice(_ w: Answerer) -> some View {
-        let on = model.who == w || (w == .server && model.host.simple && model.who == .mac), open = model.settingUp == w
+        let on = model.who == w || (w == .server && model.host.simple && model.who == .mac), ready = w == .mac && !model.hasMac && model.offersThisMac
+        let open = model.settingUp == w || ready
         return VStack(alignment: .leading, spacing: 0) {
             Button {
                 if w == .key, !model.answers.can(.key) { keySheet = true } else { address = ""; password = ""; model.asksPassword = false; typing = false; model.tap(w) }
@@ -140,7 +148,7 @@ public struct AccountsView: View, NightPage {
                         }
                     }
                     Spacer(minLength: 0)
-                    if !on { Image(systemName: open ? "chevron.down" : "chevron.right").foregroundStyle(Night.dim).accessibilityHidden(true) }
+                    if !on, !ready { Image(systemName: open ? "chevron.down" : "chevron.right").foregroundStyle(Night.dim).accessibilityHidden(true) }
                 }
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -158,12 +166,13 @@ public struct AccountsView: View, NightPage {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Night.panel2, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(on || open ? Night.accent : Night.grid, lineWidth: on || open ? 2 : 1))
-        .id(AccountsID.choice(w)).preference(key: AccountsOpenKey.self, value: open ? AccountsID.choice(w) : nil)
+        .id(AccountsID.choice(w)).preference(key: AccountsOpenKey.self, value: model.settingUp == w ? AccountsID.choice(w) : nil)
     }
     private func symbol(_ w: Answerer) -> String {
         switch w {
         case .mac: return "laptopcomputer"
         case .server: return "desktopcomputer"
+        case .device where model.host.onMac: return "macwindow"
         case .device: return AccountsModel.device == "iPhone" ? "iphone" : "ipad"
         case .key: return "key"
         }
@@ -179,7 +188,44 @@ public struct AccountsView: View, NightPage {
         }
     }
 
+    private var useThisMacButton: some View {
+        Button { Task { await model.useThisMac(password: password) } } label: { Text(model.working ? "Connecting\u{2026}" : "Use this Mac") }
+            .buttonStyle(NightButton(kind: typing ? .secondary : .primary)).disabled(model.working).accessibilityIdentifier(AccountsID.useThisMac)
+    }
+
+    /// On a Mac: the Roundhouse on it, one click. Not there: what to do, in the person's words. No code: a Mac does not scan itself.
+    @ViewBuilder private var thisMacSetUp: some View {
+        if model.wantsThisMac {
+            switch model.here {
+            case .runs:
+                if model.hasMac { words("Roundhouse runs on this Mac.") }
+                if model.asksPassword, !typing { secret("Its password") }
+                flow { useThisMacButton }
+            case .looking: HStack(spacing: 10) { ProgressView(); words("Looking for Roundhouse on this Mac\u{2026}") }
+            case .absent:
+                words("1. Open Claude Code, the Claude you already use on this Mac.\n2. Copy the words below and paste them there. Claude then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.")
+                flow {
+                    Button(copied ? "Copied. Now paste it in Claude Code" : "Copy the words for Claude") { CopyText.put(ThisMac.wordsForClaude); copied = true }
+                        .buttonStyle(NightButton(kind: typing ? .secondary : .primary)).accessibilityIdentifier(AccountsID.copyWords)
+                    Button("Look again") { Task { await model.lookHere(again: true) } }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.lookAgain)
+                    Link("What is Roundhouse?", destination: ThisMac.page).buttonStyle(NightButton())
+                }
+                words("Is Roundhouse on this Mac already? It starts by itself when you log in. Restart the Mac, then come back here.")
+            }
+        }
+        fold(model.wantsThisMac ? "Another Mac, or another address" : "Type its address", $typing, id: AccountsID.typeAddress) {
+            words("Roundhouse shows its address when it is set up. Type it here.")
+            addressBox("The address of Roundhouse", example: "http://192.168.1.20:8788")
+            secret("Its password, if it has one")
+            connectButton
+        }
+        if !model.host.simple { troubleLine }
+    }
+
     @ViewBuilder private var macSetUp: some View {
+        if model.host.onMac { thisMacSetUp } else { otherMacSetUp }
+    }
+    @ViewBuilder private var otherMacSetUp: some View {
         #if canImport(UIKit)
         if model.host.link != nil {
             words("1. On your Mac, open Roundhouse and press \u{201C}Pair a device\u{201D}. It shows a code.\n2. Scan that code here. It then works at home and away.")
@@ -195,12 +241,18 @@ public struct AccountsView: View, NightPage {
     }
 
     @ViewBuilder private var serverSetUp: some View {
-        words("1. On your computer, open LM Studio, choose a model, and open its Developer page.\n2. Switch the server on, and turn on \u{201C}Serve on Local Network\u{201D}.\n3. It shows an address. Type it here.")
-        words("With Ollama: turn on \u{201C}Expose Ollama to the network\u{201D} in its settings, and type your computer\u{2019}s address.")
-        addressBox("The address it shows", example: "http://192.168.1.20:1234")
+        if model.host.onMac {
+            words("1. Open LM Studio on this Mac, choose a model, and open its Developer page.\n2. Switch the server on.\n3. It shows an address. Type it here.")
+            words("With Ollama on this Mac: open it, and type http://127.0.0.1:11434.\nIs the AI on another computer? There, also turn on \u{201C}Serve on Local Network\u{201D} (in Ollama: \u{201C}Expose Ollama to the network\u{201D}).")
+        } else { serverSteps }
+        addressBox("The address it shows", example: model.host.onMac ? "http://127.0.0.1:1234" : "http://192.168.1.20:1234")
         fold("It asks for a password", $model.asksPassword, id: AccountsID.asksPassword) { secret("Password") }
         connectButton
         troubleLine
+    }
+    @ViewBuilder private var serverSteps: some View {
+        words("1. On your computer, open LM Studio, choose a model, and open its Developer page.\n2. Switch the server on, and turn on \u{201C}Serve on Local Network\u{201D}.\n3. It shows an address. Type it here.")
+        words("With Ollama: turn on \u{201C}Expose Ollama to the network\u{201D} in its settings, and type your computer\u{2019}s address.")
     }
 
     private var connectButton: some View {
@@ -533,7 +585,7 @@ extension View {
 public enum AccountsID {
     public static let page = "accounts.page", title = "accounts.title", serves = "accounts.serves", again = "accounts.again", openChat = "accounts.openChat"
     public static let others = "accounts.others", advanced = "accounts.advanced", change = "accounts.change", details = "accounts.details", sharing = "accounts.sharing", different = "accounts.different"
-    public static let scan = "accounts.scan", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password"
+    public static let scan = "accounts.scan", useThisMac = "accounts.useThisMac", copyWords = "accounts.copyWords", lookAgain = "accounts.lookAgain", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password"
     public static let connect = "accounts.connect", trouble = "accounts.trouble", forget = "accounts.forget", question = "accounts.question", yes = "accounts.yes"
     public static let note = "accounts.note", noteOpen = "accounts.note.open", noteClose = "accounts.note.close"
     public static let gitHub = "accounts.gitHub", signOut = "accounts.signOut"

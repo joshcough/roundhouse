@@ -56,7 +56,7 @@ public struct AccountsHost {
     }
     public var gitHub: (() -> GitHub)?
 
-    public init(answers: SharedAnswers, profiles: BridgeProfiles?, link: PhoneLink?, macConfig: @escaping () -> BridgeConfig,
+    @_alwaysEmitIntoClient public init(answers: SharedAnswers, profiles: BridgeProfiles?, link: PhoneLink?, macConfig: @escaping () -> BridgeConfig,
                 deviceTrouble: @escaping () -> String?, serves: @escaping (Answerer) -> String) {
         self.init(answers, profiles, link, .standard(), macConfig, deviceTrouble, serves)
     }
@@ -65,7 +65,7 @@ public struct AccountsHost {
                 deviceTrouble: @escaping () -> String?, serves: @escaping (Answerer) -> String) {
         self.init(answers, profiles, nil, nil, macConfig, deviceTrouble, serves)
     }
-    private init(_ answers: SharedAnswers, _ profiles: BridgeProfiles?, _ link: PhoneLink?, _ roundhouse: RoundhouseSetUp?, _ macConfig: @escaping () -> BridgeConfig,
+    @usableFromInline init(_ answers: SharedAnswers, _ profiles: BridgeProfiles?, _ link: PhoneLink?, _ roundhouse: RoundhouseSetUp?, _ macConfig: @escaping () -> BridgeConfig,
                  _ deviceTrouble: @escaping () -> String?, _ serves: @escaping (Answerer) -> String) {
         self.answers = answers; self.profiles = profiles; self.link = link; self.roundhouse = roundhouse; self.macConfig = macConfig
         self.deviceTrouble = deviceTrouble; self.serves = serves

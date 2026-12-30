@@ -289,6 +289,7 @@ public final class PhoneLink: ObservableObject {
         var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app, "pv": PhoneRelay.protocolVersion]
         for (k, v) in fields { b[k] = v }
         if method == "POST", let kind = BridgeDevice.kind { b["deviceKind"] = kind }   // to-do #3047; an older bridge does not read it
+        if MessageOrigin.isMessage(method, path) { b.merge(MessageOrigin.fields()) { old, _ in old } }   // story #625: sealed with the message
         if let body { b["body"] = body }
         if method == "GET", let c = rpcCache[path] { b["etag"] = c.etag }
         let env = try PhoneRelay.envelope(SymmetricKey(data: s.channel.key), type: "rpc", body: b, device: deviceSigner!)
@@ -306,6 +307,7 @@ public final class PhoneLink: ObservableObject {
         var b: [String: Any] = ["rid": rid, "method": method, "path": path, "app": app, "pv": PhoneRelay.protocolVersion]
         for (k, v) in fields { b[k] = v }
         if let kind = BridgeDevice.kind { b["deviceKind"] = kind }
+        if MessageOrigin.isMessage(method, path) { b.merge(MessageOrigin.fields()) { old, _ in old } }
         b.merge(split.head) { _, new in new }
         let key = SymmetricKey(data: s.channel.key), relay = transport(s.relay)
         do {

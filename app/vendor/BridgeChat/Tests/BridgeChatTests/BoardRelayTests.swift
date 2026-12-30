@@ -97,6 +97,31 @@ final class BoardRelayTests: XCTestCase {
         XCTAssertNil(h["x-board-key"])
     }
 
+    /// Story #625: a message, and nothing else, names its app, version and device.
+    func testAMessageNamesItsAppAndDeviceAndNothingElseDoes() async throws {
+        let stub = StubBridge(); try stub.start(); defer { stub.stop() }
+        let relay = BoardRelay(config: config(stub.url, token: nil))
+        _ = await relay.send(request("GET", "/v1/board/thread"))
+        let read = try XCTUnwrap(stub.lastHeaders(path: "/v1/board/thread"))
+        for k in MessageOrigin.headers.values { XCTAssertNil(read[k], k) }
+        _ = await relay.send(BoardRequest(id: "m", method: "POST", path: "/v1/terminal", body: "{\"text\":\"hi\"}", bodyType: "application/json"))
+        let said = try XCTUnwrap(stub.lastHeaders(path: "/v1/terminal"))
+        XCTAssertEqual(said["x-nr-app-name"]?.removingPercentEncoding, BridgeApp.name)
+        XCTAssertEqual(said["x-nr-app-version"]?.removingPercentEncoding, BridgeApp.version)
+        XCTAssertEqual(said["x-nr-device-name"]?.removingPercentEncoding, BridgeDevice.name)
+        XCTAssertNotNil(BridgeDevice.name, "these tests run on a Mac, which has a name")
+    }
+
+    func testTheWordsOfAnOrigin() {
+        XCTAssertEqual(BridgeApp.version(short: "1.2", build: "34"), "1.2 (34)")
+        XCTAssertEqual(BridgeApp.version(short: "1.2", build: "1.2"), "1.2")
+        XCTAssertEqual(BridgeApp.version(short: nil, build: "34"), "34"); XCTAssertNil(BridgeApp.version(short: "", build: ""))
+        XCTAssertEqual(BridgeDevice.ownName(" Sam\u{2019}s Mac "), "Sam\u{2019}s Mac")
+        for none in ["", " ", "localhost", "localhost.localdomain", "192.168.1.20", "fe80::1%en0"] { XCTAssertNil(BridgeDevice.ownName(none), none) }
+        XCTAssertEqual(MessageOrigin.headerValue("Sam\u{2019}s Mac\n"), "Sam%E2%80%99s%20Mac%0A", "one plain header line, whatever the name holds")
+        XCTAssertEqual(MessageOrigin.fields(app: "Tune Lab", version: nil, device: nil), ["appName": "Tune Lab"], "what is not known is not said")
+    }
+
     func testTheKindIsTheHardwaresNotTheName() {   // to-do #3047
         XCTAssertEqual(BridgeDevice.kind(model: "iPad14,3", onMac: false), "iPad")
         XCTAssertEqual(BridgeDevice.kind(model: "iPhone16,1", onMac: false), "iPhone")

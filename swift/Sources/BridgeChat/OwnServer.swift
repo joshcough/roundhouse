@@ -33,7 +33,7 @@ public enum OwnServer {
     /// An address that cannot work from here, said before anything is sent.
     static func problem(_ u: URL) -> String? {
         let host = (u.host ?? "").lowercased()
-        #if !targetEnvironment(simulator)
+        #if !targetEnvironment(simulator) && !targetEnvironment(macCatalyst) && !os(macOS) // on a Mac the bridge runs on this very machine
         if host == "localhost" || host == "::1" || host.hasPrefix("127.") {
             return "\(host) is this device itself. In LM Studio, turn on \u{201C}Serve on Local Network\u{201D}: it then shows an address that starts with 192.168 or 10."
         }

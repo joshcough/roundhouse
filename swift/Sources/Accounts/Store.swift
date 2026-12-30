@@ -55,21 +55,35 @@ package extension Keychain {
     func accounts(_ query: [String: Any]) -> (status: OSStatus, names: [String]) { (errSecItemNotFound, []) }
 }
 
-package struct SystemKeychain: Keychain {
-    package init() {}
-    package func copy(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
+/// The keychain, for every item of our apps. In a Debug build for the Mac it is `SealedKeychain`: macOS gives such a build none.
+public struct SystemKeychain: Keychain {
+    #if DEBUG && targetEnvironment(macCatalyst)
+    private let real: Keychain = SealedKeychain.ofThisApp
+    #else
+    private let real: Keychain = DeviceKeychain()
+    #endif
+    public init() {}
+    public func copy(_ query: [String: Any]) -> (status: OSStatus, data: Data?) { real.copy(query) }
+    public func accounts(_ query: [String: Any]) -> (status: OSStatus, names: [String]) { real.accounts(query) }
+    public func add(_ item: [String: Any]) -> OSStatus { real.add(item) }
+    public func update(_ query: [String: Any], _ changes: [String: Any]) -> OSStatus { real.update(query, changes) }
+    public func delete(_ query: [String: Any]) -> OSStatus { real.delete(query) }
+}
+
+private struct DeviceKeychain: Keychain {
+    func copy(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
         var out: CFTypeRef?
         let s = SecItemCopyMatching(query as CFDictionary, &out)
         return (s, out as? Data)
     }
-    package func accounts(_ query: [String: Any]) -> (status: OSStatus, names: [String]) {
+    func accounts(_ query: [String: Any]) -> (status: OSStatus, names: [String]) {
         var out: CFTypeRef?
         let s = SecItemCopyMatching(query.merging([kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]) { $1 } as CFDictionary, &out)
         return (s, (out as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String })
     }
-    package func add(_ item: [String: Any]) -> OSStatus { SecItemAdd(item as CFDictionary, nil) }
-    package func update(_ query: [String: Any], _ changes: [String: Any]) -> OSStatus { SecItemUpdate(query as CFDictionary, changes as CFDictionary) }
-    package func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
+    func add(_ item: [String: Any]) -> OSStatus { SecItemAdd(item as CFDictionary, nil) }
+    func update(_ query: [String: Any], _ changes: [String: Any]) -> OSStatus { SecItemUpdate(query as CFDictionary, changes as CFDictionary) }
+    func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
 }
 
 /// The shared place: one generic password per slot in a keychain access group that every app of the team is signed for.

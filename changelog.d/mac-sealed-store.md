@@ -1,0 +1,1 @@
+- A Dev app on a Mac keeps what you set up in it: who answers in the chat, GitHub, a key. Kept in a file that only that Mac can open, with its security chip. (to-do #3940)

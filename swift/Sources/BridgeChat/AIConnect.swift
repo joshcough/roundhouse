@@ -28,25 +28,24 @@ public final class KeychainAIKeyStore: AIKeyStore, @unchecked Sendable {
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        let s = SecItemCopyMatching(q as CFDictionary, &out)
+        let (s, out) = SystemKeychain().copy(q)
         if s == errSecItemNotFound || s == errSecMissingEntitlement { return nil }   // none, or a build with no keychain
-        guard s == errSecSuccess, let d = out as? Data else { throw AIKeyError(status: s == errSecSuccess ? errSecDecode : s) }
+        guard s == errSecSuccess, let d = out else { throw AIKeyError(status: s == errSecSuccess ? errSecDecode : s) }
         return String(data: d, encoding: .utf8)
     }
     public func set(_ value: String) throws {
         let data = Data(value.utf8)
-        let s = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        let s = SystemKeychain().update(query, [kSecValueData as String: data])
         if s == errSecSuccess { return }
         guard s == errSecItemNotFound else { throw AIKeyError(status: s) }
         var add = query
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let a = SecItemAdd(add as CFDictionary, nil)
+        let a = SystemKeychain().add(add)
         if a != errSecSuccess { throw AIKeyError(status: a) }
     }
     public func remove() throws {
-        let s = SecItemDelete(query as CFDictionary)
+        let s = SystemKeychain().delete(query)
         if s != errSecSuccess && s != errSecItemNotFound { throw AIKeyError(status: s) }
     }
 }

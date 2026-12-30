@@ -288,17 +288,42 @@ final class GitHubTests: XCTestCase {
 
     func testANewPersonsPageIsForTheirOwnAccountAndTheAppNoticesByItself() async throws {
         installedNone()
-        let s = GitHubSignIn(app()); s.place = .own; s.start(); await finish(s); await until { s.letIn == false }
-        XCTAssertEqual(s.missing, .account("someone", own: true, repo: nil, page: URL(string: page + "7")!), "every repo is ticked there already")
+        let s = GitHubSignIn(app()); s.place = .repo("someone/songs"); s.start(); await finish(s); await until { s.letIn == false }
+        XCTAssertEqual(s.missing, .account("someone", own: true, repo: "someone/songs", page: URL(string: page + "7")!), "a private one GitHub does not show us")
+        XCTAssertEqual(s.missing?.ticked, false, "the page begins with all of them: the person is told to press the other choice")
         let from = hub.slept.count
-        hub.onSleep = { [hub] in if hub.slept.count > from + 3 { hub.letIn = ["someone": []] } }
+        hub.onSleep = { [hub] in if hub.slept.count > from + 3 { hub.letIn = ["someone": ["someone/songs"]] } }
         s.wait(); await until("nothing is tapped and no window comes to the front") { s.letIn == true }
-        XCTAssertNil(s.missing)
+        XCTAssertNil(s.missing); XCTAssertNil(s.tooMuch)
+        XCTAssertEqual(s.reach.map(\.account), ["someone"]); XCTAssertEqual(s.reach.first?.repos.map(\.name), ["someone/songs"])
+    }
+
+    func testNothingIsAskedOfGitHubUntilAPlaceIsChosen() async {
+        installedNone()
+        let s = GitHubSignIn(app()); s.place = .unchosen; s.start(); await finish(s); await until { s.letIn == false }
+        XCTAssertEqual(s.missing, .choice); XCTAssertNil(s.missing?.page, "no page that lets the apps in somewhere else")
+        s.wait(); try? await Task.sleep(nanoseconds: 50_000_000)
+        let n = hub.asked.count; try? await Task.sleep(nanoseconds: 50_000_000); XCTAssertEqual(hub.asked.count, n, "and nothing to wait for")
+        hub.letIn = ["someone": ["someone/songs", "someone/other"]]; await s.look()
+        XCTAssertEqual(s.reach.first?.repos.map(\.name), ["someone/songs", "someone/other"], "what can be picked"); XCTAssertEqual(s.missing, .choice)
+    }
+
+    func testAllRepositoriesWorksAndIsSeen() async {
+        let s = GitHubSignIn(await signedIn()); s.place = .repo("someone/songs"); await s.look()
+        XCTAssertEqual(s.letIn, true); XCTAssertEqual(s.tooMuch?.account, "someone"); XCTAssertEqual(s.tooMuch?.page.absoluteString, "https://github.com/settings/installations/700")
+        hub.onSleep = { [hub] in hub.letIn = ["someone": ["someone/songs"], "Some-Club": ["Some-Club/site"]] }; s.watch(); await until("the page follows") { s.tooMuch == nil }; hub.onSleep = nil
+        XCTAssertEqual(s.letIn, true); XCTAssertEqual(s.reach.flatMap(\.repos).map(\.name).sorted(), ["Some-Club/site", "someone/songs"], "everything the apps can get into, of every account")
+    }
+
+    func testGitHubsPageForANewRepoIsFilledIn() {
+        XCTAssertEqual(GitHubPages.newRepo(owner: "someone", name: "my-songs", about: "Songs & more", isPrivate: true).absoluteString,
+                       "https://github.com/new?owner=someone&name=my-songs&description=Songs%20%26%20more&visibility=private")
+        XCTAssertTrue(GitHubPages.newRepo(owner: "", name: "a", about: "", isPrivate: false).absoluteString.hasSuffix("new?name=a&visibility=public"))
     }
 
     func testWaitingHasAnEnd() async {
         installedNone()
-        let s = GitHubSignIn(app()); s.place = .own; s.start(); await finish(s); await until { s.letIn == false }
+        let s = GitHubSignIn(app()); s.place = .repo("someone/songs"); s.start(); await finish(s); await until { s.letIn == false }
         let from = hub.time; s.wait()
         await until { self.hub.time.timeIntervalSince(from) >= 1200 }
         try? await Task.sleep(nanoseconds: 50_000_000)
@@ -317,13 +342,13 @@ final class GitHubTests: XCTestCase {
         hub.onSleep = nil; hub.letIn["Some-Club"] = ["Some-Club/other"]; await s.look()
         XCTAssertEqual(s.missing, .repo("Some-Club/songs", page: URL(string: "https://github.com/settings/installations/800")!))
         s.place = .repo("nobody/nothing"); await s.look()
-        XCTAssertEqual(s.missing?.page.absoluteString, "https://github.com/apps/test-apps/installations/new", "an account GitHub does not know: the page that asks")
+        XCTAssertEqual(s.missing?.page?.absoluteString, "https://github.com/apps/test-apps/installations/new", "an account GitHub does not know: the page that asks")
     }
 
     /// Two pages ask at once, each about its own place: this used to go round for ever.
     func testTwoLooksAtDifferentPlacesBothEnd() async {
         let s = GitHubSignIn(await signedIn())
-        s.place = .own
+        s.place = .unchosen
         async let one: Void = s.look(); async let two: Void = s.look(); await Task.yield()
         s.place = .repo("Some-Club/songs")
         async let three: Void = s.look(); async let four: Void = s.look()

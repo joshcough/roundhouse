@@ -591,7 +591,7 @@ private struct NightField: ViewModifier {
 extension View {
     /// The page's box to type in and its button, for an app's own rows on it (`extras`).
     public func accountsField() -> some View { modifier(NightField()) }
-    public func accountsButton() -> some View { buttonStyle(NightButton()) }
+    public func accountsButton(primary: Bool = false) -> some View { buttonStyle(NightButton(kind: primary ? .primary : .secondary)) }
 }
 
 /// The page's names for tests.

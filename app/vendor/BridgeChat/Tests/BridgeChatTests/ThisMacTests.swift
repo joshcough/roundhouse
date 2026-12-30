@@ -22,8 +22,10 @@ final class ThisMacTests: XCTestCase {
         let answers = SharedAnswers(accounts: Accounts(store: MemoryAccountsStore(), words: AppWords(app: "One", suite: "Test"), defaults: d), defaults: d,
                                     hasMac: { l.profiles.contains { !$0.url.isEmpty } }, deviceAnswers: { false })
         answers.start()
-        var h = AccountsHost(answers: answers, profiles: l, link: link, macConfig: { .fromDefaults(sessionKey: "k", defaults: d) }, deviceTrouble: { "no" }, serves: { _ in "It answers." })
-        h.onMac = onMac; h.simple = simple
+        let config: () -> BridgeConfig = { .fromDefaults(sessionKey: "k", defaults: d) }
+        var h = simple ? AccountsHost(withoutRoundhouse: answers, profiles: l, macConfig: config, deviceTrouble: { "no" }, serves: { _ in "It answers." })
+            : AccountsHost(answers: answers, profiles: l, link: link, macConfig: config, deviceTrouble: { "no" }, serves: { _ in "It answers." })
+        h.onMac = onMac
         return AccountsModel(h, transport: net)
     }
     private func settle(_ p: AccountsModel) async { for _ in 0..<500 where p.health == .asking { try? await Task.sleep(nanoseconds: 10_000_000) } }
@@ -42,7 +44,7 @@ final class ThisMacTests: XCTestCase {
         net.runs = false; p.check(); await settle(p)
         XCTAssertEqual(p.title, "Claude on this Mac does not answer right now")
         guard case .silent(let w) = p.health else { return XCTFail() }
-        XCTAssertTrue(w.contains("log in to this Mac"), w); XCTAssertFalse(w.contains("127."))
+        XCTAssertTrue(w.contains("paste them in Claude Code on this Mac"), w); XCTAssertFalse(w.contains("127."))
     }
 
     func testATapOnTheChoiceIsTheSameClick() async {
@@ -58,12 +60,15 @@ final class ThisMacTests: XCTestCase {
         XCTAssertEqual(p.here, .absent); XCTAssertFalse(p.offersThisMac); XCTAssertTrue(p.line(.mac).contains("Roundhouse, our free program"))
         p.tap(.mac); XCTAssertEqual(p.settingUp, .mac, "its steps open")
         await p.useThisMac(); XCTAssertEqual(p.trouble, "Roundhouse on this Mac did not answer. Wait a moment, then try again."); XCTAssertNil(p.who)
-        let say = ThisMac.wordsForClaude("One"); XCTAssertTrue(say.contains("--port 8788")); XCTAssertTrue(say.contains(ThisMac.page.absoluteString)); XCTAssertTrue(say.contains("ask me before you change anything"))
+        let r = RoundhouseSetUp.standard(), say = r.wordsForClaude("One"); XCTAssertFalse(say.contains("--port"), "a new install takes the right one by itself"); XCTAssertTrue(say.contains(r.page.absoluteString)); XCTAssertTrue(say.contains("ask me before you change anything"))
         await p.lookHere(again: true); XCTAssertTrue(p.lookedInVain); XCTAssertFalse(p.lookingAgain)
         net.runs = true; await p.lookHere(); XCTAssertTrue(p.offersThisMac)
-        net.models = #"{"data":[]}"#; await p.useThisMac(); XCTAssertEqual(p.trouble?.contains("does not find Claude Code"), true, p.trouble ?? "nothing said"); XCTAssertNil(p.who)
+        net.models = #"{"data":[]}"#; await p.useThisMac(); XCTAssertEqual(p.trouble, r.noClaude); XCTAssertNil(p.who)
+        // set up without Claude for apps: it says so, no "It is ready", and the words for Claude ask for it
+        XCTAssertTrue(p.claudeIsOff); XCTAssertFalse(p.line(.mac).contains("It is ready")); XCTAssertTrue(r.noClaude.contains("does not answer apps")); XCTAssertTrue(say.contains("Let it answer my apps"))
         // something else on that port is no Roundhouse
         net.other = true; await p.lookHere(); XCTAssertEqual(p.here, .absent)
+        net.other = false; net.models = #"{"data":[{"id":"claude-code-sonnet"}]}"#; await p.lookHere(); await p.useThisMac(); XCTAssertEqual(p.who, .mac); XCTAssertFalse(p.claudeIsOff)
     }
 
     func testItWaitsTwoSecondsAtMost() async {
@@ -85,7 +90,7 @@ final class ThisMacTests: XCTestCase {
     func testAPasswordIsAskedForAndKept() async {
         net.password = "made-up"
         let p = page(); await p.lookHere(); await p.useThisMac()
-        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.trouble, "It wants a password. Type it here and try again.")
+        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.trouble, "It wants a password. You don't know it? Ask Claude on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}")
         await p.useThisMac(password: "made-up"); XCTAssertEqual(p.who, .mac); XCTAssertEqual(profiles.active.token, "made-up")
         profiles.addDirect(name: "Office", url: "http://office:8788"); await p.lookHere()
         await p.useThisMac(); XCTAssertTrue(p.liveIsThisMac); XCTAssertEqual(profiles.active.token, "made-up", "a second click does not lose it"); XCTAssertNil(p.trouble)
@@ -112,7 +117,7 @@ final class ThisMacTests: XCTestCase {
         }
         XCTAssertEqual(net.asked, [])
         let p = page(onMac: false)
-        XCTAssertEqual(p.name(.mac), "Claude on my Mac"); XCTAssertTrue(p.line(.mac).contains("For a Mac on which Claude and Roundhouse"))
+        XCTAssertEqual(p.name(.mac), "Claude on my Mac"); XCTAssertTrue(p.line(.mac).contains("It needs Claude and Roundhouse"))
         await p.connect(address: "http://127.0.0.1:8788", password: ""); XCTAssertEqual(p.title, "Claude on your Mac answers here")
     }
 
@@ -120,9 +125,9 @@ final class ThisMacTests: XCTestCase {
     func testNoErrorSpeaksOfBuildsSigningOrPlaces() {
         let u = URL(string: "http://127.0.0.1:1234")!, bridge: [BridgeError] = [.unreachable, .timeout, .interrupted, .http(401, nil), .http(500, nil), .badResponse]
         var all: [String] = [AccountsError.locked, .notSignedForGroup, .unreadable(.ai), .busy, .keychain(-34018)].compactMap(\.errorDescription)
-        all += [AIKeyError(status: -34018).errorDescription ?? "", ThisMac.wordsForClaude("One")]
+        all += [AIKeyError(status: -34018).errorDescription ?? "", RoundhouseSetUp.standard().wordsForClaude("One")]
         all += bridge.map { OwnServer.trouble(u, $0) }
-        for thisMac in [true, false] { all += bridge.map { AccountsModel.silentWords(.mac, $0, BridgeConfig(baseURL: u, sessionKey: ""), simple: false, thisMac: thisMac) } }
+        for thisMac in [true, false] { all += bridge.map { AccountsModel.silentWords(.mac, $0, BridgeConfig(baseURL: u, sessionKey: ""), simple: false, thisMac: thisMac, stopped: RoundhouseSetUp.standard().stopped) } }
         for w in all {
             XCTAssertNil(w.range(of: #"\b(builds?|signed|signing|shared place|places?|entitlement|keychain|group)\b"#, options: [.regularExpression, .caseInsensitive]), w)
             XCTAssertGreaterThan(w.split(separator: " ").count, 4, w)

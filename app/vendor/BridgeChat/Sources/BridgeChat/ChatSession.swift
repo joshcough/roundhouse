@@ -384,7 +384,7 @@ public final class ChatSession {
         catch {
             // Keep the marker: the Mac may be reachable next time.
             let f = (error as? BridgeError) ?? .unreachable
-            finishTurn(note: pointed(f.words + " It will pick up when you come back.", f), clearPending: false, noteId: "drop-\(p.base)")
+            finishTurn(note: pointed(f.words(at: client.config.baseURL) + " It will pick up when you come back.", f), clearPending: false, noteId: "drop-\(p.base)")
             return
         }
         switch st {
@@ -445,8 +445,8 @@ public final class ChatSession {
                         await resume(PendingTurn(base: base, round: round, body: body), client: client, retry: false)
                         return
                     }
-                    finishTurn(note: pointed(f.words + " It will pick up when you come back.", f), clearPending: false, noteId: "drop-\(base)")
-                } else { finishTurn(note: pointed(f.words, f)) }
+                    finishTurn(note: pointed(f.words(at: client.config.baseURL) + " It will pick up when you come back.", f), clearPending: false, noteId: "drop-\(base)")
+                } else { finishTurn(note: f.wantsPassword && client.config.provider == nil ? "Not answered: your \(BridgeWords.computer) wants its password." : pointed(f.words(at: client.config.baseURL), f)) }
                 return
             }
             if r.stopped { finishTurn(note: "stopped"); return }

@@ -98,6 +98,8 @@ public enum ClockText {
 /// (the strip is the only place the package names it).
 public enum BridgeWords {
     nonisolated(unsafe) public static var agent = "Claude Code"
+    /// What the errors of the chat call the machine that answers: "Your Mac", or "Your computer" where any AI on one can.
+    nonisolated(unsafe) public static var computer = "Mac"
 }
 
 /// The "Claude Code is working" strip and its Recent list: web wording, same inputs -> same strings

@@ -159,7 +159,7 @@ public final class PhoneLink: ObservableObject {
             if !live { try await pollChannel() }
             dropExpired()
             note = ""
-        } catch { note = "The relay did not answer: prompts stay on the Mac." }
+        } catch { note = Self.noConnection }
     }
 
     /// Opens the listener on the phone's topic if the relay has one and none is open (after its back-off).
@@ -321,6 +321,25 @@ public final class PhoneLink: ObservableObject {
         } catch PhoneRelay.Failure.notPaired { throw PhoneRelay.Failure.notPaired } catch { throw relayFailed(s, error) }
         return try await reply(rid, path: "")
     }
+
+    // MARK: what a person reads when it does not work
+
+    nonisolated static let noConnection = "No connection to your Mac right now. This page tries again by itself. You can also answer on the Mac."
+    /// A scanned code that did not work: what to do next, never the error's own name.
+    nonisolated static func scanWords(_ error: Error, device: String = BridgeDevice.kind ?? "device") -> String {
+        let fresh = "On your Mac, press \u{201C}Pair a device\u{201D} again and scan the new code."
+        if let u = error as? URLError {
+            return u.code == .notConnectedToInternet || u.code == .dataNotAllowed ? "This \(device) is not online. Connect it to the internet, then scan the code again."
+                : "The code could not be sent to your Mac. Check that this \(device) is online. \(fresh)"
+        }
+        switch error as? PhoneRelay.Failure {
+        case .badCode, .badURL: return "That is not a code from Roundhouse, or it was not read well. \(fresh)"
+        case .noSecureEnclave, .signing: return "This \(device) can't be connected with a code. Use your Mac's address instead: Roundhouse shows it, and you type it in Settings."
+        default: return "That code did not work. It may be too old. \(fresh)"
+        }
+    }
+    /// Allow or Deny that did not arrive.
+    nonisolated static let notSent = "Your answer did not get to the Mac. Try again, or answer there."
 
     /// A post to the relay failed: the strip says which road and why. The error goes on as it was.
     func relayFailed(_ s: Stored, _ error: Error) -> Error {

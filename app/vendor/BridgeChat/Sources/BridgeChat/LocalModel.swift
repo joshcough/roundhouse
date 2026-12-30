@@ -197,13 +197,22 @@ enum LocalStream {
 public enum SystemLocalModel {
     public static func backend() -> LocalBackend {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["NR_DEMO_DEVICE_AI"] == "no" { return UnavailableBackend(reason: "This iPad can't run Apple Intelligence.") }
+        if ProcessInfo.processInfo.environment["NR_DEMO_DEVICE_AI"] == "no" { return UnavailableBackend(reason: DeviceAIWords.cannot()) }
         #endif
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) { return FoundationModelsBackend() }
         #endif
-        return UnavailableBackend(reason: "Needs iPadOS 26 or later.")
+        return UnavailableBackend(reason: DeviceAIWords.tooOld())
     }
+}
+
+/// Why the AI built into this device does not answer, and what to do: the device by its own name.
+enum DeviceAIWords {
+    static func cannot(_ device: String = AccountsModel.device) -> String { "This \(device) can't run Apple Intelligence. Choose another AI in Settings." }
+    static func off(_ device: String = AccountsModel.device) -> String { "Turn on Apple Intelligence in \(device == "Mac" ? "System Settings" : "the \(device)'s Settings") to ask questions here." }
+    static func notReady(_ device: String = AccountsModel.device) -> String { "The AI built into this \(device) is still getting ready. Try again later." }
+    static func other(_ device: String = AccountsModel.device) -> String { "The AI built into this \(device) does not answer right now. Try again later, or choose another AI in Settings." }
+    static func tooOld(_ device: String = AccountsModel.device) -> String { "The AI built into this \(device) needs \(["Mac": "macOS", "iPhone": "iOS"][device] ?? "iPadOS") 26 or later. Update the \(device), or choose another AI in Settings." }
 }
 
 struct UnavailableBackend: LocalBackend {
@@ -222,10 +231,10 @@ struct FoundationModelsBackend: LocalBackend {
         case .available: return .available
         case .unavailable(let why):
             switch why {
-            case .deviceNotEligible: return .unavailable("This iPad can't run Apple Intelligence.")
-            case .appleIntelligenceNotEnabled: return .unavailable("Turn on Apple Intelligence in Settings to ask questions here.")
-            case .modelNotReady: return .unavailable("The on-device model is still getting ready. Try again later.")
-            @unknown default: return .unavailable("The on-device model is not available.")
+            case .deviceNotEligible: return .unavailable(DeviceAIWords.cannot())
+            case .appleIntelligenceNotEnabled: return .unavailable(DeviceAIWords.off())
+            case .modelNotReady: return .unavailable(DeviceAIWords.notReady())
+            @unknown default: return .unavailable(DeviceAIWords.other())
             }
         }
     }

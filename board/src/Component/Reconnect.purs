@@ -19,7 +19,7 @@ import Prelude
 import Data.Int (pow, toNumber)
 
 -- | How long after the last good round, in ms, a failing board still says "Reconnecting…" (a restart, the Mac waking,
--- | the network moving). Longer than this and it says "Bridge not answering" in red: something is really down.
+-- | the network moving). Longer than this and it says "Your Mac is not answering" in red: something is really down.
 reconnectWindow :: Number
 reconnectWindow = 60000.0
 

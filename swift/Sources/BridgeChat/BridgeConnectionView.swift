@@ -47,7 +47,7 @@ public struct BridgeConnectionView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ProfilesView(profiles: profiles, switched: switched, pairRelay: { pairing = true })
-            if link.paired != nil { roadLine }
+            if link.paired != nil || profiles.roadTrouble == .locked { roadLine }
             if let t = profiles.roadTrouble, t != .addressOnly, !(ThisMac.here && t == .unpaired) { troubleLine(t) }   // Address only says it itself
             else if profiles.active.viaRelay || (link.paired != nil && profiles.liveMode != .direct) { relayLine }
         }
@@ -70,7 +70,7 @@ public struct BridgeConnectionView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier(BridgeChatID.roadPicker)
-            Text(RoadWatch.words(roads.road, mode: profiles.liveMode)).font(.footnote).foregroundStyle(.secondary)
+            Text(RoadWatch.words(roads.road, mode: profiles.liveMode, trouble: profiles.roadTrouble)).font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(BridgeChatID.roadInUse)
         }

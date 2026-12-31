@@ -54,8 +54,8 @@ connState c
       { cls: "reconnecting", label: "Reconnecting…", tip: "The bridge stopped answering (a restart?): trying again; nothing on this page is lost" }
   | c.failures >= 3 =
       { cls: "bad"
-      , label: "Bridge not answering" <> (if c.lastOk > 0.0 then " (data from " <> secondsAgo (c.now - c.lastOk) <> ")" else "")
-      , tip: "The bridge on the Mac is not answering"
+      , label: "Your Mac is not answering" <> (if c.lastOk > 0.0 then " (data from " <> secondsAgo (c.now - c.lastOk) <> ")" else "")
+      , tip: "Your Mac is not answering"
       }
   -- to-do #766: the rows on screen are the ones this device kept; the bridge is being asked for what changed since
   | c.lastOk <= 0.0 && c.kept = { cls: "", label: "Updating…", tip: "Showing what this device kept from last time; asking the bridge for what changed" }
@@ -68,7 +68,7 @@ connState c
       in
         { cls: dotOf c.aiState, label: t.label, tip: t.tip <> checked }
 
--- | The bridge is not answering at all (connState's red "Bridge not answering"): not a refusal, not the first minute's
+-- | The bridge is not answering at all (connState's red "Your Mac is not answering"): not a refusal, not the first minute's
 -- | "Reconnecting…".
 offline :: ConnIn -> Boolean
 offline c =
@@ -96,7 +96,7 @@ relayLine r
   | r.road /= "relay" = ""
   | r.why == "chosen" = "Relay: you picked Relay only in Settings"
   | r.why == "noAddress" = "Relay: no address for this Mac yet"
-  | r.why == "noAnswer" = "Relay: this Mac isn't reachable on " <> netWords r.net
+  | r.why == "noAnswer" = "On the relay: the Mac's own address doesn't answer on " <> netWords r.net
   | otherwise = ""
 
 netWords :: String -> String
@@ -118,9 +118,9 @@ relayTried r
 -- | a choice: said only while nothing answers. Nothing: there is nothing to say (or a browser, or an older app).
 roadFix :: { offline :: Boolean, fix :: String } -> Maybe { title :: String, text :: String, button :: String, key :: String }
 roadFix r = case r.fix of
-  "locked" -> Just { title: "Away from home: not ready", text: "This device could not read what it needs to reach your Mac away from home. That happens while it is locked. Try again. If this stays, restart this device. Your settings are not changed.", button: "Try again", key: r.fix }
-  "unpaired" -> Just { title: "Away from home: not connected", text: "Away from home the app can't reach your Mac any more: this device lost its pairing. On your Mac, open Roundhouse, press \"Pair a device\", then scan the code it shows.", button: "Scan the code", key: r.fix }
-  "addressOnly" | r.offline -> Just { title: "Offline: Address only is chosen", text: "Away from home the app can't reach your Mac by its address. Press \"Use Automatic\": it then works at home and away.", button: "Use Automatic", key: r.fix }
+  "locked" -> Just { title: "Away from home: not ready", text: "This device could not open its saved connection to your Mac, which it needs away from home. That can happen when the app starts while the device is locked. Try again. If this stays, restart this device. Your settings are not changed.", button: "Try again", key: r.fix }
+  "unpaired" -> Just { title: "Away from home: not connected", text: "Away from home the app can't reach your Mac: this device is no longer paired with it. At your Mac, open Roundhouse, press \"Pair a device\", then scan the code it shows.", button: "Scan the code", key: r.fix }
+  "addressOnly" | r.offline -> Just { title: "Offline: Address only is chosen", text: "Away from home the app can't reach your Mac by its address. Press \"Use Automatic\": it then works at home and away. At home now? Then check that your Mac is on and awake.", button: "Use Automatic", key: r.fix }
   _ -> Nothing
 
 -- | The road and host for the label: the app's (its `road` event) when it sent one, else from the live profile (a

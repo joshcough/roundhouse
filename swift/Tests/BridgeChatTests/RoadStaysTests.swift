@@ -117,6 +117,15 @@ final class RoadStaysTests: XCTestCase {
         q.addDirect(name: "Studio", url: "http://studio:8788"); XCTAssertNil(q.roadTrouble, "that one never had a pairing")
     }
 
+    /// He pressed "Forget this Mac": nothing was lost, and nothing asks for the code again.
+    func testAPairingForgottenByATapIsNotCalledLost() throws {
+        let p = try paired(); p.capture()
+        p.link.forgetByTap(); XCTAssertNil(p.roadTrouble)
+        p.capture(); XCTAssertNil(p.roadTrouble); XCTAssertNil(launch().roadTrouble); XCTAssertEqual(p.liveMode, .auto)
+        try p.link.adopt(stored(7)); p.capture(); p.link.forget(); p.capture()
+        XCTAssertEqual(p.roadTrouble, .unpaired, "scanned again, then lost")
+    }
+
     /// Address taken away and given again: Automatic all the way, on the relay while it is the only one.
     func testAnAddressTakenAwayLeavesTheChoice() throws {
         let p = try paired(); p.setRoad(.auto)
@@ -142,7 +151,7 @@ final class RoadStaysTests: XCTestCase {
         func asked() async { m.check(); for _ in 0..<500 where m.health == .asking { try? await Task.sleep(nanoseconds: 10_000_000) } }
         XCTAssertNil(m.roadSays, "Address only is a choice: nothing to say before the Mac is silent")
         await asked()
-        XCTAssertEqual(m.roadSays, .addressOnly); XCTAssertFalse(m.mendRoad()); XCTAssertEqual(p.liveMode, .auto, "his tap")
+        XCTAssertEqual(m.roadSays, .addressOnly); XCTAssertTrue(m.title.contains("can't reach your Mac"), m.title); XCTAssertFalse(m.mendRoad()); XCTAssertEqual(p.liveMode, .auto, "his tap")
         await asked(); XCTAssertNil(m.roadSays)
         p.link.forget(); await asked()
         XCTAssertEqual(m.roadSays, .unpaired); XCTAssertTrue(m.mendRoad(), "the camera opens")

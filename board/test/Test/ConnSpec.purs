@@ -32,8 +32,8 @@ spec = describe "the header's one status light" do
   it "is red when the bridge stops answering, whatever Claude was doing" do
     let c = connState away { failures = 3 }
     c.cls `shouldEqual` "bad"
-    c.label `shouldEqual` "Bridge not answering (data from 1m ago)"
-    (connState away { failures = 3, lastOk = 0.0 }).label `shouldEqual` "Bridge not answering"
+    c.label `shouldEqual` "Your Mac is not answering (data from 1m ago)"
+    (connState away { failures = 3, lastOk = 0.0 }).label `shouldEqual` "Your Mac is not answering"
   it "says Updating… while the rows shown are the ones kept from last time and the first round is not back (to-do #766)" do
     (connState up { lastOk = 0.0 }).label `shouldEqual` "Connecting…"
     (connState up { lastOk = 0.0, kept = true }).label `shouldEqual` "Updating…"
@@ -42,7 +42,7 @@ spec = describe "the header's one status light" do
     let
       red c = do
         c.cls `shouldEqual` "bad"
-        (c.label /= "" && c.label /= "Bridge not answering") `shouldEqual` true
+        (c.label /= "" && c.label /= "Your Mac is not answering") `shouldEqual` true
       gone = up { failures = 5, lastOk = 0.0 } -- polls failing all along: the refusal still wins
     red (connState gone { problem = Just AppToken, native = true })
     (connState gone { problem = Just AppToken, native = true }).label `shouldEqual` "Wrong token: check Settings"
@@ -53,11 +53,11 @@ spec = describe "the header's one status light" do
     (connState gone { problem = Just Refusing }).label `shouldEqual` "Bridge refuses this browser"
     (connState gone { problem = Just Refusing, native = true }).label `shouldEqual` "Bridge refuses the app"
   it "says 'not answering' once the bridge stops answering after a refusal (the refusal no longer explains it)" do
-    (connState away { failures = 3, problem = Just AppToken, native = true, down = true }).label `shouldEqual` "Bridge not answering (data from 1m ago)"
-    (connState away { failures = 3, keyStale = true, down = true }).label `shouldEqual` "Bridge not answering (data from 1m ago)"
+    (connState away { failures = 3, problem = Just AppToken, native = true, down = true }).label `shouldEqual` "Your Mac is not answering (data from 1m ago)"
+    (connState away { failures = 3, keyStale = true, down = true }).label `shouldEqual` "Your Mac is not answering (data from 1m ago)"
   it "is still 'not answering' when the bridge is down and nothing was refused" do
-    (connState away { failures = 3, native = true }).label `shouldEqual` "Bridge not answering (data from 1m ago)"
-    (connState away { failures = 3, keyStale = true, native = true }).label `shouldEqual` "Bridge not answering (data from 1m ago)" -- the app has no key
+    (connState away { failures = 3, native = true }).label `shouldEqual` "Your Mac is not answering (data from 1m ago)"
+    (connState away { failures = 3, keyStale = true, native = true }).label `shouldEqual` "Your Mac is not answering (data from 1m ago)" -- the app has no key
   it "is grey while the first poll is out" do
     (connState up { lastOk = 0.0 }).cls `shouldEqual` ""
     (connState up { lastOk = 0.0 }).label `shouldEqual` "Connecting…"
@@ -77,9 +77,9 @@ spec = describe "the header's one status light" do
     roadWord { offline: true, road: "demo", host: "" } `shouldEqual` "Demo"
   -- to-do #2328: on the relay, why in plain words, and when the app last tried the Mac's address
   it "says why it is on the relay and when it last tried Direct" do
-    relayLine { road: "relay", why: "noAnswer", net: "wifi" } `shouldEqual` "Relay: this Mac isn't reachable on this Wi-Fi"
-    relayLine { road: "relay", why: "noAnswer", net: "cellular" } `shouldEqual` "Relay: this Mac isn't reachable on mobile data"
-    relayLine { road: "relay", why: "noAnswer", net: "" } `shouldEqual` "Relay: this Mac isn't reachable on this network"
+    relayLine { road: "relay", why: "noAnswer", net: "wifi" } `shouldEqual` "On the relay: the Mac's own address doesn't answer on this Wi-Fi"
+    relayLine { road: "relay", why: "noAnswer", net: "cellular" } `shouldEqual` "On the relay: the Mac's own address doesn't answer on mobile data"
+    relayLine { road: "relay", why: "noAnswer", net: "" } `shouldEqual` "On the relay: the Mac's own address doesn't answer on this network"
     relayLine { road: "relay", why: "chosen", net: "wifi" } `shouldEqual` "Relay: you picked Relay only in Settings"
     relayLine { road: "relay", why: "noAddress", net: "wifi" } `shouldEqual` "Relay: no address for this Mac yet"
     relayLine { road: "relay", why: "", net: "" } `shouldEqual` "" -- a browser or an older app: the bare word

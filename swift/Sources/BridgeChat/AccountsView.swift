@@ -80,7 +80,7 @@ public struct AccountsView: View, NightPage {
         VStack(alignment: .leading, spacing: 16) {
             card {
                 let silent: String? = { if case .silent(let w) = model.health { return w }; return nil }()
-                let road = model.roadSays, away = road != nil && model.silence?.kind == .macAway && silent != nil   // then the road is why
+                let road = model.roadSays, away = model.roadIsWhy
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     // the device's own AI knows the app and nothing of the work in it: that is no tick
                     Image(systemName: who == .device ? symbol(.device) : silent == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -653,8 +653,8 @@ private struct RoadRow: View {
             Picker("Road", selection: Binding(get: { profiles.liveMode }, set: { profiles.setRoad($0); NativeRelay.shared.road.reset(); changed() })) {
                 ForEach(RoadMode.allCases, id: \.self) { Text($0.label).tag($0) }
             }
-            .pickerStyle(.segmented).accessibilityIdentifier(BridgeChatID.roadPicker)
-            Text(RoadWatch.words(roads.road, mode: profiles.liveMode)).font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
+            .pickerStyle(.segmented).environment(\.colorScheme, .dark).accessibilityIdentifier(BridgeChatID.roadPicker)   // the page is dark in both
+            Text(RoadWatch.words(roads.road, mode: profiles.liveMode, trouble: profiles.roadTrouble)).font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(BridgeChatID.roadInUse)
         }
     }

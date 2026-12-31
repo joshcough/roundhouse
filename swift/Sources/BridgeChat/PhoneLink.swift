@@ -500,6 +500,9 @@ public final class PhoneLink: ObservableObject {
     }
 
     public func forget() { store.clear(); drop() }
+    /// "Forget this Mac", pressed: nothing was lost, so no line asks for a new code (to-do #4034).
+    public func forgetByTap() { forgotten = true; forget() }
+    var forgotten = false   // until the profile has it (BridgeProfiles.capture)
 
     private func drop() {
         known()

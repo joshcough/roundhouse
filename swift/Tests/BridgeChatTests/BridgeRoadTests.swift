@@ -333,6 +333,7 @@ final class BridgeRoadTests: XCTestCase {
         XCTAssertTrue(RoadWatch.words(.relay, mode: .auto).contains("does not answer on this network"))
         XCTAssertTrue(RoadWatch.words(.direct, mode: .auto).contains("this network reaches it"))
         XCTAssertEqual(RoadWatch.words(.direct, mode: .relay), "Using the relay.")
+        XCTAssertFalse(RoadWatch.words(.relay, mode: .auto, trouble: .locked).contains("Using the relay"), "the pairing cannot be read: the relay is not in use")
         XCTAssertEqual(RoadMode.allCases.map(\.label), ["Automatic", "Address only", "Relay only"])
     }
 }

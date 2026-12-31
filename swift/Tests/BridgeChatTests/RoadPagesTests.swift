@@ -43,7 +43,7 @@ final class RoadPagesTests: XCTestCase {
             let answers = SharedAnswers(accounts: Accounts(store: MemoryAccountsStore(), words: AppWords(app: "One", suite: "Test"), defaults: d), defaults: d, hasMac: { true }, deviceAnswers: { false })
             answers.start(); try answers.choose(.mac)
             let m = AccountsModel(AccountsHost(answers: answers, profiles: p, link: p.link, macConfig: { .fromDefaults(sessionKey: "k", defaults: d) }, deviceTrouble: { "no" }, serves: { _ in "It answers in the chat of this app." }),
-                                  transport: Mac(c == .automatic || c == .atHome))
+                                  transport: Mac(c != .unpaired && c != .addressOnly))
             m.check(); for _ in 0..<500 where m.health == .asking { try await Task.sleep(nanoseconds: 10_000_000) }
             XCTAssertEqual(m.roadSays, want, c.rawValue)
             guard let shots else { continue }

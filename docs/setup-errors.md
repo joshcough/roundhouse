@@ -72,8 +72,8 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 
 | When | What it says | Next | In the code |
 |---|---|---|---|
-| The device was locked when the app started, so its pairing could not be read | This iPhone could not read what it needs to reach your Mac away from home. That happens while it is locked. Try again. If this stays, restart this iPhone. Your settings are not changed. | Try again | `codeUnread` |
-| The pairing was lost, or taken out here or in another app | Away from home the app can't reach your Mac any more: this iPhone lost its connection by code. On your Mac, open Roundhouse, press “Pair a device”, then scan the code it shows. | Scan the code | `codeGone` |
+| The device was locked when the app started, so its pairing could not be read | This iPhone could not open its saved connection to your Mac, which it needs away from home. That can happen when the app starts while the iPhone is locked. Try again. If this stays, restart this iPhone. Your settings are not changed. | Try again | `codeUnread` |
+| The pairing was lost, or taken out here or in another app | Away from home the app can't reach your Mac: this iPhone is no longer paired with it. At your Mac, open Roundhouse, press “Pair a device”, then scan the code it shows. | Scan the code | `codeGone` |
 | The person chose Address only, and the Mac does not answer | “Address only” is chosen here, so away from home the app can't reach your Mac. Press “Use Automatic”: it then works at home and away. | Use Automatic | `addressOnly` |
 
 ## A company's key

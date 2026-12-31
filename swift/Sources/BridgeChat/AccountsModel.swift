@@ -416,6 +416,8 @@ public final class AccountsModel {
         case .addressOnly: return silence?.kind == .macAway && isSilent ? t : nil
         }
     }
+    /// The Mac does not answer, and this is why: it stands in place of the general words for a silent Mac.
+    var roadIsWhy: Bool { roadSays != nil && silence?.kind == .macAway && isSilent }
     /// Its one button. True: the page opens the camera.
     func mendRoad() -> Bool {
         switch roadSays {
@@ -476,6 +478,7 @@ public final class AccountsModel {
     public var title: String {
         let quiet = isSilent, place = host.usesAI ? "here" : "in your other apps"
         if who == .mac, wantsPassword { return host.simple ? "The AI on your computer wants its password" : liveIsThisMac ? "Claude on this Mac wants its password" : "\(otherMac) wants its password" }
+        if who == .mac, roadIsWhy { return "This \(Self.device) can't reach \(host.onMac ? "your other Mac" : "your Mac") right now" }   // not the Mac's fault
         switch who {
         case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers \(place)")
                  : liveIsThisMac ? (quiet ? "Claude on this Mac does not answer right now" : "Claude on this Mac answers \(place)")

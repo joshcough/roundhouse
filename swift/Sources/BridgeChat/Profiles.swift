@@ -15,7 +15,7 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
     public var viaRelay: Bool
     public var pairing: PhoneLink.Stored? { didSet { if pairing != nil || oldValue != nil { hadPairing = true } } }
     /// It was paired through a relay once: with no pairing now, one was lost or taken out, and the app says so (`RoadTrouble`).
-    public private(set) var hadPairing: Bool?
+    public fileprivate(set) var hadPairing: Bool?
     /// Notifications from this bridge on this device (to-do #329; Settings › Profiles). On unless he turned it off: every
     /// profile's bridge keeps pushing, each push labelled with the profile's name.
     public var push: Bool
@@ -232,7 +232,10 @@ public final class BridgeProfiles: ObservableObject {
         p.url = (defaults.string(forKey: Self.urlKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.token = (defaults.string(forKey: Self.tokenKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.viaRelay = defaults.bool(forKey: relayKey)
-        if !link.unread { p.pairing = link.paired }
+        if !link.unread {
+            p.pairing = link.paired
+            if link.forgotten { if link.paired == nil { p.hadPairing = false }; link.forgotten = false }
+        }
         // No choice in the settings is none made there: it never erases the one this profile has (to-do #4034).
         if let r = defaults.string(forKey: RoadMode.key).flatMap(RoadMode.init(rawValue:)) { p.road = r }
         else if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) }
@@ -321,7 +324,7 @@ public final class BridgeProfiles: ObservableObject {
     public var roadTrouble: RoadTrouble? {
         if liveMode == .direct { return link.paired != nil ? .addressOnly : nil }
         if link.unread { return unread || active.hadPairing == true ? .locked : nil }
-        return link.paired == nil && active.hadPairing == true ? .unpaired : nil
+        return link.paired == nil && active.hadPairing == true && !link.forgotten ? .unpaired : nil
     }
 
     /// To-do #1318: the live bridge's answer to "where do you listen on your network?" (GET /v1/status?lan=1 through the

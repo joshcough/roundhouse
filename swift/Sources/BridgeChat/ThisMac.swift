@@ -56,6 +56,8 @@ public enum ThisMac {
 /// Roundhouse belongs in here. An app's own release check can look for them in the build it sells.
 public struct RoundhouseSetUp: Sendable {
     var page: URL
+    /// What it is, for somebody who never heard of it.
+    var what: String { "Roundhouse is our free program for your Mac. It runs there out of sight, takes what you ask in this app to Claude Code, and brings the answer back. It needs your Mac to be on. Your Claude plan pays for the answers, so there is nothing extra to pay." }
     /// What Claude Code is, for somebody who only knows the Claude app, and where to get it. What it needs is what its own pages say
     /// (code.claude.com/docs/en/setup, "Authenticate"); how to install it is theirs to say.
     var claudeCode: String, getClaudeCode: URL
@@ -94,7 +96,7 @@ public struct RoundhouseSetUp: Sendable {
             unknown: "Roundhouse on this Mac is too old for this app, or another program runs where it should be. Claude Code can put it right: " + copy,
             haveIt: "Is Roundhouse on your Mac already? Start at step 3.",
             getIt: "1. On your Mac, open Claude Code. Not there yet? Get it on your Mac, at \(claude).",
-            giveWords: "2. Send the words for Claude Code to your Mac: press \u{201C}Share the words\u{201D} and choose AirDrop, Mail or Notes. On your Mac, paste them in Claude Code. It then sets up Roundhouse, our free program that lets this app ask Claude, and asks before it changes anything.",
+            giveWords: "2. Send the words for Claude Code to your Mac: press \u{201C}Share the words\u{201D} and choose AirDrop, Mail or Notes, or copy them if your Mac uses the same Apple Account. On your Mac, paste them in Claude Code. It then sets up Roundhouse, our free program that lets this app ask Claude, and asks before it changes anything.",
             copiedHere: "Copied. If your Mac uses the same Apple Account, you can paste them there now. If that does not work, press \u{201C}Share the words\u{201D} and send them to your Mac.",
             pair: "3. On your Mac, open the page of Roundhouse: Claude Code opens it for you. Press \u{201C}Pair a device\u{201D} in its Settings, under Connection. It shows a code.\n4. Scan that code here. Claude then answers in this app at home and away.",
             wordsForClaude: { app, device in

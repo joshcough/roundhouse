@@ -1000,6 +1000,9 @@ test("one AI: on a Mac where no session ever listened Claude's answer comes plai
   await new Promise(r => setTimeout(r, 400));
   assert.deepEqual((await inbox()).filter(n => !n.routine).map(n => n.text), ["the quick answer"]);
   assert.equal((await b.get("/v1/status?app=guitar")).aiSeenAt, null);
+  await b.post("/v1/terminal", {text: "why is bar 4 tense?", app: "chat"}, {"x-nr-app": "guitar"}); // another app, in Roundhouse's own conversation
+  const chat = await waitFor(async () => (await b.get("/v1/inbox?app=chat")).notes.find(n => n.quick));
+  assert.equal(chat.text, "the quick answer");
   await b.get("/v1/terminal?app=chat,guitar&since=0&ear=1");
   assert.ok(existsSync(path.join(b.state, "ear.seen")), "a session listened: from now on its absence is said");
 });

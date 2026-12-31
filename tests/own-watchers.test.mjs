@@ -15,6 +15,7 @@ import {watcherAbout} from "../views/watchers.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen, passedSince} from "./helpers/wait.mjs";
 
 const T = Date.parse("2026-12-23T12:00:00Z");
 const HOME = "/Users/someone";
@@ -206,7 +207,7 @@ console.log("WATCHER-RESULT " + JSON.stringify({rows, note: rows.length + " read
 `;
 const FAKE_DISK = `console.log("WATCHER-RESULT " + JSON.stringify({rows: [], note: "fine"}));\n`;
 
-test("bridge: add from the Mac's board, its rows become For You to-dos, edit, off ticks them, a slow one times out while a built-in watcher still runs; the app's board may only switch it", {timeout: 60000}, async t => {
+test("bridge: add from the Mac's board, its rows become For You to-dos, edit, off ticks them, a slow one times out while a built-in watcher still runs; the app's board may only switch it", async t => {
   const tools = tempDir(t, "nr-own-tools-"), dir = tempDir(t, "nr-own-b-"), port = testPort();
   writeFileSync(path.join(tools, "watch-disk.mjs"), FAKE_DISK);
   const script = path.join(tools, "ready.cjs"), rowsFile = path.join(tools, "rows.json");
@@ -221,10 +222,10 @@ test("bridge: add from the Mac's board, its rows become For You to-dos, edit, of
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
   const app = {"x-nr-board": "app", "x-nr-app": "chat", "x-nr-device": "ipad-1"};
-  const until = async (f, ms = 20000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const todos = async () => (await raw(port, "GET", "/v1/todos?all=1")).json.todos || [];
   const entry = id => watchersLoad(path.join(st, "watchers-state.json")).watchers[id] || {};
-  const passDone = async (id, after) => until(() => { const e = entry(id); return e.at > after && !e.pid ? e : null; });
+  const passDone = async (id, after) => until("a pass of " + id, () => { const e = entry(id); return e.at > after && !e.pid ? e : null; });
 
   // AC1: add (Mac's board); it saves to watchers.json and runs a first pass at once
   writeFileSync(rowsFile, JSON.stringify([{key: "DEMO-7", title: "DEMO-7 is no longer blocked", detail: "Moved to Ready for development"}]));
@@ -235,7 +236,7 @@ test("bridge: add from the Mac's board, its rows become For You to-dos, edit, of
   assert.deepEqual(JSON.parse(readFileSync(path.join(st, "watchers.json"), "utf8")).own.map(w => [w.id, w.on]), [[id, true]]);
   await passDone(id, 0);
   // AC2: its rows are For You to-dos; the card shows the run, its note and its output
-  const row = await until(async () => (await todos()).find(x => x.title === "DEMO-7 is no longer blocked"));
+  const row = await until("the row as a to-do", async () => (await todos()).find(x => x.title === "DEMO-7 is no longer blocked"));
   assert.equal(row.kind, "for-you"); assert.equal(row.done, false);
   let card = (await raw(port, "GET", "/v1/watchers/" + id, board)).json;
   assert.deepEqual([card.watcher.state, card.watcher.note, card.watcher.group, card.limitSec, card.settings.command], ["ok", "1 ready", "own", 30, `node ${script} ${rowsFile}`]);
@@ -274,15 +275,22 @@ test("bridge: add from the Mac's board, its rows become For You to-dos, edit, of
   assert.equal(fe.error, "no token");
   card = (await raw(port, "GET", "/v1/watchers/" + fail.json.id, board)).json;
   assert.equal(card.watcher.state, "error"); assert.match(card.passes[0].output, /half/);
+  // a script that ends only when the test lets it: what must happen while one runs cannot lose a race with its time limit
+  const holdScript = path.join(tools, "hold.cjs"), release = path.join(tools, "release");
+  writeFileSync(holdScript, `const fs = require("fs"); setInterval(() => { if (fs.existsSync(process.argv[2])) process.exit(0); }, 50);\n`);
+  const held = await raw(port, "POST", "/v1/watchers/own", board, {name: "Held", command: `node ${holdScript} ${release}`, timeoutSec: 600});
+  assert.equal(held.status, 200, held.text);
+  await until("the held script running", () => entry(held.json.id).pid);
+  const status = await raw(port, "GET", "/v1/status");
+  assert.equal(status.status, 200); assert.ok(entry(held.json.id).pid, "the bridge answers while a script runs");
+  const asked = Date.now();
+  assert.equal((await raw(port, "POST", "/v1/watchers/disk/run", board, {})).status, 200);
+  await until("the built-in disk pass", () => passedSince(entry("disk"), asked));
+  assert.ok(entry(held.json.id).pid, "the built-in watcher ran while your script was still running");
+  writeFileSync(release, "");
+  await passDone(held.json.id, 0);
   const slow = await raw(port, "POST", "/v1/watchers/own", board, {name: "Slow", command: `node -e "console.log('started'); setTimeout(() => {}, 60000)"`, timeoutSec: 5});
   assert.equal(slow.status, 200, slow.text);
-  await until(() => entry(slow.json.id).pid);
-  const t0 = Date.now(), status = await raw(port, "GET", "/v1/status");
-  assert.equal(status.status, 200); assert.ok(Date.now() - t0 < 2000, "the bridge answers while a script runs");
-  const diskAt = entry("disk").at || 0;
-  assert.equal((await raw(port, "POST", "/v1/watchers/disk/run", board, {})).status, 200);
-  await passDone("disk", diskAt);
-  assert.ok(entry(slow.json.id).pid, "the built-in watcher ran while your slow one was still running");
   const se = await passDone(slow.json.id, 0);
   assert.equal(se.error, "ran past its 5 s time limit and was stopped");
   card = (await raw(port, "GET", "/v1/watchers/" + slow.json.id, board)).json;

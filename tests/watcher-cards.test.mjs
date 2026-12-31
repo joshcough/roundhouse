@@ -22,6 +22,7 @@ import {beatActions} from "../tools/live-merge.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen} from "./helpers/wait.mjs";
 
 const T = Date.parse("2026-12-15T12:00:00Z"), MIN = 60000;
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -180,7 +181,7 @@ test("bridge: GET /v1/watchers/<id> serves the card: its settings (the board wor
   const page = await raw(port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
-  const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const card = async (id, h = board) => raw(port, "GET", "/v1/watchers/" + id, h);
 
   assert.equal((await card("nope")).status, 404);
@@ -190,7 +191,7 @@ test("bridge: GET /v1/watchers/<id> serves the card: its settings (the board wor
   assert.equal(c.json.about, undefined, "the words are the board's (views/watchers.mjs)");
   assert.match(watcherAbout("ci", c.json.settings).about, /For Claude to-dos/);
   assert.equal((await raw(port, "POST", "/v1/watchers/ci", board, {on: true, owners: ["me"]})).status, 200);
-  c = await until(async () => { const r = await card("ci"); return r.json.passes.length && r; });
+  c = await until("the first pass on the card", async () => { const r = await card("ci"); return r.json.passes.length && r; });
   const p = c.json.passes[0];
   assert.equal(p.ok, true, JSON.stringify(p)); assert.equal(p.checked, "1 repo watched, 1 read (3 runs)"); assert.equal(p.found, "1 workflow red in me/app");
   assert.equal(p.actions.length, 1); assert.equal(p.actions[0].did, "filed"); assert.equal(p.actions[0].text, "CI failed: me/app CI on main");
@@ -203,12 +204,12 @@ test("bridge: GET /v1/watchers/<id> serves the card: its settings (the board wor
   assert.equal((await hook({event: "spawn", session: "s1", toolUseId: "tu1", description: "Fix me/app CI", agentType: "general-purpose", prompt: "To-do: #" + id, todos: [id]})).status, 200);
   const ag = await hook({event: "start", session: "s1", agentId: "ag1", agentType: "general-purpose"});
   assert.equal(ag.status, 200, ag.text);
-  const work = await until(async () => (await card("ci")).json.todos[id].work);
+  const work = await until("the worker on the card's to-do", async () => (await card("ci")).json.todos[id].work);
   assert.equal(work.label, "Fix me/app CI"); assert.equal(work.state, "running");
   // green again: the next pass ticks it
   writeFileSync(path.join(st, "green"), "");
   assert.equal((await raw(port, "POST", "/v1/watchers/ci/run", board, {})).status, 200);
-  c = await until(async () => { const r = await card("ci"); return r.json.passes.length > 1 && r.json.passes[0].found === "every workflow green" && r; });
+  c = await until("the green pass on the card", async () => { const r = await card("ci"); return r.json.passes.length > 1 && r.json.passes[0].found === "every workflow green" && r; });
   assert.deepEqual(c.json.passes[0].actions.map(a => [a.did, a.todo]), [["ticked", id]]);
   assert.deepEqual(c.json.open, []); assert.equal(c.json.todos[id].done, true);
   // the app's board reads it too (read only)

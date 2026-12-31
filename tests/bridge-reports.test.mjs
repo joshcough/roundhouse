@@ -17,6 +17,7 @@ import {formatRows, wakes} from "../tools/ear-core.mjs";
 import {startBridgeProc, RUN_BRIDGE_PROFILE} from "./helpers/bridge-proc.mjs";
 import {readState} from "./helpers/read-state.mjs";
 import {tempDir} from "./helpers/temp.mjs";
+import {until, gone, passedSince} from "./helpers/wait.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), TOOLS = path.join(HERE, "..", "tools");
 const URL1 = "https://github.com/o/r/pull/1";
@@ -106,20 +107,6 @@ function raw(port, method, p, headers = {}, body) {
     req.on("error", reject); if (data) req.write(data); req.end();
   });
 }
-// Waits for the event itself, with no time limit: these waits used to give a bridge pass 15 s, and a slow runner needs
-// longer with nothing wrong (to-do #3984). It fails when the thing can no longer happen (the bridge B is gone); a wait
-// that hangs says each minute what it waits for.
-const gone = B => B.child.exitCode !== null || B.child.signalCode !== null;
-const until = async (what, fn, B = null) => {
-  const name = () => typeof what === "function" ? what() : what;
-  for (let said = Date.now(); ;) {
-    const dead = !!B && gone(B), v = await fn(); // asked before fn, so what it wrote just before it went still counts
-    if (v) return v;
-    if (dead) throw new Error("the bridge exited, so this never happens: " + name());
-    if (Date.now() - said >= 60000) { said = Date.now(); console.error("still waiting for " + name().split("\n")[0]); }
-    await new Promise(r => setTimeout(r, 100));
-  }
-};
 const view = (n, over = {}) => ({number: n, url: `https://github.com/o/r/pull/${n}`, title: "Change " + n, state: "OPEN", isDraft: false, labels: [], headRefName: "b" + n, headRefOid: "h" + n, mergeable: "MERGEABLE", commits: [{oid: `c${n}aaaa0000`}], ...over});
 
 async function bridge(t, {dir, tools, prs, env = {}}) {
@@ -141,13 +128,13 @@ async function bridge(t, {dir, tools, prs, env = {}}) {
   const read = f => readState(path.join(st, f)); // waits out a file the bridge is in the middle of writing
   const handled = id => ((read("reports.json") || {agents: {}}).agents || {})[id];
   // the bridge records a report before it answers the hand-back, and ends every check it starts (done, wait or woken)
-  const settled = id => { assert.ok(handled(id), id + ": the bridge took no note of its report\n" + B.out()); return until(() => id + " handled\n" + B.out(), () => { const h = handled(id); return h && h.state !== "checking" ? h : null; }, B); };
+  const settled = id => { assert.ok(handled(id), id + ": the bridge took no note of its report\n" + B.out()); return until(() => id + " handled\n" + B.out(), () => { const h = handled(id); return h && h.state !== "checking" ? h : null; }, B.child); };
   const terms = () => ((read("terminal.json") || {}).msgs || []);
   const notes = () => ((read("inbox.json") || {}).notes || []).filter(n => n.from === "bridge");
   const page = await raw(B.port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const mergeState = () => ((read("watchers-state.json") || {watchers: {}}).watchers || {}).merge || {};
-  const runMerge = async () => { const at0 = mergeState().at || 0; const r = await raw(B.port, "POST", "/v1/watchers/merge/run", {"x-board-key": key, "sec-fetch-site": "same-origin"}, {}); assert.equal(r.status, 200, r.text); const done = await until(() => "merge pass\n" + B.out(), () => { const w = mergeState(); return w.at > at0 && !w.pid ? w : null; }, B); assert.ok(!done.error, "merge pass: " + done.error + "\n" + B.out()); return done; };
+  const runMerge = async () => { const asked = Date.now(); const r = await raw(B.port, "POST", "/v1/watchers/merge/run", {"x-board-key": key, "sec-fetch-site": "same-origin"}, {}); assert.equal(r.status, 200, r.text); const done = await until(() => "merge pass\n" + B.out(), () => passedSince(mergeState(), asked), B.child); assert.ok(!done.error, "merge pass: " + done.error + "\n" + B.out()); return done; };
   const todos = async () => (await raw(B.port, "GET", "/v1/todos?all=1")).json.todos || [];
   return {B, st, cli, worker, handled, settled, terms, notes, runMerge, todos, ghFile};
 }
@@ -278,7 +265,7 @@ test("bridge: after a merge to its own repo the bridge updates itself detached, 
   assert.ok(existsSync(marker), "the update script died before it finished (did the group kill take it?)\n" + b.B.out());
   assert.equal(readFileSync(marker, "utf8").trim(), head);
   assert.ok(existsSync(killed), "the script could not kill the bridge's group");
-  await until("the bridge is gone", () => gone(b.B)); // the group kill took the bridge
+  await until("the bridge is gone", () => gone(b.B.child)); // the group kill took the bridge
   const inbox = JSON.parse(readFileSync(path.join(b.st, "inbox.json"), "utf8")).notes.filter(n => n.from === "bridge");
   assert.equal(inbox.length, 1, "the note was written before the restart"); assert.match(inbox[0].text, /^Finished: /);
   assert.equal(JSON.parse(readFileSync(path.join(b.st, "self-update.json"), "utf8")).pending.sha, head);

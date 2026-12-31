@@ -12,6 +12,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {startBridgeProc} from "./helpers/bridge-proc.mjs";
 import {tempDir} from "./helpers/temp.mjs";
+import {until, passedSince} from "./helpers/wait.mjs";
 import {watchersLoad} from "../bridge/watchers.mjs";
 import {watcherAbout} from "../views/watchers.mjs";
 import {formatRows} from "../tools/ear-core.mjs";
@@ -36,7 +37,7 @@ async function bridge(t, rowsOf) {
   symlinkSync(path.join(TOOLS, "watch-work.mjs"), path.join(tools, "watch-work.mjs")); // the real pass; no other watcher can run
   mkdirSync(path.join(dir, "jobs", "state"), {recursive: true});
   writeFileSync(path.join(dir, "jobs", "state", "agents.json"), JSON.stringify({last: 10, agents: rows}));
-  const {port, out} = await startBridgeProc(t, {script: RUN, args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
+  const {child, port, out} = await startBridgeProc(t, {script: RUN, args: ["--jobs-dir", path.join(dir, "jobs"), "--no-claude"],
     env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", NR_TEST_PROFILE: "{}", BRIDGE_WATCHERS_TOOLS: tools, BRIDGE_WATCHERS_TICK_MS: "200", BRIDGE_WATCHERS_GH: path.join(tools, "no-such-gh")}});
   const st = path.join(dir, "jobs", "state"), origin = "http://127.0.0.1:" + port;
   const b = {port, st, out};
@@ -44,8 +45,7 @@ async function bridge(t, rowsOf) {
   b.keyed = async (method, p, body) => { b.key = b.key || (/name="board-key" content="([^"]*)"/.exec((await b.req("GET", "/board/")).text) || [])[1]; return b.req(method, p, {"x-board-key": b.key, "sec-fetch-site": "same-origin", origin, "content-type": "application/json"}, body); };
   b.agent = async id => (await b.req("GET", "/v1/agents")).json.agents.find(a => a.id === id);
   b.terminal = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs; } catch { return []; } };
-  b.until = async (f, ms = 30000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out()); await new Promise(r => setTimeout(r, 100)); } };
-  b.runNow = async () => { const at = (watchersLoad(path.join(st, "watchers-state.json")).watchers.work || {}).at || 0; const r = await b.keyed("POST", "/v1/watchers/work/run", {}); assert.equal(r.status, 200, r.text); await b.until(() => { const e = watchersLoad(path.join(st, "watchers-state.json")).watchers.work; return e && e.at > at && !e.pid; }); return watchersLoad(path.join(st, "watchers-state.json")).watchers.work; };
+  b.runNow = async () => { const asked = Date.now(); const r = await b.keyed("POST", "/v1/watchers/work/run", {}); assert.equal(r.status, 200, r.text); return until(() => "the Work check pass\n" + out(), () => passedSince(watchersLoad(path.join(st, "watchers-state.json")).watchers.work, asked), child); };
   return b;
 }
 const old = Date.now() - 60 * 60 * 1000;

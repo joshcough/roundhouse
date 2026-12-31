@@ -15,6 +15,7 @@ import {watchersLoad} from "../bridge/watchers.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen, passedSince} from "./helpers/wait.mjs";
 
 const T0 = Date.parse("2026-12-16T10:00:00Z");
 const iso = min => new Date(T0 + min * 60000).toISOString();
@@ -178,9 +179,9 @@ test("AC1, AC2, AC4, AC5: the Changes watcher makes a Reviews to-do on the pass 
   const page = await raw(port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
-  const until = async (f, ms = 30000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const entry = () => watchersLoad(path.join(st, "watchers-state.json")).watchers.changes;
-  const runNow = async () => { const was = (entry() || {}).at || 0; const r = await raw(port, "POST", "/v1/watchers/changes/run", board, {}); assert.equal(r.status, 200, r.text); await until(() => { const e = entry(); return e && e.at > was && !e.pid; }); const e = entry(); assert.equal(e.error, undefined, "a good pass:\n" + out); return e; };
+  const runNow = async () => { const asked = Date.now(); const r = await raw(port, "POST", "/v1/watchers/changes/run", board, {}); assert.equal(r.status, 200, r.text); await until("a pass of Changes", () => passedSince(entry(), asked)); const e = entry(); assert.equal(e.error, undefined, "a good pass:\n" + out); return e; };
   const todos = async () => (await raw(port, "GET", "/v1/todos")).json;
   const reviews = async () => (await todos()).todos.filter(x => x.source === "review" && !x.done);
 
@@ -225,7 +226,7 @@ test("AC1, AC2, AC4, AC5: the Changes watcher makes a Reviews to-do on the pass 
   assert.equal((await reviews()).length, 1);
   world({mine: [pr(at(8))], view: {[url]: view(at(8))}, gqlFail: "GraphQL: API rate limit exceeded for user ID 1."});
   assert.equal((await raw(port, "POST", "/v1/watchers/changes/run", board, {})).status, 200);
-  const e = await until(() => { const x = entry(); return x && x.waitUntil && !x.pid ? x : null; });
+  const e = await until("the pass that waits for GitHub's limit", () => { const x = entry(); return x && x.waitUntil && !x.pid ? x : null; });
   assert.equal(e.error, undefined, "a wait, not a failure");
   assert.match(e.wait, /GitHub is limiting us until/);
   assert.equal((await reviews()).length, 1, "a failed read never reads as answered");

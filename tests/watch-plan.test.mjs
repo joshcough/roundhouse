@@ -14,6 +14,7 @@ import {watcherAbout} from "../views/watchers.mjs"; // the board's words (thin b
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen} from "./helpers/wait.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = Date.UTC(2026, 11, 21, 12), JAN = Date.UTC(2027, 0, 1);
@@ -196,7 +197,7 @@ async function bridge(t, f, ...args) {
   });
   const key = (/name="board-key" content="([^"]*)"/.exec((await raw("GET", "/board/")).text) || [])[1];
   const plan = async () => (await raw("GET", "/v1/watchers")).json.watchers.find(w => w.id === "plan");
-  const until = async (f2, ms = 20000) => { const end = Date.now() + ms; for (;;) { const v = await f2(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   return {st, raw, plan, until, board: {"x-board-key": key, "sec-fetch-site": "same-origin"}};
 }
 
@@ -206,11 +207,11 @@ test("bridge without Claude: Plan usage never starts claude until switched on fr
   const no = await B.raw("POST", "/v1/watchers/plan", {}, {on: true});
   assert.equal(no.status, 403, "a script cannot switch it on"); assert.equal((await B.plan()).on, false);
   assert.equal((await B.raw("POST", "/v1/watchers/plan/run", B.board, {})).status, 200);
-  await B.until(async () => (await B.plan()).at);
+  await B.until("the pass of the off watcher", async () => (await B.plan()).at);
   assert.ok(!f.ran(), "off: even Run now starts no claude"); assert.ok(!fs.existsSync(path.join(B.st, "plan-usage.json")));
   const yes = await B.raw("POST", "/v1/watchers/plan", B.board, {on: true});
   assert.equal(yes.status, 200, yes.text); assert.equal(yes.json.settings.claudeOff, true);
-  assert.equal((await B.until(async () => { const w = await B.plan(); return w.note && w; })).note, "This month 40%");
+  assert.equal((await B.until("the usage note", async () => { const w = await B.plan(); return w.note && w; })).note, "This month 40%");
   assert.deepEqual(f.got().stdin.split("\n").filter(Boolean).map(l => JSON.parse(l)), [REQUEST], "the usage question only");
   assert.equal(readUsage(B.st).windows.spend_limit.used, 40);
   fs.rmSync(path.join(f.dir, "got.json"), {force: true});

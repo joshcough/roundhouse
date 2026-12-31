@@ -15,6 +15,7 @@ import {watcherScheduler, watcherHistoryAdd, watcherHistoryLoad, watcherPass, wa
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen} from "./helpers/wait.mjs";
 
 const T = Date.parse("2026-12-17T12:00:00Z");
 const RUN = new URL("./helpers/run-bridge-profile.mjs", import.meta.url).pathname;
@@ -193,23 +194,23 @@ test("bridge: the sheet serves the running pass live (elapsed, limit, output wit
   const page = await raw(port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
-  const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const card = async () => raw(port, "GET", "/v1/watchers/ci", board);
 
   let c = await card();
   assert.equal(c.json.limitSec, 600); assert.equal(c.json.live, undefined);
   assert.equal((await raw(port, "POST", "/v1/watchers/ci/run", board, {})).status, 200);
-  c = await until(async () => { const r = await card(); return r.json.live && /Authorization/.test(r.json.live.output) && /starting/.test(r.json.live.output) && r; });
+  c = await until("the running pass and its output on the card", async () => { const r = await card(); return r.json.live && /Authorization/.test(r.json.live.output) && /starting/.test(r.json.live.output) && r; });
   assert.equal(c.json.watcher.state, "running");
   const l = c.json.live;
-  assert.equal(l.limitSec, 600); assert.ok(l.elapsedMs >= 0 && l.elapsedMs < 15000); assert.ok(l.startedAt > 0);
+  assert.equal(l.limitSec, 600); assert.ok(l.elapsedMs >= 0 && l.elapsedMs <= Date.now() - l.startedAt); assert.ok(l.startedAt > 0);
   assert.ok(!l.output.includes("s3cret-value-from-env"), l.output); assert.ok(!l.output.includes("abcdefghijklmnop0123"), l.output);
   assert.match(l.output, /starting with \[redacted\]/);
   // the app's board reads it too (read only)
   const app = await raw(port, "GET", "/v1/watchers/ci", {"x-nr-board": "app", "x-nr-app": "chat"});
   assert.ok(app.json.live && !app.json.live.output.includes("s3cret"));
   writeFileSync(path.join(st, "go"), "");
-  c = await until(async () => { const r = await card(); return !r.json.live && r.json.passes.length && r; });
+  c = await until("the pass kept on the card", async () => { const r = await card(); return !r.json.live && r.json.passes.length && r; });
   const p = c.json.passes[0];
   assert.equal(p.ok, true); assert.equal(p.found, "every workflow green");
   assert.match(p.output, /starting with \[redacted\]/); assert.match(p.output, /all green/); assert.ok(!p.output.includes("WATCHER-SUMMARY"));

@@ -18,6 +18,7 @@ import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {pairedApp} from "./helpers/app-key.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen} from "./helpers/wait.mjs";
 
 const st = (ref, o = {}) => ({ref, title: "Story " + ref, url: "https://github.com/" + ref.replace("#", "/issues/"), open: true, trusted: true, rank: null, createdAt: "2026-12-01T00:00:00Z", why: "Because.", criteria: [{id: "AC1", text: "It works", done: false}], blockedBy: [], blocks: [], prs: [], ...o});
 const post = stories => ({repos: [{repo: "o/a"}], order: {ref: "o/a#1", url: "https://github.com/o/a/issues/1"}, stories, errors: []});
@@ -112,7 +113,7 @@ async function bridge(t, f) {
   stopFirst(t, child);
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
-  const until = async (what, fn, ms = 30000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) assert.fail("timed out waiting for " + what + "\n" + out); await sleep(100); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const passes = async () => (await raw(port, "GET", "/v1/watchers/stories")).json.passes || [];
   const runPass = async () => { const asked = Date.now(); const r = await raw(port, "POST", "/v1/watchers/stories/run", {}, {}); assert.equal(r.status, 200, r.text); await until("a pass started after the ask", async () => (await passes()).some(p => p.startedAt >= asked)); };
   return {port, state: path.join(dir, "jobs", "state"), out: () => out, until, runPass};

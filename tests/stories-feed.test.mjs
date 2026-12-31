@@ -24,6 +24,7 @@ import {FAKE, seedState, issue} from "./helpers/fake-gh-stories.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen} from "./helpers/wait.mjs";
 
 const st = (ref, o = {}) => ({ref, title: "Story " + ref, url: "https://github.com/" + ref.replace("#", "/issues/"), open: true, trusted: true, rank: null, createdAt: "2026-12-01T00:00:00Z", why: "Because.", criteria: [{id: "AC1", text: "It works", done: false, dropped: false}], notes: "", other: [], flags: [], format: false, blockedBy: [], blocks: [], prs: [], ...o});
 const post = (stories, o = {}) => ({repos: [{repo: "o/a"}, {repo: "o/b", private: true}], order: {ref: "o/b#1", url: "https://github.com/o/b/issues/1"}, stories, errors: [], ...o});
@@ -335,7 +336,7 @@ async function bridge(t, f) {
   let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
   await bridgeUp(child, () => out);
   const state = path.join(dir, "jobs", "state");
-  const until = async (what, fn, ms = 30000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) assert.fail("timed out waiting for " + what + "\n" + out); await sleep(100); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const msgs = () => { try { return JSON.parse(fs.readFileSync(path.join(state, "terminal.json"), "utf8")).msgs; } catch { return []; } };
   const passes = async () => (await raw(port, "GET", "/v1/watchers/stories")).json.passes || [];
   // run the watcher's pass now and wait until a pass that started after the ask is over (one already running when we

@@ -41,6 +41,14 @@ final class OfflineTests: XCTestCase {
         XCTAssertFalse(m.offline)       // this URL has never answered: could be a wrong address, not a lost VPN
     }
 
+    func testTheDotIsGreenOnlyWhenTheMacAnswered() async {
+        let t = Switchable(); t.down = true
+        let m = make(t)
+        XCTAssertEqual(AIBadge.color(m.monitor), .gray); await m.monitor.tick(); XCTAssertEqual(AIBadge.color(m.monitor), .gray, "never answered")
+        t.down = false; await m.monitor.tick(); XCTAssertEqual(AIBadge.color(m.monitor), .green)
+        t.down = true; await m.monitor.tick(); XCTAssertEqual(AIBadge.color(m.monitor), .red)
+    }
+
     func testOfflineThenOnlineClearsTheBanner() async {
         let t = Switchable()
         let m = make(t)

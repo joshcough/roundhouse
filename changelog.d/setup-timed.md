@@ -1,0 +1,2 @@
+- Set-up of the AI chat: an address typed for a Mac that is set up already asks "the same Mac at a new address?" instead of making a second, unpaired one; a scan that is cut off leaves no empty entry.
+- Set-up of the AI chat: no green tick before the Mac or the AI server has answered; an iPad or iPhone that knows its Mac by address alone is told what pairing adds; plainer words ("Look for Roundhouse again", "Your Macs" instead of "Profiles").

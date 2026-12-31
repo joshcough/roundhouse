@@ -12,7 +12,7 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | This Mac is connected, and Roundhouse is not running any more | Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude Code can start it: press “Copy the words for Claude Code” and paste them in Claude Code on this Mac. | Copy the words for Claude Code | `thisMacStopped` |
 | An old Roundhouse or another program answers there | Roundhouse on this Mac is too old for this app, or another program runs where it should be. Claude Code can put it right: press “Copy the words for Claude Code” and paste them in Claude Code on this Mac. | Copy the words for Claude Code | `thisMacUnknown` |
 | Roundhouse was set up without Claude for apps | Roundhouse runs on this Mac, but it does not let Claude answer apps yet. Claude Code can switch that on: press “Copy the words for Claude Code” and paste them in Claude Code on this Mac. | Copy the words for Claude Code | `thisMacClaudeOff` |
-| “Look again” found nothing | Roundhouse is still not running on this Mac. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too. | Look for Roundhouse again | `thisMacStillAbsent` |
+| “Look for Roundhouse again” found nothing | Roundhouse is still not running on this Mac. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too. | Look for Roundhouse again | `thisMacStillAbsent` |
 
 ## An address that was typed
 

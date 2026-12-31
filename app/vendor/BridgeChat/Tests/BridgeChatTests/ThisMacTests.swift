@@ -60,12 +60,12 @@ final class ThisMacTests: XCTestCase {
         XCTAssertEqual(p.here, .absent); XCTAssertFalse(p.offersThisMac); XCTAssertTrue(p.line(.mac).contains("Roundhouse, our free program"))
         p.tap(.mac); XCTAssertEqual(p.settingUp, .mac, "its steps open")
         await p.useThisMac(); XCTAssertEqual(p.trouble, SetUpError.thisMacSilent.words); XCTAssertNil(p.who)
-        let r = RoundhouseSetUp.standard(), say = r.wordsForClaude("One"); XCTAssertFalse(say.contains("--port"), "a new install takes the right one by itself"); XCTAssertTrue(say.contains(r.page.absoluteString)); XCTAssertTrue(say.contains("ask me before you change anything"))
+        let r = RoundhouseSetUp.standard(), say = r.wordsForClaude("One", nil); XCTAssertFalse(say.contains("--port"), "a new install takes the right one by itself"); XCTAssertTrue(say.contains(r.page.absoluteString)); XCTAssertTrue(say.contains("ask me before you change anything"))
         await p.lookHere(again: true); XCTAssertTrue(p.lookedInVain); XCTAssertFalse(p.lookingAgain)
         net.runs = true; await p.lookHere(); XCTAssertTrue(p.offersThisMac)
         net.models = #"{"data":[]}"#; await p.useThisMac(); XCTAssertEqual(p.trouble, r.noClaude); XCTAssertNil(p.who)
         // set up without Claude for apps: it says so, no "It is ready", and the words for Claude ask for it
-        XCTAssertTrue(p.claudeIsOff); XCTAssertFalse(p.line(.mac).contains("It is ready")); XCTAssertTrue(r.noClaude.contains("does not answer apps")); XCTAssertTrue(say.contains("Let it answer my apps"))
+        XCTAssertTrue(p.claudeIsOff); XCTAssertFalse(p.line(.mac).contains("It is ready")); XCTAssertTrue(r.noClaude.contains("does not let Claude answer apps")); XCTAssertTrue(say.contains("Let it answer my apps"))
         // something else on that port is no Roundhouse
         net.other = true; await p.lookHere(); XCTAssertEqual(p.here, .unknown)
         net.other = false; net.models = #"{"data":[{"id":"claude-code-sonnet"}]}"#; await p.lookHere(); await p.useThisMac(); XCTAssertEqual(p.who, .mac); XCTAssertFalse(p.claudeIsOff)
@@ -90,7 +90,7 @@ final class ThisMacTests: XCTestCase {
     func testAPasswordIsAskedForAndKept() async {
         net.password = "made-up"
         let p = page(); await p.lookHere(); await p.useThisMac()
-        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac)); XCTAssertEqual(p.trouble, "It wants a password. Type it here to connect. You don't know it? Ask Claude on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}")
+        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac)); XCTAssertEqual(p.trouble, "Type the password of Roundhouse to connect. It is not the one you log in to the Mac with. You don't know it? Ask Claude Code on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}")
         await p.useThisMac(password: "made-up"); XCTAssertEqual(p.who, .mac); XCTAssertEqual(profiles.active.token, "made-up")
         profiles.addDirect(name: "Office", url: "http://office:8788"); await p.lookHere()
         await p.useThisMac(); XCTAssertTrue(p.liveIsThisMac); XCTAssertEqual(profiles.active.token, "made-up", "a second click does not lose it"); XCTAssertNil(p.trouble)
@@ -98,7 +98,7 @@ final class ThisMacTests: XCTestCase {
 
     func testATypedAddressThatDoesNotAnswerSpeaksOfRoundhouse() async {
         let p = page(); await p.lookHere(); XCTAssertTrue(p.thisMacCard)
-        for (typed, say) in [("hello", "An address looks like http://"), ("127.0.0.1:9999", "on this Mac. Ask Claude"), ("192.168.1.250:8788", "same Wi-Fi as this one")] {
+        for (typed, say) in [("hello", "An address looks like http://"), ("127.0.0.1:9999", "on this Mac. Ask Claude Code"), ("192.168.1.250:8788", "same Wi-Fi as this one")] {
             await p.connect(address: typed, password: "", mac: true)
             XCTAssertTrue(p.trouble?.contains(say) == true, p.trouble ?? "nothing said"); XCTAssertFalse(p.trouble?.contains("server") == true)
         }
@@ -117,7 +117,7 @@ final class ThisMacTests: XCTestCase {
         }
         XCTAssertEqual(net.asked, [])
         let p = page(onMac: false)
-        XCTAssertEqual(p.name(.mac), "Claude on my Mac"); XCTAssertTrue(p.line(.mac).contains("It needs Claude and Roundhouse"))
+        XCTAssertEqual(p.name(.mac), "Claude on my Mac"); XCTAssertTrue(p.line(.mac).contains("It needs Claude Code and Roundhouse"))
         await p.connect(address: "http://127.0.0.1:8788", password: ""); XCTAssertEqual(p.title, "Claude on your Mac answers here")
     }
 
@@ -126,7 +126,7 @@ final class ThisMacTests: XCTestCase {
         net.other = true
         let p = page(), r = RoundhouseSetUp.standard(); await p.lookHere()
         XCTAssertEqual(p.here, .unknown); XCTAssertFalse(p.offersThisMac); XCTAssertFalse(p.line(.mac).contains("not running"))
-        p.tap(.mac); XCTAssertEqual(p.settingUp, .mac); XCTAssertTrue(r.unknown.contains("old Roundhouse")); XCTAssertTrue(r.wordsForClaude("One").contains("update it, start it"))
+        p.tap(.mac); XCTAssertEqual(p.settingUp, .mac); XCTAssertTrue(r.unknown.contains("too old for this app")); XCTAssertTrue(r.wordsForClaude("One", nil).contains("update it, start it"))
         // it looks right, and then does not answer as this app knows it
         net.other = false; net.status = 404; await p.lookHere(); await p.useThisMac()
         XCTAssertEqual(p.problem, .thisMacUnknown(r.unknown)); XCTAssertNil(p.who)
@@ -165,6 +165,27 @@ final class ThisMacTests: XCTestCase {
         let p = page(); await p.lookHere(); await p.useThisMac(); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac))
         await p.useThisMac(password: "nonsense"); XCTAssertEqual(p.problem, .wrongPassword(whose: .thisMac)); XCTAssertNil(p.who)
         await p.connect(address: "127.0.0.1:8788", password: "", mac: true); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac))
+    }
+
+    func testTheConnectedMacSaysOneSentenceAboutItsPassword() async {
+        let p = page(); await p.lookHere(); await p.useThisMac(); await settle(p)
+        net.password = "made-up"; p.check(); await settle(p)
+        XCTAssertEqual(p.silence, .wantsPassword(whose: .thisMac)); XCTAssertFalse(p.refusedPassword)
+        p.givePassword("nonsense"); await settle(p)
+        XCTAssertEqual(p.silence, .wrongPassword(whose: .thisMac)); XCTAssertEqual(p.health, .silent(SetUpError.wrongPassword(whose: .thisMac).words)); XCTAssertTrue(p.refusedPassword)
+        p.check(quiet: true); try? await Task.sleep(nanoseconds: 100_000_000); XCTAssertEqual(p.silence, .wrongPassword(whose: .thisMac), "the page's own look does not take it back")
+        p.givePassword("made-up"); await settle(p); XCTAssertEqual(p.health, .answers); XCTAssertFalse(p.refusedPassword)
+    }
+
+    /// Somebody with only the Claude app: what Claude Code is, that a free plan is not enough, and where to get it.
+    func testClaudeCodeIsExplainedAndLinked() {
+        let r = RoundhouseSetUp.standard()
+        for w in ["not the chat in the Claude app", "paid Claude plan", "not with the free one"] { XCTAssertTrue(r.claudeCode.contains(w), w) }
+        XCTAssertEqual(r.getClaudeCode.absoluteString, "https://claude.com/product/claude-code"); XCTAssertTrue(r.getIt.contains("claude.com/product/claude-code"), "it is typed on the Mac")
+        // on an iPad or iPhone the steps stand in order, and the words ask for the pairing too
+        XCTAssertTrue(r.getIt.hasPrefix("1.")); XCTAssertTrue(r.giveWords.hasPrefix("2.")); XCTAssertTrue(r.pair.hasPrefix("3.")); XCTAssertTrue(r.pair.contains("\n4. Scan"))
+        let here = r.wordsForClaude("One", nil), there = r.wordsForClaude("One", "iPad")
+        XCTAssertFalse(here.contains("Pair a device")); XCTAssertTrue(there.contains("I use One on my iPad")); XCTAssertTrue(there.contains("Pair a device")); XCTAssertTrue(there.contains("ask me before you change anything"))
     }
 }
 

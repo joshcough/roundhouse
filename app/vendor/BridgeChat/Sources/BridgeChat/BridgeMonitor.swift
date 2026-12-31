@@ -105,6 +105,8 @@ public final class BridgeMonitor {
     public static let statusEveryOffline: TimeInterval = 1
     public static let statusTimeoutOffline: TimeInterval = 3
     public static let statusTimeout: TimeInterval = 8
+    /// While the Mac refuses the password: a look now and then, so one that went silent or took its password off is noticed.
+    public static let haltEvery: TimeInterval = 10
     public static let inboxEvery: TimeInterval = 60
     public static let inboxEveryFast: TimeInterval = 5
     public static let fastWindow: TimeInterval = 15 * 60
@@ -128,6 +130,7 @@ public final class BridgeMonitor {
     @ObservationIgnored private var statusNo: String?      // a bridge URL that answered 404 on /v1/status
     @ObservationIgnored private var inboxNo: String?
     @ObservationIgnored private var haltedFor: String?     // URL + token the 401 was for
+    @ObservationIgnored private var haltAskedAt: Date?
     @ObservationIgnored private var lastStatusAt: Date?
     @ObservationIgnored private var lastInboxAt: Date?
     /// Every status look is numbered; an answer older than one already taken is dropped (a look stuck on a dead path
@@ -178,7 +181,8 @@ public final class BridgeMonitor {
     var fastPolling: Bool { fastUntil.map { clock() < $0 } ?? false }
 
     /// Forget 404 and 401 verdicts; the next poll asks again.
-    public func rearm() { statusNo = nil; inboxNo = nil; haltedFor = nil; halt = nil }
+    public func rearm() { statusNo = nil; inboxNo = nil; unhalt() }
+    private func unhalt() { haltedFor = nil; haltAskedAt = nil; if halt != nil { halt = nil } }
 
     private func tag(_ c: BridgeClient) -> String { c.config.baseURL.absoluteString + "|" + (c.config.token ?? "") }
 
@@ -195,6 +199,7 @@ public final class BridgeMonitor {
     /// The network path changed (Wi-Fi back, VPN up): look at once, without waiting for the loop or a look stuck on the old path.
     public func networkChanged() {
         guard active, !neverPolls else { return }
+        haltAskedAt = nil
         Task { await tick() }
     }
 
@@ -204,7 +209,11 @@ public final class BridgeMonitor {
         settle(c)
         lastStatusAt = clock()
         defer { onTick?() }
-        guard statusNo == nil, halt == nil else { return }
+        guard statusNo == nil else { return }
+        if halt != nil {   // a refused password is not sent at every look, but the Mac is not forgotten either
+            if let h = haltAskedAt, clock().timeIntervalSince(h) < Self.haltEvery { return }
+            haltAskedAt = clock()
+        }
         let url = c.config.baseURL.absoluteString
         let seen = !c.config.noBridge && defaults.string(forKey: Self.bridgeSeenKey) == url
         if takesTerminal != seen, !(seen && caps.bridge) { takesTerminal = seen }   // before the answer: a slow or absent Mac hides nothing
@@ -235,18 +244,20 @@ public final class BridgeMonitor {
             if who == BridgePush.shared.liveProfile { await BridgePush.shared.tick(c, wanted: !s.asks.isEmpty || !s.cards.isEmpty || panelVisible, canPush: s.push) }
             if let a = s.activity { BridgePush.shared.onActivity?(a) }   // story #325: the Live Activity and the widgets
             defaults.set(url, forKey: Self.bridgeSeenKey)
+            unhalt()
             setOffline(false)
         } catch BridgeError.http(404, _) {
             guard seq > tickTaken else { return }
             tickTaken = seq
             statusNo = url
             takesTerminal = false
+            unhalt()
             caps = Caps(); now = nil; recent = []; quota = nil; aiLive = nil; aiState = nil; aiText = nil; aiSeenAt = nil; asks = []; questions = []; deployUntil = nil; deployHeld = false
             setOffline(false)
         } catch BridgeError.http(401, _) {
             guard seq > tickTaken else { return }
             tickTaken = seq
-            halt = .token; haltedFor = tag(c)
+            halt = .token; haltedFor = tag(c); haltAskedAt = clock()
             setOffline(false)
         } catch is CancellationError {
             // The app went to the background mid-poll (`active = false`): no verdict; the next foreground asks again.
@@ -255,7 +266,9 @@ public final class BridgeMonitor {
             tickTaken = seq
             // Unreachable right now: keep the Terminal tab and the last numbers; messages queue on the Mac.
             caps.terminalLive = false; caps.deskLive = false
-            if let e = error as? BridgeError, e == .unreachable || e == .timeout, defaults.string(forKey: Self.bridgeSeenKey) == url { setOffline(true) }
+            guard let e = error as? BridgeError, e == .unreachable || e == .timeout else { return }
+            // it asked for its password before, so it is there on other days: now it is silent, and no password would help
+            if halt != nil { unhalt(); setOffline(true) } else if defaults.string(forKey: Self.bridgeSeenKey) == url { setOffline(true) }
         }
     }
 
@@ -411,7 +424,7 @@ public final class BridgeMonitor {
         let box: Inbox
         do { box = try await c.inbox(since: stored ?? 0) }
         catch BridgeError.http(404, _) { inboxNo = c.config.baseURL.absoluteString; return }
-        catch BridgeError.http(401, _) { halt = .token; haltedFor = tag(c); return }
+        catch BridgeError.http(401, _) { halt = .token; haltedFor = tag(c); haltAskedAt = clock(); return }
         catch { return }
         if !box.ticks.isEmpty { onTicks?(box.ticks) }
         var notes = box.notes.filter { !$0.text.isEmpty }

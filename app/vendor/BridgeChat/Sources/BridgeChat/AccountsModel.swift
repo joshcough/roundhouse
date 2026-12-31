@@ -388,7 +388,8 @@ public final class AccountsModel {
         if !quiet { health = .asking }
         Task { [weak self, transport] in
             let client = transport.map { BridgeClient(config: cfg, transport: $0) } ?? BridgeClient(config: cfg)
-            let now: Health, ids: [String]
+            var now: Health
+            let ids: [String]
             var why: SetUpError?
             var locked = false
             do {
@@ -397,8 +398,10 @@ public final class AccountsModel {
             }
             catch { ids = []; locked = w == .mac && (error as? BridgeError)?.wantsPassword == true; let e = Self.silent(w!, error as? BridgeError ?? .unreachable, cfg, simple: self?.host.simple == true, thisMac: self?.liveIsThisMac == true, setUp: self?.host.roundhouse); why = e; now = .silent(e.words) }
             guard let self, self.ask == n else { return }
+            let refused = locked && (quiet ? self.refusedPassword : self.gavePassword)   // the one sentence about the password says it was wrong
+            if refused, case .wantsPassword(let whose)? = why { let e = SetUpError.wrongPassword(whose: whose); why = e; now = .silent(e.words) }
             self.health = now; self.silence = why; self.wantsPassword = locked
-            if !quiet { self.refusedPassword = locked && self.gavePassword; self.gavePassword = false } else if !locked { self.refusedPassword = false }
+            self.refusedPassword = refused; if !quiet { self.gavePassword = false }
             if w == .server { self.models = OwnServer.talking(ids) }
         }
     }
@@ -477,8 +480,8 @@ public final class AccountsModel {
     private var otherMac: String { host.onMac ? "Your other Mac" : "Your Mac" }
     public var title: String {
         let quiet = isSilent, place = host.usesAI ? "here" : "in your other apps"
-        if who == .mac, wantsPassword { return host.simple ? "The AI on your computer wants its password" : liveIsThisMac ? "Claude on this Mac wants its password" : "\(otherMac) wants its password" }
-        if who == .mac, roadIsWhy { return "This \(Self.device) can't reach \(host.onMac ? "your other Mac" : "your Mac") right now" }   // not the Mac's fault
+        if who == .mac, wantsPassword { return host.simple ? "The AI on your computer wants its password" : liveIsThisMac ? "Roundhouse on this Mac wants its password" : "Roundhouse on \(host.onMac ? "your other Mac" : "your Mac") wants its password" }
+        if who == .mac, roadIsWhy { return roadSays == .unpaired ? "This \(Self.device) is no longer paired with your Mac" : "This \(Self.device) can't reach \(host.onMac ? "your other Mac" : "your Mac") right now" }   // not the Mac's fault
         switch who {
         case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers \(place)")
                  : liveIsThisMac ? (quiet ? "Claude on this Mac does not answer right now" : "Claude on this Mac answers \(place)")
@@ -515,14 +518,14 @@ public final class AccountsModel {
     public func line(_ w: Answerer) -> String {
         switch w {
         case .mac where host.onMac && !hasMac:
-            let plan = "Nothing extra to pay: it uses the Claude plan you already have."
+            let plan = "Nothing extra to pay when you have a paid Claude plan."
             switch here {
             case .looking: return plan + " Looking for it on this Mac\u{2026}"
             case .runs: return (problem != nil || asksPassword ? "" : "It is ready. ") + plan
             case .unknown: return plan + " Something on this Mac has to be put right first."
             case .absent: return plan + " It needs Roundhouse, our free program, which is not running on this Mac."
             }
-        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). Nothing extra to pay: it uses your own Claude plan." : "Nothing extra to pay: it uses the Claude plan you already have. It needs Claude and Roundhouse, our free program, running on your Mac."
+        case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). Nothing extra to pay: it uses your own Claude plan." : "Nothing extra to pay when you have a paid Claude plan. It needs Claude Code and Roundhouse, our free program, on your Mac."
         case .server:
             if let s = accounts.server { return (s.name == OwnServer.unnamed ? "It is connected, with " : "\(s.name), with ") + "\(s.model)." }
             if host.simple, hasMac { return "Your computer is connected." }

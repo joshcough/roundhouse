@@ -512,7 +512,9 @@ struct AIWindowContent: View {
 
     @ViewBuilder private var offlineBanner: some View {
         if model.offline && !model.localActive {
-            VStack(alignment: .leading, spacing: 4) {
+            // low (docked, over the keyboard): the way to the settings beside the words, not under them
+            let row = BannerRoom.tight(panelHeight) ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            row {
                 Text("The AI does not answer right now. Your message will wait.")
                     .scaledFont(size: 17, weight: .semibold).foregroundStyle(.black).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -522,7 +524,7 @@ struct AIWindowContent: View {
                         HStack(spacing: 6) { Text("AI settings"); Image(systemName: "chevron.right").font(.footnote.weight(.bold)).accessibilityHidden(true) }
                             .scaledFont(size: 17, weight: .bold).foregroundStyle(.black).frame(minHeight: 44).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityIdentifier(BridgeChatID.offlineSettings)
+                    .buttonStyle(.plain).fixedSize().accessibilityIdentifier(BridgeChatID.offlineSettings)
                 }
             }
                 .padding(10).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
@@ -580,16 +582,27 @@ struct AIWindowContent: View {
     }
     /// The Mac answers only with its password: said over the chat, with the way to the box for it.
     private var passwordLine: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(BridgeError.http(401, nil).words, systemImage: "exclamationmark.triangle.fill").scaledFont(size: 17)
-                .lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier(BridgeChatID.passwordWanted)
-            if let open = model.host.openAccounts ?? model.host.serverSettings ?? (showsSettings ? { showSettings = true } : nil) {
-                Button("Open Settings") { open() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.passwordOpen)
-            }
+        let open = model.host.openAccounts ?? model.host.serverSettings ?? (showsSettings ? { showSettings = true } : nil)
+        return banner(short: "Your AI wants its password.", open == nil ? BridgeError.http(401, nil).words : "Your AI wants its password before it answers.", id: BridgeChatID.passwordWanted, open: open)
+            .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+    }
+    /// In a low window there is no room for a banner and the whole greeting. "Ask me anything" waits then: nobody answers yet.
+    private var bannerAlone: Bool { BannerRoom.tight(panelHeight) && (model.monitor.halt == .token || model.offline && !model.localActive) }
+    /// A docked chat over the keyboard has room for one line of it: the words get short and the button stands beside them.
+    @ViewBuilder private func banner(short: String, _ long: String, id: String, open: (() -> Void)?) -> some View {
+        let label = Label(BannerRoom.tight(panelHeight) ? short : long, systemImage: "exclamationmark.triangle.fill").scaledFont(size: 17).accessibilityIdentifier(id)
+        let button = open.map { go in Button("AI settings") { go() }.buttonStyle(NightButton()).accessibilityIdentifier(BridgeChatID.passwordOpen) }
+        let tall = VStack(alignment: .leading, spacing: 8) {
+            label.lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            button
         }
-        .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        if BannerRoom.tight(panelHeight) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { label.fixedSize(); Spacer(minLength: 0); button }
+                tall
+            }
+        } else { tall }
     }
 
     private static let termModels = [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable")]
@@ -792,7 +805,7 @@ struct AIWindowContent: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier(BridgeChatID.showEarlier)
                     }
-                    if msgs.isEmpty || (tab == .terminal && model.earlierDeskShown && model.terminal.messages.isEmpty), let g = model.host.greeting(tab) {
+                    if msgs.isEmpty || (tab == .terminal && model.earlierDeskShown && model.terminal.messages.isEmpty), !bannerAlone, let g = model.host.greeting(tab) {
                         if web {
                             Text(g).scaledFont(size: 17).padding(14).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(theme.noteBubble ?? Color.clear, in: RoundedRectangle(cornerRadius: 12))

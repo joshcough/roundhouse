@@ -29,7 +29,7 @@ public struct PhoneApprovalsView: View {
                 Section("Pairing") {
                     Text("Type this code into the window on your Mac:").font(.callout)
                     Text(code).font(.system(.largeTitle, design: .monospaced)).captureSecret().accessibilityIdentifier("phone.code")
-                    Text("This page goes on by itself when the Mac agrees.").font(.footnote).foregroundStyle(.secondary)
+                    Text("This page goes on by itself when the Mac agrees. No window on your Mac? Press \u{201C}Pair a device\u{201D} there again, then scan the new code.").font(.footnote).foregroundStyle(.secondary)
                     Button("Cancel and scan again") { link.cancelPairing() }.accessibilityIdentifier("phone.cancelPairing")
                 }
             } else if let p = link.paired {
@@ -47,7 +47,7 @@ public struct PhoneApprovalsView: View {
                 } }
             }
             if let n = openNote { Text(n).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("phone.openNote") }
-            if let e = error ?? (link.note.isEmpty ? nil : link.note) { Label(e, systemImage: "exclamationmark.triangle.fill").font(.callout).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("phone.trouble") }
+            if let e = link.pairingTrouble ?? error ?? (link.note.isEmpty ? nil : link.note) { Label(e, systemImage: "exclamationmark.triangle.fill").font(.callout).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("phone.trouble") }
         }
         .navigationTitle(link.paired == nil ? "Connect to your Mac" : "Device approvals")
         .task { while !Task.isCancelled { await link.refresh(); try? await Task.sleep(nanoseconds: 5_000_000_000) } }

@@ -274,7 +274,7 @@ final class TerminalChatTests: XCTestCase {
         let (tc, _, dir) = make(t)
         let out = await tc.send("hello")
         guard case .failed(let words) = out else { return XCTFail("should have failed") }
-        XCTAssertTrue(words.contains("503"))
+        XCTAssertTrue(words.hasSuffix("could not do that: busy"), words)
         XCTAssertTrue(tc.messages.isEmpty)
         XCTAssertTrue(ChatStore(directory: dir, sessionKey: "app-a-terminal").messages.isEmpty)
     }

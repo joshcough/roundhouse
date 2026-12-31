@@ -1,0 +1,8 @@
+- Setting up who answers in an app: every error is in one list (docs/setup-errors.md), in plain words with the next step, and a test keeps the list complete.
+- An app on a Mac says so when an old Roundhouse or another program answers where Roundhouse should be, and gives the words for Claude to put it right.
+- A wrong password is called wrong. A password that an AI server asks for later has its own button.
+- iPad and iPhone: a scanned code that the Mac never agreed to ends after 5 minutes and says what to do; "Open Settings" stands where the camera or the local network was refused.
+- The Mac's own windows for connecting an app or a device speak of Roundhouse, in plain words.
+- Set-up: what this device would not keep or remove is said with "Try again" and without a code number; a removal that failed was not said at all. 127.0.0.1 typed as a Mac's address on an iPad speaks of the Mac, not of LM Studio. The card stays open when Roundhouse stops just then.
+- BridgeChat: the shared AI key goes with the object that brought it, so a key saved later is never lost to one that is gone.
+- Tests: the idle board's made-up day has its "Yesterday" note already; from midnight to 5 (UTC on GitHub) it arrived during the count and failed it.

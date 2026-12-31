@@ -99,6 +99,13 @@ public enum AIConnect {
     static let serverInUseKey = "aiServerInUse"
     /// The person picked who answers outside the settings page (the chat's menu, a key that was just tested).
     nonisolated(unsafe) static var picked: (@MainActor (Answerer) -> Void)?
+    /// Whose `sharedKey`, `server` and `picked` these are. They go with it: a key saved into the place of an owner that is gone
+    /// would never be read again, and every send would say "No AI is connected yet".
+    nonisolated(unsafe) static var owner: ObjectIdentifier?
+    static func ownerGone(_ id: ObjectIdentifier) {
+        guard owner == id else { return }
+        owner = nil; sharedKey = nil; server = nil; picked = nil
+    }
     /// A pick in the chat's own menu. The app writes its model itself.
     @MainActor public static func pick(_ who: Answerer) { setInUse(who == .key); picked?(who) }
     static var currentKey: String? { sharedKey.map(\.key) ?? (try? keyStore.get()) }

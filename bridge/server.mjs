@@ -5229,7 +5229,7 @@ async function pairRoute(req, res) {
   if (!confirmOk()) { refusedLog(`app key refused (429): more than ${CONFIRMS_PER_MIN} confirmations a minute`); return json(res, 429, {error: {message: `slow down: at most ${CONFIRMS_PER_MIN} Mac confirmations a minute`}}); }
   confirmOpen = "pair:" + device;
   let allowed = false;
-  try { allowed = await runConfirm(pairText(who), {runner: CONFIRM_RUNNER, title: "Claude bridge: let an app act as you?"}); } finally { confirmOpen = null; }
+  try { allowed = await runConfirm(pairText(who), {runner: CONFIRM_RUNNER, title: "Roundhouse: may this app act for you?"}); } finally { confirmOpen = null; }
   if (allowed) return issue("Mac confirmation");
   pairDenied.set(device, Date.now() + PAIR_DENY_MS);
   console.log(`app key refused (403): ${app} on device ${device}: not allowed in the Mac dialog`);

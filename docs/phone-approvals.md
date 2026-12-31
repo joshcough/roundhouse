@@ -159,8 +159,8 @@ ran), so nothing could answer from any network. Now:
   once when it sees the Mac slept (a timer tick 30 s late). The app replaces its socket at once when the network changes
   (Wi-Fi to cellular, NWPathMonitor) and pings it when the app comes back to the front. The pong is no longer logged as
   "could not be read: not JSON" (that was the 3 lines every 45 s, one per paired device).
-- **The app says which road failed.** The strip under the board shows "Reconnecting to the relay…" while a new socket is
-  on its way, "Can't reach the relay (<host>): <no internet / DNS / TLS / refused / its answer>" when a post fails, and
+- **The app says which road failed.** The strip under the board shows "Connecting to your Mac again…" while a new socket is
+  on its way, "Your Mac can't be reached from here: <why, and what to do> (<host>: <DNS / TLS / refused / its answer>)" when a post fails, and
   "The relay answers, but the Mac does not: it may be asleep or off, or its bridge stopped" when a call was taken by the
   relay and never answered. Other apps show the same line under their relay profile (BridgeConnectionView).
 - **Nothing old is run late.** Every envelope is signed as it is sent (a "slow down" retry resends within seconds), and a

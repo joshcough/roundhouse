@@ -84,7 +84,7 @@ public final class ConnectAIModel {
         case .pastePicked: m.provider = provider
         case .testing: m.provider = provider; m.key = "sk-test-not-real"; m.set(.testing, Self.testingWords)
         case .works: m.provider = provider; m.saved = provider; m.connected = provider; m.set(.works, Self.worksWords(provider, model))
-        case .failed: m.provider = provider; m.key = "sk-test-not-real"; m.set(.failed, provider.words(status: 401, message: nil))
+        case .failed: m.provider = provider; m.key = "sk-test-not-real"; m.fail(.companySays(provider, .http(401, nil)))
         case .connected: m.provider = provider; m.saved = provider; m.connected = provider
         case .removeQuestion: m.provider = provider; m.saved = provider; m.connected = provider; m.confirmingRemove = true
         }
@@ -101,6 +101,7 @@ public final class ConnectAIModel {
     public var showsConnectedCard: Bool { connected != nil && result != .works }
 
     private func set(_ r: ConnectResult, _ words: String) { result = r; status = words }
+    private func fail(_ e: SetUpError) { set(.failed, e.words) }
 
     /// The saved key belongs to the company picked now.
     public var hasSavedKey: Bool { provider != nil && saved == provider }
@@ -126,26 +127,26 @@ public final class ConnectAIModel {
     /// Test and save: asks the company for its models with the pasted key (or the saved one), picks one, and only then saves
     /// the key and uses it. One line either way; a refused key is never saved.
     public func test() async {
-        guard let p = provider else { set(.failed, "Pick the company first."); return }
+        guard let p = provider else { fail(.noCompany); return }
         let typed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         let k = typed.isEmpty ? (saved == p ? AIConnect.currentKey : nil) : typed
-        guard let k, !k.isEmpty else { set(.failed, "Paste the key first."); return }
+        guard let k, !k.isEmpty else { fail(.noKey); return }
         set(.testing, Self.testingWords)
         let cfg = AIConnect.config(for: p, key: k, model: "", base: nil)
         let client = transport.map { BridgeClient(config: cfg, transport: $0) } ?? BridgeClient(config: cfg)
         do {
             let ids = try await client.models()
             let pick = p.pick(ids, saved: saved == p ? AIConnect.model : nil)
-            guard !pick.isEmpty else { set(.failed, "\(p.name) lists no models for this key."); return }
+            guard !pick.isEmpty else { fail(.noModels(p)); return }
             do { try AIConnect.save(p, key: k, model: pick) }
-            catch { set(.failed, "The key was not saved: \(error.localizedDescription)"); return }
+            catch { fail(.notSaved(error)); return }
             key = ""   // never kept in the view once it is in the Keychain
             connected = p; saved = p
             set(.works, Self.worksWords(p, pick))
         } catch let e as BridgeError {
-            set(.failed, e.words(for: p))
+            fail(.companySays(p, e))
         } catch {
-            set(.failed, BridgeError.unreachable.words(for: p))
+            fail(.companySays(p, .unreachable))
         }
     }
 
@@ -155,7 +156,7 @@ public final class ConnectAIModel {
     /// The question's "Remove key".
     public func remove() {
         confirmingRemove = false
-        do { try AIConnect.disconnect() } catch { set(.failed, "The key was not removed: \(error.localizedDescription)"); return }
+        do { try AIConnect.disconnect() } catch { fail(.notRemoved(error)); return }
         connected = nil; saved = nil; key = ""
         set(.removed, Self.removedWords)
     }

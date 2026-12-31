@@ -11,11 +11,23 @@ public enum OwnServer {
     }
     /// Why it did not work, in words with the next step in them.
     public struct Trouble: Error, Equatable {
-        public let words: String
+        let error: SetUpError
+        public var words: String { error.words }
         /// Nothing answered at all.
         var silent = false
         var wantsPassword = false
+        /// It answered, with a fault of its own.
+        var broken = false
     }
+
+    /// On an iPad or iPhone 127.0.0.1 is the device itself. A simulator's is the Mac it runs on, which its walks use (a test of the words sets this).
+    nonisolated(unsafe) static var loopbackIsThisDevice: Bool = {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return !ThisMac.here
+        #endif
+    }()
 
     static let lmStudioPort = 1234, ollamaPort = 11434
 
@@ -31,15 +43,13 @@ public enum OwnServer {
     }
 
     /// An address that cannot work from here, said before anything is sent.
-    static func problem(_ u: URL) -> String? {
+    static func problem(_ u: URL) -> SetUpError? {
         let host = (u.host ?? "").lowercased()
-        #if !targetEnvironment(simulator)
-        if !ThisMac.here, (host == "localhost" || host == "::1" || host.hasPrefix("127.")) {   // on a Mac the AI runs on this very machine
-            return "\(host) is this device itself. In LM Studio, turn on \u{201C}Serve on Local Network\u{201D}: it then shows an address that starts with 192.168 or 10."
+        if loopbackIsThisDevice, (host == "localhost" || host == "::1" || host.hasPrefix("127.")) {   // on a Mac the AI runs on this very machine
+            return .ownDevice(host, mac: false)
         }
-        #endif
         if u.scheme?.lowercased() == "http", !isLocal(host) {
-            return "An address outside your own network has to start with https://."
+            return .needsHTTPS
         }
         return nil
     }
@@ -62,8 +72,8 @@ public enum OwnServer {
     /// Asks every likely address at once; the first in order that answers wins.
     static func find(_ typed: String, password: String, transport: ChatTransport? = nil) async -> Result<Found, Trouble> {
         let all = addresses(typed)
-        guard let first = all.first else { return .failure(Trouble(words: "Type the address your computer shows, like http://192.168.1.20:1234.")) }
-        if let p = problem(first) { return .failure(Trouble(words: p)) }
+        guard let first = all.first else { return .failure(Trouble(error: .noAddress(mac: false))) }
+        if let p = problem(first) { return .failure(Trouble(error: p)) }
         let answers = await withTaskGroup(of: (Int, Result<[String], BridgeError>).self) { group in
             for (i, u) in all.enumerated() {
                 group.addTask {
@@ -83,7 +93,7 @@ public enum OwnServer {
             }
         }
         let e = worst?.1 ?? .unreachable
-        return .failure(Trouble(words: trouble(worst?.0 ?? first, e), silent: e == .unreachable || e == .timeout, wantsPassword: e.wantsPassword))
+        return .failure(Trouble(error: trouble(worst?.0 ?? first, e, typed: !password.isEmpty), silent: e == .unreachable || e == .timeout, wantsPassword: e.wantsPassword, broken: e.isFault))
     }
 
     /// The model to use: the likeliest that really answers a small question, of at most four. nil: none does.
@@ -112,17 +122,17 @@ public enum OwnServer {
         }
     }
 
-    static func trouble(_ u: URL, _ e: BridgeError) -> String {
+    static func trouble(_ u: URL, _ e: BridgeError, typed: Bool = false) -> SetUpError {
         switch e {
-        case .http(401, _), .http(403, _): return "It wants a password. Type it here and try again."
-        case .http(let s, _): return "Something answers there, but it is no AI server (error \(s)). Check the address: the program shows it."
-        case .badResponse: return "Something answers there, but it is no AI server. Check the address: the program shows it."
-        case _ where ThisMac.here && ThisMac.isLoopback(u): return "Nothing answers at \(u.host ?? "")\(u.port.map { ":\($0)" } ?? "") on this Mac. Is that program open here, with its server switched on? Then try again."
-        default: return "Nothing answers at \(u.host ?? "that address"). Is the server switched on there, and is this device on the same Wi-Fi? If you were just asked about your local network, choose Allow and try again."
+        case .http(401, _), .http(403, _): return typed ? .wrongPassword(whose: .server) : .wantsPassword(whose: .server)
+        case .http, .badResponse: return .noServerThere
+        case _ where ThisMac.here && ThisMac.isLoopback(u): return .silentServerHere("\(u.host ?? "")\(u.port.map { ":\($0)" } ?? "")")
+        default: return .silentServer(u.host ?? "that address", onMac: ThisMac.here)
         }
     }
 }
 
 extension BridgeError {
+    var isFault: Bool { if case .http(let c, _) = self { return c >= 500 }; return false }
     var wantsPassword: Bool { if case .http(let c, _) = self { return c == 401 || c == 403 }; return false }
 }

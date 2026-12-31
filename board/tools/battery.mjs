@@ -20,6 +20,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {launch} from "./shots.mjs";
 import {pngOf} from "./seed.mjs";
+import {dayKey} from "../../bridge/decisions.mjs";
 
 const RUN = fileURLToPath(new URL("../../tests/helpers/run-bridge.mjs", import.meta.url));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -51,7 +52,8 @@ export function writeState(dir, {typing = false} = {}, now = Date.now()) {
   put("agents.json", {last: 100, agents, young: 0, spawns: 1, made: 1, archived: 0});
   const todos = [];
   for (let i = 1; i <= 300; i++) todos.push({id: i, title: "To-do " + i + ": " + words(i).slice(0, 60), kind: i % 9 ? "for-claude" : "for-you", created: now - i * 30 * min, done: i > 180, rev: i, detail: words(i), why: words(i).slice(0, 120), priority: i % 5 ? "normal" : "high", steps: ["Look", "Build"], ...(i > 180 ? {doneAt: now - i * min, doneBy: "claude"} : {})});
-  put("todos.json", {last: 300, next: 301, decisionsSince: 0, todos});
+  // today's "Yesterday: 60 decisions" note is out already: from midnight to 5 these rows ended yesterday, and the note, unread, kept a timer going
+  put("todos.json", {last: 300, next: 301, decisionsSince: 0, digestDay: dayKey(now), todos});
   const changes = [];
   for (let i = 1; i <= 110; i++) changes.push({id: "acme/app#" + i, title: "Change " + i + ": " + words(i).slice(0, 50), state: i > 97 ? "open" : "merged", ref: "#" + i, repo: "acme/app", url: "https://github.com/acme/app/pull/" + i, pipeline: i % 4 ? "success" : "running", created: now - i * 60 * min, updated: now - i * 50 * min, rev: i, ...(i > 97 ? {} : {endedAt: now - i * 40 * min})});
   put("changes.json", {last: 110, changes, swept: now, checkedAt: now, hidden: {}});

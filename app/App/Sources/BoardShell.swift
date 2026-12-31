@@ -884,7 +884,7 @@ struct BoardShellView: View {
     /// The strip's relay line (to-do #402): the trouble's own words, else "Reconnecting…" while a new listener is on its way.
     static func relayWords(trouble: String?, reconnecting: Bool) -> String? {
         if let t = trouble { return t }
-        return reconnecting ? "Reconnecting to the relay…" : nil
+        return reconnecting ? "Connecting to your Mac again…" : nil
     }
 
     /// What the strip under the board shows (to-do #2251). On an iPhone with the keyboard up the strip (Via relay and the

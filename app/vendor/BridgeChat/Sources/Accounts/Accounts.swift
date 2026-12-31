@@ -226,20 +226,20 @@ public final class Accounts {
 
     // MARK: the self-check
 
-    /// One line for a dev build's Settings: "Shared place: ready, 3 accounts". In a keychain store it also writes, reads
+    /// One line for a dev build's Settings: "Shared sign-ins: ready, 3 accounts". In a keychain store it also writes, reads
     /// and removes a made-up item. It never names or shows an account.
     public func selfCheck() -> String {
         reload()
-        if case .privateOnly(let why) = state { return "Shared place: not used. " + why }
+        if case .privateOnly(let why) = state { return "Shared sign-ins: not used. " + why }
         do { try attempt { try ($0 as? KeychainAccountsStore)?.check() } }
-        catch AccountsError.locked { return "Shared place: not readable now" }
-        catch { return "Shared place: check failed. " + ((error as? AccountsError)?.errorDescription ?? "") }
+        catch AccountsError.locked { return "Shared sign-ins: not readable now" }
+        catch { return "Shared sign-ins: check failed. " + ((error as? AccountsError).map { ($0.errorDescription ?? "") + ($0.code.map { " (Code \($0))" } ?? "") } ?? "") }
         switch state {
-        case .privateOnly(let why): return "Shared place: not used. " + why
-        case .lockedForNow: return "Shared place: not readable now"
+        case .privateOnly(let why): return "Shared sign-ins: not used. " + why
+        case .lockedForNow: return "Shared sign-ins: not readable now"
         case .ready:
             let n = (ai == nil ? 0 : 1) + (github == nil ? 0 : 1) + (server == nil ? 0 : 1) + macs.macs.count
-            return "Shared place: ready, \(n) account\(n == 1 ? "" : "s")" + (unreadable.isEmpty ? "" : ", \(unreadable.count) not readable by this version")
+            return "Shared sign-ins: ready, \(n) account\(n == 1 ? "" : "s")" + (unreadable.isEmpty ? "" : ", \(unreadable.count) not readable by this version")
         }
     }
 }

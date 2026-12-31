@@ -31,6 +31,10 @@ public struct AccountsView: View, NightPage {
     enum Question: Equatable { case mac(UUID), server, key, everything }
 
     public init(_ model: AccountsModel, extras: @escaping (Answerer) -> AnyView? = { _ in nil }) { _model = State(initialValue: model); self.extras = extras }
+    /// The page as it is after somebody opened a fold and typed: a test draws it so.
+    init(_ model: AccountsModel, typed address: String, password: String = "", byAddress: Bool, details: Bool = false) {
+        self.init(model); _address = State(initialValue: address); _password = State(initialValue: password); _typing = State(initialValue: byAddress); _details = State(initialValue: details)
+    }
 
     public var body: some View {
         _ = AIConnectStamp.shared.n
@@ -83,15 +87,17 @@ public struct AccountsView: View, NightPage {
                 }
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
                 if who == .key { words("You pay the company for what you use.") }
-                if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that. No window? Then you are ready.") }
+                if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that: the chat works either way. No window? Then you are ready.") }
                 if who == .mac, silent != nil, model.offersThisMac { words("Claude can also answer from this Mac.") }
                 if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
+                if model.settingUp == nil, !model.adding, !others { troubleLine }   // something in Details could not be saved or removed
                 if who == .mac, silent != nil, model.wantsPassword { passwordBox }
                 flow {
                     if silent != nil {
                         if who == .mac, model.offersThisMac { useThisMacButton }
-                        if !model.wantsPassword { Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again) }
-                        if who == .mac, model.liveIsThisMac, !model.wantsPassword { copyButton(.primary) }
+                        if model.silence?.step == .typePassword { Button(SetUpError.Step.typePassword.rawValue) { serverAgain(password: true) }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(AccountsID.typePassword) }
+                        else if !model.wantsPassword { Button("Try again") { model.check() }.buttonStyle(NightButton(kind: model.silence?.kind == .macBroken ? .primary : .secondary)).accessibilityIdentifier(AccountsID.again) }
+                        if who == .mac, model.liveIsThisMac, model.silence?.step == .copyWords { copyButton(.primary) }
                     } else if let open = model.host.openChat {
                         Button(who == .device ? "Ask about the app" : "Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
                     }
@@ -103,6 +109,11 @@ public struct AccountsView: View, NightPage {
                 fold("Details", $details, id: AccountsID.details) { detail(who) }
             }
         }
+    }
+
+    /// The AI server's address and password again, under Details.
+    private func serverAgain(password asks: Bool) {
+        details = true; others = false; address = model.answers.accounts.server?.address ?? ""; password = ""; model.asksPassword = asks; model.change()
     }
 
     /// The Mac in use wants its password: the box is right there.
@@ -209,7 +220,7 @@ public struct AccountsView: View, NightPage {
     }
 
     private var useThisMacButton: some View {
-        Button { Task { await model.useThisMac(password: password) } } label: { Text(model.joining ? "Connecting\u{2026}" : "Use this Mac") }
+        Button { Task { await model.useThisMac(password: password) } } label: { Text(model.joining ? "Connecting\u{2026}" : model.problem?.kind == .macBroken ? "Try again" : "Use this Mac") }
             .buttonStyle(NightButton(kind: typing || model.claudeIsOff ? .secondary : .primary)).disabled(model.working).accessibilityIdentifier(AccountsID.useThisMac)
     }
 
@@ -235,6 +246,7 @@ public struct AccountsView: View, NightPage {
                 if model.claudeIsOff, copied, let r = model.host.roundhouse { words(r.pastedAgain) }
             case .looking: HStack(spacing: 10) { ProgressView(); words("Looking for Roundhouse on this Mac\u{2026}") }
             case .absent:
+                if saysHere { troubleLine }
                 if let r = model.host.roundhouse { words(r.steps) }
                 flow {
                     copyButton(typing ? .secondary : .primary)
@@ -242,7 +254,15 @@ public struct AccountsView: View, NightPage {
                     if let r = model.host.roundhouse { Link("What is Roundhouse?", destination: r.page).buttonStyle(NightButton()) }
                 }
                 if copied, let r = model.host.roundhouse { words(r.pasted) }
-                if model.lookedInVain { words("Still not running. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too.").accessibilityIdentifier(AccountsID.lookAgain + ".said") }
+                if model.lookedInVain { words(SetUpError.thisMacStillAbsent.words).accessibilityIdentifier(AccountsID.lookAgain + ".said") }
+            case .unknown:
+                if saysHere { troubleLine }
+                if let r = model.host.roundhouse { warning(r.unknown).accessibilityIdentifier(AccountsID.unknownHere) }
+                flow {
+                    copyButton(typing ? .secondary : .primary)
+                    Button(model.lookingAgain ? "Looking\u{2026}" : "Look again") { Task { await model.lookHere(again: true) } }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.lookAgain)
+                }
+                if copied, let r = model.host.roundhouse { words(r.pasted) }
             }
         }
         fold(model.wantsThisMac ? "Another Mac, or another address" : "Type its address", $typing, id: AccountsID.typeAddress) {
@@ -252,8 +272,10 @@ public struct AccountsView: View, NightPage {
             connect(mac: true)
             if address.isEmpty { words("Type the address first.") }
         }
-        if model.settingUp != .server, typing || !(model.wantsThisMac && model.here == .runs) { troubleLine }
+        if model.settingUp != .server, typing || !(model.wantsThisMac && (model.here == .runs || saysHere)) { troubleLine }
     }
+    /// Roundhouse on this Mac stopped just then: that is said on top, with "Look again" under it, not under "Another Mac".
+    private var saysHere: Bool { model.problem == .thisMacSilent && !typing }
 
     @ViewBuilder private var macSetUp: some View {
         if model.host.onMac { thisMacSetUp } else { otherMacSetUp }
@@ -265,6 +287,10 @@ public struct AccountsView: View, NightPage {
             Button("Scan the code") { model.scanStarts(); scanning = true }.buttonStyle(NightButton(kind: typing ? .secondary : .primary)).accessibilityIdentifier(AccountsID.scan)
         }
         #endif
+        if let r = model.host.roundhouse {
+            words(r.elsewhere)
+            Link("What is Roundhouse?", destination: r.page).buttonStyle(NightButton())
+        }
         fold("Type its address instead", $typing, id: AccountsID.typeAddress) {
             addressBox("Your Mac's address", example: "http://192.168.1.20:8788")
             secret("Its password, if it has one")
@@ -321,11 +347,16 @@ public struct AccountsView: View, NightPage {
         }
     }
     @ViewBuilder private var troubleLine: some View {
-        if let t = model.trouble {
-            Label { Text(t).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }
-                .font(.body).accessibilityElement(children: .combine).accessibilityIdentifier(AccountsID.trouble)
-                .id(AccountsID.trouble).preference(key: AccountsTroubleKey.self, value: t)
+        if let p = model.problem {
+            warning(p.words).accessibilityIdentifier(AccountsID.trouble)
+                .id(AccountsID.trouble).preference(key: AccountsTroubleKey.self, value: p.words)
+            if p.step == .openSettings { OpenSettingsButton() }
+            if p.kind == .notSaved || p.kind == .notRemoved, p.step == .tryAgain { Button(SetUpError.Step.tryAgain.rawValue) { model.tryAgain() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again + ".saving") }
         }
+    }
+    private func warning(_ t: String) -> some View {
+        Label { Text(t).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }
+            .font(.body).accessibilityElement(children: .combine)
     }
 
     private var different: some View {
@@ -409,7 +440,7 @@ public struct AccountsView: View, NightPage {
                 Button("Cancel") { model.keepAddress() }.buttonStyle(NightButton())
             }
             else { flow {
-                Button("Change the address\u{2026}") { others = false; address = s.address; password = ""; model.asksPassword = false; model.change() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.change)
+                Button("Change the address\u{2026}") { serverAgain(password: false) }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.change)
                 Button("Forget\u{2026}") { question = .server }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.forget) } }
         }
     }
@@ -515,6 +546,19 @@ public struct AccountsView: View, NightPage {
     }
 }
 
+/// The device's Settings, at this app's own page: the camera and the local network are allowed there.
+private struct OpenSettingsButton: View {
+    #if os(iOS)
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        Button(SetUpError.Step.openSettings.rawValue) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }
+            .buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.openSettings)
+    }
+    #else
+    var body: some View { EmptyView() }
+    #endif
+}
+
 /// What went wrong while setting one up: the page around this one scrolls to it (`AccountsID.trouble`).
 public struct AccountsTroubleKey: PreferenceKey {
     public static let defaultValue: String? = nil
@@ -541,12 +585,13 @@ extension View {
 
 #if canImport(UIKit)
 /// "Scan the code": the camera at once, the code to type at the Mac after it, and it closes by itself when the Mac agreed.
-private struct ScanSheet: View {
+struct ScanSheet: View {
     @ObservedObject var link: PhoneLink
     @Environment(\.dismiss) private var dismiss
-    @State private var trouble: String?
+    @State var trouble: String?   // of the last scan
     @State private var attempt = 0
-    private var noCamera: Bool { QRScanner.ScannerController.camera() == nil || [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) }
+    @State private var looks = 0   // the person can say no to the camera while this is open
+    private var noCamera: Bool { _ = looks; return QRScanner.ScannerController.camera() == nil || [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) }
 
     var body: some View {
         NavigationStack {
@@ -556,11 +601,13 @@ private struct ScanSheet: View {
                         Text("Type this code into the window on your Mac:").font(.body)
                         Text(code).font(.system(.largeTitle, design: .monospaced)).captureSecret().accessibilityIdentifier("phone.code")
                         Text("This closes by itself when the Mac agrees.").font(.body).foregroundStyle(Night.dim)
+                        Text("No window on your Mac, or did you close it? Press \u{201C}Pair a device\u{201D} there again, then scan the new code.").font(.body).foregroundStyle(Night.dim)
                         Button("Scan again") { link.cancelPairing(); attempt += 1 }.buttonStyle(NightButton()).accessibilityIdentifier("phone.cancelPairing")
-                    } else {
+                    } else if trouble != SetUpError.noCodes(AccountsModel.device).words {   // then the camera is no help
                         Text("On your Mac, open Roundhouse and press \u{201C}Pair a device\u{201D}. Then hold the camera over the code it shows.").font(.body)
                         if noCamera {
-                            Text("The camera is not available. Allow it for this app in the \(AccountsModel.device)\u{2019}s Settings, or go back and type the Mac\u{2019}s address instead.").font(.body).foregroundStyle(Night.dim)
+                            Text(SetUpError.noCamera(AccountsModel.device).words).font(.body)
+                            OpenSettingsButton()
                         } else {
                             QRScanner { text in
                                 Task {
@@ -570,7 +617,9 @@ private struct ScanSheet: View {
                             }
                             .id(attempt).frame(height: 380).clipShape(RoundedRectangle(cornerRadius: 12)).accessibilityLabel("The camera").accessibilityIdentifier("phone.camera")
                         }
-                        if let t = trouble { Label(t, systemImage: "exclamationmark.triangle.fill").font(.body) }
+                    }
+                    if let t = link.pairingTrouble ?? trouble {
+                        Label { Text(t).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Night.warn) }.font(.body).accessibilityIdentifier("phone.trouble")
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -582,7 +631,7 @@ private struct ScanSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if link.pairingCode != nil { link.cancelPairing() }; dismiss() }.frame(minHeight: 44).accessibilityIdentifier(BridgeChatID.relayPairDone) } }
         }
         .foregroundStyle(Night.text).tint(Night.accentText).preferredColorScheme(.dark).presentationBackground(Night.bg)
-        .task { while !Task.isCancelled { await link.refresh(); try? await Task.sleep(nanoseconds: 2_000_000_000) } }
+        .task { while !Task.isCancelled { await link.refresh(); looks += 1; try? await Task.sleep(nanoseconds: 2_000_000_000) } }
         .onChange(of: link.paired) { _, p in if p != nil { dismiss() } }
     }
 }
@@ -622,7 +671,7 @@ extension View {
 public enum AccountsID {
     public static let page = "accounts.page", title = "accounts.title", serves = "accounts.serves", again = "accounts.again", openChat = "accounts.openChat"
     public static let others = "accounts.others", advanced = "accounts.advanced", change = "accounts.change", details = "accounts.details", sharing = "accounts.sharing", different = "accounts.different"
-    public static let scan = "accounts.scan", useThisMac = "accounts.useThisMac", copyWords = "accounts.copyWords", lookAgain = "accounts.lookAgain", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password", macPassword = "accounts.macPassword"
+    public static let scan = "accounts.scan", useThisMac = "accounts.useThisMac", copyWords = "accounts.copyWords", lookAgain = "accounts.lookAgain", unknownHere = "accounts.unknownHere", openSettings = "accounts.openSettings", typePassword = "accounts.typePassword", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password", macPassword = "accounts.macPassword"
     public static let connect = "accounts.connect", trouble = "accounts.trouble", forget = "accounts.forget", question = "accounts.question", yes = "accounts.yes"
     public static let note = "accounts.note", noteOpen = "accounts.note.open", noteClose = "accounts.note.close"
     public static let gitHub = "accounts.gitHub", signOut = "accounts.signOut"

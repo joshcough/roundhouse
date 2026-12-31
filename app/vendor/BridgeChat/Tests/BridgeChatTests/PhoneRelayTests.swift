@@ -428,6 +428,7 @@ private class FakeRelay: RelayTransport, @unchecked Sendable {
     var busy = 0
     /// An error every post throws now (no network, DNS, TLS), or nil.
     var failPost: (() -> Error?)?
+    var failPoll: (() -> Error?)?
     func post(_ topic: String, _ body: String) async throws {
         if let e = failPost?() { throw e }
         if busy > 0 { busy -= 1; throw PhoneRelay.Failure.relay(429) }
@@ -435,6 +436,7 @@ private class FakeRelay: RelayTransport, @unchecked Sendable {
     }
     func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? { nil }
     func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] {
+        if let e = failPoll?() { throw e }
         let all = (topics[topic] ?? []).enumerated().map { (id: String(format: "m%06d", $0.offset + 1), message: $0.element) }
         return since.hasPrefix("m") ? all.filter { $0.id > since } : all
     }
@@ -447,6 +449,26 @@ private final class MemoryStore: PhoneLinkStore {
 }
 
 extension PhoneRelayTests {
+    /// nr#195: a Mac that said no, or never saw the code, sends nothing: the wait ends, and the page says what to do.
+    @MainActor
+    func testACodeThatRanOutSaysSo() async throws {
+        let relay = FakeRelay(); var now = Date(), offline = false
+        relay.failPoll = { offline ? URLError(.notConnectedToInternet) : nil }
+        let link = PhoneLink(store: MemoryStore(), makeSigner: { _ in let s = SoftwareSigner(); return (s, s.key.rawRepresentation) }, loadSigner: { _ in SoftwareSigner() }, transport: { _ in relay }, now: { now })
+        func scan(_ n: UInt8) async throws {
+            _ = try await link.pair(scanned: "rhpair1:\(PhoneRelay.b64u(Data(repeating: n, count: 32))):\(PhoneRelay.b64u(Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation)):https://relay.test", name: "Test")
+        }
+        try await scan(1); await link.refresh()
+        XCTAssertNotNil(link.pairingCode); XCTAssertNil(link.pairingTrouble)
+        offline = true; await link.refresh()
+        XCTAssertTrue(link.pairingTrouble?.contains("tries again by itself") == true); XCTAssertNotNil(link.pairingCode, "it goes on")
+        offline = false; await link.refresh(); XCTAssertNil(link.pairingTrouble)
+        now += PhoneLink.codeLife + 1; await link.refresh()
+        XCTAssertNil(link.pairingCode); XCTAssertEqual(link.pairingTrouble, SetUpError.codeRanOut.words)
+        await link.refresh(); XCTAssertNotNil(link.pairingTrouble, "it stays until the next scan")
+        try await scan(2); XCTAssertNil(link.pairingTrouble); XCTAssertNotNil(link.pairingCode)
+    }
+
     /// To-do #321: a picture he sent (a 350 KB screenshot) read back through the relay. The bridge's answer is longer than
     /// a short answer's 96 pieces, so each piece carries the whole answer's size and sha256 (bridge/phonerelay.mjs
     /// rpcReplies, RPC_LONG_CHUNKS); the phone joins them in any order and checks both. The board asks for the bridge's
@@ -627,10 +649,10 @@ extension PhoneRelayTests {
         }
         _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}")
         XCTAssertNil(link.trouble)
-        for (m, words) in [("offline", "no internet connection"), ("dns", "(DNS)"), ("tls", "(TLS)")] {
+        for (m, words) in [("offline", "no internet connection"), ("dns", ": DNS)"), ("tls", ": TLS)")] {
             mode = m
             do { _ = try await link.rpc(method: "POST", path: "/v1/terminal", app: "chat", body: "{}"); XCTFail(m) } catch {}
-            XCTAssertEqual(link.trouble?.hasPrefix("Can't reach the relay (roundhouse-relay.example.workers.dev): "), true, link.trouble ?? "nil")
+            XCTAssertEqual(link.trouble?.hasPrefix("Your Mac can't be reached from here: "), true, link.trouble ?? "nil"); XCTAssertEqual(link.trouble?.contains("roundhouse-relay.example.workers.dev"), m != "offline")
             XCTAssertTrue(link.trouble?.contains(words) == true, m + ": " + (link.trouble ?? "nil"))
         }
         // the relay takes the call but the Mac is asleep: the relay is fine, the Mac is the trouble

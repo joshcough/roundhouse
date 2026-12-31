@@ -96,7 +96,7 @@ public struct RoundhouseSetUp: Sendable {
             getIt: "1. On your Mac, open Claude Code. Not there yet? Get it on your Mac, at \(claude).",
             giveWords: "2. Send the words for Claude Code to your Mac: press \u{201C}Share the words\u{201D} and choose AirDrop, Mail or Notes. On your Mac, paste them in Claude Code. It then sets up Roundhouse, our free program that lets this app ask Claude, and asks before it changes anything.",
             copiedHere: "Copied. If your Mac uses the same Apple Account, you can paste them there now. If that does not work, press \u{201C}Share the words\u{201D} and send them to your Mac.",
-            pair: "3. On your Mac, open the page of Roundhouse: Claude Code opens it for you. Press \u{201C}Pair a device\u{201D} in its Settings, under Connection. It shows a code.\n4. Scan that code here. The chat then works at home and away.",
+            pair: "3. On your Mac, open the page of Roundhouse: Claude Code opens it for you. Press \u{201C}Pair a device\u{201D} in its Settings, under Connection. It shows a code.\n4. Scan that code here. Claude then answers in this app at home and away.",
             wordsForClaude: { app, device in
                 "Please set up Roundhouse on this Mac. It is the free helper program of \(app), and it is here: \(page)\n"
                     + "Show me what you will change, and ask me before you change anything.\n"

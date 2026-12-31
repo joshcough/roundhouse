@@ -97,7 +97,7 @@ public final class AccountsModel {
     func tryAgain() { redo?() }
     public var trouble: String? { problem?.words }
     /// "Add another Mac" is open: its trouble belongs there.
-    var adding = false { didSet { problem = nil } }
+    var adding = false { didSet { problem = nil; same = nil } }
     /// The box for an AI server's password is open; it opens by itself when one is wanted.
     var asksPassword = false
     public private(set) var working = false
@@ -108,7 +108,7 @@ public final class AccountsModel {
     /// `unknown`: something answers there that this app does not know, an old Roundhouse or another program.
     public enum Here: Equatable { case looking, runs, unknown, absent }
     public private(set) var here = Here.looking
-    /// "Look again": it runs now, and it found nothing.
+    /// "Look for Roundhouse again": it runs now, and it found nothing.
     public private(set) var lookingAgain = false
     public private(set) var lookedInVain = false
     /// The one click is at work, not an address somebody typed.
@@ -124,6 +124,10 @@ public final class AccountsModel {
     @ObservationIgnored private var ask = 0
     /// The Mac that was live before "Add a Mac" made an empty one to scan for.
     @ObservationIgnored private var before: (live: UUID, added: UUID)?
+    /// Where a scan that was cut off (the app was closed) left its empty entry.
+    private static let scanKey = "accounts.scanning"
+    /// A Mac answered at an address that was typed, and one is set up here already.
+    private var same: (known: UUID, url: String, password: String)?
 
     public init(_ host: AccountsHost, transport: ChatTransport? = nil) { self.host = host; self.transport = transport }
 
@@ -207,14 +211,30 @@ public final class AccountsModel {
     public func scanStarts() {
         guard let l = host.profiles, before == nil else { return }
         let live = l.activeID
-        before = (live, l.addRelay(name: "My Mac").id)
+        let added = l.addRelay(name: "My Mac").id
+        before = (live, added)
+        l.defaults.set("\(live.uuidString)|\(added.uuidString)", forKey: Self.scanKey)
+    }
+    /// The page went away with the camera open: the sheet may never say that it closed.
+    func pageClosed() { if before != nil { scanEnded() } }
+    /// The app was closed in the middle of a scan: the Mac that was there comes back, and the empty entry goes.
+    func pageOpened() {
+        guard before == nil, let l = host.profiles, let kept = l.defaults.string(forKey: Self.scanKey) else { return }
+        let ids = kept.split(separator: "|").compactMap { UUID(uuidString: String($0)) }
+        guard ids.count == 2 else { return l.defaults.removeObject(forKey: Self.scanKey) }
+        l.capture()
+        guard let added = l.profiles.first(where: { $0.id == ids[1] }), !isMac(added) else { return l.defaults.removeObject(forKey: Self.scanKey) }
+        before = (ids[0], ids[1]); scanEnded()
     }
     public func scanEnded() {
         guard let l = host.profiles, let b = before else { return }
         before = nil
+        l.defaults.removeObject(forKey: Self.scanKey)
         l.capture()
-        if l.activeID == b.added, l.active.pairing == nil {
-            l.switchTo(b.live); l.remove(b.added); macMoved()
+        if let added = l.profiles.first(where: { $0.id == b.added }), !isMac(added) {
+            host.link?.cancelPairing()   // a yes that comes from the Mac later would pair the one that was there
+            if l.activeID == b.added { l.switchTo(b.live) }
+            l.remove(b.added); macMoved()
             return
         }
         if let empty = l.profiles.first(where: { $0.id == b.live }), !isMac(empty) { l.remove(empty.id); l.rename(b.added, to: empty.name) }
@@ -276,14 +296,14 @@ public final class AccountsModel {
 
     /// A tap on a choice: it answers at once when it is there, else its set-up opens (or closes).
     public func tap(_ w: Answerer) {
-        problem = nil
+        problem = nil; same = nil
         if w == .mac, hasMac { liveOne() }
         else if w == .mac, offersThisMac { Task { await useThisMac() }; return }
         if answers.can(w) || (w == .server && host.simple && hasMac) { connected(w == .server && !answers.can(.server) ? .mac : w, fresh: false) }
         else { settingUp = settingUp == w ? nil : w }
     }
     /// Another address is typed: what was wrong with the last one is over.
-    func typedAnew() { if problem != nil { problem = nil } }
+    func typedAnew() { if problem != nil { problem = nil }; if same != nil { same = nil } }
     /// Roundhouse is here, but it was set up without Claude for apps: Claude can put that right.
     var claudeIsOff: Bool { problem?.kind == .thisMacClaudeOff }
     /// The card with "Use this Mac" is open by itself.
@@ -310,17 +330,14 @@ public final class AccountsModel {
         case .failure(let t):
             if t.wantsPassword { asksPassword = true }
             problem = macTrouble(address, t, gave: gave ?? !password.isEmpty) ?? t.error
-            if problem == .thisMacSilent, who == nil { settingUp = .mac }   // it is gone in a moment: its card stays open, with these words and "Look again"
+            if problem == .thisMacSilent, who == nil { settingUp = .mac }   // it is gone in a moment: its card stays open, with these words and the button that looks again
         case .success(let f) where f.isMac:
             let url = f.address.absoluteString
             if let take = host.takeComputer { take(url, password) }
             else if let l = host.profiles {
                 if let had = l.profiles.first(where: { MacSet.sameAddress($0.url, url) }) { l.update(had.id, name: nil, url: nil, token: password); l.switchTo(had.id) }
-                else {
-                    let empty = isMac(l.active) ? nil : l.active
-                    let made = l.addDirect(name: BridgeProfiles.firstName(url: url, paired: false), url: url, token: password)
-                    if let empty { l.remove(empty.id); if made.name.hasPrefix("My Mac") { l.rename(made.id, to: "My Mac") } }
-                }
+                else if let known = liveMac, !isBuiltIn(known), !isThisMac(known), !(host.onMac && ThisMac.isIt(url)) { same = (known.id, url, password); return }
+                else { add(url, password, l) }
             }
             macMoved(); connected(.mac)
         case .success where host.onMac && host.roundhouse != nil && ThisMac.isIt(address):
@@ -342,6 +359,25 @@ public final class AccountsModel {
             answers.heard(); connected(.server)
         }
     }
+    private func add(_ url: String, _ password: String, _ l: BridgeProfiles) {
+        let empty = isMac(l.active) ? nil : l.active
+        let made = l.addDirect(name: BridgeProfiles.firstName(url: url, paired: false), url: url, token: password)
+        if let empty { l.remove(empty.id); if made.name.hasPrefix("My Mac") { l.rename(made.id, to: "My Mac") } }
+    }
+    /// The Mac the question is about ("is it the same one, at a new address?"); nil: nothing is asked.
+    var sameName: String? { same.flatMap { s in host.profiles?.profiles.first { $0.id == s.known }?.name } }
+    /// Yes: the Mac that is here gets the address and keeps its pairing, its name and its road. No: it is one more.
+    func answerSame(_ yes: Bool) {
+        guard let s = same, let l = host.profiles else { return }
+        same = nil
+        if yes {
+            l.switchTo(s.known); l.update(s.known, name: nil, url: s.url, token: s.password.isEmpty ? nil : s.password)
+            if !s.password.isEmpty { host.keepPassword?(s.password) }
+            NativeRelay.shared.road.reset()
+        } else { add(s.url, s.password, l) }
+        adding = false
+        macMoved(); connected(.mac)
+    }
     public func pickModel(_ id: String) {
         guard var s = accounts.server else { return }
         s.model = id; problem = nil
@@ -361,6 +397,8 @@ public final class AccountsModel {
         macMoved(); answers.heard(); check()
     }
 
+    /// The live Mac got its password in another window of the app: when that was wrong too, the page says so.
+    public func passwordTyped() { gavePassword = true; check() }
     /// The password the live Mac asked for.
     public func givePassword(_ word: String) {
         let word = word.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -474,6 +512,11 @@ public final class AccountsModel {
         return accounts.answersDifferently ? "What you choose counts in this app only." : "What you choose counts in all your \(suite) apps."
     }
 
+    /// It was asked just now and has not answered yet: no green tick before it does.
+    public var notYetKnown: Bool { health == .asking && (who == .mac || who == .server) }
+    /// The Mac in use is not paired with this device, and could be.
+    var couldPair: Bool { guard !host.onMac, !host.simple, host.link != nil, let p = liveMac else { return false }; return p.pairing == nil && !isBuiltIn(p) && roadSays == nil }
+    static let pairingGives = "This \(device) finds your Mac by its address, usually only at home. To use it away from home too, press \u{201C}Pair a device\u{201D} on the page of Roundhouse on your Mac (Settings, Connection), then scan the code here."
     public var isSilent: Bool { if case .silent = health { return true }; return false }
 
     /// In the Mac app "your Mac" would be the one in front of the person.
@@ -483,6 +526,8 @@ public final class AccountsModel {
         if who == .mac, wantsPassword { return host.simple ? "The AI on your computer wants its password" : liveIsThisMac ? "Roundhouse on this Mac wants its password" : "Roundhouse on \(host.onMac ? "your other Mac" : "your Mac") wants its password" }
         if who == .mac, roadIsWhy { return roadSays == .unpaired ? "This \(Self.device) is no longer paired with your Mac" : "This \(Self.device) can't reach \(host.onMac ? "your other Mac" : "your Mac") right now" }   // not the Mac's fault
         switch who {
+        case .mac where notYetKnown: return host.simple ? "Asking the AI on your computer\u{2026}" : liveIsThisMac ? "Asking Claude on this Mac\u{2026}" : "Asking \(host.onMac ? "your other Mac" : "your Mac")\u{2026}"
+        case .server where notYetKnown: return "Asking \(accounts.server.map { $0.name == OwnServer.unnamed ? "the AI" : $0.name } ?? "the AI") on your computer\u{2026}"
         case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers \(place)")
                  : liveIsThisMac ? (quiet ? "Claude on this Mac does not answer right now" : "Claude on this Mac answers \(place)")
                                       : (quiet ? "\(otherMac) does not answer right now" : "Claude on your Mac answers \(place)")

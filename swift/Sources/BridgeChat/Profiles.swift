@@ -460,7 +460,7 @@ public struct ProfilesView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Profiles").font(.headline)
+            Text("Your Macs").font(.headline)
             ForEach(profiles.profiles) { p in row(p) }
             addSection
             if let e = profiles.error { Text(e).font(.footnote).foregroundStyle(.red) }
@@ -485,7 +485,7 @@ public struct ProfilesView: View {
                     Image(systemName: live ? "checkmark.circle.fill" : "circle").foregroundStyle(live ? Color.accentColor : .secondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.name).font(.body.weight(live ? .semibold : .regular))
-                        Text(live ? "Live · " + p.summary : p.summary).font(.footnote).foregroundStyle(.secondary)
+                        Text(live ? "In use · " + p.summary : p.summary).font(.footnote).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                 }
@@ -493,7 +493,7 @@ public struct ProfilesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(BridgeChatID.profileRow(p.name))
-            .accessibilityValue(live ? "live" : "")
+            .accessibilityValue(live ? "in use" : "")
             .chatContextMenu {
                 ChatMenuRow("Rename", systemImage: "pencil") { name = p.name; renaming = p.id }
                 if !live { ChatMenuDivider(); ChatMenuRow("Delete", systemImage: "trash", role: .destructive) { profiles.remove(p.id) } }
@@ -504,19 +504,19 @@ public struct ProfilesView: View {
     @ViewBuilder private var addSection: some View {
         switch adding {
         case .none:
-            Button("Add profile") { name = ""; url = ""; token = ""; adding = .choose }
+            Button("Add a Mac") { name = ""; url = ""; token = ""; adding = .choose }
                 .buttonStyle(.bordered).accessibilityIdentifier(BridgeChatID.profileAdd)
         case .choose:
             HStack {
                 if !ThisMac.here {   // nobody holds a Mac's camera over a code
-                    Button("Pair through relay (scan QR)") { adding = .relay }.buttonStyle(.bordered)
+                    Button("Scan its code") { adding = .relay }.buttonStyle(.bordered)
                         .accessibilityIdentifier(BridgeChatID.profileAddRelay)
                 }
-                Button("Direct address") { adding = .direct }.buttonStyle(.bordered)
+                Button("Type its address") { adding = .direct }.buttonStyle(.bordered)
                     .accessibilityIdentifier(BridgeChatID.profileAddDirect)
                 Button("Cancel") { adding = .none }
             }
-            Text("Long-press a profile to rename or delete it.").font(.caption).foregroundStyle(.secondary)
+            Text("Hold a Mac to rename or delete it.").font(.caption).foregroundStyle(.secondary)
         case .direct, .relay:
             TextField(adding == .relay ? "Name (e.g. Work)" : "Name (e.g. Home)", text: $name)
                 .textFieldStyle(.roundedBorder).autocorrectionDisabled()
@@ -531,7 +531,7 @@ public struct ProfilesView: View {
                 SecureField("Password, if it has one", text: $token).textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier(BridgeChatID.profileToken)
             } else {
-                Text("Then press \"Pair a device\" on that Mac's board and scan its code. Your other profiles keep their pairings.")
+                Text("Then press \"Pair a device\" on the page of Roundhouse on that Mac and scan the code. Your other Macs stay connected.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {

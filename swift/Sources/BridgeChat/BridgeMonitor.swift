@@ -76,6 +76,8 @@ public final class BridgeMonitor {
     public static let dismissedKey = "aiAskDismissed"
     /// The bridge did not answer on the network at the last poll (a URL that has answered before; never for a first-run guess).
     public private(set) var offline = false
+    /// It answered at the last poll. Neither this nor `offline`: nobody knows yet.
+    public private(set) var answered = false
 
     /// The AI panel is on screen: status is polled every 5 s instead of 30 s.
     public var panelVisible = false
@@ -245,7 +247,7 @@ public final class BridgeMonitor {
             if let a = s.activity { BridgePush.shared.onActivity?(a) }   // story #325: the Live Activity and the widgets
             defaults.set(url, forKey: Self.bridgeSeenKey)
             unhalt()
-            setOffline(false)
+            setOffline(false); answered = true
         } catch BridgeError.http(404, _) {
             guard seq > tickTaken else { return }
             tickTaken = seq
@@ -253,7 +255,7 @@ public final class BridgeMonitor {
             takesTerminal = false
             unhalt()
             caps = Caps(); now = nil; recent = []; quota = nil; aiLive = nil; aiState = nil; aiText = nil; aiSeenAt = nil; asks = []; questions = []; deployUntil = nil; deployHeld = false
-            setOffline(false)
+            setOffline(false); answered = true
         } catch BridgeError.http(401, _) {
             guard seq > tickTaken else { return }
             tickTaken = seq
@@ -265,7 +267,7 @@ public final class BridgeMonitor {
             guard seq > tickTaken else { return }
             tickTaken = seq
             // Unreachable right now: keep the Terminal tab and the last numbers; messages queue on the Mac.
-            caps.terminalLive = false; caps.deskLive = false
+            caps.terminalLive = false; caps.deskLive = false; answered = false
             guard let e = error as? BridgeError, e == .unreachable || e == .timeout else { return }
             // it asked for its password before, so it is there on other days: now it is silent, and no password would help
             if halt != nil { unhalt(); setOffline(true) } else if defaults.string(forKey: Self.bridgeSeenKey) == url { setOffline(true) }

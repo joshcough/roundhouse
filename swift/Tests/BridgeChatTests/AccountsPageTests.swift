@@ -104,7 +104,7 @@ final class AccountsPageTests: XCTestCase {
 
     func testAnAIServerIsChosenOnceForAllAndIsNeverAMac() async {
         let one = app("One", mac: "http://desk:8788")
-        await one.page.connect(address: "192.168.1.20", password: "")
+        await one.page.connect(address: "192.168.1.20", password: ""); await settle()
         XCTAssertEqual(one.page.who, .server); XCTAssertEqual(one.page.title, "LM Studio on your computer answers here"); XCTAssertNil(one.page.trouble)
         XCTAssertEqual(one.accounts.server?.address, "http://192.168.1.20:1234"); XCTAssertEqual(one.accounts.server?.model, "small-model", "never the one for embedding")
         XCTAssertEqual(one.page.macs.map(\.url), ["http://desk:8788"])

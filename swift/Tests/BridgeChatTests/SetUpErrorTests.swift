@@ -21,7 +21,8 @@ final class SetUpErrorTests: XCTestCase {
             (.noAddress(mac: true), "No address, or one that is none, for a Mac"),
             (.noAddress(mac: false), "The same for an AI server"),
             (.notAnAddress("hello"), "A word instead of an address (on a Mac)"),
-            (.ownDevice("127.0.0.1"), "This very iPad or iPhone as the address"),
+            (.ownDevice("127.0.0.1", mac: true), "This very iPad or iPhone as the address of a Mac"),
+            (.ownDevice("127.0.0.1", mac: false), "The same as the address of an AI server"),
             (.needsHTTPS, "An address on the internet without https"),
             (.silentHere("127.0.0.1:9999"), "This Mac, at an address where nothing runs"),
             (.silentMac("192.168.1.20:8788", onMac: true), "Another Mac that does not answer, asked from a Mac"),
@@ -79,7 +80,8 @@ final class SetUpErrorTests: XCTestCase {
             (.notSaved(AccountsError.unreadable(.ai)), "A newer app saved it"),
             (.notSaved(AccountsError.keychain(-50)), "The device refuses"),
             (.notSaved(nil), "Anything else"),
-            (.notRemoved(nil), "It could not be taken out"),
+            (.notRemoved(AccountsError.keychain(-50)), "The device refuses to take it out"),
+            (.notRemoved(nil), "It could not be taken out, anything else"),
         ]),
         ("The code a Mac shows (iPad and iPhone only)", [
             (.noCamera("iPad"), "The camera was refused"),
@@ -105,6 +107,7 @@ final class SetUpErrorTests: XCTestCase {
         for (e, _) in Self.all {
             let w = e.words.replacingOccurrences(of: #"https?://"#, with: "", options: .regularExpression)
             XCTAssertNil(w.range(of: Self.never, options: [.regularExpression, .caseInsensitive]), "\(e.kind): \(w)")
+            XCTAssertNil(w.range(of: #"\bcode -?\d"#, options: [.regularExpression, .caseInsensitive]), "a number nobody can use, \(e.kind): \(w)")
             XCTAssertNotNil(w.range(of: next, options: [.regularExpression, .caseInsensitive]), "no next step, \(e.kind): \(w)")
         }
         XCTAssertNil(Self.r.wordsForClaude("One").range(of: #"\b(sign(ed|ing)|entitlement|builds?)\b"#, options: .regularExpression))

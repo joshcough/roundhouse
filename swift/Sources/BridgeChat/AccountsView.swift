@@ -31,6 +31,10 @@ public struct AccountsView: View, NightPage {
     enum Question: Equatable { case mac(UUID), server, key, everything }
 
     public init(_ model: AccountsModel, extras: @escaping (Answerer) -> AnyView? = { _ in nil }) { _model = State(initialValue: model); self.extras = extras }
+    /// The page as it is after somebody opened a fold and typed: a test draws it so.
+    init(_ model: AccountsModel, typed address: String, password: String = "", byAddress: Bool, details: Bool = false) {
+        self.init(model); _address = State(initialValue: address); _password = State(initialValue: password); _typing = State(initialValue: byAddress); _details = State(initialValue: details)
+    }
 
     public var body: some View {
         _ = AIConnectStamp.shared.n
@@ -86,6 +90,7 @@ public struct AccountsView: View, NightPage {
                 if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that: the chat works either way. No window? Then you are ready.") }
                 if who == .mac, silent != nil, model.offersThisMac { words("Claude can also answer from this Mac.") }
                 if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
+                if model.settingUp == nil, !model.adding, !others { troubleLine }   // something in Details could not be saved or removed
                 if who == .mac, silent != nil, model.wantsPassword { passwordBox }
                 flow {
                     if silent != nil {
@@ -342,6 +347,7 @@ public struct AccountsView: View, NightPage {
             warning(p.words).accessibilityIdentifier(AccountsID.trouble)
                 .id(AccountsID.trouble).preference(key: AccountsTroubleKey.self, value: p.words)
             if p.step == .openSettings { OpenSettingsButton() }
+            if p.kind == .notSaved || p.kind == .notRemoved, p.step == .tryAgain { Button(SetUpError.Step.tryAgain.rawValue) { model.tryAgain() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again + ".saving") }
         }
     }
     private func warning(_ t: String) -> some View {

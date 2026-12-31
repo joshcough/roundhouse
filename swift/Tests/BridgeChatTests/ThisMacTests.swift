@@ -136,6 +136,12 @@ final class ThisMacTests: XCTestCase {
         XCTAssertEqual(w, r.unknown); XCTAssertEqual(p.silence, .thisMacUnknown(r.unknown))
     }
 
+    func testRoundhouseThatStoppedJustThenKeepsItsCardOpen() async {
+        let p = page(); await p.lookHere(); net.runs = false; await p.useThisMac(); await p.lookHere()
+        XCTAssertEqual(p.problem, .thisMacSilent); XCTAssertEqual(p.here, .absent); XCTAssertEqual(p.settingUp, .mac, "the words and Look again stand together")
+        net.runs = true; await p.lookHere(); XCTAssertTrue(p.offersThisMac); await p.useThisMac(); XCTAssertEqual(p.who, .mac); XCTAssertNil(p.problem)
+    }
+
     func testAFaultIsAFaultAndTheButtonTriesAgain() async {
         let p = page(); await p.lookHere(); net.status = 500; await p.useThisMac()
         XCTAssertEqual(p.problem, .macBroken(simple: false, thisMac: true)); XCTAssertFalse(p.line(.mac).contains("It is ready"))

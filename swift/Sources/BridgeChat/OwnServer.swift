@@ -20,6 +20,15 @@ public enum OwnServer {
         var broken = false
     }
 
+    /// On an iPad or iPhone 127.0.0.1 is the device itself. A simulator's is the Mac it runs on, which its walks use (a test of the words sets this).
+    nonisolated(unsafe) static var loopbackIsThisDevice: Bool = {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return !ThisMac.here
+        #endif
+    }()
+
     static let lmStudioPort = 1234, ollamaPort = 11434
 
     /// "192.168.1.20", "http://desk.example:1234/v1/" → the addresses to try, the most likely first.
@@ -36,11 +45,9 @@ public enum OwnServer {
     /// An address that cannot work from here, said before anything is sent.
     static func problem(_ u: URL) -> SetUpError? {
         let host = (u.host ?? "").lowercased()
-        #if !targetEnvironment(simulator)
-        if !ThisMac.here, (host == "localhost" || host == "::1" || host.hasPrefix("127.")) {   // on a Mac the AI runs on this very machine
-            return .ownDevice(host)
+        if loopbackIsThisDevice, (host == "localhost" || host == "::1" || host.hasPrefix("127.")) {   // on a Mac the AI runs on this very machine
+            return .ownDevice(host, mac: false)
         }
-        #endif
         if u.scheme?.lowercased() == "http", !isLocal(host) {
             return .needsHTTPS
         }

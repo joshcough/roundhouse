@@ -21,7 +21,8 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | No address, or one that is none, for a Mac | Type the address of your Mac first. Roundhouse shows it when it is set up, like http://192.168.1.20:8788. | Connect | `noAddress` |
 | The same for an AI server | Type the address your computer shows, like http://192.168.1.20:1234. | Connect | `noAddress` |
 | A word instead of an address (on a Mac) | Nothing answers at “hello”. An address looks like http://192.168.1.20:8788. Roundhouse shows it when it is set up: type that one. | Connect | `notAnAddress` |
-| This very iPad or iPhone as the address | 127.0.0.1 is this device itself. In LM Studio, turn on “Serve on Local Network”: it then shows an address that starts with 192.168 or 10. Type that one. | Connect | `ownDevice` |
+| This very iPad or iPhone as the address of a Mac | 127.0.0.1 is this device itself, not your Mac. Ask Claude on your Mac: “Which address of Roundhouse do I type on my iPad or iPhone?” Type that one. | Connect | `ownDevice` |
+| The same as the address of an AI server | 127.0.0.1 is this device itself. In LM Studio, turn on “Serve on Local Network”: it then shows an address that starts with 192.168 or 10. Type that one. | Connect | `ownDevice` |
 | An address on the internet without https | An address outside your own network has to start with https://. Type it that way, then try again. | Connect | `needsHTTPS` |
 | This Mac, at an address where nothing runs | No Roundhouse answers at 127.0.0.1:9999 on this Mac. Ask Claude on this Mac for the address of Roundhouse, then type it here. | Connect | `silentHere` |
 | Another Mac that does not answer, asked from a Mac | No Roundhouse answers at 192.168.1.20:8788. Is that Mac on, with Roundhouse running, and on the same Wi-Fi as this one? If this Mac just asked about your local network, choose Allow and try again. | Connect | `silentMac` |
@@ -89,12 +90,13 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 
 | When | What it says | Next | In the code |
 |---|---|---|---|
-| The device is locked | This device is locked. Unlock it, then try again. |  | `notSaved` |
-| Two apps save at the same moment | Another app is changing this. Try again. |  | `notSaved` |
+| The device is locked | This device is locked. Unlock it, then try again. | Try again | `notSaved` |
+| Two apps save at the same moment | Another app is changing this. Try again. | Try again | `notSaved` |
 | A newer app saved it | A newer version of one of the apps saved this. Update this app to use it. |  | `notSaved` |
-| The device refuses | This device did not let the app keep it. Close the app, open it again and try once more. (Code -50) |  | `notSaved` |
-| Anything else | It could not be saved. Try again. |  | `notSaved` |
-| It could not be taken out | It could not be removed. Try again. |  | `notRemoved` |
+| The device refuses | This device did not let the app keep it. Close the app, open it again and try once more. |  | `notSaved` |
+| Anything else | It could not be saved. Try again. | Try again | `notSaved` |
+| The device refuses to take it out | This device did not let the app remove it. Close the app, open it again and try once more. |  | `notRemoved` |
+| It could not be taken out, anything else | It could not be removed. Try again. | Try again | `notRemoved` |
 
 ## The code a Mac shows (iPad and iPhone only)
 
@@ -107,4 +109,4 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | The Mac's side did not take it | That code did not work. It may be too old. On your Mac, press “Pair a device” again and scan the new code. | Scan the code | `codeTooOld` |
 | The connection is lost while the Mac waits for the code | No connection to your Mac right now. Is this iPad online? This page tries again by itself. |  | `macAwayWhilePairing` |
 | Nobody typed the code at the Mac for 5 minutes, or it was refused there | Your Mac did not say yes in time. A code works for 5 minutes. On your Mac, press “Pair a device” again and scan the new code. | Scan the code | `codeRanOut` |
-| A device that cannot keep the keys for it | This iPad can't be connected with a code. Use your Mac's address instead: Roundhouse shows it, and you type it in Settings. |  | `noCodes` |
+| A device that cannot keep the keys for it | This iPad can't be connected with a code. Go back and type your Mac's address instead: Roundhouse shows it when it is set up. |  | `noCodes` |

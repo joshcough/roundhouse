@@ -37,9 +37,11 @@ public enum AccountsError: Error, Equatable, LocalizedError {
         case .notSignedForGroup: return AccountsError.aloneWords
         case .unreadable: return "A newer version of one of the apps saved this. Update this app to use it."
         case .busy: return "Another app is changing this. Try again."
-        case .keychain(let s): return "This device did not let the app keep it. Close the app, open it again and try once more. (Code \(s))"
+        case .keychain: return "This device did not let the app keep it. Close the app, open it again and try once more."
         }
     }
+    /// The number of a refusal, for the log and a dev build's own check; a person can do nothing with it.
+    public var code: OSStatus? { if case .keychain(let s) = self { return s }; return nil }
     /// What an app says that has its sign-ins for itself: what that means for the person, never why.
     public static let aloneWords = "Set up your other apps the same way, each in its own settings."
 }

@@ -1,5 +1,6 @@
 import Accounts
 import Foundation
+import os
 
 /// Everything that can go wrong while somebody connects an app to who answers in its chat, in one list (nr#195): a page of the
 /// set-up can show no error that is not a case here. Each says in plain words what to do next. docs/setup-errors.md is made
@@ -17,7 +18,7 @@ enum SetUpError: Equatable, Sendable {
     // An address that was typed
     case noAddress(mac: Bool)
     case notAnAddress(String)
-    case ownDevice(String)
+    case ownDevice(String, mac: Bool)
     case needsHTTPS
     case silentHere(String)
     case silentMac(String, onMac: Bool)
@@ -83,7 +84,8 @@ enum SetUpError: Equatable, Sendable {
         case .noAddress(true): return "Type the address of your Mac first. Roundhouse shows it when it is set up, like http://192.168.1.20:8788."
         case .noAddress(false): return "Type the address your computer shows, like http://192.168.1.20:1234."
         case .notAnAddress(let at): return "Nothing answers at \u{201C}\(at)\u{201D}. An address looks like http://192.168.1.20:8788. Roundhouse shows it when it is set up: type that one."
-        case .ownDevice(let host): return "\(host) is this device itself. In LM Studio, turn on \u{201C}Serve on Local Network\u{201D}: it then shows an address that starts with 192.168 or 10. Type that one."
+        case .ownDevice(let host, true): return "\(host) is this device itself, not your Mac. Ask Claude on your Mac: \u{201C}Which address of Roundhouse do I type on my iPad or iPhone?\u{201D} Type that one."
+        case .ownDevice(let host, false): return "\(host) is this device itself. In LM Studio, turn on \u{201C}Serve on Local Network\u{201D}: it then shows an address that starts with 192.168 or 10. Type that one."
         case .needsHTTPS: return "An address outside your own network has to start with https://. Type it that way, then try again."
         case .silentHere(let at): return "No Roundhouse answers at \(at) on this Mac. Ask Claude on this Mac for the address of Roundhouse, then type it here."
         case .silentMac(let at, let onMac):
@@ -115,6 +117,7 @@ enum SetUpError: Equatable, Sendable {
         case .noModels(let p): return "\(p.name) took the key, but offers no AI for it. Make a new key on their site, or pick another company."
 
         case .notSaved(let e): return e?.errorDescription ?? "It could not be saved. Try again."
+        case .notRemoved(.keychain): return "This device did not let the app remove it. Close the app, open it again and try once more."
         case .notRemoved(let e): return e?.errorDescription ?? "It could not be removed. Try again."
 
         case .codeOffline(let d): return "This \(d) is not online. Connect it to the internet, then scan the code again."
@@ -122,7 +125,7 @@ enum SetUpError: Equatable, Sendable {
         case .notACode: return "That is not a code from Roundhouse, or it was not read well. \(Self.newCode)"
         case .codeTooOld: return "That code did not work. It may be too old. \(Self.newCode)"
         case .codeRanOut: return "Your Mac did not say yes in time. A code works for 5 minutes. \(Self.newCode)"
-        case .noCodes(let d): return "This \(d) can't be connected with a code. Use your Mac's address instead: Roundhouse shows it, and you type it in Settings."
+        case .noCodes(let d): return "This \(d) can't be connected with a code. Go back and type your Mac's address instead: Roundhouse shows it when it is set up."
         case .noCamera(let d): return "This app may not use the camera. Allow it in the \(d)\u{2019}s Settings, or go back and type the Mac\u{2019}s address instead."
         case .macAwayWhilePairing(let d): return "No connection to your Mac right now. Is this \(d) online? This page tries again by itself."
         }
@@ -140,7 +143,11 @@ enum SetUpError: Equatable, Sendable {
         case .serverLocked: return .typePassword
         case .macAway, .macBroken, .macUnknown, .serverAway, .serverSays: return .tryAgain
         case .noCompany, .noKey, .noModels, .companySays: return .testAndSave
-        case .notSaved, .notRemoved: return nil
+        case .notSaved(let e), .notRemoved(let e):
+            switch e {
+            case .locked, .busy, nil: return .tryAgain
+            default: return nil   // the app has to be updated or opened again first
+            }
         case .codeOffline, .codeNotSent, .notACode, .codeTooOld, .codeRanOut: return .scanAgain
         case .noCamera: return .openSettings
         case .noCodes, .macAwayWhilePairing: return nil
@@ -150,7 +157,12 @@ enum SetUpError: Equatable, Sendable {
     /// A failure to keep or remove something on this device.
     static func notSaved(_ e: Error) -> SetUpError { .notSaved(Self.accounts(e)) }
     static func notRemoved(_ e: Error) -> SetUpError { .notRemoved(Self.accounts(e)) }
-    private static func accounts(_ e: Error) -> AccountsError? { e as? AccountsError ?? (e as? AIKeyError).map { .keychain($0.status) } }
+    private static func accounts(_ e: Error) -> AccountsError? {
+        let a = e as? AccountsError ?? (e as? AIKeyError).map { $0.status == errSecInteractionNotAllowed ? AccountsError.locked : .keychain($0.status) }
+        if let c = a?.code { log.error("the device refused to keep or remove something: \(c, privacy: .public)") }   // the number is for us, not for the page
+        return a
+    }
+    private static let log = Logger(subsystem: "BridgeChat", category: "set-up")
 
     /// A scanned code that did not work.
     static func scan(_ error: Error, device: String) -> SetUpError {

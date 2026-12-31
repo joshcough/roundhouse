@@ -233,7 +233,7 @@ public final class Accounts {
         if case .privateOnly(let why) = state { return "Shared sign-ins: not used. " + why }
         do { try attempt { try ($0 as? KeychainAccountsStore)?.check() } }
         catch AccountsError.locked { return "Shared sign-ins: not readable now" }
-        catch { return "Shared sign-ins: check failed. " + ((error as? AccountsError)?.errorDescription ?? "") }
+        catch { return "Shared sign-ins: check failed. " + ((error as? AccountsError).map { ($0.errorDescription ?? "") + ($0.code.map { " (Code \($0))" } ?? "") } ?? "") }
         switch state {
         case .privateOnly(let why): return "Shared sign-ins: not used. " + why
         case .lockedForNow: return "Shared sign-ins: not readable now"

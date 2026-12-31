@@ -30,7 +30,10 @@ public final class SharedAnswers {
         self.accounts = accounts; self.defaults = defaults; self.hasMac = hasMac; self.deviceAnswers = deviceAnswers
     }
 
+    deinit { AIConnect.ownerGone(ObjectIdentifier(self)) }
+
     public func start() {
+        AIConnect.owner = ObjectIdentifier(self)
         AIConnect.picked = { [weak self] in self?.picked($0) }
         heard()
     }
@@ -99,6 +102,7 @@ public final class SharedAnswers {
 
     /// The shared key and server, where the chats read them.
     private func bring() {
+        AIConnect.owner = ObjectIdentifier(self)
         let a = accounts
         let ready = keyMovedIn && a.state == .ready || AIConnect.sharedKey != nil && a.state == .lockedForNow
         if ready {

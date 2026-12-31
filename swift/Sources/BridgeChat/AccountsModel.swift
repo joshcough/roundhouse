@@ -90,7 +90,11 @@ public final class AccountsModel {
     /// Something was just connected: the page says what to do next.
     public private(set) var fresh = false
     /// Why the last set-up did not work, and whether one runs.
-    private(set) var problem: SetUpError?
+    private(set) var problem: SetUpError? { didSet { redo = nil } }
+    /// The same thing once more, when it was the device that would not keep or remove it.
+    @ObservationIgnored private var redo: (@MainActor () -> Void)?
+    func failed(_ e: SetUpError, redo again: @escaping @MainActor () -> Void) { problem = e; redo = again }
+    func tryAgain() { redo?() }
     public var trouble: String? { problem?.words }
     /// "Add another Mac" is open: its trouble belongs there.
     var adding = false { didSet { problem = nil } }
@@ -258,6 +262,7 @@ public final class AccountsModel {
         }
         switch t.error {
         case .noAddress: return .noAddress(mac: true)
+        case .ownDevice(let h, _): return .ownDevice(h, mac: true)
         case .noServerThere: return it ? host.roundhouse.map { .thisMacUnknown($0.unknown) } : .noRoundhouseThere(at)
         default: return nil
         }
@@ -283,7 +288,7 @@ public final class AccountsModel {
     public func change() { problem = nil; settingUp = .server }
     public func keepAddress() { problem = nil; settingUp = nil }
     private func connected(_ w: Answerer, fresh f: Bool = true) {
-        do { try answers.choose(w) } catch { problem = .notSaved(error); return }
+        do { try answers.choose(w) } catch { failed(.notSaved(error)) { [weak self] in self?.connected(w, fresh: f) }; return }
         settingUp = nil; problem = nil; fresh = f
         check()
     }
@@ -301,6 +306,7 @@ public final class AccountsModel {
         case .failure(let t):
             if t.wantsPassword { asksPassword = true }
             problem = macTrouble(address, t, gave: gave ?? !password.isEmpty) ?? t.error
+            if problem == .thisMacSilent, who == nil { settingUp = .mac }   // it is gone in a moment: its card stays open, with these words and "Look again"
         case .success(let f) where f.isMac:
             let url = f.address.absoluteString
             if let take = host.takeComputer { take(url, password) }
@@ -327,23 +333,23 @@ public final class AccountsModel {
             if host.simple, let p = macs.first(where: { MacSet.sameAddress($0.url, f.address.absoluteString) }) { forget(p) }
             do {
                 try accounts.saveServer(ServerAccount(name: OwnServer.name(f.address), address: f.address.absoluteString, password: Secret(password), model: model, addedIn: accounts.words.app))
-            } catch { problem = .notSaved(error); return }
+            } catch { failed(.notSaved(error)) { [weak self] in Task { await self?.connect(address: address, password: password, mac: mac, gave: gave) } }; return }
             models = OwnServer.talking(f.models)
             answers.heard(); connected(.server)
         }
     }
     public func pickModel(_ id: String) {
         guard var s = accounts.server else { return }
-        s.model = id
-        do { try accounts.saveServer(s) } catch { problem = .notSaved(error) }
+        s.model = id; problem = nil
+        do { try accounts.saveServer(s) } catch { failed(.notSaved(error)) { [weak self] in self?.pickModel(id) } }
         answers.heard()
     }
-    public func forgetServer() { do { try accounts.removeServer() } catch { problem = .notRemoved(error) }; models = []; next() }
-    public func removeKey() { do { try AIConnect.disconnect() } catch { problem = .notRemoved(error) }; next() }
+    public func forgetServer() { do { try accounts.removeServer() } catch { return failed(.notRemoved(error)) { [weak self] in self?.forgetServer() } }; models = []; next() }
+    public func removeKey() { do { try AIConnect.disconnect() } catch { return failed(.notRemoved(error)) { [weak self] in self?.removeKey() } }; next() }
     public func setDifferent(_ on: Bool) { answers.setDifferent(on); fresh = false; check() }
 
     public func signOutEverything() {
-        do { try accounts.signOutEverything() } catch { problem = .notRemoved(error) }
+        do { try accounts.signOutEverything(); problem = nil } catch { failed(.notRemoved(error)) { [weak self] in self?.signOutEverything() } }
         for p in macs where !isBuiltIn(p) { host.profiles?.forget(p.id, next: nil); host.forgot?(p) }
         try? AIConnect.keyStore.remove()
         host.signedOut?()

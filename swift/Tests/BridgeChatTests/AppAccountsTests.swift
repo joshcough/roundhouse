@@ -204,6 +204,66 @@ final class AppAccountsTests: XCTestCase {
     }
 }
 
+/// "Not sent. No AI is connected yet." only while that is so (nr#195): connected, taken out, connected again, by this app or
+/// another one, with the Mac off.
+@MainActor
+final class ConnectedAgainTests: XCTestCase {
+    private let suite = "connected-again-\(UUID().uuidString)"
+    override func setUp() { ConnectFixture.begin() }
+    override func tearDown() { ConnectFixture.end(); for s in [suite, suite + ".other"] { UserDefaults().removePersistentDomain(forName: s) } }
+
+    private func answers(_ store: AccountsStore, mac: Bool = false) -> SharedAnswers {
+        let d = ConnectFixture.defaults, a = SharedAnswers(accounts: Accounts(store: store, words: AppWords(app: "Two", suite: "Test"), defaults: d), defaults: d, hasMac: { mac }, deviceAnswers: { false })
+        a.start(); return a
+    }
+    /// One question in a new chat; what the last line says.
+    private func ask(_ config: BridgeConfig = ConnectFixture.noBridge) async -> String? {
+        AIConnect.consent(.openai); AIConnect.consent(.anthropic)
+        let net = FakeTransport { r, _ in
+            if r.url?.host == "h.example" { return (503, [#"{"error":{"message":"away"}}"#]) }   // the Mac is off
+            if r.url?.host == "api.anthropic.com" { return (200, ProviderTests.anthropicTurn([
+                #"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+                #"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Yes."}}"#, #"data: {"type":"content_block_stop","index":0}"#])) }
+            return (200, [#"data: {"choices":[{"delta":{"content":"Yes."}}]}"#, "data: [DONE]"])
+        }
+        let dir = tmpDir(), s = ChatSession(host: ConnectHost(), sessionKey: "k", store: ChatStore(directory: dir, sessionKey: "k"), transport: net, config: { config })
+        await s.send("hello").value
+        return s.messages.last?.text
+    }
+
+    func testConnectedTakenOutAndConnectedAgain() async throws {
+        let store = MemoryAccountsStore(), a = answers(store), none = AIConnect.notSentWords()
+        var w = await ask(); XCTAssertEqual(w, none)
+        for _ in 0..<2 {
+            try AIConnect.save(.openai, key: "sk-made-up", model: "m1"); w = await ask(); XCTAssertEqual(w, "Yes.")
+            try AIConnect.disconnect(); w = await ask(); XCTAssertEqual(w, none)
+        }
+        // another app of the team takes the key out, and puts one in
+        let other = Accounts(store: store, words: AppWords(app: "One", suite: "Test"), defaults: UserDefaults(suiteName: suite + ".other")!)
+        try AIConnect.save(.openai, key: "sk-made-up", model: "m1")
+        try other.removeAI(); a.accounts.reload(); a.heard(); w = await ask(); XCTAssertEqual(w, none)
+        try other.saveAI(AIAccount(company: "anthropic", key: Secret("sk-made-up-2"), addedIn: "One")); try other.choose(.key)
+        a.accounts.reload(); a.heard(); XCTAssertEqual(a.who, .key)
+        AIConnect.defaults.set("m2", forKey: AIConnect.modelKey); w = await ask(); XCTAssertEqual(w, "Yes.")
+    }
+
+    func testAnOwnKeyAnswersWhileTheMacIsOff() async throws {
+        let a = answers(MemoryAccountsStore(), mac: true); XCTAssertEqual(a.who, .mac)
+        var w = await ask(ConnectFixture.bridge); XCTAssertNotEqual(w, "Yes."); XCTAssertNotEqual(w, AIConnect.notSentWords())
+        try AIConnect.save(.openai, key: "sk-made-up", model: "m1"); XCTAssertEqual(a.who, .key)
+        w = await ask(ConnectFixture.bridge); XCTAssertEqual(w, "Yes.")
+    }
+
+    func testTheSharedKeyGoesWithItsOwner() async throws {
+        var first: SharedAnswers? = answers(MemoryAccountsStore()); XCTAssertNotNil(AIConnect.sharedKey)
+        first = nil; XCTAssertNil(first); XCTAssertNil(AIConnect.sharedKey, "nobody would read it again"); XCTAssertNil(AIConnect.picked)
+        try AIConnect.save(.openai, key: "sk-made-up", model: "m1"); var w = await ask(); XCTAssertEqual(w, "Yes.")
+        // a new one takes over before the old one is gone: the new one's stays
+        try AIConnect.disconnect(); first = answers(MemoryAccountsStore()); let next = answers(MemoryAccountsStore()); first = nil
+        XCTAssertNotNil(AIConnect.sharedKey); try AIConnect.save(.openai, key: "sk-made-up", model: "m1"); w = await ask(); XCTAssertEqual(w, "Yes."); XCTAssertEqual(next.who, .key)
+    }
+}
+
 /// A view of the shared place, as an app with a password of its own has one.
 private final class Seen: AccountsStore, @unchecked Sendable {
     var inner: AccountsStore?, reads = 0

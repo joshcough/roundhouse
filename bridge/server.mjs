@@ -2493,7 +2493,7 @@ const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", min
 // itself, always, and "Claude isn't running on the Mac" would be the first thing they read (to-do #4066). A file, for a restart.
 const EAR_SEEN_FILE = path.join(STATE_DIR, "ear.seen");
 let earSeenKept = (() => { try { return fs.statSync(EAR_SEEN_FILE).mtimeMs; } catch { return 0; } })();
-const everListened = () => !!(aiSeenAt || earSeenKept || aiSession);
+const aloneFor = app => !(aiSeenAt || earSeenKept || aiSession) && !QUIET_APPS.includes(app); // never on the board or in its own chat: a message there is for a session
 function keepEarSeen(now) { if (now - earSeenKept < 60000) return; earSeenKept = now; try { fs.writeFileSync(EAR_SEEN_FILE, ""); } catch { /* best effort */ } }
 function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); if (ear) { if (!watcherAlive(now)) { earSince = now; earBack(now); } aiSeenAt = now; keepEarSeen(now); } } // ear: term-watch.sh's default form (ear=1); a health check or an --app watcher marks only its apps
 // The canned replies. Live: the AI's watcher polled this app in the last 90 s. Offline: say so, say when it was last seen, and promise the quick answer only if the bridge can really give one.
@@ -2511,7 +2511,7 @@ function awayText(state, id) {
 }
 function startQuickAnswer(row) { // the offline answer: one read-only one-off, written into the row's own app by jobEnd
   const job = newJob("quick_" + row.id + "_" + Date.now().toString(36), MODEL_CLAUDE);
-  job.app = row.app; job.desk = row.id; job.quick = true; job.alone = !everListened();
+  job.app = row.app; job.desk = row.id; job.quick = true; job.alone = aloneFor(row.app);
   const sys = "The Claude session on the Mac that does the work is not running, so you are giving a QUICK, READ-ONLY answer from the repo files. You cannot change anything. If the message asks for a change or a build, say it is saved in the queue and Claude will do it when it starts.";
   runClaude(job, {messages: [{role: "system", content: sys}, {role: "user", content: row.text + (row.shot ? "\n(screenshot: " + row.shot + ")" : "")}]}, row.app + "-quick", CLAUDE_DEFAULT_MODEL);
 }
@@ -2779,7 +2779,7 @@ function earSweep() {
   outage.kind = kind; for (const m of rows) outage.ids.add(m.id);
   const first = rows[0], age = now - (kind === "stalled" ? first.deliveredAt : first.t);
   if (outage.alarmedAt || age < ALARM_MS[kind]) return;
-  if (kind === "offline" && first.quick && !everListened()) return; // Claude answered it by itself; no session was ever meant to
+  if (kind === "offline" && first.quick && aloneFor(appIdOf(first.app))) return; // Claude answered it by itself; no session was ever meant to
   const text = alarmText(kind, first.id);
   inboxAdd(text, "terminal", first.app, {auto: true, outage: kind}); // shown in quiet apps too: not routine
   outage.alarmedAt = now;
@@ -6616,7 +6616,7 @@ const server = http.createServer(async (req, res) => {
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, tap: fromApp && b.tap === true, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, via: req.phoneDevice ? req.phoneDevice.name : undefined, origin: fromApp ? storedOrigin(req) : undefined, story: askedStory(b.text), replyTo: withTodoFacts(re && Object.keys(extra).length ? {...re, ...extra} : re)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
-      if (fromApp) { const alone = quick && !everListened(); ack = ackText(m.id, alone ? "live" : state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(alone || state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
+      if (fromApp) { const alone = quick && aloneFor(m.app); ack = ackText(m.id, alone ? "live" : state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(alone || state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim()) && !keeperSeen()) inboxAdd(NO_KEEPER_NOTE, "bridge", m.app, {auto: true}); // work-ready plan B4: no keeper here to read keeper.restart
       if (quick) startQuickAnswer(m);
       if (route) startRouter(m);

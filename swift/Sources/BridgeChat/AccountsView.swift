@@ -246,6 +246,7 @@ public struct AccountsView: View, NightPage {
                 if model.claudeIsOff, copied, let r = model.host.roundhouse { words(r.pastedAgain) }
             case .looking: HStack(spacing: 10) { ProgressView(); words("Looking for Roundhouse on this Mac\u{2026}") }
             case .absent:
+                if saysHere { troubleLine }
                 if let r = model.host.roundhouse { words(r.steps) }
                 flow {
                     copyButton(typing ? .secondary : .primary)
@@ -255,6 +256,7 @@ public struct AccountsView: View, NightPage {
                 if copied, let r = model.host.roundhouse { words(r.pasted) }
                 if model.lookedInVain { words(SetUpError.thisMacStillAbsent.words).accessibilityIdentifier(AccountsID.lookAgain + ".said") }
             case .unknown:
+                if saysHere { troubleLine }
                 if let r = model.host.roundhouse { warning(r.unknown).accessibilityIdentifier(AccountsID.unknownHere) }
                 flow {
                     copyButton(typing ? .secondary : .primary)
@@ -270,8 +272,10 @@ public struct AccountsView: View, NightPage {
             connect(mac: true)
             if address.isEmpty { words("Type the address first.") }
         }
-        if model.settingUp != .server, typing || !(model.wantsThisMac && model.here == .runs) { troubleLine }
+        if model.settingUp != .server, typing || !(model.wantsThisMac && (model.here == .runs || saysHere)) { troubleLine }
     }
+    /// Roundhouse on this Mac stopped just then: that is said on top, with "Look again" under it, not under "Another Mac".
+    private var saysHere: Bool { model.problem == .thisMacSilent && !typing }
 
     @ViewBuilder private var macSetUp: some View {
         if model.host.onMac { thisMacSetUp } else { otherMacSetUp }
@@ -599,7 +603,7 @@ struct ScanSheet: View {
                         Text("This closes by itself when the Mac agrees.").font(.body).foregroundStyle(Night.dim)
                         Text("No window on your Mac, or did you close it? Press \u{201C}Pair a device\u{201D} there again, then scan the new code.").font(.body).foregroundStyle(Night.dim)
                         Button("Scan again") { link.cancelPairing(); attempt += 1 }.buttonStyle(NightButton()).accessibilityIdentifier("phone.cancelPairing")
-                    } else {
+                    } else if trouble != SetUpError.noCodes(AccountsModel.device).words {   // then the camera is no help
                         Text("On your Mac, open Roundhouse and press \u{201C}Pair a device\u{201D}. Then hold the camera over the code it shows.").font(.body)
                         if noCamera {
                             Text(SetUpError.noCamera(AccountsModel.device).words).font(.body)

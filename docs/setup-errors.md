@@ -8,7 +8,7 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 
 | When | What it says | Next | In the code |
 |---|---|---|---|
-| “Use this Mac” was pressed, and Roundhouse stopped just then | Roundhouse on this Mac did not answer. Wait a moment, then try again. | Use this Mac | `thisMacSilent` |
+| “Use this Mac” was pressed, and Roundhouse stopped just then | Roundhouse on this Mac stopped answering just now. This page keeps looking: as soon as it is back, “Use this Mac” works again. Not back after a minute? Press “Look again”. | Look again | `thisMacSilent` |
 | This Mac is connected, and Roundhouse is not running any more | Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude can start it: press “Copy the words for Claude” and paste them in Claude Code on this Mac. | Copy the words for Claude | `thisMacStopped` |
 | An old Roundhouse or another program answers there | Something answers on this Mac where Roundhouse should, but this app does not know it. It may be an old Roundhouse, or another program. Claude can put it right: press “Copy the words for Claude” and paste them in Claude Code on this Mac. | Copy the words for Claude | `thisMacUnknown` |
 | Roundhouse was set up without Claude for apps | Roundhouse runs on this Mac, but Claude does not answer apps here yet. Copy the words for Claude and paste them in Claude Code on this Mac: it switches that on for you. | Copy the words for Claude | `thisMacClaudeOff` |
@@ -37,10 +37,10 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 
 | When | What it says | Next | In the code |
 |---|---|---|---|
-| Roundhouse on this Mac has a password | It wants a password. Type it here and try again. You don't know it? Ask Claude on this Mac: “What is the password of Roundhouse?” | Use this Mac | `wantsPassword` |
-| Roundhouse on another Mac has one | It wants a password. Type it here and try again. You don't know it? Ask Claude on that Mac: “What is the password of Roundhouse?” | Use this password | `wantsPassword` |
-| The computer in an app without Roundhouse has one | It wants a password. Type it here and try again. You don't know it? Whoever set up that computer does. | Use this password | `wantsPassword` |
-| The AI server has one | It wants a password. Type it here and try again. | Connect | `wantsPassword` |
+| Roundhouse on this Mac has a password | It wants a password. Type it here to connect. You don't know it? Ask Claude on this Mac: “What is the password of Roundhouse?” | Use this Mac | `wantsPassword` |
+| Roundhouse on another Mac has one | It wants a password. Type it here to connect. You don't know it? Ask Claude on that Mac: “What is the password of Roundhouse?” | Use this password | `wantsPassword` |
+| The computer in an app without Roundhouse has one | It wants a password. Type it here to connect. You don't know it? Whoever set up that computer does. | Use this password | `wantsPassword` |
+| The AI server has one | It wants a password. Type it here to connect. | Connect | `wantsPassword` |
 | The wrong one for this Mac | That password was not right. Type it again. You don't know it? Ask Claude on this Mac: “What is the password of Roundhouse?” | Use this Mac | `wrongPassword` |
 | The wrong one for another Mac | That password was not right. Type it again. You don't know it? Ask Claude on that Mac: “What is the password of Roundhouse?” | Use this password | `wrongPassword` |
 | The wrong one for the AI server | That password was not right. Type it again. You don't know it? The program on your computer shows it, where you switched its server on. | Connect | `wrongPassword` |
@@ -66,7 +66,7 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | LM Studio or Ollama was closed | Nothing is lost: it is still set up. Is it open on your computer, with its server switched on? Then try again. | Try again | `serverAway` |
 | It has a password now | LM Studio wants a password now. Type it, then connect again. | Type its password | `serverLocked` |
 | It answers with an error | LM Studio is there, but it could not answer (error 500). Try again. If this stays, switch its server off and on. | Try again | `serverSays` |
-| It answers with something else | LM Studio sent an answer this app does not understand. Try again. If this stays, update the app. | Try again | `serverSays` |
+| It answers with something else | LM Studio sent an answer this app does not understand. Try again. If this stays, update this app. | Try again | `serverSays` |
 
 ## A company's key
 
@@ -78,25 +78,25 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | The key is wrong | OpenAI refused that key. Check it was pasted whole, or make a new one. | Test and save | `companySays` |
 | The account is empty | OpenAI says the account has no credit left. Add some on their site, then tap Test and save again. | Test and save | `companySays` |
 | Too many questions | OpenAI says too many requests right now. Wait a minute and try again. | Test and save | `companySays` |
-| The company does not take the question | OpenAI did not take that. Try again. If this stays, pick another company or make a new key. | Test and save | `companySays` |
+| The company does not take the question | OpenAI did not accept the question. Try again. If this stays, pick another company or make a new key. | Test and save | `companySays` |
 | The company has trouble | OpenAI is having trouble right now (500). Try again in a minute. | Test and save | `companySays` |
 | Any other answer | OpenAI could not answer (error 418). Try again. If this stays, pick another company. | Test and save | `companySays` |
 | No internet | OpenAI could not be reached. Check that this device is online, then try again. | Test and save | `companySays` |
 | It takes too long | OpenAI did not answer in time. Try again. | Test and save | `companySays` |
-| The connection broke | The connection to OpenAI dropped before the reply finished. Ask again. | Test and save | `companySays` |
-| It answers with something else | OpenAI sent an answer this app does not understand. Try again. If this stays, update the app. | Test and save | `companySays` |
+| The connection broke | The connection to OpenAI broke before the reply was complete. Press “Test and save” again. | Test and save | `companySays` |
+| It answers with something else | OpenAI sent an answer this app does not understand. Try again. If this stays, update this app. | Test and save | `companySays` |
 
 ## Keeping it on this device
 
 | When | What it says | Next | In the code |
 |---|---|---|---|
-| The device is locked | This device is locked. Unlock it, then try again. | Try again | `notSaved` |
+| The device is locked | This device was locked just now. Try again. | Try again | `notSaved` |
 | Two apps save at the same moment | Another app is changing this. Try again. | Try again | `notSaved` |
-| A newer app saved it | A newer version of one of the apps saved this. Update this app to use it. |  | `notSaved` |
+| A newer app saved it | Another of your apps is newer, and it already chose who answers on this device. Update this app in the App Store, then open this page again. |  | `notSaved` |
 | The device refuses | This device did not let the app keep it. Close the app, open it again and try once more. |  | `notSaved` |
-| Anything else | It could not be saved. Try again. | Try again | `notSaved` |
-| The device refuses to take it out | This device did not let the app remove it. Close the app, open it again and try once more. |  | `notRemoved` |
-| It could not be taken out, anything else | It could not be removed. Try again. | Try again | `notRemoved` |
+| Anything else | It could not be saved. Try again. If this stays, restart this device. | Try again | `notSaved` |
+| The device refuses to take it out | This device did not let the app remove it. Close the app, open it again and remove it once more. |  | `notRemoved` |
+| It could not be taken out, anything else | It could not be removed. Try again. If this stays, restart this device. | Try again | `notRemoved` |
 
 ## The code a Mac shows (iPad and iPhone only)
 

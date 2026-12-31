@@ -317,7 +317,7 @@ public enum BridgeError: Error, Sendable, Equatable {
         case .timeout: return "\(p.name) did not answer in time. Try again."
         case .interrupted: return "The connection to \(p.name) dropped before the reply finished. Ask again."
         case .http(let s, let m): return p.words(status: s, message: m)
-        case .badResponse: return "\(p.name) sent an answer this app does not understand. Try again. If this stays, update the app."
+        case .badResponse: return "\(p.name) sent an answer this app does not understand. Try again. If this stays, update this app."
         }
     }
 }

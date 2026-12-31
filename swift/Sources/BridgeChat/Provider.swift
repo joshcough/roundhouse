@@ -97,7 +97,7 @@ public struct AIProvider: Sendable, Equatable, Identifiable {
             }
             return "\(name) says too many requests right now. Wait a minute and try again."
         case 404: return "\(name) did not find that model. Tap Test and save to pick one it offers."
-        case 400: return "\(name) did not take that" + (message.map { ": \($0)" } ?? ".") + " Try again. If this stays, pick another company or make a new key."
+        case 400: return "\(name) did not accept the question" + (message.map { ": \($0)" } ?? ".") + " Try again. If this stays, pick another company or make a new key."
         case 500...599: return "\(name) is having trouble right now (\(status)). Try again in a minute."
         default: return "\(name) could not answer (\(message ?? "error \(status)")). Try again. If this stays, pick another company."
         }

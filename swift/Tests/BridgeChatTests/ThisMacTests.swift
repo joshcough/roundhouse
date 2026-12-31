@@ -59,7 +59,7 @@ final class ThisMacTests: XCTestCase {
         let p = page(); await p.lookHere()
         XCTAssertEqual(p.here, .absent); XCTAssertFalse(p.offersThisMac); XCTAssertTrue(p.line(.mac).contains("Roundhouse, our free program"))
         p.tap(.mac); XCTAssertEqual(p.settingUp, .mac, "its steps open")
-        await p.useThisMac(); XCTAssertEqual(p.trouble, "Roundhouse on this Mac did not answer. Wait a moment, then try again."); XCTAssertNil(p.who)
+        await p.useThisMac(); XCTAssertEqual(p.trouble, SetUpError.thisMacSilent.words); XCTAssertNil(p.who)
         let r = RoundhouseSetUp.standard(), say = r.wordsForClaude("One"); XCTAssertFalse(say.contains("--port"), "a new install takes the right one by itself"); XCTAssertTrue(say.contains(r.page.absoluteString)); XCTAssertTrue(say.contains("ask me before you change anything"))
         await p.lookHere(again: true); XCTAssertTrue(p.lookedInVain); XCTAssertFalse(p.lookingAgain)
         net.runs = true; await p.lookHere(); XCTAssertTrue(p.offersThisMac)
@@ -90,7 +90,7 @@ final class ThisMacTests: XCTestCase {
     func testAPasswordIsAskedForAndKept() async {
         net.password = "made-up"
         let p = page(); await p.lookHere(); await p.useThisMac()
-        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac)); XCTAssertEqual(p.trouble, "It wants a password. Type it here and try again. You don't know it? Ask Claude on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}")
+        XCTAssertNil(p.who); XCTAssertTrue(p.asksPassword); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac)); XCTAssertEqual(p.trouble, "It wants a password. Type it here to connect. You don't know it? Ask Claude on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}")
         await p.useThisMac(password: "made-up"); XCTAssertEqual(p.who, .mac); XCTAssertEqual(profiles.active.token, "made-up")
         profiles.addDirect(name: "Office", url: "http://office:8788"); await p.lookHere()
         await p.useThisMac(); XCTAssertTrue(p.liveIsThisMac); XCTAssertEqual(profiles.active.token, "made-up", "a second click does not lose it"); XCTAssertNil(p.trouble)

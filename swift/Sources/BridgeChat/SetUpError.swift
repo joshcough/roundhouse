@@ -77,7 +77,7 @@ enum SetUpError: Equatable, Sendable {
 
     var words: String {
         switch self {
-        case .thisMacSilent: return "Roundhouse on this Mac did not answer. Wait a moment, then try again."
+        case .thisMacSilent: return "Roundhouse on this Mac stopped answering just now. This page keeps looking: as soon as it is back, \u{201C}Use this Mac\u{201D} works again. Not back after a minute? Press \u{201C}Look again\u{201D}."
         case .thisMacStopped(let w), .thisMacUnknown(let w), .thisMacClaudeOff(let w): return w
         case .thisMacStillAbsent: return "Still not running. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too."
 
@@ -98,7 +98,7 @@ enum SetUpError: Equatable, Sendable {
         case .noRoundhouseThere(let at): return "Something answers at \(at), but it is not Roundhouse. Check the address: Roundhouse shows it when it is set up."
         case .noServerThere: return "Something answers there, but it is no AI server. Check the address: the program shows it."
 
-        case .wantsPassword(let w): return "It wants a password. Type it here and try again." + (w == .server ? "" : Self.who(w))
+        case .wantsPassword(let w): return "It wants a password. Type it here to connect." + (w == .server ? "" : Self.who(w))
         case .wrongPassword(let w): return "That password was not right. Type it again." + Self.who(w)
 
         case .noTalkingModel(let n): return "\(n) is there, but it has no model that can talk yet. Load one there, then try again."
@@ -110,15 +110,18 @@ enum SetUpError: Equatable, Sendable {
         case .macUnknown(false): return "Your Mac is there, but this app does not understand its answer: one of the two is too old. Update this app, and ask Claude on that Mac: \u{201C}Please update Roundhouse.\u{201D} Then try again."
         case .serverAway: return "Nothing is lost: it is still set up. Is it open on your computer, with its server switched on? Then try again."
         case .serverLocked(let n): return "\(n) wants a password now. Type it, then connect again."
+        case .companySays(let p, .interrupted): return "The connection to \(p.name) broke before the reply was complete. Press \u{201C}Test and save\u{201D} again."
         case .serverSays(let p, let e), .companySays(let p, let e): return e.words(for: p)
 
         case .noCompany: return "Pick the company first."
         case .noKey: return "Paste the key first."
         case .noModels(let p): return "\(p.name) took the key, but offers no AI for it. Make a new key on their site, or pick another company."
 
-        case .notSaved(let e): return e?.errorDescription ?? "It could not be saved. Try again."
-        case .notRemoved(.keychain): return "This device did not let the app remove it. Close the app, open it again and try once more."
-        case .notRemoved(let e): return e?.errorDescription ?? "It could not be removed. Try again."
+        case .notSaved(.unreadable), .notRemoved(.unreadable): return "Another of your apps is newer, and it already chose who answers on this device. Update this app in the App Store, then open this page again."
+        case .notSaved(.locked), .notRemoved(.locked): return "This device was locked just now. Try again."
+        case .notSaved(let e): return e?.errorDescription ?? "It could not be saved. Try again. If this stays, restart this device."
+        case .notRemoved(.keychain): return "This device did not let the app remove it. Close the app, open it again and remove it once more."
+        case .notRemoved(let e): return e?.errorDescription ?? "It could not be removed. Try again. If this stays, restart this device."
 
         case .codeOffline(let d): return "This \(d) is not online. Connect it to the internet, then scan the code again."
         case .codeNotSent(let d): return "The code could not be sent to your Mac. Check that this \(d) is online. \(Self.newCode)"
@@ -134,7 +137,7 @@ enum SetUpError: Equatable, Sendable {
     /// nil: it goes on by itself, or the words say all of it.
     var step: Step? {
         switch self {
-        case .thisMacSilent: return .useThisMac
+        case .thisMacSilent: return .lookAgain
         case .thisMacStopped, .thisMacUnknown, .thisMacClaudeOff: return .copyWords
         case .thisMacStillAbsent: return .lookAgain
         case .silentMac(_, let onMac), .silentServer(_, let onMac): return onMac ? .connect : .openSettings

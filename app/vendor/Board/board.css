@@ -2562,6 +2562,7 @@ button.group.todo-group-fold { display: inline-flex; align-items: center; gap: 8
 }
 /* #2010: what the connection chip's word means, one tap away (Component.ConnPopover; the plan popover's panel) */
 .conn-pop { gap: 8px; font-size: calc(13px * var(--ts, 1)); line-height: calc(18px * var(--ts, 1)); }
+.chip.conn .notice-sign { color: var(--warn); } /* to-do #4034: the relay cannot be used; the popover says why */
 .conn-pop-word { font-size: calc(15px * var(--ts, 1)); font-weight: 600; color: var(--text); }
 .conn-pop-text { margin: 0; color: var(--text); }
 .conn-pop-state { margin: 0; color: var(--dim); }

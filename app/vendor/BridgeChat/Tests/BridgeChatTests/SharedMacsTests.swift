@@ -152,7 +152,7 @@ final class SharedMacsTests: XCTestCase {
         let one = app("One"), two = app("Two")
         for a in [one, two] { a.withPairing = true }
         one.pairing.saved = stored(1); one.defaults.set(true, forKey: "boardViaRelay"); one.launch(); two.launch()
-        XCTAssertEqual(two.profiles.active.pairing, stored(1)); XCTAssertEqual(two.pairing.saved, stored(1)); XCTAssertEqual(two.profiles.active.mode, .relay)
+        XCTAssertEqual(two.profiles.active.pairing, stored(1)); XCTAssertEqual(two.pairing.saved, stored(1)); XCTAssertEqual(two.profiles.active.mode, .auto, "nobody chose"); XCTAssertEqual(RoadMode.taken(defaults: two.defaults), .relay, "it has no address")
         later(); try two.profiles.link.adopt(stored(2)); two.macs.join(); one.macs.join()
         XCTAssertEqual(one.pairing.saved, stored(2)); XCTAssertEqual(one.profiles.profiles.count, 1)
     }

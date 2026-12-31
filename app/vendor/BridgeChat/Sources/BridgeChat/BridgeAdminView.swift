@@ -132,7 +132,7 @@ public final class BridgeAdminModel: ObservableObject {
             let a = try await link.admin(op: "forget", args: ["id": id])
             guard a.status == 200 else { error = Self.message(a) ?? "Not forgotten."; return }
             error = nil
-            if mine { link.forget(); info = nil; return }
+            if mine { link.forgetByTap(); info = nil; return }
             await load()
         } catch { self.error = "Not forgotten (\(error))." }
     }

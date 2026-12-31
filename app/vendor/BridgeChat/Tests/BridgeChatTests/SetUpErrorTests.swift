@@ -59,6 +59,11 @@ final class SetUpErrorTests: XCTestCase {
             (.serverSays(lm, .http(500, nil)), "It answers with an error"),
             (.serverSays(lm, .badResponse), "It answers with something else"),
         ]),
+        ("The way to the Mac away from home (iPad and iPhone only)", [
+            (.codeUnread("iPhone"), "The device was locked when the app started, so its pairing could not be read"),
+            (.codeGone("iPhone"), "The pairing was lost, or taken out here or in another app"),
+            (.addressOnly, "The person chose Address only, and the Mac does not answer"),
+        ]),
         ("A company's key", [
             (.noCompany, "No company is picked"),
             (.noKey, "No key is pasted"),

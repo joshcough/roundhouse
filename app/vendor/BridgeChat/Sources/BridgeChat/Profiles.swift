@@ -13,11 +13,13 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
     public var url: String
     public var token: String
     public var viaRelay: Bool
-    public var pairing: PhoneLink.Stored?
+    public var pairing: PhoneLink.Stored? { didSet { if pairing != nil || oldValue != nil { hadPairing = true } } }
+    /// It was paired through a relay once: with no pairing now, one was lost or taken out, and the app says so (`RoadTrouble`).
+    public fileprivate(set) var hadPairing: Bool?
     /// Notifications from this bridge on this device (to-do #329; Settings › Profiles). On unless he turned it off: every
     /// profile's bridge keeps pushing, each push labelled with the profile's name.
     public var push: Bool
-    /// The road he chose (to-do #477); nil: none chosen, `mode` is RoadMode.implied from the rest.
+    /// The road he chose (to-do #477); nil: none chosen, which is Automatic.
     public var road: RoadMode?
     /// What this bridge said about the Dictation add-on (story #240, `DictationPrivacy.profileKeys`); nil: never captured
     /// (a new bridge has not been asked yet). Before to-do #1273 it also held the dictation choice, which is now
@@ -29,14 +31,15 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
 
     public init(id: UUID = UUID(), name: String, url: String = "", token: String = "", viaRelay: Bool = false, pairing: PhoneLink.Stored? = nil, push: Bool = true,
                 road: RoadMode? = nil, dictation: [String: Bool]? = nil, lan: String? = nil) {
+        hadPairing = pairing == nil ? nil : true
         self.id = id; self.name = name; self.url = url; self.token = token; self.viaRelay = viaRelay; self.pairing = pairing; self.push = push
         self.road = road; self.dictation = dictation; self.lan = lan
     }
 
-    /// The road this profile takes: his choice, else automatic for a paired profile with an address of its own (to-do #477).
-    public var mode: RoadMode { road ?? RoadMode.implied(viaRelay: viaRelay, paired: pairing != nil, hasURL: !url.isEmpty) }
+    /// This profile's setting, as RoadMode.live reads the live one's: his choice, else Automatic.
+    public var mode: RoadMode { road ?? .auto }
 
-    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push, road, dictation, lan }
+    enum CodingKeys: String, CodingKey { case id, name, url, token, viaRelay, pairing, push, road, dictation, lan, hadPairing }
     /// A list saved before to-do #329 has no `push`: on.
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -47,6 +50,7 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
         road = try c.decodeIfPresent(RoadMode.self, forKey: .road)   // a list saved before to-do #477: implied
         dictation = try c.decodeIfPresent([String: Bool].self, forKey: .dictation)   // before story #240: the next capture fills it
         lan = try c.decodeIfPresent(String.self, forKey: .lan)   // before to-do #1318: never told
+        hadPairing = pairing != nil ? true : try c.decodeIfPresent(Bool.self, forKey: .hadPairing)   // before to-do #4034: not known
     }
 
     /// What push registration says about this profile (BridgePush.profile): its id, name, switch and road.
@@ -54,7 +58,7 @@ public struct BridgeProfile: Codable, Equatable, Identifiable {
 
     /// How the board reaches this bridge, in his words: "Relay · ntfy.sh", "Direct · mac.tail1234.ts.net", "Relay · not paired yet".
     public var summary: String {
-        if mode == .auto, let p = pairing {   // to-do #477: "Auto · mac.tail1234.ts.net, else relay ntfy.sh"
+        if mode == .auto, !(viaRelay && url.isEmpty), let p = pairing {   // to-do #477: "Auto · mac.tail1234.ts.net, else relay ntfy.sh"
             let host = URL(string: url)?.host ?? (url.isEmpty ? "built-in address" : url)
             return "Auto · " + host + ", else relay " + (URL(string: p.relay)?.host ?? p.relay)
         }
@@ -228,8 +232,13 @@ public final class BridgeProfiles: ObservableObject {
         p.url = (defaults.string(forKey: Self.urlKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.token = (defaults.string(forKey: Self.tokenKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.viaRelay = defaults.bool(forKey: relayKey)
-        if !link.unread { p.pairing = link.paired }
-        p.road = defaults.string(forKey: RoadMode.key).flatMap(RoadMode.init(rawValue:))
+        if !link.unread {
+            p.pairing = link.paired
+            if link.forgotten { if link.paired == nil { p.hadPairing = false }; link.forgotten = false }
+        }
+        // No choice in the settings is none made there: it never erases the one this profile has (to-do #4034).
+        if let r = defaults.string(forKey: RoadMode.key).flatMap(RoadMode.init(rawValue:)) { p.road = r }
+        else if let r = p.road { defaults.set(r.rawValue, forKey: RoadMode.key) }
         p.dictation = DictationPrivacy.profileValues(defaults)
         // a new address or token (Settings, the board's Edit): the automatic road probes it at the next call instead of
         // keeping a relay it picked before the address existed
@@ -287,7 +296,8 @@ public final class BridgeProfiles: ObservableObject {
     /// follows ("Relay only" is the old switch on), so code that reads only the switch still agrees.
     public func setRoad(_ m: RoadMode) {
         defaults.set(m.rawValue, forKey: RoadMode.key)
-        defaults.set(m == .relay, forKey: relayKey)
+        // Automatic with the relay as its only way stays on it (RoadMode.taken)
+        defaults.set(m == .relay || (m == .auto && active.viaRelay && (defaults.string(forKey: Self.urlKey) ?? "").isEmpty), forKey: relayKey)
         capture()
     }
     /// Any profile's road (to-do #544, Settings › Connection): the live one's as `setRoad(_:)`, another's in its copy,
@@ -296,16 +306,31 @@ public final class BridgeProfiles: ObservableObject {
         readAgain()
         if id == list.active { setRoad(m); return }
         guard let i = list.profiles.firstIndex(where: { $0.id == id }) else { return }
-        list.profiles[i].road = m; list.profiles[i].viaRelay = m == .relay; persist()
+        list.profiles[i].road = m
+        list.profiles[i].viaRelay = m == .relay || (m == .auto && list.profiles[i].viaRelay && list.profiles[i].url.isEmpty)
+        persist()
     }
-    /// The live profile's road as every call reads it now.
-    public var liveMode: RoadMode { RoadMode.live(defaults: defaults, relayKey: relayKey, paired: link.paired != nil) }
+    /// The relay is the only way a profile has (its address was taken away), or no longer (it got one). The road the person
+    /// chose is theirs and stays as it is (to-do #4034).
+    public func setRelayOnly(_ id: UUID, _ on: Bool) {
+        readAgain()
+        guard let i = list.profiles.firstIndex(where: { $0.id == id }), on || list.profiles[i].mode == .auto else { return }
+        if id == list.active { defaults.set(on, forKey: relayKey); capture(); return }
+        list.profiles[i].viaRelay = on; persist()
+    }
+    /// The live profile's setting, as shown.
+    public var liveMode: RoadMode { RoadMode.live(defaults: defaults) }
+    /// What keeps the live profile off its relay, for the connection line; nil: nothing does, or it never had one.
+    public var roadTrouble: RoadTrouble? {
+        if liveMode == .direct { return link.paired != nil ? .addressOnly : nil }
+        if link.unread { return unread || active.hadPairing == true ? .locked : nil }
+        return link.paired == nil && active.hadPairing == true && !link.forgotten ? .unpaired : nil
+    }
 
     /// To-do #1318: the live bridge's answer to "where do you listen on your network?" (GET /v1/status?lan=1 through the
     /// relay; `lanAddress(status:)`) becomes the live profile's address and token, so "Automatic" takes it on the same
     /// Wi-Fi and the relay elsewhere. Only for a paired profile whose address is empty or the one learned before (a new
-    /// Wi-Fi lease moves it); an address he typed is his. The road he chose is never touched: a profile with no choice
-    /// reads Automatic once it has an address (RoadMode.implied). Returns whether the live address or token changed.
+    /// Wi-Fi lease moves it); an address he typed is his. The road he chose is never touched. Returns whether the live address or token changed.
     /// To-do #1954: `verified` (the app reached the bridge at `url` with `token` just now, DirectRediscovery) may also
     /// replace a typed address that is a bare LAN address (DirectRediscovery.lanLiteral: the Mac's next lease moves it);
     /// a typed host name or Tailscale address stays his.

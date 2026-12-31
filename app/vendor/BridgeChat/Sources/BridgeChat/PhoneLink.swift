@@ -500,6 +500,9 @@ public final class PhoneLink: ObservableObject {
     }
 
     public func forget() { store.clear(); drop() }
+    /// "Forget this Mac", pressed: nothing was lost, so no line asks for a new code (to-do #4034).
+    public func forgetByTap() { forgotten = true; forget() }
+    var forgotten = false   // until the profile has it (BridgeProfiles.capture)
 
     private func drop() {
         known()
@@ -534,6 +537,9 @@ public struct KeychainPhoneLinkStore: PhoneLinkStore {
     public func load() throws -> PhoneLink.Stored? { try item.read(PhoneLink.Stored.self) }
     /// There is a pairing and it can be used now (a locked device: not now).
     public var isPaired: Bool { (try? load()) != nil }
+    /// The same for the choice of a road (to-do #4034): a pairing that cannot be read now is not known, never "none". The
+    /// address is then still tried first; a call that needs the relay says that it did not answer.
+    public var mayBePaired: Bool { do { return try load() != nil } catch { return true } }
     public func save(_ s: PhoneLink.Stored) throws { do { try item.write(try JSONEncoder().encode(s)) } catch { throw PhoneRelay.Failure.signing } }
     public func clear() { item.remove() }
 }

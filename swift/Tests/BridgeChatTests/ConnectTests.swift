@@ -450,8 +450,9 @@ final class ConnectTests: XCTestCase {
             XCTAssertNil(m.localBlocked, "Send is not blocked")
             XCTAssertNil(m.blockedLine)
             XCTAssertEqual(m.tab, .ask, "single=\(single): the chat that sends to the company")
+            XCTAssertFalse(m.sends(), "an empty box: nothing went")
             m.draft = "question"
-            m.send()
+            XCTAssertTrue(m.sends(), "it went: the keys go away and the answer is in sight")
             for _ in 0..<200 where m.ask.busy || t.requests.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
             XCTAssertEqual(t.requests.map { $0.url!.host }, ["api.openai.com"])
             XCTAssertEqual(m.ask.messages.last?.text, "Hi")

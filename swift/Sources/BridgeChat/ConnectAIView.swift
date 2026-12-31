@@ -385,6 +385,8 @@ public struct ConnectAIView: View {
                 HStack(spacing: 10) { keyLinks(p) }
                 VStack(alignment: .leading, spacing: 10) { keyLinks(p) }
             }
+        } else {   // as high as the buttons that come here, so nothing below moves under the finger
+            Text("The links come when a company is picked.").font(.body).foregroundStyle(Night.dim).frame(minHeight: 44, alignment: .leading)
         }
         step("3. Paste it here and test it")
         SecureField("", text: $model.key, prompt: Text("Paste the key").foregroundStyle(Night.dim))

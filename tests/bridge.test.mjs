@@ -753,7 +753,9 @@ test("bridge: a countdown names its app — --deploy-in --app guitar shows in ?a
 const getAgain = async url => { try { return await fetch(url); } catch (e) { if (!["ECONNRESET", "UND_ERR_SOCKET"].includes(e.cause && e.cause.code)) throw e; return await fetch(url); } };
 async function plainBridge(t, extraEnv, extraArgs) {
   const dir = tempDir(t, "nr-bridge-desk-");
-  const {port, out} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), ...(extraArgs || ["--no-claude"])], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", ...(extraEnv || {})}});
+  const {neverListened, ...env} = extraEnv || {}; // else: a Mac where a session has listened before (ear.seen)
+  if (!neverListened) { mkdirSync(path.join(dir, "jobs", "state"), {recursive: true}); writeFileSync(path.join(dir, "jobs", "state", "ear.seen"), ""); }
+  const {port, out} = await startBridgeProc(t, {args: ["--jobs-dir", path.join(dir, "jobs"), ...(extraArgs || ["--no-claude"])], env: {BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9", ...env}});
   const B = "http://127.0.0.1:" + port, H = {"content-type": "application/json"};
   return {dir, port, B, H, state: path.join(dir, "jobs", "state"), out,
     post: (p, o, h) => fetch(B + p, {method: "POST", headers: {...H, ...(h || {})}, body: JSON.stringify(o)}).then(r => r.json()),
@@ -987,6 +989,22 @@ test("lean chat (an add-on's chatKind): a NEW one gets no Worker-note backlog, r
   for (const l of [song1, song2, draft, normal]) { assert.match(l, /Doc chat test mode/); assert.doesNotMatch(l, /Read-only test mode/); }
   assert.match(compact, / \/compact /, "the positional survives the extra flags");
   assert.doesNotMatch(general, /--safe-mode|autoMemoryEnabled/); assert.match(general, /NO_AUTO_MEMORY= NR_BRIDGE_CHILD=1$/); assert.match(general, /Read-only test mode/);
+});
+
+test("one AI: on a Mac where no session ever listened Claude's answer comes plain, with nothing about a Claude that isn't running, now or a minute later (to-do #4066)", async t => {
+  const b = await oneAiBridge(t, [], {neverListened: true, BRIDGE_EAR_SWEEP_MS: "50", BRIDGE_OWED_NEW_MS: "50"});
+  await b.post("/v1/terminal", {text: "why is bar 3 tense?", app: "guitar"});
+  const inbox = () => b.get("/v1/inbox?app=guitar").then(j => j.notes);
+  const quick = await waitFor(async () => (await inbox()).find(n => n.quick));
+  assert.equal(quick.text, "the quick answer");
+  await new Promise(r => setTimeout(r, 400));
+  assert.deepEqual((await inbox()).filter(n => !n.routine).map(n => n.text), ["the quick answer"]);
+  assert.equal((await b.get("/v1/status?app=guitar")).aiSeenAt, null);
+  await b.post("/v1/terminal", {text: "why is bar 4 tense?", app: "chat"}, {"x-nr-app": "guitar"}); // another app, in Roundhouse's own conversation
+  const chat = await waitFor(async () => (await b.get("/v1/inbox?app=chat")).notes.find(n => n.quick));
+  assert.equal(chat.text, "the quick answer");
+  await b.get("/v1/terminal?app=chat,guitar&since=0&ear=1");
+  assert.ok(existsSync(path.join(b.state, "ear.seen")), "a session listened: from now on its absence is said");
 });
 
 test("one AI: a POST with no poll answers live:false, writes the offline ack to the row's app, starts ONE read-only quick job, and the row stays in the queue with quick:true", async t => {

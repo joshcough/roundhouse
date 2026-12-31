@@ -118,7 +118,7 @@ final class ThisMacTests: XCTestCase {
         XCTAssertEqual(net.asked, [])
         let p = page(onMac: false)
         XCTAssertEqual(p.name(.mac), "Claude on my Mac"); XCTAssertTrue(p.line(.mac).contains("It needs Claude Code and Roundhouse"))
-        await p.connect(address: "http://127.0.0.1:8788", password: ""); XCTAssertEqual(p.title, "Claude on your Mac answers here")
+        await p.connect(address: "http://127.0.0.1:8788", password: ""); await settle(p); XCTAssertEqual(p.title, "Claude on your Mac answers here")
     }
 
     func testSomethingUnknownWhereRoundhouseShouldBe() async {

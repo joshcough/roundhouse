@@ -25,8 +25,8 @@ public enum AppRelay {
     }
 }
 
-/// Settings › the AI's bridge, the same in every app (msg #522): the profiles (ProfilesView) with "Add profile" →
-/// "Pair through relay (scan QR)" or "Direct address", and for a live relay profile its pairing line and the scan sheet
+/// Settings › the AI's bridge, the same in every app (msg #522): the profiles (ProfilesView) with "Add a Mac" →
+/// "Scan its code" or "Type its address", and for a live relay profile its pairing line and the scan sheet
 /// (PhoneApprovalsView: the code to type at the Mac, then Device approvals). `switched` runs after the live profile
 /// changed (the app reloads whatever it holds from the old bridge).
 public struct BridgeConnectionView: View {
@@ -106,7 +106,7 @@ public struct BridgeConnectionView: View {
     /// What the live relay profile's line says.
     public static func relayWords(_ paired: PhoneLink.Stored?) -> String {
         guard let p = paired else {
-            if ThisMac.here { return "Not paired yet. On a Mac, add the address Roundhouse shows instead: Add profile, Direct address." }
+            if ThisMac.here { return "Not paired yet. On a Mac, add the address Roundhouse shows instead: \u{201C}Add a Mac\u{201D}, then \u{201C}Type its address\u{201D}." }
             return "Not paired yet: on your Mac, open Roundhouse and press \"Pair a device\", then scan its code. Until then nothing is sent."
         }
         return "Paired (code \(p.code)) through \(URL(string: p.relay)?.host ?? p.relay). What goes through the relay is end-to-end encrypted."

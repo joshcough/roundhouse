@@ -30,6 +30,18 @@ public enum ConnectPin {
 }
 
 /// Whether the chat is so low (docked, with the keyboard up) that a banner over it has to be one line.
+#if canImport(UIKit)
+import UIKit
+#endif
+/// Puts the on-screen keyboard away, whoever has it: what comes next on the page (an answer, a question, what went wrong) is read, not typed.
+@MainActor enum KeysAway {
+    static func now() {
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+}
+
 enum BannerRoom {
     static func tight(_ panel: CGFloat) -> Bool { panel < 520 }
 }

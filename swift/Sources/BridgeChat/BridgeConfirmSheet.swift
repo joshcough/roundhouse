@@ -29,15 +29,16 @@ struct BridgeConfirmSheet: View {
     }
 }
 
-/// ONE solid dot on the app's own AI button, fixed at its top-right corner: green when the bridge answers, red when
-/// it does not. No animation, so it never moves or blinks (the accessibility value still reports unread / working).
+/// ONE solid dot on the app's own AI button, fixed at its top-right corner: green when the bridge answered, red when
+/// it does not, grey while nobody has answered yet or it wants its password. No animation, so it never moves or blinks (the accessibility value still reports unread / working).
 public struct AIBadge: View {
     let model: AIWindowModel
     public init(model: AIWindowModel) { self.model = model }
+    static func color(_ m: BridgeMonitor) -> Color { m.offline ? .red : m.answered && m.halt == nil ? .green : .gray }
     public var body: some View {
         Color.clear
             .overlay(alignment: .topTrailing) {
-                Circle().fill(model.offline ? Color.red : Color.green).frame(width: 10, height: 10)
+                Circle().fill(Self.color(model.monitor)).frame(width: 10, height: 10)
                     .offset(x: 3, y: -3)
             }
             .transaction { $0.animation = nil }

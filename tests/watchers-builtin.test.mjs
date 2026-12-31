@@ -21,6 +21,7 @@ import {watcherRowsApply, todosAdd} from "../bridge/todos.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen, passedSince} from "./helpers/wait.mjs";
 
 const T = Date.parse("2026-12-15T12:00:00Z"), MIN = 60000;
 const TOOLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools");
@@ -361,9 +362,9 @@ test("bridge: the disk watcher (on by default) files a For You row, updates it, 
   const page = await raw(port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
-  const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const todos = async () => (await raw(port, "GET", "/v1/todos?all=1")).json.todos || [];
-  const runNow = async () => { const before = watchersLoad(path.join(st, "watchers-state.json")).watchers.disk; const at = before && before.at || 0; const r = await raw(port, "POST", "/v1/watchers/disk/run", board, {}); assert.equal(r.status, 200, r.text); await until(() => { const e = watchersLoad(path.join(st, "watchers-state.json")).watchers.disk; return e && e.at > at && !e.pid; }); };
+  const runNow = async () => { const asked = Date.now(); const r = await raw(port, "POST", "/v1/watchers/disk/run", board, {}); assert.equal(r.status, 200, r.text); await until("the disk pass", () => passedSince(watchersLoad(path.join(st, "watchers-state.json")).watchers.disk, asked)); };
 
   const s = await raw(port, "GET", "/v1/watchers?settings=1", board);
   assert.equal(s.json.settings.disk.on, true, "on by default"); assert.equal(s.json.settings.minutes.on, false); assert.equal(s.json.settings.relay.on, false);
@@ -404,9 +405,11 @@ test("bridge: the disk watcher's line reaches the main session once, as the brid
   stopFirst(t, child);
   await bridgeUp(child, () => out);
   const st = path.join(dir, "jobs", "state"), key = (/name="board-key" content="([^"]*)"/.exec((await raw(port, "GET", "/board/")).text) || [])[1];
+  const asked = Date.now();
   assert.equal((await raw(port, "POST", "/v1/watchers/disk/run", {"x-board-key": key, "sec-fetch-site": "same-origin"}, {})).status, 200);
   const rows = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs.filter(m => m.kind === "disk"); } catch { return []; } };
-  for (const end = Date.now() + 15000; !rows().length && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
+  // the pass writes its line before it is recorded as over
+  await untilSeen(() => "the disk pass\n" + out, () => passedSince(watchersLoad(path.join(st, "watchers-state.json")).watchers.disk, asked), child);
   assert.deepEqual(rows().map(m => m.text), [line], out);
   assert.equal(formatRows(rows())[0], `BRIDGE ROW #${rows()[0].id} [chat] (kind disk, not from the user): ${line}`);
   assert.ok(wakes(rows()[0]));
@@ -427,9 +430,9 @@ test("bridge: a row watcher's row with a period is filed once per period, even w
   const page = await raw(port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
-  const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const todos = async () => (await raw(port, "GET", "/v1/todos?all=1")).json.todos || [];
-  const runNow = async () => { const before = watchersLoad(sf).watchers.disk; const at = before && before.at || 0; const r = await raw(port, "POST", "/v1/watchers/disk/run", board, {}); assert.equal(r.status, 200, r.text); await until(() => { const e = watchersLoad(sf).watchers.disk; return e && e.at > at && !e.pid; }); };
+  const runNow = async () => { const asked = Date.now(); const r = await raw(port, "POST", "/v1/watchers/disk/run", board, {}); assert.equal(r.status, 200, r.text); await until("the disk pass", () => passedSince(watchersLoad(sf).watchers.disk, asked)); };
   const lose = () => { const j = JSON.parse(readFileSync(sf, "utf8")); delete j.watchers.disk.rows; writeFileSync(sf, JSON.stringify(j)); }; // what the restart did
   const TITLE = "GitHub Actions minutes are used up (Some-Org)";
   const rowsOf = async () => (await todos()).filter(x => x.title === TITLE);

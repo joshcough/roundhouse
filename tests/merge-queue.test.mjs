@@ -20,6 +20,7 @@ import {sandbox, fixture, run, hookEnv} from "./helpers/hook-runner.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until, passedSince} from "./helpers/wait.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), TOOLS = path.join(HERE, "..", "tools");
 const T = Date.parse("2026-12-16T12:00:00Z");
@@ -321,7 +322,7 @@ test("bridge: a fake worker queues PRs; the merge queue merges the green one (on
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
   const cli = (...a) => spawnSync(process.execPath, [path.join(TOOLS, "bridge.mjs"), "--port", String(port), ...a], {encoding: "utf8", env});
   const mergeState = () => { try { return JSON.parse(readFileSync(path.join(st, "watchers-state.json"), "utf8")).watchers.merge || {}; } catch { return {}; } };
-  const runNow = async () => { const at0 = mergeState().at || 0; const r = await raw(port, "POST", "/v1/watchers/merge/run", board, {}); assert.equal(r.status, 200, r.text); const until = Date.now() + 15000; for (;;) { const w = mergeState(); if (w.at > at0 && !w.pid) return w; if (Date.now() > until) throw new Error("no pass:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const runNow = async () => { const asked = Date.now(); const r = await raw(port, "POST", "/v1/watchers/merge/run", board, {}); assert.equal(r.status, 200, r.text); return until(() => "the merge pass\n" + out, () => passedSince(mergeState(), asked), child); };
   const todos = async () => (await raw(port, "GET", "/v1/todos?all=1")).json.todos || [];
 
   // the fake worker: push, open the PR, queue it, stop
@@ -338,9 +339,10 @@ test("bridge: a fake worker queues PRs; the merge queue merges the green one (on
   const calls = () => readFileSync(ghFile + ".calls", "utf8");
   assert.match(calls(), /pr merge 1 -R o\/r --squash --match-head-commit g1/);
   assert.doesNotMatch(calls(), /pr merge 2|pr merge 3/);
-  // the MERGE QUEUE line lands after reportsAfterQueue() resolves, a moment after the pass is saved: wait for it
+  // the MERGE QUEUE line is written when reportsAfterQueue() resolves (at once: no report waits here), in the same turn of
+  // the bridge as the pass's end: once the bridge answers a request, the line is there or never comes
   const mergeLines = () => { try { return JSON.parse(readFileSync(path.join(st, "terminal.json"), "utf8")).msgs.filter(m => m.kind === "merge"); } catch { return []; } };
-  for (const until = Date.now() + 10000; !mergeLines().length && Date.now() < until;) await new Promise(r => setTimeout(r, 50));
+  await raw(port, "GET", "/v1/todos?all=1");
   const term = mergeLines();
   assert.deepEqual(term.map(m => m.text), ['merged o/r#1 "Green change" (job w1) on green checks']);
   let list = await todos();

@@ -17,6 +17,7 @@ import {beatArgs, serviceBeat} from "../tools/service-beat.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen} from "./helpers/wait.mjs";
 
 const T = 1_800_000_000_000, MIN = 60000;
 
@@ -314,7 +315,7 @@ test("bridge: the Mac's board turns CI on and the bridge runs its pass with its 
   const page = await raw(port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
-  const until = async (f, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const get = async () => (await raw(port, "GET", "/v1/watchers")).json.watchers.find(w => w.id === "ci");
 
   assert.equal((await raw(port, "POST", "/v1/watchers/ci", {origin: "https://evil.example"}, {on: true})).status, 403, "a web page");
@@ -324,15 +325,15 @@ test("bridge: the Mac's board turns CI on and the bridge runs its pass with its 
   const on = await raw(port, "POST", "/v1/watchers/ci", board, {on: true, owners: ["me"]});
   assert.equal(on.status, 200, on.text);
   assert.deepEqual([on.json.settings.on, on.json.settings.owners], [true, ["me"]]);
-  const ran = await until(() => { try { return JSON.parse(readFileSync(path.join(st, "fake-ci-watch.mjs.json"), "utf8")); } catch { return null; } });
+  const ran = await until("the CI pass's own file", () => { try { return JSON.parse(readFileSync(path.join(st, "fake-ci-watch.mjs.json"), "utf8")); } catch { return null; } });
   assert.deepEqual(ran, {argv: ["--once"], env: {url: "http://127.0.0.1:" + port, state: st, byBridge: "1"}}, "the bridge's own address and state folder, nothing from a shell");
-  const ok = await until(async () => { const w = await get(); return w.state === "ok" && w; });
+  const ok = await until("CI shown ok", async () => { const w = await get(); return w.state === "ok" && w; });
   assert.equal(ok.on, true); assert.equal(ok.nextAt - ok.at, 300000);
   // Run now, failing this time: the error shows on the line
   writeFileSync(path.join(st, "fail"), "");
   const rn = await raw(port, "POST", "/v1/watchers/ci/run", board, {});
   assert.equal(rn.status, 200, rn.text); assert.ok(rn.json.run.started || rn.json.run.queued, rn.text); // queued when another watcher's pass (one on by default) is running: a loaded machine
-  const failed = await until(async () => { const w = await get(); return w.state === "error" && w; });
+  const failed = await until("CI shown failing", async () => { const w = await get(); return w.state === "error" && w; });
   assert.equal(failed.error, "gh: HTTP 401"); assert.equal(failed.fails, 1);
   const s = await raw(port, "GET", "/v1/watchers?settings=1", board);
   assert.equal(s.json.editable, true); assert.equal(s.json.settings.ci.on, true); assert.deepEqual(s.json.gh, {error: "gh is not installed"}, "the gh line (a fake, missing gh here)");

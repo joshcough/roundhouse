@@ -18,6 +18,7 @@ import {configDir} from "../tools/bridge-target.mjs";
 import {testPort} from "./helpers/port.mjs";
 import {bridgeUp} from "./helpers/bridge-proc.mjs";
 import {stopFirst, tempDir} from "./helpers/temp.mjs";
+import {until as untilSeen, passedSince} from "./helpers/wait.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TOOLS = path.join(ROOT, "tools");
@@ -186,9 +187,9 @@ test("bridge: the Changes watcher fills the panel with a fake gh, keeps a lookup
   const page = await raw(port, "GET", "/board/");
   const key = (/name="board-key" content="([^"]*)"/.exec(page.text) || [])[1];
   const board = {"x-board-key": key, "sec-fetch-site": "same-origin"};
-  const until = async (f, ms = 30000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v) return v; if (Date.now() > end) throw new Error("timed out:\n" + out); await new Promise(r => setTimeout(r, 100)); } };
+  const until = (what, fn) => untilSeen(() => what + "\n" + out, fn, child);
   const entry = () => watchersLoad(path.join(st, "watchers-state.json")).watchers.changes;
-  const runNow = async () => { const at = (entry() || {}).at || 0; const r = await raw(port, "POST", "/v1/watchers/changes/run", board, {}); assert.equal(r.status, 200, r.text); await until(() => { const e = entry(); return e && e.at > at && !e.pid; }); return entry(); };
+  const runNow = async () => { const asked = Date.now(); const r = await raw(port, "POST", "/v1/watchers/changes/run", board, {}); assert.equal(r.status, 200, r.text); await until("a pass of Changes", () => passedSince(entry(), asked)); return entry(); };
   const rows = async () => (await raw(port, "GET", "/v1/changes")).json;
   const calls = () => existsSync(path.join(fake, "calls.log")) ? readFileSync(path.join(fake, "calls.log"), "utf8") : "";
 

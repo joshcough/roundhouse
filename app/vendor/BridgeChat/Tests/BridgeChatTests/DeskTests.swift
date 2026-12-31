@@ -49,7 +49,7 @@ final class DeskChatTests: XCTestCase {
         let t = FakeTransport { _, _ in (503, ["{\"error\":{\"message\":\"busy\"}}"]) }
         let (d, _, _) = make(t)
         guard case .failed(let words) = await d.send("hello") else { return XCTFail("should have failed") }
-        XCTAssertTrue(words.contains("503"))
+        XCTAssertTrue(words.hasSuffix("could not do that: busy"), words)   // what the Mac said, no code number
         XCTAssertTrue(d.rows.isEmpty)
     }
 

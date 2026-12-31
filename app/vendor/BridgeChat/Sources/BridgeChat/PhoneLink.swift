@@ -23,7 +23,7 @@ public final class PhoneLink: ObservableObject {
         public let approveKey: Data
         public let pairedAt: Date
     }
-    struct Pending { let payload: PhoneRelay.Payload; let pair: (key: SymmetricKey, topic: String); let stored: Stored; var cursor: String }
+    struct Pending { let payload: PhoneRelay.Payload; let pair: (key: SymmetricKey, topic: String); let stored: Stored; var cursor: String; let since: Date }
 
     @Published public private(set) var paired: Stored?
     /// The saved pairing is there, or may be, and could not be read yet (to-do #3588): `paired` is nil and says nothing.
@@ -32,13 +32,15 @@ public final class PhoneLink: ObservableObject {
     @Published public private(set) var prompts: [PhoneRelay.Prompt] = []
     @Published public private(set) var pairingCode: String?   // shown while the Mac waits for it to be typed
     @Published public var note: String = ""
+    /// The last scanned code ran out before the Mac said yes.
+    @Published private(set) var ranOut = false
     /// The bridge answered "Update the app" (426 update-app, or an answer in a newer protocol than this app reads): the
     /// shell says so, instead of "Bridge not answering" (to-do #333).
     @Published public private(set) var updateNeeded = false
     /// A prompt this device was showing that closed elsewhere (another paired device or the Mac answered first; to-do
     /// #341): "Allowed on iPhone". Shown under the list until the next prompt comes.
     @Published public private(set) var handledElsewhere: String?
-    /// Which road failed and why, in his words (to-do #402), for the shell's strip: "Can't reach the relay
+    /// Which road failed and why, in his words (to-do #402), for the shell's strip: "Your Mac can't be reached
     /// (roundhouse-relay….workers.dev): this device has no internet connection. Trying again." or "The relay answers, but
     /// the Mac does not: …". nil while calls are answered.
     @Published public private(set) var trouble: String?
@@ -118,7 +120,7 @@ public final class PhoneLink: ObservableObject {
     /// stored only when the bridge answers "paired" with this code (refresh()).
     @discardableResult
     public func pair(scanned: String, name: String) async throws -> String {
-        cancelPairing()   // a new scan starts over: a failed one leaves the Scan button, never an old code (msg #462)
+        cancelPairing(); ranOut = false   // a new scan starts over: a failed one leaves the Scan button, never an old code (msg #462)
         let p = try PhoneRelay.parsePayload(scanned)
         let x = Curve25519.KeyAgreement.PrivateKey()
         let shared = try x.sharedSecretFromKeyAgreement(with: .init(rawRepresentation: p.bridgeKey)).withUnsafeBytes { Data($0) }
@@ -136,7 +138,7 @@ public final class PhoneLink: ObservableObject {
         try await transport(p.relay).post(pk.topic, try PhoneRelay.envelope(pk.key, type: "pair", body: body, device: device, t: t, id: id))
         let code = PhoneRelay.pairCode(x: x.publicKey.rawRepresentation, device: device.publicKeyX963, approve: approve.publicKeyX963)
         let stored = Stored(relay: p.relay, channel: PhoneRelay.channelKeys(shared: shared, secret: p.secret), code: code, deviceKey: deviceBlob, approveKey: approveBlob, pairedAt: now())
-        pending = Pending(payload: p, pair: pk, stored: stored, cursor: since)
+        pending = Pending(payload: p, pair: pk, stored: stored, cursor: since, since: now())
         pairingCode = code
         return code
     }
@@ -145,6 +147,8 @@ public final class PhoneLink: ObservableObject {
     public func refresh() async {
         do {
             if var p = pending {
+                // the code is void on the Mac by then, and a Mac that said no says nothing: never wait for ever
+                if now().timeIntervalSince(p.since) > Self.codeLife { cancelPairing(); note = ""; ranOut = true; return }
                 for m in try await transport(p.stored.relay).poll(p.pair.topic, since: p.cursor) {
                     p.cursor = m.id
                     if case .paired(let code, let pid)? = PhoneRelay.read(p.pair.key, m.message), code == p.stored.code, pid == p.stored.channel.pid {
@@ -152,14 +156,14 @@ public final class PhoneLink: ObservableObject {
                         return
                     }
                 }
-                pending = p
+                pending = p; if !note.isEmpty { note = "" }
                 return
             }
             startListening()
             if !live { try await pollChannel() }
             dropExpired()
             note = ""
-        } catch { note = Self.noConnection }
+        } catch { note = pending == nil ? Self.noConnection : SetUpError.macAwayWhilePairing(BridgeDevice.kind ?? "device").words }
     }
 
     /// Opens the listener on the phone's topic if the relay has one and none is open (after its back-off).
@@ -328,18 +332,11 @@ public final class PhoneLink: ObservableObject {
 
     nonisolated static let noConnection = "No connection to your Mac right now. This page tries again by itself. You can also answer on the Mac."
     /// A scanned code that did not work: what to do next, never the error's own name.
-    nonisolated static func scanWords(_ error: Error, device: String = BridgeDevice.kind ?? "device") -> String {
-        let fresh = "On your Mac, press \u{201C}Pair a device\u{201D} again and scan the new code."
-        if let u = error as? URLError {
-            return u.code == .notConnectedToInternet || u.code == .dataNotAllowed ? "This \(device) is not online. Connect it to the internet, then scan the code again."
-                : "The code could not be sent to your Mac. Check that this \(device) is online. \(fresh)"
-        }
-        switch error as? PhoneRelay.Failure {
-        case .badCode, .badURL: return "That is not a code from Roundhouse, or it was not read well. \(fresh)"
-        case .noSecureEnclave, .signing: return "This \(device) can't be connected with a code. Use your Mac's address instead: Roundhouse shows it, and you type it in Settings."
-        default: return "That code did not work. It may be too old. \(fresh)"
-        }
-    }
+    nonisolated static func scanWords(_ error: Error, device: String = BridgeDevice.kind ?? "device") -> String { SetUpError.scan(error, device: device).words }
+    /// A code's life: as long as the bridge keeps it (PAIR_MS in bridge/phonerelay.mjs).
+    static let codeLife: TimeInterval = 5 * 60
+    /// What stands in the way of the pairing that runs, or why the last one ended without an answer.
+    var pairingTrouble: String? { ranOut ? SetUpError.codeRanOut.words : pending != nil && !note.isEmpty ? note : nil }
     /// Allow or Deny that did not arrive.
     nonisolated static let notSent = "Your answer did not get to the Mac. Try again, or answer there."
 
@@ -351,25 +348,26 @@ public final class PhoneLink: ObservableObject {
     /// The words for a relay that could not be reached (to-do #402): the road (the relay's host) and what failed, so
     /// "no internet", DNS, TLS and a refusal are never all "not answering".
     nonisolated public static func relayTrouble(host: String, _ error: Error) -> String {
-        let why: String
+        let network = "this network does not let the app through. Try another Wi-Fi, or mobile data"
+        let why: String, cause: String
         if case PhoneRelay.Failure.relay(let code)? = error as? PhoneRelay.Failure {
-            why = code == 429 ? "it says slow down (429)" : "it answered \(code)"
+            (why, cause) = (code == 429 ? "too much was sent in a short time. Wait a minute" : "the server between the two has a problem", "\(code)")
         } else if let u = error as? URLError {
             switch u.code {
-            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: why = "this device has no internet connection"
-            case .cannotFindHost, .dnsLookupFailed: why = "its name does not resolve on this network (DNS)"
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: (why, cause) = ("this device has no internet connection. Connect it", "")
+            case .cannotFindHost, .dnsLookupFailed: (why, cause) = (network, "DNS")
             case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
-                 .serverCertificateHasUnknownRoot, .clientCertificateRejected, .clientCertificateRequired: why = "a secure connection could not be made (TLS)"
-            case .timedOut: why = "it did not answer in time"
-            case .networkConnectionLost: why = "the network changed while sending"
-            case .cannotConnectToHost: why = "the connection was refused"
-            default: why = u.localizedDescription
+                 .serverCertificateHasUnknownRoot, .clientCertificateRejected, .clientCertificateRequired: (why, cause) = (network, "TLS")
+            case .timedOut: (why, cause) = ("no answer came in time", "")
+            case .networkConnectionLost: (why, cause) = ("the network changed", "")
+            case .cannotConnectToHost: (why, cause) = (network, "refused")
+            default: (why, cause) = ("the connection failed", "\(u.code.rawValue)")
             }
-        } else { why = String(describing: error) }
-        return "Can't reach the relay (\(host)): \(why). Trying again."
+        } else { (why, cause) = ("the connection failed", "") }
+        return "Your Mac can't be reached from here: \(why). It tries again by itself." + (cause.isEmpty ? "" : " (\(host): \(cause))")
     }
     /// A call the relay took but nobody answered: the relay works, so the Mac's end is the trouble.
-    nonisolated public static let macSilent = "The relay answers, but the Mac does not: it may be asleep or off, or its bridge stopped."
+    nonisolated public static let macSilent = "Your Mac does not answer. Is it on, awake and online? It tries again by itself."
 
     /// How long a "slow down" (429) from the relay is waited out before the same message is sent again, and how often.
     public var relayBusyWait: TimeInterval = 1.5

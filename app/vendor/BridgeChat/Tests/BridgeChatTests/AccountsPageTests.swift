@@ -48,6 +48,20 @@ final class AccountsPageTests: XCTestCase {
         for _ in 0..<500 where apps.contains(where: { $0.page.health == .asking }) { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
 
+    /// What the device would not keep or take out is said, and "Try again" does the same thing once more.
+    func testWhatTheDeviceRefusesIsSaidAndTriedAgain() async throws {
+        let store = Refuses(), s = "accounts-page-\(UUID().uuidString)"; suites.append(s)
+        let a = App("One", s, store, net, mac: nil, builtIn: false, simple: false); apps.append(a); a.front()
+        for e in [AccountsError.locked, .busy] {
+            store.error = e; await a.page.connect(address: "http://192.168.1.20:1234", password: ""); XCTAssertEqual(a.page.problem, .notSaved(e)); XCTAssertEqual(a.page.problem?.step, .tryAgain); XCTAssertNil(a.page.who)
+        }
+        store.error = nil; a.page.tryAgain(); for _ in 0..<300 where a.page.who == nil || a.page.working { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(a.page.who, .server); XCTAssertNil(a.page.problem); await settle()
+        store.error = .keychain(-50); a.page.forgetServer()
+        XCTAssertEqual(a.page.problem, .notRemoved(.keychain(-50))); XCTAssertEqual(a.page.who, .server, "it is still there"); XCTAssertTrue(a.page.trouble?.contains("remove it") == true); XCTAssertFalse(a.page.trouble?.contains("50") == true)
+        store.error = .busy; a.page.forgetServer(); store.error = nil; a.page.tryAgain(); XCTAssertNil(a.page.who); XCTAssertNil(a.page.problem); await settle()
+    }
+
     func testAMacThatAlwaysAnsweredIsSaidToAnswerAndNothingElseIsAsked() async {
         let a = app("One", mac: "http://desk:8788")
         a.page.check(); await settle()
@@ -217,4 +231,14 @@ private final class Desk: ChatTransport, @unchecked Sendable {
         }
         return (a.0, AsyncThrowingStream { $0.yield(a.1); $0.finish() })
     }
+}
+
+/// A device that keeps or removes nothing while `error` is set.
+final class Refuses: AccountsStore, @unchecked Sendable {
+    var error: AccountsError?, odd = false
+    struct Odd: Error {}
+    private let inner = MemoryAccountsStore()
+    func read(_ s: AccountSlot) throws -> Data? { try inner.read(s) }
+    func write(_ s: AccountSlot, _ d: Data) throws { if odd { throw Odd() }; if let error { throw error }; try inner.write(s, d) }
+    func remove(_ s: AccountSlot) throws { if odd { throw Odd() }; if let error { throw error }; try inner.remove(s) }
 }

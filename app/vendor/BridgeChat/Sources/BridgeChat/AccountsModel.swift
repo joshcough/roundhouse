@@ -78,18 +78,26 @@ public final class AccountsModel {
     /// Whether the one in use answers, asked when the page opens and after each change.
     public enum Health: Equatable { case unknown, asking, answers, silent(String) }
     public private(set) var health = Health.unknown
+    /// Why it is silent.
+    private(set) var silence: SetUpError?
     /// The live Mac answers, but only with its password: the page has the box for it. `refusedPassword`: the one just typed was wrong.
     public private(set) var wantsPassword = false
     private(set) var refusedPassword = false
     @ObservationIgnored private var gavePassword = false
+    @ObservationIgnored private var typedAsMac = false
     /// A choice whose set-up is open.
     public var settingUp: Answerer?
     /// Something was just connected: the page says what to do next.
     public private(set) var fresh = false
     /// Why the last set-up did not work, and whether one runs.
-    public private(set) var trouble: String?
+    private(set) var problem: SetUpError? { didSet { redo = nil } }
+    /// The same thing once more, when it was the device that would not keep or remove it.
+    @ObservationIgnored private var redo: (@MainActor () -> Void)?
+    func failed(_ e: SetUpError, redo again: @escaping @MainActor () -> Void) { problem = e; redo = again }
+    func tryAgain() { redo?() }
+    public var trouble: String? { problem?.words }
     /// "Add another Mac" is open: its trouble belongs there.
-    var adding = false { didSet { trouble = nil } }
+    var adding = false { didSet { problem = nil } }
     /// The box for an AI server's password is open; it opens by itself when one is wanted.
     var asksPassword = false
     public private(set) var working = false
@@ -97,7 +105,8 @@ public final class AccountsModel {
     /// The models the AI server has, when the page has asked.
     public private(set) var models: [String] = []
     /// Whether Roundhouse runs on the Mac this app is on.
-    public enum Here: Equatable { case looking, runs, absent }
+    /// `unknown`: something answers there that this app does not know, an old Roundhouse or another program.
+    public enum Here: Equatable { case looking, runs, unknown, absent }
     public private(set) var here = Here.looking
     /// "Look again": it runs now, and it found nothing.
     public private(set) var lookingAgain = false
@@ -184,7 +193,7 @@ public final class AccountsModel {
     }
     /// After something was taken out: the next one that is set up answers.
     private func next() {
-        answers.heard(); fresh = false; trouble = nil
+        answers.heard(); fresh = false; problem = nil
         if answers.who == nil, let n = [Answerer.mac, .server, .key, .device].first(where: { answers.can($0) }) { try? answers.choose(n) }
         check()
     }
@@ -224,8 +233,9 @@ public final class AccountsModel {
         #if DEBUG
         if transport == nil, UITestLaunch.active { return }
         #endif
-        if again { lookingAgain = true; lookedInVain = false; trouble = nil }
-        let now: Here = await ThisMac.runs(transport) ? .runs : .absent
+        if again { lookingAgain = true; lookedInVain = false; problem = nil }
+        let now: Here
+        switch await ThisMac.look(transport) { case .roundhouse: now = .runs; case .unknown: now = .unknown; case .nothing: now = .absent }
         if again { try? await Task.sleep(nanoseconds: 500_000_000); lookingAgain = false; lookedInVain = now == .absent }   // long enough to be seen
         if now != here { here = now }
     }
@@ -234,60 +244,69 @@ public final class AccountsModel {
         guard !working else { return }
         joining = true; defer { joining = false }
         let had = host.profiles?.profiles.first { isThisMac($0) }
-        await connect(address: ThisMac.address.absoluteString, password: password.isEmpty ? had?.token ?? "" : password)
+        await connect(address: ThisMac.address.absoluteString, password: password.isEmpty ? had?.token ?? "" : password, gave: !password.isEmpty)
         if liveIsThisMac, had == nil, let p = liveMac { rename(p, "This Mac") }
     }
-    /// A Mac did not answer while it was set up.
-    private func silentMac(_ typed: String) -> String {
-        let at = typed.trimmingCharacters(in: .whitespaces)
-        if host.onMac, ThisMac.isIt(at) { return "Roundhouse on this Mac did not answer. Wait a moment, then try again." }
-        if host.onMac {
-            if ThisMac.isLoopback(ThisMac.url(at)) { return "No Roundhouse answers at \(at) on this Mac. Ask Claude on this Mac for the address of Roundhouse, then type it here." }
-            if !at.contains(".") { return "Nothing answers at \u{201C}\(at)\u{201D}. An address looks like http://192.168.1.20:8788. Roundhouse shows it when it is set up." }
-            return "No Roundhouse answers at \(at). Is that Mac on, with Roundhouse running, and on the same Wi-Fi as this one? If this Mac just asked about your local network, choose Allow and try again."
+    /// Why the address of a Mac did not work. nil: what an AI server's address would say fits.
+    private func macTrouble(_ typed: String, _ t: OwnServer.Trouble, gave: Bool) -> SetUpError? {
+        let at = typed.trimmingCharacters(in: .whitespaces), it = host.onMac && host.roundhouse != nil && ThisMac.isIt(at)
+        guard it || adding || settingUp == .mac || typedAsMac else { return nil }
+        if t.wantsPassword { let w = it ? SetUpError.Whose.thisMac : .otherMac; return gave ? .wrongPassword(whose: w) : .wantsPassword(whose: w) }
+        if settingUp == .server, !joining, !typedAsMac { return nil }   // the box for an AI server: its own words and button
+        if t.broken { return .macBroken(simple: false, thisMac: it) }
+        if t.silent {
+            if it { return .thisMacSilent }
+            if host.onMac, ThisMac.isLoopback(ThisMac.url(at)) { return .silentHere(at) }
+            if !at.contains(".") { return .notAnAddress(at) }
+            return .silentMac(at, onMac: host.onMac)
         }
-        return "Nothing answers at \(at). Is Roundhouse running on that Mac, and is this \(Self.device) on the same Wi-Fi?"
+        switch t.error {
+        case .noAddress: return .noAddress(mac: true)
+        case .ownDevice(let h, _): return .ownDevice(h, mac: true)
+        case .noServerThere: return it ? host.roundhouse.map { .thisMacUnknown($0.unknown) } : .noRoundhouseThere(at)
+        default: return nil
+        }
     }
 
     // MARK: choosing
 
     /// A tap on a choice: it answers at once when it is there, else its set-up opens (or closes).
     public func tap(_ w: Answerer) {
-        trouble = nil
+        problem = nil
         if w == .mac, hasMac { liveOne() }
         else if w == .mac, offersThisMac { Task { await useThisMac() }; return }
         if answers.can(w) || (w == .server && host.simple && hasMac) { connected(w == .server && !answers.can(.server) ? .mac : w, fresh: false) }
         else { settingUp = settingUp == w ? nil : w }
     }
     /// Another address is typed: what was wrong with the last one is over.
-    func typedAnew() { if host.onMac, trouble != nil { trouble = nil } }
+    func typedAnew() { if problem != nil { problem = nil } }
     /// Roundhouse is here, but it was set up without Claude for apps: Claude can put that right.
-    var claudeIsOff: Bool { trouble != nil && trouble == host.roundhouse?.noClaude }
+    var claudeIsOff: Bool { problem?.kind == .thisMacClaudeOff }
     /// The card with "Use this Mac" is open by itself.
     var thisMacCard: Bool { offersThisMac && !hasMac }
     /// The computer that answers got another address.
-    public func change() { trouble = nil; settingUp = .server }
-    public func keepAddress() { trouble = nil; settingUp = nil }
+    public func change() { problem = nil; settingUp = .server }
+    public func keepAddress() { problem = nil; settingUp = nil }
     private func connected(_ w: Answerer, fresh f: Bool = true) {
-        do { try answers.choose(w) } catch { trouble = words(error); return }
-        settingUp = nil; trouble = nil; fresh = f
+        do { try answers.choose(w) } catch { failed(.notSaved(error)) { [weak self] in self?.connected(w, fresh: f) }; return }
+        settingUp = nil; problem = nil; fresh = f
         check()
     }
     /// The key sheet closed.
     public func keySheetClosed() { answers.heard(); if answers.who == .key { settingUp = nil; fresh = true }; check() }
-    private func words(_ e: Error) -> String { (e as? LocalizedError)?.errorDescription ?? "It could not be saved. Try again." }
 
     /// The set-up's one button for a computer: finds what answers at the address and takes it for what it is, a Mac or an AI
     /// server, whichever box it was typed in.
-    /// `mac`: it was typed as the address of a Mac.
-    public func connect(address: String, password: String, mac: Bool = false) async {
+    /// `mac`: it was typed as the address of a Mac. `gave`: the person typed this password now; nil: whenever there is one.
+    public func connect(address: String, password: String, mac: Bool = false, gave: Bool? = nil) async {
         guard !working else { return }
-        working = true; trouble = nil; workingWords = "Looking\u{2026}"
+        working = true; problem = nil; typedAsMac = mac; workingWords = "Looking\u{2026}"
         defer { working = false }
         switch await OwnServer.find(address, password: password, transport: transport) {
         case .failure(let t):
             if t.wantsPassword { asksPassword = true }
-            trouble = t.wantsPassword && host.onMac && host.roundhouse != nil && ThisMac.isIt(address) ? "It wants a password. " + Self.whoKnows(thisMac: true) : t.silent && (mac || settingUp == .mac || adding || host.onMac && ThisMac.isIt(address)) ? silentMac(address) : t.words
+            problem = macTrouble(address, t, gave: gave ?? !password.isEmpty) ?? t.error
+            if problem == .thisMacSilent, who == nil { settingUp = .mac }   // it is gone in a moment: its card stays open, with these words and "Look again"
         case .success(let f) where f.isMac:
             let url = f.address.absoluteString
             if let take = host.takeComputer { take(url, password) }
@@ -301,36 +320,36 @@ public final class AccountsModel {
             }
             macMoved(); connected(.mac)
         case .success where host.onMac && host.roundhouse != nil && ThisMac.isIt(address):
-            trouble = host.roundhouse?.noClaude
+            problem = host.roundhouse.map { .thisMacClaudeOff($0.noClaude) }
         case .success(let f):
             workingWords = "Asking it a test question\u{2026}"
             guard let model = await OwnServer.talker(f, password: password, saved: accounts.server?.model, transport: transport) else {
                 let name = OwnServer.name(f.address)
-                trouble = (name == OwnServer.unnamed ? "It" : name) + (OwnServer.talking(f.models).isEmpty ? " is there, but it has no model that can talk yet. Load one there, then try again."
-                                                                                                             : " is there, but none of its models answered a test question. Load another one there, then try again.")
+                let it = name == OwnServer.unnamed ? "It" : name
+                problem = OwnServer.talking(f.models).isEmpty ? .noTalkingModel(it) : .noModelAnswered(it)
                 return
             }
             // an address that was taken for a Mac before (a shop build had one box for both)
             if host.simple, let p = macs.first(where: { MacSet.sameAddress($0.url, f.address.absoluteString) }) { forget(p) }
             do {
                 try accounts.saveServer(ServerAccount(name: OwnServer.name(f.address), address: f.address.absoluteString, password: Secret(password), model: model, addedIn: accounts.words.app))
-            } catch { trouble = words(error); return }
+            } catch { failed(.notSaved(error)) { [weak self] in Task { await self?.connect(address: address, password: password, mac: mac, gave: gave) } }; return }
             models = OwnServer.talking(f.models)
             answers.heard(); connected(.server)
         }
     }
     public func pickModel(_ id: String) {
         guard var s = accounts.server else { return }
-        s.model = id
-        do { try accounts.saveServer(s) } catch { trouble = words(error) }
+        s.model = id; problem = nil
+        do { try accounts.saveServer(s) } catch { failed(.notSaved(error)) { [weak self] in self?.pickModel(id) } }
         answers.heard()
     }
-    public func forgetServer() { do { try accounts.removeServer() } catch { trouble = words(error) }; models = []; next() }
-    public func removeKey() { do { try AIConnect.disconnect() } catch { trouble = words(error) }; next() }
+    public func forgetServer() { do { try accounts.removeServer() } catch { return failed(.notRemoved(error)) { [weak self] in self?.forgetServer() } }; models = []; next() }
+    public func removeKey() { do { try AIConnect.disconnect() } catch { return failed(.notRemoved(error)) { [weak self] in self?.removeKey() } }; next() }
     public func setDifferent(_ on: Bool) { answers.setDifferent(on); fresh = false; check() }
 
     public func signOutEverything() {
-        do { try accounts.signOutEverything() } catch { trouble = words(error) }
+        do { try accounts.signOutEverything(); problem = nil } catch { failed(.notRemoved(error)) { [weak self] in self?.signOutEverything() } }
         for p in macs where !isBuiltIn(p) { host.profiles?.forget(p.id, next: nil); host.forgot?(p) }
         try? AIConnect.keyStore.remove()
         host.signedOut?()
@@ -365,31 +384,39 @@ public final class AccountsModel {
         Task { [weak self, transport] in
             let client = transport.map { BridgeClient(config: cfg, transport: $0) } ?? BridgeClient(config: cfg)
             let now: Health, ids: [String]
+            var why: SetUpError?
             var locked = false
-            do { ids = try await client.models(); now = .answers }
-            catch { ids = []; locked = w == .mac && (error as? BridgeError)?.wantsPassword == true; now = .silent(Self.silentWords(w!, error as? BridgeError ?? .unreachable, cfg, simple: self?.host.simple == true, thisMac: self?.liveIsThisMac == true, stopped: self?.host.roundhouse?.stopped)) }
+            do {
+                ids = try await client.models()
+                why = self.flatMap { $0.unable(w!, ids) }; now = why.map { .silent($0.words) } ?? .answers
+            }
+            catch { ids = []; locked = w == .mac && (error as? BridgeError)?.wantsPassword == true; let e = Self.silent(w!, error as? BridgeError ?? .unreachable, cfg, simple: self?.host.simple == true, thisMac: self?.liveIsThisMac == true, setUp: self?.host.roundhouse); why = e; now = .silent(e.words) }
             guard let self, self.ask == n else { return }
-            self.health = now; self.wantsPassword = locked
+            self.health = now; self.silence = why; self.wantsPassword = locked
             if !quiet { self.refusedPassword = locked && self.gavePassword; self.gavePassword = false } else if !locked { self.refusedPassword = false }
             if w == .server { self.models = OwnServer.talking(ids) }
         }
     }
-    /// Who can tell the password of a Mac, and what to say to them.
-    static func whoKnows(thisMac: Bool) -> String { "You don't know it? Ask Claude on \(thisMac ? "this" : "that") Mac: \u{201C}What is the password of Roundhouse?\u{201D}" }
-    static func silentWords(_ w: Answerer, _ e: BridgeError, _ c: BridgeConfig, simple: Bool, thisMac: Bool = false, stopped: String? = nil) -> String {
+    /// It answers, but has nobody to answer in the chat: Roundhouse here without Claude for apps, an AI server without a model.
+    private func unable(_ w: Answerer, _ ids: [String]) -> SetUpError? {
+        if w == .server { return OwnServer.talking(ids).isEmpty ? .noTalkingModel(accounts.server.map { $0.name == OwnServer.unnamed ? "It" : $0.name } ?? "It") : nil }
+        guard w == .mac, liveIsThisMac, let r = host.roundhouse, !ids.contains(where: { $0.hasPrefix("claude-code") }) else { return nil }
+        return .thisMacClaudeOff(r.noClaude)
+    }
+    static func silent(_ w: Answerer, _ e: BridgeError, _ c: BridgeConfig, simple: Bool, thisMac: Bool = false, setUp: RoundhouseSetUp? = nil) -> SetUpError {
         if w == .server {
             switch e {
-            case .unreachable, .timeout, .interrupted: return "Nothing is lost: it is still set up. Is it open on your computer, with its server switched on?"
-            default: return e.words(for: c.provider)
+            case .unreachable, .timeout, .interrupted: return .serverAway
+            case _ where e.wantsPassword: return .serverLocked(c.provider.map { $0.name == OwnServer.unnamed ? "It" : $0.name } ?? "It")
+            default: return c.provider.map { .serverSays($0, e) } ?? .serverAway
             }
         }
-        let it = simple ? "Your computer" : "Your Mac"
         switch e {
-        case .http(401, _), .http(403, _): return "Type it here. " + (simple ? "You don't know it? Whoever set up that computer does." : whoKnows(thisMac: thisMac))
-        case .http: return "\(it) is there, but something went wrong on it. Try again. If this stays, restart \(thisMac ? "the Mac" : simple ? "that computer" : "that Mac")."
-        case .badResponse: return "\(it) is there, but this app does not understand its answer. Update both, then try again."
-        case _ where thisMac && stopped != nil: return stopped!
-        default: return "Nothing is lost: \(simple ? "your computer" : "your Mac") is still set up here. Check that it is on, awake and online."
+        case .http(401, _), .http(403, _): return .wantsPassword(whose: simple ? .computer : thisMac ? .thisMac : .otherMac)
+        case .http(404, _), .badResponse: return thisMac && setUp != nil ? .thisMacUnknown(setUp!.unknown) : .macUnknown(simple: simple)
+        case .http: return .macBroken(simple: simple, thisMac: thisMac)
+        case _ where thisMac && setUp != nil: return .thisMacStopped(setUp!.stopped)
+        default: return .macAway(simple: simple)
         }
     }
 
@@ -455,7 +482,8 @@ public final class AccountsModel {
             let plan = "Nothing extra to pay: it uses the Claude plan you already have."
             switch here {
             case .looking: return plan + " Looking for it on this Mac\u{2026}"
-            case .runs: return (claudeIsOff || asksPassword ? "" : "It is ready. ") + plan
+            case .runs: return (problem != nil || asksPassword ? "" : "It is ready. ") + plan
+            case .unknown: return plan + " Something on this Mac has to be put right first."
             case .absent: return plan + " It needs Roundhouse, our free program, which is not running on this Mac."
             }
         case .mac: return hasMac ? "\(liveMac?.name ?? macs[0].name) is \(isSilent && who == .mac ? "chosen" : "connected"). Nothing extra to pay: it uses your own Claude plan." : "Nothing extra to pay: it uses the Claude plan you already have. It needs Claude and Roundhouse, our free program, running on your Mac."

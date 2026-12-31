@@ -118,7 +118,7 @@ enum SetUpError: Equatable, Sendable {
         case .serverSays(let p, let e), .companySays(let p, let e): return e.words(for: p)
 
         case .codeUnread(let d): return "This \(d) could not open its saved connection to your Mac, which it needs away from home. That can happen when the app starts while the \(d) is locked. Try again. If this stays, restart this \(d). Your settings are not changed."
-        case .codeGone(let d): return "Away from home the app can't reach your Mac: this \(d) is no longer paired with it. At your Mac, open Roundhouse, press \u{201C}Pair a device\u{201D}, then scan the code it shows."
+        case .codeGone(let d): return "Away from home the app can't reach your Mac: this \(d) is no longer paired with it. When you are at your Mac, open Roundhouse on it, press \u{201C}Pair a device\u{201D}, then scan the code it shows."
         case .addressOnly: return "\u{201C}Address only\u{201D} is chosen here, so away from home the app can't reach your Mac. Press \u{201C}Use Automatic\u{201D}: it then works at home and away."
 
         case .noCompany: return "Pick the company first."

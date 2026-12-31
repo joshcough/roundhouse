@@ -54,7 +54,7 @@ connState c
       { cls: "reconnecting", label: "Reconnecting…", tip: "The bridge stopped answering (a restart?): trying again; nothing on this page is lost" }
   | c.failures >= 3 =
       { cls: "bad"
-      , label: "Your Mac is not answering" <> (if c.lastOk > 0.0 then " (data from " <> secondsAgo (c.now - c.lastOk) <> ")" else "")
+      , label: "Mac not answering" <> (if c.lastOk > 0.0 then " (data from " <> secondsAgo (c.now - c.lastOk) <> ")" else "")
       , tip: "Your Mac is not answering"
       }
   -- to-do #766: the rows on screen are the ones this device kept; the bridge is being asked for what changed since
@@ -68,7 +68,7 @@ connState c
       in
         { cls: dotOf c.aiState, label: t.label, tip: t.tip <> checked }
 
--- | The bridge is not answering at all (connState's red "Your Mac is not answering"): not a refusal, not the first minute's
+-- | The bridge is not answering at all (connState's red "Mac not answering"): not a refusal, not the first minute's
 -- | "Reconnecting…".
 offline :: ConnIn -> Boolean
 offline c =
@@ -119,7 +119,7 @@ relayTried r
 roadFix :: { offline :: Boolean, fix :: String } -> Maybe { title :: String, text :: String, button :: String, key :: String }
 roadFix r = case r.fix of
   "locked" -> Just { title: "Away from home: not ready", text: "This device could not open its saved connection to your Mac, which it needs away from home. That can happen when the app starts while the device is locked. Try again. If this stays, restart this device. Your settings are not changed.", button: "Try again", key: r.fix }
-  "unpaired" -> Just { title: "Away from home: not connected", text: "Away from home the app can't reach your Mac: this device is no longer paired with it. At your Mac, open Roundhouse, press \"Pair a device\", then scan the code it shows.", button: "Scan the code", key: r.fix }
+  "unpaired" -> Just { title: "Away from home: not connected", text: "Away from home the app can't reach your Mac: this device is no longer paired with it. When you are at your Mac, open Roundhouse on it, press \"Pair a device\", then scan the code it shows.", button: "Scan the code", key: r.fix }
   "addressOnly" | r.offline -> Just { title: "Offline: Address only is chosen", text: "Away from home the app can't reach your Mac by its address. Press \"Use Automatic\": it then works at home and away. At home now? Then check that your Mac is on and awake.", button: "Use Automatic", key: r.fix }
   _ -> Nothing
 

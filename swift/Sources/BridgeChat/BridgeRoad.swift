@@ -322,7 +322,7 @@ public final class RoadWatch: ObservableObject {
 
     /// His words for the road in use: "Using the address (this network reaches the Mac)", "Using the relay…".
     nonisolated public static func words(_ road: Road?, mode: RoadMode, trouble: RoadTrouble? = nil) -> String {
-        if trouble == .locked, mode != .direct { return mode == .auto ? "Using the Mac's address only until this is put right." : "Not connected until this is put right." }
+        if trouble == .locked, mode != .direct { return mode == .auto ? "Using the Mac's address only: the relay can't be used right now." : "The relay can't be used right now." }
         switch (mode, road) {
         case (.direct, _): return "Using the Mac's address only. Away from home the app can't reach your Mac: for that, choose Automatic."
         case (.relay, _): return "Using the relay."

@@ -80,7 +80,7 @@ spec = describe "phone cards (#2005)" do
       connWordsShown off [ "not-listening" ] `shouldEqual` false
       connWordsShown off [] `shouldEqual` true
       connWordsShown off [ "relay-budget" ] `shouldEqual` true
-      connWordsShown { cls: "bad", label: "Your Mac is not answering", tip: "" } [ "ai-offline" ] `shouldEqual` true
+      connWordsShown { cls: "bad", label: "Mac not answering", tip: "" } [ "ai-offline" ] `shouldEqual` true
       connWordsShown { cls: "ok", label: "", tip: "" } [] `shouldEqual` false
     it "to-do #2291: the first round's grey words never stand beside a notice (the header grew twice on open)" do
       connWordsShown { cls: "", label: "Connecting…", tip: "" } [ "ai-offline" ] `shouldEqual` false

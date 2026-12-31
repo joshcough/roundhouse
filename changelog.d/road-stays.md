@@ -1,5 +1,5 @@
 - The way to your Mac (Automatic, Address only, Relay only) changes by a tap and by nothing else. With no choice made it is Automatic; it used to show "Address only" when the pairing could not be read (the app started while the device was locked) or was lost, and then the relay was not used.
 - A pairing that cannot be read just now is "not known", never "not paired": the setting stays, and it is read again at the unlock and at the next call.
 - A choice missing from an app's settings no longer erases the one saved with the Mac. Giving a Mac an address, or taking it away, leaves the choice as it is.
-- "Bridge not answering" reads "Your Mac is not answering", and the reason for the relay no longer reads like a fault.
+- "Bridge not answering" reads "Mac not answering", and the reason for the relay no longer reads like a fault.
 - When the relay cannot be used, the connection line says why, with one button: "Try again", "Scan the code", or, with Address only while nothing answers, "Use Automatic".

@@ -65,7 +65,7 @@ enum SetUpError: Equatable, Sendable {
 
     /// The button beside the words that does the next thing.
     enum Step: String, Sendable {
-        case tryAgain = "Try again", useThisMac = "Use this Mac", copyWords = "Copy the words for Claude Code", lookAgain = "Look again", connect = "Connect"
+        case tryAgain = "Try again", useThisMac = "Use this Mac", copyWords = "Copy the words for Claude Code", lookAgain = "Look for Roundhouse again", connect = "Connect"
         case usePassword = "Use this password", typePassword = "Type its password", testAndSave = "Test and save", scanAgain = "Scan the code", openSettings = "Open Settings", useAutomatic = "Use Automatic"
     }
 
@@ -81,9 +81,9 @@ enum SetUpError: Equatable, Sendable {
 
     var words: String {
         switch self {
-        case .thisMacSilent: return "Roundhouse on this Mac stopped answering just now. This page keeps looking: as soon as it is back, \u{201C}Use this Mac\u{201D} works again. Not back after a minute? Press \u{201C}Look again\u{201D}."
+        case .thisMacSilent: return "Roundhouse on this Mac stopped answering just now. This page keeps looking: as soon as it is back, \u{201C}Use this Mac\u{201D} works again. Not back after a minute? Press \u{201C}Look for Roundhouse again\u{201D}."
         case .thisMacStopped(let w), .thisMacUnknown(let w), .thisMacClaudeOff(let w): return w
-        case .thisMacStillAbsent: return "Still not running. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too."
+        case .thisMacStillAbsent: return "Roundhouse is still not running on this Mac. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too."
 
         case .noAddress(true): return "Type the address of your Mac first. Roundhouse shows it when it is set up, like http://192.168.1.20:8788."
         case .noAddress(false): return "Type the address your computer shows, like http://192.168.1.20:1234."

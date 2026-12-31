@@ -104,7 +104,7 @@ final class AccountsPageTests: XCTestCase {
 
     func testAnAIServerIsChosenOnceForAllAndIsNeverAMac() async {
         let one = app("One", mac: "http://desk:8788")
-        await one.page.connect(address: "192.168.1.20", password: "")
+        await one.page.connect(address: "192.168.1.20", password: ""); await settle()
         XCTAssertEqual(one.page.who, .server); XCTAssertEqual(one.page.title, "LM Studio on your computer answers here"); XCTAssertNil(one.page.trouble)
         XCTAssertEqual(one.accounts.server?.address, "http://192.168.1.20:1234"); XCTAssertEqual(one.accounts.server?.model, "small-model", "never the one for embedding")
         XCTAssertEqual(one.page.macs.map(\.url), ["http://desk:8788"])
@@ -179,6 +179,45 @@ final class AccountsPageTests: XCTestCase {
         two.front(); two.page.removeKey(); XCTAssertNil(two.page.who)
         one.front(); XCTAssertEqual(one.page.who, .mac); XCTAssertNil(AIConnect.saved)
         for a in [one, two] { XCTAssertFalse("\(a.defaults.dictionaryRepresentation())".contains("made-up")) }
+    }
+
+    /// A new address for the Mac that is here: one entry stays, with its pairing, its name and its road. Another Mac is one more.
+    func testANewAddressForTheSameMacIsNoSecondMac() async throws {
+        let a = app("One", mac: "http://desk:8788"), id = a.profiles.activeID
+        try a.link.adopt(PhoneLink.Stored(relay: "https://relay.invalid", channel: PhoneRelay.Channel(key: Data(repeating: 1, count: 32), toPhone: "p", toBridge: "b", pid: "pid"),
+                                          code: "AB12-CD34", deviceKey: Data([1]), approveKey: Data([2]), pairedAt: Date()))
+        a.profiles.capture(); a.profiles.rename(id, to: "Studio Mac"); a.profiles.setRoad(.auto)
+        a.page.adding = true
+        await a.page.connect(address: "http://office:8788", password: "", mac: true)
+        XCTAssertEqual(a.page.sameName, "Studio Mac"); XCTAssertEqual(a.profiles.profiles.count, 1, "nothing is made before the answer")
+        a.page.typedAnew(); XCTAssertNil(a.page.sameName, "another address is typed: the question is over")
+        await a.page.connect(address: "http://office:8788", password: "", mac: true); a.page.answerSame(true); await settle()
+        XCTAssertNil(a.page.sameName); XCTAssertTrue(a.page.movedNow); XCTAssertFalse(a.page.adding); XCTAssertEqual(a.profiles.profiles.map(\.url), ["http://office:8788"])
+        XCTAssertEqual(a.profiles.activeID, id); XCTAssertNotNil(a.profiles.active.pairing); XCTAssertEqual(a.profiles.active.name, "Studio Mac"); XCTAssertEqual(a.profiles.liveMode, .auto)
+        a.page.adding = true
+        await a.page.connect(address: "http://desk:8788", password: "", mac: true); a.page.answerSame(false); await settle()
+        XCTAssertEqual(a.profiles.profiles.count, 2); XCTAssertEqual(a.profiles.active.url, "http://desk:8788"); XCTAssertNil(a.profiles.active.pairing)
+    }
+
+    /// The page closed with the camera open, and the app closed with it open: no empty entry stays.
+    func testAScanThatIsCutOffLeavesNoEmptyMac() async {
+        let a = app("One", mac: "http://desk:8788"), live = a.profiles.activeID
+        a.page.scanStarts(); a.page.pageClosed()
+        XCTAssertEqual(a.profiles.profiles.map(\.id), [live]); XCTAssertEqual(a.profiles.activeID, live)
+        a.page.scanStarts(); XCTAssertEqual(a.profiles.profiles.count, 2)
+        let next = AccountsModel(a.page.host, transport: net)   // the app starts anew
+        XCTAssertEqual(a.profiles.profiles.count, 2, "a page that is only made changes nothing: another one may be scanning"); next.pageOpened()
+        XCTAssertEqual(a.profiles.profiles.map(\.id), [live]); XCTAssertEqual(a.profiles.activeID, live); XCTAssertEqual(next.who, .mac)
+        next.pageOpened(); next.pageClosed(); XCTAssertEqual(a.profiles.profiles.map(\.id), [live])
+    }
+
+    /// No green tick before the Mac has answered, and what the code gives is said to somebody who typed an address.
+    func testNothingIsSaidToAnswerBeforeItDid() async {
+        let a = app("One"); await a.page.connect(address: "http://desk:8788", password: "", mac: true)
+        XCTAssertTrue(a.page.notYetKnown); XCTAssertTrue(a.page.title.hasPrefix("Asking "), a.page.title); await settle()
+        XCTAssertFalse(a.page.notYetKnown); XCTAssertTrue(a.page.fresh); XCTAssertTrue(a.page.couldPair); XCTAssertTrue(AccountsModel.pairingGives.contains("away from home"))
+        var h = a.page.host; h.onMac = true; XCTAssertFalse(AccountsModel(h, transport: net).couldPair, "a Mac scans nothing")
+        XCTAssertFalse(app("Shop", mac: "http://desk:8788", simple: true).page.couldPair)
     }
 
     func testAScanThatIsGivenUpAndAForgottenMac() async {

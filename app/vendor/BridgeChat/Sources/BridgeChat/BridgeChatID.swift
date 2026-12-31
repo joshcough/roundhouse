@@ -155,6 +155,8 @@ public enum BridgeChatID {
     public static let permissionCardsEmpty = "ai.permissionCards.empty"
     public static let settingsUsage = "settings.usage"
     public static func tick(_ n: Int) -> String { "ai.tick.\(n)" }
+    /// The \u{22EF} menu's way to who answers.
+    public static let moreSettings = "ai.more.settings"
     /// The "Claude is typing" dots under his last message.
     public static let typing = "ai.typing"
     /// A Worker message waiting for its song's chat (#1189), by the bridge note's id, and its two buttons.

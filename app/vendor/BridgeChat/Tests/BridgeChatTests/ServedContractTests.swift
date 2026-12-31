@@ -194,7 +194,8 @@ final class ServedContractTests: XCTestCase {
             let sv = try XCTUnwrap(x["served"] as? [String: Any]), state = try XCTUnwrap(sv["aiState"] as? String)
             let status = try JSONDecoder().decode(BridgeStatus.self, from: data(sv))
             XCTAssertEqual(status.aiText?.label, (x["expect"] as? [String: Any])?["label"] as? String, state)
-            let line = AIText.line(state: status.aiState, text: status.aiText, live: nil, seenAt: nil)
+            let line = AIText.line(state: status.aiState, text: status.aiText, live: nil, seenAt: 1_700_000_000_000)
+            if state == "offline" { XCTAssertNil(AIText.line(state: state, text: status.aiText, live: nil, seenAt: nil), "no session ever listened there: Claude answers by itself") }
             switch state {
             case "live": XCTAssertNil(line)
             case "busy": XCTAssertEqual(line, AIText.busy)

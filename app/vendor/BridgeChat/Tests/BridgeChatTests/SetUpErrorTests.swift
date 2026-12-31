@@ -15,7 +15,7 @@ final class SetUpErrorTests: XCTestCase {
             (.thisMacStopped(r.stopped), "This Mac is connected, and Roundhouse is not running any more"),
             (.thisMacUnknown(r.unknown), "An old Roundhouse or another program answers there"),
             (.thisMacClaudeOff(r.noClaude), "Roundhouse was set up without Claude for apps"),
-            (.thisMacStillAbsent, "\u{201C}Look again\u{201D} found nothing"),
+            (.thisMacStillAbsent, "\u{201C}Look for Roundhouse again\u{201D} found nothing"),
         ]),
         ("An address that was typed", [
             (.noAddress(mac: true), "No address, or one that is none, for a Mac"),

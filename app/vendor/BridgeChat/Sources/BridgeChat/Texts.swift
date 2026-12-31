@@ -206,7 +206,7 @@ public enum AIText {
         switch state {
         case "live": return nil
         case "busy": return busy
-        case "offline": return offline(seenAt: seenAt, now: now)
+        case "offline": return seenAt == nil ? nil : offline(seenAt: seenAt, now: now)   // no session ever listened there: Claude answers by itself, and nothing is off
         case nil: return live == false ? offline(seenAt: seenAt, now: now) : nil   // an older bridge: aiLive only
         default: return (text ?? .unknown).label
         }

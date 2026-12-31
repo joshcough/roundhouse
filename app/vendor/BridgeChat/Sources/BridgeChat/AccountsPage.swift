@@ -35,7 +35,7 @@ public struct AccountsPage: View {
                 HStack(spacing: 10) {
                     SecureField("", text: $password, prompt: Text(p.token.isEmpty ? "None" : "Set. Type a new one to replace it").foregroundStyle(Night.dim))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().accountsField().accessibilityIdentifier("ai.macPassword")
-                    Button("Save") { list.update(p.id, name: nil, url: nil, token: password); password = ""; page.check() }
+                    Button("Save") { page.givePassword(password); password = "" }
                         .accountsButton().disabled(password.isEmpty).accessibilityIdentifier("ai.macPassword.save")
                 }
             }

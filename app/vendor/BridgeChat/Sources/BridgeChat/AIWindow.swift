@@ -581,8 +581,9 @@ struct AIWindowContent: View {
         } else if model.monitor.halt == .token { passwordLine }
     }
     /// The Mac answers only with its password: said over the chat, with the way to the box for it.
+    private var openSettings: (() -> Void)? { model.host.openAccounts ?? model.host.serverSettings ?? (showsSettings ? { showSettings = true } : nil) }
     private var passwordLine: some View {
-        let open = model.host.openAccounts ?? model.host.serverSettings ?? (showsSettings ? { showSettings = true } : nil)
+        let open = openSettings
         return banner(short: "Your AI wants its password.", open == nil ? BridgeError.http(401, nil).words : "Your AI wants its password before it answers.", id: BridgeChatID.passwordWanted, open: open)
             .padding(10).background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal, 10).padding(.vertical, 6)
@@ -625,6 +626,10 @@ struct AIWindowContent: View {
                     ChatMenuRow("Recent activity", checked: recentOpen) { recentOpen.toggle() }
                         .accessibilityIdentifier(BridgeChatID.recent)
                 }
+                if let open = model.host.openAccounts ?? model.host.serverSettings {
+                    ChatMenuDivider()
+                    ChatMenuRow("AI settings", systemImage: "person.crop.circle.badge.checkmark") { open() }.accessibilityIdentifier(BridgeChatID.moreSettings)
+                }
                 if !lanesOn {   // a lanes window has the lane bar (these would open the sheets a compact window then shows)
                     ChatMenuDivider()   // from here on: places to go
                     AgentsMenuItem.row(model.agents)   // #1503
@@ -639,6 +644,12 @@ struct AIWindowContent: View {
             .when(web) { $0.tint(.primary) }
             .accessibilityLabel("More")
             .accessibilityIdentifier(BridgeChatID.more)
+        } else if model.connectActive || !model.connectOffered, let open = model.host.openAccounts ?? model.host.serverSettings {   // no Mac, so no menu: who answers is one tap away here too
+            Button { open() } label: {
+                Image(systemName: "gearshape").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(web ? .primary : .secondary)
+            .accessibilityLabel("AI settings").accessibilityIdentifier(BridgeChatID.moreSettings)
         }
     }
 
@@ -1173,10 +1184,10 @@ struct AIWindowContent: View {
     /// the words (Send while listening, or soon after Stop) the message goes when its text lands or its wait runs out (#1869).
     /// `keepFocus`: a keyboard send (#1974) leaves the caret in the box for the next message, as Messages does on the Mac.
     private func sendNow(keepFocus: Bool = false) {
-        let sent = if let better = speech.send() { model.sendWhenRefined(better) } else { model.send() != nil }
+        let sent = if let better = speech.send() { model.sendWhenRefined(better) } else { model.sends() }
         if sent { dictationAudio?.dictationEnded(sent: true) }   // the host's song may come back (it paused for the mic)
         // Sent: the keys go away so the reply is readable (#1909); a tap on the box brings them back for the next message.
-        if sent && !keepFocus { focused = false }
+        if sent && !keepFocus { focused = false; KeysAway.now() }   // the focus alone left them up in an app's own window (to-do #4066)
         // Your own message always lands in view (#1447): sending takes hold of the end again.
         follow.reset()
         pinToEnd += 1

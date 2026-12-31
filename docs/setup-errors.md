@@ -9,9 +9,9 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | When | What it says | Next | In the code |
 |---|---|---|---|
 | “Use this Mac” was pressed, and Roundhouse stopped just then | Roundhouse on this Mac stopped answering just now. This page keeps looking: as soon as it is back, “Use this Mac” works again. Not back after a minute? Press “Look again”. | Look again | `thisMacSilent` |
-| This Mac is connected, and Roundhouse is not running any more | Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude can start it: press “Copy the words for Claude” and paste them in Claude Code on this Mac. | Copy the words for Claude | `thisMacStopped` |
-| An old Roundhouse or another program answers there | Something answers on this Mac where Roundhouse should, but this app does not know it. It may be an old Roundhouse, or another program. Claude can put it right: press “Copy the words for Claude” and paste them in Claude Code on this Mac. | Copy the words for Claude | `thisMacUnknown` |
-| Roundhouse was set up without Claude for apps | Roundhouse runs on this Mac, but Claude does not answer apps here yet. Copy the words for Claude and paste them in Claude Code on this Mac: it switches that on for you. | Copy the words for Claude | `thisMacClaudeOff` |
+| This Mac is connected, and Roundhouse is not running any more | Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude Code can start it: press “Copy the words for Claude Code” and paste them in Claude Code on this Mac. | Copy the words for Claude Code | `thisMacStopped` |
+| An old Roundhouse or another program answers there | Roundhouse on this Mac is too old for this app, or another program runs where it should be. Claude Code can put it right: press “Copy the words for Claude Code” and paste them in Claude Code on this Mac. | Copy the words for Claude Code | `thisMacUnknown` |
+| Roundhouse was set up without Claude for apps | Roundhouse runs on this Mac, but it does not let Claude answer apps yet. Claude Code can switch that on: press “Copy the words for Claude Code” and paste them in Claude Code on this Mac. | Copy the words for Claude Code | `thisMacClaudeOff` |
 | “Look again” found nothing | Still not running. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too. | Look again | `thisMacStillAbsent` |
 
 ## An address that was typed
@@ -21,28 +21,28 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | No address, or one that is none, for a Mac | Type the address of your Mac first. Roundhouse shows it when it is set up, like http://192.168.1.20:8788. | Connect | `noAddress` |
 | The same for an AI server | Type the address your computer shows, like http://192.168.1.20:1234. | Connect | `noAddress` |
 | A word instead of an address (on a Mac) | Nothing answers at “hello”. An address looks like http://192.168.1.20:8788. Roundhouse shows it when it is set up: type that one. | Connect | `notAnAddress` |
-| This very iPad or iPhone as the address of a Mac | 127.0.0.1 is this device itself, not your Mac. Ask Claude on your Mac: “Which address of Roundhouse do I type on my iPad or iPhone?” Type that one. | Connect | `ownDevice` |
+| This very iPad or iPhone as the address of a Mac | 127.0.0.1 is this device itself, not your Mac. Ask Claude Code on your Mac: “Which address of Roundhouse do I type on my iPad or iPhone?” Type that one. | Connect | `ownDevice` |
 | The same as the address of an AI server | 127.0.0.1 is this device itself. In LM Studio, turn on “Serve on Local Network”: it then shows an address that starts with 192.168 or 10. Type that one. | Connect | `ownDevice` |
 | An address on the internet without https | An address outside your own network has to start with https://. Type it that way, then try again. | Connect | `needsHTTPS` |
-| This Mac, at an address where nothing runs | No Roundhouse answers at 127.0.0.1:9999 on this Mac. Ask Claude on this Mac for the address of Roundhouse, then type it here. | Connect | `silentHere` |
+| This Mac, at an address where nothing runs | No Roundhouse answers at 127.0.0.1:9999 on this Mac. Ask Claude Code on this Mac for the address of Roundhouse, then type it here. | Connect | `silentHere` |
 | Another Mac that does not answer, asked from a Mac | No Roundhouse answers at 192.168.1.20:8788. Is that Mac on, with Roundhouse running, and on the same Wi-Fi as this one? If this Mac just asked about your local network, choose Allow and try again. | Connect | `silentMac` |
 | A Mac that does not answer, asked from an iPad or iPhone | Nothing answers at 192.168.1.20:8788. Is Roundhouse running on that Mac, and is this device on the same Wi-Fi? If you were asked about your local network and said no, switch it on in Settings. Then try again. | Open Settings | `silentMac` |
 | LM Studio or Ollama on this Mac, not switched on | Nothing answers at 127.0.0.1:1234 on this Mac. Is that program open here, with its server switched on? Then try again. | Connect | `silentServerHere` |
 | An AI server that does not answer, asked from a Mac | Nothing answers at 192.168.1.20. Is the server switched on there, and is this device on the same Wi-Fi? If you were just asked about your local network, choose Allow and try again. | Connect | `silentServer` |
 | The same from an iPad or iPhone | Nothing answers at 192.168.1.20. Is the server switched on there, and is this device on the same Wi-Fi? If you were asked about your local network and said no, switch it on in Settings. Then try again. | Open Settings | `silentServer` |
-| Another program answers there | Something answers at 192.168.1.20:8080, but it is not Roundhouse. Check the address: Roundhouse shows it when it is set up. | Connect | `noRoundhouseThere` |
-| Another program answers there, and an AI server was meant | Something answers there, but it is no AI server. Check the address: the program shows it. | Connect | `noServerThere` |
+| Another program answers there | There is a program at 192.168.1.20:8080, but it is not Roundhouse. Check the address: Roundhouse shows it when it is set up. | Connect | `noRoundhouseThere` |
+| Another program answers there, and an AI server was meant | There is a program at that address, but it is no AI server. Check the address: the program shows it. | Connect | `noServerThere` |
 
 ## A password
 
 | When | What it says | Next | In the code |
 |---|---|---|---|
-| Roundhouse on this Mac has a password | It wants a password. Type it here to connect. You don't know it? Ask Claude on this Mac: “What is the password of Roundhouse?” | Use this Mac | `wantsPassword` |
-| Roundhouse on another Mac has one | It wants a password. Type it here to connect. You don't know it? Ask Claude on that Mac: “What is the password of Roundhouse?” | Use this password | `wantsPassword` |
-| The computer in an app without Roundhouse has one | It wants a password. Type it here to connect. You don't know it? Whoever set up that computer does. | Use this password | `wantsPassword` |
-| The AI server has one | It wants a password. Type it here to connect. | Connect | `wantsPassword` |
-| The wrong one for this Mac | That password was not right. Type it again. You don't know it? Ask Claude on this Mac: “What is the password of Roundhouse?” | Use this Mac | `wrongPassword` |
-| The wrong one for another Mac | That password was not right. Type it again. You don't know it? Ask Claude on that Mac: “What is the password of Roundhouse?” | Use this password | `wrongPassword` |
+| Roundhouse on this Mac has a password | Type the password of Roundhouse to connect. It is not the one you log in to the Mac with. You don't know it? Ask Claude Code on this Mac: “What is the password of Roundhouse?” | Use this Mac | `wantsPassword` |
+| Roundhouse on another Mac has one | Type the password of Roundhouse to connect. It is not the one you log in to the Mac with. You don't know it? Ask Claude Code on that Mac: “What is the password of Roundhouse?” | Use this password | `wantsPassword` |
+| The computer in an app without Roundhouse has one | Type its password to connect. You don't know it? Whoever set up that computer does. | Use this password | `wantsPassword` |
+| The AI server has one | Type its password to connect. | Connect | `wantsPassword` |
+| The wrong one for this Mac | That password was not right. Type it again. It is not the one you log in to the Mac with. You don't know it? Ask Claude Code on this Mac: “What is the password of Roundhouse?” | Use this Mac | `wrongPassword` |
+| The wrong one for another Mac | That password was not right. Type it again. It is not the one you log in to the Mac with. You don't know it? Ask Claude Code on that Mac: “What is the password of Roundhouse?” | Use this password | `wrongPassword` |
 | The wrong one for the AI server | That password was not right. Type it again. You don't know it? The program on your computer shows it, where you switched its server on. | Connect | `wrongPassword` |
 
 ## An AI server that can not answer yet
@@ -61,7 +61,7 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | Roundhouse on this Mac answers with an error | Roundhouse is there, but something went wrong on it. Try again. If this stays, restart this Mac. | Try again | `macBroken` |
 | Roundhouse on another Mac does | Your Mac is there, but something went wrong on it. Try again. If this stays, restart that Mac. | Try again | `macBroken` |
 | The computer in an app without Roundhouse does | Your computer is there, but something went wrong on it. Try again. If this stays, restart that computer. | Try again | `macBroken` |
-| Roundhouse on another Mac is too old, or too new | Your Mac is there, but this app does not understand its answer: one of the two is too old. Update this app, and ask Claude on that Mac: “Please update Roundhouse.” Then try again. | Try again | `macUnknown` |
+| Roundhouse on another Mac is too old, or too new | Your Mac is there, but this app does not understand its answer: one of the two is too old. Update this app, and ask Claude Code on that Mac: “Please update Roundhouse.” Then try again. | Try again | `macUnknown` |
 | The program on the computer is | Your computer is there, but this app does not understand its answer. Update this app and the program on that computer, then try again. | Try again | `macUnknown` |
 | LM Studio or Ollama was closed | Nothing is lost: it is still set up. Is it open on your computer, with its server switched on? Then try again. | Try again | `serverAway` |
 | It has a password now | LM Studio wants a password now. Type it, then connect again. | Type its password | `serverLocked` |
@@ -73,7 +73,7 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | When | What it says | Next | In the code |
 |---|---|---|---|
 | The device was locked when the app started, so its pairing could not be read | This iPhone could not open its saved connection to your Mac, which it needs away from home. That can happen when the app starts while the iPhone is locked. Try again. If this stays, restart this iPhone. Your settings are not changed. | Try again | `codeUnread` |
-| The pairing was lost, or taken out here or in another app | Away from home the app can't reach your Mac: this iPhone is no longer paired with it. When you are at your Mac, open Roundhouse on it, press “Pair a device”, then scan the code it shows. | Scan the code | `codeGone` |
+| The pairing was lost, or taken out here or in another app | Away from home the app can't reach your Mac until you pair this iPhone with it again. When you are at your Mac: open the page of Roundhouse there (Claude Code can open it for you) and press “Pair a device” in its Settings, under Connection. Then scan the code it shows. | Scan the code | `codeGone` |
 | The person chose Address only, and the Mac does not answer | “Address only” is chosen here, so away from home the app can't reach your Mac. Press “Use Automatic”: it then works at home and away. | Use Automatic | `addressOnly` |
 
 ## A company's key

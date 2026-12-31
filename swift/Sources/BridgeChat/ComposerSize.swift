@@ -28,3 +28,8 @@ public enum ComposerSize {
 public enum ConnectPin {
     public static func pinned(_ size: DynamicTypeSize) -> Bool { size >= .xxxLarge }
 }
+
+/// Whether the chat is so low (docked, with the keyboard up) that a banner over it has to be one line.
+enum BannerRoom {
+    static func tight(_ panel: CGFloat) -> Bool { panel < 520 }
+}

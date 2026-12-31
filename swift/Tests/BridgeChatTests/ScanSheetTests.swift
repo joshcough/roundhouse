@@ -15,8 +15,8 @@ final class ScanSheetTests: XCTestCase {
         func poll(_ topic: String, since: String) async throws -> [(id: String, message: String)] { if down { throw URLError(.notConnectedToInternet) }; return [] }
         func listen(_ topic: String, since: String, onMessage: @escaping @Sendable (String, String) -> Void, onClose: @escaping @Sendable () -> Void) -> RelayListener? { nil }
     }
-    private func shot<V: View>(_ name: String, _ v: V, says: String) async throws {
-        let c = UIHostingController(rootView: v.environment(\.colorScheme, .dark)), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    private func shot<V: View>(_ name: String, _ v: V, _ width: CGFloat = 390, _ height: CGFloat = 844, says: String) async throws {
+        let c = UIHostingController(rootView: v.environment(\.colorScheme, .dark)), w = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
         w.rootViewController = c; w.isHidden = false; w.layoutIfNeeded()
         try await Task.sleep(nanoseconds: 1_500_000_000)
         var texts: [String] = [], todo: [Any] = [c.view as Any]
@@ -58,7 +58,10 @@ final class ScanSheetTests: XCTestCase {
         let p = AccountsModel(AccountsHost(answers: answers, profiles: l, link: link, macConfig: { .fromDefaults(sessionKey: "k", defaults: d) }, deviceTrouble: { "no" }, serves: { _ in "" }), transport: Off())
         p.tap(.mac); await p.connect(address: "192.168.1.20:8788", password: "", mac: true)
         XCTAssertEqual(p.problem?.step, .openSettings)
-        p.typedAnew(); try await shot("0-first", ScrollView { AccountsView(p).padding(16) }.background(Night.bg), says: "No Roundhouse on your Mac yet?")
+        p.typedAnew()
+        for (n, w, h) in [("0-first", 390, 1240), ("0-first-ipad", 744, 1133)] as [(String, CGFloat, CGFloat)] {
+            for t in ["Get Claude Code", "Share the words"] { try await shot(n, ScrollView { AccountsView(p).padding(16) }.background(Night.bg), w, h, says: t) }
+        }
         await p.connect(address: "192.168.1.20:8788", password: "", mac: true)
         try await shot("9-no-answer", ScrollView { AccountsView(p).padding(16) }.background(Night.bg), says: "Open Settings")
     }

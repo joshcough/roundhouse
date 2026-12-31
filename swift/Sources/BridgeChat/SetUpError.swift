@@ -65,15 +65,15 @@ enum SetUpError: Equatable, Sendable {
 
     /// The button beside the words that does the next thing.
     enum Step: String, Sendable {
-        case tryAgain = "Try again", useThisMac = "Use this Mac", copyWords = "Copy the words for Claude", lookAgain = "Look again", connect = "Connect"
+        case tryAgain = "Try again", useThisMac = "Use this Mac", copyWords = "Copy the words for Claude Code", lookAgain = "Look again", connect = "Connect"
         case usePassword = "Use this password", typePassword = "Type its password", testAndSave = "Test and save", scanAgain = "Scan the code", openSettings = "Open Settings", useAutomatic = "Use Automatic"
     }
 
     private static let newCode = "On your Mac, press \u{201C}Pair a device\u{201D} again and scan the new code."
     private static func who(_ w: Whose) -> String {
         switch w {
-        case .thisMac: return " You don't know it? Ask Claude on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}"
-        case .otherMac: return " You don't know it? Ask Claude on that Mac: \u{201C}What is the password of Roundhouse?\u{201D}"
+        case .thisMac: return " You don't know it? Ask Claude Code on this Mac: \u{201C}What is the password of Roundhouse?\u{201D}"
+        case .otherMac: return " You don't know it? Ask Claude Code on that Mac: \u{201C}What is the password of Roundhouse?\u{201D}"
         case .computer: return " You don't know it? Whoever set up that computer does."
         case .server: return " You don't know it? The program on your computer shows it, where you switched its server on."
         }
@@ -88,10 +88,10 @@ enum SetUpError: Equatable, Sendable {
         case .noAddress(true): return "Type the address of your Mac first. Roundhouse shows it when it is set up, like http://192.168.1.20:8788."
         case .noAddress(false): return "Type the address your computer shows, like http://192.168.1.20:1234."
         case .notAnAddress(let at): return "Nothing answers at \u{201C}\(at)\u{201D}. An address looks like http://192.168.1.20:8788. Roundhouse shows it when it is set up: type that one."
-        case .ownDevice(let host, true): return "\(host) is this device itself, not your Mac. Ask Claude on your Mac: \u{201C}Which address of Roundhouse do I type on my iPad or iPhone?\u{201D} Type that one."
+        case .ownDevice(let host, true): return "\(host) is this device itself, not your Mac. Ask Claude Code on your Mac: \u{201C}Which address of Roundhouse do I type on my iPad or iPhone?\u{201D} Type that one."
         case .ownDevice(let host, false): return "\(host) is this device itself. In LM Studio, turn on \u{201C}Serve on Local Network\u{201D}: it then shows an address that starts with 192.168 or 10. Type that one."
         case .needsHTTPS: return "An address outside your own network has to start with https://. Type it that way, then try again."
-        case .silentHere(let at): return "No Roundhouse answers at \(at) on this Mac. Ask Claude on this Mac for the address of Roundhouse, then type it here."
+        case .silentHere(let at): return "No Roundhouse answers at \(at) on this Mac. Ask Claude Code on this Mac for the address of Roundhouse, then type it here."
         case .silentMac(let at, let onMac):
             return onMac ? "No Roundhouse answers at \(at). Is that Mac on, with Roundhouse running, and on the same Wi-Fi as this one? If this Mac just asked about your local network, choose Allow and try again."
                 : "Nothing answers at \(at). Is Roundhouse running on that Mac, and is this device on the same Wi-Fi? If you were asked about your local network and said no, switch it on in Settings. Then try again."
@@ -99,11 +99,11 @@ enum SetUpError: Equatable, Sendable {
         case .silentServer(let at, let onMac):
             return "Nothing answers at \(at). Is the server switched on there, and is this device on the same Wi-Fi? " + (onMac ? "If you were just asked about your local network, choose Allow and try again."
                 : "If you were asked about your local network and said no, switch it on in Settings. Then try again.")
-        case .noRoundhouseThere(let at): return "Something answers at \(at), but it is not Roundhouse. Check the address: Roundhouse shows it when it is set up."
-        case .noServerThere: return "Something answers there, but it is no AI server. Check the address: the program shows it."
+        case .noRoundhouseThere(let at): return "There is a program at \(at), but it is not Roundhouse. Check the address: Roundhouse shows it when it is set up."
+        case .noServerThere: return "There is a program at that address, but it is no AI server. Check the address: the program shows it."
 
-        case .wantsPassword(let w): return "It wants a password. Type it here to connect." + (w == .server ? "" : Self.who(w))
-        case .wrongPassword(let w): return "That password was not right. Type it again." + Self.who(w)
+        case .wantsPassword(let w): return (w == .thisMac || w == .otherMac ? "Type the password of Roundhouse to connect. It is not the one you log in to the Mac with." : "Type its password to connect.") + (w == .server ? "" : Self.who(w))
+        case .wrongPassword(let w): return "That password was not right. Type it again." + (w == .thisMac || w == .otherMac ? " It is not the one you log in to the Mac with." : "") + Self.who(w)
 
         case .noTalkingModel(let n): return "\(n) is there, but it has no model that can talk yet. Load one there, then try again."
         case .noModelAnswered(let n): return "\(n) is there, but none of its models answered a test question. Load another one there, then try again."
@@ -111,14 +111,14 @@ enum SetUpError: Equatable, Sendable {
         case .macAway(let simple): return "Nothing is lost: \(simple ? "your computer" : "your Mac") is still set up here. Check that it is on, awake and online."
         case .macBroken(let simple, let thisMac): return "\(simple ? "Your computer" : thisMac ? "Roundhouse" : "Your Mac") is there, but something went wrong on it. Try again. If this stays, restart \(thisMac ? "this Mac" : simple ? "that computer" : "that Mac")."
         case .macUnknown(true): return "Your computer is there, but this app does not understand its answer. Update this app and the program on that computer, then try again."
-        case .macUnknown(false): return "Your Mac is there, but this app does not understand its answer: one of the two is too old. Update this app, and ask Claude on that Mac: \u{201C}Please update Roundhouse.\u{201D} Then try again."
+        case .macUnknown(false): return "Your Mac is there, but this app does not understand its answer: one of the two is too old. Update this app, and ask Claude Code on that Mac: \u{201C}Please update Roundhouse.\u{201D} Then try again."
         case .serverAway: return "Nothing is lost: it is still set up. Is it open on your computer, with its server switched on? Then try again."
         case .serverLocked(let n): return "\(n) wants a password now. Type it, then connect again."
         case .companySays(let p, .interrupted): return "The connection to \(p.name) broke before the reply was complete. Press \u{201C}Test and save\u{201D} again."
         case .serverSays(let p, let e), .companySays(let p, let e): return e.words(for: p)
 
         case .codeUnread(let d): return "This \(d) could not open its saved connection to your Mac, which it needs away from home. That can happen when the app starts while the \(d) is locked. Try again. If this stays, restart this \(d). Your settings are not changed."
-        case .codeGone(let d): return "Away from home the app can't reach your Mac: this \(d) is no longer paired with it. When you are at your Mac, open Roundhouse on it, press \u{201C}Pair a device\u{201D}, then scan the code it shows."
+        case .codeGone(let d): return "Away from home the app can't reach your Mac until you pair this \(d) with it again. When you are at your Mac: open the page of Roundhouse there (Claude Code can open it for you) and press \u{201C}Pair a device\u{201D} in its Settings, under Connection. Then scan the code it shows."
         case .addressOnly: return "\u{201C}Address only\u{201D} is chosen here, so away from home the app can't reach your Mac. Press \u{201C}Use Automatic\u{201D}: it then works at home and away."
 
         case .noCompany: return "Pick the company first."

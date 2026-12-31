@@ -80,7 +80,7 @@ final class AccountsPageTests: XCTestCase {
     func testTheMacIsOfferedFirstAndAKeyLast() {
         let a = app("One", device: true)
         XCTAssertNil(a.page.who); XCTAssertEqual(a.page.title, "Who should answer you?"); XCTAssertEqual(a.page.order.main, [.mac, .server, .device]); XCTAssertEqual(a.page.order.other, [.key])
-        XCTAssertTrue(a.page.line(.mac).contains("Nothing extra to pay: it uses the Claude plan you already have"), "what it costs, before it is picked")
+        XCTAssertTrue(a.page.line(.mac).contains("Nothing extra to pay when you have a paid Claude plan"), "what it costs, before it is picked")
         a.page.tap(.device)
         XCTAssertEqual(a.page.who, .device); XCTAssertEqual(a.defaults.string(forKey: "aiModel"), BridgeConfig.onDeviceModel)
         XCTAssertEqual(app("Two").page.order.main, [.mac, .server], "a device without an AI of its own never offers one")

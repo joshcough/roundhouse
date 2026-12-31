@@ -186,6 +186,30 @@ final class MonitorTests: XCTestCase {
         XCTAssertEqual(t.requests.count, 2)   // Settings saved: asks again
     }
 
+    /// A Mac that wanted its password and then goes silent is a silent Mac: the banner about the password does not stay.
+    func testAMacThatWantsItsPasswordAndGoesSilentIsSilent() async {
+        final class Net: ChatTransport, @unchecked Sendable {
+            var say: (Int, String)? = (401, "{}"), asked = 0
+            func send(_ r: URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>) {
+                asked += 1
+                guard let a = say else { throw URLError(.cannotConnectToHost) }
+                return (a.0, AsyncThrowingStream { $0.yield(a.1); $0.finish() })
+            }
+        }
+        var now = Date(timeIntervalSince1970: 1_790_000_000)
+        let net = Net(), c = BridgeConfig(baseURL: URL(string: "https://h.example/claude")!, token: "old", sessionKey: "k")
+        let m = BridgeMonitor(makeClient: { BridgeClient(config: c, transport: net) }, clock: { now }, defaults: UserDefaults(suiteName: "mon-" + UUID().uuidString)!)
+        func later() async { now += BridgeMonitor.haltEvery; await m.tick() }
+        await m.tick(); XCTAssertEqual(m.halt, .token); XCTAssertFalse(m.offline)
+        await m.tick(); XCTAssertEqual(net.asked, 1, "a refused password is not sent again and again")
+        await later(); XCTAssertEqual(net.asked, 2); XCTAssertEqual(m.halt, .token, "still locked")
+        net.say = nil; await later(); XCTAssertNil(m.halt); XCTAssertTrue(m.offline)
+        net.say = (401, "{}"); await m.tick(); XCTAssertEqual(m.halt, .token, "back, and it still wants it"); XCTAssertFalse(m.offline)
+        net.say = (200, "{\"terminal\":true,\"recent\":[]}"); await later(); XCTAssertNil(m.halt, "the password was taken off at the Mac"); XCTAssertTrue(m.caps.bridge)
+        net.say = (401, "{}"); await m.tick(); XCTAssertEqual(m.halt, .token)
+        net.say = (404, "{}"); await later(); XCTAssertNil(m.halt, "another program answers there now")
+    }
+
     func testInboxRoutesAndKeepsTheSeenId() async {
         let body = "{\"last\":14,\"notes\":[{\"id\":13,\"text\":\"to term\",\"t\":1789999900000},{\"id\":14,\"text\":\"to ask\",\"t\":1789999950000,\"from\":\"tuner\"}]}"
         let t = bridge { _ in (200, body) }

@@ -56,6 +56,9 @@ public enum ThisMac {
 /// Roundhouse belongs in here. An app's own release check can look for them in the build it sells.
 public struct RoundhouseSetUp: Sendable {
     var page: URL
+    /// What Claude Code is, for somebody who only knows the Claude app, and where to get it. What it needs is what its own pages say
+    /// (code.claude.com/docs/en/setup, "Authenticate"); how to install it is theirs to say.
+    var claudeCode: String, getClaudeCode: URL
     /// The steps on a Mac where it does not run, and what to do once the words are copied.
     var steps: String, pasted: String
     /// Roundhouse is there, but has no Claude to ask.
@@ -65,32 +68,43 @@ public struct RoundhouseSetUp: Sendable {
     var noClaude: String
     /// Something else answers on its port, or a Roundhouse too old for this app.
     var unknown: String
-    /// On an iPad or iPhone: how it gets on the Mac.
-    var elsewhere: String
-    /// What the person gives Claude on this Mac, who installs and starts it for them.
-    var wordsForClaude: @Sendable (_ app: String) -> String
+    /// On an iPad or iPhone, in the order a new person needs them: Claude Code, the words for it, the code to scan.
+    var haveIt: String, getIt: String, giveWords: String, copiedHere: String, pair: String
+    /// What the person gives Claude Code on this Mac, which installs and starts it for them. `device`: they asked on their iPad or iPhone.
+    var wordsForClaude: @Sendable (_ app: String, _ device: String?) -> String
 
-    @usableFromInline init(page: URL, steps: String, pasted: String, pastedAgain: String, stopped: String, noClaude: String, unknown: String, elsewhere: String, wordsForClaude: @escaping @Sendable (_ app: String) -> String) {
-        self.page = page; self.steps = steps; self.pasted = pasted; self.pastedAgain = pastedAgain; self.stopped = stopped; self.noClaude = noClaude; self.unknown = unknown; self.elsewhere = elsewhere; self.wordsForClaude = wordsForClaude
+    @usableFromInline init(page: URL, claudeCode: String, getClaudeCode: URL, steps: String, pasted: String, pastedAgain: String, stopped: String, noClaude: String, unknown: String,
+                           haveIt: String, getIt: String, giveWords: String, copiedHere: String, pair: String, wordsForClaude: @escaping @Sendable (_ app: String, _ device: String?) -> String) {
+        self.page = page; self.claudeCode = claudeCode; self.getClaudeCode = getClaudeCode; self.steps = steps; self.pasted = pasted; self.pastedAgain = pastedAgain; self.stopped = stopped; self.noClaude = noClaude; self.unknown = unknown
+        self.haveIt = haveIt; self.getIt = getIt; self.giveWords = giveWords; self.copiedHere = copiedHere; self.pair = pair; self.wordsForClaude = wordsForClaude
     }
 
     @_alwaysEmitIntoClient public static func standard() -> RoundhouseSetUp {
-        let page = "https://github.com/joshcough/roundhouse"
+        let page = "https://github.com/joshcough/roundhouse", claude = "claude.com/product/claude-code"
+        let copy = "press \u{201C}Copy the words for Claude Code\u{201D} and paste them in Claude Code on this Mac."
         return RoundhouseSetUp(
             page: URL(string: page)!,
-            steps: "1. Open Claude Code, the Claude you already use on this Mac.\n2. Press \u{201C}Copy the words for Claude\u{201D} and paste them there. Claude then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.",
+            claudeCode: "This needs Claude Code: a Claude that can set things up on your Mac. It is not the chat in the Claude app. It comes with a paid Claude plan, not with the free one.",
+            getClaudeCode: URL(string: "https://" + claude)!,
+            steps: "1. Open Claude Code on this Mac. Not there yet? Press \u{201C}Get Claude Code\u{201D}: its page says how.\n2. Press \u{201C}Copy the words for Claude Code\u{201D} and paste them there. It then sets up Roundhouse for you, and asks before it changes anything.\n3. Come back here. As soon as Roundhouse runs, this page shows \u{201C}Use this Mac\u{201D}.",
             pasted: "Now paste them in Claude Code. This page waits for Roundhouse by itself.",
-            pastedAgain: "Now paste them in Claude Code. When Claude is done, press \u{201C}Use this Mac\u{201D}.",
-            stopped: "Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude can start it: press \u{201C}Copy the words for Claude\u{201D} and paste them in Claude Code on this Mac.",
-            noClaude: "Roundhouse runs on this Mac, but Claude does not answer apps here yet. Copy the words for Claude and paste them in Claude Code on this Mac: it switches that on for you.",
-            unknown: "Something answers on this Mac where Roundhouse should, but this app does not know it. It may be an old Roundhouse, or another program. Claude can put it right: press \u{201C}Copy the words for Claude\u{201D} and paste them in Claude Code on this Mac.",
-            elsewhere: "No Roundhouse on your Mac yet? Claude can set it up. In Claude Code on your Mac, type: \u{201C}Please set up Roundhouse from github.com/joshcough/roundhouse and let it answer my apps.\u{201D} Then come back here.",
-            wordsForClaude: { app in
+            pastedAgain: "Now paste them in Claude Code. When it is done, press \u{201C}Use this Mac\u{201D}.",
+            stopped: "Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude Code can start it: " + copy,
+            noClaude: "Roundhouse runs on this Mac, but it does not let Claude answer apps yet. Claude Code can switch that on: " + copy,
+            unknown: "Roundhouse on this Mac is too old for this app, or another program runs where it should be. Claude Code can put it right: " + copy,
+            haveIt: "Is Roundhouse on your Mac already? Start at step 3.",
+            getIt: "1. On your Mac, open Claude Code. Not there yet? Get it on your Mac, at \(claude).",
+            giveWords: "2. Send the words for Claude Code to your Mac: press \u{201C}Share the words\u{201D} and choose AirDrop, Mail or Notes. On your Mac, paste them in Claude Code. It then sets up Roundhouse, our free program that lets this app ask Claude, and asks before it changes anything.",
+            copiedHere: "Copied. If your Mac uses the same Apple Account, you can paste them there now. If that does not work, press \u{201C}Share the words\u{201D} and send them to your Mac.",
+            pair: "3. On your Mac, open the page of Roundhouse: Claude Code opens it for you. Press \u{201C}Pair a device\u{201D} in its Settings, under Connection. It shows a code.\n4. Scan that code here. The chat then works at home and away.",
+            wordsForClaude: { app, device in
                 "Please set up Roundhouse on this Mac. It is the free helper program of \(app), and it is here: \(page)\n"
                     + "Show me what you will change, and ask me before you change anything.\n"
-                    + "Is it installed already? Then update it, start it, and leave its port as it is. (My apps look at port 8788 on this Mac. If another program is there, tell me the address to type.) If not, follow the part \u{201C}If Claude is installing this for you\u{201D} in its README.\n"
+                    + "Roundhouse needs the command \u{201C}claude\u{201D}. If this Mac does not have it yet, help me to install it and to log in first.\n"
+                    + "Is Roundhouse installed already? Then update it, start it, and leave its port as it is. (My apps look at port 8788 on this Mac. If another program is there, tell me the address to type.) If not, follow the part \u{201C}If Claude is installing this for you\u{201D} in its README.\n"
                     + "Let it answer my apps: its README says how, under \u{201C}Let Roundhouse answer my apps\u{201D}.\n"
-                    + "Tell me when it runs, and what its installer says at the end under \u{201C}Apps\u{201D}: that is what I do next in \(app)."
+                    + (device.map { "I use \(app) on my \($0). Its docs/setup.md says under \u{201C}Phones and iPads\u{201D} what has to be on before I can pair it: tell me what that allows, and help me to switch it on. Then open the page of Roundhouse for me, and show me where I press \u{201C}Pair a device\u{201D}." }
+                        ?? "Tell me when it runs, and what its installer says at the end under \u{201C}Apps\u{201D}: that is what I do next in \(app).")
             })
     }
 }

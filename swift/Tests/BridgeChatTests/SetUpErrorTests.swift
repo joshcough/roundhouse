@@ -115,7 +115,7 @@ final class SetUpErrorTests: XCTestCase {
             XCTAssertNil(w.range(of: #"\bcode -?\d"#, options: [.regularExpression, .caseInsensitive]), "a number nobody can use, \(e.kind): \(w)")
             XCTAssertNotNil(w.range(of: next, options: [.regularExpression, .caseInsensitive]), "no next step, \(e.kind): \(w)")
         }
-        XCTAssertNil(Self.r.wordsForClaude("One").range(of: #"\b(sign(ed|ing)|entitlement|builds?)\b"#, options: .regularExpression))
+        XCTAssertNil(Self.r.wordsForClaude("One", "iPad").range(of: #"\b(sign(ed|ing)|entitlement|builds?)\b"#, options: .regularExpression))
     }
 
     /// No page of the set-up writes an error of its own beside the list.

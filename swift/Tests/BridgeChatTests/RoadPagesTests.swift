@@ -46,6 +46,8 @@ final class RoadPagesTests: XCTestCase {
                                   transport: Mac(c != .unpaired && c != .addressOnly))
             m.check(); for _ in 0..<500 where m.health == .asking { try await Task.sleep(nanoseconds: 10_000_000) }
             XCTAssertEqual(m.roadSays, want, c.rawValue)
+            if c == .unpaired { XCTAssertTrue(m.title.hasSuffix("is no longer paired with your Mac"), "it does not come back by itself: \(m.title)") }
+            if c == .addressOnly { XCTAssertTrue(m.title.hasSuffix("right now"), m.title) }
             guard let shots else { continue }
             NativeRelay.shared.road.addressChanged()
             if c == .automatic { NativeRelay.shared.road.directFailed(.fromDefaults(sessionKey: "k", defaults: d)); try await Task.sleep(nanoseconds: 50_000_000) }

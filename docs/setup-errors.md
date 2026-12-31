@@ -9,8 +9,8 @@ Made from `SetUpError` by `SetUpErrorTests`; do not edit it here. After a change
 | When | What it says | Next | In the code |
 |---|---|---|---|
 | “Use this Mac” was pressed, and Roundhouse stopped just then | Roundhouse on this Mac did not answer. Wait a moment, then try again. | Use this Mac | `thisMacSilent` |
-| This Mac is connected, and Roundhouse is not running any more | Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude can start it: copy the words below and paste them in Claude Code on this Mac. | Copy the words for Claude | `thisMacStopped` |
-| An old Roundhouse or another program answers there | Something answers on this Mac where Roundhouse should, but this app does not know it. It may be an old Roundhouse, or another program. Claude can put it right: copy the words below and paste them in Claude Code on this Mac. | Copy the words for Claude | `thisMacUnknown` |
+| This Mac is connected, and Roundhouse is not running any more | Nothing is lost: it is still set up here. Roundhouse, the program it needs, is not running. Claude can start it: press “Copy the words for Claude” and paste them in Claude Code on this Mac. | Copy the words for Claude | `thisMacStopped` |
+| An old Roundhouse or another program answers there | Something answers on this Mac where Roundhouse should, but this app does not know it. It may be an old Roundhouse, or another program. Claude can put it right: press “Copy the words for Claude” and paste them in Claude Code on this Mac. | Copy the words for Claude | `thisMacUnknown` |
 | Roundhouse was set up without Claude for apps | Roundhouse runs on this Mac, but Claude does not answer apps here yet. Copy the words for Claude and paste them in Claude Code on this Mac: it switches that on for you. | Copy the words for Claude | `thisMacClaudeOff` |
 | “Look again” found nothing | Still not running. If you installed it before: it starts by itself when you log in, so restarting the Mac starts it too. | Look again | `thisMacStillAbsent` |
 

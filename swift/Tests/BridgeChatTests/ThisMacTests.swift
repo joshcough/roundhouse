@@ -136,6 +136,24 @@ final class ThisMacTests: XCTestCase {
         XCTAssertEqual(w, r.unknown); XCTAssertEqual(p.silence, .thisMacUnknown(r.unknown))
     }
 
+    func testAFaultIsAFaultAndTheButtonTriesAgain() async {
+        let p = page(); await p.lookHere(); net.status = 500; await p.useThisMac()
+        XCTAssertEqual(p.problem, .macBroken(simple: false, thisMac: true)); XCTAssertFalse(p.line(.mac).contains("It is ready"))
+        net.status = 200; await p.useThisMac(); XCTAssertEqual(p.who, .mac); XCTAssertNil(p.problem)
+    }
+
+    func testRoundhousesAddressInTheBoxForAnAIServer() async {
+        let p = page(); await p.lookHere(); net.status = 404
+        p.tap(.server); await p.connect(address: "127.0.0.1:8788", password: ""); XCTAssertEqual(p.problem, .noServerThere, "no words about a button that is not there")
+        await p.useThisMac(); XCTAssertEqual(p.problem?.kind, .thisMacUnknown, "the click on Use this Mac speaks of Roundhouse")
+    }
+
+    func testClaudeForAppsSwitchedOffLaterIsNoticed() async {
+        let p = page(); await p.lookHere(); await p.useThisMac(); await settle(p); XCTAssertEqual(p.health, .answers)
+        net.models = #"{"data":[]}"#; p.check(); await settle(p)
+        XCTAssertEqual(p.silence?.kind, .thisMacClaudeOff); XCTAssertTrue(p.isSilent); XCTAssertEqual(p.silence?.step, .copyWords)
+    }
+
     func testAWrongPasswordIsCalledWrong() async {
         net.password = "made-up"
         let p = page(); await p.lookHere(); await p.useThisMac(); XCTAssertEqual(p.problem, .wantsPassword(whose: .thisMac))

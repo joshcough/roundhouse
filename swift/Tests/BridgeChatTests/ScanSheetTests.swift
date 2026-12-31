@@ -57,6 +57,8 @@ final class ScanSheetTests: XCTestCase {
         let p = AccountsModel(AccountsHost(answers: answers, profiles: l, link: link, macConfig: { .fromDefaults(sessionKey: "k", defaults: d) }, deviceTrouble: { "no" }, serves: { _ in "" }), transport: Off())
         p.tap(.mac); await p.connect(address: "192.168.1.20:8788", password: "", mac: true)
         XCTAssertEqual(p.problem?.step, .openSettings)
+        p.typedAnew(); try await shot("0-first", ScrollView { AccountsView(p).padding(16) }.background(Night.bg), says: "No Roundhouse on your Mac yet?")
+        await p.connect(address: "192.168.1.20:8788", password: "", mac: true)
         try await shot("9-no-answer", ScrollView { AccountsView(p).padding(16) }.background(Night.bg), says: "Open Settings")
     }
 }

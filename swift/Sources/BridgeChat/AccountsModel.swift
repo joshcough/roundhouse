@@ -248,10 +248,12 @@ public final class AccountsModel {
         let at = typed.trimmingCharacters(in: .whitespaces), it = host.onMac && host.roundhouse != nil && ThisMac.isIt(at)
         guard it || adding || settingUp == .mac || typedAsMac else { return nil }
         if t.wantsPassword { let w = it ? SetUpError.Whose.thisMac : .otherMac; return gave ? .wrongPassword(whose: w) : .wantsPassword(whose: w) }
+        if settingUp == .server, !joining, !typedAsMac { return nil }   // the box for an AI server: its own words and button
+        if t.broken { return .macBroken(simple: false, thisMac: it) }
         if t.silent {
             if it { return .thisMacSilent }
             if host.onMac, ThisMac.isLoopback(ThisMac.url(at)) { return .silentHere(at) }
-            if host.onMac, !at.contains(".") { return .notAnAddress(at) }
+            if !at.contains(".") { return .notAnAddress(at) }
             return .silentMac(at, onMac: host.onMac)
         }
         switch t.error {
@@ -378,13 +380,22 @@ public final class AccountsModel {
             let now: Health, ids: [String]
             var why: SetUpError?
             var locked = false
-            do { ids = try await client.models(); now = .answers }
+            do {
+                ids = try await client.models()
+                why = self.flatMap { $0.unable(w!, ids) }; now = why.map { .silent($0.words) } ?? .answers
+            }
             catch { ids = []; locked = w == .mac && (error as? BridgeError)?.wantsPassword == true; let e = Self.silent(w!, error as? BridgeError ?? .unreachable, cfg, simple: self?.host.simple == true, thisMac: self?.liveIsThisMac == true, setUp: self?.host.roundhouse); why = e; now = .silent(e.words) }
             guard let self, self.ask == n else { return }
             self.health = now; self.silence = why; self.wantsPassword = locked
             if !quiet { self.refusedPassword = locked && self.gavePassword; self.gavePassword = false } else if !locked { self.refusedPassword = false }
             if w == .server { self.models = OwnServer.talking(ids) }
         }
+    }
+    /// It answers, but has nobody to answer in the chat: Roundhouse here without Claude for apps, an AI server without a model.
+    private func unable(_ w: Answerer, _ ids: [String]) -> SetUpError? {
+        if w == .server { return OwnServer.talking(ids).isEmpty ? .noTalkingModel(accounts.server.map { $0.name == OwnServer.unnamed ? "It" : $0.name } ?? "It") : nil }
+        guard w == .mac, liveIsThisMac, let r = host.roundhouse, !ids.contains(where: { $0.hasPrefix("claude-code") }) else { return nil }
+        return .thisMacClaudeOff(r.noClaude)
     }
     static func silent(_ w: Answerer, _ e: BridgeError, _ c: BridgeConfig, simple: Bool, thisMac: Bool = false, setUp: RoundhouseSetUp? = nil) -> SetUpError {
         if w == .server {
@@ -465,7 +476,7 @@ public final class AccountsModel {
             let plan = "Nothing extra to pay: it uses the Claude plan you already have."
             switch here {
             case .looking: return plan + " Looking for it on this Mac\u{2026}"
-            case .runs: return (claudeIsOff || asksPassword ? "" : "It is ready. ") + plan
+            case .runs: return (problem != nil || asksPassword ? "" : "It is ready. ") + plan
             case .unknown: return plan + " Something on this Mac has to be put right first."
             case .absent: return plan + " It needs Roundhouse, our free program, which is not running on this Mac."
             }

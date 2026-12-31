@@ -16,6 +16,8 @@ public enum OwnServer {
         /// Nothing answered at all.
         var silent = false
         var wantsPassword = false
+        /// It answered, with a fault of its own.
+        var broken = false
     }
 
     static let lmStudioPort = 1234, ollamaPort = 11434
@@ -84,7 +86,7 @@ public enum OwnServer {
             }
         }
         let e = worst?.1 ?? .unreachable
-        return .failure(Trouble(error: trouble(worst?.0 ?? first, e, typed: !password.isEmpty), silent: e == .unreachable || e == .timeout, wantsPassword: e.wantsPassword))
+        return .failure(Trouble(error: trouble(worst?.0 ?? first, e, typed: !password.isEmpty), silent: e == .unreachable || e == .timeout, wantsPassword: e.wantsPassword, broken: e.isFault))
     }
 
     /// The model to use: the likeliest that really answers a small question, of at most four. nil: none does.
@@ -124,5 +126,6 @@ public enum OwnServer {
 }
 
 extension BridgeError {
+    var isFault: Bool { if case .http(let c, _) = self { return c >= 500 }; return false }
     var wantsPassword: Bool { if case .http(let c, _) = self { return c == 401 || c == 403 }; return false }
 }

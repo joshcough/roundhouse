@@ -83,7 +83,7 @@ public struct AccountsView: View, NightPage {
                 }
                 words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
                 if who == .key { words("You pay the company for what you use.") }
-                if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that. No window? Then you are ready.") }
+                if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that: the chat works either way. No window? Then you are ready.") }
                 if who == .mac, silent != nil, model.offersThisMac { words("Claude can also answer from this Mac.") }
                 if model.host.usesAI, model.answers.accounts.answersDifferently { words("Only in this app. Your other \(model.suite) apps may use another.") }
                 if who == .mac, silent != nil, model.wantsPassword { passwordBox }
@@ -91,8 +91,8 @@ public struct AccountsView: View, NightPage {
                     if silent != nil {
                         if who == .mac, model.offersThisMac { useThisMacButton }
                         if model.silence?.step == .typePassword { Button(SetUpError.Step.typePassword.rawValue) { serverAgain(password: true) }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(AccountsID.typePassword) }
-                        else if !model.wantsPassword { Button("Try again") { model.check() }.buttonStyle(NightButton()).accessibilityIdentifier(AccountsID.again) }
-                        if who == .mac, model.liveIsThisMac, !model.wantsPassword { copyButton(.primary) }
+                        else if !model.wantsPassword { Button("Try again") { model.check() }.buttonStyle(NightButton(kind: model.silence?.kind == .macBroken ? .primary : .secondary)).accessibilityIdentifier(AccountsID.again) }
+                        if who == .mac, model.liveIsThisMac, model.silence?.step == .copyWords { copyButton(.primary) }
                     } else if let open = model.host.openChat {
                         Button(who == .device ? "Ask about the app" : "Ask it something") { open() }.buttonStyle(NightButton(kind: model.fresh ? .primary : .secondary)).accessibilityIdentifier(AccountsID.openChat)
                     }
@@ -215,7 +215,7 @@ public struct AccountsView: View, NightPage {
     }
 
     private var useThisMacButton: some View {
-        Button { Task { await model.useThisMac(password: password) } } label: { Text(model.joining ? "Connecting\u{2026}" : "Use this Mac") }
+        Button { Task { await model.useThisMac(password: password) } } label: { Text(model.joining ? "Connecting\u{2026}" : model.problem?.kind == .macBroken ? "Try again" : "Use this Mac") }
             .buttonStyle(NightButton(kind: typing || model.claudeIsOff ? .secondary : .primary)).disabled(model.working).accessibilityIdentifier(AccountsID.useThisMac)
     }
 
@@ -278,6 +278,10 @@ public struct AccountsView: View, NightPage {
             Button("Scan the code") { model.scanStarts(); scanning = true }.buttonStyle(NightButton(kind: typing ? .secondary : .primary)).accessibilityIdentifier(AccountsID.scan)
         }
         #endif
+        if let r = model.host.roundhouse {
+            words(r.elsewhere)
+            Link("What is Roundhouse?", destination: r.page).buttonStyle(NightButton())
+        }
         fold("Type its address instead", $typing, id: AccountsID.typeAddress) {
             addressBox("Your Mac's address", example: "http://192.168.1.20:8788")
             secret("Its password, if it has one")

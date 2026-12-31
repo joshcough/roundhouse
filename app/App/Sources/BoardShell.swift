@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import GameController
 import SwiftUI
@@ -170,7 +171,7 @@ enum Shell: Equatable {
         // (to-do #477: automatic too, which may not reach the address here: the board, unless that address is an old bridge)
         let base = ChatAppHost.config(defaults: defaults).baseURL
         if !MacRun.onMac, !ChatAppHost.hostedTests, RelayBoard.ready(defaults: defaults),
-           RelayBoard.mode(defaults: defaults) == .relay || seen(base, defaults: defaults) != false { return .shell(.board) }
+           RelayBoard.taken(defaults: defaults) == .relay || seen(base, defaults: defaults) != false { return .shell(.board) }
         return decide(onMac: MacRun.onMac, hostedTests: ChatAppHost.hostedTests, macBoard: MacShell.current(defaults: defaults),
                       seen: seen(base, defaults: defaults))
     }
@@ -357,6 +358,7 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored let start: URL
     @ObservationIgnored private var roadWatch: UUID?
     @ObservationIgnored private var triesWatch: UUID?
+    @ObservationIgnored private var pairingWatch: AnyCancellable?
     @ObservationIgnored private let dictation: Bool
     @ObservationIgnored private let handsFree: Bool
 
@@ -383,6 +385,8 @@ final class BoardShellPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         roadWatch = NativeRelay.shared.road.watch { _ in Task { @MainActor in box.page?.sendSettings(BoardSettings.road()) } }
         // to-do #2328: and its "tried Direct … ago" after every try of the address
         triesWatch = NativeRelay.shared.road.watchTries { Task { @MainActor in box.page?.sendSettings(BoardSettings.road()) } }
+        // to-do #4034: a pairing that was read after all, made or lost: the header says whether the relay can be used
+        pairingWatch = RelayBoard.link.$paired.dropFirst().sink { _ in Task { @MainActor in box.page?.sendSettings(BoardSettings.road()) } }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
@@ -697,7 +701,7 @@ struct BoardShellView: View {
                         }
                         .accessibilityIdentifier("shell.relayTrouble").padding(.vertical, Self.stripPad)
                     }
-                    if RelayBoard.mode() == .auto, roads.road == .relay, link.trouble == nil, !link.reconnecting {
+                    if RelayBoard.taken() == .auto, roads.road == .relay, link.trouble == nil, !link.reconnecting {
                         // to-do #477: the automatic road took the relay (the Mac's address does not answer on this network)
                         Button { relay = true } label: {
                             Label("Via relay", systemImage: "antenna.radiowaves.left.and.right").font(.footnote).foregroundStyle(RoundhouseTheme.text)

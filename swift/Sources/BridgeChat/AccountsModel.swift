@@ -116,6 +116,9 @@ public final class AccountsModel {
     /// Bumped when the list of Macs changed (it is no Observable).
     private(set) var macStamp = 0
 
+    /// What keeps the live Mac's way through the relay from being used (to-do #4034), looked at with every `check`.
+    private(set) var roadTrouble: RoadTrouble?
+
     @ObservationIgnored public let host: AccountsHost
     @ObservationIgnored let transport: ChatTransport?
     @ObservationIgnored private var ask = 0
@@ -148,7 +151,8 @@ public final class AccountsModel {
         if isThisMac(p) { return "Directly: Roundhouse runs on this Mac" }
         let at = URL(string: p.url)?.host ?? p.url
         guard p.pairing != nil, !host.simple else { return "By its address, \(at)" }
-        return at.isEmpty ? "By the code you scanned, at home and away" : "By its address, \(at), and away from home by the code you scanned"
+        if p.mode == .direct, !at.isEmpty { return "By its address only, \(at)" }
+        return at.isEmpty || p.mode == .relay ? "By the code you scanned, at home and away" : "By its address, \(at), and away from home by the code you scanned"
     }
     /// The app this Mac was added in; nil: nobody noted it, or it is the one built in.
     func addedIn(_ p: BridgeProfile) -> String? { isBuiltIn(p) ? nil : host.profiles.flatMap { SharedMacs.addedIn(p, accounts, $0.defaults) } }
@@ -372,6 +376,7 @@ public final class AccountsModel {
     /// just because the page opened.
     /// `quiet`: while the page is open it looks again now and then, without a flicker.
     public func check(quiet: Bool = false) {
+        lookAtRoad()
         if quiet, working || who != .mac && who != .server { return }
         ask += 1
         let n = ask, w = answers.who
@@ -397,6 +402,36 @@ public final class AccountsModel {
             if w == .server { self.models = OwnServer.talking(ids) }
         }
     }
+    private func lookAtRoad() {
+        guard !host.simple, let l = host.profiles else { return }
+        if l.unread || l.link.unread { l.capture() }   // it reads again first
+        if l.roadTrouble != roadTrouble { roadTrouble = l.roadTrouble; macStamp += 1 }
+    }
+    /// The one to say on the page: Address only is a choice, so only while the Mac does not answer. A Mac has no camera for a code.
+    var roadSays: RoadTrouble? {
+        guard who == .mac, before == nil, let t = roadTrouble else { return nil }
+        switch t {
+        case .locked: return t
+        case .unpaired: return host.onMac ? nil : t
+        case .addressOnly: return silence?.kind == .macAway && isSilent ? t : nil
+        }
+    }
+    /// The Mac does not answer, and this is why: it stands in place of the general words for a silent Mac.
+    var roadIsWhy: Bool { roadSays != nil && silence?.kind == .macAway && isSilent }
+    /// Its one button. True: the page opens the camera.
+    func mendRoad() -> Bool {
+        switch roadSays {
+        case .unpaired: return true
+        case .addressOnly: host.profiles?.setRoad(.auto); NativeRelay.shared.road.reset()
+        case .locked: host.profiles?.capture()
+        case nil: break
+        }
+        macMoved(); check()
+        return false
+    }
+    /// The camera closed: the pairing it made is the live Mac's.
+    func roadScanEnded() { host.profiles?.capture(); macMoved(); check() }
+
     /// It answers, but has nobody to answer in the chat: Roundhouse here without Claude for apps, an AI server without a model.
     private func unable(_ w: Answerer, _ ids: [String]) -> SetUpError? {
         if w == .server { return OwnServer.talking(ids).isEmpty ? .noTalkingModel(accounts.server.map { $0.name == OwnServer.unnamed ? "It" : $0.name } ?? "It") : nil }
@@ -443,6 +478,7 @@ public final class AccountsModel {
     public var title: String {
         let quiet = isSilent, place = host.usesAI ? "here" : "in your other apps"
         if who == .mac, wantsPassword { return host.simple ? "The AI on your computer wants its password" : liveIsThisMac ? "Claude on this Mac wants its password" : "\(otherMac) wants its password" }
+        if who == .mac, roadIsWhy { return "This \(Self.device) can't reach \(host.onMac ? "your other Mac" : "your Mac") right now" }   // not the Mac's fault
         switch who {
         case .mac: return host.simple ? (quiet ? "The AI on your computer does not answer right now" : "The AI on your computer answers \(place)")
                  : liveIsThisMac ? (quiet ? "Claude on this Mac does not answer right now" : "Claude on this Mac answers \(place)")

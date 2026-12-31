@@ -21,19 +21,15 @@ final class BridgeRoadTests: XCTestCase {
         BridgeRoad(probe: { _, _ in p.n += 1; return p.up }, now: { c.t }, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
     }
 
-    func testImpliedModeKeepsSingleRoadProfilesAndMakesPairedOnesAutomatic() {
-        XCTAssertEqual(RoadMode.implied(viaRelay: false, paired: false, hasURL: true), .direct)
-        XCTAssertEqual(RoadMode.implied(viaRelay: true, paired: false, hasURL: false), .relay)
-        XCTAssertEqual(RoadMode.implied(viaRelay: false, paired: true, hasURL: false), .auto, "a direct profile with a pairing")
-        XCTAssertEqual(RoadMode.implied(viaRelay: true, paired: true, hasURL: true), .auto, "a relay profile with its own address")
-        XCTAssertEqual(RoadMode.implied(viaRelay: true, paired: true, hasURL: false), .relay, "the built-in address may be another Mac")
+    func testWithNoChoiceItIsAutomaticAndAProfileWithoutAnAddressTakesItsRelay() {
         let d = UserDefaults(suiteName: "road-\(UUID())")!
         d.set(true, forKey: "boardViaRelay")
-        XCTAssertEqual(RoadMode.live(defaults: d, paired: true), .relay)
+        XCTAssertEqual(RoadMode.live(defaults: d), .auto)
+        XCTAssertEqual(RoadMode.taken(defaults: d), .relay, "the built-in address may be another Mac")
         d.set("https://mac.test", forKey: "bridgeURL")
-        XCTAssertEqual(RoadMode.live(defaults: d, paired: true), .auto)
+        XCTAssertEqual(RoadMode.taken(defaults: d), .auto)
         d.set("direct", forKey: RoadMode.key)
-        XCTAssertEqual(RoadMode.live(defaults: d, paired: true), .direct, "his choice wins")
+        XCTAssertEqual(RoadMode.live(defaults: d), .direct, "his choice wins"); XCTAssertEqual(RoadMode.taken(defaults: d), .direct)
     }
 
     /// To-do #1318: Automatic with no address at all (none typed or learned, none built in) takes the relay without a
@@ -337,6 +333,7 @@ final class BridgeRoadTests: XCTestCase {
         XCTAssertTrue(RoadWatch.words(.relay, mode: .auto).contains("does not answer on this network"))
         XCTAssertTrue(RoadWatch.words(.direct, mode: .auto).contains("this network reaches it"))
         XCTAssertEqual(RoadWatch.words(.direct, mode: .relay), "Using the relay.")
+        XCTAssertFalse(RoadWatch.words(.relay, mode: .auto, trouble: .locked).contains("Using the relay"), "the pairing cannot be read: the relay is not in use")
         XCTAssertEqual(RoadMode.allCases.map(\.label), ["Automatic", "Address only", "Relay only"])
     }
 }

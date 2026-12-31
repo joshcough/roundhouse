@@ -20,19 +20,17 @@ public enum RoadMode: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// A profile with no choice saved (every profile from before to-do #477): one with no pairing keeps its one road; a
-    /// direct profile with a pairing is automatic (its address, else its relay); a relay profile is automatic only when
-    /// it has its own address (an empty one would be the app's built-in address, which may be another Mac).
-    public static func implied(viaRelay: Bool, paired: Bool, hasURL: Bool) -> RoadMode {
-        guard paired else { return viaRelay ? .relay : .direct }
-        return viaRelay && !hasURL ? .relay : .auto
+    /// The live profile's setting, as it is shown: what the person chose, else Automatic. It depends on nothing else, not
+    /// on a pairing (which may be unreadable just now, or gone) nor on an address, so nothing but a tap changes it (to-do #4034).
+    public static func live(defaults: UserDefaults = .standard) -> RoadMode {
+        defaults.string(forKey: key).flatMap(RoadMode.init(rawValue:)) ?? .auto
     }
 
-    /// The live profile's road as the app reads it now: the saved choice, else `implied` from its settings.
-    public static func live(defaults: UserDefaults = .standard, relayKey: String = "boardViaRelay", paired: Bool) -> RoadMode {
-        if let s = defaults.string(forKey: key), let m = RoadMode(rawValue: s) { return m }
-        let url = (defaults.string(forKey: "bridgeURL") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return implied(viaRelay: defaults.bool(forKey: relayKey), paired: paired, hasURL: !url.isEmpty)
+    /// The setting as the calls take it. Automatic for a profile that has only its relay (the relay switch on, no address
+    /// of its own) is the relay: the address the app would fall back on is the built-in one, which may be another Mac.
+    public static func taken(defaults: UserDefaults = .standard, relayKey: String = "boardViaRelay") -> RoadMode {
+        let m = live(defaults: defaults), url = (defaults.string(forKey: "bridgeURL") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return m == .auto && url.isEmpty && defaults.bool(forKey: relayKey) ? .relay : m
     }
 }
 
@@ -143,7 +141,7 @@ public final class BridgeRoad: @unchecked Sendable {
     /// The road for a call to `config` now, noted as the road in use.
     public func choose(_ mode: RoadMode, paired: Bool, config: BridgeConfig) async -> Road {
         let auto = mode == .auto && paired
-        lock.withLock { lastMode = auto ? .auto : mode }
+        lock.withLock { lastMode = auto ? .auto : mode == .relay ? .relay : .direct }   // Automatic without a pairing has the address only
         if !auto { stopRetry() }
         guard auto else { let r = guess(mode, paired: paired); use(r); return r }
         // to-do #1318: no address at all (none typed, none learned, none built in): the relay, with no probe. The choice
@@ -323,13 +321,25 @@ public final class RoadWatch: ObservableObject {
     }
 
     /// His words for the road in use: "Using the address (this network reaches the Mac)", "Using the relay…".
-    nonisolated public static func words(_ road: Road?, mode: RoadMode) -> String {
+    nonisolated public static func words(_ road: Road?, mode: RoadMode, trouble: RoadTrouble? = nil) -> String {
+        if trouble == .locked, mode != .direct { return mode == .auto ? "Using the Mac's address only: the relay can't be used right now." : "The relay can't be used right now." }
         switch (mode, road) {
-        case (.direct, _): return "Using the Mac's address."
+        case (.direct, _): return "Using the Mac's address only. Away from home the app can't reach your Mac: for that, choose Automatic."
         case (.relay, _): return "Using the relay."
         case (.auto, .direct?): return "Using the Mac's address: this network reaches it. Away from it, the relay."
         case (.auto, .relay?): return "Using the relay: the Mac's address does not answer on this network."
         case (.auto, nil): return "The Mac's address when this network reaches it, else the relay."
         }
     }
+}
+
+/// Why the relay cannot be used, or is not (to-do #4034). The connection line says it and has the one button that mends it;
+/// the setting itself is never changed for it. The words are SetUpError's (native pages) and board ConnHelpers.roadFix.
+public enum RoadTrouble: String, Sendable {
+    /// The pairing is there, or may be, and could not be read just now (a locked device). It is read again by itself.
+    case locked
+    /// There was a pairing with this Mac, and there is none any more.
+    case unpaired
+    /// "Address only" is chosen, on a paired device: worth saying only while the Mac does not answer.
+    case addressOnly
 }

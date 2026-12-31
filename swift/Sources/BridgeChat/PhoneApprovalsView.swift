@@ -39,7 +39,7 @@ public struct PhoneApprovalsView: View {
                     ForEach(link.prompts) { pr in row(pr) }
                     if let monitor { ForEach(notHere) { PermissionCardView(card: $0, monitor: monitor, buttonHeight: 44, cannot: AskCard.notHereYet, offersAllow: false) } }
                 } header: { Text("Waiting for your OK") } footer: { Text("Connected to your Mac (code \(p.code)). Only your Mac and this device can read what is sent.") }
-                Section { Button("Forget this Mac", role: .destructive) { link.forget() } }
+                Section { Button("Forget this Mac", role: .destructive) { link.forgetByTap() } }
             } else {
                 if ThisMac.here { Section { Text("On a Mac there is no code to scan. In Settings, connect this app to your Mac: then Claude\u{2019}s questions come here by themselves.") } } else { Section {
                     Text("On your Mac, open Roundhouse and press \u{201C}Pair a device\u{201D}. Then scan the code it shows.")

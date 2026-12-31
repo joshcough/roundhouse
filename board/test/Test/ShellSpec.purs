@@ -178,11 +178,11 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
     has "testid=board.profileRoad" f `shouldEqual` true
     has "text=Route: Automatic" f `shouldEqual` true
     has "testid=board.profileRoad.relay" f `shouldEqual` true
-    -- typing a relay-only profile's first address: Automatic, as the app will make it
+    -- to-do #4034: a first address changes nothing he chose; one nobody chose is Automatic
     let typed = (editForm work) { url = "http://192.168.1.20:8788" }
-    roadAfterEdit work typed `shouldEqual` "auto"
-    formRoad work typed `shouldEqual` "auto"
-    has "text=Route: Automatic" (settingsFacts (sheet ((view appShell true) { profileForm = Just typed }))) `shouldEqual` true
+    roadAfterEdit work { road = "relay" } typed `shouldEqual` "relay"
+    formRoad work { road = "auto" } typed `shouldEqual` "auto"
+    has "text=Route: Relay only" (settingsFacts (sheet ((view appShell true) { profileForm = Just typed }))) `shouldEqual` true
     -- a road he chose earlier is kept and shown
     let kept = appShell { profiles = [ both "relay" ], active = "C" }
     has "text=Route: Relay only" (settingsFacts (sheet ((view kept true) { profileForm = Just (editForm (both "relay")) }))) `shouldEqual` true
@@ -196,9 +196,9 @@ spec = describe "Settings: Profiles and This device (to-do #352)" do
       [ "{\"v\":1,\"op\":\"profile\",\"action\":\"edit\",\"id\":\"C\",\"name\":\"Both\",\"url\":\"http://192.168.1.20:8788\",\"token\":\"t\"}"
       , "{\"v\":1,\"op\":\"profile\",\"action\":\"road\",\"id\":\"C\",\"road\":\"relay\"}"
       ]
-    -- a relay-only profile's first address with Relay only pressed: the app would go Automatic, so the road follows
-    length (saveMessages appShell ((editForm work) { url = "http://192.168.1.20:8788", road = "relay" })) `shouldEqual` 2
-    length (saveMessages appShell ((editForm work) { url = "http://192.168.1.20:8788", road = "auto" })) `shouldEqual` 1
+    -- to-do #4034: a relay-only profile's first address leaves Relay only: the edit alone, unless he presses another
+    length (saveMessages appShell ((editForm work) { url = "http://192.168.1.20:8788", road = "relay" })) `shouldEqual` 1
+    length (saveMessages appShell ((editForm work) { url = "http://192.168.1.20:8788", road = "auto" })) `shouldEqual` 2
     -- the address taken away: an empty address goes to the app, and no road with it
     map stringify (saveMessages sh ((editForm (both "auto")) { url = "", road = "direct" })) `shouldEqual`
       [ "{\"v\":1,\"op\":\"profile\",\"action\":\"edit\",\"id\":\"C\",\"name\":\"Both\",\"url\":\"\"}" ]

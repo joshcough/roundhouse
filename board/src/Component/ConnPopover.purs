@@ -34,15 +34,17 @@ hostPart h = if h == "" then "" else " (" <> h <> ")"
 -- | open: shown; word: the chip's word; host: as explain; state: the connection's state line (ConnHelpers.connState tip);
 -- | profile: the live profile's name when there are several (Shell.chipName). To-do #2328: why: on the relay, why
 -- | (ConnHelpers.relayLine, the panel's first line in place of the bare word; "" none); tried: when the app last tried
--- | the Mac's address (ConnHelpers.relayTried; "" none).
-popover :: forall w. { open :: Boolean, word :: String, host :: String, state :: String, profile :: Maybe String, why :: String, tried :: String } -> HH.HTML w Action
+-- | the Mac's address (ConnHelpers.relayTried; "" none). To-do #4034: fix: the relay cannot be used, why, and the one
+-- | button that mends it (ConnHelpers.roadFix), in place of what the word means.
+popover :: forall w. { open :: Boolean, word :: String, host :: String, state :: String, profile :: Maybe String, why :: String, tried :: String, fix :: Maybe { title :: String, text :: String, button :: String, key :: String } } -> HH.HTML w Action
 popover p
   | not p.open = HH.text ""
   | otherwise =
       HH.div
         [ cls [ "plan-pop", "conn-pop" ], HP.id "conn-popover", HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") ("Connection: " <> p.word), testId "board.connPopover" ]
-        [ HH.div [ cls [ "conn-pop-word" ], testId "board.connPopover.word" ] [ HH.text (if p.why == "" then p.word else p.why) ]
-        , HH.p [ cls [ "conn-pop-text" ], testId "board.connPopover.text" ] [ HH.text (explain { word: p.word, host: p.host }) ]
+        [ HH.div [ cls [ "conn-pop-word" ], testId "board.connPopover.word" ] [ HH.text (maybe (if p.why == "" then p.word else p.why) _.title p.fix) ]
+        , HH.p [ cls [ "conn-pop-text" ], testId "board.connPopover.text" ] [ HH.text (maybe (explain { word: p.word, host: p.host }) _.text p.fix) ]
+        , maybe (HH.text "") (\f -> HH.button [ cls [ "send", "conn-pop-fix" ], HP.type_ HP.ButtonButton, HP.id "conn-fix-btn", HE.onClick \_ -> ConnFix f.key, testId "board.connPopover.fix" ] [ HH.text f.button ]) p.fix
         , if p.tried == "" then HH.text "" else HH.p [ cls [ "conn-pop-state" ], testId "board.connPopover.tried" ] [ HH.text p.tried ]
         , HH.p [ cls [ "conn-pop-state" ], testId "board.connPopover.state" ] [ HH.text p.state ]
         -- a phone has no room for the profile chip beside it (board.css): its name is here

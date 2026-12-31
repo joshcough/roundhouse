@@ -14,18 +14,19 @@ enum RelayBoard {
 
     /// The live profile's road (to-do #477; BridgeChat BridgeRoad): Automatic, Address only or Relay only.
     nonisolated static func mode(defaults: UserDefaults = .standard) -> RoadMode {
-        RoadMode.live(defaults: defaults, relayKey: key, paired: KeychainPhoneLinkStore().isPaired)
+        RoadMode.live(defaults: defaults)
     }
+    /// The same as the calls take it (RoadMode.taken).
+    nonisolated static func taken(defaults: UserDefaults = .standard) -> RoadMode { RoadMode.taken(defaults: defaults, relayKey: key) }
     /// Whether the relay can carry the board (paired, and not "Address only"): the window shows the board even when the
     /// address does not answer here.
     nonisolated static func ready(defaults: UserDefaults = .standard) -> Bool {
-        KeychainPhoneLinkStore().isPaired && mode(defaults: defaults) != .direct
+        KeychainPhoneLinkStore().mayBePaired && mode(defaults: defaults) != .direct
     }
     /// Whether the board goes through the relay now (read without the main actor: the window's decision). Automatic says
     /// what the address did last, without waiting.
     nonisolated static func on(defaults: UserDefaults = .standard) -> Bool {
-        let paired = KeychainPhoneLinkStore().isPaired
-        return NativeRelay.shared.road.guess(RoadMode.live(defaults: defaults, relayKey: key, paired: paired), paired: paired) == .relay
+        NativeRelay.shared.road.guess(taken(defaults: defaults), paired: KeychainPhoneLinkStore().mayBePaired) == .relay
     }
 
     /// BoardRelay's second transport: nil (the bridge's address, as always) unless the relay is on; else the relay's
@@ -33,9 +34,10 @@ enum RelayBoard {
     /// in pieces, shrunk to a JPEG first when it is big (BoardRelay.relayPicture); one that cannot be is refused here, as is
     /// a file over 1 MB (BoardRelay.relayUpload, story #277).
     nonisolated static let viaRelay: BoardRelay.ViaRelay = { r in
-        let l: PhoneLink? = await MainActor.run { link.paired != nil ? link : nil }
+        let (l, unread): (PhoneLink?, Bool) = await MainActor.run { link.readAgain(); return (link.paired != nil ? link : nil, link.unread) }
         // the live profile's road for this call (to-do #477): automatic takes the address while this network reaches it
-        guard let l, await NativeRelay.shared.via(for: BoardShell.relayConfig()) != nil else { return nil }
+        guard l != nil || unread, await NativeRelay.shared.via(for: BoardShell.relayConfig()) != nil else { return nil }
+        guard let l else { return .some(nil) }   // the pairing cannot be read now (to-do #4034): no answer, not another road
         if r.bodyBase64 {   // a picture (shrunk to fit) or a file (story #277: as it is, at most 1 MB)
             guard let up = BoardRelay.relayUpload(r) else {
                 let msg = (try? JSONSerialization.data(withJSONObject: ["error": ["message": BoardRelay.relayUploadRefusal(r), "code": "relay-size"]])) ?? Data()
@@ -65,7 +67,7 @@ enum RelayBoard {
     /// bridge's address. Called once at launch.
     static func installNative() {
         // BridgeChat's one relay road, shared with every app (to-do #349), on the live profile's road (to-do #477)
-        NativeRelay.shared.install(link: link, mode: { mode() }, paired: { KeychainPhoneLinkStore().isPaired })
+        NativeRelay.shared.install(link: link, mode: { taken() }, paired: { KeychainPhoneLinkStore().mayBePaired })
     }
 
     /// How often the shell's status pump reads the bridge's status through the relay (push registration, the badge):
@@ -123,7 +125,6 @@ struct CardsSheet: View {
 struct RelaySheet: View {
     @ObservedObject var link: PhoneLink
     @ObservedObject var roads = RoadWatch.shared
-    @AppStorage(RelayBoard.key) private var viaRelay = false
     @AppStorage(RoadMode.key) private var road = ""
     var done: () -> Void
 
@@ -134,14 +135,14 @@ struct RelaySheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         // to-do #477: the road, as in every app's BridgeConnectionView; "Relay only" is the old switch on
                         Picker("Road", selection: Binding(get: { RelayBoard.mode() }, set: { m in
-                            road = m.rawValue; viaRelay = m == .relay; AppProfiles.shared.capture(); NativeRelay.shared.road.reset()
+                            AppProfiles.shared.setRoad(m); road = m.rawValue; NativeRelay.shared.road.reset()
                         })) {
                             ForEach(RoadMode.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.segmented)
                         .disabled(link.paired == nil)
                         .accessibilityIdentifier("relay.board")
-                        Text(link.paired == nil ? "Pair with your Mac first (below)." :
+                        Text(link.paired == nil ? (AppProfiles.shared.roadTrouble == .locked ? RoadTrouble.locked.words : "Pair with your Mac first (below).") :
                                 RoadWatch.words(roads.road, mode: RelayBoard.mode()) + " Through the relay, chat, notes, to-dos and answers are end-to-end encrypted; the Mac's bridge needs --phone-relay-board on.")
                             .font(.footnote).foregroundStyle(RoundhouseTheme.dim)
                             .accessibilityIdentifier("relay.road")

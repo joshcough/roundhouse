@@ -23,6 +23,7 @@ public struct AccountsView: View, NightPage {
     @State private var newName = ""
     @State private var keySheet = false
     @State private var scanning = false
+    @State private var scanningAgain = false
     @State private var approving = false
     @State private var advanced = false
     @ScaledMetric(relativeTo: .title3) private var iconWidth: CGFloat = 32
@@ -61,6 +62,7 @@ public struct AccountsView: View, NightPage {
         .connectAISheet(isPresented: $keySheet, onDismiss: { model.keySheetClosed() }) { ConnectAIView() }
         #if canImport(UIKit)
         .sheet(isPresented: $scanning, onDismiss: { model.scanEnded() }) { if let link = model.host.link { ScanSheet(link: link) } }
+        .sheet(isPresented: $scanningAgain, onDismiss: { model.roadScanEnded() }) { if let link = model.host.link { ScanSheet(link: link) } }
         .sheet(isPresented: $approving) {
             if let link = model.host.link {
                 NavigationStack {
@@ -78,6 +80,7 @@ public struct AccountsView: View, NightPage {
         VStack(alignment: .leading, spacing: 16) {
             card {
                 let silent: String? = { if case .silent(let w) = model.health { return w }; return nil }()
+                let road = model.roadSays, away = model.roadIsWhy
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     // the device's own AI knows the app and nothing of the work in it: that is no tick
                     Image(systemName: who == .device ? symbol(.device) : silent == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -85,7 +88,9 @@ public struct AccountsView: View, NightPage {
                     Text(model.title).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(AccountsID.title).accessibilityAddTraits(.isHeader)
                 }
-                words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves)
+                if !away { words(silent ?? model.host.serves(who)).accessibilityIdentifier(AccountsID.serves) }
+                if let road { Group { if away { words(road.words) } else { warning(road.words) } }.accessibilityIdentifier(AccountsID.road) }
+                if away { words("At home now? Then check that your Mac is on and awake.") }
                 if who == .key { words("You pay the company for what you use.") }
                 if who == .mac, model.fresh, model.liveIsThisMac, silent == nil { words("A window of Roundhouse may open and ask whether this app may act for you. Choose Allow if you want that: the chat works either way. No window? Then you are ready.") }
                 if who == .mac, silent != nil, model.offersThisMac { words("Claude can also answer from this Mac.") }
@@ -93,7 +98,8 @@ public struct AccountsView: View, NightPage {
                 if model.settingUp == nil, !model.adding, !others { troubleLine }   // something in Details could not be saved or removed
                 if who == .mac, silent != nil, model.wantsPassword { passwordBox }
                 flow {
-                    if silent != nil {
+                    if let road { Button(road.button) { if model.mendRoad() { scanningAgain = true } }.buttonStyle(NightButton(kind: away ? .primary : .secondary)).accessibilityIdentifier(AccountsID.road + ".mend") }
+                    if away {} else if silent != nil {
                         if who == .mac, model.offersThisMac { useThisMacButton }
                         if model.silence?.step == .typePassword { Button(SetUpError.Step.typePassword.rawValue) { serverAgain(password: true) }.buttonStyle(NightButton(kind: .primary)).accessibilityIdentifier(AccountsID.typePassword) }
                         else if !model.wantsPassword { Button("Try again") { model.check() }.buttonStyle(NightButton(kind: model.silence?.kind == .macBroken ? .primary : .secondary)).accessibilityIdentifier(AccountsID.again) }
@@ -402,7 +408,7 @@ public struct AccountsView: View, NightPage {
         if let p = model.liveMac {
             if let app = model.addedIn(p) { row("Added in", app) }
             row("How it connects", model.road(p))
-            if let l = model.host.profiles, p.pairing != nil, !model.host.simple { RoadRow(profiles: l) }
+            if let l = model.host.profiles, p.pairing != nil, !model.host.simple { RoadRow(profiles: l) { model.check() } }
             if renaming {
                 labelled("New name") { TextField("", text: $newName).modifier(NightField()).accessibilityIdentifier(BridgeChatID.profileRename) }
                 flow {
@@ -641,13 +647,14 @@ struct ScanSheet: View {
 private struct RoadRow: View {
     @ObservedObject var profiles: BridgeProfiles
     @ObservedObject var roads = RoadWatch.shared
+    let changed: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Picker("Road", selection: Binding(get: { profiles.liveMode }, set: { profiles.setRoad($0); NativeRelay.shared.road.reset() })) {
+            Picker("Road", selection: Binding(get: { profiles.liveMode }, set: { profiles.setRoad($0); NativeRelay.shared.road.reset(); changed() })) {
                 ForEach(RoadMode.allCases, id: \.self) { Text($0.label).tag($0) }
             }
-            .pickerStyle(.segmented).accessibilityIdentifier(BridgeChatID.roadPicker)
-            Text(RoadWatch.words(roads.road, mode: profiles.liveMode)).font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
+            .pickerStyle(.segmented).environment(\.colorScheme, .dark).accessibilityIdentifier(BridgeChatID.roadPicker)   // the page is dark in both
+            Text(RoadWatch.words(roads.road, mode: profiles.liveMode, trouble: profiles.roadTrouble)).font(.footnote).foregroundStyle(Night.dim).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(BridgeChatID.roadInUse)
         }
     }
@@ -669,7 +676,7 @@ extension View {
 
 /// The page's names for tests.
 public enum AccountsID {
-    public static let page = "accounts.page", title = "accounts.title", serves = "accounts.serves", again = "accounts.again", openChat = "accounts.openChat"
+    public static let page = "accounts.page", title = "accounts.title", serves = "accounts.serves", road = "accounts.road", again = "accounts.again", openChat = "accounts.openChat"
     public static let others = "accounts.others", advanced = "accounts.advanced", change = "accounts.change", details = "accounts.details", sharing = "accounts.sharing", different = "accounts.different"
     public static let scan = "accounts.scan", useThisMac = "accounts.useThisMac", copyWords = "accounts.copyWords", lookAgain = "accounts.lookAgain", unknownHere = "accounts.unknownHere", openSettings = "accounts.openSettings", typePassword = "accounts.typePassword", typeAddress = "accounts.typeAddress", asksPassword = "accounts.asksPassword", address = "accounts.address", password = "accounts.password", macPassword = "accounts.macPassword"
     public static let connect = "accounts.connect", trouble = "accounts.trouble", forget = "accounts.forget", question = "accounts.question", yes = "accounts.yes"

@@ -50,7 +50,7 @@ spec = describe "reconnect after a bridge restart (#141)" do
   it "says 'not answering' in red once the bridge has been away a minute" do
     let c = connState conn { failures = 8, now = 170000.0 }
     c.cls `shouldEqual` "bad"
-    c.label `shouldEqual` "Bridge not answering (data from 1m ago)"
+    c.label `shouldEqual` "Mac not answering (data from 1m ago)"
   it "the bar shows only when the key really changed (a 403 board-key: --rotate-board-key)" do
     (connState conn { keyStale = true, down = false }).label `shouldEqual` "Bridge restarted: tap Reload above"
     barText { keyStale: true, newBuild: false, native: false } `shouldEqual` Just "The bridge restarted. Reload to reconnect (your text is kept)"

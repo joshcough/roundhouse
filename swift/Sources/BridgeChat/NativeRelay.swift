@@ -147,7 +147,7 @@ public final class NativeRelay: @unchecked Sendable {
     public func install(link: PhoneLink, mode: @escaping @Sendable () -> RoadMode, paired: @escaping @Sendable () -> Bool) {
         road.watchNetwork()
         install(mode: mode, paired: paired, via: { c in
-            let l: PhoneLink? = await MainActor.run { link.paired != nil ? link : nil }
+            let l: PhoneLink? = await MainActor.run { link.readAgain(); return link.paired != nil ? link : nil }
             guard let l, let path = c.path else { return nil }
             guard let body = c.body, !c.contentType.lowercased().hasPrefix("application/json") else {
                 return try? await l.rpc(method: c.method, path: path, app: c.app, body: c.body.map { String(decoding: $0, as: UTF8.self) }, fields: c.fields)

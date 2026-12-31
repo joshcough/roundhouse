@@ -114,6 +114,9 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(relay["why"] as? String, "noAnswer"); XCTAssertEqual(relay["net"] as? String, "wifi")
         XCTAssertEqual(relay["tried"] as? Double, 1_700_000_000_000)
         XCTAssertEqual(BoardSettings.road(mode: .relay, paired: true, inUse: nil, guess: .relay, host: "192.168.1.20")["why"] as? String, "chosen")
+        // to-do #4034: what keeps the app off its relay goes along
+        XCTAssertEqual(d["fix"] as? String, "")
+        XCTAssertEqual(BoardSettings.road(mode: .auto, paired: false, inUse: nil, guess: .direct, host: "mac", fix: .unpaired)["fix"] as? String, "unpaired")
     }
 
     /// To-do #836: the board gets the shared dictation rows, one choice ("note" then "choice" rows), and a pick saves
@@ -265,8 +268,9 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(r1, .reload, "the live profile's new address")
         XCTAssertEqual(p.active.url, "http://192.168.254.183:8788")
         XCTAssertEqual(p.active.token, "tok")
-        XCTAssertEqual(p.active.mode, .auto, "its first address: Automatic, or it would never be used")
-        XCTAssertFalse(defaults.bool(forKey: "boardViaRelay"))
+        XCTAssertEqual(p.active.mode, .relay, "Relay only that he chose stays (to-do #4034)")
+        _ = await h.handle(.road(p.activeID, .auto), send: send)
+        XCTAssertEqual(p.active.mode, .auto); XCTAssertFalse(defaults.bool(forKey: "boardViaRelay"))
         let r2 = await h.handle(.road(p.activeID, .relay), send: send)
         XCTAssertEqual(r2, .none, "Settings stays open: the state goes to the page")
         XCTAssertEqual(p.active.mode, .relay)
@@ -292,11 +296,13 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(first?["relay"] as? String, "relay.test")
         XCTAssertEqual(first?["demo"] as? Bool, false)
         _ = await h.handle(.edit(p.activeID, name: p.active.name, url: "http://192.168.254.183:8788", token: nil), send: send)
-        XCTAssertEqual(p.active.mode, .auto)
+        _ = await h.handle(.road(p.activeID, .auto), send: send)
+        XCTAssertEqual(p.active.mode, .auto); XCTAssertEqual(RoadMode.taken(defaults: defaults), .auto)
         let r = await h.handle(.edit(p.activeID, name: p.active.name, url: "", token: nil), send: send)
         XCTAssertEqual(r, .reload, "the live profile's address went")
         XCTAssertEqual(p.active.url, "")
-        XCTAssertEqual(p.active.mode, .relay, "the relay is all it has")
+        XCTAssertEqual(p.active.mode, .auto, "his choice stays (to-do #4034)")
+        XCTAssertEqual(RoadMode.taken(defaults: defaults), .relay, "the relay is all it has")
         XCTAssertTrue(defaults.bool(forKey: "boardViaRelay"))
         XCTAssertNil(defaults.string(forKey: BridgeProfiles.urlKey))
     }
@@ -325,7 +331,7 @@ final class BoardSettingsTests: XCTestCase {
         XCTAssertEqual(p.active.url, "http://192.168.1.20:8788")
         XCTAssertEqual(p.active.token, "k")
         XCTAssertFalse(p.active.viaRelay, "the scan given up: the address still works")
-        XCTAssertEqual(RoadMode.implied(viaRelay: false, paired: true, hasURL: true), .auto, "once the camera has paired it: Automatic")
+        XCTAssertEqual(p.active.mode, .auto, "once the camera has paired it: Automatic")
     }
 
     /// With no relay pairing nothing can be signed here: a Bridge change is dropped, and the state says so.

@@ -644,7 +644,7 @@ struct AIWindowContent: View {
             .when(web) { $0.tint(.primary) }
             .accessibilityLabel("More")
             .accessibilityIdentifier(BridgeChatID.more)
-        } else if !web, !model.connectOffered, let open = model.host.openAccounts ?? model.host.serverSettings {   // no Mac, so no menu: who answers is one tap away here too
+        } else if !web, model.connectActive || !model.connectOffered, let open = model.host.openAccounts ?? model.host.serverSettings {   // no Mac, so no menu: who answers is one tap away here too
             Button { open() } label: {
                 Image(systemName: "gearshape").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
             }

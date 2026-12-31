@@ -39,6 +39,10 @@ enum SetUpError: Equatable, Sendable {
     case serverAway
     case serverLocked(String)
     case serverSays(AIProvider, BridgeError)
+    // The way to the Mac away from home (to-do #4034)
+    case codeUnread(String)
+    case codeGone(String)
+    case addressOnly
     // A company's key
     case noCompany, noKey
     case noModels(AIProvider)
@@ -62,7 +66,7 @@ enum SetUpError: Equatable, Sendable {
     /// The button beside the words that does the next thing.
     enum Step: String, Sendable {
         case tryAgain = "Try again", useThisMac = "Use this Mac", copyWords = "Copy the words for Claude", lookAgain = "Look again", connect = "Connect"
-        case usePassword = "Use this password", typePassword = "Type its password", testAndSave = "Test and save", scanAgain = "Scan the code", openSettings = "Open Settings"
+        case usePassword = "Use this password", typePassword = "Type its password", testAndSave = "Test and save", scanAgain = "Scan the code", openSettings = "Open Settings", useAutomatic = "Use Automatic"
     }
 
     private static let newCode = "On your Mac, press \u{201C}Pair a device\u{201D} again and scan the new code."
@@ -113,6 +117,10 @@ enum SetUpError: Equatable, Sendable {
         case .companySays(let p, .interrupted): return "The connection to \(p.name) broke before the reply was complete. Press \u{201C}Test and save\u{201D} again."
         case .serverSays(let p, let e), .companySays(let p, let e): return e.words(for: p)
 
+        case .codeUnread(let d): return "This \(d) could not read what it needs to reach your Mac away from home. That happens while it is locked. Try again. If this stays, restart this \(d). Your settings are not changed."
+        case .codeGone(let d): return "Away from home the app can't reach your Mac any more: this \(d) lost its connection by code. On your Mac, open Roundhouse, press \u{201C}Pair a device\u{201D}, then scan the code it shows."
+        case .addressOnly: return "\u{201C}Address only\u{201D} is chosen here, so away from home the app can't reach your Mac. Press \u{201C}Use Automatic\u{201D}: it then works at home and away."
+
         case .noCompany: return "Pick the company first."
         case .noKey: return "Paste the key first."
         case .noModels(let p): return "\(p.name) took the key, but offers no AI for it. Make a new key on their site, or pick another company."
@@ -144,14 +152,15 @@ enum SetUpError: Equatable, Sendable {
         case .noAddress, .notAnAddress, .ownDevice, .needsHTTPS, .silentHere, .silentServerHere, .noRoundhouseThere, .noServerThere, .noTalkingModel, .noModelAnswered: return .connect
         case .wantsPassword(let w), .wrongPassword(let w): return w == .thisMac ? .useThisMac : w == .server ? .connect : .usePassword
         case .serverLocked: return .typePassword
-        case .macAway, .macBroken, .macUnknown, .serverAway, .serverSays: return .tryAgain
+        case .macAway, .macBroken, .macUnknown, .serverAway, .serverSays, .codeUnread: return .tryAgain
+        case .addressOnly: return .useAutomatic
         case .noCompany, .noKey, .noModels, .companySays: return .testAndSave
         case .notSaved(let e), .notRemoved(let e):
             switch e {
             case .locked, .busy, nil: return .tryAgain
             default: return nil   // the app has to be updated or opened again first
             }
-        case .codeOffline, .codeNotSent, .notACode, .codeTooOld, .codeRanOut: return .scanAgain
+        case .codeOffline, .codeNotSent, .notACode, .codeTooOld, .codeRanOut, .codeGone: return .scanAgain
         case .noCamera: return .openSettings
         case .noCodes, .macAwayWhilePairing: return nil
         }
@@ -187,6 +196,7 @@ extension SetUpError {
         case noAddress, notAnAddress, ownDevice, needsHTTPS, silentHere, silentMac, silentServerHere, silentServer, noRoundhouseThere, noServerThere
         case wantsPassword, wrongPassword, noTalkingModel, noModelAnswered
         case macAway, macBroken, macUnknown, serverAway, serverLocked, serverSays
+        case codeUnread, codeGone, addressOnly
         case noCompany, noKey, noModels, companySays, notSaved, notRemoved
         case codeOffline, codeNotSent, notACode, codeTooOld, codeRanOut, noCodes, noCamera, macAwayWhilePairing
     }
@@ -217,6 +227,9 @@ extension SetUpError {
         case .serverAway: return .serverAway
         case .serverLocked: return .serverLocked
         case .serverSays: return .serverSays
+        case .codeUnread: return .codeUnread
+        case .codeGone: return .codeGone
+        case .addressOnly: return .addressOnly
         case .noCompany: return .noCompany
         case .noKey: return .noKey
         case .noModels: return .noModels
@@ -233,4 +246,17 @@ extension SetUpError {
         case .macAwayWhilePairing: return .macAwayWhilePairing
         }
     }
+}
+
+extension RoadTrouble {
+    var error: SetUpError {
+        switch self {
+        case .locked: return .codeUnread(BridgeDevice.kind ?? "device")
+        case .unpaired: return .codeGone(BridgeDevice.kind ?? "device")
+        case .addressOnly: return .addressOnly
+        }
+    }
+    public var words: String { error.words }
+    /// What the one button says.
+    public var button: String { error.step?.rawValue ?? "" }
 }

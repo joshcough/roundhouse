@@ -11,20 +11,17 @@ public enum AppRelay {
     public static let link = PhoneLink()
     public static let profiles = BridgeProfiles(link: link, relayKey: key)
 
-    /// The live profile's road (to-do #477): his choice, else automatic when it is paired and has an address.
-    nonisolated public static func mode(defaults: UserDefaults = .standard) -> RoadMode {
-        RoadMode.live(defaults: defaults, relayKey: key, paired: KeychainPhoneLinkStore().isPaired)
-    }
+    /// The live profile's road (to-do #477): his choice, else Automatic.
+    nonisolated public static func mode(defaults: UserDefaults = .standard) -> RoadMode { RoadMode.live(defaults: defaults) }
     /// Whether bridge calls go through the relay now (without waiting: "auto" says what the address did last).
     nonisolated public static func on(defaults: UserDefaults = .standard) -> Bool {
-        let paired = KeychainPhoneLinkStore().isPaired
-        return NativeRelay.shared.road.guess(RoadMode.live(defaults: defaults, relayKey: key, paired: paired), paired: paired) == .relay
+        NativeRelay.shared.road.guess(RoadMode.taken(defaults: defaults, relayKey: key), paired: KeychainPhoneLinkStore().mayBePaired) == .relay
     }
 
     /// Once at launch: every BridgeClient call takes the live profile's road (NativeRelay, BridgeRoad): the address, the
     /// relay, or (auto) the address while this network reaches it, else the relay.
     public static func install() {
-        NativeRelay.shared.install(link: link, mode: { mode() }, paired: { KeychainPhoneLinkStore().isPaired })
+        NativeRelay.shared.install(link: link, mode: { RoadMode.taken(relayKey: key) }, paired: { KeychainPhoneLinkStore().mayBePaired })
     }
 }
 
@@ -51,7 +48,8 @@ public struct BridgeConnectionView: View {
         VStack(alignment: .leading, spacing: 8) {
             ProfilesView(profiles: profiles, switched: switched, pairRelay: { pairing = true })
             if link.paired != nil { roadLine }
-            if profiles.active.viaRelay || (link.paired != nil && profiles.liveMode != .direct) { relayLine }
+            if let t = profiles.roadTrouble, t != .addressOnly, !(ThisMac.here && t == .unpaired) { troubleLine(t) }   // Address only says it itself
+            else if profiles.active.viaRelay || (link.paired != nil && profiles.liveMode != .direct) { relayLine }
         }
         .onChange(of: link.paired) { _, _ in profiles.capture() }
         #if canImport(UIKit)
@@ -75,6 +73,16 @@ public struct BridgeConnectionView: View {
             Text(RoadWatch.words(roads.road, mode: profiles.liveMode)).font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(BridgeChatID.roadInUse)
+        }
+    }
+
+    /// The relay cannot be used (to-do #4034): why, and the one button that mends it.
+    private func troubleLine(_ t: RoadTrouble) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label { Text(t.words).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                .font(.footnote).accessibilityElement(children: .combine).accessibilityIdentifier(BridgeChatID.roadTrouble)
+            Button(t.button) { if t == .unpaired { pairing = true } else { profiles.capture() } }
+                .buttonStyle(.bordered).frame(minHeight: 44).accessibilityIdentifier(BridgeChatID.roadMend)
         }
     }
 

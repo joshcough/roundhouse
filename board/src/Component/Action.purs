@@ -127,6 +127,7 @@ data Action
   | PacingFinishClear -- ... back to the week's end
   | PacingPinSave -- story #505: pin the draft's count for its hours
   | ConnPopover Boolean -- #2010: the connection chip's popover (what Direct or Relay means) opens or closes
+  | ConnFix String -- to-do #4034: its one button when the relay cannot be used (locked | unpaired | addressOnly)
   | ConnPopSettings -- its "Connection settings" link: close it, open Settings > Connection
   | KeepBoxFocus Event -- #2010 review: a press on Send keeps the focus (and a phone's keyboard) in the message box
   | SessionMenu Boolean -- story #357: the header's Claude menu (Compact, Clear, Restart) opens or closes

@@ -172,8 +172,9 @@ enum BoardSettings {
     /// To-do #2328: on the relay, why (board ConnHelpers.relayLine says it in words): "chosen" (Relay only), "noAddress"
     /// (no address to try), "noAnswer" (the address did not answer); `net` the network's kind ("wifi", "cellular", "");
     /// `tried` when the address was last tried (epoch ms, 0 never). Sent again after every try.
+    /// To-do #4034: `fix` is why the relay cannot be used (RoadTrouble: "locked", "unpaired", "addressOnly"; "" it can).
     nonisolated static func road(mode: RoadMode, paired: Bool, inUse: Road?, guess: Road, host: String?,
-                                 net: String = "", tried: Date? = nil) -> [String: Any] {
+                                 net: String = "", tried: Date? = nil, fix: RoadTrouble? = nil) -> [String: Any] {
         let r: String
         switch mode {
         case .direct: r = "direct"
@@ -183,14 +184,16 @@ enum BoardSettings {
         // a Double always: `?? 0` inside the [String: Any] literal typed the 0 as an Int (CI: `as? Double` was nil)
         let triedMs: Double = tried.map { ($0.timeIntervalSince1970 * 1000).rounded() } ?? 0.0
         return ["kind": "road", "road": r, "host": host ?? "", "why": RoadWatch.relayWhy(r, mode: mode, host: host), "net": net,
-                "tried": triedMs]
+                "tried": triedMs, "fix": fix?.rawValue ?? ""]
     }
     /// The same for the live profile now.
     @MainActor static func road() -> [String: Any] {
         if DemoMode.isLive() { return ["kind": "road", "road": "demo", "host": ""] }   // the header says Demo
-        let mode = RelayBoard.mode(), paired = KeychainPhoneLinkStore().isPaired, road = NativeRelay.shared.road
-        return Self.road(mode: mode, paired: paired, inUse: road.road, guess: road.guess(mode, paired: paired), host: BoardShell.relayConfig().baseURL.host,
-                         net: road.network, tried: road.lastDirectTry)
+        let mode = RelayBoard.mode(), taken = RelayBoard.taken(), paired = KeychainPhoneLinkStore().mayBePaired, road = NativeRelay.shared.road
+        // Automatic with the relay as its only way: there is no address, the built-in one is not this Mac's
+        return Self.road(mode: mode, paired: paired, inUse: taken == mode ? road.road : .relay, guess: road.guess(taken, paired: paired),
+                         host: taken == mode ? BoardShell.relayConfig().baseURL.host : nil, net: road.network, tried: road.lastDirectTry,
+                         fix: AppProfiles.shared.roadTrouble)
     }
 
     /// Test's good answer, by the road the call took.
@@ -267,6 +270,7 @@ final class BoardSettingsHost {
         switch op {
         case .hello:
             shareAsk = nil; shareSaid = ""   // Settings opened anew: a question left open is over, and sharing is off
+            profiles.readAgain()   // "Try again" of an unreadable pairing says hello (to-do #4034)
             send(BoardSettings.road())   // the header's connection label
             // story #240: the Mac's dictation option shows only once the bridge says it has the add-on; ask, and send
             // the rows again when the answer changes them
@@ -291,19 +295,19 @@ final class BoardSettingsHost {
             if id != profiles.activeID { _ = profiles.switchTo(id) }
             effect = .scan
         case .edit(let id, let name, let url, let token):
-            // to-do #544: a relay profile takes an address too (its Mac on this network). A relay-only profile that gets
-            // its first address goes Automatic, or the address would never be used.
+            // to-do #544: a relay profile takes an address too (its Mac on this network).
             // To-do #837: an empty address takes the address away, only from a paired profile (the relay is then all it
-            // has, so its road is the relay); an unpaired one keeps its address, the one way to its Mac.
+            // has); an unpaired one keeps its address, the one way to its Mac.
+            // To-do #4034: neither changes the road he chose; Automatic uses what there is.
             let old = profiles.profiles.first { $0.id == id }
             let before = old?.name
             let url = url == "" && old?.pairing == nil ? nil : url
             if profiles.update(id, name: name, url: url, token: token) { effect = .reload }
-            if let old, old.pairing != nil, old.mode == .relay, old.url.isEmpty, let url, !url.isEmpty {
-                profiles.setRoad(id, .auto); effect = .reload   // update() already made the road probe the new address
+            if let old, old.pairing != nil, old.url.isEmpty, let url, !url.isEmpty {
+                profiles.setRelayOnly(id, false); effect = .reload   // update() already made the road probe the new address
             }
             if let old, old.pairing != nil, !old.url.isEmpty, url == "" {
-                profiles.setRoad(id, .relay)
+                profiles.setRelayOnly(id, true)
                 if id == profiles.activeID { effect = .reload }
             }
             // a new name is that bridge's pushes' new subtitle (to-do #329)

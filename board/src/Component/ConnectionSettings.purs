@@ -90,13 +90,9 @@ nowText = case _ of
   "direct" -> "Right now: the address"
   _ -> ""
 
--- | The road the app leaves a profile on after this edit alone: a relay-only profile that gets its first address goes
--- | Automatic (the app's rule), anything else keeps what it had.
+-- | The road the app leaves a profile on after this edit alone: the one it had (to-do #4034: only his press changes it).
 roadAfterEdit :: Profile -> ProfileForm -> String
-roadAfterEdit p f =
-  if p.road == "relay" && not (addressSet p) && trim f.url /= "" then "auto"
-  else if p.road == "" then "auto"
-  else p.road
+roadAfterEdit p _ = if p.road == "" then "auto" else p.road
 
 -- | The road shown pressed in the sheet: his press, else what the edit leaves.
 formRoad :: Profile -> ProfileForm -> String
@@ -317,7 +313,7 @@ connectionBody v =
       let
         now = formRoad p f
       in
-        [ HH.details ([ cls [ "profile-road" ], testId "board.profileRoad" ] <> (if p.road == "direct" || (p.road == "relay" && addressSet p) then [ HP.attr (HH.AttrName "open") "" ] else []))
+        [ HH.details ([ cls [ "profile-road" ], testId "board.profileRoad" ] <> (if p.road == "direct" || p.road == "relay" then [ HP.attr (HH.AttrName "open") "" ] else []))
             [ HH.summary_ [ HH.text ("Route: " <> fromMaybe "Automatic" (_.label <$> find (\r -> r.key == now) roads)) ]
             , HH.div [ cls [ "settings-road" ], HP.attr (HH.AttrName "role") "group", HP.attr (HH.AttrName "aria-label") "Route" ]
                 (map (\r -> HH.button [ cls [ "chip", clsIf (r.key == now) "on" ], HP.type_ HP.ButtonButton, HE.onClick \_ -> ProfileField "road" r.key, HP.attr (HH.AttrName "aria-pressed") (if r.key == now then "true" else "false"), testId ("board.profileRoad." <> r.key) ] [ HH.text r.label ]) roads)

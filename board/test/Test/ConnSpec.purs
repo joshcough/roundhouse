@@ -5,7 +5,7 @@ module Test.ConnSpec where
 import Prelude
 
 import Component.BoardHelpers (Problem(..))
-import Component.ConnHelpers (ConnIn, chatWarning, connState, hostOf, liveRoad, offline, relayLine, relayTried, roadWord, vpnHost)
+import Component.ConnHelpers (ConnIn, chatWarning, connState, hostOf, liveRoad, offline, relayLine, relayTried, roadFix, roadWord, vpnHost)
 import Data.Maybe (Maybe(..), isJust)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual)
@@ -88,6 +88,13 @@ spec = describe "the header's one status light" do
     relayTried { road: "relay", why: "noAnswer", tried: 0.0, now: 13000.0 } `shouldEqual` ""
     relayTried { road: "relay", why: "chosen", tried: 1000.0, now: 13000.0 } `shouldEqual` "" -- Relay only: never tried
     relayTried { road: "direct", why: "", tried: 1000.0, now: 13000.0 } `shouldEqual` ""
+  it "to-do #4034: the relay cannot be used: why and one button; Address only is his choice, said only while nothing answers" do
+    let button offline fix = map _.button (roadFix { offline, fix })
+    button false "locked" `shouldEqual` Just "Try again"
+    button false "unpaired" `shouldEqual` Just "Scan the code"
+    button true "addressOnly" `shouldEqual` Just "Use Automatic"
+    button false "addressOnly" `shouldEqual` Nothing
+    button true "" `shouldEqual` Nothing
   it "knows a Tailscale or VPN address" do
     map vpnHost [ "100.64.0.1", "100.127.255.255", "MAC.tail1.TS.NET.", "[fd7a:115c:a1e0::1]" ] `shouldEqual` [ true, true, true, true ]
     map vpnHost [ "100.63.0.1", "100.128.0.1", "192.168.1.2", "localhost", "", "ts.net.example.com" ] `shouldEqual` [ false, false, false, false, false, false ]

@@ -21,6 +21,7 @@ module Component.ConnHelpers
   , roadWord
   , relayLine
   , relayTried
+  , roadFix
   , vpnHost
   , hostOf
   , liveRoad
@@ -111,6 +112,16 @@ relayTried r
   | r.road /= "relay" || r.why /= "noAnswer" = ""
   | r.tried <= 0.0 = ""
   | otherwise = "Last tried Direct " <> secondsAgo (r.now - r.tried) <> ". Trying again by itself."
+
+-- | To-do #4034: the relay cannot be used, in plain words, for the connection popover, with the one button that mends it
+-- | (`fix` of the app's `road` event, BridgeChat RoadTrouble; the native pages say the same, SetUpError). Address only is
+-- | a choice: said only while nothing answers. Nothing: there is nothing to say (or a browser, or an older app).
+roadFix :: { offline :: Boolean, fix :: String } -> Maybe { title :: String, text :: String, button :: String, key :: String }
+roadFix r = case r.fix of
+  "locked" -> Just { title: "Away from home: not ready", text: "This device could not read what it needs to reach your Mac away from home. That happens while it is locked. Try again. If this stays, restart this device. Your settings are not changed.", button: "Try again", key: r.fix }
+  "unpaired" -> Just { title: "Away from home: not connected", text: "Away from home the app can't reach your Mac any more: this device lost its pairing. On your Mac, open Roundhouse, press \"Pair a device\", then scan the code it shows.", button: "Scan the code", key: r.fix }
+  "addressOnly" | r.offline -> Just { title: "Offline: Address only is chosen", text: "Away from home the app can't reach your Mac by its address. Press \"Use Automatic\": it then works at home and away.", button: "Use Automatic", key: r.fix }
+  _ -> Nothing
 
 -- | The road and host for the label: the app's (its `road` event) when it sent one, else from the live profile (a
 -- | browser's: a relay profile is the relay, an address profile its address, "this" the page's own host).

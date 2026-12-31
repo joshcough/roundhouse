@@ -1,0 +1,2 @@
+- Automatic stays Automatic: the way to your Mac changes only when you tap it, not when the app starts while the device is locked, loses its pairing or gets another address.
+- The connection button at the top has a warning sign when the relay cannot be used; a tap says why, with one button to put it right.

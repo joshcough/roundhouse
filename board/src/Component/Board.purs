@@ -111,7 +111,7 @@ import Bridge.MonadBridge (autofixPost) -- story #327
 import Component.ChangesAutofix as ChangesAutofix -- story #327
 import Bridge.Types.Phone (decodeQr)
 import Bridge.Types.BridgeSettings (BridgeSettings, decodeBridgeSettings)
-import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage)
+import Bridge.Types.Shell (Shell, adminMessage, browserShell, chipName, closedMessage, decodeAdminEvent, decodeShellEvent, helloMessage, liveProfile, unpaired, prefMessage, textSizeMessage, profileMessage, profilePushMessage, profileRoadMessage)
 import Bridge.Types.Thread (Star, Thread, ThreadRow, decodeStars, decodeThread, rowKey, rowT, starKey, starParts)
 import Bridge.Types.Todo (Product, Todo, TodoCounts, canTick, decodeTodo, decodeTodosPage, handActions, stepAt)
 import CSS.Class (cls, clsIf)
@@ -130,7 +130,7 @@ import Data.Number.Format (fixed, toStringWith)
 import Component.BuildHelpers (BuildVerdict(..), barText, decideBuild, installRequest, parseKept, showKept)
 import Utils.Meta (deviceKind)
 import Component.ChangesPanel as ChangesPanel
-import Component.ConnHelpers (connState, connWordsShown, liveRoad, offline, relayLine, relayTried, roadWord)
+import Component.ConnHelpers (connState, connWordsShown, liveRoad, offline, relayLine, relayTried, roadFix, roadWord)
 import Component.Reconnect (refetchAfter, reconnecting, retryDelay)
 import Component.Outbox (Outgoing, PendingIn, SendCheck(..), answerOf, decodeOutbox, encodeOutbox, landed, pendingLine, pictureFailed, queuedAnswers, retryable, sendCheck, sendNoteOf)
 import Component.NoteQuestions (noteQuestions, questionsByNote)
@@ -1178,7 +1178,7 @@ header s =
     , if s.planPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> PlanPopover false, testId "board.planBackdrop" ] [] else HH.text "" -- a press outside closes the popover and goes no further
     , PlanPopover.popover s.tz s.now s.planPop { editable: true, error: s.pacingError, draft: s.pacingDraft, finish: s.pacingFinish } (s.status >>= _.plan)
     , if s.connPop then HH.div [ cls [ "session-backdrop" ], HE.onClick \_ -> ConnPopover false, testId "board.connBackdrop" ] [] else HH.text ""
-    , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell, why: relayWhy, tried: relayTriedWords }
+    , let r = connRoad in ConnPopover.popover { open: s.connPop, word: roadWord { offline: offline cin, road: r.road, host: r.host }, host: r.host, state: st.tip, profile: chipName s.shell, why: relayWhy, tried: relayTriedWords, fix: connFix }
     ]
   where
   cin = { failures: s.failures, lastOk: s.lastOk, now: s.now, aiState: _.aiState <$> s.status, problem: s.problem, keyStale: s.keyStale, native: s.native, down: s.down, kept: s.fromKept }
@@ -1207,7 +1207,8 @@ header s =
   -- Settings on its Connection tab
   connRoad = liveRoad (map (\r -> { road: r.road, host: r.host }) s.road) (map (\p -> { kind: p.kind, url: p.url }) (liveProfile s.shell)) s.pageHost
   -- to-do #2328: why the app is on the relay, and when it last tried the Mac's address (the app's own road only)
-  appRoad = fromMaybe { road: "", host: "", why: "", net: "", tried: 0.0 } s.road
+  appRoad = fromMaybe { road: "", host: "", why: "", net: "", tried: 0.0, fix: "" } s.road
+  connFix = roadFix { offline: offline cin, fix: appRoad.fix } -- to-do #4034: the relay cannot be used
   relayWhy = if offline cin || connRoad.road /= "relay" then "" else relayLine { road: appRoad.road, why: appRoad.why, net: appRoad.net }
   relayTriedWords = if relayWhy == "" then "" else relayTried { road: appRoad.road, why: appRoad.why, tried: appRoad.tried, now: s.now }
   connChip =
@@ -1217,7 +1218,7 @@ header s =
       short = case split (Pattern " · ") word of
         [ _, end ] -> Just end
         _ -> Nothing
-      tip = (if relayWhy == "" then word else relayWhy) <> " · " <> st.tip
+      tip = maybe (if relayWhy == "" then word else relayWhy) _.title connFix <> " · " <> st.tip
     in
       HH.button
         [ cls [ "chip", "conn", clsIf (st.cls == "bad") "bad", clsIf (st.cls == "reconnecting") "reconnecting" ]
@@ -1227,7 +1228,7 @@ header s =
         , HP.id "conn-chip-btn"
         , testId "board.conn"
         , HP.title tip
-        , HP.attr (HH.AttrName "aria-label") ("Connection: " <> word <> ". What it means")
+        , HP.attr (HH.AttrName "aria-label") ("Connection: " <> word <> maybe "" (\f -> ". " <> f.title) connFix <> ". What it means")
         , HP.attr (HH.AttrName "aria-expanded") (if s.connPop then "true" else "false")
         , HP.attr (HH.AttrName "aria-controls") "conn-popover"
         ]
@@ -1237,6 +1238,7 @@ header s =
             -- #2057: a phone's top bar says only the last part ("Direct · VPN" is "VPN"), so the row fits at 390 px; the
             -- popover and the aria-label keep the whole word
             <> maybe [] (\w -> [ HH.span [ cls [ "conn-word-short" ], HP.attr (HH.AttrName "aria-hidden") "true", testId "board.connWord.short" ] [ HH.text w ] ]) short
+            <> (if isJust connFix && not (offline cin) then [ Notices.sign "warning" ] else []) -- to-do #4034: never colour alone; the popover says it
         )
 
 -- | The header's gear and the Settings sheet (Component.Settings): what they draw from the state.
@@ -3873,7 +3875,17 @@ handleAction = case _ of
   ConnPopover open -> do
     H.modify_ \st -> (if open then closePopovers st else st) { connPop = open }
     liftEffect (focusById (if open then "conn-settings-link" else "conn-chip-btn"))
+    when open (liftEffect (focusById "conn-fix-btn")) -- to-do #4034: its one button, when it has one
   KeepBoxFocus e -> liftEffect (preventDefault e)
+  ConnFix k -> do -- to-do #4034: the app reads the pairing again and answers with its road; or its camera; or his choice
+    s <- H.get
+    let id = maybe "" _.id (liveProfile s.shell)
+    H.modify_ _ { connPop = false }
+    liftEffect (focusById "conn-chip-btn")
+    liftEffect $ Native.post case k of
+      "unpaired" -> profileMessage "pair" { id, name: "", url: "", token: Nothing, pairing: "" }
+      "addressOnly" -> profileRoadMessage id "auto"
+      _ -> helloMessage
   ConnPopSettings -> do
     H.modify_ _ { connPop = false }
     handleAction (SettingsShow SettingsTab.Connection)

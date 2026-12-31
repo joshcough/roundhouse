@@ -29,6 +29,8 @@ public enum BridgeChatID {
     public static let relayPairStatus = "settings.relay.status"
     public static let roadPicker = "settings.road.picker"          // Automatic / Address only / Relay only (to-do #477)
     public static let roadInUse = "settings.road.inUse"            // the road in use now
+    public static let roadTrouble = "settings.road.trouble"        // why the relay cannot be used
+    public static let roadMend = "settings.road.mend"              // and the one button for it
     public static let relayPairOpen = "settings.relay.pair"
     public static let relayPairDone = "settings.relay.done"
     /// "Connect your AI" (ConnectAIView): the sheet, its three rows and their buttons, the paste page, the once-per-company

@@ -42,9 +42,10 @@ spec = describe "the app's native chat pieces (step 4)" do
   -- to-do #2328: the road event says why it is the relay and when the app last tried the address; an older app says neither
   it "decodes the road event with its reason and last try" do
     decodeRoadEvent (j "{\"kind\":\"road\",\"road\":\"relay\",\"host\":\"192.168.1.20\",\"why\":\"noAnswer\",\"net\":\"wifi\",\"tried\":1700000000000}")
-      `shouldEqual` Just { road: "relay", host: "192.168.1.20", why: "noAnswer", net: "wifi", tried: 1700000000000.0 }
+      `shouldEqual` Just { road: "relay", host: "192.168.1.20", why: "noAnswer", net: "wifi", tried: 1700000000000.0, fix: "" }
     decodeRoadEvent (j "{\"kind\":\"road\",\"road\":\"direct\",\"host\":\"mac\"}")
-      `shouldEqual` Just { road: "direct", host: "mac", why: "", net: "", tried: 0.0 }
+      `shouldEqual` Just { road: "direct", host: "mac", why: "", net: "", tried: 0.0, fix: "" }
+    map _.fix (decodeRoadEvent (j "{\"kind\":\"road\",\"road\":\"direct\",\"host\":\"mac\",\"fix\":\"unpaired\"}")) `shouldEqual` Just "unpaired" -- to-do #4034
     decodeRoadEvent (j "{\"kind\":\"attach\"}") `shouldEqual` Nothing
   it "to-do #3071: where the app answers a card, and Leave it on one it cannot answer" do
     decodeCardsEvent (j "{\"kind\":\"cards\",\"road\":\"none\",\"device\":\"iPad\",\"left\":[\"ask-1\",2]}")

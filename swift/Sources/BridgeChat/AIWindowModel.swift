@@ -495,6 +495,12 @@ public final class AIWindowModel {
         return Task { _ = await sendTerminal(words, shots: paths, replyTo: reply) }
     }
 
+    /// Sends, and says whether the words left the box: `send` has no task to give back when a company or a computer answers (to-do #4066).
+    public func sends() -> Bool {
+        let had = !draft.isEmpty
+        return send() != nil || had && draft.isEmpty
+    }
+
     /// Swipe right or long-press → Reply (#1448): the next Worker message quotes `m`.
     public func reply(to m: ChatMessage) {
         guard let r = ReplyRef.to(m) else { return }

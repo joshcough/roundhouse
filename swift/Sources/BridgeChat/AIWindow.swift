@@ -1178,7 +1178,7 @@ struct AIWindowContent: View {
     /// the words (Send while listening, or soon after Stop) the message goes when its text lands or its wait runs out (#1869).
     /// `keepFocus`: a keyboard send (#1974) leaves the caret in the box for the next message, as Messages does on the Mac.
     private func sendNow(keepFocus: Bool = false) {
-        let sent = if let better = speech.send() { model.sendWhenRefined(better) } else { model.send() != nil }
+        let sent = if let better = speech.send() { model.sendWhenRefined(better) } else { model.sends() }
         if sent { dictationAudio?.dictationEnded(sent: true) }   // the host's song may come back (it paused for the mic)
         // Sent: the keys go away so the reply is readable (#1909); a tap on the box brings them back for the next message.
         if sent && !keepFocus { focused = false; KeysAway.now() }   // the focus alone left them up in an app's own window (to-do #4066)
